@@ -562,3 +562,12 @@ The fold SHALL read a `v10.MoveMade` as a move of its place, beside those of ver
 
 - **WHEN** the test `a_members_message_keeps_its_first_answer` folds two messages and two answers of the first
 - **THEN** the first holds its first answer, and the second none
+
+### Requirement: An event of a place holds its own facts alone
+
+Each event of a place SHALL hold only what its act decided: what was asked, what began, what an act gave, or what flume read. No event SHALL hold the place's state whole, and none SHALL set whatever an act changed.
+
+#### Scenario: A stop
+
+- **WHEN** a caller stops a place's agent over the fakes
+- **THEN** `StopRequested` holds who asked, the run and whether it was forced, `SessionClosed` holds the run and why its session closed, and neither holds the place's stages, ends or submission

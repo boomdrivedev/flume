@@ -171,3 +171,21 @@ A launch SHALL name the place's trace and its place's span, the ids from the hos
 
 - **WHEN** a place is launched over the fakes
 - **THEN** the place holds a trace of 32 hex digits and a place's span of 16 and the time of its `PlaceLaunched`, and every later read gives the same (217)
+
+### Requirement: A git fetcher's record that does not read is never written over
+
+The git fetcher's record of a repository, in flume's state folder, SHALL read as none only where no file stands at its path. Where a file stands and does not read, the fetcher SHALL refuse what needs it, naming the file's path and why, and SHALL make no fetch and leave the file as it is.
+
+#### Scenario: A record that is not JSON
+
+- **WHEN** a launch has the git fetcher fetch for a repository whose record holds `{"remotes":`
+- **THEN** the fetch is refused naming the record's path and why it does not read, no call is made to the remote, and the file stands byte for byte
+
+### Requirement: flume's log names a message that does not read
+
+Where `flume host` looks at the messages in the places' folders and finds a file that does not read as a message, it SHALL say in its log that the file stays, with its path and why, once while it runs.
+
+#### Scenario: Two looks at one file
+
+- **WHEN** a file that is no message stands in a place's `messages/` folder, and `flume host` looks at the messages twice
+- **THEN** its log names the file's path and why one time, and the file stands
