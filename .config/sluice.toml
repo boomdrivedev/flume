@@ -48,7 +48,9 @@ required = [
   # "#check-fast",
   # "#check-tools",
   "#check-openspec",
-  "site:release",
+  # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
+  # runs. Then they come back here, all together.
+  # "site:release",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
@@ -65,7 +67,9 @@ required = [
   "#check-fast",
   "#check-tools",
   "#check-openspec",
-  "site:release",
+  # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
+  # runs. Then they come back here, all together.
+  # "site:release",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
