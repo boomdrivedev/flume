@@ -1661,10 +1661,11 @@ fn an_effort_the_accounts_variable_outranks() {
     // `env` names `CLAUDE_CODE_EFFORT_LEVEL`: the command passes
     // `--effort xhigh`, and status gives the effort from `host`, passed
     // and not read back, outranked by the variable named and never its
-    // value.
+    // value, a word that no other program says: systemd says "No medium
+    // found".
     let (_repository, answer) = survey_under(
         "effort-outranked",
-        "[host]\npool = \"work\"\n\n[agents]\neffort = \"xhigh\"\n\n[pools.work]\nstrategy = \"fill-first\"\naccounts = [{ name = \"work-1\", program = \"claude\", env = { CLAUDE_CODE_EFFORT_LEVEL = \"medium\" } }]\n",
+        "[host]\npool = \"work\"\n\n[agents]\neffort = \"xhigh\"\n\n[pools.work]\nstrategy = \"fill-first\"\naccounts = [{ name = \"work-1\", program = \"claude\", env = { CLAUDE_CODE_EFFORT_LEVEL = \"the-accounts-own\" } }]\n",
         &[],
     );
     let json = answer.to_json();
@@ -1686,7 +1687,7 @@ fn an_effort_the_accounts_variable_outranks() {
         })
     );
     assert!(
-        !json.contains("medium") && !printed.contains("medium"),
+        !json.contains("the-accounts-own") && !printed.contains("the-accounts-own"),
         "the variable's value in status: {json}"
     );
 }
