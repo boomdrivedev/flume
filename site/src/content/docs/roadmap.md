@@ -45,19 +45,16 @@ the same answers you do.
 A stream's multiplexer is herdr, Rex or the printed command. No profile
 is written yet for herdr-core, cmux or TUIOS. Each is a change of its
 own, checked against its release, and offers the views its multiplexer
-has: a window running its terminal client, its own app, or both
-([record 0037](https://github.com/boomdrivedev/flume/blob/main/docs/adr/0037-a-stream-names-its-multiplexer-its-view-and-its-terminal-app-the-hosts-where-it-names-none-and-a-person-opens-its-agents-in-that-view.md)).
+has: a window running its terminal client, its own app, or both.
 Until then a stream naming one refuses its launches and starts, naming
 the profiles there are.
 
 ## Decided, not built
 
-Each of these is decided in a record of the repository and stated in
-flume's statement, and waits on its build. Until then flume behaves as
-the rest of this site says.
+Each of these is decided, and waits on its build. Until then flume
+behaves as the rest of this site says.
 
-- **A stage that repeats per task group**
-  ([record 0019](https://github.com/boomdrivedev/flume/blob/main/docs/adr/0019-a-stage-may-repeat-per-task-group-a-fresh-agent-for-each-group-and-change-2s-code-stage-does.md)).
+- **A stage that repeats per task group.**
   A stage whose deliverable is `tasks` may say `repeat = "per-task-group"`,
   and runs a fresh agent for each task group of the change, the first
   group with a task unticked each time, rather than one agent for every
@@ -69,8 +66,7 @@ the rest of this site says.
   repeating; a repository that wants version 1 declares it. It waits on
   the kind format reading `repeat`.
 
-- **Prompts in layers**
-  ([record 0021](https://github.com/boomdrivedev/flume/blob/main/docs/adr/0021-an-agents-prompt-is-assembled-in-layers-from-the-most-stable-to-the-least-the-stable-ones-in-its-standing-prompt.md)).
+- **Prompts in layers.**
   Each agent starts with a standing prompt in the system prompt. It
   holds the repository's goals, from a file `[prompt] goals` names or
   from the launch, then the intent's brief. Then come the stage's
@@ -82,8 +78,7 @@ the rest of this site says.
   prompt cache, and status gives how much of each agent's input came
   from it. It waits on the kind format reading `standing`.
 
-- **Kinds as shareable packages**
-  ([record 0022](https://github.com/boomdrivedev/flume/blob/main/docs/adr/0022-a-kind-is-a-shareable-package-named-by-its-source-name-and-version-and-a-kind-from-outside-runs-only-as-a-lock-records-it.md)).
+- **Kinds as shareable packages.**
   A kind is named `<source>/<name>@<version>`, as in `flume/change@2`,
   and a source may hold several versions side by side. A launch names
   `change`, `change@1` or `flume/change@1`; a name two outside sources
@@ -94,8 +89,7 @@ the rest of this site says.
   flume fetches nothing at a launch. Settings given by a kind's name
   hold for every version of it.
 
-- **Points, a points bound and a pace**
-  ([record 0025](https://github.com/boomdrivedev/flume/blob/main/docs/adr/0025-work-carries-its-callers-points-and-a-stream-may-bound-its-points-in-flight-and-set-a-pace-over-a-rolling-span.md)).
+- **Points, a points bound and a pace.**
   `flume launch --points <n>` gives a place's points, a number of the
   Fibonacci scale its caller sets and flume never estimates. They are
   in flight from the place's first start until its last stage delivers,

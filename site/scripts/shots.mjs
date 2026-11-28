@@ -65,7 +65,7 @@ const pages = [
     slug,
     `/reference/${slug}/`,
   ]),
-  ...["overview", "rules"].map((slug) => [slug, `/architecture/${slug}/`]),
+  ...["overview"].map((slug) => [slug, `/architecture/${slug}/`]),
   ["roadmap", "/roadmap/"],
 ].filter(([slug]) => !onlyPage || slug === onlyPage);
 const widths = [1280, 390];
