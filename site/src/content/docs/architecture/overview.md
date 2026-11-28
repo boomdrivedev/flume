@@ -20,11 +20,10 @@ The design is a statement of invariants in
 it never does, as numbered clauses, written so that any program
 satisfying them is flume. The
 [design book](https://boomdrivedev.github.io/blueprints/flume/) explains
-it chapter by chapter. This repository cites its clauses by number,
-keeps the [rules](/flume/architecture/rules/) a change must respect,
-and records each decision the statement left open in `docs/adr/`, one
-record each. A clause that no longer holds is changed in the statement
-first, never worked around in code.
+it chapter by chapter. The rules a change to flume must respect, and
+each decision the statement left open, are kept as claims in Boom. A
+clause that no longer holds is changed first, never worked around in
+code.
 
 ## The core
 

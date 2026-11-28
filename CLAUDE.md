@@ -9,23 +9,18 @@ tidied once the work lands or is dropped. It runs: a fix and a change
 are carried through to their landing by the walkthroughs of the
 `check-tools` layer.
 
-The design is in boomdrivedev/blueprints: the capture design,
-`design/capture/design.md`, section "Launching: flume", and its plan,
-`plan.md` beside it (decision 12, steps L1 to L4, and P6 and C7 where it
-meets millpond and crew). flume's statement,
-`design/flume/requirements.md`, is written and ruled, and amended as
-the operator rules (plan step L1). This repository cites the
-statement's clauses by number and never restates them. Where the site
-and the design disagree, the design wins.
+The design is in Boom: the claims that bind flume, which
+`boom query --repository flume` gives, and the narratives that include
+them. Where the site and Boom disagree, Boom wins.
 
 ## The family
 
 **The family.** This tool works with the others of the Boomdrive
 family: sluice (the merge queue), Flume (places and their agents),
-Boomdrive (the runner), timber, weir and boom. Each tool's statement is
-in boomdrivedev/blueprints, `design/<tool>/requirements.md`. Before
-designing or fixing a behavior here, look at how the related tools do
-the same thing, in their code and their statements: readiness,
+Boomdrive (the runner), timber, weir and boom. Each tool's claims are
+in Boom: `boom query --repository <tool>`. Before designing or fixing a
+behavior here, look at how the related tools do the same thing, in
+their code and their claims: readiness,
 configuration, credentials, retries, what a place is. Where two tools do
 one thing, reconcile them into one design with one owner the others call
 or cite, and say so in the design. Never fix one tool alone when the
@@ -42,20 +37,15 @@ Never edit a spec file directly.
 
 ## Rules
 
-The rules are in `docs/architecture/`: `core.md` binds wherever a change
-is made, and an area page, when one exists, binds the paths its
-frontmatter names. Each rule of `core.md` is one sentence; its details,
-what it rules out, what it leaves open and its sources, are on
-`core-details.md`, which `.claude/rules/` loads once a file under
-`docs/architecture/` is read, so a session's rules stay under 100,000
-characters (core.61). The decisions behind them are `docs/adr/`, one
-MADR record each, proposed until the operator's yes. A design or a
-commit that relies on a rule cites its id; one that departs from a rule
-says which and why. Where `docs/architecture/` and the narrative docs
-disagree, `docs/architecture/` wins. A rule is sent to `core.md` or its
-area page with an id, the next free number in its area, and its details
-to `core-details.md`, both amended in the same commit as the decision
-that changes it.
+**Rules.** flume's rules and decisions are claims in Boom, and this
+repository keeps none of its own. Before you change a file, read the
+claims that bind it: `boom query --path flume:<file>`, or
+`boom search <words>`. A design or a commit that relies on a claim
+names it. One that departs from a claim names it and says why. A new
+rule or decision is proposed to Boom as a claim, with `boom propose`,
+naming its provenance. A change to one is a new version of the claim
+that covers it. The claim stays proposed until the person accepts it in
+Boom. Where Boom and the narrative docs disagree, Boom wins.
 
 ## Checks
 
@@ -72,10 +62,11 @@ branch requires:
 
 Run suites through sluice, so the agents on this host take turns under
 its bound, against your place's base, `<base>` here: the branch your
-place was cut from and your work lands on (sluice S66: a session runs
-its branch's checks). `sluice exec <base>` runs the gate's checks,
-which a change's verify stage runs once and no task of a change runs
-(record 0054); while iterating, `sluice exec <base> -- moon run
+place was cut from and your work lands on, since a session runs its
+branch's checks. `sluice exec <base>` runs the gate's checks, which a
+change's verify stage runs once and no task of a change runs
+(`one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify`);
+while iterating, `sluice exec <base> -- moon run
 <project>:<task>`. A place on a bolt so runs the bolt's `check-fast`
 and leaves `check-tools` to the bolt's merge onto main; a place on main
 runs both. A task line names the base the same way, `sluice exec <base>
@@ -87,7 +78,7 @@ names it, and beside it a quick, narrow call, `cargo check` or one unit
 test, is fine to run directly. `devenv shell -- moon run :#check-fast` runs
 the fast layer, `:#check-tools` the tools layer; `site-build` runs the
 site's build, `prose` Vale over the pages and the README for their
-writers, which no check runs (core.21; record 0074), `lint` the workspace's clippy, `disk` what `target/` has grown to, and `moon run
+writers, which no check runs (`no-task-reads-markdown`), `lint` the workspace's clippy, `disk` what `target/` has grown to, and `moon run
 <crate>:test` one crate's tests (`seams`, `core`, `fakes`,
 `conformance`, `flume`). The site's own notes are `site/README.md`.
 
@@ -98,7 +89,7 @@ writers, which no check runs (core.21; record 0074), `lint` the workspace's clip
 each approved by name, so a session in a trusted folder starts them
 unasked. devenv writes `.mcp.json` and `.claude/settings.json` on
 entering the shell, and as a place's readiness sources it, and git
-ignores both (boomdrivedev/boomdrive's record 0022): a Claude Code setting
+ignores both (boomdrive's `boomdrives-devenv-declares-its-mcp-servers`): a Claude Code setting
 of the repository's goes into devenv's options, never into those files.
 OpenSpec's skills and commands under `.claude/` are tracked as the
 pinned OpenSpec writes them (`openspec init --tools claude --profile
@@ -112,5 +103,3 @@ Conventional Commits subjects, scope the part of the tree touched; the
 commit-msg hook refuses any other, and the pre-commit hook runs treefmt
 and, when a Rust file or the cargo manifests change, clippy, in every
 worktree (`root:hooks`).
-
-@docs/architecture/core.md

@@ -112,7 +112,6 @@ gives them.
 | `plugins/claude` | flume's Claude Code plugin, the project `plugin-claude` |
 | `plugins/herdr` | flume's herdr plugin, the project `plugin-herdr` |
 | `flake.nix`, `nix/` | the flake: flume's package for each platform and the `services.flume` module for nix-darwin and NixOS, the project `nix` |
-| `docs/architecture/`, `docs/adr/` | the rules and the decisions behind them |
 | `site/` | the project `site`: the site, Astro with Starlight; its diagrams are drawn at build time (`site/README.md`) |
 | `docs/diagrams/` | the README's diagram, generated from the site's |
 | `devenv.nix` | the shell: moon through proto, Vale, bun, and Playwright with its Chromium |

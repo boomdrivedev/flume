@@ -1,1 +1,0 @@
-../../docs/architecture/core-details.md
