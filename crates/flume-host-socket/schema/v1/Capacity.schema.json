@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "flume host's capacity: the host's agents running, its bound and its room, and each of its streams.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["running", "bound", "room", "streams"],
+  "properties": {
+    "running": {
+      "description": "The host's agents running.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "bound": {
+      "description": "How many agents may run at once on the host, or null where the host has no bound.",
+      "type": ["integer", "null"],
+      "minimum": 1
+    },
+    "room": {
+      "description": "How many more agents may start on the host: its bound less its agents running, 0 at the least, or null where the host has no bound.",
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "streams": {
+      "description": "Each stream of the host.",
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "$ref": "shared.schema.json#/$defs/stream"
+      }
+    }
+  },
+  "examples": [
+    {
+      "running": 3,
+      "bound": 4,
+      "room": 1,
+      "streams": [
+        {
+          "name": "default",
+          "priority": 0,
+          "running": 1,
+          "bound": null,
+          "room": null
+        },
+        {
+          "name": "work",
+          "priority": 10,
+          "running": 2,
+          "bound": 2,
+          "room": 0
+        }
+      ]
+    },
+    {
+      "running": 1,
+      "bound": null,
+      "room": null,
+      "streams": [
+        {
+          "name": "default",
+          "priority": 0,
+          "running": 1,
+          "bound": null,
+          "room": null
+        }
+      ]
+    }
+  ]
+}

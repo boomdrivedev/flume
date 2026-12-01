@@ -1,0 +1,27 @@
+[package]
+name = "flume-host-socket"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The schema of flume host's socket, closed JSON Schema in weir's form, one folder for each version, and the Rust that weir's generator writes from it."
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# The derive that weir's generated Rust gives each message, LiveStore's
+# `Event`, under its name `v<N>.<Name>`, which the socket's frame names
+# (each-stores-events-have-one-schema-and-one-generator).
+livestore-schema.workspace = true
+
+[dev-dependencies]
+# weir's reader and check, which hold the schema to weir's store form and
+# the committed Rust to what weir's generator writes from it, so the gate
+# needs no `weir` binary and no Node.
+weir-schema.workspace = true
+# Holds each example, and each instance the tests make, to its message's
+# JSON Schema of draft 2020-12, with the version's files alone.
+jsonschema.workspace = true
+
+[lib]
+doctest = false

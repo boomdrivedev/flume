@@ -75,6 +75,7 @@ as the readiness and `sluice release` as the teardown, and reads no
 | Crate | What it holds |
 |---|---|
 | `flume-events` | flume's store's schema, one folder for each version in weir's form, the Rust that weir writes from it, and the places its events make |
+| `flume-host-socket` | the schema of flume host's socket, one folder for each version in weir's form, and the Rust that weir writes from it |
 | `flume-seams` | the seams' interfaces and the types they share: held state, kinds, settings, ends |
 | `flume-core` | the core: launch, start, settle, submit, deliver, tidy, and every caller's act |
 | `flume-fakes` | a fake of every seam, for the core's tests |

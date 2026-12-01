@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "The definitions that version 1's messages share.",
+  "$defs": {
+    "stream": {
+      "description": "One stream of the host: its name, its priority, its agents running, its bound and its room.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "priority", "running", "bound", "room"],
+      "properties": {
+        "name": {
+          "description": "The stream's name, as the host's configuration declares it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "priority": {
+          "description": "The stream's priority.",
+          "type": "integer"
+        },
+        "running": {
+          "description": "The stream's agents running.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "bound": {
+          "description": "How many of the stream's agents may run at once, or null where the stream has no bound.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "room": {
+          "description": "How many more of the stream's agents may start: its bound less its agents running, 0 at the least, or null where the stream has no bound.",
+          "type": ["integer", "null"],
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
