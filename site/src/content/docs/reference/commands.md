@@ -29,6 +29,7 @@ sidebar:
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
 | `flume open [<session>]` | Show a session of a stream's, by the session's name, in its stream's view: a window its terminal app opens, its multiplexer's own app, or the line to run. |
 | `flume relay <place>` | Relay the place's live agent's terminal to a program that carries a person's screen and keys: the screen out and the person's input in, as JSON lines. |
+| `flume host attach --cloud <address> <code>` | Attach this host to an account of a cloud by the attach code its page shows, and write that account's `host.toml` beside flume's configuration. |
 | `flume mcp` | Serve flume's status, and its `message`, `launch`, `wake`, `hibernate` and `resume`, over MCP on standard input and output. |
 | `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for. |
 | `flume ack started`, `flume ack received` | From an agent flume started: it started, or it received a prompt. |
@@ -740,6 +741,64 @@ beside the task, so a stop is decided while a readiness runs, and its
 outcome comes back to the task. A change of a place's tables wakes its
 task, whoever committed it. An act of no one place, and each settle of
 the watch, runs while no place's task does.
+
+### `flume host attach`
+
+```sh
+flume host attach --cloud <address> <code> [--new-key]
+```
+
+Attaches this host to an account of a cloud by the attach code the
+cloud's page shows beside the command, and exits. It starts nothing and
+reads no place. The code lapses in minutes, and one attach spends it.
+
+A host is attached to as many accounts as it is given codes for, each
+through a `host.toml` and a key of its own:
+`$XDG_CONFIG_HOME/flume/accounts/<account>/host.toml`, the folder named
+by the account's id. An attach for another account adds that account,
+and leaves each account the host is attached to as it was.
+
+Before it sends the code it checks the host, in this order, so a
+refusal spends no code:
+
+1. the address names a cloud's origin: `https`, or `http` for
+   `localhost`, `127.0.0.1` or `[::1]` alone;
+2. each account's `host.toml` was written by an attach and reads; a
+   `host.toml` a person wrote is left as it is;
+3. the `accounts` folder is there, or is made;
+4. the host has a credential store, and the store reads the key it
+   keeps for each account of that cloud;
+5. the machine has a name.
+
+The host's key for an account is a key pair made on the host. Its
+private half lies in the host's credential store alone, under the name
+of that account's `host.toml` path: on macOS, the user's keychain. Any
+other operating system is refused, naming it. The attach sends the code
+with the key kept for each account of that cloud in turn: the cloud
+takes it with the key of the account the code is for, so an attach
+again stays the same host, and it refuses each other account's key.
+Where it takes none, the attach sends a key made new, for an account the
+host is not attached to. `--new-key` sends a key made new at once, in
+place of the one kept for the code's account. A key made new is kept
+only once the cloud takes it, so a refused attach leaves every key as it
+was.
+
+The attach makes one try with each key. Once the cloud attaches the
+host, the command keeps the key and writes that account's `host.toml`
+whole: the host's id, its account, the cloud's origin, each drive, and
+each key of a tool's own that the account's earlier file held. It
+writes no other file, and copies nothing from one account's file to
+another's. Where the cloud attached the host and its key could not be
+kept, or its file could not be written, the refusal says so, and a new
+code attaches it again.
+
+With `--json` the answer is
+`{"attached":{"host":"hst-…","account":"…","cloud":"https://…","drives":[{"id":"…","name":"…"}],"file":"…/flume/accounts/<account>/host.toml"}}`,
+a drive's `name` left out where the cloud gave none. A refusal is
+`{"refused":{"refusal":{"reason":"…"}}}`, with the cloud's words or
+the check that failed. No answer holds the code. It exits `0` once the
+host is attached, `1` when refused, and `2` for a usage error: no
+address or no code, an option it does not take, or `--every`.
 
 ## `flume store`
 

@@ -12,6 +12,7 @@
 //! 6, 10). It reads no file a host writes for an account's reading (184).
 //! No tool is named here (core.1).
 
+pub mod attach;
 pub mod config;
 pub mod history;
 pub mod process;
@@ -260,6 +261,15 @@ pub fn this_caller() -> Result<Caller, String> {
     })
 }
 
+/// The machine's own name, from `gethostname` through nix, which telemetry
+/// gives as `host.name` and an attach gives the cloud as the machine's
+/// name; empty where the host gives none.
+pub fn machine_name() -> String {
+    nix::unistd::gethostname()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// A process's start, as the host gives it, which no other process with
 /// its id has had while it lives; none where it is not running.
 #[cfg(target_os = "macos")]
@@ -489,5 +499,19 @@ impl Host for RealHost {
                 panic!("the room lock {} cannot be taken: {error}", path.display())
             });
         RoomGuard::new(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_machine_name_is_the_hosts_name() {
+        // The name `hostname` prints, whole, however long.
+        let printed = std::process::Command::new("hostname")
+            .output()
+            .expect("hostname runs");
+        let name = String::from_utf8_lossy(&printed.stdout).trim().to_string();
+        assert!(!name.is_empty());
+        assert_eq!(super::machine_name(), name);
     }
 }

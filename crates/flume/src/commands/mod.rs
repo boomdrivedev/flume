@@ -10,10 +10,10 @@
 pub mod launch;
 pub mod mcp;
 pub mod place;
-mod print;
+pub(crate) mod print;
 pub mod relay;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use flume_core::{Answer, Answering, Asked, Engine, KindsLock, LockOf, Request, Retry, WaitFor};
 use flume_seams::{
     read_span, AgentState, DriveStore, EndKey, HoldOn, Launch, PlaceId, Reading, StopKind,
@@ -51,6 +51,37 @@ struct Cli {
     repository: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
+}
+
+/// What `flume host` does other than keep watch.
+// Each doc comment below is the command's help, which cites nothing
+// (flumes-pages-and-help-speak-to-any-hosts-operator); the attach is the
+// one of a-host-has-no-runner, and its rules are in host/attach.rs.
+#[derive(Debug, Subcommand, Serialize, Deserialize)]
+enum HostCommand {
+    /// Attach this host to an account of a cloud by the attach code that
+    /// its page shows, and exit.
+    ///
+    /// The host is checked first, so that a refusal spends no code. An
+    /// account that the host is attached to is sent the key kept for it,
+    /// and another account is sent a key of its own, kept once the cloud
+    /// takes it, so the host stays attached to each account. Once the
+    /// cloud attaches the host, that account's `host.toml` is written
+    /// under `accounts/<account>/` beside flume's configuration, the one
+    /// file the attach writes, and nothing is started.
+    Attach {
+        /// The cloud's address, as its page shows it.
+        #[arg(long, value_name = "ADDRESS")]
+        cloud: String,
+        /// The attach code the cloud's page shows. It lapses in minutes,
+        /// and one attach spends it.
+        code: String,
+        /// Send a new key in place of the one kept for the code's account.
+        /// Once the cloud takes it, the account holds a new host, and the
+        /// key is kept in place of the earlier one.
+        #[arg(long)]
+        new_key: bool,
+    },
 }
 
 #[derive(Debug, Subcommand, Serialize, Deserialize)]
@@ -216,13 +247,17 @@ enum Command {
     /// The host's resident, run by the host's service manager: keep watch
     /// over the host until stopped, settling the places where something
     /// is pending at once, at each change its subscription to the merge
-    /// queue's resident hears, and every `--every` where it heard none
-    /// (208, 225; record 0082).
+    /// queue's resident hears, and every `--every` where it heard none.
+    /// `flume host attach` attaches the host to a cloud instead.
+    // The help cites nothing; the attach is a-host-has-no-runner's.
+    #[command(args_conflicts_with_subcommands = true)]
     Host {
         /// The watch's bound, as `<n>`, `<n>s`, `<n>m` or `<n>h`: the
         /// longest it goes between settles.
         #[arg(long, default_value = "60s")]
         every: String,
+        #[command(subcommand)]
+        attach: Option<HostCommand>,
     },
     /// From an agent flume started: its stage cannot deliver without an
     /// answer, or found work, its end going to the place's recipients, or
@@ -1003,7 +1038,34 @@ fn outcome_of(
     request: &str,
     hosted: Option<&Build>,
 ) -> Outcome {
-    if let Command::Host { every } = &cli.command {
+    if let Command::Host {
+        attach:
+            Some(HostCommand::Attach {
+                cloud,
+                code,
+                new_key,
+            }),
+        ..
+    } = &cli.command
+    {
+        // "host attach takes the cloud's address and a code": `--new-key`
+        // and `--json` are its only options, so the global `--repository`,
+        // which an attach reads nothing by, is a usage error that sends
+        // nothing (flume-host-attach-takes-json-and-exits-0-1-or-2).
+        if cli.repository.is_some() {
+            let error = Cli::command().error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "the argument '--repository <DIR>' cannot be used with 'flume host attach'",
+            );
+            return Outcome {
+                text: error.render().to_string(),
+                usage: true,
+                code: u8::try_from(error.exit_code()).unwrap_or(2),
+            };
+        }
+        return printed(&attach_host(cloud, code, *new_key), cli.json);
+    }
+    if let Command::Host { every, .. } = &cli.command {
         let hosted = read_span(every)
             .and_then(|bound| match bound {
                 0 => Err(format!(
@@ -1123,6 +1185,28 @@ fn outcome_of(
     }
     let answer = act(&cli, env, build, request).unwrap_or_else(Answer::refused);
     printed(&answer, cli.json)
+}
+
+/// `flume host attach`: the host attached to an account of the cloud at
+/// `cloud` by `code`, each key in the host's credential store and each
+/// account's attachment under flume's configuration folder, for the
+/// machine's own name; no core is built and no place read.
+fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
+    use crate::host::attach;
+    let accounts = match attach::accounts() {
+        Ok(accounts) => accounts,
+        Err(reason) => return Answer::refused(reason),
+    };
+    let store = weir_attach::credential_store();
+    attach::attach(
+        cloud,
+        code,
+        new_key,
+        &accounts,
+        &crate::host::machine_name(),
+        &attach::TheCloud,
+        store.as_deref().map_err(Clone::clone),
+    )
 }
 
 /// The core's answer to the command, or the refusal naming what kept it
@@ -1592,6 +1676,124 @@ mod tests {
             assert_eq!(outcome.code, 1, "{words:?}: {}", outcome.text);
             assert!(!outcome.usage, "{words:?}");
             assert!(outcome.text.starts_with("refused: "), "{}", outcome.text);
+        }
+    }
+
+    #[test]
+    fn host_help_cites_nothing() {
+        // The help is output for any host's operator: no clause's or
+        // record's number, and no claim's name.
+        use clap::CommandFactory;
+        let mut cli = Cli::command();
+        let host = cli.find_subcommand_mut("host").expect("flume host");
+        let mut helps = vec![host.render_long_help().to_string()];
+        let attach = host
+            .find_subcommand_mut("attach")
+            .expect("flume host attach");
+        helps.push(attach.render_long_help().to_string());
+        for help in helps {
+            for (at, _) in help.match_indices('(') {
+                let next = help[at + 1..].chars().next();
+                assert!(
+                    !next.is_some_and(|next| next.is_ascii_digit()),
+                    "a number at {at}: {help}"
+                );
+            }
+            assert!(!help.contains("record"), "{help}");
+            for word in help.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
+                assert!(
+                    word.trim_start_matches('-').matches('-').count() < 3,
+                    "a claim's name {word}: {help}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn host_attach_with_no_code() {
+        // "host attach takes the cloud's address and a code": a usage
+        // error, before any check or call.
+        let outcome = run(
+            ["flume", "host", "attach", "--cloud", "http://127.0.0.1:9"],
+            &|_| None,
+            &|| panic!("the core is built"),
+        );
+        assert_eq!(outcome.code, 2, "{}", outcome.text);
+        assert!(outcome.usage, "{}", outcome.text);
+    }
+
+    #[test]
+    fn host_attach_with_every() {
+        // A watch's bound given to the attach is a usage error, on either
+        // side of the subcommand.
+        for words in [
+            [
+                "flume",
+                "host",
+                "attach",
+                "--every",
+                "5s",
+                "--cloud",
+                "http://127.0.0.1:9",
+                "ac-1",
+            ]
+            .as_slice(),
+            [
+                "flume",
+                "host",
+                "--every",
+                "5s",
+                "attach",
+                "--cloud",
+                "http://127.0.0.1:9",
+                "ac-1",
+            ]
+            .as_slice(),
+        ] {
+            let outcome = run(words.iter().copied(), &|_| None, &|| {
+                panic!("the core is built")
+            });
+            assert_eq!(outcome.code, 2, "{words:?}: {}", outcome.text);
+            assert!(outcome.usage, "{words:?}: {}", outcome.text);
+        }
+    }
+
+    #[test]
+    fn host_attach_with_a_repository() {
+        // `--new-key` and `--json` are the attach's only options: the
+        // global `--repository`, on either side of the subcommand, is a
+        // usage error, before the address is checked or the cloud called.
+        for words in [
+            [
+                "flume",
+                "--repository",
+                "/nonexistent",
+                "host",
+                "attach",
+                "--cloud",
+                "not-an-origin",
+                "ac-1",
+                "--json",
+            ]
+            .as_slice(),
+            [
+                "flume",
+                "host",
+                "attach",
+                "--repository",
+                "/nonexistent",
+                "--cloud",
+                "http://127.0.0.1:9",
+                "ac-1",
+            ]
+            .as_slice(),
+        ] {
+            let outcome = run(words.iter().copied(), &|_| None, &|| {
+                panic!("the core is built")
+            });
+            assert_eq!(outcome.code, 2, "{words:?}: {}", outcome.text);
+            assert!(outcome.usage, "{words:?}: {}", outcome.text);
+            assert!(outcome.text.contains("--repository"), "{}", outcome.text);
         }
     }
 
