@@ -68,8 +68,8 @@ places on the host where something is pending first, unless a caller
 keeps watch over the host with `flume settle --every`. A place that
 waits only on an answer, its caller's word or a drop is not read then;
 the command that acts on it settles it.
-`flume status`, `flume list`, `flume prompt` and `flume mcp`
-only read, `flume status --line` and `flume hook status-line` among
+`flume status`, `flume list`, `flume prompt`, `flume store` and
+`flume mcp` only read, `flume status --line` and `flume hook status-line` among
 them. `flume open` and `flume relay` settle nothing, and `flume kinds
 lock` writes its lock and settles nothing.
 
@@ -695,6 +695,42 @@ then asks one thing:
 Either ask may name a `place` by its location, and ask each place's
 `line`. Status is read again after each settle, after each change heard
 in the merge queue, and after each change of flume's state folder.
+
+A client may instead ask `{"ask":"store"}`: flume host brings flume's
+store into line, answers one `{"document": {"store": …, "places": […]}}`
+line, and closes the connection. Where its store is not open, as when
+another process holds its folder, the answer is `{"error": <words>}`
+naming why, and status still answers.
+
+flume host leads flume's store of the host's drive. A host that is not
+attached serves one drive, its own, `local`, so the store is
+`flume_local`. flume host opens it at its start and brings it into line
+with each place's held state at once, after each settle, after each
+change of flume's state folder and at each `store` ask, one run at a
+time. A commit the store refuses is one line on flume host's standard
+error, and the next run tries again.
+
+## `flume store`
+
+```sh
+flume store [--json]
+```
+
+flume's store of the host's drive, as flume host leads it: the store's
+id, `flume_local` on a host that is not attached, and each place it
+holds. flume host brings the store into line before it answers. With
+or without `--json`, it prints the document:
+
+```json
+{"store": "flume_local", "places": [{"id": "0af7…", "launch": {…}, "phase": "live", "stages": […], "questions": […], "ends": […]}]}
+```
+
+Each place's `id` is its id in the store, the `store_id` that
+`flume status` gives it: its trace's 32 hexadecimal digits, or for a
+document from before flume kept traces, the first 32 hexadecimal digits
+of the SHA-256 of its document's id. The command builds no core and
+opens no store. Where no flume host answers on its socket, it is
+refused, naming the socket and the host's service manager.
 
 ## `flume wait`
 

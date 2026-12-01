@@ -48,7 +48,19 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     tabs/<digest>.json              a place's tab
     workspaces/<digest>.json        a repository and base's workspace
     sessions/<digest>.json          a recipient's pane, found by its name
+  stores/<store>/                   flume's store of a drive, which flume host alone opens: flume_local on a host that is not attached
+    eventlog.db                     the store's events, kept by LiveStore's leader
+    state<hash>.db                  the tables the events make: places, stages, questions, ends, offers, leases and controls
+    leader.lock                     held while flume host has the store open
+    client-id                       the store's client, made at its first opening
 ```
+
+`stores/` holds flume's store for each drive its host serves, its
+events in the order flume made them and the places they make. flume
+host brings it into line with each place's held state, which stays the
+one record flume reads, so a person and a test can hold `flume store`
+against `flume status`. The store has no sync backend, and nothing of
+it leaves the host.
 
 `<place>` is the place's location with its leading `/` dropped and
 each `/` written `%`, one file name per place. Each act on a place
@@ -357,6 +369,7 @@ Each place:
 | Field | |
 |---|---|
 | `place`, `repository` | the place's location and its repository |
+| `store_id` | the place's id in flume's store, as `flume store` gives it: its trace's 32 hexadecimal digits, or the first 32 of the SHA-256 of its document's id where its document names no trace |
 | `kind`, `version`, `declared` | the kind, its version, and where it was declared: `flume`, `repository`, `launch`, or `host` for a source the host declares |
 | `identity` | the kind's identity as its launch read it, as `acme/review@2`; none for a place an earlier release launched |
 | `kind_from` | where the kind came from, as its launch read it, each field given only where it applies. `identity` gives its `source`, `name`, `version` and `spelled`, and `source` the source's name. A source the host declares gives `source_file` and `kind_dir`, the package's directory. The repository's gives `declaration_file`, `.config/flume.toml`, and `revision`, the base's, and a launch's `declaration_file`, the file's path. A package gives `hash`, and `lock_file`, the lock that recorded it: the repository's where it does, else the host's |
