@@ -191,6 +191,7 @@ fn kind_from() -> KindFrom {
 fn place_status() -> PlaceStatus {
     PlaceStatus {
         place: PlaceId::new("/r/places/fix--one"),
+        store_id: "0af7651916cd43dd8448eb211c80319c".into(),
         repository: "/r".into(),
         address: None,
         kind: "fix".into(),
@@ -1796,6 +1797,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "status.places[].phase.over.over.landed",
             "status.places[].phase.over.over.landed.commit",
             "status.places[].place",
+            "status.places[].store_id",
             "status.places[].priority",
             "status.places[].stream",
             "status.places[].stream.from",
@@ -3304,10 +3306,13 @@ fn the_terminals_answers_in_status(_: &()) -> Outcome {
     );
     let json = serde_json::to_value(&host).map_err(|error| error.to_string())?;
     for at in 0..2 {
-        let keys: Vec<&str> = json["terminals"][at]
+        // The fields as a set: the JSON form keeps them in the order
+        // written.
+        let mut keys: Vec<&str> = json["terminals"][at]
             .as_object()
             .map(|answer| answer.keys().map(String::as_str).collect())
             .unwrap_or_default();
+        keys.sort_unstable();
         ensure_eq!(
             (json["terminals"][at]["watch"].as_str(), keys),
             (Some("none"), vec!["kept", "profile", "watch"]),

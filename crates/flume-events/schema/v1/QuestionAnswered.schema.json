@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The answer that flume took for a question: its words, who gave it and when.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "question", "words", "by", "at"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    },
+    "words": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 8000
+    },
+    "by": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "question": "stage/code/1/ended-short",
+      "words": "local, as sluice names it.",
+      "by": "design",
+      "at": "2026-11-30T09:30:00Z"
+    },
+    {
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "lease": {
+        "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+        "number": 1
+      },
+      "question": "stages#1",
+      "words": "retry",
+      "by": null,
+      "at": "2026-11-30T09:31:00Z"
+    }
+  ]
+}

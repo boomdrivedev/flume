@@ -108,7 +108,7 @@ gives them.
 
 | path | what |
 |---|---|
-| `crates/` | the crates, each a moon project: `flume-seams` (`seams`), `flume-core` (`core`), `flume-fakes` (`fakes`), `flume-conformance` (`conformance`) and the binary `flume` (`flume`), whose `tests/profiles/stand-in/` stands in for Claude Code |
+| `crates/` | the crates, each a moon project: `flume-events` (`events`), `flume-seams` (`seams`), `flume-core` (`core`), `flume-fakes` (`fakes`), `flume-conformance` (`conformance`) and the binary `flume` (`flume`), whose `tests/profiles/stand-in/` stands in for Claude Code |
 | `plugins/claude` | flume's Claude Code plugin, the project `plugin-claude` |
 | `plugins/herdr` | flume's herdr plugin, the project `plugin-herdr` |
 | `flake.nix`, `nix/` | the flake: flume's package for each platform and the `services.flume` module for nix-darwin and NixOS, the project `nix` |

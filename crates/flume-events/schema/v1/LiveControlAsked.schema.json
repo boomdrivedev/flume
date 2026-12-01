@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A live control, by its id: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.",
+  "x-permission": "fw.hosts.manage",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "control", "at"],
+  "properties": {
+    "id": {
+      "$ref": "shared.schema.json#/$defs/launch_id"
+    },
+    "control": {
+      "$ref": "shared.schema.json#/$defs/control_act"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    }
+  },
+  "examples": [
+    {
+      "id": "ctl-0001",
+      "control": {
+        "act": "pause",
+        "stream": "default"
+      },
+      "at": "2026-11-30T09:00:00Z"
+    },
+    {
+      "id": "ctl-0002",
+      "control": {
+        "act": "reprioritise",
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "priority": 5
+      },
+      "at": "2026-11-30T09:01:00Z"
+    },
+    {
+      "id": "ctl-0003",
+      "control": {
+        "act": "move",
+        "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "stream": "fast"
+      },
+      "at": "2026-11-30T09:02:00Z"
+    }
+  ]
+}

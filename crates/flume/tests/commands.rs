@@ -1790,3 +1790,111 @@ fn host_attach_refuses_a_host_toml_a_person_wrote() {
     );
     assert_eq!(std::fs::read_to_string(&file).expect("host.toml"), written);
 }
+
+#[test]
+fn store_asks_flume_host() {
+    // The command-line spec's "Asked through the resident": a place
+    // launched on a scratch host whose flume host runs is in flume's store
+    // `flume_local` under the store_id status gives it, the store brought
+    // into line before the answer (each-tool-keeps-its-own-store-for-each-drive).
+    let host = Host::new("store-asked");
+    let repository = repository("store-asked", None);
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        &repository.dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let status = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    let store_id = status.json()["status"]["places"][0]["store_id"]
+        .as_str()
+        .expect("status gives the place's store_id")
+        .to_string();
+    let store = host.flume(&repository.dir, &["store", "--json"], &[]);
+    assert_eq!(store.code, 0, "{}", store.text);
+    let document = store.json();
+    assert_eq!(document["store"], json!("flume_local"), "{document}");
+    let places = document["places"].as_array().expect("the store's places");
+    assert_eq!(places.len(), 1, "{document}");
+    assert_eq!(places[0]["id"], json!(store_id), "{document}");
+    assert_eq!(places[0]["launch"]["kind"], json!("fix"), "{document}");
+    // Without --json, the same document.
+    let person = host.flume(&repository.dir, &["store"], &[]);
+    assert_eq!(person.code, 0, "{}", person.text);
+    assert_eq!(person.json(), document);
+    assert!(
+        host.state().join("stores/flume_local").is_dir(),
+        "flume host keeps no store's folder"
+    );
+}
+
+#[test]
+fn store_with_no_flume_host_is_refused() {
+    // The command-line spec's "No flume host": refused, its words naming
+    // the socket and the host's service manager, and no store's folder
+    // made (reads-go-through-the-resident).
+    let host = Host::new("store-alone");
+    std::fs::create_dir_all(host.state()).expect("flume's state folder");
+    let output = host
+        .command(
+            Path::new(env!("CARGO_BIN_EXE_flume")),
+            &host.scratch.root,
+            &[],
+        )
+        .args(["store", "--json"])
+        .output()
+        .expect("flume runs");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_ne!(output.status.code(), Some(0), "{text}");
+    let answer: Answer = serde_json::from_str(text.trim()).expect("the refusal's JSON");
+    let reason = answer.refusal().expect("a refusal").to_string();
+    assert!(
+        reason.contains(".sock") && reason.contains("service manager"),
+        "{reason}"
+    );
+    assert!(
+        !host.state().join("stores").exists(),
+        "a store's folder was made"
+    );
+}
+
+#[test]
+fn a_store_ask_names_a_store_another_holds() {
+    // The command-line spec's "A store that is not open": flume host runs
+    // while another process holds its store's folder, so the store ask is
+    // refused naming the folder, and status still answers.
+    use std::os::fd::AsRawFd as _;
+    let host = Host::new("store-held");
+    let folder = host.state().join("stores/flume_local");
+    std::fs::create_dir_all(&folder).expect("the store's folder");
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join("leader.lock"))
+        .expect("the store's lock");
+    // SAFETY: flock on a descriptor this test holds open.
+    assert_eq!(
+        unsafe { libc_flock(lock.as_raw_fd()) },
+        0,
+        "the test takes the store's lock"
+    );
+    let repository = repository("store-held", None);
+    let store = host.flume(&repository.dir, &["store", "--json"], &[]);
+    assert_ne!(store.code, 0, "{}", store.text);
+    let reason = store.answer().refusal().expect("a refusal").to_string();
+    assert!(reason.contains(&folder.display().to_string()), "{reason}");
+    let status = host.flume(&repository.dir, &["status", "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    drop(lock);
+}
+
+/// Takes an exclusive lock on the open file `fd` without waiting.
+unsafe fn libc_flock(fd: i32) -> i32 {
+    nix::libc::flock(fd, nix::libc::LOCK_EX | nix::libc::LOCK_NB)
+}

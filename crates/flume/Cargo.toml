@@ -36,6 +36,15 @@ chrono-tz.workspace = true
 opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true
 opentelemetry-otlp.workspace = true
+# flume's events, which the drive store's profile commits and reads.
+flume-events = { path = "../flume-events" }
+# LiveStore's Rust client, the drive store's one profile: its store, the
+# leader that keeps a store's events in a folder, and the schema its
+# tables and materializers are built with
+# (the-shared-framework-is-livestore-and-effect).
+livestore.workspace = true
+livestore-sync.workspace = true
+livestore-schema.workspace = true
 
 [features]
 # The profiles' tests against the tools the tree pins, the check-tools
@@ -67,7 +76,7 @@ required-features = ["live"]
 flume-conformance = { path = "../flume-conformance" }
 flume-fakes = { path = "../flume-fakes" }
 memchr = "2"
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 command-fds = "0.3.3"
 nix = { version = "0.31", features = ["fs"] }

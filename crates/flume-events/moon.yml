@@ -1,0 +1,25 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+# flume's store's schema: its JSON Schema, one folder for each version, the
+# Rust that weir writes from it, and the events and the places they make.
+# Each check is one task, in the fast layer.
+language: 'rust'
+layer: 'library'
+dependsOn: []
+
+tasks:
+  format:
+    command: 'cargo fmt --check -p flume-events'
+    inputs: ['/crates/flume-events/**/*', '/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  lint:
+    command: 'cargo clippy -p flume-events --all-targets -- -D warnings'
+    inputs: ['/crates/flume-events/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  test:
+    command: 'cargo test -p flume-events'
+    inputs: ['/crates/flume-events/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}

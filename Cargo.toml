@@ -1,10 +1,11 @@
-# flume's crates: the seams, the core over them, the fakes, the
-# conformance suite and the binary. Each is a moon project of its own
+# flume's crates: the events of flume's store, the seams, the core over
+# them, the fakes, the conformance suite and the binary. Each is a moon project of its own
 # (core.21), and a profile's crate is added to `members` by the unit that
 # writes it.
 [workspace]
 resolver = "2"
 members = [
+  "crates/flume-events",
   "crates/flume-seams",
   "crates/flume-fakes",
   "crates/flume-conformance",
@@ -25,19 +26,33 @@ license = "MIT"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # weir's crates, taken at one revision of weir's main, def4ff5, the one
-# that holds weir-attach, and moved together by a chore when weir changes
-# (core.4, core.22, core.42): the kind format, the engine that ticks a
-# statechart kind, the delivery form and the pack that holds a store of
-# deliveries to it; weir-attach, the family's one crate for the host's
-# attachment, its host.toml, its key and the calls the key signs
-# (a-host-has-no-runner); and weir-bounded, for the Halt that the attach
-# call takes.
+# that holds weir-attach and weir-schema, and moved together by a chore
+# when weir changes (core.4, core.22, core.42): the kind format, the
+# engine that ticks a statechart kind, the delivery form and the pack that
+# holds a store of deliveries to it; weir-attach, the family's one crate
+# for the host's attachment, its host.toml, its key and the calls the key
+# signs (a-host-has-no-runner); and weir-bounded, for the Halt that the
+# attach call takes.
 weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
 weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
 weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
 weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
 weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
 weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
+# weir's generator and check of a store's schema, at the revision of
+# weir's other crates: flume-events holds its committed Rust to what it
+# writes (each-stores-events-have-one-schema-and-one-generator).
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
+# LiveStore's Rust client, at livestore-contrib's revision that weir's tests
+# build against: no crate of it is on crates.io, so each is taken by that
+# revision (the-shared-framework-is-livestore-and-effect).
+livestore-schema = { git = "https://github.com/livestorejs/livestore-contrib", rev = "a5346d4ac60f9046f39a10353dbe199e20703e39" }
+livestore = { git = "https://github.com/livestorejs/livestore-contrib", rev = "a5346d4ac60f9046f39a10353dbe199e20703e39" }
+livestore-sync = { git = "https://github.com/livestorejs/livestore-contrib", rev = "a5346d4ac60f9046f39a10353dbe199e20703e39" }
+# JSON Schema of draft 2020-12, at weir's version, with no feature that
+# resolves a `$ref` by fetching it: an event is checked with its version's
+# files alone.
+jsonschema = { version = "0.60", default-features = false }
 # flume host's tokio edge (record 0082): its runtime, its timers, the
 # socket of the merge queue's resident and the signals that stop it; its
 # tasks tracked and cancelled by tokio-util's TaskTracker and

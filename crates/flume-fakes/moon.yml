@@ -5,7 +5,7 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 # one task, in the fast layer.
 language: 'rust'
 layer: 'library'
-dependsOn: [seams]
+dependsOn: [events, seams]
 
 tasks:
   format:
@@ -15,11 +15,11 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p flume-fakes --all-targets -- -D warnings'
-    inputs: ['/crates/flume-fakes/**/*', '/crates/flume-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/flume-fakes/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   test:
     command: 'cargo test -p flume-fakes'
-    inputs: ['/crates/flume-fakes/**/*', '/crates/flume-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/flume-fakes/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}

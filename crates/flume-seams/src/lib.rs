@@ -1,4 +1,5 @@
-//! The eight seams of Part B of flume's statement, one trait each, the
+//! The nine seams of Part B of flume's statement, the drive store among
+//! them, one trait each, the
 //! types they pass, and git's history, the host's facts and the
 //! telemetry the core hands its signals to beside them (section 9, 216).
 //! A profile depends on this crate alone, so it implements its interface
@@ -7,6 +8,7 @@
 
 mod agent;
 mod change;
+mod drive;
 mod held;
 mod history;
 mod host;
@@ -23,6 +25,7 @@ mod window;
 
 pub use agent::*;
 pub use change::*;
+pub use drive::*;
 pub use held::*;
 pub use history::*;
 pub use host::*;

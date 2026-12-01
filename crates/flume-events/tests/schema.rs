@@ -1,0 +1,114 @@
+//! Version 1 of flume's store's schema, read through weir's own reader:
+//! each event with its one permission and the fields it requires
+//! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
+
+use std::path::PathBuf;
+use weir_schema::{check_schema, read_schema, Event, Form};
+
+fn version_one() -> Vec<Event> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
+    let tree = read_schema(&dir).unwrap_or_else(|error| panic!("the schema: {error}"));
+    let schema = check_schema(&tree, Form::Store).unwrap_or_else(|refusals| {
+        let lines: Vec<String> = refusals.iter().map(ToString::to_string).collect();
+        panic!("weir refuses the schema:\n{}", lines.join("\n"))
+    });
+    let numbers: Vec<u32> = schema
+        .versions
+        .iter()
+        .map(|version| version.number)
+        .collect();
+    assert_eq!(numbers, [1], "the schema's versions");
+    schema
+        .versions
+        .into_iter()
+        .next()
+        .expect("version 1")
+        .events
+}
+
+/// The fields an event's file requires.
+fn required(event: &Event) -> Vec<&str> {
+    event.schema["required"]
+        .as_array()
+        .map(|required| required.iter().filter_map(|name| name.as_str()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn version_one_holds_each_event_with_its_permission() {
+    let events = version_one();
+    let named = |name: &str| {
+        events
+            .iter()
+            .find(|event| event.name == name)
+            .unwrap_or_else(|| panic!("version 1 holds no {name}"))
+    };
+    let expected: [(&str, &str, &[&str]); 11] = [
+        ("PlaceLaunched", "fw.host.report", &["place", "lease"]),
+        ("PlacePhaseChanged", "fw.host.report", &["place", "lease"]),
+        ("PlaceRemoved", "fw.host.report", &["place", "lease"]),
+        ("StageChanged", "fw.host.report", &["place", "lease"]),
+        ("QuestionAsked", "fw.host.report", &["place", "lease"]),
+        ("QuestionAnswered", "fw.host.report", &["place", "lease"]),
+        ("EndRecorded", "fw.host.report", &["place", "lease"]),
+        (
+            "LaunchOffered",
+            "fw.launch.offer",
+            &["launch", "lease", "expires_at"],
+        ),
+        (
+            "LeaseTaken",
+            "fw.host.report",
+            &["launch", "lease", "place"],
+        ),
+        ("LiveControlAsked", "fw.hosts.manage", &["id", "control"]),
+        ("LiveControlAnswered", "fw.host.report", &["id", "done"]),
+    ];
+    let mut names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    names.sort_unstable();
+    let mut listed: Vec<&str> = expected.iter().map(|(name, _, _)| *name).collect();
+    listed.sort_unstable();
+    assert_eq!(names, listed, "version 1's events");
+    for (name, permission, fields) in expected {
+        let event = named(name);
+        assert_eq!(
+            event.permission.as_deref(),
+            Some(permission),
+            "{name}'s permission"
+        );
+        assert_eq!(event.event_name(), format!("v1.{name}"));
+        let required = required(event);
+        for field in fields {
+            assert!(required.contains(field), "{name} requires no {field}");
+        }
+    }
+}
+
+#[test]
+fn each_file_of_the_schema_is_built_in() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema/v1");
+    let mut on_disk: Vec<(String, String)> = std::fs::read_dir(&dir)
+        .expect("version 1's folder")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .map(|file| {
+            let text = std::fs::read_to_string(dir.join(&file)).expect("the file");
+            (file, text)
+        })
+        .collect();
+    on_disk.sort();
+    let mut built_in: Vec<(String, String)> = flume_events::schema::FILES
+        .iter()
+        .map(|held| (held.file.to_string(), held.text.to_string()))
+        .collect();
+    built_in.sort();
+    assert_eq!(built_in, on_disk);
+    for name in flume_events::Event::NAMES {
+        assert!(flume_events::schema::event_schema(name).is_some(), "{name}");
+    }
+}
