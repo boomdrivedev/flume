@@ -3,7 +3,7 @@
 //! status at each step of a place's life
 //! (each-tool-keeps-its-own-store-for-each-drive,
 //! flume-host-brings-flumes-store-into-line-with-the-held-state,
-//! the-cloud-learns-flumes-status-from-flumes-store).
+//! a-place-is-named-in-flumes-store-by-its-trace).
 
 use super::world::{kind, launch, launched, stage, World, CALLER, REPOSITORY};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -30,11 +30,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_removed_place,
         },
         Scenario {
-            name: "drive store: a document from before traces is held under the digest of its id",
-            cites: &["56", "102"],
-            run: a_document_from_before_traces,
-        },
-        Scenario {
             name: "drive store: one stage's change commits one StageChanged and nothing else",
             cites: &["56", "103"],
             run: one_stages_change,
@@ -53,6 +48,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "drive store: a refused commit is named, and the next run commits what it did not",
             cites: &["102", "103"],
             run: a_refused_commit_tried_again,
+        },
+        Scenario {
+            name: "drive store: a place whose commit is refused holds back no other, and the place after it is committed",
+            cites: &["102", "103"],
+            run: a_refused_place_holds_back_no_other,
         },
         Scenario {
             name: "drive store: a stop-short needing an answer is a question, then holds the answer and who gave it",
@@ -87,9 +87,15 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// The core brings the store into line, as a command's engine does.
+/// The core brings the store into line, as a command's engine does: each
+/// commit it made, or the words of each refusal.
 fn keep(world: &World, drive: &FakeDriveStore) -> Result<Vec<Vec<Event>>, String> {
-    world.engine().keep_drive(drive)
+    let kept = world.engine().keep_drive(drive)?;
+    if kept.refused.is_empty() {
+        Ok(kept.committed)
+    } else {
+        Err(kept.refused.join("; "))
+    }
 }
 
 /// The names of the events committed, in order.
@@ -103,9 +109,11 @@ fn status_places(world: &World) -> Result<Vec<PlaceFacts>, String> {
     let Answer::Status { places, .. } = world.engine().status(None) else {
         return Err("status answered otherwise".into());
     };
-    Ok(held_places(places.iter().map(facts_of_status).collect())
-        .into_values()
-        .collect())
+    Ok(
+        held_places(places.iter().filter_map(facts_of_status).collect())
+            .into_values()
+            .collect(),
+    )
 }
 
 /// The store brought into line, then held to give exactly the places
@@ -152,7 +160,11 @@ fn a_launch_reaches_the_store(_: &()) -> Outcome {
     let trace = held.trace.as_ref().ok_or("the launch named no trace")?;
     let place = one_place(&drive)?;
     ensure_eq!(place.id, trace.trace, "the place's id in the store");
-    ensure_eq!(status.store_id, trace.trace, "the store_id status gave");
+    ensure_eq!(
+        status.store_id.as_ref(),
+        Some(&trace.trace),
+        "the store_id status gave"
+    );
     ensure_eq!(
         (
             place.launch.kind.as_str(),
@@ -214,7 +226,9 @@ fn a_removed_place(_: &()) -> Outcome {
     keep(&world, &drive)?;
     let id = World::id("work", "one");
     let read = world.store.read(&id).ok_or("the place holds no state")?;
-    let gone = facts_of_status(&world.status(&id)?).id;
+    let gone = facts_of_status(&world.status(&id)?)
+        .ok_or("status gives the place no store_id")?
+        .id;
     ensure!(
         matches!(
             world.store.write(&id, Some(read.version), None),
@@ -233,42 +247,6 @@ fn a_removed_place(_: &()) -> Outcome {
         "the store still gives the removed place"
     );
     kept_and_agreeing(&world, &drive, "once the document is removed")
-}
-
-fn a_document_from_before_traces(_: &()) -> Outcome {
-    use sha2::{Digest, Sha256};
-    let world = World::new();
-    world.kinds.set_kinds(REPOSITORY, vec![work()]);
-    launched(&world.engine.launch(&launch("work", "one", Some("x"))))?;
-    let id = World::id("work", "one");
-    let read = world.store.read(&id).ok_or("the place holds no state")?;
-    // The document as a flume from before traces left it, tidied and kept
-    // for its ends under `<location>@<at>`.
-    let kept = PlaceId::new(format!("{}@1000", id.0));
-    let mut before = read.state.clone();
-    before.trace = None;
-    before.place.id = kept.clone();
-    before.phase = Phase::Tidied {
-        over: Over::Dropped,
-        at: 1000,
-        pending_for: vec![CALLER.into()],
-    };
-    world.store.write(&id, Some(read.version), None);
-    world.store.write(&kept, None, Some(&before));
-    let drive = FakeDriveStore::default();
-    kept_and_agreeing(&world, &drive, "with a document from before traces")?;
-    let digest: String = Sha256::digest(kept.0.as_bytes())
-        .iter()
-        .take(16)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    ensure_eq!(one_place(&drive)?.id, digest, "the place's id in the store");
-    ensure_eq!(
-        facts_of_status(&world.status(&kept)?).id,
-        digest,
-        "the store_id status gives"
-    );
-    Ok(())
 }
 
 /// Writes the place's held state with its stage at `index` in `state`.
@@ -336,7 +314,7 @@ fn a_restart_commits_nothing(_: &()) -> Outcome {
     let again = FakeDriveStore::default();
     again.commit(&drive.events())?;
     ensure_eq!(
-        world.engine().keep_drive(&again)?,
+        keep(&world, &again)?,
         Vec::<Vec<Event>>::new(),
         "the commits after a restart"
     );
@@ -367,8 +345,55 @@ fn a_refused_commit_tried_again(_: &()) -> Outcome {
     kept_and_agreeing(&world, &drive, "once the store takes commits again")
 }
 
+fn a_refused_place_holds_back_no_other(_: &()) -> Outcome {
+    let world = World::new();
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    let drive = FakeDriveStore::default();
+    // The store refuses the first place's commit, in order of the ids.
+    drive.refuse_next("the store's disk is full");
+    let kept = world.engine().keep_drive(&drive)?;
+    let (refused, committed) = match drive.commits().as_slice() {
+        [(refused, false), (committed, true)] => (refused.clone(), committed.clone()),
+        commits => {
+            return Err(format!(
+                "the commits asked, each with whether it was taken: {commits:?}"
+            ))
+        }
+    };
+    let place = |events: &[Event]| {
+        events
+            .first()
+            .and_then(Event::place)
+            .unwrap_or_default()
+            .to_string()
+    };
+    ensure_eq!(kept.committed, vec![committed.clone()], "the commits made");
+    ensure_eq!(
+        kept.refused.len(),
+        1,
+        format!("the refusals {:?}", kept.refused)
+    );
+    ensure!(
+        kept.refused[0].contains(&place(&refused))
+            && kept.refused[0].contains("the store's disk is full"),
+        "the refusal names not the place and its words: {}",
+        kept.refused[0]
+    );
+    ensure_eq!(
+        drive
+            .places()?
+            .iter()
+            .map(|held| held.id.clone())
+            .collect::<Vec<_>>(),
+        vec![place(&committed)],
+        "the store's places after the run"
+    );
+    kept_and_agreeing(&world, &drive, "at the next run")
+}
+
 /// The words the code stage stops short with.
-const ASKED: &str = "Which drive does a host that is not attached serve?";
+const ASKED: &str = "Which base does this fix land on?";
 
 /// The fix `name` launched, its code stage begun and stopped short
 /// needing an answer, settled.

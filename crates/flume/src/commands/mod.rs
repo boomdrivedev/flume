@@ -366,12 +366,12 @@ enum Command {
         /// named.
         session: Option<String>,
     },
-    /// flume's store of the host's drive, as the host's `flume host`
-    /// leads it: the store's id and each place it holds, by its id in the
-    /// store, which status gives each place as `store_id`. flume host
-    /// brings the store into line before it answers; this command builds
-    /// no core and opens no store, and is refused where no flume host
-    /// answers (reads-go-through-the-resident).
+    /// flume's store, as the host's `flume host` leads it: the store's id
+    /// and each place it holds, by its id in the store, which status gives
+    /// each place as `store_id`. flume host brings the store into line
+    /// before it answers; this command builds no core and opens no store,
+    /// and is refused where no flume host answers
+    /// (reads-go-through-the-resident).
     Store,
     /// flume's status over MCP on standard input and output, one tool,
     /// `status`, settling nothing (57, 60).

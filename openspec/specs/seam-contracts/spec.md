@@ -15,8 +15,7 @@ Part B: the place (78 to 83), the kinds (84, 85), the change (86, 87,
 to 98, 122, 136 to 139, 187), the merge queue (99, 101, 117, 125, 126,
 133), the store (102 to 104, 128), the window (188, 189) and the drive
 store. Each SHALL offer the operations its section names and no
-operation of the core's, and no interface SHALL name a tool (core.1,
-core.2).
+operation of the core's, and no interface SHALL name a tool.
 
 #### Scenario: Each seam's operations
 

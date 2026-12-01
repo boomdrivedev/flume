@@ -29,21 +29,10 @@ pub fn store_id_of(drive: &str) -> String {
 }
 
 /// A place's id in flume's store: the 32 hexadecimal digits of the trace
-/// its document names, or, for a document that names no trace, the first
-/// 32 hexadecimal digits of the SHA-256 of its document's id
-/// (a-place-is-named-in-flumes-store-by-its-trace).
-pub fn store_id(document: &PlaceId, trace: Option<&TraceHeld>) -> String {
-    match trace {
-        Some(trace) => trace.trace.clone(),
-        None => {
-            use sha2::{Digest, Sha256};
-            Sha256::digest(document.0.as_bytes())
-                .iter()
-                .take(16)
-                .map(|byte| format!("{byte:02x}"))
-                .collect()
-        }
-    }
+/// its document names, and none for a document that names no trace, which
+/// the store does not hold (a-place-is-named-in-flumes-store-by-its-trace).
+pub fn store_id(trace: Option<&TraceHeld>) -> Option<String> {
+    trace.map(|trace| trace.trace.clone())
 }
 
 /// A phase's word, why its work is over, the commit that landed, and the
@@ -192,9 +181,11 @@ fn decision_questions(
 /// What the store holds of a place, as its held state gives it: its id,
 /// the facts it was launched with, its phase, each stage, each question,
 /// a stop-short that needs an answer or a statechart decision, with the
-/// answer flume took, and each end, by its key
-/// (the-cloud-learns-flumes-status-from-flumes-store).
-pub fn facts_of_held(held: &HeldState) -> PlaceFacts {
+/// answer flume took, and each end, by its key; none for a document that
+/// names no trace
+/// (flume-host-brings-flumes-store-into-line-with-the-held-state).
+pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
+    let id = store_id(held.trace.as_ref())?;
     let place = &held.place;
     let launch = LaunchFacts {
         name: place.name.clone(),
@@ -218,7 +209,7 @@ pub fn facts_of_held(held: &HeldState) -> PlaceFacts {
             .collect(),
         launched_at: held.trace.as_ref().map(|trace| rfc3339_of(trace.from)),
     };
-    let mut facts = PlaceFacts::launched(&store_id(&place.id, held.trace.as_ref()), None, launch);
+    let mut facts = PlaceFacts::launched(&id, None, launch);
     (facts.phase, facts.over, facts.commit, facts.phase_at) = phase_facts(&held.phase);
     facts.stages = held
         .stages
@@ -242,7 +233,7 @@ pub fn facts_of_held(held: &HeldState) -> PlaceFacts {
     }
     facts.questions = by_key(questions, |question| &question.key);
     facts.ends = by_key(held.ends.iter().map(end_facts).collect(), |end| &end.key);
-    facts
+    Some(facts)
 }
 
 /// Each of `items` once by its key, the first of each, in order of the
@@ -391,10 +382,12 @@ fn facts_between(from: &PlaceFacts, to: &PlaceFacts) -> Vec<Event> {
 
 /// What status gives of a place, read for the store: the facts its
 /// answer gives of the place, by its `store_id`, so a reader of `flume
-/// status` and of the store can hold the two alike. Status gives no time
-/// for most of them, nor the kind's stages by name, so those stay empty
-/// here and out of [`agreeing`] (the-cloud-learns-flumes-status-from-flumes-store).
-pub fn facts_of_status(status: &PlaceStatus) -> PlaceFacts {
+/// status` and of the store can hold the two alike; none for a place
+/// status gives no `store_id`. Status gives no time for most of them, nor
+/// the kind's stages by name, so those stay empty here and out of
+/// [`agreeing`] (a-place-is-named-in-flumes-store-by-its-trace).
+pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
+    let id = status.store_id.as_ref()?;
     let launch = LaunchFacts {
         name: status.name.clone(),
         kind: status.kind.clone(),
@@ -409,7 +402,7 @@ pub fn facts_of_status(status: &PlaceStatus) -> PlaceFacts {
         stages: vec![],
         launched_at: None,
     };
-    let mut facts = PlaceFacts::launched(&status.store_id, None, launch);
+    let mut facts = PlaceFacts::launched(id, None, launch);
     (facts.phase, facts.over, facts.commit, facts.phase_at) = phase_facts(&status.phase);
     facts.stages = status
         .stages
@@ -445,12 +438,12 @@ pub fn facts_of_status(status: &PlaceStatus) -> PlaceFacts {
         status.ends.iter().map(|end| end_facts(&end.end)).collect(),
         |end| &end.key,
     );
-    facts
+    Some(facts)
 }
 
 /// The facts of a place that status and the store hold alike: every fact
 /// but its times and its kind's stages by name, which status does not
-/// give (the-cloud-learns-flumes-status-from-flumes-store).
+/// give (a-place-is-named-in-flumes-store-by-its-trace).
 pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     let mut facts = facts.clone();
     facts.launch.stages.clear();
@@ -472,39 +465,51 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     facts
 }
 
+/// One run bringing flume's store of a drive into line: each commit it
+/// made, its events, and the words of each place whose commit the store
+/// refused, each in order of the place's id.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub committed: Vec<Vec<Event>>,
+    pub refused: Vec<String>,
+}
+
 impl crate::Engine {
     /// Brings flume's store of a drive into line with the held state: every
     /// place's held state read through the store seam, those of the
     /// drive's store read for it, the store's places read, and the events
     /// between them committed, one commit for each place, in order of its
-    /// id. It answers each commit it made, or the words of the first
-    /// refusal, the commits before it standing, so the next run commits
-    /// what this one did not
+    /// id. A place whose commit the store refuses holds back no other: the
+    /// run goes on past it, and the next run commits what this one did
+    /// not. It answers each commit made and each refusal, or why the store
+    /// cannot be read
     /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
-    pub fn keep_drive(&self, drive: &dyn DriveStore) -> Result<Vec<Vec<Event>>, String> {
+    pub fn keep_drive(&self, drive: &dyn DriveStore) -> Result<Kept, String> {
         let held = held_places(
             self.store
                 .read_every()
                 .into_iter()
                 .filter(|read| store_id_of(drive_of(&read.state.place)) == drive.id())
-                .map(|read| facts_of_held(&read.state))
+                .filter_map(|read| facts_of_held(&read.state))
                 .collect(),
         );
         let store = drive
             .places()
             .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?;
-        let mut committed = vec![];
+        let mut kept = Kept::default();
         for events in events_between(&store, &held, self.host.now()) {
-            if let Err(why) = drive.commit(&events) {
-                let place = events.first().and_then(Event::place).unwrap_or_default();
-                return Err(format!(
-                    "flume's store {} refused the events of the place {place}: {why}",
-                    drive.id()
-                ));
+            match drive.commit(&events) {
+                Ok(()) => kept.committed.push(events),
+                Err(why) => {
+                    let place = events.first().and_then(Event::place).unwrap_or_default();
+                    kept.refused.push(format!(
+                        "flume's store {} refused the events of the place {place}: {why}",
+                        drive.id()
+                    ));
+                }
             }
-            committed.push(events);
         }
-        Ok(committed)
+        Ok(kept)
     }
 }
 

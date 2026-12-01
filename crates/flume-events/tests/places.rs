@@ -1,5 +1,5 @@
 //! The fold of the store's events into its places: what each event means
-//! (the-cloud-learns-flumes-status-from-flumes-store).
+//! (flume-host-brings-flumes-store-into-line-with-the-held-state).
 
 use flume_events::{Event, PlaceFacts, Places};
 use serde_json::{json, Value};

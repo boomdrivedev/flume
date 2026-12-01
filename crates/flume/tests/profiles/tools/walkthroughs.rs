@@ -14,7 +14,7 @@
 //! person reaches a fix's agent under herdr through `flume relay` (107,
 //! 221, 222, C.5); and flume's store agrees with status at each step of a
 //! fix's life until it lands
-//! (the-cloud-learns-flumes-status-from-flumes-store).
+//! (a-place-is-named-in-flumes-store-by-its-trace).
 
 use super::walk::*;
 use flume::profiles::store::state_dir::StateDir;
@@ -1148,7 +1148,7 @@ fn store_and_status(walk: &Walk) -> (Vec<flume_seams::PlaceFacts>, Vec<flume_sea
         let flume_core::Answer::Status { places, .. } = answer else {
             panic!("status answered otherwise: {answer:?}");
         };
-        let status = held_places(places.iter().map(facts_of_status).collect())
+        let status = held_places(places.iter().filter_map(facts_of_status).collect())
             .into_values()
             .map(|place| agreeing(&place))
             .collect();
@@ -1168,7 +1168,7 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     // The drive-stores spec's "Through a fix's life on a real host": after
     // each step of a fix until it lands, `flume store --json` and `flume
     // status --json` give the same places by their store_id with the same
-    // facts (the-cloud-learns-flumes-status-from-flumes-store).
+    // facts (a-place-is-named-in-flumes-store-by-its-trace).
     let walk = Walk::new("walk-store");
     let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
     agree(&walk, "after the launch");

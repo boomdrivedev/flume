@@ -191,7 +191,7 @@ fn kind_from() -> KindFrom {
 fn place_status() -> PlaceStatus {
     PlaceStatus {
         place: PlaceId::new("/r/places/fix--one"),
-        store_id: "0af7651916cd43dd8448eb211c80319c".into(),
+        store_id: Some("0af7651916cd43dd8448eb211c80319c".into()),
         repository: "/r".into(),
         address: None,
         kind: "fix".into(),

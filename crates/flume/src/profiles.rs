@@ -9,9 +9,9 @@ use crate::host::history::GitHistory;
 use crate::host::{self, RealHost};
 use flume_core::{Defaults, Engine};
 use flume_seams::{
-    Agent, Binding, BranchRemoved, Change, Checkout, Kinds, MakeOutcome, MergeQueue, Moved, Place,
-    PlaceRead, PlaceRef, Readiness, ReadyStep, Removed, Resolver, Revision, Settings, Terminal,
-    Window,
+    Agent, Binding, BranchRemoved, Change, Checkout, DriveStore, Kinds, MakeOutcome, MergeQueue,
+    Moved, Place, PlaceRead, PlaceRef, Readiness, ReadyStep, Removed, Resolver, Revision, Settings,
+    Terminal, Window,
 };
 use place::git_worktree::{self, GitWorktree, Login, PlaceData, Step};
 use std::collections::BTreeMap;
@@ -632,6 +632,26 @@ pub fn hook_events() -> Vec<&'static str> {
 /// 0082; core.1).
 pub fn merge_queue_subscription() -> merge_queue::sluice::subscription::Subscription {
     merge_queue::sluice::subscription::Subscription::of_host()
+}
+
+/// The folder in flume's state folder that holds flume's stores, one
+/// folder for each by its id: the drive store's profile's, LiveStore's,
+/// which the watch of flume's state folder passes over.
+pub const DRIVE_STORES: &str = drive::livestore::STORES;
+
+/// flume's store `store_id`, opened in flume's state folder `state` on the
+/// current runtime, the task that owns it tracked by `tasks` and ended
+/// once `stop` is cancelled: LiveStore's, the drive store seam's one
+/// profile; or why it cannot be opened
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
+pub async fn drive_store(
+    state: &Path,
+    store_id: &str,
+    tasks: &tokio_util::task::TaskTracker,
+    stop: tokio_util::sync::CancellationToken,
+) -> Result<Arc<dyn DriveStore>, String> {
+    let opened = drive::livestore::LiveStoreDrive::open(state, store_id, tasks, stop).await?;
+    Ok(Arc::new(opened))
 }
 
 /// Whether the hook for `event` reads its input on standard input: every
