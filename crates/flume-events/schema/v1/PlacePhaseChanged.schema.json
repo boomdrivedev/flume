@@ -21,8 +21,10 @@
     },
     "commit": {
       "type": ["string", "null"],
-      "pattern": "^[0-9a-f]{7,64}$",
-      "description": "The commit that landed, or null."
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[0-9A-Za-z]+$",
+      "description": "The commit that landed, by its id, or null."
     },
     "at": {
       "type": ["string", "null"],

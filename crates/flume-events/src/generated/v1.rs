@@ -253,7 +253,7 @@ pub struct PlacePhaseChanged {
     ///When it went or was tidied, or null where its phase has no time.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub at: ::std::option::Option<::std::string::String>,
-    ///The commit that landed, or null.
+    ///The commit that landed, by its id, or null.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub commit: ::std::option::Option<::std::string::String>,
     pub lease: Lease,
