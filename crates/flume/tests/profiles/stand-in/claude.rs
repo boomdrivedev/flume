@@ -125,16 +125,9 @@
 //! that release's screen gives it: `idle` once its session started and
 //! waits for its prompt, `working` from the moment it takes a prompt until
 //! the turn ends, and `idle` once it has, by `pane report-agent <pane>
-//! --source flume-stand-in --agent claude --state <state> --seq <n>`; and
-//! at its exit it releases the pane, by `pane release-agent <pane> --source
-//! flume-stand-in --agent claude --seq <n>`, so herdr lists no agent in the
-//! pane once it has gone, as that release's going does, and not only once
-//! herdr finds the pane back at its shell's prompt. Each `<n>` is the time
-//! in nanoseconds, above every number it sent before, so herdr takes no
-//! report that reaches it late over a later one or over the release, as
-//! herdr's guide for an agent that reports its own state gives it. Each
-//! runs with the pane's own `HERDR_*` left out and bounded at five
-//! seconds, in the states the pinned herdr, 0.9.5, names (core.29).
+//! --source flume-stand-in --agent claude --state <state>` run with the
+//! pane's own `HERDR_*` left out and bounded at five seconds, in the
+//! states the pinned herdr, 0.9.5, names (core.29).
 //!
 //! Where it runs in a Rex block, `REX_BLOCK` in its environment, it reports
 //! its state to Rex in place of herdr, as Claude Code 2.1.322 reports its
@@ -175,7 +168,6 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The release whose shape the transcript takes.
@@ -288,7 +280,6 @@ fn main() {
     if let Some(record) = record {
         let _ = std::fs::remove_file(record);
     }
-    session.gone();
     std::process::exit(i32::from(failed));
 }
 
@@ -501,14 +492,6 @@ impl Reporter {
             Reporter::Rex => self.report("done"),
         }
     }
-
-    /// The stand-in gone: herdr's pane released, as herdr finds the
-    /// release's own going; Rex reads a block's going itself.
-    fn gone(&self) {
-        if let Reporter::Herdr(pane) = self {
-            pane.release();
-        }
-    }
 }
 
 /// The herdr pane the stand-in runs in, by `HERDR_PANE_ID`, and the herdr
@@ -516,8 +499,6 @@ impl Reporter {
 struct Pane {
     id: String,
     herdr: PathBuf,
-    /// The last number sent with a report or the release.
-    sent: AtomicU64,
 }
 
 impl Pane {
@@ -529,48 +510,17 @@ impl Pane {
         Some(Pane {
             id,
             herdr: herdr.into(),
-            sent: AtomicU64::new(0),
         })
     }
 
-    /// The next report's number: the time in nanoseconds, above every
-    /// number sent before, so herdr takes no report that reaches it late
-    /// over a later one.
-    fn seq(&self) -> String {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| {
-                u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
-            });
-        let last = self.sent.load(Ordering::Relaxed);
-        let next = now.max(last.saturating_add(1));
-        self.sent.store(next, Ordering::Relaxed);
-        next.to_string()
-    }
-
     /// The state reported to herdr as its reading of the pinned release's
-    /// screen gives it.
+    /// screen gives it, with the pane's own `HERDR_*` left out, bounded at
+    /// five seconds.
     fn report(&self, state: &str) {
-        let seq = self.seq();
-        self.tell(&["report-agent", "--state", state, "--seq", &seq], state);
-    }
-
-    /// The pane released, so herdr lists no agent in it once the stand-in
-    /// has gone.
-    fn release(&self) {
-        let seq = self.seq();
-        self.tell(&["release-agent", "--seq", &seq], "the stand-in gone");
-    }
-
-    /// `pane <verb> <pane> --source flume-stand-in --agent claude <rest>`
-    /// run with the pane's own `HERDR_*` left out, bounded at five
-    /// seconds; where herdr is not told, the log says so, naming `what`.
-    fn tell(&self, said: &[&str], what: &str) {
-        let (verb, rest) = said.split_first().expect("a verb");
         let spawned = Command::new(&self.herdr)
-            .args(["pane", verb, &self.id])
+            .args(["pane", "report-agent", &self.id])
             .args(["--source", "flume-stand-in", "--agent", "claude"])
-            .args(rest)
+            .args(["--state", state])
             .env_remove("HERDR_PANE_ID")
             .env_remove("HERDR_TAB_ID")
             .env_remove("HERDR_WORKSPACE_ID")
@@ -580,7 +530,7 @@ impl Pane {
             .stderr(Stdio::null())
             .spawn();
         let Ok(mut child) = spawned else {
-            say(&format!("herdr could not be told {what}"));
+            say(&format!("herdr could not be told {state}"));
             return;
         };
         let began = Instant::now();
@@ -593,7 +543,7 @@ impl Pane {
                 _ => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    say(&format!("herdr was not told {what} within five seconds"));
+                    say(&format!("herdr was not told {state} within five seconds"));
                     return;
                 }
             }
@@ -972,13 +922,6 @@ impl Session {
     fn report(&self, state: &str) {
         if let Some(reporter) = &self.reporter {
             reporter.report(state);
-        }
-    }
-
-    /// The stand-in gone, told to herdr where it runs in a herdr pane.
-    fn gone(&self) {
-        if let Some(reporter) = &self.reporter {
-            reporter.gone();
         }
     }
 
