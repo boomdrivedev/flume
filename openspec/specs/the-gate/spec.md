@@ -281,7 +281,7 @@ folder, and SHALL name the tasks and the folder (core.21).
 #### Scenario: The tree as it is
 
 - **WHEN** `root:targets` reads the tree
-- **THEN** it passes, and `flume:tools`, `flume:live`, `plugin-claude:test` and `conformance:coverage` each build in a folder of their own under `target/`
+- **THEN** it passes, and `flume:tools`, `flume:live`, `flume:cloud`, `plugin-claude:test` and `conformance:coverage` each build in a folder of their own under `target/`
 
 ### Requirement: Releases take turns and read their version as they start
 
