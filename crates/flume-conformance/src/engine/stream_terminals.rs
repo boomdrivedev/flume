@@ -41,11 +41,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_multiplexer_changed_while_a_change_runs,
         },
         Scenario {
-            name: "stream terminals: a start written before, recording no terminal, has its agent read and closed through the host's terminal",
-            cites: &["190"],
-            run: a_start_written_before,
-        },
-        Scenario {
             name: "stream terminals: a stream naming cmux refuses its launch naming the stream, cmux and the terminal profiles carried, nothing made, while a launch on another stream opens its agent",
             cites: &["4", "190", "S91"],
             run: a_stream_naming_cmux,
@@ -308,45 +303,6 @@ fn a_multiplexer_changed_while_a_change_runs(_: &()) -> Outcome {
         held_terminal(&world, &id, &code)?,
         profile("fake", NamedBy::Stream),
         "the code start's terminal"
-    );
-    Ok(())
-}
-
-fn a_start_written_before(_: &()) -> Outcome {
-    let world = World::new();
-    let other = world.other_terminal("other");
-    let fix = fix_on(&world, DEFAULT_STREAM, "one")?;
-    let id = World::id("fix", "one");
-    let mut held = world.held(&id).ok_or("no held state")?;
-    for stage in &mut held.stages {
-        if let Some(start) = stage.start.as_mut() {
-            start.terminal = None;
-        }
-    }
-    world.put(held);
-    world
-        .host
-        .set_display(DEFAULT_STREAM, Some("other"), None, None);
-    let agent = world.status(&id)?.agent.ok_or("no agent")?;
-    let json = serde_json::to_value(&agent).map_err(|error| error.to_string())?;
-    ensure!(
-        agent.terminal.is_none() && json["terminal"].is_null(),
-        "status's terminal of a start written before: {:?}",
-        agent.terminal
-    );
-    world.terminal.log.clear();
-    world.commit("fix/one", &["src/lib.rs"]);
-    world.settle(&id);
-    ensure!(
-        world.terminal.log.count("state") > 0
-            && world.terminal.log.of("close") == vec![format!("close {fix}")],
-        "the agent was not read and closed through the host's terminal: {:?}",
-        world.terminal.log.calls()
-    );
-    ensure!(
-        !heard_of(&other, &fix),
-        "the stream's terminal heard of the agent: {:?}",
-        other.log.calls()
     );
     Ok(())
 }

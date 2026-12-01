@@ -11,9 +11,9 @@
 //! is followed by a fresh start after the one whose agent stopped at its
 //! account's usage limit, carrying nothing (146, 179).
 
-use crate::start::{StartReason, Starts};
+use crate::start::StartReason;
 use crate::uncarried::{after_uncarried, carries, words_after};
-use crate::{Commit, Decision, Engine};
+use crate::{Commit, Engine};
 use flume_seams::*;
 
 impl Engine {
@@ -35,7 +35,8 @@ impl Engine {
         unsettled: Unsettled,
     ) -> bool {
         let now = self.host.now();
-        let Some(written) = self.decide(id, Commit::of("v1.StartUnsettled"), |held| {
+        let _ = now;
+        let Some(again) = self.act_on(id, |held| {
             let stage = held.stages[index].name.clone();
             let again = held
                 .unsettled
@@ -46,19 +47,20 @@ impl Engine {
                 .iter()
                 .any(|read| read.stage == stage && read.start == start.n)
             {
-                return Decision::Keep((held.clone(), again));
+                return (again, vec![]);
             }
-            held.unsettled.push(UnsettledStart {
-                stage,
-                start: start.n,
-                at: now,
-                unsettled: unsettled.clone(),
-            });
-            Decision::Commit((held.clone(), again))
+            (
+                again,
+                vec![Commit::of("v1.StartUnsettled")
+                    .of_start(held, index)
+                    .with("unsettled", &unsettled)],
+            )
         }) else {
             return false;
         };
-        let (held, again) = written;
+        let Some(held) = self.held(id) else {
+            return false;
+        };
         let reading = self.read_agent(id, start);
         if !reading.quiet() {
             return false;
@@ -73,15 +75,12 @@ impl Engine {
         if again {
             let mut end = self.read_out(&held, start, true);
             end.unsettled = Some(Box::new(unsettled));
-            self.end_start(
-                id,
-                identity,
-                |start, state| {
-                    start.live = false;
-                    *state = StageState::NeverBegun;
-                },
-                Some(end),
-            );
+            self.on_start(id, identity, |held, at| {
+                vec![Commit::of("v1.AgentNeverBegun")
+                    .of_start(held, at)
+                    .with("stopped", true)
+                    .with("end", &end)]
+            });
             return true;
         }
         let (words, carry) = if carries(start) {
@@ -96,24 +95,16 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.decide(id, Commit::of("v1.StartUnsettled"), |held| {
-                let Some(at) = held.index_of(identity) else {
-                    return Decision::Keep(());
-                };
-                let stage = &mut held.stages[at];
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
-                    start.first_quiet = None;
-                }
-                stage.state = StageState::WaitingForRoom;
-                stage.end = None;
-                stage.room = Some(RoomWait {
-                    order,
-                    words: words.clone(),
-                    carry: carry.clone(),
-                    ..RoomWait::default()
-                });
-                Decision::Commit(())
+            self.on_start(id, identity, |held, at| {
+                vec![Commit::of("v1.StageRequeued").of_start(held, at).with(
+                    "room",
+                    RoomWait {
+                        order,
+                        words: words.clone(),
+                        carry: carry.clone(),
+                        ..RoomWait::default()
+                    },
+                )]
             });
         }
         self.start_stage(id, index, words);

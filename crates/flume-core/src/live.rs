@@ -10,7 +10,7 @@
 
 use crate::room::{Queue, Waiting};
 use crate::start::Starts;
-use crate::{Commit, Decision, Engine};
+use crate::{Commit, Engine};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -148,24 +148,35 @@ impl Engine {
             true,
         );
         let lost = lost.map(|start| start.identity.clone());
-        self.decide(&waiting.place, Commit::of("v1.AgentRead"), |held| {
+        self.act_on(&waiting.place, |held| {
             if held.phase != Phase::Live
                 || held.stages[waiting.index].state != StageState::WaitingForRoom
             {
-                return Decision::Keep(());
+                return ((), vec![]);
             }
+            let mut facts = vec![];
             if let Some(lost) = lost.as_ref().filter(|_| standing == Some(false)) {
-                if let Some(start) = held
-                    .index_of(lost)
-                    .and_then(|at| held.stages[at].start.as_mut())
-                {
-                    start.live = false;
+                if let Some(at) = held.index_of(lost).filter(|at| {
+                    held.stages[*at]
+                        .start
+                        .as_ref()
+                        .is_some_and(|start| start.live)
+                }) {
+                    facts.push(Commit::of("v1.AgentGone").of_start(held, at));
                 }
             }
-            if let Some(room) = held.stages[waiting.index].room.as_mut() {
-                session.clone().unwrap_or_default().hold(room);
+            if let Some(was) = &held.stages[waiting.index].room {
+                let mut room = was.clone();
+                session.clone().unwrap_or_default().hold(&mut room);
+                if room != *was {
+                    facts.push(
+                        Commit::of("v1.RoomRead")
+                            .of_stage(held, waiting.index)
+                            .with("room", room),
+                    );
+                }
             }
-            Decision::Commit(())
+            ((), facts)
         });
         session.is_some()
     }

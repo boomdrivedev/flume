@@ -1,10 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A caller asked flume to launch a place: the request's id, the command that asked, what the launch fixed of the place but its materials, which it names by their digest, its priority, its bound on a stall, its trace, and the role it serves. The place is making, each stage not reached. A second one for a place that one already launched changes nothing.",
+  "description": "A caller asked flume to launch a place: the request's id, the command that asked, what the launch fixed of the place but its materials, which it names by their digest, its priority, its bound on a stall, its trace, the role it serves, the holds it puts, the submission it follows and a statechart's run. The place is making, each stage not reached. A second one for a place that one already launched changes nothing.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "request", "by", "record", "priority", "stall_after"],
+  "required": [
+    "place",
+    "lease",
+    "at",
+    "request",
+    "by",
+    "record",
+    "priority",
+    "stall_after",
+    "trace"
+  ],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -27,8 +37,7 @@
       "$ref": "shared.schema.json#/$defs/place_record"
     },
     "priority": {
-      "type": "integer",
-      "description": "The place's priority, higher first."
+      "type": "integer"
     },
     "stall_after": {
       "$ref": "shared.schema.json#/$defs/seconds"
@@ -37,46 +46,8 @@
       "type": "string",
       "maxLength": 300
     },
-    "stages": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/stage_set"
-      },
-      "maxItems": 200,
-      "description": "Each stage the event sets, whole, by its index."
-    },
-    "phase": {
-      "description": "Where the place stands as a whole, as flume's Phase writes it."
-    },
-    "readiness": {
-      "$ref": "shared.schema.json#/$defs/readiness"
-    },
-    "current": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "The stage the place most recently started, by its index."
-    },
-    "submission": {
-      "$ref": "shared.schema.json#/$defs/submission_held"
-    },
-    "failures": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/words"
-      },
-      "maxItems": 1000,
-      "description": "Each end flume asked for that the agent did not take."
-    },
-    "shown": {
-      "$ref": "shared.schema.json#/$defs/words"
-    },
-    "ends": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/end_held"
-      },
-      "maxItems": 1000,
-      "description": "Each end the event sets, by its key."
+    "trace": {
+      "$ref": "shared.schema.json#/$defs/trace_held"
     },
     "holds": {
       "type": "array",
@@ -84,94 +55,25 @@
         "$ref": "shared.schema.json#/$defs/hold"
       },
       "maxItems": 200,
-      "description": "Every hold of the place."
+      "description": "Each hold the launch puts."
     },
-    "waiting": {
-      "$ref": "shared.schema.json#/$defs/waiting"
-    },
-    "unwoken": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "shared.schema.json#/$defs/words"
-      },
-      "description": "Why each role's address was not woken."
-    },
-    "moves": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/account_move"
-      },
-      "maxItems": 1000,
-      "description": "Every move of the place between accounts."
-    },
-    "unsettled": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/unsettled_start"
-      },
-      "maxItems": 1000,
-      "description": "Every start whose agent began unsettled."
-    },
-    "uncarried": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/uncarried_start"
-      },
-      "maxItems": 1000,
-      "description": "Every start that carried a conversation and did not begin."
-    },
-    "terminals": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/profile_held"
-      },
-      "maxItems": 50,
-      "description": "Every terminal a start of the place opened its agent in."
-    },
-    "forecast": {
-      "$ref": "shared.schema.json#/$defs/forecast_held"
-    },
-    "fixes": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/base_fix"
-      },
-      "maxItems": 1000,
-      "description": "Every fix flume launched for the place."
-    },
-    "trace": {
-      "$ref": "shared.schema.json#/$defs/trace_held"
-    },
-    "waits": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/wait_held"
-      },
-      "maxItems": 100,
-      "description": "Every wait of the place open."
+    "before": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "description": "The submission the place's first submission follows."
     },
     "chart": {
       "$ref": "shared.schema.json#/$defs/chart_held"
-    },
-    "checkouts": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/checkout_held"
-      },
-      "maxItems": 50,
-      "description": "A standing role's checkouts, as they now stand."
-    },
-    "cleared": {
-      "$ref": "shared.schema.json#/$defs/cleared"
     }
   },
   "examples": [
     {
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
-      "at": "2026-11-30T09:15:00Z",
-      "request": "00000000000000000000000000000001",
-      "by": "launch",
+      "at": "2026-11-30T09:40:00Z",
+      "request": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "by": "flume launch fix store-drives",
       "record": {
         "materials": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "location": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -210,12 +112,19 @@
         "token": "7f3a"
       },
       "priority": 0,
-      "stall_after": 300,
+      "stall_after": 3600,
       "trace": {
         "trace": "0af7651916cd43dd8448eb211c80319c",
         "span": "b7ad6b7169203331",
         "from": 1764494100
-      }
+      },
+      "holds": [
+        {
+          "on": "submission",
+          "words": "Until the release.",
+          "since": 1764495880
+        }
+      ]
     }
   ]
 }

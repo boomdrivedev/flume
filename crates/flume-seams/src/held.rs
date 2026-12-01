@@ -361,6 +361,7 @@ pub struct AnswerGiven {
 /// back (112, 175).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChartStageHeld {
+    #[serde(default)]
     pub entry: u32,
     #[serde(default)]
     pub send_backs: u32,

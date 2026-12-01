@@ -16,7 +16,7 @@
 //! a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
 
 use flume_seams::{
-    seconds_at, DriveStore, EndHeld, Event, HeldState, Parts, Phase, SubmissionHeld,
+    seconds_at, to_json, DriveStore, Event, HeldState, Op, Part, Phase, SubmissionHeld,
 };
 use futures::StreamExt as _;
 use livestore::adapter::InMemoryAdapter;
@@ -370,6 +370,7 @@ fn ends_table() -> Table {
     Table::new("ends")
         .column(Column::text("place"))
         .column(Column::text("end_key"))
+        .column(Column::text("named"))
         .column(Column::integer("seq"))
         .column(Column::text("end_held"))
         .unique_index("ends_of_a_place", &["place", "end_key"])
@@ -480,11 +481,9 @@ struct Head {
     request: Option<String>,
     #[serde(default)]
     effect: Option<Value>,
-    #[serde(default)]
-    end: Option<EndHeld>,
 }
 
-/// What a launch's request names beside its parts.
+/// What a launch's request names of the place.
 #[derive(serde::Deserialize)]
 struct Launched {
     by: String,
@@ -493,6 +492,14 @@ struct Launched {
     stall_after: i64,
     #[serde(default)]
     role: Option<String>,
+    #[serde(default)]
+    trace: Option<Value>,
+    #[serde(default)]
+    holds: Vec<Value>,
+    #[serde(default)]
+    before: Option<String>,
+    #[serde(default)]
+    chart: Option<Value>,
 }
 
 fn invalid(error: impl std::fmt::Display) -> MaterializeError {
@@ -521,6 +528,8 @@ fn outcome(name: &str) -> bool {
             | "v1.BaseTakenIn"
             | "v1.PlaceTidied"
             | "v1.EffectFailed"
+            | "v1.AgentNotOpened"
+            | "v1.FixRefused"
     )
 }
 
@@ -599,17 +608,33 @@ fn place_statements(event: &Event, log: Seq) -> Made {
                      "current", "submission", "failures", "priority", "shown", "role", "holds",
                      "waiting", "stall_after", "unwoken", "moves", "unsettled", "uncarried",
                      "terminals", "forecast", "fixes", "trace", "waits", "chart")
-                   select ?, ?, ?, ?, '{"steps":[]}', null, ?, '[]', ?, null, ?, '[]', null, ?,
-                     '{}', '[]', '[]', '[]', '[]', null, '[]', null, '[]', null where 1"#,
+                   select ?, ?, ?, ?, '{"steps":[]}', null, ?, '[]', ?, null, ?, ?, null, ?,
+                     '{}', '[]', '[]', '[]', '[]', null, '[]', ?, '[]', ? where 1"#,
                 vec![
                     text(&place),
                     text(&location),
                     json(&launched.record)?,
                     json(&phase)?,
-                    json(&SubmissionHeld::default())?,
+                    json(&SubmissionHeld {
+                        before: launched.before.clone(),
+                        ..SubmissionHeld::default()
+                    })?,
                     number(launched.priority),
                     maybe(launched.role.as_deref()),
+                    json(&launched.holds)?,
                     number(launched.stall_after),
+                    launched
+                        .trace
+                        .as_ref()
+                        .map(json)
+                        .transpose()?
+                        .unwrap_or(SqlValue::Null),
+                    launched
+                        .chart
+                        .as_ref()
+                        .map(json)
+                        .transpose()?
+                        .unwrap_or(SqlValue::Null),
                 ],
             ));
             let stages = launched
@@ -629,28 +654,10 @@ fn place_statements(event: &Event, log: Seq) -> Made {
         _ => {}
     }
     if name != "v1.PlaceRemoved" {
-        if let Some(end) = &head.end {
-            made.push(guarded(
-                r#"insert or ignore into "ends" ("place", "end_key", "seq", "end_held")
-                   select ?, ?, ?, ? where 1"#,
-                vec![
-                    text(&place),
-                    text(&end.of.key()),
-                    number(order(log)),
-                    json(end)?,
-                ],
-            ));
-            made.push(guarded(
-                r#"update "ends" set "end_held" = ? where "place" = ? and "end_key" = ?"#,
-                vec![json(end)?, text(&place), text(&end.of.key())],
-            ));
-        }
-        let parts = Parts::of(event).map_err(invalid)?;
-        made.extend(parts_statements(
-            &parts,
+        made.extend(ops_statements(
+            &flume_seams::meaning(event, u64::try_from(at).unwrap_or(0)),
             &place,
             at,
-            name == "v1.LaunchAsked",
             log,
             &guarded,
         )?);
@@ -712,179 +719,270 @@ fn order(log: Seq) -> i64 {
         .saturating_add(log.client)
 }
 
-/// The statements that set each part `parts` names, under `guard`: a stage
-/// that enters a state stands in it since `at`, but where a launch's
-/// request sets it as it gives it; the submission waits since `at` where
-/// what it waits for changes (design 1, 9).
-fn parts_statements(
-    parts: &Parts,
+/// The columns of `places` that hold a whole number or words, not JSON.
+const PLAIN: [&str; 5] = ["current", "priority", "stall_after", "shown", "role"];
+
+/// A JSON path to `path` within a column, `$."a"."b"`; `$` for none.
+fn json_path(path: &[String]) -> String {
+    path.iter()
+        .fold("$".to_string(), |at, key| format!(r#"{at}."{key}""#))
+}
+
+/// `value` as a column takes it where it is no JSON: its number or its
+/// words, and none for null.
+fn plain(value: &Value) -> SqlValue {
+    match value {
+        Value::Null => SqlValue::Null,
+        Value::Bool(on) => number(i64::from(*on)),
+        Value::Number(n) => n.as_i64().map_or_else(|| text(&n.to_string()), number),
+        Value::String(words) => text(words),
+        other => text(&other.to_string()),
+    }
+}
+
+/// The statements that take each step of `ops`, an event's meaning, on
+/// the tables of the place `place`, under `guard`, `at` the event's time
+/// and `log` where it stands in the order committed: the same steps the
+/// fold takes (`flume_seams::Op`, design 9).
+fn ops_statements(
+    ops: &[Op],
     place: &str,
     at: i64,
-    launch: bool,
     log: Seq,
     guarded: &dyn Fn(&str, Vec<SqlValue>) -> SqlStatement,
 ) -> Made {
     let mut made = vec![];
-    if let Some(stages) = &parts.stages {
-        for set in stages {
-            let index = i64::try_from(set.index).unwrap_or(i64::MAX);
-            let stage = json(&set.stage)?;
-            if launch {
+    for (n, op) in ops.iter().enumerate() {
+        match op {
+            Op::StageState { index, state } => made.push(guarded(
+                r#"update "stages" set "stage" = json_set("stage",
+                     '$.since', case when json_extract("stage", '$.state') = ? then json_extract("stage", '$.since') else ? end,
+                     '$.state', ?)
+                   where "place" = ? and "idx" = ?"#,
+                vec![
+                    plain(&to_json(state)),
+                    number(at),
+                    plain(&to_json(state)),
+                    text(place),
+                    number(i64::try_from(*index).unwrap_or(i64::MAX)),
+                ],
+            )),
+            Op::NewStage { stage } => made.push(guarded(
+                r#"insert or ignore into "stages" ("place", "idx", "stage")
+                   select ?, (select count(*) from "stages" where "place" = ?), json_set(?, '$.since', ?)
+                   where 1"#,
+                vec![text(place), text(place), json(stage)?, number(at)],
+            )),
+            Op::End { end } => {
+                let key = end.of.key();
                 made.push(guarded(
-                    r#"update "stages" set "stage" = ? where "place" = ? and "idx" = ?"#,
-                    vec![stage.clone(), text(place), number(index)],
-                ));
-            } else {
-                made.push(guarded(
-                    r#"update "stages" set "stage" = case
-                         when json_extract("stage", '$.state') = json_extract(?, '$.state') then json(?)
-                         else json_set(?, '$.since', ?) end
-                       where "place" = ? and "idx" = ?"#,
+                    r#"insert or ignore into "ends" ("place", "end_key", "named", "seq", "end_held")
+                       select ?, ?, ?, ?, ? where 1"#,
                     vec![
-                        stage.clone(),
-                        stage.clone(),
-                        stage.clone(),
-                        number(at),
                         text(place),
-                        number(index),
+                        text(&key),
+                        text(&end.of.end_key().to_string()),
+                        number(
+                            order(log)
+                                .saturating_mul(1 << 10)
+                                .saturating_add(i64::try_from(n).unwrap_or(0)),
+                        ),
+                        json(end)?,
                     ],
                 ));
-            }
-            let since = if launch {
-                statement_stage(&stage)
-            } else {
-                format!("json_set(?, '$.since', {at})")
-            };
-            made.push(guarded(
-                &format!(
-                    r#"insert or ignore into "stages" ("place", "idx", "stage")
-                       select ?, ?, {since}
-                       where ? = (select count(*) from "stages" where "place" = ?)"#
-                ),
-                vec![
-                    text(place),
-                    number(index),
-                    stage,
-                    number(index),
-                    text(place),
-                ],
-            ));
-        }
-    }
-    let column = |column: &str, value: SqlValue| {
-        guarded(
-            &format!(r#"update "places" set "{column}" = ? where "id" = ?"#),
-            vec![value, text(place)],
-        )
-    };
-    if let Some(phase) = &parts.phase {
-        made.push(column("phase", json(phase)?));
-    }
-    if let Some(readiness) = &parts.readiness {
-        made.push(column("readiness", json(readiness)?));
-    }
-    if let Some(current) = parts.current {
-        made.push(column(
-            "current",
-            number(i64::try_from(current).unwrap_or(i64::MAX)),
-        ));
-    }
-    if let Some(submission) = &parts.submission {
-        let submission = json(submission)?;
-        made.push(guarded(
-            r#"update "places" set "submission" = case
-                 when json_extract(?, '$.waiting') is null then json_set(?, '$.waiting_since', null)
-                 when json_extract("submission", '$.waiting') = json_extract(?, '$.waiting') then json(?)
-                 else json_set(?, '$.waiting_since', ?) end
-               where "id" = ?"#,
-            vec![
-                submission.clone(),
-                submission.clone(),
-                submission.clone(),
-                submission.clone(),
-                submission,
-                number(at),
-                text(place),
-            ],
-        ));
-    }
-    if let Some(failures) = &parts.failures {
-        made.push(column("failures", json(failures)?));
-    }
-    if let Some(priority) = parts.priority {
-        made.push(column("priority", number(priority)));
-    }
-    if let Some(shown) = &parts.shown {
-        made.push(column("shown", text(shown)));
-    }
-    if let Some(ends) = &parts.ends {
-        for (n, end) in ends.iter().enumerate() {
-            let key = end.of.key();
-            made.push(guarded(
-                r#"insert or ignore into "ends" ("place", "end_key", "seq", "end_held")
-                   select ?, ?, ?, ? where 1"#,
-                vec![
-                    text(place),
-                    text(&key),
-                    number(order(log).saturating_mul(1 << 10).saturating_add(n as i64)),
-                    json(end)?,
-                ],
-            ));
-            made.push(guarded(
-                r#"update "ends" set "end_held" = ? where "place" = ? and "end_key" = ?"#,
-                vec![json(end)?, text(place), text(&key)],
-            ));
-        }
-    }
-    for (name, value) in [
-        ("holds", parts.holds.as_ref().map(json).transpose()?),
-        ("waiting", parts.waiting.as_ref().map(json).transpose()?),
-        ("unwoken", parts.unwoken.as_ref().map(json).transpose()?),
-        ("moves", parts.moves.as_ref().map(json).transpose()?),
-        ("unsettled", parts.unsettled.as_ref().map(json).transpose()?),
-        ("uncarried", parts.uncarried.as_ref().map(json).transpose()?),
-        ("terminals", parts.terminals.as_ref().map(json).transpose()?),
-        ("forecast", parts.forecast.as_ref().map(json).transpose()?),
-        ("fixes", parts.fixes.as_ref().map(json).transpose()?),
-        ("trace", parts.trace.as_ref().map(json).transpose()?),
-        ("waits", parts.waits.as_ref().map(json).transpose()?),
-        ("chart", parts.chart.as_ref().map(json).transpose()?),
-    ] {
-        if let Some(value) = value {
-            made.push(column(name, value));
-        }
-    }
-    if let Some(checkouts) = &parts.checkouts {
-        made.push(guarded(
-            r#"update "places" set "record" = json_set("record", '$.checkouts', json(?)) where "id" = ?"#,
-            vec![json(checkouts)?, text(place)],
-        ));
-    }
-    for cleared in &parts.cleared {
-        let (column_name, value) = match cleared.as_str() {
-            "current" | "shown" | "waiting" | "forecast" | "trace" | "chart" => {
-                (cleared.as_str(), SqlValue::Null)
-            }
-            "unwoken" => ("unwoken", text("{}")),
-            "checkouts" => {
                 made.push(guarded(
-                    r#"update "places" set "record" = json_remove("record", '$.checkouts') where "id" = ?"#,
-                    vec![text(place)],
+                    r#"update "ends" set "end_held" = ? where "place" = ? and "end_key" = ?"#,
+                    vec![json(end)?, text(place), text(&key)],
                 ));
-                continue;
             }
-            "failures" | "holds" | "moves" | "unsettled" | "uncarried" | "terminals" | "fixes"
-            | "waits" => (cleared.as_str(), text("[]")),
-            _ => continue,
-        };
-        made.push(column(column_name, value));
+            Op::SubmissionWaiting { waiting } => made.push(guarded(
+                r#"update "places" set "submission" = json_set("submission",
+                     '$.waiting_since', case
+                       when ? is null then null
+                       when json_extract("submission", '$.waiting') = ? then json_extract("submission", '$.waiting_since')
+                       else ? end,
+                     '$.waiting', ?)
+                   where "id" = ?"#,
+                vec![
+                    maybe(waiting.as_deref()),
+                    maybe(waiting.as_deref()),
+                    number(at),
+                    maybe(waiting.as_deref()),
+                    text(place),
+                ],
+            )),
+            Op::Set { part, path, value }
+            | Op::Push {
+                part, path, value, ..
+            } => {
+                let (table, column, at_row, mut row) = row_of(part, place);
+                let plain_column = matches!(part, Part::Place(field) if PLAIN.contains(field));
+                let (set, mut binds) = match (op, plain_column, path.is_empty()) {
+                    (Op::Set { .. }, true, _) => ("?".to_string(), vec![plain(value)]),
+                    (Op::Set { .. }, false, true) => ("json(?)".to_string(), vec![json(value)?]),
+                    (Op::Set { .. }, false, false) => (
+                        format!(r#"json_set("{column}", ?, json(?))"#),
+                        vec![text(&json_path(path)), json(value)?],
+                    ),
+                    (_, _, true) => (
+                        format!(r#"json_insert(coalesce("{column}", '[]'), '$[#]', json(?))"#),
+                        vec![json(value)?],
+                    ),
+                    (_, _, false) => (
+                        format!(
+                            r#"json_set("{column}", ?, json_insert(coalesce(json_extract("{column}", ?), json('[]')), '$[#]', json(?)))"#
+                        ),
+                        vec![
+                            text(&json_path(path)),
+                            text(&json_path(path)),
+                            json(value)?,
+                        ],
+                    ),
+                };
+                binds.append(&mut row);
+                made.push(guarded(
+                    &format!(r#"update "{table}" set "{column}" = {set} where {at_row}"#),
+                    binds,
+                ));
+            }
+            Op::Drop {
+                part,
+                path,
+                matching,
+            } => {
+                let (table, column, at_row, mut row) = row_of(part, place);
+                let mut binds = vec![];
+                let set_path = (!path.is_empty()).then(|| json_path(path));
+                if let Some(at) = &set_path {
+                    binds.push(text(at));
+                }
+                binds.push(text(&json_path(path)));
+                let mut matches = vec![];
+                for (field, value) in matching {
+                    if field.is_empty() {
+                        matches.push(r#""value" is ?"#.to_string());
+                    } else {
+                        matches.push(r#"json_extract("value", ?) is ?"#.to_string());
+                        binds.push(text(&json_path(field)));
+                    }
+                    binds.push(plain(value));
+                }
+                let matched = if matches.is_empty() {
+                    "1".to_string()
+                } else {
+                    matches.join(" and ")
+                };
+                let items = format!(
+                    r#"(select json_group_array(case when "type" in ('object', 'array') then json("value") else "value" end)
+                        from json_each("{column}", ?) where not ({matched}))"#
+                );
+                let set = match set_path {
+                    Some(_) => format!(r#"json_set("{column}", ?, {items})"#),
+                    None => items,
+                };
+                binds.append(&mut row);
+                made.push(guarded(
+                    &format!(r#"update "{table}" set "{column}" = {set} where {at_row}"#),
+                    binds,
+                ));
+            }
+            Op::SetWhere {
+                part,
+                path,
+                matching,
+                field,
+                value,
+            } => {
+                let (table, column, at_row, mut row) = row_of(part, place);
+                let mut binds = vec![];
+                let set_path = (!path.is_empty()).then(|| json_path(path));
+                let mut matches = vec![];
+                let mut match_binds = vec![];
+                for (on, equals) in matching {
+                    if on.is_empty() {
+                        matches.push(r#""value" is ?"#.to_string());
+                    } else {
+                        matches.push(r#"json_extract("value", ?) is ?"#.to_string());
+                        match_binds.push(text(&json_path(on)));
+                    }
+                    match_binds.push(plain(equals));
+                }
+                let matched = if matches.is_empty() {
+                    "1".to_string()
+                } else {
+                    matches.join(" and ")
+                };
+                if let Some(at) = &set_path {
+                    binds.push(text(at));
+                }
+                binds.extend(match_binds);
+                binds.push(text(&json_path(field)));
+                binds.push(json(value)?);
+                binds.push(text(&json_path(path)));
+                let items = format!(
+                    r#"(select json_group_array(case
+                          when {matched} then json_set("value", ?, json(?))
+                          when "type" in ('object', 'array') then json("value")
+                          else "value" end)
+                        from json_each("{column}", ?))"#
+                );
+                let set = match set_path {
+                    Some(_) => format!(r#"json_set("{column}", ?, {items})"#),
+                    None => items,
+                };
+                binds.append(&mut row);
+                made.push(guarded(
+                    &format!(r#"update "{table}" set "{column}" = {set} where {at_row}"#),
+                    binds,
+                ));
+            }
+            Op::Add { part, path, by } => {
+                let (table, column, at_row, mut row) = row_of(part, place);
+                let mut binds = vec![
+                    text(&json_path(path)),
+                    text(&json_path(path)),
+                    number(*by),
+                ];
+                binds.append(&mut row);
+                made.push(guarded(
+                    &format!(
+                        r#"update "{table}" set "{column}" = json_set("{column}", ?, coalesce(json_extract("{column}", ?), 0) + ?) where {at_row}"#
+                    ),
+                    binds,
+                ));
+            }
+        }
     }
     Ok(made)
 }
 
-/// The SQL that writes a stage a launch's request gives as it gives it.
-fn statement_stage(_stage: &SqlValue) -> String {
-    "?".into()
+/// The table, the column, the condition that finds the row and its binds,
+/// of the part `part` of the place `place`.
+fn row_of(part: &Part, place: &str) -> (&'static str, String, &'static str, Vec<SqlValue>) {
+    match part {
+        Part::Place(field) => (
+            "places",
+            field.to_string(),
+            r#""id" = ?"#,
+            vec![text(place)],
+        ),
+        Part::Record => ("places", "record".into(), r#""id" = ?"#, vec![text(place)]),
+        Part::Stage(index) => (
+            "stages",
+            "stage".into(),
+            r#""place" = ? and "idx" = ?"#,
+            vec![
+                text(place),
+                number(i64::try_from(*index).unwrap_or(i64::MAX)),
+            ],
+        ),
+        Part::End(key) => (
+            "ends",
+            "end_held".into(),
+            r#""place" = ? and "named" = ?"#,
+            vec![text(place), text(key)],
+        ),
+    }
 }
 
 /// Registers the materializer of each event of a place.
@@ -955,23 +1053,74 @@ pub fn schema() -> Arc<Schema> {
         PlaceTidied,
         PlaceRemoved,
         EffectFailed,
-        AgentRead,
         PromptReceived,
-        AgentRecorded,
         EndRecorded,
         SubmissionDecided,
         ForecastRead,
         ChartTicked,
-        ChartSessionsRecorded,
         AccountMoved,
         StartUnsettled,
         StartUncarried,
         WaitOpened,
         WaitEnded,
-        HoldLapsed,
         RoleUnwoken,
         FixEnded,
         PlaceGone,
+        TraceEnded,
+        ChartWordsRead,
+        DeliveriesRecorded,
+        SessionLeftInPane,
+        SessionEnded,
+        SessionLetGo,
+        AgentHibernated,
+        HibernationRefused,
+        AgentHibernating,
+        HibernationStopped,
+        FixRefused,
+        SubmissionWaits,
+        SubmissionDue,
+        SubmissionTaken,
+        LandingRetaken,
+        LandingRefused,
+        SubmissionRead,
+        SubmissionUnread,
+        PlaceStalled,
+        HandingMarked,
+        MessageTaken,
+        MessageUntaken,
+        MessageTakenBack,
+        MessageOffered,
+        AgentAnswered,
+        AnswerClaimLet,
+        AnswerClaimed,
+        AnswerTaken,
+        HoldLifted,
+        FailureRead,
+        SentBack,
+        StagesUnreached,
+        StageOnHold,
+        StageStopped,
+        StageEnded,
+        StageEndRead,
+        AgentNeverBegun,
+        AgentLost,
+        AgentWatched,
+        PromptSent,
+        AgentReady,
+        AgentDialog,
+        AgentGone,
+        AgentNotOpened,
+        StageRequeued,
+        RoomCarryCleared,
+        RoomRead,
+        RoomAwaited,
+        StartRefused,
+        CheckoutsMoved,
+        TidiedPending,
+        PlaceKept,
+        WorkOver,
+        WaitMarked,
+        WaitingRead,
     );
     builder
         .materialize::<v1::LaunchOffered, _>(|e, _| -> Made {

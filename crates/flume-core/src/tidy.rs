@@ -22,7 +22,7 @@
 
 use crate::base::base_place;
 use crate::start::Starts;
-use crate::{Answer, BranchKept, Commit, Decision, Engine, KeptPlace, TerminalTidied, Tidied};
+use crate::{Answer, BranchKept, Commit, Engine, KeptPlace, TerminalTidied, Tidied};
 use flume_seams::*;
 
 impl Engine {
@@ -131,7 +131,9 @@ impl Engine {
                         );
                     }
                 }
-                self.with_start(id, &identity, |start, _| start.live = false);
+                self.on_start(id, &identity, |held, index| {
+                    vec![Commit::of("v1.AgentGone").of_start(held, index)]
+                });
             }
             // A place whose kind holds a conversation is kept while a
             // process runs its last conversation start's session, or flume
@@ -182,17 +184,18 @@ impl Engine {
             };
             if read.is_some() {
                 if let Removed::Refused { step, words } = bound.place.remove(&at) {
-                    self.fail(id, &key, &words, |_| {});
+                    self.fail(id, &key, &words, vec![]);
                     return self.keep(id, Kept::Teardown { step, words }, tidied);
                 }
             }
             let now = self.host.now();
-            self.decide(id, Commit::of("v1.PlaceGone"), |held| {
-                held.phase = Phase::Gone {
-                    over: over.clone(),
-                    at: Some(now),
-                };
-                Decision::Commit(())
+            self.act_on(id, |_| {
+                (
+                    (),
+                    vec![Commit::of("v1.PlaceGone")
+                        .with_over(&over)
+                        .with("gone_at", now)],
+                )
             });
         }
         // A standing role's place has no branch: none is removed or kept
@@ -338,16 +341,14 @@ impl Engine {
             .iter()
             .find(|(_, effect)| effect.act == EffectAct::Tidy)
             .map(|(key, _)| key.clone());
-        open.or_else(|| self.begin(id, EffectAct::Tidy, |_| {}))
+        open.or_else(|| self.begin(id, EffectAct::Tidy, vec![]))
     }
 
     /// Keeps a place whose work is over, naming why (64 to 66, 68, 207).
     fn keep(&self, id: &PlaceId, why: Kept, tidied: &mut Tidied) -> bool {
-        self.decide(id, Commit::of("v1.PlaceGone"), |held| {
-            if let Phase::Over { kept, .. } = &mut held.phase {
-                *kept = Some(why.clone());
-            }
-            Decision::Commit(())
+        self.act_on(id, |held| match held.phase {
+            Phase::Over { .. } => ((), vec![Commit::of("v1.PlaceKept").with("kept", &why)]),
+            _ => ((), vec![]),
         });
         tidied.kept.push(KeptPlace {
             place: id.clone(),

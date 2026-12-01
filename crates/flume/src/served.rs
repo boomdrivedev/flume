@@ -749,8 +749,19 @@ async fn connection<R: Reads + Settles + Stores + Acts>(
             }
         }
         Ask::Act(acting) => {
+            let request = acting.request.clone();
             let answer = reads.act(acting).await;
-            send(&mut writer, &answer).await
+            let sent = send(&mut writer, &answer).await;
+            // The act's signals go once the command has its answer: once it
+            // hangs up, or within a second of its answer where it does not
+            // (216).
+            drop(writer);
+            let _ = timeout(HUNG_UP_WITHIN, async {
+                while let Ok(Some(_)) = lines.next_line().await {}
+            })
+            .await;
+            tokio::task::spawn_blocking(move || crate::telemetry::answered(&request));
+            sent
         }
         Ask::Subscribe(asked) => {
             changed.borrow_and_update();
@@ -822,6 +833,10 @@ fn document_line(answer: &str) -> Value {
 }
 
 /// Writes `line` and a newline to the client.
+/// How long flume host waits for a command to hang up after its answer
+/// before it sends the act's signals (216).
+const HUNG_UP_WITHIN: Duration = Duration::from_secs(1);
+
 async fn send(writer: &mut tokio::net::unix::OwnedWriteHalf, line: &Value) -> Result<(), String> {
     let mut bytes = line.to_string().into_bytes();
     bytes.push(b'\n');

@@ -30,7 +30,7 @@ use crate::ends::notice_to;
 use crate::message::is_message_key;
 use crate::standing::{Reached, Standing};
 use crate::start::Starts;
-use crate::{Answer, Commit, Decision, Engine};
+use crate::{Answer, Commit, Engine};
 use flume_seams::*;
 use std::collections::BTreeSet;
 use weir_delivery::Handed;
@@ -662,24 +662,28 @@ impl Engine {
         let at = self.host.now();
         let start_identity = start.identity.clone();
         let taken = self
-            .decide(place, Commit::of("v1.AgentRead"), |held| {
+            .act_on(place, |held| {
                 let Some(start) = held.stages[index]
                     .start
-                    .as_mut()
+                    .as_ref()
                     .filter(|start| start.live && start.identity == start_identity)
                 else {
-                    return Decision::Keep(None);
+                    return (None, vec![]);
                 };
                 match start
                     .messages
-                    .iter_mut()
+                    .iter()
                     .find(|message| message.taken_at.is_none())
                 {
-                    Some(message) => {
-                        message.taken_at = Some(at);
-                        Decision::Commit(Some(message.words.clone()))
-                    }
-                    None => Decision::Keep(None),
+                    Some(message) => (
+                        Some(message.words.clone()),
+                        vec![Commit::of("v1.MessageTaken")
+                            .of_start(held, index)
+                            .with("words", &message.words)
+                            .with("offered_at", message.at)
+                            .with("taken_at", at)],
+                    ),
+                    None => (None, vec![]),
                 }
             })
             .flatten();

@@ -257,14 +257,155 @@ impl World {
         }
     }
 
-    /// The place `held` set as it stands in flume's store, as a test
-    /// commits events to set a place up (seam-fakes; design 13): for a
-    /// place standing at its location, a reading of its state whole; for
-    /// any other, its launch's request and that reading, its trace named
-    /// from its location where it names none. Its materials are written
-    /// first.
-    pub fn put(&self, held: HeldState) {
-        set_up(&*self.drive, &*self.store, &self.engine, held);
+    /// Commits `facts`, events of the place `place` with their own facts,
+    /// to flume's store, each material they name written first, as a test
+    /// sets a place up by its events (seam-fakes; design 13).
+    pub fn commit_facts(&self, place: &PlaceId, facts: Vec<flume_core::Commit>) {
+        let id = self.store_id(place);
+        let now = self.host.now();
+        let mut events = vec![];
+        for fact in facts {
+            let (name, fields, materials) = fact.into_parts();
+            for (_, bytes) in &materials {
+                self.store
+                    .write_material(&id, bytes)
+                    .expect("a material written");
+            }
+            events.push(place_event(name, &id, now, fields).expect("an event"));
+        }
+        self.drive.commit(&events).expect("the place's events");
+    }
+
+    /// Stands the place `id` in `phase` by the events that put it there:
+    /// made, its work over and kept, gone, or tidied with its ends pending;
+    /// a place making is launched anew, its launch's request alone, as a
+    /// launch that has not made it leaves it (seam-fakes; design 13).
+    pub fn set_phase(&self, id: &PlaceId, phase: Phase) {
+        let over = |over: &Over| match over {
+            Over::Landed { commit } => flume_core::Commit::of("x")
+                .with("over", "landed")
+                .with("commit", commit),
+            Over::Dropped => flume_core::Commit::of("x").with("over", "dropped"),
+            Over::Done => flume_core::Commit::of("x").with("over", "done"),
+        };
+        let with_over = |name: &'static str, of: &Over| {
+            let (_, fields, _) = over(of).into_parts();
+            fields
+                .into_iter()
+                .fold(flume_core::Commit::of(name), |fact, (key, value)| {
+                    fact.with(&key, value)
+                })
+        };
+        let facts = match &phase {
+            Phase::Making { by } => {
+                self.relaunch(id, by);
+                return;
+            }
+            Phase::Live => vec![flume_core::Commit::of("v1.PlaceMade")],
+            Phase::Over { over, kept } => {
+                let mut facts = vec![with_over("v1.WorkOver", over)];
+                if let Some(kept) = kept {
+                    facts.push(flume_core::Commit::of("v1.PlaceKept").with("kept", kept));
+                }
+                facts
+            }
+            Phase::Gone { over, at } => {
+                vec![with_over("v1.PlaceGone", over).with_some("gone_at", *at)]
+            }
+            Phase::Tidied {
+                over,
+                at,
+                pending_for,
+            } => {
+                let held = self.held(id).expect("a place to tidy");
+                let stopped: Vec<usize> = held
+                    .stages
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, stage)| stage.start.is_some())
+                    .map(|(index, _)| index)
+                    .collect();
+                vec![
+                    flume_core::Commit::of("v1.EffectBegun").with(
+                        "effect",
+                        serde_json::json!({"act": "tidy", "key": "tidy/900"}),
+                    ),
+                    with_over("v1.PlaceTidied", over)
+                        .with("effect", "tidy/900")
+                        .with("tidied_at", at)
+                        .with("pending_for", pending_for)
+                        .with("stopped", stopped),
+                ]
+            }
+        };
+        self.commit_facts(id, facts);
+    }
+
+    /// The place `id` launched anew at its location, by `by`: removed, and
+    /// its launch's request committed again under a trace of its own, so
+    /// it stands making (seam-fakes; design 13).
+    pub fn relaunch(&self, id: &PlaceId, by: &str) {
+        let old = self.store_id(id);
+        let events = self.drive.events(&old).expect("the place's events");
+        let launch = events
+            .iter()
+            .find(|event| event.name() == "v1.LaunchAsked")
+            .expect("its launch's request");
+        let removed = place_event("v1.PlaceRemoved", &old, self.host.now(), Default::default())
+            .expect("its removal");
+        let again = digest_of(format!("{}#again", old).as_bytes())[..32].to_string();
+        let mut json = launch.json();
+        json["place"] = serde_json::json!(again);
+        json["trace"]["trace"] = serde_json::json!(again);
+        json["by"] = serde_json::json!(by);
+        json["request"] = serde_json::json!(digest_of(again.as_bytes())[..32].to_string());
+        let relaunched = Event::read("v1.LaunchAsked", json).expect("the launch again");
+        if let Some(held) = self.held(id) {
+            let mut held = held;
+            held.each_material(&mut |slot| {
+                if slot.slot_read() {
+                    let _ = self.store.write_material(&again, &slot.slot_bytes());
+                }
+            });
+        }
+        self.drive
+            .commit(&[removed, relaunched])
+            .expect("the place launched anew");
+    }
+
+    /// A copy of the place `from` as the place `held` names, its record's
+    /// name, branch, repository and location changed: each event of
+    /// `from` committed again under the copy's id, its launch's request
+    /// naming the copy's record, and each material written to the copy's
+    /// folder; the copy's id (seam-fakes; design 13).
+    pub fn copy_place(&self, from: &PlaceId, mut held: HeldState) -> PlaceId {
+        held.place.location_digest =
+            flume_core::location_digest(&PlaceId::new(held.place.materials.location.clone()));
+        let id = PlaceId::new(held.place.materials.location.clone());
+        let copy = digest_of(id.0.as_bytes())[..32].to_string();
+        held.each_material(&mut |slot| {
+            if slot.slot_read() {
+                let _ = self.store.write_material(&copy, &slot.slot_bytes());
+            }
+        });
+        let record = serde_json::to_value(&held.place).expect("the copy's record");
+        let events: Vec<Event> = self
+            .drive
+            .events(&self.store_id(from))
+            .expect("the place's events")
+            .into_iter()
+            .map(|event| {
+                let mut json = event.json();
+                json["place"] = serde_json::json!(copy);
+                if event.name() == "v1.LaunchAsked" {
+                    json["record"] = record.clone();
+                    json["trace"]["trace"] = serde_json::json!(copy);
+                }
+                Event::read(event.name(), json).expect("an event copied")
+            })
+            .collect();
+        self.drive.commit(&events).expect("the copy's events");
+        id
     }
 
     /// The host's deliveries as the store holds them, in the order added
@@ -737,92 +878,4 @@ impl World {
             other => Err(format!("the stage did not begin: {other:?}")),
         }
     }
-}
-
-/// Sets `held` up in flume's store `drive`, its materials written to
-/// `store`, as [`World::put`] says.
-pub fn set_up(drive: &dyn DriveStore, store: &dyn Store, engine: &Engine, mut held: HeldState) {
-    if held.place.materials.location != held.place.id.0 && !held.place.id.0.contains('@') {
-        let location = held.place.id.0.clone();
-        held.place
-            .materials
-            .edit(|materials| materials.location = location);
-    }
-    held.place.location_digest =
-        flume_core::location_digest(&PlaceId::new(held.place.materials.location.clone()));
-    // Every launch names a token, a place set up with none among them.
-    if held.place.token.is_none() {
-        held.place.token = Some(digest_of(held.place.id.0.as_bytes())[..8].to_string());
-    }
-    let mut standing = engine.held(&held.place.id);
-    // A place whose record changed is set up anew: what its launch fixed
-    // is its launch's request's alone.
-    // A place whose record changed is set up anew: what its launch fixed
-    // is its launch's request's alone, which gives its state whole, each
-    // stage since when it says.
-    if let Some(was) = standing.as_ref().filter(|was| {
-        let mut record = was.place.clone();
-        record.id = held.place.id.clone();
-        record != held.place
-    }) {
-        let gone = place_event(
-            "v1.PlaceRemoved",
-            was.store_id().unwrap_or_default(),
-            1,
-            Default::default(),
-            &Parts::default(),
-        )
-        .expect("its removal");
-        drive
-            .commit(&[gone])
-            .expect("the place removed to be set up anew");
-        held.trace = None;
-        standing = None;
-    }
-    if let Some(standing) = &standing {
-        held.trace = held.trace.clone().or_else(|| standing.trace.clone());
-    } else if held.trace.as_ref().is_some_and(|trace| {
-        drive
-            .events(&trace.trace)
-            .is_ok_and(|events| !events.is_empty())
-    }) {
-        // A copy of another place's state is a place of its own, under a
-        // trace of its own.
-        held.trace = None;
-    }
-    let again = drive
-        .events(&digest_of(held.place.id.0.as_bytes())[..32])
-        .map_or(0, |events| events.len());
-    let trace = held.trace.get_or_insert_with(|| TraceHeld {
-        trace: digest_of(format!("{}#{again}", held.place.id.0).as_bytes())[..32].to_string(),
-        span: "b7ad6b7169203331".into(),
-        from: 1,
-        ended: None,
-    });
-    let id = trace.trace.clone();
-    held.each_material(&mut |slot| {
-        if slot.slot_read() {
-            store
-                .write_material(&id, &slot.slot_bytes())
-                .expect("a material written");
-        }
-    });
-    let parts = Parts::whole(&held);
-    let mut events = vec![];
-    if standing.is_none() {
-        let mut fields = serde_json::Map::new();
-        fields.insert("request".into(), serde_json::json!(&id));
-        fields.insert("by".into(), serde_json::json!("set up"));
-        fields.insert("record".into(), serde_json::to_value(&held.place).unwrap());
-        fields.insert("priority".into(), serde_json::json!(held.priority));
-        fields.insert("stall_after".into(), serde_json::json!(held.stall_after));
-        if let Some(role) = &held.role {
-            fields.insert("role".into(), serde_json::json!(role));
-        }
-        events.push(place_event("v1.LaunchAsked", &id, 1, fields, &parts).expect("a launch"));
-    }
-    events.push(
-        place_event("v1.AgentRead", &id, 1, Default::default(), &parts).expect("its state read"),
-    );
-    drive.commit(&events).expect("the place set up");
 }

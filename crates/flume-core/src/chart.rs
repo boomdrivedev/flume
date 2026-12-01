@@ -11,7 +11,7 @@
 //! holds is planned no more, so a settle repeated performs nothing twice.
 
 use crate::start::Start;
-use crate::{atoms, Act, Answer, Commit, Decision, Engine};
+use crate::{atoms, Act, Answer, Commit, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
 use toml::Value;
@@ -77,17 +77,18 @@ impl Engine {
             }
             let name = stage.name.clone();
             return self
-                .decide(id, Commit::of("v1.AgentRead"), |held| {
-                    let Some(stage) = held
+                .act_on(id, |held| {
+                    let stops = held
                         .stages
-                        .get_mut(index)
-                        .filter(|stage| stage.name == name && unstarted(stage.state))
-                    else {
-                        return Decision::Keep(false);
-                    };
-                    stage.state = StageState::Stopped;
-                    stage.room = None;
-                    Decision::Commit(true)
+                        .get(index)
+                        .is_some_and(|stage| stage.name == name && unstarted(stage.state));
+                    if !stops {
+                        return (false, vec![]);
+                    }
+                    (
+                        true,
+                        vec![Commit::of("v1.StageStopped").of_stage(held, index)],
+                    )
                 })
                 .unwrap_or(false);
         };
@@ -101,17 +102,13 @@ impl Engine {
                 return false;
             }
         }
-        self.end_start(
-            id,
-            &start.identity,
-            |start, state| {
-                start.live = false;
-                if *state == StageState::Starting || state.running() {
-                    *state = StageState::Stopped;
-                }
-            },
-            None,
-        );
+        self.on_start(id, &start.identity, |held, index| {
+            let state = held.stages[index].state;
+            let stops = state == StageState::Starting || state.running();
+            vec![Commit::of("v1.AgentClosed")
+                .of_start(held, index)
+                .with_some("state", stops.then_some(StageState::Stopped))]
+        });
         true
     }
 
@@ -231,51 +228,43 @@ impl Engine {
             .unwrap_or_default();
         let from = chart.state.clone();
         let next = ObjectHeld::of(&tick.next);
-        let started = self.decide(id, Commit::of("v1.ChartTicked"), |held| {
+        let started = self.act_on(id, |held| {
             if held.phase != Phase::Live {
-                return Decision::Keep(vec![]);
+                return (vec![], vec![]);
             }
-            let Some(chart) = held.chart.as_mut() else {
-                return Decision::Keep(vec![]);
+            let Some(chart) = held.chart.as_ref() else {
+                return (vec![], vec![]);
             };
             // A settle beside this one ticked first: its tick stands, and
             // this one's is not taken (75).
             if chart.state != from {
-                return Decision::Keep(vec![]);
+                return (vec![], vec![]);
             }
-            chart.state = next.clone();
-            chart.decisions = decisions.clone();
             let turned = over && !chart.over;
-            chart.over = over;
-            if turned && held.place.materials.kind.lands {
-                // Submitted once no session of it is live (111).
-                held.submission.due = true;
-                held.submission.waiting = None;
-            } else if turned && held.role.is_some() {
-                // A role's run is done at its run's end, with no caller's
-                // word (114, 132; core.28).
-                held.phase = Phase::Over {
-                    over: Over::Done,
-                    kept: None,
-                };
-            }
-            if let Some(words) = &untaken {
-                held.submission.waiting = Some(words.clone());
-                held.submission.waiting_since = Some(now);
-            }
-            for (path, words) in &sent_back {
-                chart.stages.entry(path.clone()).or_default().send_backs += 1;
-                if words.is_some() {
-                    chart.words = words.clone();
+            // Submitted once no session of it is live (111); a role's run is
+            // done at its run's end, with no caller's word (114, 132;
+            // core.28).
+            let due = turned && held.place.materials.kind.lands;
+            let done = turned && !due && held.role.is_some();
+            let mut words = chart.words.clone();
+            let mut sent = vec![];
+            for (path, said) in &sent_back {
+                let mut back = serde_json::json!({ "path": path });
+                if let Some(said) = said {
+                    back["words"] = serde_json::json!(said);
+                    words = Some(said.clone());
                 }
+                sent.push(back);
             }
+            let mut entered = vec![];
+            let mut failures = vec![];
+            let mut stages = vec![];
             let mut started = vec![];
             for (path, entry, sessions) in &planned {
-                let recorded = chart.stages.entry(path.clone()).or_default();
-                if recorded.entry == *entry {
+                let recorded = chart.stages.get(path).map_or(0, |stage| stage.entry);
+                if recorded == *entry {
                     continue;
                 }
-                recorded.entry = *entry;
                 if sessions.is_empty() {
                     // A rule that matched no file ends its stage stopped at
                     // the next tick, and status says so (56, 175).
@@ -288,13 +277,18 @@ impl Engine {
                         .and_then(|statechart| statechart.stages.get(path))
                         .map(|stage| &stage.agents)
                     {
-                        held.failures.push(format!(
+                        failures.push(format!(
                             "the stage {path}'s rule {rule} matched no file of {} at {head}, so it gave no session (175)",
                             pattern.as_deref().unwrap_or_default()
                         ));
                     }
                 }
-                let words = (!sessions.is_empty()).then(|| chart.words.take()).flatten();
+                let taken = (!sessions.is_empty()).then(|| words.take()).flatten();
+                entered.push(serde_json::json!({
+                    "path": path,
+                    "entry": entry,
+                    "words_taken": !sessions.is_empty(),
+                }));
                 for session in sessions {
                     // A hold naming the stage's path, or the session, holds
                     // it until a retry names either (47, 175).
@@ -307,9 +301,9 @@ impl Engine {
                     let unready =
                         held.readiness.failed().is_some() && !held.place.materials.kind.starts_unready;
                     if !on_hold && !unready {
-                        started.push((held.stages.len(), words.clone()));
+                        started.push((held.stages.len() + stages.len(), taken.clone()));
                     }
-                    held.stages.push(StageHeld {
+                    stages.push(StageHeld {
                         name,
                         state: if on_hold {
                             StageState::OnHold
@@ -331,7 +325,28 @@ impl Engine {
                     });
                 }
             }
-            Decision::Commit(started)
+            let mut ticked = Commit::of("v1.ChartTicked")
+                .with("state", &next)
+                .with("over", over)
+                .with("due", due)
+                .with("done", done)
+                .with_some("waiting", untaken.as_ref());
+            if !decisions.is_empty() {
+                ticked = ticked.with("decisions", &decisions);
+            }
+            if !sent.is_empty() {
+                ticked = ticked.with("sent_back", sent);
+            }
+            if !entered.is_empty() {
+                ticked = ticked.with("entered", entered);
+            }
+            if !failures.is_empty() {
+                ticked = ticked.with("failures", failures);
+            }
+            if !stages.is_empty() {
+                ticked = ticked.with("stages", stages);
+            }
+            (started, vec![ticked])
         });
         for (index, words) in started.unwrap_or_default() {
             self.start_stage(id, index, words);
@@ -391,23 +406,27 @@ impl Engine {
         let on = HoldOn::Stage {
             stage: path.to_string(),
         };
-        let held_sessions = self.decide(place, Commit::of("v1.AgentRead"), |held| {
+        let held_sessions = self.act_on(place, |held| {
             if !held.holds.iter().any(|hold| hold.on == on) {
-                return Decision::Keep(None);
+                return (None, vec![]);
             }
-            held.holds.retain(|hold| hold.on != on);
             let sessions: Vec<usize> = (0..held.stages.len())
                 .filter(|index| {
                     let stage = &held.stages[*index];
                     stage.state == StageState::OnHold
-                        && held.hold_on(&stage.name).is_none()
+                        && (stage.name == path || held.hold_on(&stage.name).is_none())
                         && stage
                             .session
                             .as_ref()
                             .is_some_and(|session| session.stage == path)
                 })
                 .collect();
-            Decision::Commit(Some(sessions))
+            (
+                Some(sessions),
+                vec![Commit::of("v1.HoldLifted")
+                    .with("on", "stage")
+                    .with("stage", path)],
+            )
         });
         let Some(Some(sessions)) = held_sessions else {
             let names = self
@@ -445,11 +464,13 @@ impl Engine {
     /// failures (56).
     fn chart_failed(&self, id: &PlaceId, failure: String) {
         self.log(&failure);
-        self.decide(id, Commit::of("v1.ChartTicked"), |held| {
-            if held.failures.last() != Some(&failure) {
-                held.failures.push(failure.clone());
-            }
-            Decision::Commit(())
+        self.act_on(id, |held| {
+            let facts = if held.failures.last() == Some(&failure) {
+                vec![]
+            } else {
+                vec![Commit::of("v1.FailureRead").with("words", &failure)]
+            };
+            ((), facts)
         });
     }
 }

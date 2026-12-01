@@ -22,7 +22,7 @@ use crate::open_sessions::last_answer;
 use crate::reading::lines_from;
 use crate::reading::{repeats_on, AgentReading, Facts};
 use crate::start::Starts;
-use crate::{Commit, Decision, Engine, HIBERNATE_AFTER, QUIET_LIMIT};
+use crate::{Commit, Engine, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
 
 impl Engine {
@@ -77,15 +77,12 @@ impl Engine {
                 left_in_pane: left,
                 ..self.read_out(&held, &start, false)
             };
-            self.end_start(
-                id,
-                &identity,
-                |start, state| {
-                    start.live = !stopped;
-                    *state = StageState::Lost;
-                },
-                Some(end),
-            );
+            self.on_start(id, &identity, |held, index| {
+                vec![Commit::of("v1.AgentLost")
+                    .of_start(held, index)
+                    .with("live", !stopped)
+                    .with("end", &end)]
+            });
             if !stopped && !left {
                 self.end_foreign(id, &start, &reading);
             }
@@ -107,7 +104,12 @@ impl Engine {
         let limit = declared.quiet_limit.unwrap_or(QUIET_LIMIT);
         let answered = last_answer(&held, index, &start);
         let asking = reading.asking == Reading::Yes;
-        self.with_start(id, &identity, |start, state| {
+        self.on_start(id, &identity, |held, index| {
+            let mut state = held.stages[index].state;
+            let Some(mut start) = held.stages[index].start.clone() else {
+                return vec![];
+            };
+            let (start, state) = (&mut start, &mut state);
             // Since when a settle read the agent asking a person, so the
             // place's wait on a person opens and ends at the settles that
             // read it (90, 217).
@@ -127,7 +129,7 @@ impl Engine {
                 if *state == StageState::Stuck {
                     *state = StageState::Begun;
                 }
-                return;
+                return watched(held, index, start, *state);
             }
             if reading.quiet() {
                 let since = *start.first_quiet.get_or_insert(now);
@@ -151,6 +153,7 @@ impl Engine {
                     start.past_limit = now.saturating_sub(from) >= limit;
                 }
             }
+            watched(held, index, start, *state)
         });
         self.mark_stuck(id, &start);
         false
@@ -174,12 +177,19 @@ impl Engine {
         let since = match (quiet, start.first_quiet) {
             (false, None) => return false,
             (false, Some(_)) => {
-                self.with_start(id, &start.identity, |start, _| start.first_quiet = None);
+                self.on_start(id, &start.identity, |held, index| {
+                    quiet_since(held, index, None)
+                });
                 return false;
             }
             (true, None) => {
-                self.with_start(id, &start.identity, |start, _| {
-                    start.first_quiet.get_or_insert(now);
+                self.on_start(id, &start.identity, |held, index| {
+                    let since = held.stages[index]
+                        .start
+                        .as_ref()
+                        .and_then(|start| start.first_quiet)
+                        .unwrap_or(now);
+                    quiet_since(held, index, Some(since))
                 });
                 return false;
             }
@@ -215,9 +225,13 @@ impl Engine {
             (StageState::Begun, true) => None,
             _ => return,
         };
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
-            held.stages[index].end = end.clone();
-            Decision::Commit(())
+        self.act_on(id, |held| {
+            (
+                (),
+                vec![Commit::of("v1.StageEndRead")
+                    .of_stage(held, index)
+                    .with_some("end", end.as_ref())],
+            )
         });
     }
 
@@ -235,7 +249,9 @@ impl Engine {
                 return false;
             }
         }
-        self.with_start(id, identity, |start, _| start.live = false);
+        self.on_start(id, identity, |held, index| {
+            vec![Commit::of("v1.AgentGone").of_start(held, index)]
+        });
         true
     }
 
@@ -249,7 +265,9 @@ impl Engine {
         if reading.state != AgentState::Stopped {
             return false;
         }
-        self.with_start(id, &start.identity, |start, _| start.live = false);
+        self.on_start(id, &start.identity, |held, index| {
+            vec![Commit::of("v1.AgentGone").of_start(held, index)]
+        });
         true
     }
 
@@ -270,56 +288,56 @@ impl Engine {
         report: Option<String>,
     ) -> bool {
         let lines = self.made_of(id);
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
+        self.act_on(id, |held| {
             let Some(index) = held.index_of(identity) else {
-                return Decision::Keep(false);
+                return (false, vec![]);
             };
-            let stage = &mut held.stages[index];
+            let stage = &held.stages[index];
             // A lost or hibernating stage has no agent to end, and ends at
             // its caller's finish (45, 109, 212).
             let lost = matches!(stage.state, StageState::Lost | StageState::Hibernating);
-            let Some(start) = stage.start.as_mut().filter(|start| start.live || lost) else {
-                return Decision::Keep(false);
+            let Some(start) = stage.start.as_ref().filter(|start| start.live || lost) else {
+                return (false, vec![]);
             };
-            start.live = false;
-            start.first_quiet = None;
-            start.past_limit = false;
-            stage.state = state;
+            let mut fact = Commit::of("v1.StageEnded")
+                .of_start(held, index)
+                .with("state", state)
+                // The stage's delivery, or its caller's finish, lets go of
+                // its count, so its next start counts afresh; any other end
+                // keeps it (25).
+                .with(
+                    "counts_cleared",
+                    state != StageState::Repeating
+                        && matches!(state, StageState::Delivered | StageState::Finished),
+                );
             if state == StageState::Repeating {
-                stage.end = None;
-                return Decision::Commit(true);
+                return (true, vec![fact]);
             }
-            let from = stage
-                .start
-                .as_ref()
-                .map_or(0, |start| lines_from(Some(&*stage), start));
-            stage.made_from = None;
+            let from = lines_from(Some(stage), start);
             let made = lines
                 .iter()
                 .skip(from)
                 .map(|line| Made::read(line))
                 .collect::<Vec<_>>();
-            stage.end = Some(StageEnd {
-                head: Some(head.clone()),
-                report: report.clone().map(Material::new),
-                made: made.into(),
-                ..StageEnd::default()
-            });
-            // The stage's delivery, or its caller's finish, lets go of
-            // its count, so its next start counts afresh; any other end
-            // keeps it (25).
-            if matches!(state, StageState::Delivered | StageState::Finished) {
-                stage.counts = None;
-            }
+            fact = fact.with(
+                "end",
+                StageEnd {
+                    head: Some(head.clone()),
+                    report: report.clone().map(Material::new),
+                    made: made.into(),
+                    ..StageEnd::default()
+                },
+            );
+            let mut facts = vec![fact];
             // A statechart place is submitted once its run is over, never
             // at a session's delivery (111, 176).
             if index + 1 == held.stages.len()
                 && held.place.materials.kind.lands
                 && held.chart.is_none()
             {
-                held.submission.due = true;
+                facts.push(Commit::of("v1.SubmissionDue").with("due", true));
             }
-            Decision::Commit(true)
+            (true, facts)
         })
         .unwrap_or(false)
     }
@@ -328,11 +346,13 @@ impl Engine {
     /// failure (31).
     pub(crate) fn failed_end(&self, id: &PlaceId, identity: &Identity, reason: &str) {
         let failure = format!("{identity} did not end when closed: {reason}");
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
-            if held.failures.last() != Some(&failure) {
-                held.failures.push(failure.clone());
-            }
-            Decision::Commit(())
+        self.act_on(id, |held| {
+            let facts = if held.failures.last() == Some(&failure) {
+                vec![]
+            } else {
+                vec![Commit::of("v1.FailureRead").with("words", &failure)]
+            };
+            ((), facts)
         });
     }
 }
@@ -362,4 +382,41 @@ fn delivered_state(held: &HeldState, index: usize, facts: &Facts) -> StageState 
     } else {
         StageState::Delivered
     }
+}
+
+/// The fact of a start's watch as `start` and `state` give it: since when
+/// its agent asks a person, its branch's last head and its move, since
+/// when it is quiet, whether it ran past its limit, and the stage's state
+/// where it changed; none where the place holds the watch so already
+/// (90, 118, 217).
+fn watched(held: &HeldState, index: usize, start: &StartHeld, state: StageState) -> Vec<Commit> {
+    let stage = &held.stages[index];
+    let same = stage.start.as_ref().is_some_and(|was| {
+        was.asking_since == start.asking_since
+            && was.last_head == start.last_head
+            && was.last_head_move == start.last_head_move
+            && was.first_quiet == start.first_quiet
+            && was.past_limit == start.past_limit
+    }) && stage.state == state;
+    if same {
+        return vec![];
+    }
+    vec![Commit::of("v1.AgentWatched")
+        .of_start(held, index)
+        .with_some("asking_since", start.asking_since)
+        .with("last_head", &start.last_head)
+        .with("last_head_move", start.last_head_move)
+        .with_some("first_quiet", start.first_quiet)
+        .with("past_limit", start.past_limit)
+        .with_some("state", (stage.state != state).then_some(state))]
+}
+
+/// The fact of a start's watch quiet since `since`, or not quiet, all else
+/// as the place holds it (44, 212).
+pub(crate) fn quiet_since(held: &HeldState, index: usize, since: Option<Seconds>) -> Vec<Commit> {
+    let Some(mut start) = held.stages[index].start.clone() else {
+        return vec![];
+    };
+    start.first_quiet = since;
+    watched(held, index, &start, held.stages[index].state)
 }

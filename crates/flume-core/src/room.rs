@@ -22,8 +22,8 @@ use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::{
-    AccountStatus, Act, Answer, Commit, Decision, Engine, HostStatus, LabelStatus, PoolStatus,
-    Queued, Reserves, RoomWanted, StreamStatus, TitleFrom, TitleHeld,
+    AccountStatus, Act, Answer, Commit, Engine, HostStatus, LabelStatus, PoolStatus, Queued,
+    Reserves, RoomWanted, StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1211,17 +1211,18 @@ impl Engine {
         if read.phase != Phase::Live {
             return Answer::refused(format!("the work of the place {place} is over"));
         }
-        let set = self.decide(
-            place,
-            Commit::of("v1.PriorityAsked").with("given", priority),
-            |held| {
-                if held.phase != Phase::Live {
-                    return Decision::Keep(false);
-                }
-                held.priority = priority;
-                Decision::Commit(true)
-            },
-        );
+        let set = self.act_on(place, |held| {
+            if held.phase != Phase::Live {
+                return (false, vec![]);
+            }
+            if held.priority == priority {
+                return (true, vec![]);
+            }
+            (
+                true,
+                vec![Commit::of("v1.PriorityAsked").with("given", priority)],
+            )
+        });
         if set != Some(true) {
             return Answer::refused(format!("the work of the place {place} is over"));
         }

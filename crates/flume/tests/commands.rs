@@ -1087,7 +1087,7 @@ fn held_of(host: &Host, place: &str) -> HeldState {
     let ran = host.flume(Path::new("/"), &["store", "--json"], &[]);
     assert_eq!(ran.code, 0, "{}", ran.text);
     let digest = flume_core::location_digest(&PlaceId::new(place));
-    ran.json()["places"]
+    let mut held = ran.json()["places"]
         .as_array()
         .expect("the store's places")
         .iter()
@@ -1095,7 +1095,19 @@ fn held_of(host: &Host, place: &str) -> HeldState {
             serde_json::from_value::<HeldState>(place["state"].clone()).expect("a place's state")
         })
         .find(|held| held.place.location_digest == digest)
-        .unwrap_or_else(|| panic!("no place at {place}: {}", ran.text))
+        .unwrap_or_else(|| panic!("no place at {place}: {}", ran.text));
+    // Its materials, a start's secret among them, read from the place's
+    // own folder by their digests, as the core reads them.
+    let dir = StateDir::at(host.state());
+    let id = held.store_id().expect("the place's id").to_string();
+    held.each_material(&mut |slot| {
+        if !slot.slot_read() {
+            if let Some(bytes) = dir.material(&id, slot.slot_digest()) {
+                slot.slot_fill(&bytes).expect("the material");
+            }
+        }
+    });
+    held
 }
 
 /// A wait's or an inbox's answer, its exit and its JSON as one value.

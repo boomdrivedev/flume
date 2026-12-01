@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "An end flume asked for that the agent did not take, in its words.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "words"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "words": {
+      "$ref": "shared.schema.json#/$defs/words"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "words": "the agent fix--store-drives/code/1 did not end: the pane is gone"
+    }
+  ]
+}

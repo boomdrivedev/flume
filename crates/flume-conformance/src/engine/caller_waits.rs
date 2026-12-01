@@ -105,11 +105,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_answerer_is_the_recipient,
         },
         Scenario {
-            name: "caller waits: a stall an earlier flume recorded, delivered to nobody, is delivered once to east/operator, now standing behind the place's stream, at the next settle, with the stop-short it waits on, and to no one again after",
-            cites: &["130", "43", "193"],
-            run: a_stall_from_the_earlier_release,
-        },
-        Scenario {
             name: "caller waits: a role's run holds the waiting move of a construct ended short needing an answer with east-planner has it for an hour; status gives the hold with its words, since when and its bound, and the place is not stalled while it holds",
             cites: &["130", "47", "56"],
             run: a_role_takes_the_question,
@@ -1054,80 +1049,6 @@ fn the_answerer_is_the_recipient(_: &()) -> Outcome {
         prompt.contains(&question),
         "the answerer's run's first prompt: {prompt}"
     );
-    Ok(())
-}
-
-fn a_stall_from_the_earlier_release(_: &()) -> Outcome {
-    let world = World::new();
-    east_and_west(&world);
-    world.terminal.add_session("ops", AgentState::Waiting);
-    let (id, asked) = asks_in_east(&world, &["ops"], None)?;
-    world.host.advance(STALL_AFTER);
-    world.settle(&id);
-    // The held state as an earlier flume wrote it: a place with no
-    // recipient, its stall delivered to nobody, naming no answerer and no
-    // stop-short.
-    let read = world.held(&id).ok_or("no place")?;
-    let mut json = serde_json::to_value(&read).map_err(|error| error.to_string())?;
-    json["place"]["recipients"] = serde_json::json!([]);
-    json["place"]
-        .as_object_mut()
-        .ok_or("a place")?
-        .remove("token");
-    for end in json["ends"].as_array_mut().ok_or("no ends")? {
-        if end["of"] == "stall" {
-            let end = end.as_object_mut().ok_or("an end")?;
-            for field in ["answerer", "stop_short", "answerer_read"] {
-                end.remove(field);
-            }
-            end.insert("deliveries".into(), serde_json::json!([]));
-        }
-    }
-    let mut earlier: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
-    earlier.place.id = read.place.id.clone();
-    earlier.place.materials = read.place.materials.clone();
-    world.put(earlier);
-    answerer_behind(&world, "east");
-    world.settle(&id);
-    ensure!(
-        world.held(&World::id("turn", "east-operator")).is_some(),
-        "no run of east/operator woken at the next settle"
-    );
-    for _ in 0..3 {
-        world.host.advance(30);
-        world.engine().settle(None);
-    }
-    let stall = stalls(&world, &id).pop().ok_or("no stall")?;
-    let held = world.held(&id).ok_or("no place")?;
-    ensure_eq!(
-        world
-            .end_status(&held, &stall)
-            .end
-            .deliveries
-            .iter()
-            .map(|delivery| delivery.recipient.clone())
-            .collect::<Vec<_>>(),
-        vec!["east/operator".to_string()],
-        "the stall's deliveries"
-    );
-    ensure_eq!(
-        stall.of,
-        EndOf::Stall {
-            since: asked,
-            waiting: "a retry of construct".into(),
-            answerer: Some("east/operator".into()),
-            stop_short: Some(Box::new(StopShortWaited {
-                words: Some("Which design does the brief mean?".into()),
-                needs: Some(StopKind::NeedsAnswer),
-                key: construct_short_key(),
-                addressee: None,
-            })),
-            answerer_read: true,
-            lapsed: None,
-        },
-        "the stall read for its answerer"
-    );
-    ensure_eq!(stalls(&world, &id).len(), 1, "stalls recorded");
     Ok(())
 }
 

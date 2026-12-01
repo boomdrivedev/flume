@@ -965,21 +965,24 @@ impl Engine {
         // The make, an effect of the place begun before it is made and
         // concluded by its outcome or its failure (17, 76; design 4, 5).
         let make = self
-            .begin(&id, EffectAct::Make, |_| {})
+            .begin(&id, EffectAct::Make, vec![])
             .ok_or_else(|| self.refusal_of(&id))?;
         self.make_effect(&id, &make)?;
         let place_ref = held.place.place_ref();
         let ready = self
-            .begin(&id, EffectAct::Ready, |_| {})
+            .begin(&id, EffectAct::Ready, vec![])
             .ok_or_else(|| self.refusal_of(&id))?;
         let readiness = place_seam.ready(&place_ref, &base_revision);
         let failed = readiness.failed().is_some();
         if kind.is_statechart() {
             // A statechart place's first stage starts at its first tick,
             // in the one settle its launch runs (175, 176).
-            self.end_effect(&id, &ready, Commit::of("v1.ReadinessRan"), |held| {
-                held.readiness = readiness.clone();
-            });
+            self.end_effect(
+                &id,
+                &ready,
+                Commit::of("v1.ReadinessRan").with("readiness", &readiness),
+                vec![],
+            );
             self.settle_place(&id);
             return self
                 .held(&id)
@@ -987,14 +990,18 @@ impl Engine {
         }
         let first = &kind.stages[0];
         let holds = held.hold_on(&first.name).is_some() || first.waits;
-        self.end_effect(&id, &ready, Commit::of("v1.ReadinessRan"), |held| {
-            held.readiness = readiness.clone();
-            if failed && !kind.starts_unready {
-                held.stages[0].state = StageState::WaitingOnReadiness;
-            } else if holds {
-                held.stages[0].state = StageState::OnHold;
-            }
-        });
+        let first_state = if failed && !kind.starts_unready {
+            Some(StageState::WaitingOnReadiness)
+        } else if holds {
+            Some(StageState::OnHold)
+        } else {
+            None
+        };
+        let mut ran = Commit::of("v1.ReadinessRan").with("readiness", &readiness);
+        if let Some(state) = first_state {
+            ran = ran.with("index", 0).with("state", state);
+        }
+        self.end_effect(&id, &ready, ran, vec![]);
         if !(failed && !kind.starts_unready) && !holds {
             self.start_stage(&id, 0, None);
         }
@@ -1040,18 +1047,16 @@ impl Engine {
         };
         if let Some(reason) = refused {
             // The place never stood: gone since no time (2, 76).
-            self.fail(id, key, &reason, |held| {
-                held.phase = Phase::Gone {
-                    over: Over::Dropped,
-                    at: None,
-                };
-            });
+            self.fail(
+                id,
+                key,
+                &reason,
+                vec![Commit::of("v1.PlaceGone").with("over", "dropped")],
+            );
             return Err(reason);
         }
-        self.end_effect(id, key, Commit::of("v1.PlaceMade"), |held| {
-            held.phase = Phase::Live;
-        })
-        .ok_or_else(|| self.refusal_of(id))
+        self.end_effect(id, key, Commit::of("v1.PlaceMade"), vec![])
+            .ok_or_else(|| self.refusal_of(id))
     }
 
     /// Why an act on the place `id` committed nothing: the store's words

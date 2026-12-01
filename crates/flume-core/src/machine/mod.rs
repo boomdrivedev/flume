@@ -15,12 +15,13 @@
 //! at a time (flume-host-decides-each-places-events-in-turn).
 
 use crate::acts::{Answering, Retry};
+use crate::start::Starts as _;
 use crate::{lock, Answer, Commit, Engine};
 use flume_seams::{
-    place_event, Act, EffectAct, Event, HeldState, HoldOn, Launch, OpenEffect, Over, Parts, Phase,
-    PlaceId, Seconds, StageState, StopKind,
+    Act, EffectAct, HeldState, HoldOn, Launch, OpenEffect, Over, Phase, PlaceId, Seconds,
+    StageState, StopKind,
 };
-use serde_json::{json, Map, Value};
+use serde_json::Value;
 
 pub use flume_seams::Effect;
 
@@ -144,96 +145,79 @@ impl Request {
     }
 
     /// The name of the request's event and its own fields (design 3).
-    fn event(&self, state: &HeldState) -> (&'static str, Map<String, Value>) {
+    fn event(&self, state: &HeldState) -> Option<Commit> {
         let stage = |index: Option<usize>| {
             index
                 .and_then(|index| state.stages.get(index))
                 .map(|stage| stage.name.clone())
         };
-        let fields = |value: Value| match value {
-            Value::Object(fields) => fields,
-            _ => Map::new(),
-        };
-        match self {
+        Some(match self {
             Request::Retry { target, words, .. } => {
                 let index = match target {
                     Retry::Current => Some(state.current.unwrap_or(0)),
                     Retry::Stage(name) => state.stages.iter().position(|stage| &stage.name == name),
                     Retry::Submission => None,
                 };
-                (
-                    "v1.RetryAsked",
-                    fields(json!({"stage": stage(index), "words": words})),
-                )
+                Commit::of("v1.RetryAsked")
+                    .with("stage", stage(index))
+                    .with("words", words)
             }
-            Request::Stop { .. } => (
-                "v1.StopAsked",
-                fields(json!({"stage": stage(state.current)})),
-            ),
-            Request::Finish { .. } => (
-                "v1.FinishAsked",
-                fields(json!({"stage": stage(state.current)})),
-            ),
-            Request::Drop { .. } => ("v1.DropAsked", Map::new()),
-            Request::Done { .. } => ("v1.DoneAsked", Map::new()),
-            Request::Hibernate { force, .. } => (
-                "v1.HibernateAsked",
-                fields(json!({"stage": stage(state.current), "force": force})),
-            ),
-            Request::Resume { .. } => (
-                "v1.ResumeAsked",
-                fields(json!({"stage": stage(state.current), "words": null})),
-            ),
-            Request::Tidy { .. } => ("v1.TidyAsked", Map::new()),
-            Request::Answer {
-                region, answer, by, ..
-            } => (
-                "v1.AnswerGiven",
-                fields(json!({"question": region, "words": answer, "by": by})),
-            ),
+            Request::Stop { .. } => Commit::of("v1.StopAsked").with("stage", stage(state.current)),
+            Request::Finish { .. } => {
+                Commit::of("v1.FinishAsked").with("stage", stage(state.current))
+            }
+            Request::Drop { .. } => Commit::of("v1.DropAsked"),
+            Request::Done { .. } => Commit::of("v1.DoneAsked"),
+            Request::Hibernate { force, .. } => Commit::of("v1.HibernateAsked")
+                .with("stage", stage(state.current))
+                .with("force", force),
+            Request::Resume { .. } => Commit::of("v1.ResumeAsked")
+                .with("stage", stage(state.current))
+                .with("words", Value::Null),
+            Request::Tidy { .. } => Commit::of("v1.TidyAsked"),
             Request::Message {
                 words, answering, ..
-            } => (
-                "v1.MessageAsked",
-                fields(json!({"words": words, "by": answering.by})),
-            ),
-            Request::Hold {
-                on, words, bound, ..
-            } => (
-                "v1.HoldAsked",
-                fields(json!({
-                    "on": match on {
-                        HoldOn::Stage { stage } => stage.clone(),
-                        HoldOn::Submission => "submission".into(),
-                        HoldOn::Waiting => "waiting".into(),
-                    },
-                    "put": true,
-                    "words": words,
-                    "bound": bound,
-                })),
-            ),
-            Request::Priority { priority, .. } => {
-                ("v1.PriorityAsked", fields(json!({"given": priority})))
-            }
-            Request::Launch(_) | Request::Needs { .. } => ("v1.LaunchAsked", Map::new()),
-        }
+            } => Commit::of("v1.MessageAsked")
+                .with("words", words)
+                .with("by", &answering.by),
+            // A hold, a priority and a decision's answer are committed by
+            // their acts, once their guards take them, with every fact of
+            // what they hold, set and answer; a stop-short and a launch
+            // likewise.
+            Request::Answer { .. }
+            | Request::Hold { .. }
+            | Request::Priority { .. }
+            | Request::Launch(_)
+            | Request::Needs { .. } => return None,
+        })
     }
 }
 
-/// The request `asked` decided against the place's state `state`, as its
-/// events give it, at `now`: no event where the place holds the request's
-/// id, or the transition it asks is already taken, so it answers as the
-/// first did; refused, naming the place's state, where no transition takes
-/// it; and otherwise its event, committed before anything acts on it
+/// What a request comes to against its place's state.
+pub enum Decided {
+    /// The place holds the request's id, or the transition it asks is
+    /// already taken: it answers as the first did, committing nothing.
+    Taken,
+    /// Its event, committed before anything acts on it.
+    Commit(Commit),
+    /// Its act commits its event, with every fact of it, once its guards
+    /// take it.
+    Act,
+}
+
+/// The request `asked` decided against the place's state `state`: taken
+/// where the place holds the request's id, or the transition it asks is
+/// already taken, so it answers as the first did; refused, naming the
+/// place's state, where no transition takes it; and otherwise its event,
+/// committed before anything acts on it
 /// (every-act-of-flume-is-safe-to-repeat; design 4).
-pub fn decide(state: &HeldState, asked: &Asked, now: Seconds) -> Result<Vec<Event>, Refused> {
+pub fn decide(state: &HeldState, asked: &Asked) -> Result<Decided, Refused> {
     if state.holds_request(&asked.id) {
-        return Ok(vec![]);
+        return Ok(Decided::Taken);
     }
-    let place = state
-        .store_id()
-        .map(str::to_string)
-        .ok_or_else(|| Refused("the place names no trace in flume's store".into()))?;
+    if state.store_id().is_none() {
+        return Err(Refused("the place names no trace in flume's store".into()));
+    }
     let over = |state: &HeldState| {
         matches!(
             state.phase,
@@ -249,7 +233,7 @@ pub fn decide(state: &HeldState, asked: &Asked, now: Seconds) -> Result<Vec<Even
         }
         // The work already over: the drop or the done answers as the first
         // did, committing nothing.
-        Request::Drop { .. } | Request::Done { .. } if over(state) => return Ok(vec![]),
+        Request::Drop { .. } | Request::Done { .. } if over(state) => return Ok(Decided::Taken),
         Request::Retry { .. }
         | Request::Hold { .. }
         | Request::Answer { .. }
@@ -274,41 +258,37 @@ pub fn decide(state: &HeldState, asked: &Asked, now: Seconds) -> Result<Vec<Even
         }
         _ => {}
     }
-    let (name, mut fields) = asked.request.event(state);
-    fields.insert("request".into(), json!(asked.id));
-    let event = place_event(name, &place, now, fields, &Parts::default()).map_err(Refused)?;
-    Ok(vec![event])
+    Ok(match asked.request.event(state) {
+        Some(event) => Decided::Commit(event.with("request", &asked.id)),
+        None => Decided::Act,
+    })
 }
 
 /// A side effect run once more, or run where its beginning stands: its
-/// key, the outcome's event, the words of its failure where it failed,
-/// and what it sets of the place (design 5).
+/// key, and its outcome's event with its own facts, its failure's words
+/// where it failed (design 5).
 pub struct Outcome {
     pub key: String,
-    pub name: &'static str,
-    pub words: Option<String>,
-    pub set: Box<dyn FnOnce(&mut HeldState) + Send>,
+    pub commit: Commit,
 }
 
 impl Outcome {
-    /// The effect `key` ended with `name`, setting nothing more.
-    fn of(key: &str, name: &'static str) -> Outcome {
+    /// The effect `key` ended with `commit`.
+    fn of(key: &str, commit: Commit) -> Outcome {
         Outcome {
             key: key.to_string(),
-            name,
-            words: None,
-            set: Box::new(|_| {}),
+            commit,
         }
     }
 
     /// The effect `key` failed in `words`.
     fn failed(key: &str, words: String) -> Outcome {
-        Outcome {
-            key: key.to_string(),
-            name: "v1.EffectFailed",
-            words: Some(words),
-            set: Box::new(|_| {}),
-        }
+        Outcome::of(key, Commit::of("v1.EffectFailed").with("words", words))
+    }
+
+    /// The name of the outcome's event.
+    pub fn name(&self) -> &'static str {
+        self.commit.name()
     }
 }
 
@@ -325,14 +305,15 @@ impl Engine {
                 self.held(&tidied)
             };
             if let Some(state) = self.held(place).or_else(tidied) {
-                match decide(&state, asked, self.host.now()) {
+                match decide(&state, asked) {
                     Err(Refused(why)) => return Answer::refused(why),
-                    Ok(events) if events.is_empty() => return self.answer_of(&asked.request),
-                    Ok(events) => {
-                        if let Err(why) = self.drive.commit(&events) {
+                    Ok(Decided::Taken) => return self.answer_of(&asked.request),
+                    Ok(Decided::Commit(event)) => {
+                        if let Err(why) = self.commit_facts(&state, vec![event]) {
                             return Answer::refused(why);
                         }
                     }
+                    Ok(Decided::Act) => {}
                 }
             }
         }
@@ -457,28 +438,17 @@ impl Engine {
                 return None;
             }
             EffectAct::Start { identity, .. } => {
-                let start = state
-                    .stages
-                    .iter()
-                    .filter_map(|stage| stage.start.as_ref())
-                    .find(|start| start.identity == identity)?
-                    .clone();
+                let index = state.index_of(&identity)?;
+                let start = state.stages[index].start.clone()?;
                 let opened =
                     self.read_agent(place, &start).state != flume_seams::AgentState::Stopped;
                 if opened {
-                    Outcome {
-                        set: Box::new(move |held: &mut HeldState| {
-                            if let Some(start) = held
-                                .stages
-                                .iter_mut()
-                                .filter_map(|stage| stage.start.as_mut())
-                                .find(|start| start.identity == identity)
-                            {
-                                start.opening = None;
-                            }
-                        }),
-                        ..Outcome::of(key, "v1.AgentStarted")
-                    }
+                    Outcome::of(
+                        key,
+                        Commit::of("v1.AgentStarted")
+                            .of_start(&state, index)
+                            .with("opened", false),
+                    )
                 } else {
                     Outcome::failed(
                         key,
@@ -509,23 +479,8 @@ impl Engine {
     /// state: nothing where the effect is not open, so an outcome is
     /// committed once (design 4, 5).
     pub fn conclude(&self, place: &PlaceId, outcome: Outcome) -> bool {
-        let Outcome {
-            key,
-            name,
-            words,
-            set,
-        } = outcome;
-        let mut set = Some(set);
-        let mut commit = Commit::of(name);
-        if let Some(words) = words {
-            commit = commit.with("words", words);
-        }
-        self.end_effect(place, &key, commit, |held| {
-            if let Some(set) = set.take() {
-                set(held);
-            }
-        })
-        .is_some()
+        let Outcome { key, commit } = outcome;
+        self.end_effect(place, &key, commit, vec![]).is_some()
     }
 }
 

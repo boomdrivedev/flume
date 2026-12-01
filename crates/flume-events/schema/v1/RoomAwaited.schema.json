@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A stage waits for room on the host to start, with its place in the queue, its words and the conversation it carries; it is the place's current stage.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "index", "stage", "room"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The stage, by its index."
+    },
+    "stage": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "description": "The stage's name."
+    },
+    "room": {
+      "$ref": "shared.schema.json#/$defs/room_wait"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "index": 0,
+      "stage": "code",
+      "room": {
+        "order": 3,
+        "words": "Go on."
+      }
+    }
+  ]
+}

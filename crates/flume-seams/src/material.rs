@@ -189,11 +189,51 @@ pub fn shown<R>(write: impl FnOnce() -> R) -> R {
     written
 }
 
+/// The digest and the bytes of each material gathered.
+pub type Named = Vec<(String, Vec<u8>)>;
+
+thread_local! {
+    /// The bytes of each material read that is written by its digest
+    /// while [`named_with`] gathers them, by its digest.
+    static NAMED: std::cell::RefCell<Option<Named>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `write`, and gives beside what it gives the digest and the bytes
+/// of each material read that it wrote by its digest, so an event's
+/// writer writes each material that the event names before it commits
+/// the event (design 2).
+pub fn named_with<R>(write: impl FnOnce() -> R) -> (R, Named) {
+    let was = NAMED.with(|named| named.replace(Some(vec![])));
+    let written = write();
+    let named = NAMED.with(|named| named.replace(was)).unwrap_or_default();
+    (written, named)
+}
+
 impl<T: Serialize> Serialize for Material<T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if SHOWN.with(std::cell::Cell::get) {
+        // Shown, a material read gives its value; one not read gives its
+        // digest still, never a value it does not hold.
+        if self.read && SHOWN.with(std::cell::Cell::get) {
             self.value.serialize(serializer)
         } else {
+            let gathering = self.read
+                && NAMED.with(|named| {
+                    named.borrow().as_ref().is_some_and(|named| {
+                        !named.iter().any(|(digest, _)| *digest == self.digest)
+                    })
+                });
+            if gathering {
+                // Its value is written apart from the borrow, since it may
+                // name materials of its own.
+                if let Ok(bytes) = serde_json::to_vec(&*self.value) {
+                    NAMED.with(|named| {
+                        if let Some(named) = named.borrow_mut().as_mut() {
+                            named.push((self.digest.clone(), bytes));
+                        }
+                    });
+                }
+            }
             serializer.serialize_str(&self.digest)
         }
     }

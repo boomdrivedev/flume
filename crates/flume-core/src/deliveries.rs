@@ -11,7 +11,7 @@
 
 use crate::answer::and_list;
 use crate::ends::notice;
-use crate::{lock, Answer, Commit, Decision, Engine, KeyConfirmed};
+use crate::{lock, Answer, Commit, Engine, KeyConfirmed};
 use chrono::{DateTime, SecondsFormat, Utc};
 use flume_seams::{
     ConfirmedBy, DeliveredBy, Deliveries, Delivery, DeliveryClaim, DeliveryRecord, EndDelivery,
@@ -478,24 +478,25 @@ impl Engine {
             if !held.ends.iter().any(upgraded) {
                 continue;
             }
-            self.decide(&held.place.id, Commit::of("v1.AgentRead"), |next| {
-                let place = next.place.clone();
-                let mut changed = false;
-                for end in &mut next.ends {
-                    if !end.deliveries.is_empty()
-                        && place
-                            .delivery_key(&end.of)
-                            .is_some_and(|key| recorded.contains(&key.as_str()))
-                    {
-                        end.deliveries.clear();
-                        changed = true;
-                    }
-                }
-                if changed {
-                    Decision::Commit(())
+            self.act_on(&held.place.id, |next| {
+                let keys: Vec<String> = next
+                    .ends
+                    .iter()
+                    .filter(|end| {
+                        !end.deliveries.is_empty()
+                            && next
+                                .place
+                                .delivery_key(&end.of)
+                                .is_some_and(|key| recorded.contains(&key.as_str()))
+                    })
+                    .map(|end| end.of.end_key().to_string())
+                    .collect();
+                let facts = if keys.is_empty() {
+                    vec![]
                 } else {
-                    Decision::Keep(())
-                }
+                    vec![Commit::of("v1.DeliveriesRecorded").with("keys", keys)]
+                };
+                ((), facts)
             });
             emptied = true;
         }

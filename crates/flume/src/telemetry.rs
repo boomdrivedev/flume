@@ -182,10 +182,66 @@ impl Telemetry for Held {
 /// built.
 static HELD: OnceLock<Arc<Held>> = OnceLock::new();
 
+std::thread_local! {
+    /// The telemetry of the caller's act this thread runs in flume host.
+    static ACT: std::cell::RefCell<Option<Arc<Held>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Each act's telemetry whose answer is not yet written, by its request's
+/// id, sent once it is (216).
+static AWAITING: Mutex<Vec<(String, Arc<Held>)>> = Mutex::new(Vec::new());
+
+/// Runs a caller's act under its request `request` in flume host, its
+/// signals held apart, chosen as flume host's own from `table` and its own
+/// environment, and kept to send once the act's answer is written (216;
+/// design 8).
+pub fn for_act<T>(request: &str, table: Option<&TelemetryTable>, act: impl FnOnce() -> T) -> T {
+    /// Gives the thread back the telemetry it had, as the act ends or
+    /// panics.
+    struct Back(Option<Arc<Held>>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            let before = self.0.take();
+            ACT.with(|act| *act.borrow_mut() = before);
+        }
+    }
+    let held = Arc::new(Held::new(self::held(table).chosen.clone()));
+    let back = Back(ACT.with(|act| act.replace(Some(held.clone()))));
+    let done = act();
+    drop(back);
+    lock(&AWAITING).push((request.to_string(), held));
+    done
+}
+
+/// Sends what the act under `request` held, once its answer is written,
+/// and then what flume host held while any act's answer waited (216).
+pub fn answered(request: &str) {
+    let theirs: Vec<Arc<Held>> = {
+        let mut awaiting = lock(&AWAITING);
+        let (theirs, others): (Vec<_>, Vec<_>) = std::mem::take(&mut *awaiting)
+            .into_iter()
+            .partition(|(asked, _)| asked == request);
+        *awaiting = others;
+        theirs.into_iter().map(|(_, held)| held).collect()
+    };
+    for held in theirs {
+        send_held(&held);
+    }
+    finish();
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
 /// The command's telemetry, chosen at its first asking from `table` and
 /// this process's environment as it stands then, and the same at every
-/// later asking (216; design 4).
+/// later asking; a caller's act's own where this thread runs one in flume
+/// host (216; design 4).
 pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
+    if let Some(act) = ACT.with(|act| act.borrow().clone()) {
+        return act;
+    }
     HELD.get_or_init(|| {
         let env: Vec<(String, String)> = std::env::vars().collect();
         Arc::new(Held::new(Chosen::choose(
@@ -203,9 +259,18 @@ pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
 /// an exporter; each signal within what remains of [`BOUND`]; a failure
 /// silent and nothing kept (216; core.13).
 pub fn finish() {
-    let Some(held) = HELD.get() else {
+    // No signal goes while an act's answer is not yet written; the last
+    // answer written sends what waited (216).
+    if !lock(&AWAITING).is_empty() {
         return;
-    };
+    }
+    if let Some(held) = HELD.get() {
+        send_held(held);
+    }
+}
+
+/// Sends what `held` holds, as [`finish`] sends the command's.
+fn send_held(held: &Held) {
     let signals = held.take();
     let chosen = &held.chosen;
     let Some(collector) = chosen.collector() else {

@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A start's agent opened in its terminal.",
+  "description": "A start's agent was opened in its terminal and is no longer opening: the own files it was passed, and, where it came up, whether it carried its conversation and what it printed.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "effect"],
+  "required": ["place", "lease", "at", "index", "stage", "start", "opened"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -16,152 +16,50 @@
       "$ref": "shared.schema.json#/$defs/time"
     },
     "effect": {
-      "$ref": "shared.schema.json#/$defs/effect_key"
+      "$ref": "shared.schema.json#/$defs/effect_key",
+      "description": "The side effect whose outcome this is, where one was begun."
     },
-    "stages": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/stage_set"
-      },
-      "maxItems": 200,
-      "description": "Each stage the event sets, whole, by its index."
-    },
-    "phase": {
-      "description": "Where the place stands as a whole, as flume's Phase writes it."
-    },
-    "readiness": {
-      "$ref": "shared.schema.json#/$defs/readiness"
-    },
-    "current": {
+    "index": {
       "type": "integer",
       "minimum": 0,
-      "description": "The stage the place most recently started, by its index."
+      "description": "The stage, by its index."
     },
-    "submission": {
-      "$ref": "shared.schema.json#/$defs/submission_held"
+    "stage": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "description": "The stage's name."
     },
-    "failures": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/words"
-      },
-      "maxItems": 1000,
-      "description": "Each end flume asked for that the agent did not take."
-    },
-    "priority": {
+    "start": {
       "type": "integer",
-      "description": "The place's priority, higher first."
+      "minimum": 1,
+      "description": "The start's number."
     },
-    "shown": {
-      "$ref": "shared.schema.json#/$defs/words"
+    "own": {
+      "$ref": "shared.schema.json#/$defs/digest"
     },
-    "ends": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/end_held"
-      },
-      "maxItems": 1000,
-      "description": "Each end the event sets, by its key."
+    "carried": {
+      "type": "boolean"
     },
-    "holds": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/hold"
-      },
-      "maxItems": 200,
-      "description": "Every hold of the place."
+    "printed": {
+      "$ref": "shared.schema.json#/$defs/digest"
     },
-    "waiting": {
-      "$ref": "shared.schema.json#/$defs/waiting"
-    },
-    "unwoken": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "shared.schema.json#/$defs/words"
-      },
-      "description": "Why each role's address was not woken."
-    },
-    "moves": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/account_move"
-      },
-      "maxItems": 1000,
-      "description": "Every move of the place between accounts."
-    },
-    "unsettled": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/unsettled_start"
-      },
-      "maxItems": 1000,
-      "description": "Every start whose agent began unsettled."
-    },
-    "uncarried": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/uncarried_start"
-      },
-      "maxItems": 1000,
-      "description": "Every start that carried a conversation and did not begin."
-    },
-    "terminals": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/profile_held"
-      },
-      "maxItems": 50,
-      "description": "Every terminal a start of the place opened its agent in."
-    },
-    "forecast": {
-      "$ref": "shared.schema.json#/$defs/forecast_held"
-    },
-    "fixes": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/base_fix"
-      },
-      "maxItems": 1000,
-      "description": "Every fix flume launched for the place."
-    },
-    "trace": {
-      "$ref": "shared.schema.json#/$defs/trace_held"
-    },
-    "waits": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/wait_held"
-      },
-      "maxItems": 100,
-      "description": "Every wait of the place open."
-    },
-    "chart": {
-      "$ref": "shared.schema.json#/$defs/chart_held"
-    },
-    "checkouts": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/checkout_held"
-      },
-      "maxItems": 50,
-      "description": "A standing role's checkouts, as they now stand."
-    },
-    "cleared": {
-      "$ref": "shared.schema.json#/$defs/cleared"
+    "opened": {
+      "type": "boolean"
     }
   },
   "examples": [
     {
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
-      "at": "2026-11-30T09:21:00Z",
-      "effect": "start/1",
-      "terminals": [
-        {
-          "profile": "herdr",
-          "from": "neither"
-        }
-      ]
+      "at": "2026-11-30T09:40:00Z",
+      "index": 0,
+      "stage": "code",
+      "start": 1,
+      "effect": "start/4",
+      "opened": true,
+      "carried": false,
+      "printed": "5555555555555555555555555555555555555555555555555555555555555555"
     }
   ]
 }

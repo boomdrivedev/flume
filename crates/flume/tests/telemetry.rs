@@ -260,12 +260,27 @@ impl Host {
 
     /// The host's resident, started where none runs yet.
     fn resident(&self) {
+        self.resident_with(&[]);
+    }
+
+    /// The host's resident with `env` in its own environment, started
+    /// where none runs yet: flume host is the one process that sends, so
+    /// OpenTelemetry's variables are read in its environment (216).
+    fn resident_with(&self, env: &[(&str, &str)]) {
         if self.resident.borrow().is_none() {
-            let mut command = self.command(&[]);
+            let mut command = self.command(env);
             command.args(["host", "--every", common::resident::EVERY]);
             *self.resident.borrow_mut() =
                 Some(common::resident::Resident::start(command, &self.user));
         }
+    }
+
+    /// The resident with `env`, started, and what its first settle sent
+    /// taken off `collector`, so the collector holds only what follows.
+    fn settled(&self, collector: &Collector, env: &[(&str, &str)]) {
+        self.resident_with(env);
+        until(collector, |_| collector.first.lock().unwrap().is_some());
+        collector.clear();
     }
 
     /// flume's binary in the repository with `env` over nothing of the
@@ -369,6 +384,15 @@ impl Host {
     }
 }
 
+/// Waits until `done` holds of the paths `collector` received, or the
+/// three seconds within which flume sends each signal pass (216).
+fn until(collector: &Collector, done: impl Fn(&[String]) -> bool) {
+    let bound = Instant::now() + Duration::from_secs(3);
+    while !done(&collector.paths()) && Instant::now() < bound {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Whether `haystack` holds `needle`.
 fn holds(haystack: &[u8], needle: &str) -> bool {
     haystack
@@ -384,8 +408,10 @@ fn a_collector_that_never_answers_holds_no_answer() {
     let host = Host::new("telemetry-never");
     let collector = Collector::new(Answers::Never);
     host.sending_to(&collector, "");
+    host.settled(&collector, &[]);
     let ran = host.launch(&[]);
     assert!(ran.text.contains("\"launched\""), "{}", ran.text);
+    until(&collector, |_| collector.first.lock().unwrap().is_some());
     let first = collector.first.lock().unwrap().expect("a signal was sent");
     assert!(first >= ran.answered, "a signal went before the answer");
     assert!(
@@ -487,30 +513,38 @@ fn a_callers_collector_is_never_flumes() {
 #[test]
 fn otels_variables_turn_signals_off_and_never_on() {
     // The telemetry spec's "OpenTelemetry's variables turn signals off"
-    // and "A variable never turns a signal on" (216).
+    // and "A variable never turns a signal on", the variables flume
+    // host's own (216).
     let host = Host::new("telemetry-off");
     let collector = Collector::new(Answers::Takes);
     host.sending_to(&collector, "");
-    host.launch(&[("OTEL_TRACES_EXPORTER", "none")]);
+    let off = [("OTEL_TRACES_EXPORTER", "none")];
+    host.settled(&collector, &off);
+    host.launch(&[]);
     let place = host.place();
+    until(&collector, |paths| paths.len() >= 2);
     collector.clear();
-    host.retry(&place, &[("OTEL_TRACES_EXPORTER", "none")]);
+    host.retry(&place, &[]);
+    until(&collector, |paths| paths.len() >= 2);
     assert_eq!(collector.paths(), ["/v1/logs", "/v1/metrics"]);
 
     let host = Host::new("telemetry-disabled");
     host.sending_to(&collector, "");
     collector.clear();
-    host.launch(&[("OTEL_SDK_DISABLED", "true")]);
+    host.resident_with(&[("OTEL_SDK_DISABLED", "true")]);
+    host.launch(&[]);
     let place = host.place();
-    host.retry(&place, &[("OTEL_SDK_DISABLED", "true")]);
+    host.retry(&place, &[]);
+    until(&collector, |paths| !paths.is_empty());
     assert!(collector.requests().is_empty(), "{:?}", collector.paths());
 
     let host = Host::new("telemetry-never-on");
     host.sending_to(&collector, "traces = false\n");
-    collector.clear();
-    host.launch(&[("OTEL_TRACES_EXPORTER", "otlp")]);
+    host.settled(&collector, &[("OTEL_TRACES_EXPORTER", "otlp")]);
+    host.launch(&[]);
     let place = host.place();
-    host.retry(&place, &[("OTEL_TRACES_EXPORTER", "otlp")]);
+    host.retry(&place, &[]);
+    until(&collector, |paths| paths.len() >= 2);
     assert!(!collector.paths().contains(&"/v1/traces".to_string()));
     assert!(!collector.paths().is_empty());
 }

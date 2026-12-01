@@ -23,7 +23,7 @@
 //! decides, and the merge queue's words (I6).
 
 use crate::launch::and_list;
-use crate::{Commit, Decision, Engine};
+use crate::{Commit, Engine};
 use flume_seams::*;
 
 /// What launches a base place's fix: its cause, what was found as the
@@ -193,27 +193,37 @@ pub fn cause_words(cause: &FixCause) -> &'static str {
     }
 }
 
-/// The fix `found` launches decided in the base place's held state, in the
-/// write that holds what found it: nothing where a fix of the same cause
-/// was launched, or one is live, which leaves the base place waiting on
-/// it; past the kind's bound, `limit` where it gives none, the base place
-/// waits on its caller with what was found and the bound spent; and
-/// otherwise the fix written live, its number the next from 1, named
-/// `<name>-<n>`, at the place `place_of` gives that name, with its cause
-/// and `now`, the base place's wait cleared. The fix's number to launch
-/// (23, 130, 203; core.17).
-pub(crate) fn decide(
-    held: &mut HeldState,
+/// What a base place's state `held` calls for of the fix `found`
+/// launches (23, 130, 203; core.17).
+pub(crate) enum FixPlan {
+    /// Nothing: a fix of the same cause was launched, or one is live,
+    /// which leaves the base place waiting on it.
+    Nothing,
+    /// No fix past the kind's bound: the base place waits on its caller
+    /// with these words, what was found and the bound spent.
+    Spent(String),
+    /// The fix to launch, written live.
+    Launch(BaseFix),
+}
+
+/// The fix `found` launches, read from the base place's state `held`:
+/// nothing where a fix of the same cause was launched, or one is live;
+/// past the kind's bound, `limit` where it gives none, the words the base
+/// place waits on its caller with; and otherwise the fix, its number the
+/// next from 1, named `<name>-<n>`, at the place `place_of` gives that
+/// name, with its cause and `now` (23, 130, 203; core.17).
+pub(crate) fn plan(
+    held: &HeldState,
     found: &Found,
     limit: u32,
     now: Seconds,
     place_of: &dyn Fn(&str) -> PlaceId,
-) -> Option<u32> {
+) -> FixPlan {
     if held.fixes.iter().any(|fix| fix.cause == found.cause) {
-        return None;
+        return FixPlan::Nothing;
     }
     if held.fixes.iter().any(|fix| fix.ended == FixEnded::Live) {
-        return None;
+        return FixPlan::Nothing;
     }
     let allowed = held.place.materials.kind.fix_limit.unwrap_or(limit);
     let count = u32::try_from(held.fixes.len()).unwrap_or(u32::MAX);
@@ -222,21 +232,33 @@ pub(crate) fn decide(
             1 => "Its kind's 1 fix was launched, as many as it allows".to_string(),
             n => format!("Its kind's {n} fixes were launched, as many as it allows"),
         };
-        held.submission.waiting = Some(format!("{}. {spent}", found.said));
-        return None;
+        return FixPlan::Spent(format!("{}. {spent}", found.said));
     }
     let number = count + 1;
     let name = format!("{}-{number}", held.place.name);
-    held.fixes.push(BaseFix {
+    FixPlan::Launch(BaseFix {
         number,
         place: place_of(&name).into(),
         name,
         cause: found.cause.clone(),
         launched: now,
         ended: FixEnded::Live,
-    });
-    held.submission.waiting = None;
-    Some(number)
+    })
+}
+
+impl FixPlan {
+    /// The facts of the plan: the fix's launch begun with the fix, or the
+    /// words the base place waits on; and the fix's number to launch.
+    pub(crate) fn facts(self) -> (Option<u32>, Vec<Commit>) {
+        match self {
+            FixPlan::Nothing => (None, vec![]),
+            FixPlan::Spent(words) => (
+                None,
+                vec![Commit::of("v1.SubmissionWaits").with("waiting", words)],
+            ),
+            FixPlan::Launch(fix) => (Some(fix.number), vec![fix_begun(&fix)]),
+        }
+    }
 }
 
 impl Engine {
@@ -353,40 +375,30 @@ impl Engine {
         };
         let Some(reason) = reason else {
             if let Some(key) = &effect {
-                self.end_effect(base, key, Commit::of("v1.FixLaunched"), |_| {});
+                self.end_effect(base, key, Commit::of("v1.FixLaunched"), vec![]);
             }
             return;
         };
         let identity = fixes_as.identity.spelled.clone();
-        let refused = |held: &mut HeldState| {
-            let Some(fix) = held.fixes.iter_mut().find(|fix| fix.number == number) else {
-                return false;
-            };
-            if fix.ended != FixEnded::Live {
-                return false;
-            }
-            fix.ended = FixEnded::Refused {
-                reason: reason.clone(),
-            };
-            held.submission.waiting = Some(format!(
-                "The fix {number}, {identity}, was not launched: {reason}. {}",
-                found.said
-            ));
-            true
-        };
+        let waiting = format!(
+            "The fix {number}, {identity}, was not launched: {reason}. {}",
+            found.said
+        );
+        let refused = Commit::of("v1.FixRefused")
+            .with("number", number)
+            .with("reason", &reason)
+            .with("waiting", waiting);
         match &effect {
             Some(key) => {
-                self.fail(base, key, &reason, |held| {
-                    refused(held);
-                });
+                self.end_effect(base, key, refused, vec![]);
             }
             None => {
-                self.decide(base, Commit::of("v1.FixEnded"), |held| {
-                    if refused(held) {
-                        Decision::Commit(())
-                    } else {
-                        Decision::Keep(())
-                    }
+                self.act_on(base, |held| {
+                    let live = held
+                        .fixes
+                        .iter()
+                        .any(|fix| fix.number == number && fix.ended == FixEnded::Live);
+                    ((), if live { vec![refused] } else { vec![] })
                 });
             }
         }
@@ -425,44 +437,42 @@ impl Engine {
         };
         let short = held.place.short();
         let id = &held.place.id;
-        let written = self.decide(&of.place, Commit::of("v1.FixEnded"), |base| {
-            let Some(fix) = base
-                .fixes
-                .iter_mut()
-                .find(|fix| fix.number == of.number && *fix.place == *id)
-            else {
-                return Decision::Keep(());
+        let written = self.act_on(&of.place, |base| {
+            let live = base.fixes.iter().any(|fix| {
+                fix.number == of.number && *fix.place == *id && fix.ended == FixEnded::Live
+            });
+            if !live {
+                return ((), vec![]);
+            }
+            let mut fact = Commit::of("v1.FixEnded").with("number", of.number);
+            fact = match &ended {
+                FixEnded::Landed { commit } => fact.with("ended", "landed").with("commit", commit),
+                _ => fact.with("ended", "dropped"),
             };
-            if fix.ended != FixEnded::Live {
-                return Decision::Keep(());
-            }
-            fix.ended = ended.clone();
             if ended == FixEnded::Dropped && base.phase == Phase::Live {
-                base.submission.waiting = Some(format!(
-                    "its fix {short}, launched for {}, was dropped",
-                    cause_words(&of.cause)
-                ));
+                fact = fact.with(
+                    "waiting",
+                    format!(
+                        "its fix {short}, launched for {}, was dropped",
+                        cause_words(&of.cause)
+                    ),
+                );
             }
-            Decision::Commit(())
+            ((), vec![fact])
         });
         written.is_some() || self.held(&of.place).is_none()
     }
 }
 
-/// The `EffectBegun` of the base place's fix `number`, as its decision
-/// wrote it live: its act `launch-fix`, its number and its name (203;
-/// design 3).
-pub(crate) fn fix_begun(next: &HeldState, number: u32) -> Commit {
-    let name = next
-        .fixes
-        .iter()
-        .find(|fix| fix.number == number)
-        .map(|fix| fix.name.clone())
-        .unwrap_or_default();
-    Commit::of("v1.EffectBegun").with(
-        "effect",
-        serde_json::json!({"act": "launch-fix", "number": number, "name": name}),
-    )
+/// The `EffectBegun` of the base place's fix `fix`: its act `launch-fix`,
+/// its number and its name, and the fix written live (203; design 3).
+pub(crate) fn fix_begun(fix: &BaseFix) -> Commit {
+    Commit::of("v1.EffectBegun")
+        .with(
+            "effect",
+            serde_json::json!({"act": "launch-fix", "number": fix.number, "name": fix.name}),
+        )
+        .with("fix", fix)
 }
 
 #[cfg(test)]

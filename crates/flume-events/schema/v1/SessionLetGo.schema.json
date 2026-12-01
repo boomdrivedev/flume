@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "flume let go of a stop-short's session kept open: when, why, when it was ended and whether it was left in its pane.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "index", "stage", "closed"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The stage, by its index."
+    },
+    "stage": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "description": "The stage's name."
+    },
+    "closed": {
+      "$ref": "shared.schema.json#/$defs/session_closed"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "index": 0,
+      "stage": "code",
+      "closed": {
+        "at": 1764495900,
+        "by": "time"
+      }
+    }
+  ]
+}

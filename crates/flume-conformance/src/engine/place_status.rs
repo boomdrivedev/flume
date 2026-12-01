@@ -203,11 +203,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_intents_move_past_a_threshold,
         },
         Scenario {
-            name: "status: a move a held state holds as an earlier release wrote it, spent with no window or end, is given as written, in the JSON form and the person's",
-            cites: &["56", "61"],
-            run: a_move_recorded_before,
-        },
-        Scenario {
             name: "status: an agent that took edits from the host's table gives its mode as written from host-kind, the value its profile passed and that it was read back, in the JSON form",
             cites: &["S66", "56", "162", "169"],
             run: a_mode_from_the_hosts_table,
@@ -256,11 +251,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "status: places of the repository's, a launch's and flume's own kinds give each identity and where it came from, the repository's file and revision, the launch's file, and flume's own hash with no lock",
             cites: &["19", "56"],
             run: the_repositorys_a_launchs_and_flumes_own,
-        },
-        Scenario {
-            name: "status: a place whose held state keeps no kind_from gives no identity or hash, its declared the source, and settles as before",
-            cites: &["21", "56"],
-            run: a_place_launched_before,
         },
         Scenario {
             name: "status: the host's part gives each source with its file, its kinds_dir and every identity it holds, and a faulty one with its fault, read when asked",
@@ -643,28 +633,6 @@ fn the_repositorys_a_launchs_and_flumes_own(_: &()) -> Outcome {
         ("flume", Some(own.hash), None),
         "where flume's own came from"
     );
-    Ok(())
-}
-
-fn a_place_launched_before(_: &()) -> Outcome {
-    let world = World::new();
-    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    let id = World::id("fix", "one");
-    let mut held = world.held(&id).ok_or("no place")?;
-    held.place
-        .materials
-        .edit(|materials| materials.kind_from = None);
-    world.put(held);
-    let status = world.status(&id)?;
-    ensure_eq!(
-        (status.identity, status.kind_from, status.declared),
-        (None, None, Declared::Flume),
-        "the kind's identity, where it came from, and declared"
-    );
-    world.settle(&id);
-    super::settling::deliver_fix(&world, &id);
-    world.settle(&id);
-    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     Ok(())
 }
 
@@ -2114,46 +2082,6 @@ fn an_intents_move_past_a_threshold(_: &()) -> Outcome {
             "the intent moved for agent from work-1 to work-2 at {now}, work-1 past its threshold in 5-hour until {seventeen},"
         )),
         "the move in the person's form: {words}"
-    );
-    Ok(())
-}
-
-fn a_move_recorded_before(_: &()) -> Outcome {
-    let world = World::new();
-    let id = fix_in(&world, None, "one")?;
-    let before = serde_json::json!({
-        "on": "stage",
-        "stage": "code",
-        "from": "work-1",
-        "to": "work-2",
-        "why": "spent",
-        "at": world.host.now(),
-    });
-    let mut held = world.held(&id).ok_or("no held state")?;
-    held.moves
-        .push(serde_json::from_value(before.clone()).map_err(|error| error.to_string())?);
-    world.put(held);
-    let status = world.status(&id)?;
-    ensure_eq!(
-        status
-            .moves
-            .iter()
-            .map(|moved| (moved.moved.window.clone(), moved.moved.until))
-            .collect::<Vec<_>>(),
-        vec![(None, None)],
-        "the move's window and end"
-    );
-    let words = status.moves[0].words();
-    ensure!(
-        words.contains("work-1 spent,") && !words.contains("threshold"),
-        "the move in the person's form: {words}"
-    );
-    let mut given = before;
-    given["cache"] = serde_json::json!("lost");
-    ensure_eq!(
-        serde_json::to_value(&status).map_err(|error| error.to_string())?["moves"],
-        serde_json::json!([given]),
-        "the move in the JSON form"
     );
     Ok(())
 }

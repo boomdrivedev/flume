@@ -12,8 +12,8 @@
 //! it.
 
 use crate::reading::AgentReading;
-use crate::start::{StartReason, Starts};
-use crate::{Commit, Decision, Engine};
+use crate::start::StartReason;
+use crate::{Commit, Engine};
 use flume_seams::*;
 
 /// How long an account stays spent where its agent's record names no
@@ -138,31 +138,22 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.decide(id, Commit::of("v1.AccountMoved"), |held| {
-                let Some(at) = held.index_of(identity) else {
-                    return Decision::Keep(());
-                };
-                let stage = &mut held.stages[at];
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
-                    start.first_quiet = None;
-                    start.past_limit = false;
-                }
-                stage.state = StageState::WaitingForRoom;
-                stage.end = None;
-                stage.room = Some(RoomWait {
-                    order,
-                    words: Some(words.clone()),
-                    carry: Some(CarryFrom {
-                        start: identity.clone(),
-                        cause: CarryCause::Spent,
-                        carry: true,
-                        why: None,
-                        resumed_by: None,
-                    }),
-                    ..RoomWait::default()
-                });
-                Decision::Commit(())
+            self.on_start(id, identity, |held, at| {
+                vec![Commit::of("v1.AccountMoved").of_start(held, at).with(
+                    "room",
+                    RoomWait {
+                        order,
+                        words: Some(words.clone()),
+                        carry: Some(CarryFrom {
+                            start: identity.clone(),
+                            cause: CarryCause::Spent,
+                            carry: true,
+                            why: None,
+                            resumed_by: None,
+                        }),
+                        ..RoomWait::default()
+                    },
+                )]
             });
         }
         self.start_stage(id, index, Some(words));

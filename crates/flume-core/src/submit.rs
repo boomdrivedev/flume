@@ -47,9 +47,9 @@
 //! 203; core.58).
 
 use crate::base::{base_place, submission_open};
-use crate::fixes::{decide, Found};
+use crate::fixes::{plan, Found};
 use crate::start::Starts;
-use crate::{Commit, Decision, Engine};
+use crate::{Commit, Engine};
 use flume_seams::*;
 
 impl Engine {
@@ -178,9 +178,14 @@ impl Engine {
     fn collect(&self, id: &PlaceId, queue: &dyn MergeQueue, place: &PlaceRef) -> bool {
         match queue.inbox(place) {
             Inbox::CouldNotRead { reason } => {
-                self.decide(id, Commit::of("v1.SubmissionDecided"), |held| {
-                    held.submission.unread = Some(reason.clone());
-                    Decision::Commit(())
+                self.act_on(id, |held| {
+                    let read = held.submission.unread.as_ref() == Some(&reason);
+                    let facts = if read {
+                        vec![]
+                    } else {
+                        vec![Commit::of("v1.SubmissionUnread").with("words", &reason)]
+                    };
+                    ((), facts)
                 });
                 false
             }
@@ -189,12 +194,15 @@ impl Engine {
                 passed_over,
             } => {
                 let mut changed = self
-                    .decide(id, Commit::of("v1.SubmissionDecided"), |held| {
-                        let ours = &mut held.submission;
-                        let was = ours.unread.take();
-                        let moved = ours.passed_over != passed_over;
-                        ours.passed_over = passed_over.clone();
-                        Decision::Commit(was.is_some() || moved)
+                    .act_on(id, |held| {
+                        let ours = &held.submission;
+                        let read = ours.unread.is_some() || ours.passed_over != passed_over;
+                        let facts = if read {
+                            vec![Commit::of("v1.SubmissionRead").with("passed_over", &passed_over)]
+                        } else {
+                            vec![]
+                        };
+                        (read, facts)
                     })
                     .unwrap_or(false);
                 for handed in outcomes {
@@ -234,26 +242,28 @@ impl Engine {
     /// [`Engine::landing_held`]'s write: whether it was written now, or
     /// none where the place is gone or its state could not be written.
     fn hold_landing(&self, id: &PlaceId, words: &str) -> Option<bool> {
-        self.decide(id, Commit::of("v1.SubmissionDecided"), |held| {
+        self.act_on(id, |held| {
             if held.submission.landing_refused || !waits_on_its_submission(held) {
-                return Decision::Keep(false);
+                return (false, vec![]);
             }
-            held.submission.waiting = Some(format!(
-                "the forge refused the submission's landing: {words}"
-            ));
-            held.submission.landing_refused = true;
-            Decision::Commit(true)
+            (
+                true,
+                vec![Commit::of("v1.LandingRefused").with(
+                    "waiting",
+                    format!("the forge refused the submission's landing: {words}"),
+                )],
+            )
         })
     }
 
     /// The wait on a held landing ended by its submission's return to the
     /// queue; true when it was ended now (112, 124; core.58).
     fn back_in_queue(&self, id: &PlaceId) -> bool {
-        self.decide(id, Commit::of("v1.SubmissionDecided"), |held| {
-            if !end_held_wait(&mut held.submission) {
-                return Decision::Keep(false);
+        self.act_on(id, |held| {
+            if !held.submission.landing_refused {
+                return (false, vec![]);
             }
-            Decision::Commit(true)
+            (true, vec![Commit::of("v1.LandingRetaken")])
         })
         .unwrap_or(false)
     }
@@ -262,13 +272,15 @@ impl Engine {
     /// the place's submission once read; true when it was recorded now
     /// (124).
     fn taken_in(&self, id: &PlaceId, submission: &Submission) -> bool {
-        self.decide(id, Commit::of("v1.SubmissionDecided"), |held| {
-            let ours = &mut held.submission;
+        self.act_on(id, |held| {
+            let ours = &held.submission;
             if ours.id.is_some() || ours.request.is_none() || submission.request != ours.request {
-                return Decision::Keep(false);
+                return (false, vec![]);
             }
-            ours.id = Some(submission.id.clone());
-            Decision::Commit(true)
+            (
+                true,
+                vec![Commit::of("v1.SubmissionTaken").with("id", &submission.id)],
+            )
         })
         .unwrap_or(false)
     }
@@ -311,32 +323,20 @@ impl Engine {
     /// them, so no reader finds it counted without its answer (48).
     pub(crate) fn submit(&self, id: &PlaceId, retried: bool) -> bool {
         self.collect_before(id, retried);
-        let claimed = self.decide_as(
-            id,
-            |held| {
-                if held.phase != Phase::Live || !(retried || held.submission.due) {
-                    return Decision::Keep(None);
-                }
-                held.submission.due = false;
-                held.submission.submitting = true;
-                if let Some(previous) = held.submission.id.take() {
-                    held.submission.before = Some(previous);
-                }
-                held.submission.request = None;
-                held.submission.verdict = None;
-                held.submission.waiting = None;
-                held.submission.landing_refused = false;
-                Decision::Commit(Some(held.place.clone()))
-            },
-            |_, next| {
-                // The submit, an effect begun before the merge queue is called
-                // and concluded by its answer (48, 111; design 3, 5).
-                Commit::of("v1.EffectBegun").with(
+        let claimed = self.act_on(id, |held| {
+            if held.phase != Phase::Live || !(retried || held.submission.due) {
+                return (None, vec![]);
+            }
+            // The submit, an effect begun before the merge queue is called
+            // and concluded by its answer (48, 111; design 3, 5).
+            let begun = Commit::of("v1.EffectBegun")
+                .with(
                     "effect",
-                    serde_json::json!({"act": "submit", "submit": next.submission.submits + 1}),
+                    serde_json::json!({"act": "submit", "submit": held.submission.submits + 1}),
                 )
-            },
-        );
+                .with_some("before", held.submission.id.as_ref());
+            (Some(held.place.clone()), vec![begun])
+        });
         let Some(Some(place)) = claimed else {
             return false;
         };
@@ -438,20 +438,22 @@ impl Engine {
         before: Option<String>,
         refused: Option<String>,
     ) {
-        let record = |held: &mut HeldState| {
-            held.submission.submitting = false;
-            held.submission.submits += 1;
-            if let Some(reason) = &refused {
-                refuse(&mut held.submission, reason);
-            }
-            held.submission.id = submission.map(|submission| submission.id.clone());
-            held.submission.request = submission
-                .and_then(|submission| submission.request.clone())
-                .or_else(|| request.clone());
-            if before.is_some() {
-                held.submission.before = before.clone();
-            }
-        };
+        let record = Commit::of("v1.Submitted")
+            .with_some("id", submission.map(|submission| submission.id.clone()))
+            .with_some(
+                "submission_request",
+                submission
+                    .and_then(|submission| submission.request.clone())
+                    .or_else(|| request.clone()),
+            )
+            .with_some("before", before.as_ref())
+            .with_some("refused", refused.as_ref())
+            .with_some(
+                "waiting",
+                refused
+                    .as_ref()
+                    .map(|reason| format!("the merge queue refused the submission: {reason}")),
+            );
         let effect = self.held(id).and_then(|held| {
             held.effects
                 .iter()
@@ -460,13 +462,10 @@ impl Engine {
         });
         match effect {
             Some(key) => {
-                self.end_effect(id, &key, Commit::of("v1.Submitted"), record);
+                self.end_effect(id, &key, record, vec![]);
             }
             None => {
-                self.decide(id, Commit::of("v1.SubmissionDecided"), |held| {
-                    record(held);
-                    Decision::Commit(())
-                });
+                self.act_on(id, |_| ((), vec![record]));
             }
         }
     }
@@ -547,79 +546,95 @@ impl Engine {
             return false;
         };
         let place_of = self.fix_place_of(&read);
-        let back = self.decide_as(
-            id,
-            |held| {
-                if matches!(verdict, Verdict::Failed { .. } | Verdict::Conflict { .. })
-                    && held.submission.verdict.is_some()
-                {
-                    return Decision::Keep(None);
+        let back = self.act_on(id, |held| {
+            if matches!(verdict, Verdict::Failed { .. } | Verdict::Conflict { .. })
+                && held.submission.verdict.is_some()
+            {
+                return (None, vec![]);
+            }
+            // A verdict on a held landing ends its wait, each arm below
+            // giving what the place waits on next (112, 113; core.58).
+            let waiting = if held.submission.landing_refused {
+                None
+            } else {
+                held.submission.waiting.clone()
+            };
+            let decided = |waiting: Option<String>| {
+                Commit::of("v1.SubmissionDecided")
+                    .with("verdict", &verdict)
+                    .with_some("waiting", waiting)
+            };
+            let (cause, words) = match &verdict {
+                Verdict::Landed { commit, .. } => {
+                    let mut facts = vec![decided(waiting)];
+                    if held.phase == Phase::Live {
+                        facts.push(Commit::of("v1.WorkOver").with_over(&Over::Landed {
+                            commit: commit.clone(),
+                        }));
+                    }
+                    return (None, facts);
                 }
-                // A verdict on a held landing ends its wait, each arm below
-                // writing the place's next (112, 113; core.58).
-                end_held_wait(&mut held.submission);
-                held.submission.verdict = Some(verdict.clone());
-                let (cause, words) = match &verdict {
-                    Verdict::Landed { commit, .. } => {
-                        if held.phase == Phase::Live {
-                            held.phase = Phase::Over {
-                                over: Over::Landed {
-                                    commit: commit.clone(),
-                                },
-                                kept: None,
-                            };
-                        }
-                        held.submission.due = false;
-                        return Decision::Commit(None);
-                    }
-                    Verdict::Withdrawn => {
-                        held.submission.waiting =
-                            Some("the merge queue withdrew the submission".into());
-                        return Decision::Commit(None);
-                    }
-                    Verdict::Refused { reason } => {
-                        refuse(&mut held.submission, reason);
-                        return Decision::Commit(None);
-                    }
-                    Verdict::Failed { words } => ("the submission failed", words),
-                    Verdict::Conflict { words, .. } => {
-                        ("the submission conflicted with its base", words)
-                    }
+                Verdict::Withdrawn => {
+                    return (
+                        None,
+                        vec![decided(Some(
+                            "the merge queue withdrew the submission".into(),
+                        ))],
+                    );
+                }
+                Verdict::Refused { reason } => {
+                    return (
+                        None,
+                        vec![decided(Some(format!(
+                            "the merge queue refused the submission: {reason}"
+                        )))],
+                    );
+                }
+                Verdict::Failed { words } => ("the submission failed", words),
+                Verdict::Conflict { words, .. } => {
+                    ("the submission conflicted with its base", words)
+                }
+            };
+            if held.phase != Phase::Live {
+                return (None, vec![decided(waiting)]);
+            }
+            // A statechart place's outcome is evidence its statechart reads
+            // at the next tick: no fix round starts, and its words wait for
+            // the stage the run enters next (112, 176).
+            if held.chart.is_some() {
+                let decided_submission = SubmissionHeld {
+                    verdict: Some(verdict.clone()),
+                    ..held.submission.clone()
                 };
-                if held.phase != Phase::Live {
-                    return Decision::Commit(None);
+                return (
+                    None,
+                    vec![
+                        decided(waiting),
+                        Commit::of("v1.ChartWordsRead")
+                            .with("words", crate::chart::failure_words(&decided_submission)),
+                    ],
+                );
+            }
+            if base_place(&held.place.materials.kind) {
+                let submission = held.submission.id.clone().unwrap_or_default();
+                let found = Found::submission(&held.place, &submission, &verdict, onto.as_ref());
+                if let (Some(_), Some(found)) = (&held.place.materials.fixes_as, found) {
+                    let mut facts = vec![decided(Some(found.said.clone()))];
+                    let (number, planned) = plan(held, &found, limit, now, &place_of).facts();
+                    facts.extend(planned);
+                    return (number.map(|number| After::Fix(number, found)), facts);
                 }
-                // A statechart place's outcome is evidence its statechart reads
-                // at the next tick: no fix round starts, and its words wait for
-                // the stage the run enters next (112, 176).
-                if let Some(chart) = held.chart.as_mut() {
-                    chart.words = crate::chart::failure_words(&held.submission);
-                    return Decision::Commit(None);
-                }
-                if base_place(&held.place.materials.kind) {
-                    let submission = held.submission.id.clone().unwrap_or_default();
-                    let found =
-                        Found::submission(&held.place, &submission, &verdict, onto.as_ref());
-                    if let (Some(_), Some(found)) = (&held.place.materials.fixes_as, found) {
-                        held.submission.waiting = Some(found.said.clone());
-                        let fix = decide(held, &found, limit, now, &place_of);
-                        return Decision::Commit(fix.map(|number| After::Fix(number, found)));
-                    }
-                    held.submission.waiting = Some(format!("{cause}: {words}"));
-                    return Decision::Commit(None);
-                }
-                Decision::Commit(
-                    fix_round(held, limit, cause, words)
-                        .map(|(target, words)| After::Back(target, words)),
-                )
-            },
-            |after, next| match after {
-                // A base place's fix, an effect begun before it is launched
-                // (203; design 3).
-                Some(After::Fix(number, _)) => crate::fixes::fix_begun(next, *number),
-                _ => Commit::of("v1.SubmissionDecided"),
-            },
-        );
+                return (None, vec![decided(Some(format!("{cause}: {words}")))]);
+            }
+            match fix_round(held, limit, cause, words) {
+                Some(Round::Back(target, words, sent)) => (
+                    Some(After::Back(target, words)),
+                    vec![decided(waiting), sent],
+                ),
+                Some(Round::Spent(spent)) => (None, vec![decided(Some(spent))]),
+                None => (None, vec![decided(waiting)]),
+            }
+        });
         let Some(back) = back else {
             return false;
         };
@@ -665,15 +680,17 @@ impl Engine {
                     return false;
                 }
             }
-            self.with_start(id, &start.identity, |start, _| start.live = false);
+            self.on_start(id, &start.identity, |held, index| {
+                vec![Commit::of("v1.AgentGone").of_start(held, index)]
+            });
         }
         let limit = self.defaults.send_backs;
-        let back = self.decide(id, Commit::of("v1.SubmissionDecided"), |held| {
+        let back = self.act_on(id, |held| {
             if held.live_start().is_some() || at.or(held.current) != Some(index) {
-                return Decision::Keep(None);
+                return (None, vec![]);
             }
             if !sent_back_by(held, index) {
-                return Decision::Keep(None);
+                return (None, vec![]);
             }
             let words = held.stages[index]
                 .end
@@ -681,7 +698,14 @@ impl Engine {
                 .and_then(|end| end.words.clone())
                 .unwrap_or_default();
             let cause = format!("the {} stage found work", held.stages[index].name);
-            Decision::Commit(Some(fix_round(held, limit, &cause, &words)))
+            match fix_round(held, limit, &cause, &words) {
+                Some(Round::Back(target, words, sent)) => (Some(Some((target, words))), vec![sent]),
+                Some(Round::Spent(spent)) => (
+                    Some(None),
+                    vec![Commit::of("v1.SubmissionWaits").with("waiting", spent)],
+                ),
+                None => (Some(None), vec![]),
+            }
         });
         match back.flatten() {
             Some(Some((target, words))) => {
@@ -695,17 +719,18 @@ impl Engine {
 
     /// The place's work is over (63).
     pub(crate) fn over(&self, id: &PlaceId, over: Over) {
-        self.decide(id, Commit::of("v1.SubmissionDecided"), |held| {
+        self.act_on(id, |held| {
             if !matches!(held.phase, Phase::Live) {
-                return Decision::Keep(());
+                return ((), vec![]);
             }
-            held.phase = Phase::Over {
-                over: over.clone(),
-                kept: None,
-            };
-            held.submission.due = false;
-            end_held_wait(&mut held.submission);
-            Decision::Commit(())
+            let mut facts = vec![
+                Commit::of("v1.WorkOver").with_over(&over),
+                Commit::of("v1.SubmissionDue").with("due", false),
+            ];
+            if held.submission.landing_refused {
+                facts.push(Commit::of("v1.LandingRetaken"));
+            }
+            ((), facts)
         });
     }
 }
@@ -740,28 +765,6 @@ pub(crate) fn own_read(held: &HeldState, across: ReadAcross) -> SubmissionRead {
         }
         read => read,
     }
-}
-
-/// The merge queue's refusal of the place's submission held as its
-/// verdict, the place waiting on its caller with the merge queue's words
-/// (49, 112).
-fn refuse(ours: &mut SubmissionHeld, reason: &str) {
-    end_held_wait(ours);
-    ours.verdict = Some(Verdict::Refused {
-        reason: reason.into(),
-    });
-    ours.waiting = Some(format!("the merge queue refused the submission: {reason}"));
-}
-
-/// Ends the wait on a held landing, where the place waits on one, its
-/// words with it; true where it did (112, 113, 124; core.58).
-fn end_held_wait(ours: &mut SubmissionHeld) -> bool {
-    if !ours.landing_refused {
-        return false;
-    }
-    ours.landing_refused = false;
-    ours.waiting = None;
-    true
 }
 
 /// Whether the place waits on its submission alone: live, submitted by
@@ -887,20 +890,23 @@ pub(crate) fn fix_round_of(held: &HeldState) -> Option<usize> {
     )
 }
 
-/// The kind's fix round decided in held state: the stage
+/// What the kind's fix round comes to, read from the place's state.
+pub(crate) enum Round {
+    /// Back to the stage at `0` with the words `1`: every stage from it
+    /// not reached again, by the fact `2`.
+    Back(usize, String, Commit),
+    /// Past the bound: the place waits on its caller with these words.
+    Spent(String),
+}
+
+/// The kind's fix round read from the place's state `held`: the stage
 /// [`fix_round_of`] reads, and every stage from it not reached again,
 /// counted as one going-back against the last stage's bound, flume's
-/// default where it sets none; past the bound, the place waits on its
-/// caller with `cause` and the words (23, 112, 130, 131). The fix round
-/// lets go of its stage's count, so it counts only what is made after
-/// it, and leaves every later stage's as it stands (25). The stage to
-/// start and its words.
-fn fix_round(
-    held: &mut HeldState,
-    limit: u32,
-    cause: &str,
-    words: &str,
-) -> Option<(usize, String)> {
+/// default where it sets none; past the bound, the words the place waits
+/// on its caller with, `cause` and the words (23, 112, 130, 131). The fix
+/// round lets go of its stage's count, so it counts only what is made
+/// after it, and leaves every later stage's as it stands (25).
+fn fix_round(held: &HeldState, limit: u32, cause: &str, words: &str) -> Option<Round> {
     let allowed = held
         .place
         .materials
@@ -911,21 +917,15 @@ fn fix_round(
         .unwrap_or(limit);
     let target = fix_round_of(held)?;
     if held.submission.send_backs >= allowed {
-        held.submission.waiting = Some(format!(
+        return Some(Round::Spent(format!(
             "{cause}: {words}. The place went back {} times, as many as its kind allows",
             held.submission.send_backs
-        ));
-        return None;
+        )));
     }
-    held.submission.send_backs += 1;
-    held.submission.waiting = None;
-    held.submission.due = false;
-    held.stages[target].counts = None;
-    for stage in held.stages.iter_mut().skip(target) {
-        stage.state = StageState::NotReached;
-        stage.made_from = None;
-    }
-    Some((target, words.to_string()))
+    let sent = Commit::of("v1.SentBack")
+        .with("index", target)
+        .with("indices", (target..held.stages.len()).collect::<Vec<_>>());
+    Some(Round::Back(target, words.to_string(), sent))
 }
 
 /// An outcome as the answer reports it: the merge queue removes nothing

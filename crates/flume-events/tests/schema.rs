@@ -62,44 +62,100 @@ fn version_one_holds_each_event_with_its_permission() {
         "PriorityAsked",
         "NeedsSaid",
     ];
+    // Each side effect's outcome names its effect's key; an outcome that
+    // also ends an act with no effect begun names it where one was.
     let outcomes = [
-        "PlaceMade",
-        "ReadinessRan",
-        "AgentStarted",
-        "AgentClosed",
         "WordsHanded",
-        "Submitted",
         "OutcomeConfirmed",
         "FixLaunched",
         "EndDelivered",
         "EndNoticed",
         "RoleWoken",
-        "CluesShown",
-        "BranchOpened",
         "BranchClosed",
         "BaseTakenIn",
         "PlaceTidied",
-        "PlaceRemoved",
         "EffectFailed",
     ];
-    let readings = [
-        "AgentRead",
+    let outcomes_where_begun = [
+        "PlaceMade",
+        "ReadinessRan",
+        "AgentStarted",
+        "AgentNotOpened",
+        "AgentClosed",
+        "Submitted",
+        "CluesShown",
+        "BranchOpened",
+        "FixRefused",
+    ];
+    // The facts of an act or a reading, each its own.
+    let facts = [
         "PromptReceived",
-        "AgentRecorded",
         "EndRecorded",
         "SubmissionDecided",
         "ForecastRead",
         "ChartTicked",
-        "ChartSessionsRecorded",
+        "ChartWordsRead",
         "AccountMoved",
         "StartUnsettled",
         "StartUncarried",
         "WaitOpened",
         "WaitEnded",
-        "HoldLapsed",
+        "WaitMarked",
+        "WaitingRead",
         "RoleUnwoken",
         "FixEnded",
         "PlaceGone",
+        "PlaceRemoved",
+        "WorkOver",
+        "PlaceKept",
+        "TidiedPending",
+        "TraceEnded",
+        "CheckoutsMoved",
+        "StartRefused",
+        "RoomAwaited",
+        "RoomRead",
+        "RoomCarryCleared",
+        "StageRequeued",
+        "AgentGone",
+        "AgentDialog",
+        "AgentReady",
+        "PromptSent",
+        "AgentWatched",
+        "AgentLost",
+        "AgentNeverBegun",
+        "StageEndRead",
+        "StageEnded",
+        "StageStopped",
+        "StageOnHold",
+        "StagesUnreached",
+        "SentBack",
+        "FailureRead",
+        "HoldLifted",
+        "AnswerTaken",
+        "AnswerClaimed",
+        "AnswerClaimLet",
+        "AgentAnswered",
+        "MessageOffered",
+        "MessageTakenBack",
+        "MessageUntaken",
+        "MessageTaken",
+        "HandingMarked",
+        "PlaceStalled",
+        "SubmissionUnread",
+        "SubmissionRead",
+        "LandingRefused",
+        "LandingRetaken",
+        "SubmissionTaken",
+        "SubmissionDue",
+        "SubmissionWaits",
+        "HibernationStopped",
+        "AgentHibernating",
+        "HibernationRefused",
+        "AgentHibernated",
+        "SessionLetGo",
+        "SessionEnded",
+        "SessionLeftInPane",
+        "DeliveriesRecorded",
     ];
     let mut expected: Vec<(&str, &str, &[&str])> = vec![];
     for name in requests {
@@ -111,14 +167,9 @@ fn version_one_holds_each_event_with_its_permission() {
         &["place", "lease", "at", "effect"],
     ));
     for name in outcomes {
-        let fields: &[&str] = if name == "PlaceRemoved" {
-            &["place", "lease", "at"]
-        } else {
-            &["place", "lease", "at", "effect"]
-        };
-        expected.push((name, "fw.host.report", fields));
+        expected.push((name, "fw.host.report", &["place", "lease", "at", "effect"]));
     }
-    for name in readings {
+    for name in outcomes_where_begun.into_iter().chain(facts) {
         expected.push((name, "fw.host.report", &["place", "lease", "at"]));
     }
     expected.extend([
@@ -140,13 +191,18 @@ fn version_one_holds_each_event_with_its_permission() {
         ("LiveControlAsked", "fw.hosts.manage", &["id", "control"]),
         ("LiveControlAnswered", "fw.host.report", &["id", "done"]),
     ]);
-    // The events the compare step made are gone.
+    // The events the compare step made are gone, and so is the catch-all
+    // reading that held a place's state whole.
     for gone in [
         "PlaceLaunched",
         "PlacePhaseChanged",
         "StageChanged",
         "QuestionAsked",
         "QuestionAnswered",
+        "AgentRead",
+        "AgentRecorded",
+        "ChartSessionsRecorded",
+        "HoldLapsed",
     ] {
         assert!(
             events.iter().all(|event| event.name != gone),

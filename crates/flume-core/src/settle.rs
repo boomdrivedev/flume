@@ -13,10 +13,10 @@
 //! a role's run is done once its last stage delivers, with no caller's
 //! word (43, 114, 132, 193; core.25, core.28).
 
-use crate::held::read_stall;
+use crate::held::stall_facts;
 use crate::hibernate::hibernation_claimed;
 use crate::pending::{pending, waits_on_a_wake};
-use crate::{Answer, Commit, Decision, Engine, Tidied};
+use crate::{Answer, Commit, Engine, Tidied};
 use flume_seams::*;
 
 /// How many steps one settle of a place takes at most.
@@ -301,12 +301,12 @@ impl Engine {
             return;
         };
         let on_branch = self.on_branch_count(&read);
-        self.decide(id, Commit::of("v1.HoldLapsed"), |held| {
+        self.act_on(id, |held| {
             if held.phase != Phase::Live {
-                return Decision::Keep(());
+                return ((), vec![]);
             }
-            read_stall(held, now, on_branch, &|held| self.stall_answerer(held));
-            Decision::Commit(())
+            let facts = stall_facts(held, now, on_branch, &|held| self.stall_answerer(held));
+            ((), facts)
         });
     }
 
@@ -361,9 +361,8 @@ impl Engine {
                 self.log(&format!("the clues of {id} did not show: {reason}"));
             }
             Shown::Shown | Shown::ShowsNone => {
-                self.decide(id, Commit::of("v1.AgentRead"), |held| {
-                    held.shown = Some(key.clone());
-                    Decision::Commit(())
+                self.act_on(id, |_| {
+                    ((), vec![Commit::of("v1.CluesShown").with("key", &key)])
                 });
             }
         }
@@ -429,9 +428,9 @@ impl Engine {
     /// at its start and current, and the stage after that is not this
     /// settle's to start (75).
     fn advance(&self, id: &PlaceId) -> bool {
-        let next = self.decide(id, Commit::of("v1.AgentRead"), |held| {
+        let next = self.act_on(id, |held| {
             let Some(index) = held.current else {
-                return Decision::Keep(None);
+                return (None, vec![]);
             };
             let ended = &held.stages[index];
             let ends = matches!(
@@ -439,25 +438,29 @@ impl Engine {
                 StageState::Delivered | StageState::Finished | StageState::Repeating
             );
             if !ends || ended.start.as_ref().is_some_and(|start| start.live) {
-                return Decision::Keep(None);
+                return (None, vec![]);
             }
             if ended.state == StageState::Repeating {
                 if held.hold_on(&ended.name).is_some() {
-                    held.stages[index].state = StageState::OnHold;
-                    return Decision::Commit(None);
+                    return (
+                        None,
+                        vec![Commit::of("v1.StageOnHold").of_stage(held, index)],
+                    );
                 }
-                return Decision::Keep(Some(index));
+                return (Some(index), vec![]);
             }
             let next = index + 1;
             if next >= held.stages.len() || held.stages[next].state != StageState::NotReached {
-                return Decision::Keep(None);
+                return (None, vec![]);
             }
             let declared = held.declared(next);
             if held.hold_on(&declared.name).is_some() || declared.waits {
-                held.stages[next].state = StageState::OnHold;
-                return Decision::Commit(None);
+                return (
+                    None,
+                    vec![Commit::of("v1.StageOnHold").of_stage(held, next)],
+                );
             }
-            Decision::Keep(Some(next))
+            (Some(next), vec![])
         });
         match next.flatten() {
             Some(next) => {
@@ -476,7 +479,7 @@ impl Engine {
     /// place is read again in the update, so a settle beside this one
     /// that moved it on is not undone (75).
     fn run_over(&self, id: &PlaceId) -> bool {
-        self.decide(id, Commit::of("v1.PlaceGone"), |held| {
+        self.act_on(id, |held| {
             let last = held.stages.len().checked_sub(1);
             let delivered = last
                 .filter(|last| held.current == Some(*last))
@@ -490,13 +493,9 @@ impl Engine {
                 || held.phase != Phase::Live
                 || !delivered
             {
-                return Decision::Keep(false);
+                return (false, vec![]);
             }
-            held.phase = Phase::Over {
-                over: Over::Done,
-                kept: None,
-            };
-            Decision::Commit(true)
+            (true, vec![Commit::of("v1.WorkOver").with_over(&Over::Done)])
         })
         .unwrap_or(false)
     }

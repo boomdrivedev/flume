@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A start's agent never began its stage: whether it was stopped, and what was read of it.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "index", "stage", "start", "stopped", "end"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The stage, by its index."
+    },
+    "stage": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "description": "The stage's name."
+    },
+    "start": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The start's number."
+    },
+    "stopped": {
+      "type": "boolean"
+    },
+    "end": {
+      "$ref": "shared.schema.json#/$defs/stage_end"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "index": 0,
+      "stage": "code",
+      "start": 1,
+      "stopped": true,
+      "end": {
+        "head": "1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
+        "report": null,
+        "words": null,
+        "needs": null,
+        "last_words": null,
+        "commits": ["9fceb02d0ae598e95dc970b74767f19372d61af8"],
+        "screen": null,
+        "made": "5555555555555555555555555555555555555555555555555555555555555555"
+      }
+    }
+  ]
+}

@@ -385,6 +385,20 @@ impl Host {
         (ran, left)
     }
 
+    /// The own folder of the place whose start's agent is `identity`, by
+    /// its id in flume's store: the folder under `places/` that holds the
+    /// agent's record.
+    fn place_folder(&self, identity: &str) -> PathBuf {
+        let record = format!("claude/{}", identity.replace('/', "%"));
+        std::fs::read_dir(self.path("state/flume/places"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|folder| folder.join(&record).exists())
+            .unwrap_or_else(|| panic!("no place's folder holds {record}"))
+    }
+
     /// Every file under flume's state directory and its text.
     fn state(&self) -> Vec<(PathBuf, Vec<u8>)> {
         let mut found = vec![];
@@ -494,10 +508,7 @@ fn the_started_and_received_acks() {
     );
     assert_eq!(host.agent_status(&agent.place)["asking"], "no");
     let record = flume::profiles::agent::claude::record::Record::named(
-        &host
-            .path("state/flume/places")
-            .join(agent.place.trim_start_matches('/').replace('/', "%"))
-            .to_string_lossy(),
+        &host.place_folder(&agent.identity).to_string_lossy(),
         &agent.identity,
     );
     let wanted = flume::profiles::agent::claude::digest("go on with the parser");

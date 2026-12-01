@@ -198,7 +198,13 @@ fn a_make_that_fails(_: &()) -> Outcome {
         .ok_or("the store gives no place")?;
     ensure_eq!(
         world.drive.names(gone.store_id().ok_or("no trace")?),
-        vec!["v1.LaunchAsked", "v1.EffectBegun", "v1.EffectFailed"],
+        vec![
+            "v1.LaunchAsked",
+            "v1.EffectBegun",
+            "v1.EffectFailed",
+            "v1.PlaceGone",
+            "v1.TraceEnded"
+        ],
         "the place's events"
     );
     Ok(())
@@ -698,11 +704,9 @@ fn a_place_set_up_by_its_events(_: &()) -> Outcome {
         from: 1,
         ended: None,
     });
-    let mut materials = held.place.materials.clone();
     held.each_material(&mut |slot| {
         let _ = world.store.write_material(&store_id, &slot.slot_bytes());
     });
-    let _ = &mut materials;
     let mut fields = serde_json::Map::new();
     fields.insert("request".into(), json!(format!("{:032x}", 1)));
     fields.insert("by".into(), json!("launch"));
@@ -712,26 +716,14 @@ fn a_place_set_up_by_its_events(_: &()) -> Outcome {
     );
     fields.insert("priority".into(), json!(0));
     fields.insert("stall_after".into(), json!(STALL_AFTER));
-    let parts = Parts {
-        trace: held.trace.clone(),
-        ..Parts::default()
-    };
-    let launch = place_event("v1.LaunchAsked", &store_id, 1, fields, &parts)?;
+    fields.insert("trace".into(), json!(held.trace));
+    let launch = place_event("v1.LaunchAsked", &store_id, 1, fields)?;
     let mut begun = serde_json::Map::new();
     begun.insert("effect".into(), json!({"act": "make", "key": "make/2"}));
-    let make = place_event("v1.EffectBegun", &store_id, 2, begun, &Parts::default())?;
+    let make = place_event("v1.EffectBegun", &store_id, 2, begun)?;
     let mut ended = serde_json::Map::new();
     ended.insert("effect".into(), json!("make/2"));
-    let made = place_event(
-        "v1.PlaceMade",
-        &store_id,
-        3,
-        ended,
-        &Parts {
-            phase: Some(Phase::Live),
-            ..Parts::default()
-        },
-    )?;
+    let made = place_event("v1.PlaceMade", &store_id, 3, ended)?;
     world.drive.commit(&[launch, make, made])?;
     let read = world.engine().held(&id).ok_or("the core reads no place")?;
     ensure_eq!(read.phase, Phase::Live, "the place's phase");

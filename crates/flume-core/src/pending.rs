@@ -19,7 +19,7 @@
 //! rather than left (design 1).
 
 use crate::base::{base_place, submission_open};
-use crate::held::read_stall;
+use crate::held::stall_facts;
 use crate::start::Starts;
 use crate::status::waiting_on;
 use flume_seams::{is_address, EndHeld, EndOf, HeldState, Owing, Phase, Seconds, StageState};
@@ -188,14 +188,12 @@ fn kept_open_unclosed(held: &HeldState) -> bool {
 
 /// Whether a time the place waits on has come at `now`, as the settle's
 /// reading of the stall reads it: the move it waits on its caller for,
-/// read again at the clock, recorded stalled, a hold on that move lapsed,
-/// or a stall an earlier flume recorded read for its answerer. Read on a
-/// copy, so nothing is written and no answerer is asked (130, 193).
+/// read at the clock, stalled, or a hold on that move lapsed. Nothing is
+/// written and no answerer is asked (130, 193).
 fn time_come(held: &HeldState, now: Seconds) -> bool {
-    let mut next = held.clone();
-    read_stall(&mut next, now, None, &|_| None);
-    let stalled = |held: &HeldState| held.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
-    next.ends != held.ends || next.holds != held.holds || stalled(&next) != stalled(held)
+    stall_facts(held, now, None, &|_| None)
+        .iter()
+        .any(|fact| fact.name() == "v1.PlaceStalled")
 }
 
 /// Whether a change in `held`'s merge queue can move it: a live place

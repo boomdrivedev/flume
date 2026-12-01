@@ -34,7 +34,7 @@
 use crate::acts::{asked, Answering};
 use crate::reading::AgentReading;
 use crate::start::Starts;
-use crate::{Answer, Commit, Decision, Engine, MESSAGE_BOUND};
+use crate::{Answer, Commit, Engine, MESSAGE_BOUND};
 use flume_seams::*;
 
 impl Engine {
@@ -109,9 +109,9 @@ impl Engine {
             Err(reason) => return Answer::refused(reason),
         };
         let recorded = self
-            .decide(id, Commit::of("v1.AgentRead"), |held| {
+            .act_on(id, |held| {
                 let Some(end) = kept.end_in(held) else {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 };
                 // The agent took the answer while it was kept open. A settle
                 // that read it let go since, its session ended, as the
@@ -123,13 +123,13 @@ impl Engine {
                 let ended = end.closed.is_some_and(|closed| {
                     matches!(closed.by, ClosedBy::AgentEnded) && !closed.left_in_pane
                 });
-                let stage = &mut held.stages[kept.index];
+                let stage = &held.stages[kept.index];
                 let name = stage.name.clone();
                 let Some(start) = stage.start.as_ref().filter(|start| start.live || ended) else {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 };
                 let (n, answered) = (start.n, start.answered);
-                let Some(end) = held.ends.iter_mut().rev().find(|end| {
+                let Some(end) = held.ends.iter().rev().find(|end| {
                     end.answer.is_none()
                         && matches!(
                             &end.of,
@@ -137,29 +137,31 @@ impl Engine {
                                 if *stage == name && *start == n && *count == answered
                         )
                 }) else {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 };
-                end.answer = Some(AnswerHeld {
-                    words: words.to_string(),
-                    act,
-                    at,
-                    session: Some(handed),
-                    by: answering.by.clone(),
-                    key: answering.key.clone(),
-                });
-                end.claim = None;
-                let stage = &mut held.stages[kept.index];
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = true;
-                    start.answered += 1;
-                    start.first_quiet = None;
-                    start.past_limit = false;
-                }
-                stage.state = StageState::Begun;
-                stage.end = None;
+                let mut facts = vec![
+                    Commit::of("v1.AnswerTaken")
+                        .with("key", end.of.end_key().to_string())
+                        .with(
+                            "answer",
+                            AnswerHeld {
+                                words: words.to_string(),
+                                act,
+                                at,
+                                session: Some(handed),
+                                by: answering.by.clone(),
+                                key: answering.key.clone(),
+                            },
+                        ),
+                    Commit::of("v1.AgentAnswered")
+                        .of_start(held, kept.index)
+                        .with("kept_open", true),
+                ];
                 let on = HoldOn::Stage { stage: name };
-                held.holds.retain(|hold| hold.on != on);
-                Decision::Commit(true)
+                if held.holds.iter().any(|hold| hold.on == on) {
+                    facts.push(crate::acts::hold_lifted(&on));
+                }
+                (true, facts)
             })
             .unwrap_or(false);
         if !recorded {
@@ -203,20 +205,27 @@ impl Engine {
         let conversation = held.declared(kept.index).conversation;
         let left = conversation && reading.as_ref().is_some_and(brought_back_bare);
         let now = self.host.now();
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
+        self.act_on(id, |held| {
             let Some(end) = kept.end_in(held) else {
-                return Decision::Keep(false);
+                return (false, vec![]);
             };
             if end.closed.is_some() {
-                return Decision::Keep(false);
+                return (false, vec![]);
             }
-            end.closed = Some(SessionClosed {
-                at: now,
-                by,
-                ended_at: (!start.live).then_some(now),
-                left_in_pane: left,
-            });
-            Decision::Commit(true)
+            (
+                true,
+                vec![Commit::of("v1.SessionLetGo")
+                    .of_stage(held, kept.index)
+                    .with(
+                        "closed",
+                        SessionClosed {
+                            at: now,
+                            by,
+                            ended_at: (!start.live).then_some(now),
+                            left_in_pane: left,
+                        },
+                    )],
+            )
         })
         .unwrap_or(false)
     }
@@ -318,39 +327,37 @@ impl Engine {
     /// when this write took it (31, 70, 212).
     fn ended_let_go(&self, id: &PlaceId, kept: &Kept, live: bool) -> bool {
         let now = self.host.now();
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
+        let _ = now;
+        self.act_on(id, |held| {
             let Some(index) = held.index_of(&kept.start.identity) else {
-                return Decision::Keep(false);
+                return (false, vec![]);
             };
-            if held.stages[index]
+            let Some(start) = held.stages[index]
                 .start
                 .as_ref()
-                .is_none_or(|start| start.live != live)
-            {
-                return Decision::Keep(false);
-            }
+                .filter(|start| start.live == live)
+            else {
+                return (false, vec![]);
+            };
             let Some(closed) = kept
                 .end_in(held)
-                .and_then(|end| end.closed.as_mut())
+                .and_then(|end| end.closed.as_ref())
                 .filter(|closed| closed.ended_at.is_none())
             else {
-                return Decision::Keep(false);
+                return (false, vec![]);
             };
-            closed.ended_at = Some(now);
-            let hibernated = closed.by == ClosedBy::Hibernated;
-            if let Some(start) = held.stages[index].start.as_mut() {
-                start.live = false;
-                start.first_quiet = None;
-                start.past_limit = false;
-                if hibernated && start.hibernated.is_none() {
-                    start.hibernated = Some(HibernationHeld {
-                        since: now,
-                        why: HibernatedBy::KeptOpen,
-                        account: start.account.as_ref().map(|account| account.name.clone()),
-                    });
-                }
-            }
-            Decision::Commit(true)
+            let hibernation = (closed.by == ClosedBy::Hibernated && start.hibernated.is_none())
+                .then(|| HibernationHeld {
+                    since: now,
+                    why: HibernatedBy::KeptOpen,
+                    account: start.account.as_ref().map(|account| account.name.clone()),
+                });
+            (
+                true,
+                vec![Commit::of("v1.SessionEnded")
+                    .of_start(held, index)
+                    .with_some("hibernation", hibernation)],
+            )
         })
         .unwrap_or(false)
     }
@@ -359,13 +366,13 @@ impl Engine {
     /// brought back bare left in its conversation's pane; true when this
     /// write took it (77).
     fn left_in_pane(&self, id: &PlaceId, kept: &Kept) -> bool {
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
-            match kept.end_in(held).and_then(|end| end.closed.as_mut()) {
-                Some(closed) if !closed.left_in_pane && closed.ended_at.is_none() => {
-                    closed.left_in_pane = true;
-                    Decision::Commit(true)
-                }
-                _ => Decision::Keep(false),
+        self.act_on(id, |held| {
+            match kept.end_in(held).and_then(|end| end.closed.as_ref()) {
+                Some(closed) if !closed.left_in_pane && closed.ended_at.is_none() => (
+                    true,
+                    vec![Commit::of("v1.SessionLeftInPane").of_stage(held, kept.index)],
+                ),
+                _ => (false, vec![]),
             }
         })
         .unwrap_or(false)
@@ -504,7 +511,7 @@ impl Kept {
     /// The same stage's end in `held`, as a write decides it: none where
     /// the place moved on, its stage no longer ended short under the same
     /// start, or its end no longer the one kept open (75).
-    fn end_in<'a>(&self, held: &'a mut HeldState) -> Option<&'a mut StageEnd> {
+    fn end_in<'a>(&self, held: &'a HeldState) -> Option<&'a StageEnd> {
         // A simple kind's place has moved on once another stage is its
         // current one; a statechart kind's sessions stand side by side
         // (175).
@@ -513,7 +520,7 @@ impl Kept {
         if held.phase != Phase::Live || moved_on {
             return None;
         }
-        let stage = &mut held.stages[self.index];
+        let stage = &held.stages[self.index];
         let same = stage.state == StageState::EndedShort
             && stage
                 .start
@@ -521,7 +528,7 @@ impl Kept {
                 .is_some_and(|start| start.identity == self.start.identity);
         stage
             .end
-            .as_mut()
+            .as_ref()
             .filter(|end| same && end.open_until == self.end.open_until)
     }
 }

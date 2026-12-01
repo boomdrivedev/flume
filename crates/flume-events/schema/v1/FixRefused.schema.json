@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A base place's fix was not launched, in its words, and what the base place now waits on.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "number", "reason", "waiting"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "effect": {
+      "$ref": "shared.schema.json#/$defs/effect_key",
+      "description": "The side effect whose outcome this is, where one was begun."
+    },
+    "number": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reason": {
+      "$ref": "shared.schema.json#/$defs/words"
+    },
+    "waiting": {
+      "$ref": "shared.schema.json#/$defs/words"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "effect": "launch-fix/9",
+      "number": 1,
+      "reason": "the location is taken",
+      "waiting": "The fix 1 was not launched"
+    }
+  ]
+}

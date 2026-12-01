@@ -30,14 +30,13 @@ const OTHER: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 /// When the place was launched.
 const LAUNCHED: Seconds = 1_764_494_100;
 
-/// The event `name` of the place `place` at `at`, its own fields `own` and
-/// the parts it sets.
-fn event(name: &str, place: &str, at: Seconds, own: Value, parts: Parts) -> Event {
+/// The event `name` of the place `place` at `at`, its own facts `own`.
+fn event(name: &str, place: &str, at: Seconds, own: Value) -> Event {
     let own = match own {
         Value::Object(own) => own,
         _ => Map::new(),
     };
-    place_event(name, place, at, own, &parts).expect("an event of the scenarios")
+    place_event(name, place, at, own).expect("an event of the scenarios")
 }
 
 /// The launch's request of the place `place`, its mark `mark`: the first
@@ -58,7 +57,6 @@ pub fn make_begun(place: &str) -> Event {
         place,
         LAUNCHED + 1,
         json!({"effect": {"act": "make", "key": "make/1"}}),
-        Parts::default(),
     )
 }
 
@@ -69,22 +67,12 @@ pub fn made(place: &str) -> Event {
         place,
         LAUNCHED + 2,
         json!({"effect": "make/1"}),
-        Parts {
-            phase: Some(Phase::Live),
-            ..Parts::default()
-        },
     )
 }
 
 /// The place `place`'s removal.
 fn removed(place: &str) -> Event {
-    event(
-        "v1.PlaceRemoved",
-        place,
-        LAUNCHED + 100,
-        json!({}),
-        Parts::default(),
-    )
+    event("v1.PlaceRemoved", place, LAUNCHED + 100, json!({}))
 }
 
 /// An answer to the place's stop-short whose words are `words`.
@@ -99,7 +87,6 @@ fn answered(place: &str, words: &str) -> Event {
             "words": words,
             "by": "ops",
         }),
-        Parts::default(),
     )
 }
 

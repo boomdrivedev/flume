@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Declares [`Event`] with one variant for each event, by the generated
-/// struct of its version, and what reads every variant by its name.
+/// struct of its version boxed, so an event is as small as its box
+/// whatever its facts, and what reads every variant by its name.
 macro_rules! events {
     ($($variant:ident($ty:path)),+ $(,)?) => {
         /// An event of flume's store, of one version of its schema.
@@ -16,7 +17,7 @@ macro_rules! events {
         pub enum Event {
             $(
                 #[doc = concat!("`", stringify!($ty), "`.")]
-                $variant($ty),
+                $variant(Box<$ty>),
             )+
         }
 
@@ -44,7 +45,7 @@ macro_rules! events {
             /// The event as LiveStore commits it, by its name and its JSON.
             pub fn input(&self) -> EventInput {
                 match self {
-                    $(Event::$variant(event) => event.clone().into(),)+
+                    $(Event::$variant(event) => (**event).clone().into(),)+
                 }
             }
 
@@ -55,7 +56,7 @@ macro_rules! events {
                 match name {
                     $(
                         n if n == <$ty>::NAME => serde_json::from_value(json)
-                            .map(Event::$variant)
+                            .map(|event| Event::$variant(Box::new(event)))
                             .map_err(|error| format!("{name} cannot be read: {error}")),
                     )+
                     _ => Err(format!(
@@ -69,7 +70,7 @@ macro_rules! events {
         $(
             impl From<$ty> for Event {
                 fn from(event: $ty) -> Event {
-                    Event::$variant(event)
+                    Event::$variant(Box::new(event))
                 }
             }
         )+
@@ -110,23 +111,74 @@ events! {
     PlaceTidied(v1::PlaceTidied),
     PlaceRemoved(v1::PlaceRemoved),
     EffectFailed(v1::EffectFailed),
-    AgentRead(v1::AgentRead),
     PromptReceived(v1::PromptReceived),
-    AgentRecorded(v1::AgentRecorded),
     EndRecorded(v1::EndRecorded),
     SubmissionDecided(v1::SubmissionDecided),
     ForecastRead(v1::ForecastRead),
     ChartTicked(v1::ChartTicked),
-    ChartSessionsRecorded(v1::ChartSessionsRecorded),
     AccountMoved(v1::AccountMoved),
     StartUnsettled(v1::StartUnsettled),
     StartUncarried(v1::StartUncarried),
     WaitOpened(v1::WaitOpened),
     WaitEnded(v1::WaitEnded),
-    HoldLapsed(v1::HoldLapsed),
     RoleUnwoken(v1::RoleUnwoken),
     FixEnded(v1::FixEnded),
     PlaceGone(v1::PlaceGone),
+    WaitingRead(v1::WaitingRead),
+    WaitMarked(v1::WaitMarked),
+    WorkOver(v1::WorkOver),
+    PlaceKept(v1::PlaceKept),
+    TidiedPending(v1::TidiedPending),
+    CheckoutsMoved(v1::CheckoutsMoved),
+    StartRefused(v1::StartRefused),
+    RoomAwaited(v1::RoomAwaited),
+    RoomRead(v1::RoomRead),
+    RoomCarryCleared(v1::RoomCarryCleared),
+    StageRequeued(v1::StageRequeued),
+    AgentNotOpened(v1::AgentNotOpened),
+    AgentGone(v1::AgentGone),
+    AgentDialog(v1::AgentDialog),
+    AgentReady(v1::AgentReady),
+    PromptSent(v1::PromptSent),
+    AgentWatched(v1::AgentWatched),
+    AgentLost(v1::AgentLost),
+    AgentNeverBegun(v1::AgentNeverBegun),
+    StageEndRead(v1::StageEndRead),
+    StageEnded(v1::StageEnded),
+    StageStopped(v1::StageStopped),
+    StageOnHold(v1::StageOnHold),
+    StagesUnreached(v1::StagesUnreached),
+    SentBack(v1::SentBack),
+    FailureRead(v1::FailureRead),
+    HoldLifted(v1::HoldLifted),
+    AnswerTaken(v1::AnswerTaken),
+    AnswerClaimed(v1::AnswerClaimed),
+    AnswerClaimLet(v1::AnswerClaimLet),
+    AgentAnswered(v1::AgentAnswered),
+    MessageOffered(v1::MessageOffered),
+    MessageTakenBack(v1::MessageTakenBack),
+    MessageUntaken(v1::MessageUntaken),
+    MessageTaken(v1::MessageTaken),
+    HandingMarked(v1::HandingMarked),
+    PlaceStalled(v1::PlaceStalled),
+    SubmissionUnread(v1::SubmissionUnread),
+    SubmissionRead(v1::SubmissionRead),
+    LandingRefused(v1::LandingRefused),
+    LandingRetaken(v1::LandingRetaken),
+    SubmissionTaken(v1::SubmissionTaken),
+    SubmissionDue(v1::SubmissionDue),
+    SubmissionWaits(v1::SubmissionWaits),
+    FixRefused(v1::FixRefused),
+    HibernationStopped(v1::HibernationStopped),
+    AgentHibernating(v1::AgentHibernating),
+    HibernationRefused(v1::HibernationRefused),
+    AgentHibernated(v1::AgentHibernated),
+    SessionLetGo(v1::SessionLetGo),
+    SessionEnded(v1::SessionEnded),
+    SessionLeftInPane(v1::SessionLeftInPane),
+    DeliveriesRecorded(v1::DeliveriesRecorded),
+    ChartWordsRead(v1::ChartWordsRead),
+    TraceEnded(v1::TraceEnded),
     LaunchOffered(v1::LaunchOffered),
     LeaseTaken(v1::LeaseTaken),
     LaunchDeclined(v1::LaunchDeclined),
@@ -172,23 +224,74 @@ impl Event {
             Event::PlaceTidied(event) => Some(&event.place),
             Event::PlaceRemoved(event) => Some(&event.place),
             Event::EffectFailed(event) => Some(&event.place),
-            Event::AgentRead(event) => Some(&event.place),
             Event::PromptReceived(event) => Some(&event.place),
-            Event::AgentRecorded(event) => Some(&event.place),
             Event::EndRecorded(event) => Some(&event.place),
             Event::SubmissionDecided(event) => Some(&event.place),
             Event::ForecastRead(event) => Some(&event.place),
             Event::ChartTicked(event) => Some(&event.place),
-            Event::ChartSessionsRecorded(event) => Some(&event.place),
             Event::AccountMoved(event) => Some(&event.place),
             Event::StartUnsettled(event) => Some(&event.place),
             Event::StartUncarried(event) => Some(&event.place),
             Event::WaitOpened(event) => Some(&event.place),
             Event::WaitEnded(event) => Some(&event.place),
-            Event::HoldLapsed(event) => Some(&event.place),
             Event::RoleUnwoken(event) => Some(&event.place),
             Event::FixEnded(event) => Some(&event.place),
             Event::PlaceGone(event) => Some(&event.place),
+            Event::TraceEnded(event) => Some(&event.place),
+            Event::ChartWordsRead(event) => Some(&event.place),
+            Event::DeliveriesRecorded(event) => Some(&event.place),
+            Event::SessionLeftInPane(event) => Some(&event.place),
+            Event::SessionEnded(event) => Some(&event.place),
+            Event::SessionLetGo(event) => Some(&event.place),
+            Event::AgentHibernated(event) => Some(&event.place),
+            Event::HibernationRefused(event) => Some(&event.place),
+            Event::AgentHibernating(event) => Some(&event.place),
+            Event::HibernationStopped(event) => Some(&event.place),
+            Event::FixRefused(event) => Some(&event.place),
+            Event::SubmissionWaits(event) => Some(&event.place),
+            Event::SubmissionDue(event) => Some(&event.place),
+            Event::SubmissionTaken(event) => Some(&event.place),
+            Event::LandingRetaken(event) => Some(&event.place),
+            Event::LandingRefused(event) => Some(&event.place),
+            Event::SubmissionRead(event) => Some(&event.place),
+            Event::SubmissionUnread(event) => Some(&event.place),
+            Event::PlaceStalled(event) => Some(&event.place),
+            Event::HandingMarked(event) => Some(&event.place),
+            Event::MessageTaken(event) => Some(&event.place),
+            Event::MessageUntaken(event) => Some(&event.place),
+            Event::MessageTakenBack(event) => Some(&event.place),
+            Event::MessageOffered(event) => Some(&event.place),
+            Event::AgentAnswered(event) => Some(&event.place),
+            Event::AnswerClaimLet(event) => Some(&event.place),
+            Event::AnswerClaimed(event) => Some(&event.place),
+            Event::AnswerTaken(event) => Some(&event.place),
+            Event::HoldLifted(event) => Some(&event.place),
+            Event::FailureRead(event) => Some(&event.place),
+            Event::SentBack(event) => Some(&event.place),
+            Event::StagesUnreached(event) => Some(&event.place),
+            Event::StageOnHold(event) => Some(&event.place),
+            Event::StageStopped(event) => Some(&event.place),
+            Event::StageEnded(event) => Some(&event.place),
+            Event::StageEndRead(event) => Some(&event.place),
+            Event::AgentNeverBegun(event) => Some(&event.place),
+            Event::AgentLost(event) => Some(&event.place),
+            Event::AgentWatched(event) => Some(&event.place),
+            Event::PromptSent(event) => Some(&event.place),
+            Event::AgentReady(event) => Some(&event.place),
+            Event::AgentDialog(event) => Some(&event.place),
+            Event::AgentGone(event) => Some(&event.place),
+            Event::AgentNotOpened(event) => Some(&event.place),
+            Event::StageRequeued(event) => Some(&event.place),
+            Event::RoomCarryCleared(event) => Some(&event.place),
+            Event::RoomRead(event) => Some(&event.place),
+            Event::RoomAwaited(event) => Some(&event.place),
+            Event::StartRefused(event) => Some(&event.place),
+            Event::CheckoutsMoved(event) => Some(&event.place),
+            Event::TidiedPending(event) => Some(&event.place),
+            Event::PlaceKept(event) => Some(&event.place),
+            Event::WorkOver(event) => Some(&event.place),
+            Event::WaitMarked(event) => Some(&event.place),
+            Event::WaitingRead(event) => Some(&event.place),
             Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
             | Event::LaunchDeclined(_)

@@ -678,15 +678,19 @@ fn two_starts_at_once(_: &()) -> Outcome {
     let id = World::id("change", "plan");
     launched(&world.engine.launch(&launch("change", "plan", Some("x"))))?;
     world.settle(&id);
-    let mut held = world.held(&id).ok_or("no place")?;
-    held.stages[0].state = StageState::Delivered;
-    if let Some(start) = held.stages[0].start.as_mut() {
-        start.live = false;
-    }
+    world.held(&id).ok_or("no place")?;
     world
         .terminal
         .kill(&World::identity("change", "plan", "construct", 1));
-    world.put(held);
+    world.commit_facts(
+        &id,
+        vec![flume_core::Commit::of("v1.StageEnded")
+            .with("index", 0)
+            .with("stage", "construct")
+            .with("start", 1)
+            .with("state", StageState::Delivered)
+            .with("counts_cleared", false)],
+    );
     // flume host decides one place's acts in turn: the settle and the
     // retry asked at once are taken one after the other (flume-host-
     // decides-each-places-events-in-turn).

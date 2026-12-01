@@ -6,13 +6,12 @@
 //! never ends a working session (35, 50).
 
 use crate::base::base_place;
-use crate::held::read_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
 use crate::launch::and_list;
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::start::{Start, Starts};
 use crate::status::waiting_on;
-use crate::{Act, Answer, Commit, Decision, Engine, Tidied, MESSAGE_BOUND, POLL, RECEIVED_WITHIN};
+use crate::{Act, Answer, Commit, Engine, Tidied, MESSAGE_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
 
 /// What a retry names (49).
@@ -115,19 +114,20 @@ impl Engine {
                 return Err(format!("the agent {identity} did not end: {reason}"));
             }
         }
-        self.end_start(
-            id,
-            &identity,
-            |start, state| {
-                start.live = false;
-                if *state == StageState::Starting {
-                    *state = StageState::NeverBegun;
-                } else if state.running() {
-                    *state = StageState::Stopped;
-                }
-            },
-            starting,
-        );
+        self.on_start(id, &identity, |held, index| {
+            let state = held.stages[index].state;
+            let state = if state == StageState::Starting {
+                Some(StageState::NeverBegun)
+            } else if state.running() {
+                Some(StageState::Stopped)
+            } else {
+                None
+            };
+            vec![Commit::of("v1.AgentClosed")
+                .of_start(held, index)
+                .with_some("state", state)
+                .with_some("end", starting.as_ref())]
+        });
         Ok(())
     }
 
@@ -324,20 +324,27 @@ impl Engine {
                 },
             ))
         });
-        self.decide(place, Commit::of("v1.AgentRead"), |held| {
-            held.holds
-                .retain(|hold| hold.on != ends && hold.on != HoldOn::Waiting);
-            if let Some((key, answer)) = &answer {
-                if let Some(end) = held
-                    .ends
-                    .iter_mut()
-                    .find(|end| end.answer.is_none() && end.of.end_key() == *key)
-                {
-                    end.answer = Some(answer.clone());
-                    end.claim = None;
+        self.act_on(place, |held| {
+            let mut facts = vec![];
+            for on in [&ends, &HoldOn::Waiting] {
+                if held.holds.iter().any(|hold| hold.on == *on) {
+                    facts.push(hold_lifted(on));
                 }
             }
-            Decision::Commit(())
+            if let Some((key, answer)) = &answer {
+                if held
+                    .ends
+                    .iter()
+                    .any(|end| end.answer.is_none() && end.of.end_key() == *key)
+                {
+                    facts.push(
+                        Commit::of("v1.AnswerTaken")
+                            .with("key", key.to_string())
+                            .with("answer", answer),
+                    );
+                }
+            }
+            ((), facts)
         });
         let Some(index) = index else {
             self.submit(place, true);
@@ -355,18 +362,23 @@ impl Engine {
             let Ok(bound) = self.bound(&held.place) else {
                 return Answer::refused(format!("the place {place}'s seams are not bound"));
             };
+            // The readiness, an effect of the place begun before it runs
+            // and concluded by what it ran (design 5).
+            let Some(ready) = self.begin(place, EffectAct::Ready, vec![]) else {
+                return Answer::refused(self.refusal_of(place));
+            };
             let readiness = bound
                 .place
                 .ready(&held.place.place_ref(), &held.place.base_revision);
             let failed = readiness.failed().is_some();
             let waits = failed && !held.place.materials.kind.starts_unready;
-            self.decide(place, Commit::of("v1.AgentRead"), |held| {
-                held.readiness = readiness.clone();
-                if waits {
-                    held.stages[index].state = StageState::WaitingOnReadiness;
-                }
-                Decision::Commit(())
-            });
+            let mut ran = Commit::of("v1.ReadinessRan").with("readiness", &readiness);
+            if waits {
+                ran = ran
+                    .with("index", index)
+                    .with("state", StageState::WaitingOnReadiness);
+            }
+            self.end_effect(place, &ready, ran, vec![]);
             if waits {
                 return self.acted(Act::Retry, place);
             }
@@ -374,50 +386,56 @@ impl Engine {
         let words = answered(&held.stages[index], words);
         let room = lost.as_ref().map(|_| self.host.room());
         let order = lost.as_ref().map(|_| self.queue().next_order());
-        self.decide(place, Commit::of("v1.AgentRead"), |held| {
+        self.act_on(place, |held| {
+            let mut facts = vec![];
             match (&lost, order) {
                 // A lost conversation's start waits to carry its
                 // conversation, as a spent agent's does (49, 179).
                 (Some(lost), Some(order)) => {
-                    let stage = &mut held.stages[index];
-                    stage.state = StageState::WaitingForRoom;
-                    stage.room = Some(RoomWait {
-                        order,
-                        words: words.clone(),
-                        carry: Some(CarryFrom {
-                            start: lost.clone(),
-                            cause: CarryCause::Lost,
-                            carry: true,
-                            why: None,
-                            resumed_by: None,
-                        }),
-                        ..RoomWait::default()
-                    });
-                    held.current = Some(index);
+                    facts.push(Commit::of("v1.RoomAwaited").of_stage(held, index).with(
+                        "room",
+                        RoomWait {
+                            order,
+                            words: words.clone(),
+                            carry: Some(CarryFrom {
+                                start: lost.clone(),
+                                cause: CarryCause::Lost,
+                                carry: true,
+                                why: None,
+                                resumed_by: None,
+                            }),
+                            ..RoomWait::default()
+                        },
+                    ))
                 }
                 // Any other retry's start carries no conversation, though
                 // the stage waits after an agent stopped at its account's
                 // usage limit (30, 146).
                 _ => {
-                    if let Some(room) = held.stages[index].room.as_mut() {
-                        room.carry = None;
+                    if held.stages[index]
+                        .room
+                        .as_ref()
+                        .is_some_and(|room| room.carry.is_some())
+                    {
+                        facts.push(Commit::of("v1.RoomCarryCleared").of_stage(held, index));
                     }
                 }
             }
             // A statechart place's sessions stand side by side, and its run
-            // decides its submission (175, 176).
+            // decides its submission (175, 176). A held landing's wait ends
+            // with it: the submission after the stages withdraws the held
+            // one (112; core.58).
             if held.chart.is_none() {
-                for stage in held.stages.iter_mut().skip(index + 1) {
-                    stage.state = StageState::NotReached;
-                    stage.made_from = None;
-                }
-                held.submission.due = false;
-                held.submission.waiting = None;
-                // A held landing's wait ends with it: the submission after
-                // the stages withdraws the held one (112; core.58).
-                held.submission.landing_refused = false;
+                facts.push(
+                    Commit::of("v1.StagesUnreached")
+                        .with(
+                            "indices",
+                            (index + 1..held.stages.len()).collect::<Vec<_>>(),
+                        )
+                        .with("submission", true),
+                );
             }
-            Decision::Commit(())
+            ((), facts)
         });
         drop(room);
         match self.start_stage(place, index, words) {
@@ -458,18 +476,26 @@ impl Engine {
     pub fn hold(&self, place: &PlaceId, on: HoldOn, words: &str, bound: Option<Seconds>) -> Answer {
         self.settle_attended();
         let now = self.host.now();
-        let refused = self.decide(place, Commit::of("v1.HoldAsked").with("on", hold_on_word(&on)).with("put", true).with("words", words).with("bound", bound), |held| {
+        let refused = self.act_on(place, |held| {
+            let asked = hold_asked(&on).with("words", words);
             if held.phase != Phase::Live {
-                return Decision::Keep(Some(format!("the work of the place {place} is over")));
+                return (Some(format!("the work of the place {place} is over")), vec![]);
             }
             if on == HoldOn::Waiting {
                 let on_branch = self.on_branch_count(held);
-                return hold_waiting(held, on_branch, place, words, bound, now);
+                return match hold_waiting(held, on_branch, place, now) {
+                    Ok(waiting) => (
+                        None,
+                        vec![asked.with_some("bound", bound).with("waiting", waiting)],
+                    ),
+                    Err(reason) => (Some(reason), vec![]),
+                };
             }
             if bound.is_some() {
-                return Decision::Keep(Some(
-                    "a bound is given only to a hold on the move the place waits on".into(),
-                ));
+                return (
+                    Some("a bound is given only to a hold on the move the place waits on".into()),
+                    vec![],
+                );
             }
             let index = match &on {
                 HoldOn::Stage { stage } => {
@@ -479,16 +505,20 @@ impl Engine {
                         // its sessions not yet started (47, 175).
                         None if crate::chart::is_chart_stage(held, stage) => None,
                         None => {
-                            return Decision::Keep(Some(format!(
-                                "the place {place} has no stage {stage}"
-                            )))
+                            return (
+                                Some(format!("the place {place} has no stage {stage}")),
+                                vec![],
+                            )
                         }
                     }
                 }
                 HoldOn::Submission if !held.place.materials.kind.lands => {
-                    return Decision::Keep(Some(format!(
-                        "the place {place}'s kind does not land, so it has no submission"
-                    )))
+                    return (
+                        Some(format!(
+                            "the place {place}'s kind does not land, so it has no submission"
+                        )),
+                        vec![],
+                    )
                 }
                 HoldOn::Submission | HoldOn::Waiting => None,
             };
@@ -498,15 +528,19 @@ impl Engine {
                     HoldOn::Submission => "the submission".into(),
                     HoldOn::Waiting => "the move it waits on".into(),
                 };
-                return Decision::Keep(Some(format!(
-                    "{what} of the place {place} is on hold already, since {}",
-                    hold.since
-                )));
+                return (
+                    Some(format!(
+                        "{what} of the place {place} is on hold already, since {}",
+                        hold.since
+                    )),
+                    vec![],
+                );
             }
+            let mut on_hold = vec![];
             match index {
                 Some(index) => {
                     let repeats = held.declared(index).repeats;
-                    let stage = &mut held.stages[index];
+                    let stage = &held.stages[index];
                     let unstarted = matches!(
                         stage.state,
                         StageState::NotReached
@@ -518,48 +552,50 @@ impl Engine {
                         && (stage.state.running() || stage.state == StageState::Repeating);
                     let current = held.current == Some(index) || held.chart.is_some();
                     if current && !unstarted && !next_repetition {
-                        return Decision::Keep(Some(format!(
-                            "the stage {} of the place {place} has started; a hold is put on a stage not started, or on a repeating stage's next repetition while one runs",
-                            stage.name
-                        )));
+                        return (
+                            Some(format!(
+                                "the stage {} of the place {place} has started; a hold is put on a stage not started, or on a repeating stage's next repetition while one runs",
+                                stage.name
+                            )),
+                            vec![],
+                        );
                     }
                     if stage.state == StageState::WaitingForRoom {
-                        stage.state = StageState::OnHold;
-                        stage.room = None;
+                        on_hold.push(index);
                     }
                 }
                 None if matches!(on, HoldOn::Stage { .. }) => {
                     let HoldOn::Stage { stage: path } = &on else {
                         unreachable!("matched above");
                     };
-                    for stage in held.stages.iter_mut().filter(|stage| {
+                    for (index, _) in held.stages.iter().enumerate().filter(|(_, stage)| {
                         stage.state == StageState::WaitingForRoom
                             && stage
                                 .session
                                 .as_ref()
                                 .is_some_and(|session| &session.stage == path)
                     }) {
-                        stage.state = StageState::OnHold;
-                        stage.room = None;
+                        on_hold.push(index);
                     }
                 }
                 None => {
                     let submission = &held.submission;
                     if submission.submits > 0 && submission.verdict.is_none() {
-                        return Decision::Keep(Some(format!(
-                            "the submission of the place {place} is made and not yet decided"
-                        )));
+                        return (
+                            Some(format!(
+                                "the submission of the place {place} is made and not yet decided"
+                            )),
+                            vec![],
+                        );
                     }
                 }
             }
-            held.holds.push(Hold {
-                on: on.clone(),
-                words: Some(words.to_string()),
-                since: now,
-                bound: None,
-                lapsed: None,
-            });
-            Decision::Commit(None)
+            let asked = if on_hold.is_empty() {
+                asked
+            } else {
+                asked.with("held", on_hold)
+            };
+            (None, vec![asked])
         });
         match refused {
             None => Answer::refused(format!("no place {place} stands on this host")),
@@ -789,14 +825,15 @@ impl Engine {
     pub fn answer_decision(&self, place: &PlaceId, region: &str, answer: &str, by: &str) -> Answer {
         self.settle_attended();
         let now = self.host.now();
-        let refused = self.decide(place, Commit::of("v1.AnswerGiven").with("question", region).with("words", answer).with("by", by), |held| {
+        let _ = now;
+        let refused = self.act_on(place, |held| {
             if held.phase != Phase::Live {
-                return Decision::Keep(Some(format!("the work of the place {place} is over")));
+                return (Some(format!("the work of the place {place} is over")), vec![]);
             }
             if held.chart.is_none() {
-                return Decision::Keep(Some(format!(
+                return (Some(format!(
                     "the place {place}'s kind is no statechart kind, so it has no decision"
-                )));
+                )), vec![]);
             }
             if crate::chart::decision_at(held, region).is_none() {
                 let standing: Vec<String> = held
@@ -805,37 +842,37 @@ impl Engine {
                     .flat_map(|chart| &chart.decisions)
                     .map(|decision| decision.region.clone())
                     .collect();
-                return Decision::Keep(Some(format!(
+                return (Some(format!(
                     "the region {region} of the place {place} carries no decision standing; {}",
                     if standing.is_empty() {
                         "none stands".to_string()
                     } else {
                         format!("one stands at {}", and_list(standing))
                     }
-                )));
+                )), vec![]);
             }
-            let Some(chart) = held.chart.as_mut() else {
-                return Decision::Keep(None);
+            let Some(chart) = held.chart.as_ref() else {
+                return (None, vec![]);
             };
             if let Some(taken) = crate::chart::unapplied(chart, region) {
-                return Decision::Keep(Some(format!(
+                return (Some(format!(
                     "the decision at {region} of the place {place} was answered {} by {} at {}, and the next settle applies it; an answer is taken once",
                     taken.answer, taken.by, taken.at
-                )));
+                )), vec![]);
             }
             let n = 1 + chart
                 .answers
                 .iter()
                 .filter(|given| given.region == region)
                 .count();
-            chart.answers.push(AnswerGiven {
-                id: format!("{region}#{n}"),
-                region: region.to_string(),
-                answer: answer.to_string(),
-                by: by.to_string(),
-                at: now,
-            });
-            Decision::Commit(None)
+            (
+                None,
+                vec![Commit::of("v1.AnswerGiven")
+                    .with("question", region)
+                    .with("words", answer)
+                    .with("by", by)
+                    .with("id", format!("{region}#{n}"))],
+            )
         });
         match refused {
             None => Answer::refused(format!("no place {place} stands on this host")),
@@ -1003,31 +1040,30 @@ impl Engine {
     /// answer and its agent's close reads hibernated, its close read
     /// stopped, in one write; true when it was written (42, 51, 212).
     fn stop_hibernated(&self, place: &PlaceId) -> bool {
-        self.decide(place, Commit::of("v1.AgentRead"), |held| {
+        self.act_on(place, |held| {
             if let Some(index) = hibernating(held) {
-                let stage = &mut held.stages[index];
-                stage.state = StageState::Stopped;
-                if let Some(start) = stage.start.as_mut() {
-                    start.hibernated = None;
-                }
-                return Decision::Commit(true);
+                return (
+                    true,
+                    vec![Commit::of("v1.HibernationStopped")
+                        .of_stage(held, index)
+                        .with("stage_stopped", true)],
+                );
             }
             let Some(index) = held.current.filter(|_| held.phase == Phase::Live) else {
-                return Decision::Keep(false);
+                return (false, vec![]);
             };
-            let stage = &mut held.stages[index];
+            let stage = &held.stages[index];
             if stage.state != StageState::EndedShort {
-                return Decision::Keep(false);
+                return (false, vec![]);
             }
-            match stage.end.as_mut().and_then(|end| end.closed.as_mut()) {
-                Some(closed) if closed.by == ClosedBy::Hibernated => {
-                    closed.by = ClosedBy::Stopped;
-                    if let Some(start) = stage.start.as_mut() {
-                        start.hibernated = None;
-                    }
-                    Decision::Commit(true)
-                }
-                _ => Decision::Keep(false),
+            match stage.end.as_ref().and_then(|end| end.closed.as_ref()) {
+                Some(closed) if closed.by == ClosedBy::Hibernated => (
+                    true,
+                    vec![Commit::of("v1.HibernationStopped")
+                        .of_stage(held, index)
+                        .with("stage_stopped", false)],
+                ),
+                _ => (false, vec![]),
             }
         })
         .unwrap_or(false)
@@ -1072,7 +1108,7 @@ impl Engine {
             by: by.map(str::to_string),
             taken_at: None,
         };
-        let mine = |held: &mut HeldState| -> Option<(usize, usize)> {
+        let mine = |held: &HeldState| -> Option<(usize, usize)> {
             let index = held.index_of(identity)?;
             let start = held.stages[index].start.as_ref()?;
             let at = start
@@ -1082,16 +1118,21 @@ impl Engine {
             Some((index, at))
         };
         let written = self
-            .decide(place, Commit::of("v1.AgentRead"), |held| {
-                let Some(start) = held
-                    .index_of(identity)
-                    .and_then(|index| held.stages[index].start.as_mut())
-                    .filter(|start| start.live)
-                else {
-                    return Decision::Keep(false);
+            .act_on(place, |held| {
+                let Some(index) = held.index_of(identity).filter(|index| {
+                    held.stages[*index]
+                        .start
+                        .as_ref()
+                        .is_some_and(|start| start.live)
+                }) else {
+                    return (false, vec![]);
                 };
-                start.messages.push(message.clone());
-                Decision::Commit(true)
+                (
+                    true,
+                    vec![Commit::of("v1.MessageOffered")
+                        .of_start(held, index)
+                        .with("message", &message)],
+                )
             })
             .unwrap_or(false);
         if !written {
@@ -1101,24 +1142,29 @@ impl Engine {
         }
         // Takes the message back off the start, untaken where `untaken`.
         let take_back = |untaken: bool| -> bool {
-            self.decide(place, Commit::of("v1.AgentRead"), |held| {
+            self.act_on(place, |held| {
                 let Some((index, at)) = mine(held) else {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 };
-                let start = held.stages[index].start.as_mut().expect("a start");
+                let start = held.stages[index].start.as_ref().expect("a start");
                 if untaken && start.messages[at].taken_at.is_some() {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 }
-                start.messages.remove(at);
-                Decision::Commit(true)
+                (
+                    true,
+                    vec![Commit::of("v1.MessageTakenBack")
+                        .of_start(held, index)
+                        .with("words", &message.words)
+                        .with("offered_at", message.at)],
+                )
             })
             .unwrap_or(false)
         };
         let mut takes = 0;
         loop {
             let taken = self.held(place).and_then(|read| {
-                let mut held = read;
-                let (index, at) = mine(&mut held)?;
+                let held = read;
+                let (index, at) = mine(&held)?;
                 held.stages[index].start.as_ref()?.messages[at].taken_at
             });
             if let Some(taken_at) = taken {
@@ -1144,13 +1190,17 @@ impl Engine {
                     ));
                 }
                 // Put back untaken, once, for one more take (38).
-                self.decide(place, Commit::of("v1.AgentRead"), |held| {
-                    let Some((index, at)) = mine(held) else {
-                        return Decision::Keep(());
+                self.act_on(place, |held| {
+                    let Some((index, _)) = mine(held) else {
+                        return ((), vec![]);
                     };
-                    held.stages[index].start.as_mut().expect("a start").messages[at].taken_at =
-                        None;
-                    Decision::Commit(())
+                    (
+                        (),
+                        vec![Commit::of("v1.MessageUntaken")
+                            .of_start(held, index)
+                            .with("words", &message.words)
+                            .with("offered_at", message.at)],
+                    )
                 });
                 continue;
             }
@@ -1199,17 +1249,11 @@ struct Handing<'a> {
 
 impl<'a> Handing<'a> {
     fn mark(engine: &'a Engine, place: &PlaceId, identity: &Identity, until: Seconds) -> Self {
-        engine.decide(
-            place,
-            Commit::of("v1.AgentRead"),
-            |held| match start_under(held, identity) {
-                Some(start) => {
-                    start.handing = Some(until);
-                    Decision::Commit(())
-                }
-                None => Decision::Keep(()),
-            },
-        );
+        engine.on_start(place, identity, |held, index| {
+            vec![Commit::of("v1.HandingMarked")
+                .of_start(held, index)
+                .with("until", until)]
+        });
         Handing {
             engine,
             place: place.clone(),
@@ -1222,24 +1266,19 @@ impl<'a> Handing<'a> {
 impl Drop for Handing<'_> {
     fn drop(&mut self) {
         let until = self.until;
-        self.engine.decide(
-            &self.place,
-            Commit::of("v1.AgentRead"),
-            |held| match start_under(held, &self.identity) {
-                Some(start) if start.handing == Some(until) => {
-                    start.handing = None;
-                    Decision::Commit(())
+        self.engine
+            .on_start(&self.place, &self.identity, |held, index| {
+                let marked = held.stages[index]
+                    .start
+                    .as_ref()
+                    .is_some_and(|start| start.handing == Some(until));
+                if marked {
+                    vec![Commit::of("v1.HandingMarked").of_start(held, index)]
+                } else {
+                    vec![]
                 }
-                _ => Decision::Keep(()),
-            },
-        );
+            });
     }
-}
-
-/// The start under `identity` in `held`, where a stage holds it.
-fn start_under<'a>(held: &'a mut HeldState, identity: &Identity) -> Option<&'a mut StartHeld> {
-    let index = held.index_of(identity)?;
-    held.stages[index].start.as_mut()
 }
 
 /// A retry's words for a stage: where the stage ended short, the
@@ -1349,18 +1388,17 @@ impl Drop for Claimed<'_> {
             key,
             claim,
         } = self;
-        engine.decide(place, Commit::of("v1.AgentRead"), |held| {
-            match held
+        engine.act_on(place, |held| {
+            let holds = held
                 .ends
-                .iter_mut()
-                .find(|end| end.of.end_key() == *key && end.claim.as_ref() == Some(claim))
-            {
-                Some(end) => {
-                    end.claim = None;
-                    Decision::Commit(())
-                }
-                None => Decision::Keep(()),
-            }
+                .iter()
+                .any(|end| end.of.end_key() == *key && end.claim.as_ref() == Some(claim));
+            let facts = if holds {
+                vec![Commit::of("v1.AnswerClaimLet").with("key", key.to_string())]
+            } else {
+                vec![]
+            };
+            ((), facts)
         });
     }
 }
@@ -1390,27 +1428,32 @@ impl Engine {
         let on_branch = self
             .held(place)
             .and_then(|read| self.on_branch_count(&read));
-        let claimed = self.decide(place, Commit::of("v1.AgentRead"), |held| {
+        let claimed = self.act_on(place, |held| {
             if let Err(reason) = keyed(held, on_branch, place, key, None, true) {
-                return Decision::Keep(Err(reason));
+                return (Err(reason), vec![]);
             }
-            let Some(end) = held.ends.iter_mut().find(|end| end.of.end_key() == *key) else {
-                return Decision::Keep(Err(format!(
-                    "the place {place} holds no stop-short {key}"
-                )));
+            let Some(end) = held.ends.iter().find(|end| end.of.end_key() == *key) else {
+                return (
+                    Err(format!("the place {place} holds no stop-short {key}")),
+                    vec![],
+                );
             };
             if let Some(other) = end.claim.as_ref().filter(|other| now < other.until) {
-                return Decision::Keep(Err(format!(
+                return (Err(format!(
                     "an answer to the stop-short {key} of the place {place} is being taken, given by {} at {}: an answer is taken once, and nothing was typed",
                     other
                         .by
                         .as_deref()
                         .unwrap_or("a caller that named no recipient"),
                     other.at
-                )));
+                )), vec![]);
             }
-            end.claim = Some(claim.clone());
-            Decision::Commit(Ok(()))
+            (
+                Ok(()),
+                vec![Commit::of("v1.AnswerClaimed")
+                    .with("key", key.to_string())
+                    .with("claim", &claim)],
+            )
         });
         match claimed {
             Some(Ok(())) => Ok(Claimed {
@@ -1478,31 +1521,18 @@ fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
 /// the place no longer stalled; refused, naming the place, where it waits
 /// on no move of its caller's (130).
 fn hold_waiting(
-    held: &mut HeldState,
+    held: &HeldState,
     on_branch: Option<usize>,
     place: &PlaceId,
-    words: &str,
-    bound: Option<Seconds>,
     now: Seconds,
-) -> Decision<Option<String>> {
-    if waiting_on(held, on_branch).is_none() {
-        return Decision::Keep(Some(format!(
+) -> Result<Waiting, String> {
+    let Some(mut waiting) = crate::held::waiting_read(held, on_branch, Some(now)) else {
+        return Err(format!(
             "the place {place} waits on no move of its caller's"
-        )));
-    }
-    read_waiting(held, now, on_branch);
-    held.holds.retain(|hold| hold.on != HoldOn::Waiting);
-    held.holds.push(Hold {
-        on: HoldOn::Waiting,
-        words: Some(words.to_string()),
-        since: now,
-        bound,
-        lapsed: None,
-    });
-    if let Some(waiting) = &mut held.waiting {
-        waiting.stalled = false;
-    }
-    Decision::Commit(None)
+        ));
+    };
+    waiting.stalled = false;
+    Ok(waiting)
 }
 
 /// The live start of the stage at `at` of a statechart place, a
@@ -1519,12 +1549,26 @@ fn live_at(held: &HeldState, at: Option<usize>) -> Option<(usize, &StartHeld)> {
     }
 }
 
-/// What a hold holds, as its request names it: a stage by its name, the
+/// The request of a hold, by what it holds: a stage by its name, the
 /// submission, or the move the place waits on (47, 130).
-fn hold_on_word(on: &HoldOn) -> String {
+fn hold_asked(on: &HoldOn) -> Commit {
     match on {
-        HoldOn::Stage { stage } => stage.clone(),
-        HoldOn::Submission => "submission".into(),
-        HoldOn::Waiting => "waiting".into(),
+        HoldOn::Stage { stage } => Commit::of("v1.HoldAsked")
+            .with("on", "stage")
+            .with("stage", stage),
+        HoldOn::Submission => Commit::of("v1.HoldAsked").with("on", "submission"),
+        HoldOn::Waiting => Commit::of("v1.HoldAsked").with("on", "waiting"),
+    }
+}
+
+/// The event of a hold lifted: on a stage, the submission or the waiting
+/// move.
+pub(crate) fn hold_lifted(on: &HoldOn) -> Commit {
+    match on {
+        HoldOn::Stage { stage } => Commit::of("v1.HoldLifted")
+            .with("on", "stage")
+            .with("stage", stage),
+        HoldOn::Submission => Commit::of("v1.HoldLifted").with("on", "submission"),
+        HoldOn::Waiting => Commit::of("v1.HoldLifted").with("on", "waiting"),
     }
 }

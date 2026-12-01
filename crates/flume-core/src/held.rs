@@ -12,27 +12,19 @@ use crate::status::waiting_on;
 use crate::telemetry::{signals_between, Tracing};
 use crate::Engine;
 use flume_seams::{
-    digest_of, place_event, Act, EffectAct, EndHeld, EndOf, HeldState, HoldOn, Over, Parts, Phase,
-    PlaceId, Seconds, Signal, StageState, StartHeld, StopShortWaited, Verdict, Waiting, WaitingOn,
-    Waits,
+    digest_of, place_event, Act, EffectAct, EndHeld, EndOf, HeldState, Over, Phase, PlaceId,
+    Seconds, Signal, StageState, StartHeld, StopShortWaited, Verdict, Waiting, WaitingOn, Waits,
 };
 use serde_json::{json, Map, Value};
 
-/// What an act decided of a place's state.
-pub enum Decision<T> {
-    /// Commit the act's event with the state as the act left it, then
-    /// answer `T`.
-    Commit(T),
-    /// Commit nothing, and answer `T`.
-    Keep(T),
-}
-
-/// The event an act commits: its name and its own fields, beside the
-/// parts of the place it sets (design 3).
+/// The event an act commits: its name, its own fields, and the bytes of
+/// each material its fields name by digest, written before it is
+/// committed (design 2, 3).
 #[derive(Clone, Debug)]
 pub struct Commit {
     name: &'static str,
     fields: Map<String, Value>,
+    materials: flume_seams::Named,
 }
 
 impl Commit {
@@ -41,21 +33,69 @@ impl Commit {
         Commit {
             name,
             fields: Map::new(),
+            materials: vec![],
         }
     }
 
-    /// The event with its field `key` holding `value`.
+    /// The event with its field `key` holding `value`, each material it
+    /// holds named by its digest.
     pub fn with(mut self, key: &str, value: impl serde::Serialize) -> Commit {
-        self.fields.insert(
-            key.to_string(),
-            serde_json::to_value(value).unwrap_or(Value::Null),
-        );
+        let (written, named) = flume_seams::named_with(|| serde_json::to_value(value));
+        self.fields
+            .insert(key.to_string(), written.unwrap_or(Value::Null));
+        self.materials.extend(named);
         self
+    }
+
+    /// The event with its field `key` holding `value` where it has one.
+    pub fn with_some(self, key: &str, value: Option<impl serde::Serialize>) -> Commit {
+        match value {
+            Some(value) => self.with(key, value),
+            None => self,
+        }
     }
 
     /// The event's name, `v1.<Name>`.
     pub fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// The event's name, its own fields, and the digest and bytes of each
+    /// material its fields name.
+    pub fn into_parts(self) -> (&'static str, Map<String, Value>, flume_seams::Named) {
+        (self.name, self.fields, self.materials)
+    }
+
+    /// The event naming the stage at `index` of `held`, by its index and
+    /// its name.
+    pub(crate) fn of_stage(self, held: &HeldState, index: usize) -> Commit {
+        let name = held
+            .stages
+            .get(index)
+            .map(|stage| stage.name.clone())
+            .unwrap_or_default();
+        self.with("index", index).with("stage", name)
+    }
+
+    /// The event naming the start of the stage at `index` of `held`, by
+    /// its stage and its number.
+    pub(crate) fn of_start(self, held: &HeldState, index: usize) -> Commit {
+        let n = held
+            .stages
+            .get(index)
+            .and_then(|stage| stage.start.as_ref())
+            .map_or(1, |start| start.n);
+        self.of_stage(held, index).with("start", n)
+    }
+
+    /// The event naming why the place's work is over: its word, and a
+    /// landing's commit.
+    pub(crate) fn with_over(self, over: &Over) -> Commit {
+        match over {
+            Over::Landed { commit } => self.with("over", "landed").with("commit", commit),
+            Over::Dropped => self.with("over", "dropped"),
+            Over::Done => self.with("over", "done"),
+        }
     }
 
     /// Whether the event is a request of a caller or an agent, which
@@ -170,32 +210,23 @@ impl Engine {
         }
     }
 
-    /// Writes each material `held` names that the core made, under the
-    /// place's id in flume's store, before an event names it; or why not
-    /// (design 2).
-    fn write_materials(&self, held: &mut HeldState) -> Result<(), String> {
-        let Some(id) = held.store_id().map(str::to_string) else {
-            return Ok(());
-        };
-        let mut failed = None;
-        held.each_material(&mut |slot| {
-            if failed.is_some() || !slot.slot_read() {
-                return;
+    /// Writes each material of `named`, by its digest and bytes, into the
+    /// own folder of the place `id` in flume's store, before an event that
+    /// names it is committed; once each, kept in memory once written; or
+    /// why not (design 2).
+    pub(crate) fn write_named(&self, id: &str, named: &[(String, Vec<u8>)]) -> Result<(), String> {
+        for (digest, bytes) in named {
+            let key = (id.to_string(), digest.clone());
+            if crate::lock(&self.written).contains(&key) {
+                continue;
             }
-            let digest = slot.slot_digest().to_string();
-            if crate::lock(&self.written).contains(&(id.clone(), digest.clone())) {
-                return;
-            }
-            let bytes = slot.slot_bytes();
-            match self.store.write_material(&id, &bytes) {
-                Ok(_) => {
-                    crate::lock(&self.written).insert((id.clone(), digest.clone()));
-                    crate::lock(&self.materials).insert(digest, bytes);
-                }
-                Err(why) => failed = Some(why),
-            }
-        });
-        failed.map_or(Ok(()), Err)
+            self.store
+                .write_material(id, bytes)
+                .map_err(|why| self.refused(&why))?;
+            crate::lock(&self.written).insert(key);
+            crate::lock(&self.materials).insert(digest.clone(), bytes.clone());
+        }
+        Ok(())
     }
 
     /// The place's own folder, by its id in flume's store; the folder of
@@ -248,29 +279,30 @@ impl Engine {
             return Err(format!("the place {} already stands", state.place.id));
         }
         let mut first = state.clone();
-        let signals = self.trace(None, &mut first);
-        self.write_materials(&mut first)?;
+        if first.trace.is_none() {
+            first.trace = Some(crate::telemetry::new_trace(
+                self.host.now(),
+                &mut |digits| self.new_id(digits),
+            ));
+        }
+        let signals = self.trace(None, &first);
         let id = first.store_id().unwrap_or_default().to_string();
         let request = self.asked_id().unwrap_or_else(|| request_id(&id, 0));
-        let mut fields = Map::new();
-        fields.insert("request".into(), json!(request));
-        fields.insert("by".into(), json!(launched_by(&first)));
-        fields.insert(
-            "record".into(),
-            serde_json::to_value(&first.place).map_err(|why| why.to_string())?,
-        );
-        fields.insert("priority".into(), json!(first.priority));
-        fields.insert("stall_after".into(), json!(first.stall_after));
-        if let Some(role) = &first.role {
-            fields.insert("role".into(), json!(role));
+        let mut launch = Commit::of("v1.LaunchAsked")
+            .with("request", request)
+            .with("by", launched_by(&first))
+            .with("record", &first.place)
+            .with("priority", first.priority)
+            .with("stall_after", first.stall_after)
+            .with_some("role", first.role.as_ref())
+            .with("trace", &first.trace)
+            .with_some("before", first.submission.before.as_ref())
+            .with_some("chart", first.chart.as_ref());
+        if !first.holds.is_empty() {
+            launch = launch.with("holds", &first.holds);
         }
-        let launch = place_event(
-            "v1.LaunchAsked",
-            &id,
-            self.host.now(),
-            fields,
-            &Parts::whole(&first),
-        )?;
+        self.write_named(&id, &launch.materials)?;
+        let launch = place_event(launch.name, &id, self.host.now(), launch.fields)?;
         self.drive
             .commit(&[launch])
             .map_err(|why| self.refused(&why))?;
@@ -294,113 +326,155 @@ impl Engine {
         {
             return Ok(());
         }
+        self.commit_facts(&read, vec![commit]).map(|_| ())
+    }
+
+    /// Reads the place, lets `decide` give its answer and the events of
+    /// the act from what it reads, each holding its own facts, and commits
+    /// them as [`Engine::commit_facts`] does; the answer, or none where
+    /// the place has no state or the store refused the commit, which
+    /// [`Engine::take_refusal`] then gives (design 4).
+    pub(crate) fn act_on<T>(
+        &self,
+        place: &PlaceId,
+        decide: impl FnOnce(&HeldState) -> (T, Vec<Commit>),
+    ) -> Option<T> {
+        let read = self.held(place)?;
+        let (answer, facts) = decide(&read);
+        if !facts.is_empty() {
+            self.commit_facts(&read, facts).ok()?;
+        }
+        Some(answer)
+    }
+
+    /// Commits `facts`, the events of an act on the place read as `read`,
+    /// in one commit, with what the place's state then calls for after
+    /// them: each end it shows that it has not recorded, the move it
+    /// waits on its caller for, and each wait it reads opened or ended
+    /// (`flume_core::reactions`). Each request carries its id, each side
+    /// effect begun its key, and each material a fact names is written
+    /// first. The place as the events leave it; or the store's words
+    /// refusing the commit (design 3, 4, 6).
+    pub(crate) fn commit_facts(
+        &self,
+        read: &HeldState,
+        facts: Vec<Commit>,
+    ) -> Result<HeldState, String> {
+        let now = self.host.now();
         let id = read.store_id().unwrap_or_default().to_string();
         let count = self
             .drive
             .events(&id)
             .map(|events| events.len())
             .unwrap_or(0);
-        let request = self.asked_id().unwrap_or_else(|| request_id(&id, count));
-        let commit = commit.with("request", request);
-        let event = place_event(
-            commit.name,
-            &id,
-            self.host.now(),
-            commit.fields,
-            &Parts::default(),
-        )
-        .map_err(|why| self.refused(&why))?;
+        let mut next = read.clone();
+        let mut events = vec![];
+        let add = |mut fact: Commit,
+                   next: &mut HeldState,
+                   events: &mut Vec<flume_seams::Event>|
+         -> Result<(), String> {
+            if fact.is_request() && !fact.fields.contains_key("request") {
+                let request = self
+                    .asked_id()
+                    .filter(|request| !next.holds_request(request))
+                    .unwrap_or_else(|| request_id(&id, count + events.len()));
+                fact = fact.with("request", request);
+            }
+            if fact.name == "v1.EffectBegun" {
+                if let Some(Value::Object(effect)) = fact.fields.get_mut("effect") {
+                    if !effect.contains_key("key") {
+                        let act = effect
+                            .get("act")
+                            .and_then(Value::as_str)
+                            .unwrap_or("effect")
+                            .to_string();
+                        effect.insert(
+                            "key".into(),
+                            json!(format!("{act}/{}", count + events.len() + 1)),
+                        );
+                    }
+                }
+            }
+            // Each material the fact names, written before its event is
+            // committed, and read again into the place as it stands.
+            self.write_named(&id, &fact.materials)?;
+            let event =
+                place_event(fact.name, &id, now, fact.fields).map_err(|why| self.refused(&why))?;
+            HeldState::reads(&event).map_err(|why| self.refused(&why))?;
+            next.apply(&event);
+            self.hydrate(next);
+            events.push(event);
+            Ok(())
+        };
+        for fact in facts {
+            add(fact, &mut next, &mut events)?;
+        }
+        // What the state calls for once the act's events stand, read from
+        // that state alone; a second round takes what the first's events
+        // call for in turn.
+        for _ in 0..3 {
+            let reactions = self.reactions(&next, now);
+            if reactions.is_empty() {
+                break;
+            }
+            for fact in reactions {
+                add(fact, &mut next, &mut events)?;
+            }
+        }
+        let waits = crate::telemetry::wait_facts(&next, now, &mut |digits| self.new_id(digits));
+        for fact in waits {
+            add(fact, &mut next, &mut events)?;
+        }
+        let signals = self.trace(Some(read), &next);
         self.drive
-            .commit(&[event])
-            .map_err(|why| self.refused(&why))
+            .commit(&events)
+            .map_err(|why| self.refused(&why))?;
+        self.hand_on(signals);
+        Ok(next)
     }
 
-    /// Reads the place, lets `decide` change it as the act decides, and
-    /// commits `commit` with every part of the place as the act left it,
-    /// each end it read recorded once and each wait it opened or ended,
-    /// in one commit. None where the place has no state, or the store
-    /// refused the commit, which [`Engine::take_refusal`] then gives
-    /// (design 4, 6).
-    pub fn decide<T>(
-        &self,
-        place: &PlaceId,
-        commit: Commit,
-        mut decide: impl FnMut(&mut HeldState) -> Decision<T>,
-    ) -> Option<T> {
-        let read = self.held(place)?;
-        let mut next = read.clone();
-        match decide(&mut next) {
-            Decision::Keep(answer) => Some(answer),
-            Decision::Commit(answer) => {
-                if next == read {
-                    return Some(answer);
-                }
-                match self.commit_decided(&read, &mut next, commit) {
-                    Ok(()) => Some(answer),
-                    Err(_) => None,
-                }
-            }
+    /// What the place's state `next` calls for, read from it alone at
+    /// `now`: each end it shows that its ends do not hold, and the move it
+    /// waits on its caller for where that differs from the one it holds
+    /// (43, 56, 130; design 4).
+    pub(crate) fn reactions(&self, next: &HeldState, now: Seconds) -> Vec<Commit> {
+        let mut facts = vec![];
+        for end in ends_due(next, now) {
+            facts.push(
+                Commit::of("v1.EndRecorded")
+                    .with("key", end.of.end_key().to_string())
+                    .with("end", end),
+            );
         }
-    }
-
-    /// As [`Engine::decide`], the event to commit named by `commit` from
-    /// the act's answer and the place as it decided it, so an act whose
-    /// decision begins a side effect commits its `EffectBegun`, and one
-    /// that decides otherwise commits what it read (design 4).
-    pub(crate) fn decide_as<T>(
-        &self,
-        place: &PlaceId,
-        mut decide: impl FnMut(&mut HeldState) -> Decision<T>,
-        commit: impl Fn(&T, &HeldState) -> Commit,
-    ) -> Option<T> {
-        let read = self.held(place)?;
-        let mut next = read.clone();
-        match decide(&mut next) {
-            Decision::Keep(answer) => Some(answer),
-            Decision::Commit(answer) => {
-                if next == read {
-                    return Some(answer);
-                }
-                let mut commit = commit(&answer, &next);
-                if commit.name == "v1.EffectBegun" {
-                    commit = self.keyed(&read, commit);
-                }
-                self.commit_decided(&read, &mut next, commit).ok()?;
-                Some(answer)
-            }
+        if crate::telemetry::trace_ends(next) {
+            facts.push(Commit::of("v1.TraceEnded"));
         }
-    }
-
-    /// The `EffectBegun` `commit` with its effect's key, `<act>/<n>`, `n`
-    /// one more than the events the place holds (design 3, 5).
-    fn keyed(&self, read: &HeldState, mut commit: Commit) -> Commit {
-        let id = read.store_id().unwrap_or_default();
-        let n = self
-            .drive
-            .events(id)
-            .map(|events| events.len())
-            .unwrap_or(0)
-            + 1;
-        if let Some(Value::Object(effect)) = commit.fields.get_mut("effect") {
-            let act = effect
-                .get("act")
-                .and_then(Value::as_str)
-                .unwrap_or("effect")
-                .to_string();
-            effect.insert("key".into(), json!(format!("{act}/{n}")));
+        let on_branch = self.on_branch_count(next);
+        let waiting = waiting_read(next, on_branch, Some(now));
+        if waiting != next.waiting {
+            let moved = match (&next.waiting, &waiting) {
+                (Some(was), Some(now)) => !was.on.same_move(&now.on),
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            facts.push(
+                Commit::of("v1.WaitingRead")
+                    .with("waiting", &waiting)
+                    .with("moved", moved),
+            );
         }
-        commit
+        facts
     }
 
-    /// Begins the side effect `act` of the place: `decide` changes the
-    /// place as the beginning sets it, and `EffectBegun` is committed with
-    /// the effect's key; the key, or none where the place has no state or
-    /// the store refused the commit (design 3, 5).
+    /// Begins the side effect `act` of the place: `EffectBegun` committed
+    /// with the effect's key and `facts` beside it, the facts of the
+    /// beginning; the key, or none where the place has no state or the
+    /// store refused the commit (design 3, 5).
     pub(crate) fn begin(
         &self,
         place: &PlaceId,
         act: EffectAct,
-        mut decide: impl FnMut(&mut HeldState),
+        facts: Vec<Commit>,
     ) -> Option<String> {
         let read = self.held(place)?;
         let id = read.store_id()?.to_string();
@@ -418,152 +492,47 @@ impl Engine {
             _ => Map::new(),
         };
         effect.insert("key".into(), json!(key));
-        let mut next = read.clone();
-        decide(&mut next);
-        let commit = Commit::of("v1.EffectBegun").with("effect", Value::Object(effect));
-        self.commit_decided(&read, &mut next, commit).ok()?;
+        let mut begun = vec![Commit::of("v1.EffectBegun").with("effect", Value::Object(effect))];
+        begun.extend(facts);
+        self.commit_facts(&read, begun).ok()?;
         Some(key)
     }
 
-    /// Commits the outcome `commit` of the effect `key`, `decide` changing
-    /// the place as the outcome sets it; nothing where the effect is not
+    /// Commits `outcome`, the outcome of the effect `key`, naming the
+    /// effect, with `facts` beside it; nothing where the effect is not
     /// open, so an outcome is committed once (design 5).
-    pub(crate) fn end_effect<T>(
+    pub(crate) fn end_effect(
         &self,
         place: &PlaceId,
         key: &str,
-        commit: Commit,
-        mut decide: impl FnMut(&mut HeldState) -> T,
-    ) -> Option<T> {
+        outcome: Commit,
+        facts: Vec<Commit>,
+    ) -> Option<()> {
         let read = self.held(place)?;
         if !read.effects.contains_key(key) {
             return None;
         }
-        let mut next = read.clone();
-        let answer = decide(&mut next);
-        next.effects.remove(key);
-        self.commit_decided(&read, &mut next, commit.with("effect", key))
-            .ok()?;
-        Some(answer)
+        let mut ended = vec![outcome.with("effect", key)];
+        ended.extend(facts);
+        self.commit_facts(&read, ended).ok()?;
+        Some(())
     }
 
-    /// Commits the failure of the effect `key` in `words`, `decide`
-    /// changing the place as the failure sets it (design 3, 5).
+    /// Commits the failure of the effect `key` in `words`, with `facts`
+    /// beside it (design 3, 5).
     pub(crate) fn fail(
         &self,
         place: &PlaceId,
         key: &str,
         words: &str,
-        decide: impl FnMut(&mut HeldState),
+        facts: Vec<Commit>,
     ) -> Option<()> {
         self.end_effect(
             place,
             key,
             Commit::of("v1.EffectFailed").with("words", words),
-            decide,
+            facts,
         )
-    }
-
-    /// Commits `commit` for the place read as `read`, decided as `next`:
-    /// the trace's spans named, the materials it names written, the act's
-    /// event with every part of the place as it was decided, then an
-    /// `EndRecorded` for each end it read and a `WaitOpened` or
-    /// `WaitEnded` for each wait it opened or ended, all in one commit;
-    /// its signals handed on once it is committed (design 3, 6).
-    pub(crate) fn commit_decided(
-        &self,
-        read: &HeldState,
-        next: &mut HeldState,
-        mut commit: Commit,
-    ) -> Result<(), String> {
-        let now = self.host.now();
-        // Each stage stands in a state it entered now since now, as the
-        // fold gives it from the event's time (56, 130; design 1).
-        for (index, stage) in next.stages.iter_mut().enumerate() {
-            if read.stages.get(index).map(|was| was.state) != Some(stage.state) {
-                stage.since = Some(now);
-            }
-        }
-        let on_branch = self.on_branch_count(next);
-        read_waiting(next, now, on_branch);
-        // A place gone while it was made had no work to end: its launch
-        // was refused, and the launch's caller was answered so.
-        if !(matches!(read.phase, Phase::Making { .. }) && matches!(next.phase, Phase::Gone { .. }))
-        {
-            ends_read(next, now);
-        }
-        let signals = self.trace(Some(read), next);
-        self.write_materials(next)
-            .map_err(|why| self.refused(&why))?;
-        // A start begun names the span its trace named for it (217, 219).
-        if let Some(Value::Object(effect)) = commit.fields.get_mut("effect") {
-            if effect.get("act").and_then(Value::as_str) == Some("start") {
-                let span = effect
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .and_then(|index| next.stages.get(usize::try_from(index).ok()?))
-                    .and_then(|stage| stage.start.as_ref()?.span.clone());
-                if let Some(span) = span {
-                    effect.insert("span".into(), json!(span));
-                }
-            }
-        }
-        let id = next.store_id().unwrap_or_default().to_string();
-        if commit.is_request() && !commit.fields.contains_key("request") {
-            let request = self
-                .asked_id()
-                .filter(|request| !read.holds_request(request));
-            let count = self
-                .drive
-                .events(&id)
-                .map(|events| events.len())
-                .unwrap_or(0);
-            commit = commit.with("request", request.unwrap_or_else(|| request_id(&id, count)));
-        }
-        let mut events =
-            vec![
-                place_event(commit.name, &id, now, commit.fields, &Parts::whole(next))
-                    .map_err(|why| self.refused(&why))?,
-            ];
-        for end in &next.ends {
-            if !read.ends.iter().any(|was| was.same(&end.of)) {
-                let recorded = Commit::of("v1.EndRecorded")
-                    .with("key", end.of.end_key().to_string())
-                    .with("end", end);
-                events.push(
-                    place_event(recorded.name, &id, now, recorded.fields, &Parts::default())
-                        .map_err(|why| self.refused(&why))?,
-                );
-            }
-        }
-        for wait in &next.waits {
-            if !read.waits.iter().any(|was| was.span == wait.span) {
-                let opened = Commit::of("v1.WaitOpened").with("span", &wait.span);
-                events.push(
-                    place_event(opened.name, &id, now, opened.fields, &Parts::default())
-                        .map_err(|why| self.refused(&why))?,
-                );
-            }
-        }
-        for wait in &read.waits {
-            if !next.waits.iter().any(|now| now.span == wait.span) {
-                let ended = Commit::of("v1.WaitEnded").with("span", &wait.span);
-                events.push(
-                    place_event(ended.name, &id, now, ended.fields, &Parts::default())
-                        .map_err(|why| self.refused(&why))?,
-                );
-            }
-        }
-        // The fold reads each event whole, so no meaning of it is missed
-        // (design 1).
-        for event in &events {
-            HeldState::reads(event).map_err(|why| self.refused(&why))?;
-        }
-        self.drive
-            .commit(&events)
-            .map_err(|why| self.refused(&why))?;
-        self.hand_on(signals);
-        Ok(())
     }
 
     /// Keeps `why`, the store's words refusing a commit, for the act to
@@ -583,9 +552,8 @@ impl Engine {
     /// makes, its spans named in `next`: each id from the host's source of
     /// secrets, and a start's conversation as its agent seam reads it in
     /// the place's own folder (217, 218; design 5, 7).
-    fn trace(&self, was: Option<&HeldState>, next: &mut HeldState) -> Vec<Signal> {
+    fn trace(&self, was: Option<&HeldState>, next: &HeldState) -> Vec<Signal> {
         let folder_of = |next: &HeldState| self.folder_of(next);
-        let mut id = |digits: usize| self.new_id(digits);
         let folder = if next.trace.is_some() {
             Some(folder_of(next))
         } else {
@@ -601,7 +569,6 @@ impl Engine {
             next,
             Tracing {
                 now: self.host.now(),
-                id: &mut id,
                 conversation: &conversation,
             },
         )
@@ -635,13 +602,7 @@ impl Engine {
         let Some(id) = id else {
             return true;
         };
-        let removed = place_event(
-            "v1.PlaceRemoved",
-            &id,
-            self.host.now(),
-            Map::new(),
-            &Parts::default(),
-        );
+        let removed = place_event("v1.PlaceRemoved", &id, self.host.now(), Map::new());
         let Ok(removed) = removed else {
             return false;
         };
@@ -690,19 +651,15 @@ pub(crate) fn request_id(place: &str, count: usize) -> String {
     digest_of(format!("{place}/{count}").as_bytes())[..32].to_string()
 }
 
-/// Records in `ends`, once each by its key, every end the place's state
-/// shows at `now` that it has not recorded: each stage's start
-/// delivered, ended short, finished, lost or never begun, or stuck once
-/// what was read of it is written, with what was read; each outcome of
-/// a submission the merge queue gave, and a landing read from its
-/// record; and a drop or a done, as the end of the place's work. A
-/// stage's end carries the answers its start had taken in its session,
-/// so a stop-short after an answer is an end of its own (42). Written in
-/// the same write as the end itself, so whatever act or settle reads an
-/// end records it, and a repeat records nothing (43, 52, 74, 114, 133).
-pub(crate) fn ends_read(next: &mut HeldState, now: Seconds) {
-    if matches!(next.phase, Phase::Tidied { .. }) {
-        return;
+/// Each end the place's state `next` shows at `now` that its ends do not
+/// hold, as [`ends_read`] records them: read from that one state, so a
+/// repeat reads none (43, 52, 74, 114, 133).
+pub(crate) fn ends_due(next: &HeldState, now: Seconds) -> Vec<EndHeld> {
+    if matches!(
+        next.phase,
+        Phase::Tidied { .. } | Phase::Gone { at: None, .. }
+    ) {
+        return vec![];
     }
     let mut read: Vec<EndOf> = vec![];
     for stage in &next.stages {
@@ -773,9 +730,10 @@ pub(crate) fn ends_read(next: &mut HeldState, now: Seconds) {
     {
         read.push(EndOf::Over { over: over.clone() });
     }
+    let mut due: Vec<EndHeld> = vec![];
     for of in read {
-        if !next.ends.iter().any(|end| end.same(&of)) {
-            next.ends.push(EndHeld {
+        if !next.ends.iter().any(|end| end.same(&of)) && !due.iter().any(|end| end.same(&of)) {
+            due.push(EndHeld {
                 of,
                 read_at: now,
                 deliveries: vec![],
@@ -785,26 +743,7 @@ pub(crate) fn ends_read(next: &mut HeldState, now: Seconds) {
             });
         }
     }
-}
-
-/// Reads, from the held state alone, and for a base place `on_branch`,
-/// the count of the live places on its branch, the move the place waits
-/// on its caller for: a move read for the first time is kept with since
-/// when it stood so, the same move keeps its since and whether it
-/// stalled, and none clears it; a hold on the move ends once the place
-/// waits on another move or none, the move made (56, 130, 203; design 5,
-/// 7).
-pub(crate) fn read_waiting(next: &mut HeldState, now: Seconds, on_branch: Option<usize>) {
-    let was = next.waiting.clone();
-    next.waiting = waiting_read(next, on_branch, Some(now));
-    let moved = match (&was, &next.waiting) {
-        (Some(was), Some(now)) => !was.on.same_move(&now.on),
-        (Some(_), None) => true,
-        (None, _) => false,
-    };
-    if moved {
-        next.holds.retain(|hold| hold.on != HoldOn::Waiting);
-    }
+    due
 }
 
 /// The move the place waits on its caller for as status, its line and
@@ -823,7 +762,7 @@ pub(crate) fn waiting_now(held: &HeldState, on_branch: Option<usize>) -> Option<
 /// The move `held` waits on its caller for, read again, the same move
 /// keeping its since and whether it stalled, and a move read for the
 /// first time since `now` where one is given.
-fn waiting_read(
+pub(crate) fn waiting_read(
     held: &HeldState,
     on_branch: Option<usize>,
     now: Option<Seconds>,
@@ -857,58 +796,59 @@ fn waiting_read(
 /// would be. A hold with words never stalls, a stage waiting for room is
 /// no move of its caller's (70), and nor is a base place's wait on the
 /// places on its branch (203).
-pub(crate) fn read_stall(
-    next: &mut HeldState,
+pub(crate) fn stall_facts(
+    held: &HeldState,
     now: Seconds,
     on_branch: Option<usize>,
     answerer: &dyn Fn(&HeldState) -> Option<String>,
-) {
-    read_waiting(next, now, on_branch);
-    let Some(waiting) = &next.waiting else {
-        return;
+) -> Vec<Commit> {
+    let waiting = waiting_read(held, on_branch, Some(now));
+    let mut facts = vec![];
+    if waiting != held.waiting {
+        let moved = match (&held.waiting, &waiting) {
+            (Some(was), Some(now)) => !was.on.same_move(&now.on),
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        facts.push(
+            Commit::of("v1.WaitingRead")
+                .with_some("waiting", waiting.as_ref())
+                .with("moved", moved),
+        );
+    }
+    let Some(waiting) = &waiting else {
+        return facts;
     };
     if waiting.on.why == Waits::OnHold && waiting.on.words.is_some() {
-        return;
+        return facts;
     }
     let mut since = waiting.on.since.unwrap_or(now);
     let mut lapsed = None;
-    if let Some(hold) = next.waiting_hold() {
+    if let Some(hold) = held.waiting_hold() {
         match hold.bound {
             Some(bound) if now.saturating_sub(hold.since) >= bound => {
                 lapsed = Some(hold.words.clone().unwrap_or_default());
                 since = now;
             }
-            _ => return,
+            _ => return facts,
         }
-    } else if waiting.stalled {
-        read_earlier_stall(next, since, answerer);
-        return;
-    } else if now.saturating_sub(since) < next.stall_after {
-        return;
-    }
-    let words = waiting.on.move_words();
-    let stop_short = stop_short_waited(next, &waiting.on);
-    let answerer = answerer(next);
-    if lapsed.is_some() {
-        for hold in &mut next.holds {
-            if hold.on == HoldOn::Waiting && hold.lapsed.is_none() {
-                hold.lapsed = Some(now);
-            }
-        }
-    }
-    if let Some(waiting) = &mut next.waiting {
-        waiting.stalled = true;
+    } else if waiting.stalled || now.saturating_sub(since) < held.stall_after {
+        return facts;
     }
     let of = EndOf::Stall {
         since,
-        waiting: words,
-        answerer,
-        stop_short: stop_short.map(Box::new),
+        waiting: waiting.on.move_words(),
+        answerer: answerer(held),
+        stop_short: stop_short_waited(held, &waiting.on).map(Box::new),
         answerer_read: true,
-        lapsed,
+        lapsed: lapsed.clone(),
     };
-    if !next.ends.iter().any(|end| end.same(&of)) {
-        next.ends.push(EndHeld {
+    let end = held
+        .ends
+        .iter()
+        .find(|end| end.same(&of))
+        .cloned()
+        .unwrap_or(EndHeld {
             of,
             read_at: now,
             deliveries: vec![],
@@ -916,53 +856,12 @@ pub(crate) fn read_stall(
             claim: None,
             noticing: vec![],
         });
-    }
-}
-
-/// Reads, for the stall of the move the place still waits on since
-/// `since` that an earlier flume recorded, the answerer behind its stream
-/// and the stop-short it waits on, so the stall stands pending for them
-/// (130, 193).
-fn read_earlier_stall(
-    next: &mut HeldState,
-    since: Seconds,
-    answerer: &dyn Fn(&HeldState) -> Option<String>,
-) {
-    let earlier = |end: &EndHeld| {
-        matches!(
-            end.of,
-            EndOf::Stall { since: at, answerer_read: false, .. } if at == since
-        )
-    };
-    if !next.ends.iter().any(earlier) {
-        return;
-    }
-    let Some(waiting) = &next.waiting else {
-        return;
-    };
-    let read = stop_short_waited(next, &waiting.on);
-    let found = answerer(next);
-    let Some(EndOf::Stall {
-        answerer,
-        stop_short,
-        answerer_read,
-        ..
-    }) = next
-        .ends
-        .iter_mut()
-        .rev()
-        .find(|end| earlier(end))
-        .map(|end| &mut end.of)
-    else {
-        return;
-    };
-    if answerer.is_none() {
-        *answerer = found;
-    }
-    if stop_short.is_none() {
-        *stop_short = read.map(Box::new);
-    }
-    *answerer_read = true;
+    facts.push(
+        Commit::of("v1.PlaceStalled")
+            .with("end", end)
+            .with("lapsed", lapsed.is_some()),
+    );
+    facts
 }
 
 /// The stop-short the move `waiting` answers: the end of the place's

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A let-go session's agent ended; one let go to hibernate hibernates.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "index", "stage", "start"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The stage, by its index."
+    },
+    "stage": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "description": "The stage's name."
+    },
+    "start": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The start's number."
+    },
+    "hibernation": {
+      "$ref": "shared.schema.json#/$defs/hibernation_held"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "index": 0,
+      "stage": "code",
+      "start": 1
+    }
+  ]
+}

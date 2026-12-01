@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The place's worktree and branch were removed, the last step of its tidy.",
+  "description": "The place's tidy ended: its worktree and branch are gone or kept, its agents no longer run, and it stays tidied while an end of it is pending for a recipient.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "effect"],
+  "required": ["place", "lease", "at", "effect", "over", "tidied_at", "pending_for", "stopped"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -18,144 +18,48 @@
     "effect": {
       "$ref": "shared.schema.json#/$defs/effect_key"
     },
-    "stages": {
+    "over": {
+      "type": "string",
+      "enum": ["landed", "dropped", "done"],
+      "description": "Why the place's work is over."
+    },
+    "commit": {
+      "$ref": "shared.schema.json#/$defs/revision",
+      "description": "The commit a landing made, for work over landed."
+    },
+    "tidied_at": {
+      "$ref": "shared.schema.json#/$defs/seconds"
+    },
+    "pending_for": {
       "type": "array",
       "items": {
-        "$ref": "shared.schema.json#/$defs/stage_set"
+        "type": "string",
+        "maxLength": 300,
+        "minLength": 1
+      },
+      "maxItems": 100
+    },
+    "stopped": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
       },
       "maxItems": 200,
-      "description": "Each stage the event sets, whole, by its index."
-    },
-    "phase": {
-      "description": "Where the place stands as a whole, as flume's Phase writes it."
-    },
-    "readiness": {
-      "$ref": "shared.schema.json#/$defs/readiness"
-    },
-    "current": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "The stage the place most recently started, by its index."
-    },
-    "submission": {
-      "$ref": "shared.schema.json#/$defs/submission_held"
-    },
-    "failures": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/words"
-      },
-      "maxItems": 1000,
-      "description": "Each end flume asked for that the agent did not take."
-    },
-    "priority": {
-      "type": "integer",
-      "description": "The place's priority, higher first."
-    },
-    "shown": {
-      "$ref": "shared.schema.json#/$defs/words"
-    },
-    "ends": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/end_held"
-      },
-      "maxItems": 1000,
-      "description": "Each end the event sets, by its key."
-    },
-    "holds": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/hold"
-      },
-      "maxItems": 200,
-      "description": "Every hold of the place."
-    },
-    "waiting": {
-      "$ref": "shared.schema.json#/$defs/waiting"
-    },
-    "unwoken": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "shared.schema.json#/$defs/words"
-      },
-      "description": "Why each role's address was not woken."
-    },
-    "moves": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/account_move"
-      },
-      "maxItems": 1000,
-      "description": "Every move of the place between accounts."
-    },
-    "unsettled": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/unsettled_start"
-      },
-      "maxItems": 1000,
-      "description": "Every start whose agent began unsettled."
-    },
-    "uncarried": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/uncarried_start"
-      },
-      "maxItems": 1000,
-      "description": "Every start that carried a conversation and did not begin."
-    },
-    "terminals": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/profile_held"
-      },
-      "maxItems": 50,
-      "description": "Every terminal a start of the place opened its agent in."
-    },
-    "forecast": {
-      "$ref": "shared.schema.json#/$defs/forecast_held"
-    },
-    "fixes": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/base_fix"
-      },
-      "maxItems": 1000,
-      "description": "Every fix flume launched for the place."
-    },
-    "trace": {
-      "$ref": "shared.schema.json#/$defs/trace_held"
-    },
-    "waits": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/wait_held"
-      },
-      "maxItems": 100,
-      "description": "Every wait of the place open."
-    },
-    "chart": {
-      "$ref": "shared.schema.json#/$defs/chart_held"
-    },
-    "checkouts": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/checkout_held"
-      },
-      "maxItems": 50,
-      "description": "A standing role's checkouts, as they now stand."
-    },
-    "cleared": {
-      "$ref": "shared.schema.json#/$defs/cleared"
+      "description": "Each stage whose start no longer runs, by its index."
     }
   },
   "examples": [
     {
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
-      "at": "2026-11-30T09:37:00Z",
-      "effect": "tidy/1"
+      "at": "2026-11-30T09:40:00Z",
+      "effect": "tidy/9",
+      "over": "landed",
+      "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+      "tidied_at": 1764496000,
+      "pending_for": ["caller"],
+      "stopped": [0]
     }
   ]
 }

@@ -939,6 +939,20 @@ pub fn act_sent(
             )))
         }
     };
+    let table = crate::host::config::HostConfig::of_host()
+        .ok()
+        .and_then(|config| config.telemetry);
+    crate::telemetry::for_act(&acting.request, table.as_ref(), || {
+        act_as_caller(acting, &cli, build)
+    })
+}
+
+/// [`act_sent`]'s act, run as its caller's.
+fn act_as_caller(
+    acting: &crate::served::Acting,
+    cli: &Cli,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Value {
     crate::host::as_caller(caller_of(acting), || {
         let env = |name: &str| acting.env.get(name).cloned();
         let start = || {
@@ -978,7 +992,7 @@ pub fn act_sent(
                     Err(reason) => json!({ "printed": format!("refused: {reason}"), "code": 1 }),
                 }
             }
-            _ => document(&act(&cli, &env, build, &acting.request).unwrap_or_else(Answer::refused)),
+            _ => document(&act(cli, &env, build, &acting.request).unwrap_or_else(Answer::refused)),
         }
     })
 }

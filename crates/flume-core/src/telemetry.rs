@@ -275,12 +275,10 @@ fn word_of(why: Waits) -> String {
 }
 
 /// What a write's signals are made with besides its two states: the
-/// write's time, a new id of so many hex digits from the host's source
-/// of secrets, and the conversation a start's agent runs as the agent
+/// write's time, and the conversation a start's agent runs as the agent
 /// seam reads it (217, 218).
 pub(crate) struct Tracing<'a> {
     pub now: Seconds,
-    pub id: &'a mut dyn FnMut(usize) -> String,
     pub conversation: &'a dyn Fn(&StartHeld) -> Option<String>,
 }
 
@@ -298,30 +296,19 @@ pub(crate) struct Tracing<'a> {
 /// place's span went (217, 218; design 7).
 pub(crate) fn signals_between(
     was: Option<&HeldState>,
-    next: &mut HeldState,
+    next: &HeldState,
     tracing: Tracing<'_>,
 ) -> Vec<Signal> {
-    let Tracing {
-        now,
-        id,
-        conversation,
-    } = tracing;
-    if next
-        .trace
-        .as_ref()
+    let Tracing { now, conversation } = tracing;
+    if was
+        .and_then(|was| was.trace.as_ref())
         .is_some_and(|trace| trace.ended.is_some())
     {
         return vec![];
     }
-    let trace = next
-        .trace
-        .get_or_insert_with(|| TraceHeld {
-            trace: id(TRACE_DIGITS),
-            span: id(SPAN_DIGITS),
-            from: now,
-            ended: None,
-        })
-        .clone();
+    let Some(trace) = next.trace.clone() else {
+        return vec![];
+    };
     let place = place_attributes(next);
     let mut signals = vec![];
     let record = |span: &str, event: &str, mut attributes: Attributes| {
@@ -345,28 +332,27 @@ pub(crate) fn signals_between(
     };
     let over = place_over(&next.phase);
 
-    for index in 0..next.stages.len() {
+    for (index, stage) in next.stages.iter().enumerate() {
         let was_stage = was.and_then(|was| was.stages.get(index));
         let was_start = was_stage.and_then(|stage| stage.start.as_ref());
         let was_running = was_stage.is_some_and(|stage| stage.state.running());
-        let stage = &mut next.stages[index];
         let same = match (was_start, stage.start.as_ref()) {
             (Some(was), Some(now)) => was.n == now.n && was.identity == now.identity,
             _ => false,
         };
         if was_running && !same {
-            if let Some(was_start) = was_start {
-                let span_id = was_start.span.clone().unwrap_or_else(|| id(SPAN_DIGITS));
+            if let Some(was_span) = was_start.and_then(|start| start.span.clone()) {
+                let was_start = was_start.expect("a start with its span");
                 let attributes = start_attributes(&place, &stage.name, was_start, conversation)
                     .with(keys::START_END, "replaced");
                 signals.push(span(
-                    &span_id,
+                    &was_span,
                     &stage.name,
                     was_start.started_at,
                     attributes,
                 ));
                 signals.push(record(
-                    &span_id,
+                    &was_span,
                     "end",
                     stage_attributes(&place, &stage.name, was_start.n)
                         .with(keys::START_END, "replaced"),
@@ -376,22 +362,20 @@ pub(crate) fn signals_between(
         let state = stage.state;
         let name = stage.name.clone();
         let end = stage.end.as_ref().and_then(|end| end.needs);
-        let Some(start) = stage.start.as_mut() else {
+        let Some(start) = stage.start.as_ref() else {
+            continue;
+        };
+        let Some(start_span) = start.span.clone() else {
             continue;
         };
         let live_now = state.running() && !over;
-        if start.span.is_none() && (state.running() || (was_running && same)) {
-            let named = id(SPAN_DIGITS);
-            start.span = Some(named.clone());
+        if !same && state.running() {
             signals.push(record(
-                &named,
+                &start_span,
                 "start",
                 stage_attributes(&place, &name, start.n),
             ));
         }
-        let Some(start_span) = start.span.clone() else {
-            continue;
-        };
         if ((was_running && same) || (!same && state.running())) && !live_now {
             let (end_word, needs) = end_of(state, end);
             let mut attributes = start_attributes(&place, &name, start, conversation)
@@ -437,15 +421,15 @@ pub(crate) fn signals_between(
         }
     }
 
-    let read = waits_of(next);
+    // The waits the place's events opened and ended, each by its span
+    // (217; design 7).
+    let was_waits = was.map(|was| was.waits.as_slice()).unwrap_or_default();
     let outcome = outcome_of(next);
-    let mut open = vec![];
-    for wait in std::mem::take(&mut next.waits) {
-        if read.iter().any(|read| read.is(&wait)) {
-            open.push(wait);
+    for wait in was_waits {
+        if next.waits.iter().any(|open| open.span == wait.span) {
             continue;
         }
-        let mut attributes = wait_attributes(&place, &wait);
+        let mut attributes = wait_attributes(&place, wait);
         if wait.on == WaitParty::MergeQueue {
             if let Some(outcome) = outcome {
                 attributes = attributes.with(keys::WAIT_OUTCOME, outcome);
@@ -453,38 +437,21 @@ pub(crate) fn signals_between(
         }
         let name = format!("wait on {}", wait.on.word());
         signals.push(span(&wait.span, &name, wait.since, attributes));
-        signals.push(record(&wait.span, "wait.ended", wait_named(&place, &wait)));
+        signals.push(record(&wait.span, "wait.ended", wait_named(&place, wait)));
     }
-    for wait in &read {
-        if open.iter().any(|open| wait.is(open)) {
+    for wait in &next.waits {
+        if was_waits.iter().any(|was| was.span == wait.span) {
             continue;
         }
-        let opened = WaitHeld {
-            span: id(SPAN_DIGITS),
-            on: wait.on,
-            for_move: wait.for_move.clone(),
-            stage: wait.stage.clone(),
-            since: now,
-            held: false,
-            stalled: false,
-        };
-        signals.push(record(
-            &opened.span,
-            "wait.begun",
-            wait_named(&place, &opened),
-        ));
-        open.push(opened);
+        signals.push(record(&wait.span, "wait.begun", wait_named(&place, wait)));
     }
     let stalled = next.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
-    for wait in &mut open {
-        wait.held |= held_over(next, wait);
-        wait.stalled |= stalled && wait.on == WaitParty::Caller;
-    }
     let was_stalled = was
         .and_then(|was| was.waiting.as_ref())
         .is_some_and(|waiting| waiting.stalled);
     if stalled && !was_stalled {
-        let under = open
+        let under = next
+            .waits
             .iter()
             .find(|wait| wait.on == WaitParty::Caller)
             .map_or(trace.span.clone(), |wait| wait.span.clone());
@@ -494,13 +461,8 @@ pub(crate) fn signals_between(
         }
         signals.push(record(&under, "stall", attributes));
     }
-    next.waits = open;
 
-    if over {
-        let to = now;
-        if let Some(held) = next.trace.as_mut() {
-            held.ended = Some(to);
-        }
+    if let Some(to) = trace.ended {
         signals.push(Signal::Span {
             trace: trace.trace.clone(),
             span: trace.span.clone(),
@@ -512,6 +474,27 @@ pub(crate) fn signals_between(
         });
     }
     signals
+}
+
+/// The trace's id and its place's span a launch names, from `id`, from
+/// `now` (217; design 2).
+pub(crate) fn new_trace(now: Seconds, id: &mut dyn FnMut(usize) -> String) -> TraceHeld {
+    TraceHeld {
+        trace: id(TRACE_DIGITS),
+        span: id(SPAN_DIGITS),
+        from: now,
+        ended: None,
+    }
+}
+
+/// Whether the place's work is over and its trace not yet ended, which
+/// its events then end (217).
+pub(crate) fn trace_ends(held: &HeldState) -> bool {
+    place_over(&held.phase)
+        && held
+            .trace
+            .as_ref()
+            .is_some_and(|trace| trace.ended.is_none())
 }
 
 /// Whether the place's work is over as its span reads it: dropped or
@@ -573,6 +556,69 @@ fn outcome_of(held: &HeldState) -> Option<&'static str> {
 /// Whether a hold stands over `wait`'s move: a hold on its stage, the
 /// submission's over the merge queue's, and a hold on its caller's move
 /// or the stage its caller's move is on hold for (130, 217).
+/// The events of the waits `held` reads at `now`, from that one state:
+/// each open wait it no longer reads ended, each it reads that is not open
+/// opened under a new span from `id`, with whether a hold holds it and
+/// whether the place stalled on it, and each open wait that a hold has
+/// since held, or a stall stalled, marked so (217; design 7).
+pub(crate) fn wait_facts(
+    held: &HeldState,
+    now: Seconds,
+    id: &mut dyn FnMut(usize) -> String,
+) -> Vec<crate::Commit> {
+    if held
+        .trace
+        .as_ref()
+        .is_some_and(|trace| trace.ended.is_some())
+    {
+        return vec![];
+    }
+    let read = waits_of(held);
+    let stalled = held.waiting.as_ref().is_some_and(|waiting| waiting.stalled);
+    let mut facts = vec![];
+    for wait in &held.waits {
+        if !read.iter().any(|read| read.is(wait)) {
+            facts.push(crate::Commit::of("v1.WaitEnded").with("span", &wait.span));
+            continue;
+        }
+        let marked = WaitHeld {
+            held: wait.held || held_over(held, wait),
+            stalled: wait.stalled || (stalled && wait.on == WaitParty::Caller),
+            ..wait.clone()
+        };
+        if marked != *wait {
+            facts.push(crate::Commit::of("v1.WaitMarked").with("wait", &marked));
+        }
+    }
+    for wait in &read {
+        if held.waits.iter().any(|open| wait.is(open)) {
+            continue;
+        }
+        let mut opened = WaitHeld {
+            span: id(SPAN_DIGITS),
+            on: wait.on,
+            for_move: wait.for_move.clone(),
+            stage: wait.stage.clone(),
+            since: now,
+            held: false,
+            stalled: false,
+        };
+        opened.held = held_over(held, &opened);
+        opened.stalled = stalled && opened.on == WaitParty::Caller;
+        facts.push(
+            crate::Commit::of("v1.WaitOpened")
+                .with("span", &opened.span)
+                .with("on", opened.on)
+                .with("move", &opened.for_move)
+                .with_some("stage", opened.stage.as_ref())
+                .with("since", opened.since)
+                .with("held", opened.held)
+                .with("stalled", opened.stalled),
+        );
+    }
+    facts
+}
+
 fn held_over(held: &HeldState, wait: &WaitHeld) -> bool {
     match wait.on {
         WaitParty::Caller => {
@@ -712,7 +758,6 @@ fn hold_attributes(place: &Attributes, on: &HoldOn) -> Attributes {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::Decision;
     use flume_seams::{
         AccountFrom, AccountHeld, Act, Binding, Dialog, Hold, Host, Identity, Prompt, Readiness,
         Revision, Secret, Settings, StageEnd, StageHeld, StartRecord, SubmissionHeld, Waiting,
@@ -897,20 +942,44 @@ pub(crate) mod tests {
     }
 
     /// The signals of one write from `was` to `next` at `now`, the
-    /// conversation `s-<n>` for start `n`; `next` as it is written.
+    /// conversation `s-<n>` for start `n`; `next` as it is written, with
+    /// what its events name: the launch's trace, each start's span from
+    /// its beginning, the waits it reads opened, marked and ended, and its
+    /// trace ended once its work is over (217; design 4, 7).
     fn write(
         was: Option<&HeldState>,
         next: &mut HeldState,
         now: Seconds,
         id: &mut dyn FnMut(usize) -> String,
     ) -> Vec<Signal> {
+        if next.trace.is_none() {
+            next.trace = Some(new_trace(now, id));
+        }
+        for stage in &mut next.stages {
+            let running = stage.state.running();
+            if let Some(start) = stage.start.as_mut().filter(|start| start.span.is_none()) {
+                if running {
+                    start.span = Some(id(SPAN_DIGITS));
+                }
+            }
+        }
+        let place = next.store_id().unwrap_or_default().to_string();
+        let mut facts = wait_facts(next, now, id);
+        if trace_ends(next) {
+            facts.push(crate::Commit::of("v1.TraceEnded"));
+        }
+        for fact in facts {
+            let (name, fields, _) = fact.into_parts();
+            let event =
+                flume_seams::place_event(name, &place, now, fields).expect("an event of the write");
+            next.apply(&event);
+        }
         let conversation = |start: &StartHeld| Some(format!("s-{}", start.n));
         signals_between(
             was,
             next,
             Tracing {
                 now,
-                id,
                 conversation: &conversation,
             },
         )
@@ -1599,27 +1668,22 @@ pub(crate) mod tests {
         world.telemetry.clear();
         let engine = world.engine();
         world.drive.refuse_next("the disk is full");
-        let hold = |held: &mut HeldState| {
-            held.priority = 9;
-            held.holds.push(flume_seams::Hold {
-                on: HoldOn::Submission,
-                words: None,
-                since: 1,
-                bound: None,
-                lapsed: None,
-            });
-            Decision::Commit(())
+        let hold = |_: &HeldState| {
+            (
+                (),
+                vec![
+                    crate::Commit::of("v1.PriorityAsked").with("given", 9),
+                    crate::Commit::of("v1.HoldAsked").with("on", "submission"),
+                ],
+            )
         };
-        assert_eq!(
-            engine.decide(&id, crate::Commit::of("v1.HoldLapsed"), hold),
-            None
-        );
+        assert_eq!(engine.act_on(&id, hold), None);
         assert!(
             world.telemetry.events().is_empty(),
             "nothing sent of a refused commit"
         );
         assert_eq!(engine.take_refusal().as_deref(), Some("the disk is full"));
-        engine.decide(&id, crate::Commit::of("v1.HoldLapsed"), hold);
+        engine.act_on(&id, hold);
         assert_eq!(
             world.telemetry.events(),
             ["hold"],

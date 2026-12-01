@@ -631,19 +631,40 @@ fn opened_by_another_command(_: &()) -> Outcome {
     let code = World::identity("fix", "one", "code", 1);
     world.terminal.comes_up(AgentState::Unknown);
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    let mut held = world.held(&id).ok_or("no place")?;
-    let start = held.stages[0].start.as_mut().ok_or("no start")?;
+    let held = world.held(&id).ok_or("no place")?;
+    let mut start = held.stages[0].start.clone().ok_or("no start")?;
     ensure_eq!(
         start.opening,
         None,
         "the opener, once the launch's open answered"
     );
     // As a retry's start stands while its command's open still brings
-    // the program up: the agent said it started and the terminal reads
-    // it waiting before it has drawn.
+    // the program up, its beginning committed and its outcome not: the
+    // agent said it started and the terminal reads it waiting before it
+    // has drawn.
     let opener = world.host.another_command();
     start.opening = Some(opener.clone());
-    world.put(held);
+    world.commit_facts(
+        &id,
+        vec![flume_core::Commit::of("v1.EffectBegun")
+            .with(
+                "effect",
+                serde_json::json!({
+                    "act": "start",
+                    "key": "start/90",
+                    "stage": "code",
+                    "index": 0,
+                    "identity": start.identity,
+                    "span": start.span.clone().unwrap_or_else(|| "0".repeat(16)),
+                    "account": null,
+                    "mode": null,
+                    "effort": null,
+                    "settings": start.settings.digest(),
+                }),
+            )
+            .with("start", &start)
+            .with("starts", held.stages[0].starts)],
+    );
     world.terminal.set_state(&code, AgentState::Waiting);
     world.settle(&id);
     ensure_eq!(

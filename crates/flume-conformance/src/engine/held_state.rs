@@ -83,7 +83,13 @@ fn a_make_that_is_refused(_: &()) -> Outcome {
     let store_id = gone.store_id().ok_or("no trace")?.to_string();
     ensure_eq!(
         world.drive.names(&store_id),
-        vec!["v1.LaunchAsked", "v1.EffectBegun", "v1.EffectFailed"],
+        vec![
+            "v1.LaunchAsked",
+            "v1.EffectBegun",
+            "v1.EffectFailed",
+            "v1.PlaceGone",
+            "v1.TraceEnded"
+        ],
         "the place's events"
     );
     Ok(())
@@ -220,17 +226,16 @@ fn the_trace_round_trips(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let id = World::id("fix", "one");
-    let mut held = world.held(&id).ok_or("no place")?;
-    if let Some(start) = held.stages[0].start.as_mut() {
-        start.asking_since = Some(world.host.now());
-    }
-    held.waits = vec![
+    let held = world.held(&id).ok_or("no place")?;
+    let start = held.stages[0].start.clone().ok_or("no start")?;
+    let now = world.host.now();
+    let waits = vec![
         WaitHeld {
             span: "53995c3f42cd8ad8".into(),
             on: WaitParty::Caller,
             for_move: "a retry of code".into(),
             stage: Some("code".into()),
-            since: world.host.now(),
+            since: now,
             held: false,
             stalled: false,
         },
@@ -239,12 +244,41 @@ fn the_trace_round_trips(_: &()) -> Outcome {
             on: WaitParty::Person,
             for_move: "a person's answer to its agent's dialog".into(),
             stage: None,
-            since: world.host.now(),
+            since: now,
             held: true,
             stalled: false,
         },
     ];
-    world.put(held.clone());
+    let mut facts = vec![flume_core::Commit::of("v1.AgentWatched")
+        .with("index", 0)
+        .with("stage", "code")
+        .with("start", start.n)
+        .with("asking_since", now)
+        .with("last_head", &start.last_head)
+        .with("last_head_move", start.last_head_move)
+        .with_some("first_quiet", start.first_quiet)
+        .with("past_limit", start.past_limit)];
+    for wait in held.waits.iter() {
+        facts.push(flume_core::Commit::of("v1.WaitEnded").with("span", &wait.span));
+    }
+    for wait in &waits {
+        facts.push(
+            flume_core::Commit::of("v1.WaitOpened")
+                .with("span", &wait.span)
+                .with("on", wait.on)
+                .with("move", &wait.for_move)
+                .with_some("stage", wait.stage.as_ref())
+                .with("since", wait.since)
+                .with("held", wait.held)
+                .with("stalled", wait.stalled),
+        );
+    }
+    world.commit_facts(&id, facts);
+    let mut held = held;
+    held.waits = waits;
+    if let Some(start) = held.stages[0].start.as_mut() {
+        start.asking_since = Some(now);
+    }
     let read = world.engine().held(&id).ok_or("no place read back")?;
     ensure_eq!(read.trace, held.trace, "the trace");
     ensure_eq!(read.waits, held.waits, "the waits");
@@ -254,10 +288,16 @@ fn the_trace_round_trips(_: &()) -> Outcome {
         HeldState::of(&events).is_some_and(|folded| folded.waits == held.waits),
         "the fold of the place's events gives not its waits"
     );
+    // A place whose events are its launch's request alone names no
+    // start's span, no asking and no wait.
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
     let bare = World::id("fix", "two");
-    let mut none = crate::scenario::sample_held(&bare, REPOSITORY);
-    none.trace = None;
-    world.put(none);
+    world.set_phase(
+        &bare,
+        Phase::Making {
+            by: "flume launch".into(),
+        },
+    );
     let read = world.held(&bare).ok_or("no second place")?;
     ensure!(
         read.waits.is_empty(),

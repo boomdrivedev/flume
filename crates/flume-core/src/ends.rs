@@ -20,7 +20,7 @@
 
 use crate::answer::and_list;
 use crate::prompt::group_name;
-use crate::{Commit, Decision, Engine};
+use crate::{Commit, Engine};
 use flume_seams::*;
 
 /// How much of a brief's first line a notice gives (43; design 9).
@@ -240,27 +240,28 @@ impl Engine {
         // The tidy's last step: the place tidied, its worktree and branch
         // gone, kept in flume's tables while an end of it stands pending
         // (62; design 3).
-        self.end_effect(&held.place.id, tidy, Commit::of("v1.PlaceTidied"), |kept| {
-            kept.phase = Phase::Tidied {
-                over: over.clone(),
-                at,
-                pending_for: pending.clone(),
-            };
-            for stage in &mut kept.stages {
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
-                }
-            }
-        })
-        .ok_or_else(|| {
-            self.take_refusal().unwrap_or_else(|| {
-                format!(
-                    "the place {} could not be tidied for its ends pending for {}",
-                    held.place.id,
-                    and_list(&pending)
-                )
-            })
-        })?;
+        let stopped: Vec<usize> = held
+            .stages
+            .iter()
+            .enumerate()
+            .filter(|(_, stage)| stage.start.is_some())
+            .map(|(index, _)| index)
+            .collect();
+        let tidied = Commit::of("v1.PlaceTidied")
+            .with_over(over)
+            .with("tidied_at", at)
+            .with("pending_for", &pending)
+            .with("stopped", stopped);
+        self.end_effect(&held.place.id, tidy, tidied, vec![])
+            .ok_or_else(|| {
+                self.take_refusal().unwrap_or_else(|| {
+                    format!(
+                        "the place {} could not be tidied for its ends pending for {}",
+                        held.place.id,
+                        and_list(&pending)
+                    )
+                })
+            })?;
         Ok((!pending.is_empty()).then_some(id))
     }
 
@@ -280,14 +281,12 @@ impl Engine {
             }
             return removed;
         }
-        self.decide(id, Commit::of("v1.PlaceGone"), |held| {
-            match &mut held.phase {
-                Phase::Tidied { pending_for, .. } if *pending_for != pending => {
-                    *pending_for = pending.clone();
-                    Decision::Commit(true)
-                }
-                _ => Decision::Keep(false),
-            }
+        self.act_on(id, |held| match &held.phase {
+            Phase::Tidied { pending_for, .. } if *pending_for != pending => (
+                true,
+                vec![Commit::of("v1.TidiedPending").with("pending_for", &pending)],
+            ),
+            _ => (false, vec![]),
         })
         .unwrap_or(false)
     }

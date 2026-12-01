@@ -15,7 +15,7 @@ use crate::prompt::{
 };
 use crate::room::Admit;
 use crate::start_record::start_record;
-use crate::{repository_id, Commit, Decision, Engine};
+use crate::{repository_id, Commit, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -194,15 +194,14 @@ fn conversation(after: &CarryFrom, carry: Option<&Carry>) -> Conversation {
 /// every other start, a repetition given no group among them, carries the
 /// stage's count. Nothing asks why the stage starts (25, 140).
 fn carried_count(
-    stage: &mut StageHeld,
+    stage: &StageHeld,
     group: Option<&GroupHeld>,
     own: Counted,
-) -> Option<Counted> {
+) -> (Option<Counted>, Option<Counted>) {
     let Some(counts) = stage.counts.clone() else {
-        stage.counts = Some(own);
-        return None;
+        return (None, Some(own));
     };
-    match group {
+    let counted = match group {
         Some(group) => stage
             .start
             .as_ref()
@@ -213,7 +212,8 @@ fn carried_count(
             })
             .map(StartHeld::counted),
         None => Some(counts),
-    }
+    };
+    (counted, None)
 }
 
 /// Whether two repetitions were given the same group, by its number and
@@ -647,350 +647,382 @@ impl Engine {
             }
             _ => None,
         };
-        let claimed = self.decide_as(
-            id,
-            |held| {
-                if let Admit::Waiting(_) = admit {
-                    if held.phase != Phase::Live
-                        || held.stages[index].state != StageState::WaitingForRoom
-                    {
-                        return Decision::Keep(Err(Start::NoPlace));
-                    }
-                }
-                if let Some(lost) = lost_identity.as_ref().filter(|_| standing == Some(false)) {
-                    if let Some(start) = held
-                        .index_of(lost)
-                        .and_then(|at| held.stages[at].start.as_mut())
-                    {
-                        start.live = false;
-                    }
-                }
-                match (&session, admit) {
-                    (Some(session), Admit::Waiting(_)) => {
-                        let room = held.stages[index]
-                            .room
-                            .get_or_insert_with(RoomWait::default);
-                        session.hold(room);
-                        return Decision::Commit(Err(Start::WaitingForRoom));
-                    }
-                    (Some(session), Admit::Queue(queue)) => {
-                        let stage = &mut held.stages[index];
-                        stage.state = StageState::WaitingForRoom;
-                        let mut room = RoomWait {
-                            order: queue.next_order(),
-                            words: words.clone(),
-                            carry: after.clone(),
-                            ..RoomWait::default()
-                        };
-                        session.hold(&mut room);
-                        stage.room = Some(room);
-                        held.current = Some(index);
-                        return Decision::Commit(Err(Start::WaitingForRoom));
-                    }
-                    (None, _) => {
-                        // Read no longer running: the wait holds no process.
-                        if let Some(room) = held.stages[index].room.as_mut() {
-                            LiveRead::default().hold(room);
-                        }
-                    }
-                }
-                // A simple kind's place has one agent at a time; a statechart
-                // kind's runs one per session, never two of the same (30;
-                // core.10).
-                let live = if held.place.materials.kind.is_statechart() {
-                    held.live_starts().any(|(at, _)| at == index)
-                } else {
-                    held.live_starts().next().is_some()
-                };
-                if live {
-                    return Decision::Commit(Err(Start::AgentLive));
-                }
-                let (resolution, (terminal, named), opens_in) = match &resolution {
-                    Ok((resolution, terminal, opens_in)) => (resolution, terminal, opens_in),
-                    Err(reason) => {
-                        let stage = &mut held.stages[index];
-                        stage.state = StageState::Refused;
-                        stage.refused_part = None;
-                        stage.refused_setting = Some(reason.clone());
-                        stage.room = None;
-                        held.current = Some(index);
-                        return Decision::Commit(Err(Start::Unresolved(reason.clone())));
-                    }
-                };
-                let head = self
-                    .history
-                    .head(&held.place.materials.repository, &held.place.branch)
-                    .unwrap_or_else(|| held.place.base_revision.clone());
-                let group = self.group_at(held, index, &head);
-                let identity = match &resumes {
-                    Some(from) => Identity {
-                        resume: from.identity.resume + 1,
-                        ..from.identity.clone()
-                    },
-                    None => self.next_identity(held, index),
-                };
-                let agent = resolution.agent.as_ref();
-                // A start that carries its conversation is sent flume's words,
-                // a lost conversation's retry's words after them, and the way
-                // to stop short, nothing of the stage's prompt filled; a lost
-                // conversation's fresh start is given flume's words before the
-                // retry's as its words (27, 28, 49, 146). A lost carried
-                // start keeps the retry's words, so a fresh start after it
-                // that did not begin is given them again (S79).
-                let stream = &held.place.stream.name;
-                let way = |first: String| {
-                    let way = format!("{first}\n\n{}", way_to_stop_short(agent, &identity));
-                    match after_roles(&listed, &kinds, stream, agent) {
-                        Some(after) => format!("{way}\n\n{after}"),
-                        None => way,
-                    }
-                };
-                let (text, started_with) = match &resume {
-                    Some(_) if lost => {
-                        let resumed = then_words(StartReason::Resumed.words(), words.as_deref());
-                        (way(resumed), words.clone())
-                    }
-                    // A resume of a hibernated start is sent the resume's words,
-                    // a resume by a delivery its batch's, else flume's for a
-                    // bare resume, and the way to stop short, and keeps the
-                    // words its start was given (28, 213, 214).
-                    Some(_) if hibernated => {
-                        let resumed = batched
-                            .as_ref()
-                            .filter(|batched| batched.identity == identity)
-                            .map(|batched| batched.words.clone())
-                            .or_else(|| words.clone())
-                            .unwrap_or_else(|| StartReason::Woken.words());
-                        let given = resumes.as_ref().and_then(|from| from.words.clone());
-                        (way(resumed), given)
-                    }
-                    Some(_) => {
-                        let words = StartReason::Carried.words();
-                        (way(words.clone()), Some(words))
-                    }
-                    None => match self.fill(
-                        held,
-                        index,
-                        &identity,
-                        fresh.as_deref(),
-                        Some(agent),
-                        group.as_ref().map(Option::as_ref),
-                        &listed,
-                        &kinds,
-                        batched
-                            .as_ref()
-                            .filter(|batched| batched.identity == identity)
-                            .map(|batched| batched.words.as_str()),
-                    ) {
-                        Err(part) => {
-                            let stage = &mut held.stages[index];
-                            stage.state = StageState::Refused;
-                            stage.refused_part = Some(part.name().into());
-                            stage.refused_setting = None;
-                            stage.room = None;
-                            return Decision::Commit(Err(Start::Refused(part)));
-                        }
-                        Ok(text) => (text, fresh.clone()),
-                    },
-                };
-                if let (Admit::Waiting(_), Choice::Wait) = (admit, &chosen) {
-                    return Decision::Commit(Err(Start::WaitingForRoom));
-                }
-                if let Admit::Queue(queue) = admit {
-                    let program = resolution.resolved.settings.program.as_deref();
-                    if matches!(chosen, Choice::Wait)
-                        || queue.must_wait(
-                            id,
-                            &held.place.stream.name,
-                            label.as_ref().map(|label| label.name.as_str()),
-                            program,
-                            held.priority,
-                        )
-                    {
-                        let stage = &mut held.stages[index];
-                        stage.state = StageState::WaitingForRoom;
-                        stage.room = Some(RoomWait {
-                            order: queue.next_order(),
-                            words: words.clone(),
-                            carry: after.clone(),
-                            ..RoomWait::default()
-                        });
-                        held.current = Some(index);
-                        return Decision::Commit(Err(Start::WaitingForRoom));
-                    }
-                }
-                let account = match &chosen {
-                    Choice::Chose { held, .. } => Some(held.clone()),
-                    _ => None,
-                };
-                let carried = conversation
-                    .as_ref()
-                    .map(|conversation| conversation.carried);
-                if let Some(moved) =
-                    self.stage_moved(held, index, account.as_ref(), carried, queue, now)
+        let claimed = self.act_on(id, |held| {
+            let mut facts: Vec<Commit> = vec![];
+            if let Admit::Waiting(_) = admit {
+                if held.phase != Phase::Live
+                    || held.stages[index].state != StageState::WaitingForRoom
                 {
-                    held.moves.push(moved);
+                    return (Err(Start::NoPlace), facts);
                 }
-                if let Some(moved) = &intent_moved {
-                    held.moves.push(moved.clone());
+            }
+            if let Some(lost) = lost_identity.as_ref().filter(|_| standing == Some(false)) {
+                if let Some(at) = held.index_of(lost).filter(|at| {
+                    held.stages[*at]
+                        .start
+                        .as_ref()
+                        .is_some_and(|start| start.live)
+                }) {
+                    facts.push(Commit::of("v1.AgentGone").of_start(held, at));
                 }
-                let mut from = resolution.resolved.from.clone();
-                if let Choice::Chose { account, .. } = &chosen {
-                    for (name, value) in &account.env {
-                        from.insert(
-                            format!("env.{name}"),
-                            Given {
-                                layer: Layer::Account,
-                                value: value.clone(),
-                                file: None,
-                            },
+            }
+            match (&session, admit) {
+                (Some(session), Admit::Waiting(_)) => {
+                    let mut room = held.stages[index].room.clone().unwrap_or_default();
+                    session.hold(&mut room);
+                    facts.push(
+                        Commit::of("v1.RoomRead")
+                            .of_stage(held, index)
+                            .with("room", room),
+                    );
+                    return (Err(Start::WaitingForRoom), facts);
+                }
+                (Some(session), Admit::Queue(queue)) => {
+                    let mut room = RoomWait {
+                        order: queue.next_order(),
+                        words: words.clone(),
+                        carry: after.clone(),
+                        ..RoomWait::default()
+                    };
+                    session.hold(&mut room);
+                    facts.push(
+                        Commit::of("v1.RoomAwaited")
+                            .of_stage(held, index)
+                            .with("room", room),
+                    );
+                    return (Err(Start::WaitingForRoom), facts);
+                }
+                (None, _) => {
+                    // Read no longer running: the wait holds no process.
+                    if let Some(was) = &held.stages[index].room {
+                        let mut room = was.clone();
+                        LiveRead::default().hold(&mut room);
+                        if room != *was {
+                            facts.push(
+                                Commit::of("v1.RoomRead")
+                                    .of_stage(held, index)
+                                    .with("room", room),
+                            );
+                        }
+                    }
+                }
+            }
+            // A simple kind's place has one agent at a time; a statechart
+            // kind's runs one per session, never two of the same (30;
+            // core.10).
+            let live = if held.place.materials.kind.is_statechart() {
+                held.live_starts().any(|(at, _)| at == index)
+            } else {
+                held.live_starts().next().is_some()
+            };
+            if live {
+                return (Err(Start::AgentLive), facts);
+            }
+            let (resolution, (terminal, named), opens_in) = match &resolution {
+                Ok((resolution, terminal, opens_in)) => (resolution, terminal, opens_in),
+                Err(reason) => {
+                    facts.push(
+                        Commit::of("v1.StartRefused")
+                            .of_stage(held, index)
+                            .with("setting", reason)
+                            .with("current", true),
+                    );
+                    return (Err(Start::Unresolved(reason.clone())), facts);
+                }
+            };
+            let head = self
+                .history
+                .head(&held.place.materials.repository, &held.place.branch)
+                .unwrap_or_else(|| held.place.base_revision.clone());
+            let group = self.group_at(held, index, &head);
+            let identity = match &resumes {
+                Some(from) => Identity {
+                    resume: from.identity.resume + 1,
+                    ..from.identity.clone()
+                },
+                None => self.next_identity(held, index),
+            };
+            let agent = resolution.agent.as_ref();
+            // A start that carries its conversation is sent flume's words,
+            // a lost conversation's retry's words after them, and the way
+            // to stop short, nothing of the stage's prompt filled; a lost
+            // conversation's fresh start is given flume's words before the
+            // retry's as its words (27, 28, 49, 146). A lost carried
+            // start keeps the retry's words, so a fresh start after it
+            // that did not begin is given them again (S79).
+            let stream = &held.place.stream.name;
+            let way = |first: String| {
+                let way = format!("{first}\n\n{}", way_to_stop_short(agent, &identity));
+                match after_roles(&listed, &kinds, stream, agent) {
+                    Some(after) => format!("{way}\n\n{after}"),
+                    None => way,
+                }
+            };
+            let (text, started_with) = match &resume {
+                Some(_) if lost => {
+                    let resumed = then_words(StartReason::Resumed.words(), words.as_deref());
+                    (way(resumed), words.clone())
+                }
+                // A resume of a hibernated start is sent the resume's words,
+                // a resume by a delivery its batch's, else flume's for a
+                // bare resume, and the way to stop short, and keeps the
+                // words its start was given (28, 213, 214).
+                Some(_) if hibernated => {
+                    let resumed = batched
+                        .as_ref()
+                        .filter(|batched| batched.identity == identity)
+                        .map(|batched| batched.words.clone())
+                        .or_else(|| words.clone())
+                        .unwrap_or_else(|| StartReason::Woken.words());
+                    let given = resumes.as_ref().and_then(|from| from.words.clone());
+                    (way(resumed), given)
+                }
+                Some(_) => {
+                    let words = StartReason::Carried.words();
+                    (way(words.clone()), Some(words))
+                }
+                None => match self.fill(
+                    held,
+                    index,
+                    &identity,
+                    fresh.as_deref(),
+                    Some(agent),
+                    group.as_ref().map(Option::as_ref),
+                    &listed,
+                    &kinds,
+                    batched
+                        .as_ref()
+                        .filter(|batched| batched.identity == identity)
+                        .map(|batched| batched.words.as_str()),
+                ) {
+                    Err(part) => {
+                        facts.push(
+                            Commit::of("v1.StartRefused")
+                                .of_stage(held, index)
+                                .with("part", part.name())
+                                .with("current", false),
                         );
+                        return (Err(Start::Refused(part)), facts);
                     }
-                }
-                let secret = self.host.secret();
-                let program = resolution
-                    .resolved
-                    .settings
-                    .program
-                    .clone()
-                    .unwrap_or_default();
-                let withheld = self
-                    .agent(&program)
-                    .map(|agent| agent.withheld())
-                    .unwrap_or_default();
-                let start_record = StartRecord {
-                    mode: resolution.mode.clone(),
-                    session: resume.clone(),
-                    ..start_record(
-                        &program,
-                        account.as_ref(),
-                        &env,
-                        &withheld,
-                        &identity,
-                        &held.place.materials.location,
-                        &secret,
+                    Ok(text) => (text, fresh.clone()),
+                },
+            };
+            if let (Admit::Waiting(_), Choice::Wait) = (admit, &chosen) {
+                return (Err(Start::WaitingForRoom), facts);
+            }
+            if let Admit::Queue(queue) = admit {
+                let program = resolution.resolved.settings.program.as_deref();
+                if matches!(chosen, Choice::Wait)
+                    || queue.must_wait(
+                        id,
+                        &held.place.stream.name,
+                        label.as_ref().map(|label| label.name.as_str()),
+                        program,
+                        held.priority,
                     )
-                };
-                // A resume takes over its start's number, its head and lines,
-                // its group and its answers, and appends itself to its resumes
-                // (48, 129, 140, 213).
-                let (n, start_head, made_from, answered, group, resumed) = match &resumes {
-                    Some(from) => {
-                        let mut resumed = from.resumes.clone();
-                        // A bare resume's words are flume's own, and none are
-                        // kept of it, so no fresh start after it repeats them
-                        // (213).
-                        resumed.push(ResumeHeld {
-                            at: now,
-                            by: resumed_by,
-                            identity: identity.clone(),
-                            words: words.clone().filter(|_| resumed_by != ResumedBy::Caller),
-                            conversation: conversation.clone().unwrap_or(Conversation {
-                                from: from.n,
-                                cause: CarryCause::Hibernated,
-                                carried: true,
-                                why: None,
-                            }),
-                        });
-                        (
-                            from.n,
-                            from.start_head.clone(),
-                            from.made_from,
-                            from.answered,
-                            from.group.clone(),
-                            resumed,
-                        )
-                    }
-                    None => (
-                        identity.start,
-                        head.clone(),
-                        made_from,
-                        0,
-                        group.clone().flatten().map(Material::new),
-                        vec![],
-                    ),
-                };
-                let stage = &mut held.stages[index];
-                // A resume goes on with its start, so its deliverable counts
-                // from where that start's counted (25, 129, 213).
-                let counts = match &resumes {
-                    Some(from) => Some(from.counted()),
-                    None => carried_count(
-                        stage,
-                        group.as_ref().map(|group| group.value()),
-                        Counted {
-                            start: identity.start,
-                            at: now,
-                            head: head.clone(),
-                            made_from,
-                        },
-                    ),
-                };
-                stage.state = StageState::Starting;
-                stage.starts = stage.starts.max(n);
-                stage.refused_part = None;
-                stage.refused_setting = None;
-                stage.room = None;
-                stage.end = None;
-                stage.start = Some(StartHeld {
-                    n,
-                    started_at: now,
-                    start_head,
-                    made_from,
-                    words: started_with,
-                    identity: identity.clone(),
-                    secret: secret.clone().into(),
-                    program,
-                    settings: resolution.resolved.settings.clone().into(),
-                    // Names only: the values reach the agent's command and
-                    // nothing kept (32, 56).
-                    from: flume_seams::unvalued_from(&from).into(),
-                    account: account.clone(),
-                    start_record,
-                    record: None,
-                    prompt: Prompt {
-                        text: text.clone().into(),
-                        ..Prompt::default()
-                    },
-                    live: true,
-                    begun_at: None,
-                    first_quiet: None,
-                    last_head: head,
-                    last_head_move: now,
-                    past_limit: false,
-                    printed: None,
-                    group,
-                    may_name: listed.iter().map(|role| role.address.clone()).collect(),
-                    opening: Some(self.host.command()),
-                    dialog: None,
-                    conversation: conversation.clone(),
-                    session: opens_in.clone(),
-                    label: label.clone(),
-                    terminal: Some(named.clone()),
-                    own: resolution.resolved.own.as_ref().map(|own| {
-                        Material::new(OwnHeld {
-                            files: own.files.clone(),
-                            passed: None,
-                        })
-                    }),
-                    answered,
-                    hibernated: None,
-                    resumes: resumed,
-                    handing: None,
-                    messages: vec![],
-                    counts,
-                    span: None,
-                    asking_since: None,
-                });
-                if !held
-                    .terminals
-                    .iter()
-                    .any(|opened| opened.profile == named.profile)
                 {
-                    held.terminals.push(named.clone());
+                    let room = RoomWait {
+                        order: queue.next_order(),
+                        words: words.clone(),
+                        carry: after.clone(),
+                        ..RoomWait::default()
+                    };
+                    facts.push(
+                        Commit::of("v1.RoomAwaited")
+                            .of_stage(held, index)
+                            .with("room", room),
+                    );
+                    return (Err(Start::WaitingForRoom), facts);
                 }
-                held.current = Some(index);
-                Decision::Commit(Ok(Claim {
+            }
+            let account = match &chosen {
+                Choice::Chose { held, .. } => Some(held.clone()),
+                _ => None,
+            };
+            let carried = conversation
+                .as_ref()
+                .map(|conversation| conversation.carried);
+            let mut moves = vec![];
+            if let Some(moved) =
+                self.stage_moved(held, index, account.as_ref(), carried, queue, now)
+            {
+                moves.push(moved);
+            }
+            if let Some(moved) = &intent_moved {
+                moves.push(moved.clone());
+            }
+            let mut from = resolution.resolved.from.clone();
+            if let Choice::Chose { account, .. } = &chosen {
+                for (name, value) in &account.env {
+                    from.insert(
+                        format!("env.{name}"),
+                        Given {
+                            layer: Layer::Account,
+                            value: value.clone(),
+                            file: None,
+                        },
+                    );
+                }
+            }
+            let secret = self.host.secret();
+            let program = resolution
+                .resolved
+                .settings
+                .program
+                .clone()
+                .unwrap_or_default();
+            let withheld = self
+                .agent(&program)
+                .map(|agent| agent.withheld())
+                .unwrap_or_default();
+            let start_record = StartRecord {
+                mode: resolution.mode.clone(),
+                session: resume.clone(),
+                ..start_record(
+                    &program,
+                    account.as_ref(),
+                    &env,
+                    &withheld,
+                    &identity,
+                    &held.place.materials.location,
+                    &secret,
+                )
+            };
+            // A resume takes over its start's number, its head and lines,
+            // its group and its answers, and appends itself to its resumes
+            // (48, 129, 140, 213).
+            let (n, start_head, made_from, answered, group, resumed) = match &resumes {
+                Some(from) => {
+                    let mut resumed = from.resumes.clone();
+                    // A bare resume's words are flume's own, and none are
+                    // kept of it, so no fresh start after it repeats them
+                    // (213).
+                    resumed.push(ResumeHeld {
+                        at: now,
+                        by: resumed_by,
+                        identity: identity.clone(),
+                        words: words.clone().filter(|_| resumed_by != ResumedBy::Caller),
+                        conversation: conversation.clone().unwrap_or(Conversation {
+                            from: from.n,
+                            cause: CarryCause::Hibernated,
+                            carried: true,
+                            why: None,
+                        }),
+                    });
+                    (
+                        from.n,
+                        from.start_head.clone(),
+                        from.made_from,
+                        from.answered,
+                        from.group.clone(),
+                        resumed,
+                    )
+                }
+                None => (
+                    identity.start,
+                    head.clone(),
+                    made_from,
+                    0,
+                    group.clone().flatten().map(Material::new),
+                    vec![],
+                ),
+            };
+            let stage = &held.stages[index];
+            // A resume goes on with its start, so its deliverable counts
+            // from where that start's counted (25, 129, 213).
+            let (counts, stage_counts) = match &resumes {
+                Some(from) => (Some(from.counted()), None),
+                None => carried_count(
+                    stage,
+                    group.as_ref().map(|group| group.value()),
+                    Counted {
+                        start: identity.start,
+                        at: now,
+                        head: head.clone(),
+                        made_from,
+                    },
+                ),
+            };
+            let starts = stage.starts.max(n);
+            let span = self.new_id(crate::telemetry::SPAN_DIGITS);
+            let start = StartHeld {
+                n,
+                started_at: now,
+                start_head,
+                made_from,
+                words: started_with,
+                identity: identity.clone(),
+                secret: secret.clone().into(),
+                program,
+                settings: resolution.resolved.settings.clone().into(),
+                // Names only: the values reach the agent's command and
+                // nothing kept (32, 56).
+                from: flume_seams::unvalued_from(&from).into(),
+                account: account.clone(),
+                start_record,
+                record: None,
+                prompt: Prompt {
+                    text: text.clone().into(),
+                    ..Prompt::default()
+                },
+                live: true,
+                begun_at: None,
+                first_quiet: None,
+                last_head: head,
+                last_head_move: now,
+                past_limit: false,
+                printed: None,
+                group,
+                may_name: listed.iter().map(|role| role.address.clone()).collect(),
+                opening: Some(self.host.command()),
+                dialog: None,
+                conversation: conversation.clone(),
+                session: opens_in.clone(),
+                label: label.clone(),
+                terminal: Some(named.clone()),
+                own: resolution.resolved.own.as_ref().map(|own| {
+                    Material::new(OwnHeld {
+                        files: own.files.clone(),
+                        passed: None,
+                    })
+                }),
+                answered,
+                hibernated: None,
+                resumes: resumed,
+                handing: None,
+                messages: vec![],
+                counts,
+                span: Some(span.clone()),
+                asking_since: None,
+            };
+            let opened = held
+                .terminals
+                .iter()
+                .any(|opened| opened.profile == named.profile);
+            facts.push(
+                Commit::of("v1.EffectBegun")
+                    .with(
+                        "effect",
+                        serde_json::json!({
+                            "act": "start",
+                            "stage": stage.name,
+                            "index": index,
+                            "identity": start.identity,
+                            "span": span,
+                            "account": start.account.as_ref().map(|account| account.name.clone()),
+                            "mode": start.start_record.mode,
+                            "effort": start.settings.effort,
+                            "settings": start.settings.digest(),
+                        }),
+                    )
+                    .with("start", &start)
+                    .with("starts", starts)
+                    .with_some("moves", (!moves.is_empty()).then_some(&moves))
+                    .with_some("terminal", (!opened).then_some(named))
+                    .with_some("counts", stage_counts),
+            );
+            (
+                Ok(Claim {
                     identity,
                     secret,
                     text,
@@ -1005,10 +1037,10 @@ impl Engine {
                     mode: resolution.mode.clone(),
                     resume: resume.clone(),
                     own: resolution.own_keys(),
-                }))
-            },
-            |answer, next| start_begun(answer, next, index),
-        );
+                }),
+                facts,
+            )
+        });
         let claimed = claimed.unwrap_or(Err(Start::NoPlace));
         if let Some(batched) = &batched {
             if !matches!(&claimed, Ok(claim) if claim.identity == batched.identity) {
@@ -1095,31 +1127,41 @@ impl Engine {
             &at,
             session.as_deref(),
         );
-        let opened_start = |start: &mut StartHeld| {
-            start.opening = None;
-            if let Some(own) = start.own.as_mut() {
-                own.edit(|own| own.passed.clone_from(&passed));
-            }
-            if let Opened::Opened { carried, printed } = &opened {
-                start.prompt.carried = *carried;
-                start.printed = printed.clone().map(Material::new);
+        let started = |held: &HeldState, index: usize| {
+            let own = held.stages[index]
+                .start
+                .as_ref()
+                .and_then(|start| start.own.clone())
+                .map(|mut own| {
+                    own.edit(|own| own.passed.clone_from(&passed));
+                    own
+                });
+            let fact = Commit::of("v1.AgentStarted")
+                .of_start(held, index)
+                .with_some("own", own);
+            match &opened {
+                Opened::Opened { carried, printed } => fact
+                    .with("opened", true)
+                    .with("carried", carried)
+                    .with_some("printed", printed.clone().map(Material::new)),
+                _ => fact.with("opened", false),
             }
         };
         // The start's outcome: its agent opened, or the terminal's refusal
         // as its failure (design 3, 5).
         if !matches!(opened, Opened::Refused { .. }) {
-            match &effect {
-                Some(key) => {
-                    self.end_effect(id, key, Commit::of("v1.AgentStarted"), |held| {
-                        if let Some(start) = held
-                            .index_of(&identity)
-                            .and_then(|index| held.stages[index].start.as_mut())
-                        {
-                            opened_start(start);
+            if let Some(held) = self.held(id) {
+                if let Some(index) = held.index_of(&identity) {
+                    let fact = started(&held, index);
+                    match &effect {
+                        Some(key) => {
+                            self.end_effect(id, key, fact, vec![]);
                         }
-                    });
+                        None => {
+                            self.act_on(id, |_| ((), vec![fact]));
+                        }
+                    }
                 }
-                None => self.with_start(id, &identity, |start, _| opened_start(start)),
             }
         }
         match opened {
@@ -1129,11 +1171,14 @@ impl Engine {
             }
             Opened::Held { screen } => {
                 let since = self.host.now();
-                self.with_start(id, &identity, |start, _| {
-                    start.dialog = Some(Dialog {
-                        words: screen.clone(),
-                        since,
-                    });
+                self.on_start(id, &identity, |held, index| {
+                    vec![Commit::of("v1.AgentDialog").of_start(held, index).with(
+                        "dialog",
+                        Dialog {
+                            words: screen.clone(),
+                            since,
+                        },
+                    )]
                 });
                 Start::Held(identity)
             }
@@ -1158,26 +1203,24 @@ impl Engine {
         effect: Option<&str>,
         failure: String,
     ) {
-        let never_begun = |held: &mut HeldState| {
-            if let Some(index) = held.index_of(identity) {
-                let stage = &mut held.stages[index];
-                stage.state = StageState::NeverBegun;
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
-                    start.opening = None;
-                }
-                held.failures.push(failure.clone());
-            }
+        let Some(held) = self.held(id) else {
+            return;
         };
+        let Some(index) = held.index_of(identity) else {
+            if let Some(key) = effect {
+                self.fail(id, key, &failure, vec![]);
+            }
+            return;
+        };
+        let fact = Commit::of("v1.AgentNotOpened")
+            .of_start(&held, index)
+            .with("failure", &failure);
         match effect {
             Some(key) => {
-                self.fail(id, key, &failure, never_begun);
+                self.end_effect(id, key, fact, vec![]);
             }
             None => {
-                self.decide(id, Commit::of("v1.AgentRead"), |held| {
-                    never_begun(held);
-                    Decision::Commit(())
-                });
+                self.act_on(id, |_| ((), vec![fact]));
             }
         }
     }
@@ -1216,45 +1259,18 @@ impl Engine {
         Ok(())
     }
 
-    /// Changes the start under `identity`, if it is still the stage's,
-    /// and writes `end` as its stage's end in the same write, so the end
-    /// is recorded whole with what was read of it (43).
-    pub(crate) fn end_start(
+    /// Commits the facts `facts` gives of the start under `identity`,
+    /// from the place's state and its stage's index, where it is still
+    /// its stage's (43).
+    pub(crate) fn on_start(
         &self,
         id: &PlaceId,
         identity: &Identity,
-        mut change: impl FnMut(&mut StartHeld, &mut StageState),
-        end: Option<StageEnd>,
+        facts: impl FnOnce(&HeldState, usize) -> Vec<Commit>,
     ) {
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
-            if let Some(index) = held.index_of(identity) {
-                let stage = &mut held.stages[index];
-                if let Some(start) = stage.start.as_mut() {
-                    change(start, &mut stage.state);
-                }
-                if let Some(end) = &end {
-                    stage.end = Some(end.clone());
-                }
-            }
-            Decision::Commit(())
-        });
-    }
-
-    /// Changes the start under `identity`, if it is still the stage's.
-    pub(crate) fn with_start(
-        &self,
-        id: &PlaceId,
-        identity: &Identity,
-        mut change: impl FnMut(&mut StartHeld, &mut StageState),
-    ) {
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
-            if let Some(index) = held.index_of(identity) {
-                let stage = &mut held.stages[index];
-                if let Some(start) = stage.start.as_mut() {
-                    change(start, &mut stage.state);
-                }
-            }
-            Decision::Commit(())
+        self.act_on(id, |held| match held.index_of(identity) {
+            Some(index) if held.stages[index].start.is_some() => ((), facts(held, index)),
+            _ => ((), vec![]),
         });
     }
 }
@@ -1321,30 +1337,5 @@ impl Starts for HeldState {
                 .filter(|start| start.live)
                 .map(|start| (index, start))
         })
-    }
-}
-
-/// The event a start's claim commits: its start begun, naming the stage,
-/// its index, the start's identity and span, its account, mode and effort
-/// and its settings as a material, where the claim took the start; what it
-/// read where it did not (design 3, 4).
-fn start_begun(answer: &Result<Claim, Start>, next: &HeldState, index: usize) -> Commit {
-    let begun = answer.is_ok().then(|| next.stages.get(index)).flatten();
-    match begun.and_then(|stage| Some((stage, stage.start.as_ref()?))) {
-        Some((stage, start)) => Commit::of("v1.EffectBegun").with(
-            "effect",
-            serde_json::json!({
-                "act": "start",
-                "stage": stage.name,
-                "index": index,
-                "identity": start.identity,
-                "span": start.span.clone().unwrap_or_else(|| "0".repeat(16)),
-                "account": start.account.as_ref().map(|account| account.name.clone()),
-                "mode": start.start_record.mode,
-                "effort": start.settings.effort,
-                "settings": start.settings.digest(),
-            }),
-        ),
-        None => Commit::of("v1.AgentRead"),
     }
 }

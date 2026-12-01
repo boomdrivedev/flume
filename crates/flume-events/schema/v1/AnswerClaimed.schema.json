@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "An answer claimed the stop-short of an end's key before it is typed.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "key", "claim"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "key": {
+      "type": "string",
+      "maxLength": 400,
+      "minLength": 1
+    },
+    "claim": {
+      "$ref": "shared.schema.json#/$defs/answer_claim"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "key": "stage/code/1/ended-short",
+      "claim": {
+        "by": "east/ops",
+        "key": "stage/code/1/ended-short",
+        "at": 1764495900,
+        "until": 1764496500
+      }
+    }
+  ]
+}

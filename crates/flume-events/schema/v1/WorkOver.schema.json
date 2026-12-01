@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The place's work is over: landed, dropped or done.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "over"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "over": {
+      "type": "string",
+      "enum": ["landed", "dropped", "done"],
+      "description": "Why the place's work is over."
+    },
+    "commit": {
+      "$ref": "shared.schema.json#/$defs/revision",
+      "description": "The commit a landing made, for work over landed."
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "over": "done"
+    },
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "over": "landed",
+      "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8"
+    }
+  ]
+}

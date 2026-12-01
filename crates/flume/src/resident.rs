@@ -343,6 +343,7 @@ impl Lanes {
     /// gives its answer's line.
     pub async fn on_host(&self, work: Work) -> Value {
         let _alone = self.host.write().await;
+        let _sent = Sent(self.tasks.clone());
         tokio::task::spawn_blocking(work)
             .await
             .unwrap_or_else(|_| stopped())
@@ -389,6 +390,10 @@ async fn run_lane(
             },
         };
         let _turn = host.read().await;
+        // The signals the item's commits hand flume's telemetry are sent
+        // once it ran, apart from the place's task, so no send holds the
+        // place up (216).
+        let _sent = Sent(tasks.clone());
         match taken {
             Inbox::Work(work, answer) => {
                 let line = tokio::task::spawn_blocking(work)
@@ -444,6 +449,18 @@ async fn run_lane(
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .remove(&key);
             }
+        }
+    }
+}
+
+/// Sends, as it is dropped, what flume's telemetry holds, on the blocking
+/// pool and tracked, so the sends end before flume host does (216).
+struct Sent(TaskTracker);
+
+impl Drop for Sent {
+    fn drop(&mut self) {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            self.0.spawn_blocking(crate::telemetry::finish);
         }
     }
 }

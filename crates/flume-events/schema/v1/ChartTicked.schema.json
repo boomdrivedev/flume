@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A statechart place's engine ticked once: its state, its decisions standing, whether it is over and its words.",
+  "description": "A statechart place's engine ticked once: its state, its decisions standing, whether its run is over, whether the place is due to be submitted or done, what its submission waits on, each stage it sent back, each stage it entered, each failure, and each session's stage it begins.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at"],
+  "required": ["place", "lease", "at", "state", "over", "due", "done"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -15,155 +15,101 @@
     "at": {
       "$ref": "shared.schema.json#/$defs/time"
     },
-    "stages": {
+    "state": {
+      "$ref": "shared.schema.json#/$defs/object_held"
+    },
+    "decisions": {
       "type": "array",
       "items": {
-        "$ref": "shared.schema.json#/$defs/stage_set"
+        "$ref": "shared.schema.json#/$defs/decision_held"
       },
-      "maxItems": 200,
-      "description": "Each stage the event sets, whole, by its index."
+      "maxItems": 100
     },
-    "phase": {
-      "description": "Where the place stands as a whole, as flume's Phase writes it."
+    "over": {
+      "type": "boolean"
     },
-    "readiness": {
-      "$ref": "shared.schema.json#/$defs/readiness"
+    "due": {
+      "type": "boolean"
     },
-    "current": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "The stage the place most recently started, by its index."
+    "done": {
+      "type": "boolean"
     },
-    "submission": {
-      "$ref": "shared.schema.json#/$defs/submission_held"
+    "waiting": {
+      "$ref": "shared.schema.json#/$defs/words"
+    },
+    "sent_back": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "words": {
+            "$ref": "shared.schema.json#/$defs/words"
+          }
+        }
+      }
+    },
+    "entered": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "entry", "words_taken"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "entry": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "words_taken": {
+            "type": "boolean"
+          }
+        }
+      }
     },
     "failures": {
       "type": "array",
       "items": {
         "$ref": "shared.schema.json#/$defs/words"
       },
-      "maxItems": 1000,
-      "description": "Each end flume asked for that the agent did not take."
+      "maxItems": 100
     },
-    "priority": {
-      "type": "integer",
-      "description": "The place's priority, higher first."
-    },
-    "shown": {
-      "$ref": "shared.schema.json#/$defs/words"
-    },
-    "ends": {
+    "stages": {
       "type": "array",
       "items": {
-        "$ref": "shared.schema.json#/$defs/end_held"
+        "$ref": "shared.schema.json#/$defs/stage_held"
       },
-      "maxItems": 1000,
-      "description": "Each end the event sets, by its key."
-    },
-    "holds": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/hold"
-      },
-      "maxItems": 200,
-      "description": "Every hold of the place."
-    },
-    "waiting": {
-      "$ref": "shared.schema.json#/$defs/waiting"
-    },
-    "unwoken": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "shared.schema.json#/$defs/words"
-      },
-      "description": "Why each role's address was not woken."
-    },
-    "moves": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/account_move"
-      },
-      "maxItems": 1000,
-      "description": "Every move of the place between accounts."
-    },
-    "unsettled": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/unsettled_start"
-      },
-      "maxItems": 1000,
-      "description": "Every start whose agent began unsettled."
-    },
-    "uncarried": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/uncarried_start"
-      },
-      "maxItems": 1000,
-      "description": "Every start that carried a conversation and did not begin."
-    },
-    "terminals": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/profile_held"
-      },
-      "maxItems": 50,
-      "description": "Every terminal a start of the place opened its agent in."
-    },
-    "forecast": {
-      "$ref": "shared.schema.json#/$defs/forecast_held"
-    },
-    "fixes": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/base_fix"
-      },
-      "maxItems": 1000,
-      "description": "Every fix flume launched for the place."
-    },
-    "trace": {
-      "$ref": "shared.schema.json#/$defs/trace_held"
-    },
-    "waits": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/wait_held"
-      },
-      "maxItems": 100,
-      "description": "Every wait of the place open."
-    },
-    "chart": {
-      "$ref": "shared.schema.json#/$defs/chart_held"
-    },
-    "checkouts": {
-      "type": "array",
-      "items": {
-        "$ref": "shared.schema.json#/$defs/checkout_held"
-      },
-      "maxItems": 50,
-      "description": "A standing role's checkouts, as they now stand."
-    },
-    "cleared": {
-      "$ref": "shared.schema.json#/$defs/cleared"
+      "maxItems": 100
     }
   },
   "examples": [
     {
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
-      "at": "2026-11-30T09:32:00Z",
-      "chart": {
-        "state": {
-          "regions": {
-            "main": "code"
-          },
-          "entered_at": {
-            "main": 1764495300
-          }
+      "at": "2026-11-30T09:40:00Z",
+      "state": {
+        "regions": {
+          "main": "code"
         },
-        "template": "6666666666666666666666666666666666666666666666666666666666666666",
-        "over": false
-      }
+        "entered_at": {
+          "main": 1764495300
+        }
+      },
+      "over": false,
+      "due": false,
+      "done": false
     }
   ]
 }

@@ -1,10 +1,10 @@
-//! The fold of a place's events, as units: each event's meaning, each
-//! event held to its JSON Schema as the store holds it (design 1, 3, 5).
+//! The fold of a place's events, as units: each event's meaning by its
+//! name, from its own facts, each event held to its JSON Schema as the
+//! store holds it (design 1, 3, 5).
 
 use crate::round_trip::held;
 use crate::*;
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
 
 /// The place's id in the store, its trace's.
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -12,7 +12,7 @@ const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 /// When the launch asked.
 const LAUNCHED: Seconds = 1_764_494_100;
 
-/// The fields of an event beside its parts, from `value`, an object.
+/// The fields of an event, from `value`, an object.
 fn fields(value: Value) -> Map<String, Value> {
     match value {
         Value::Object(fields) => fields,
@@ -20,11 +20,11 @@ fn fields(value: Value) -> Map<String, Value> {
     }
 }
 
-/// The event `name` of the place at `at`, with its `own` fields and the
-/// `parts` it sets, held to its schema.
-fn event(name: &str, at: Seconds, own: Value, parts: Parts) -> Event {
-    let event = place_event(name, PLACE, at, fields(own), &parts)
-        .unwrap_or_else(|why| panic!("{name}: {why}"));
+/// The event `name` of the place at `at`, with its own facts `own`, held
+/// to its schema.
+fn event(name: &str, at: Seconds, own: Value) -> Event {
+    let event =
+        place_event(name, PLACE, at, fields(own)).unwrap_or_else(|why| panic!("{name}: {why}"));
     flume_events::schema::check(&event).unwrap_or_else(|why| panic!("{why}"));
     event
 }
@@ -42,7 +42,30 @@ fn record() -> PlaceRecord {
     record
 }
 
-/// The launch's request of the place, its trace named.
+/// The place's trace, as its launch names it.
+fn trace() -> TraceHeld {
+    TraceHeld {
+        trace: PLACE.into(),
+        span: "b7ad6b7169203331".into(),
+        from: LAUNCHED,
+        ended: None,
+    }
+}
+
+/// A hold on the stage `review`, as a launch puts it.
+fn review_hold() -> Hold {
+    Hold {
+        on: HoldOn::Stage {
+            stage: "review".into(),
+        },
+        words: Some("Wait for the design.".into()),
+        since: LAUNCHED,
+        bound: None,
+        lapsed: None,
+    }
+}
+
+/// The launch's request of the place, its trace named and a hold put.
 fn launch() -> Event {
     event(
         "v1.LaunchAsked",
@@ -53,87 +76,92 @@ fn launch() -> Event {
             "record": serde_json::to_value(record()).unwrap(),
             "priority": 2,
             "stall_after": 300,
+            "trace": trace(),
+            "holds": [review_hold()],
         }),
-        Parts {
-            trace: Some(TraceHeld {
-                trace: PLACE.into(),
-                span: "b7ad6b7169203331".into(),
-                from: LAUNCHED,
-                ended: None,
-            }),
-            ..Parts::default()
-        },
     )
 }
 
-/// The side effect `act` begun under the key `key`.
-fn begun(key: &str, act: Value, at: Seconds, parts: Parts) -> Event {
+/// The side effect `act` begun under the key `key`, with `more` facts.
+fn begun(key: &str, act: Value, at: Seconds, more: Value) -> Event {
     let mut effect = fields(act);
     effect.insert("key".into(), json!(key));
-    event("v1.EffectBegun", at, json!({ "effect": effect }), parts)
+    let mut own = fields(more);
+    own.insert("effect".into(), Value::Object(effect));
+    event("v1.EffectBegun", at, Value::Object(own))
 }
 
-/// The outcome `name` of the effect `key`.
-fn outcome(name: &str, key: &str, at: Seconds, parts: Parts) -> Event {
-    event(name, at, json!({ "effect": key }), parts)
+/// The outcome `name` of the effect `key`, with `more` facts.
+fn outcome(name: &str, key: &str, at: Seconds, more: Value) -> Event {
+    let mut own = fields(more);
+    own.insert("effect".into(), json!(key));
+    event(name, at, Value::Object(own))
 }
 
 /// The place made: its launch's request, its make begun, and made.
 fn made() -> Vec<Event> {
     vec![
         launch(),
-        begun(
-            "make/1",
-            json!({"act": "make"}),
-            LAUNCHED + 1,
-            Parts::default(),
-        ),
-        outcome(
-            "v1.PlaceMade",
-            "make/1",
-            LAUNCHED + 2,
-            Parts {
-                phase: Some(Phase::Live),
-                ..Parts::default()
-            },
-        ),
+        begun("make/1", json!({"act": "make"}), LAUNCHED + 1, json!({})),
+        outcome("v1.PlaceMade", "make/1", LAUNCHED + 2, json!({})),
     ]
 }
 
-/// The fixture's start of the stage `code`, its first.
+/// The fixture's start of the stage `code`, its first, live.
 fn start() -> StartHeld {
     let mut start = held().stages[0].start.clone().expect("a start");
     start.n = 1;
-    start.live = false;
+    start.live = true;
     start.begun_at = None;
     start.span = Some("00f067aa0ba902b7".into());
     start
 }
 
-/// The stage `code` as `state`, its start `start`.
-fn code(state: StageState, start: Option<StartHeld>, end: Option<StageEnd>) -> StageSet {
-    StageSet {
-        index: 0,
-        stage: StageHeld {
-            state,
-            starts: 1,
-            start,
-            end,
-            ..StageHeld::not_reached("code")
-        },
-    }
+/// The start of the stage `code` as `EffectBegun` names it.
+fn start_effect() -> Value {
+    let start = start();
+    json!({
+        "act": "start",
+        "stage": "code",
+        "index": 0,
+        "identity": start.identity,
+        "span": start.span,
+        "account": null,
+        "mode": null,
+        "effort": null,
+        "settings": start.settings.digest(),
+    })
 }
 
-/// The stage `code` set as `state` by its start.
-fn stages(state: StageState, start: StartHeld, end: Option<StageEnd>) -> Option<Vec<StageSet>> {
-    Some(vec![code(state, Some(start), end)])
+/// The place made, then its stage `code` started under `start/4`.
+fn started() -> Vec<Event> {
+    let mut events = made();
+    events.push(begun(
+        "start/4",
+        start_effect(),
+        LAUNCHED + 10,
+        json!({ "start": start(), "starts": 1 }),
+    ));
+    events
+}
+
+/// The facts naming the start of the stage `code`.
+fn code_start() -> Map<String, Value> {
+    fields(json!({ "index": 0, "stage": "code", "start": 1 }))
+}
+
+/// The facts naming the start of the stage `code`, with `more`.
+fn on_code(more: Value) -> Value {
+    let mut own = code_start();
+    own.extend(fields(more));
+    Value::Object(own)
 }
 
 #[test]
 fn the_fold_makes_a_place_from_its_launch() {
     // The launch's request makes the place making, by the command named,
-    // with its record, its priority and its bound, each stage not reached
-    // (design 1).
+    // with its record, its priority, its bound, its trace and its holds,
+    // each stage not reached (design 1).
     let asked = HeldState::of(&[launch()]).expect("a place");
     assert_eq!(
         asked.phase,
@@ -144,6 +172,8 @@ fn the_fold_makes_a_place_from_its_launch() {
     assert_eq!(asked.place, record());
     assert_eq!(asked.priority, 2);
     assert_eq!(asked.stall_after, 300);
+    assert_eq!(asked.trace, Some(trace()));
+    assert_eq!(asked.holds, vec![review_hold()]);
     assert_eq!(
         asked
             .stages
@@ -158,34 +188,34 @@ fn the_fold_makes_a_place_from_its_launch() {
     assert_eq!(asked.store_id(), Some(PLACE));
     assert!(asked.holds_request(&request(1)));
 
-    // Made, it is live; its readiness ran, it holds each step's words.
+    // Made, it is live; its readiness ran, it holds each step's words, and
+    // its first stage waits on it.
     let mut events = made();
     let place = HeldState::of(&events).expect("a place");
     assert_eq!(place.phase, Phase::Live);
     let readiness = Readiness {
         steps: vec![ReadyStep {
             step: "devenv".into(),
-            passed: true,
-            words: "ready".into(),
+            passed: false,
+            words: "no shell".into(),
         }],
     };
     events.push(begun(
-        "ready/1",
+        "ready/3",
         json!({"act": "ready"}),
         LAUNCHED + 3,
-        Parts::default(),
+        json!({}),
     ));
     events.push(outcome(
         "v1.ReadinessRan",
-        "ready/1",
+        "ready/3",
         LAUNCHED + 4,
-        Parts {
-            readiness: Some(readiness.clone()),
-            ..Parts::default()
-        },
+        json!({ "readiness": readiness, "index": 0, "state": "waiting_on_readiness" }),
     ));
     let ready = HeldState::of(&events).expect("a place");
     assert_eq!(ready.readiness, readiness);
+    assert_eq!(ready.stages[0].state, StageState::WaitingOnReadiness);
+    assert_eq!(ready.stages[0].since, Some(LAUNCHED + 4));
 
     // A second launch's request changes nothing, and an event of a place
     // with no launch makes none.
@@ -194,825 +224,574 @@ fn the_fold_makes_a_place_from_its_launch() {
     assert_eq!(HeldState::of(&again), Some(ready.clone()));
     assert_eq!(HeldState::of(&events[1..]), None);
 
-    // Every since-time is its event's `at`: the stage the start set in
-    // motion stands so since the event, read again since its own.
-    events.push(begun(
-        "start/1",
-        start_effect(),
-        LAUNCHED + 10,
-        Parts {
-            stages: stages(StageState::Starting, start(), None),
-            current: Some(0),
-            ..Parts::default()
-        },
+    // Every since-time is its event's `at`: a stage that stands in the
+    // state an event gives it keeps the since it entered it.
+    events.push(outcome(
+        "v1.ReadinessRan",
+        "ready/3",
+        LAUNCHED + 5,
+        json!({ "readiness": readiness, "index": 0, "state": "waiting_on_readiness" }),
     ));
-    let starting = HeldState::of(&events).expect("a place");
-    assert_eq!(starting.stages[0].since, Some(LAUNCHED + 10));
-    let mut again = code(StageState::Starting, Some(start()), None);
-    again.stage.since = starting.stages[0].since;
     events.push(event(
-        "v1.AgentRead",
-        LAUNCHED + 20,
-        json!({}),
-        Parts {
-            stages: Some(vec![again]),
-            ..Parts::default()
-        },
+        "v1.StageOnHold",
+        LAUNCHED + 6,
+        json!({ "index": 0, "stage": "code" }),
     ));
-    let read = HeldState::of(&events).expect("a place");
+    events.push(event(
+        "v1.StageOnHold",
+        LAUNCHED + 7,
+        json!({ "index": 0, "stage": "code" }),
+    ));
+    let held = HeldState::of(&events).expect("a place");
+    assert_eq!(held.stages[0].state, StageState::OnHold);
     assert_eq!(
-        read.stages[0].since,
-        Some(LAUNCHED + 10),
-        "a stage whose state did not change keeps the since its act read"
+        held.stages[0].since,
+        Some(LAUNCHED + 6),
+        "a stage whose state did not change keeps its since"
     );
-}
 
-/// The start of the stage `code` as `EffectBegun` names it.
-fn start_effect() -> Value {
-    let start = start();
-    json!({
-        "act": "start",
-        "stage": "code",
-        "index": 0,
-        "identity": start.identity,
-        "span": start.span,
-        "account": "work-2",
-        "mode": "careful",
-        "effort": "high",
-        "settings": start.settings.digest(),
-    })
+    // A place gone is gone with why, and since when where it stood.
+    events.push(event(
+        "v1.PlaceGone",
+        LAUNCHED + 8,
+        json!({ "over": "dropped", "gone_at": LAUNCHED + 8 }),
+    ));
+    events.push(event("v1.TraceEnded", LAUNCHED + 8, json!({})));
+    let gone = HeldState::of(&events).expect("a place");
+    assert_eq!(
+        gone.phase,
+        Phase::Gone {
+            over: Over::Dropped,
+            at: Some(LAUNCHED + 8)
+        }
+    );
+    assert_eq!(gone.trace.and_then(|trace| trace.ended), Some(LAUNCHED + 8));
 }
 
 #[test]
 fn the_fold_gives_each_stage_its_starts_and_its_end() {
-    let mut events = made();
-    let mut start = start();
-    events.push(begun(
-        "start/1",
-        start_effect(),
-        LAUNCHED + 10,
-        Parts {
-            stages: stages(StageState::Starting, start.clone(), None),
-            current: Some(0),
-            ..Parts::default()
-        },
-    ));
+    // A start begun makes its stage starting, its start whole, its count
+    // and the place's current stage.
+    let mut events = started();
     let starting = HeldState::of(&events).expect("a place");
-    let stage = &starting.stages[0];
-    assert_eq!(stage.state, StageState::Starting);
-    let held_start = stage.start.as_ref().expect("its start");
-    assert_eq!(held_start.identity, start.identity);
-    assert_eq!(held_start.span, start.span);
-    assert_eq!(held_start.account, start.account);
-    assert_eq!(held_start.start_record.mode, start.start_record.mode);
-    let Some(OpenEffect {
-        act:
-            EffectAct::Start {
-                identity,
-                span,
-                account,
-                mode,
-                effort,
-                ..
-            },
-        ..
-    }) = starting.effects.get("start/1")
-    else {
-        panic!("the start is no effect open: {:?}", starting.effects);
-    };
-    assert_eq!(identity, &start.identity);
-    assert_eq!(Some(span), start.span.as_ref());
-    assert_eq!(account.as_deref(), Some("work-2"));
-    assert_eq!(mode.as_deref(), Some("careful"));
-    assert_eq!(effort.as_deref(), Some("high"));
+    assert_eq!(starting.stages[0].state, StageState::Starting);
+    assert_eq!(starting.stages[0].starts, 1);
+    assert_eq!(starting.stages[0].start, Some(start()));
+    assert_eq!(starting.current, Some(0));
+    assert!(starting.effects.contains_key("start/4"));
 
-    // Its agent started, read begun, its prompt received and its record
-    // read, each sets what its act set.
-    start.live = true;
+    // Its agent opened, the start is opening no more and its effect ends.
     events.push(outcome(
         "v1.AgentStarted",
-        "start/1",
+        "start/4",
         LAUNCHED + 11,
-        Parts {
-            stages: stages(StageState::Started, start.clone(), None),
-            terminals: Some(vec![ProfileHeld {
-                profile: "herdr".into(),
-                from: NamedBy::Neither,
-            }]),
-            ..Parts::default()
-        },
+        on_code(json!({ "opened": true, "carried": false })),
     ));
-    start.prompt.received_at = Some(LAUNCHED + 12);
+    let opened = HeldState::of(&events).expect("a place");
+    assert!(opened.effects.is_empty());
+    let opened_start = opened.stages[0].start.clone().expect("a start");
+    assert_eq!(opened_start.opening, None);
+    assert!(!opened_start.prompt.carried);
+
+    // Its prompt taken, the stage has begun, the record and the time kept.
     events.push(event(
         "v1.PromptReceived",
         LAUNCHED + 12,
-        json!({}),
-        Parts {
-            stages: stages(StageState::Started, start.clone(), None),
-            ..Parts::default()
-        },
+        on_code(json!({ "record": "a1b2c3d4" })),
     ));
-    start.record = Some("4c3b".into());
-    events.push(event(
-        "v1.AgentRecorded",
-        LAUNCHED + 13,
-        json!({}),
-        Parts {
-            stages: stages(StageState::Started, start.clone(), None),
-            ..Parts::default()
-        },
-    ));
-    start.begun_at = Some(LAUNCHED + 14);
-    events.push(event(
-        "v1.AgentRead",
-        LAUNCHED + 14,
-        json!({}),
-        Parts {
-            stages: stages(StageState::Begun, start.clone(), None),
-            ..Parts::default()
-        },
-    ));
-    let begun_place = HeldState::of(&events).expect("a place");
-    assert!(begun_place.effects.is_empty(), "the start ended");
-    let stage = &begun_place.stages[0];
-    assert_eq!(stage.state, StageState::Begun);
-    assert_eq!(stage.since, Some(LAUNCHED + 14));
-    let held_start = stage.start.as_ref().expect("its start");
-    assert!(held_start.live);
-    assert_eq!(held_start.prompt.received_at, Some(LAUNCHED + 12));
-    assert_eq!(held_start.record.as_deref(), Some("4c3b"));
-    assert_eq!(held_start.begun_at, Some(LAUNCHED + 14));
-    assert_eq!(begun_place.terminals.len(), 1);
+    let begun_at = HeldState::of(&events).expect("a place");
+    let begun_start = begun_at.stages[0].start.clone().expect("a start");
+    assert_eq!(begun_at.stages[0].state, StageState::Begun);
+    assert_eq!(begun_start.record.as_deref(), Some("a1b2c3d4"));
+    assert_eq!(begun_start.prompt.received_at, Some(LAUNCHED + 12));
+    assert_eq!(begun_start.begun_at, Some(LAUNCHED + 12));
 
-    // A move between accounts, a start begun unsettled and one that did
-    // not carry its conversation are kept in order.
-    let held = held();
+    // A settle reads it quiet past its limit: stuck, its watch kept.
     events.push(event(
-        "v1.AccountMoved",
-        LAUNCHED + 15,
-        json!({}),
-        Parts {
-            moves: Some(held.moves.clone()),
-            ..Parts::default()
-        },
+        "v1.AgentWatched",
+        LAUNCHED + 20,
+        on_code(json!({
+            "last_head": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+            "last_head_move": LAUNCHED + 12,
+            "first_quiet": LAUNCHED + 13,
+            "past_limit": false,
+            "state": "stuck",
+        })),
     ));
-    events.push(event(
-        "v1.StartUnsettled",
-        LAUNCHED + 16,
-        json!({}),
-        Parts {
-            unsettled: Some(held.unsettled.clone()),
-            ..Parts::default()
-        },
-    ));
-    events.push(event(
-        "v1.StartUncarried",
-        LAUNCHED + 17,
-        json!({}),
-        Parts {
-            uncarried: Some(held.uncarried.clone()),
-            ..Parts::default()
-        },
-    ));
+    let stuck = HeldState::of(&events).expect("a place");
+    assert_eq!(stuck.stages[0].state, StageState::Stuck);
+    assert_eq!(
+        stuck.stages[0]
+            .start
+            .as_ref()
+            .and_then(|start| start.first_quiet),
+        Some(LAUNCHED + 13)
+    );
 
-    // It delivered, its end is recorded once by its key, and its agent
-    // was closed.
+    // It delivers: ended, its end kept, its count let go, its agent no
+    // longer live.
     let end = StageEnd {
-        head: Some(Revision::new("c3")),
+        head: Some(Revision::new("9fceb02d0ae598e95dc970b74767f19372d61af8")),
         ..StageEnd::default()
     };
-    start.live = false;
-    let ended = EndHeld {
-        of: EndOf::Stage {
-            stage: "code".into(),
-            start: 1,
-            state: StageState::Delivered,
-            quiet_from: None,
-            answered: 0,
-            end: Box::new(end.clone()),
-        },
-        read_at: LAUNCHED + 18,
-        deliveries: vec![],
-        noticing: vec![],
-        answer: None,
-        claim: None,
-    };
     events.push(event(
-        "v1.EndRecorded",
-        LAUNCHED + 18,
-        json!({ "key": "stage/code/1/delivered", "end": ended }),
-        Parts {
-            stages: stages(StageState::Delivered, start.clone(), Some(end.clone())),
-            ..Parts::default()
-        },
-    ));
-    events.push(begun(
-        "close/1",
-        json!({"act": "close", "stage": "code", "start": 1}),
-        LAUNCHED + 19,
-        Parts::default(),
-    ));
-    events.push(outcome(
-        "v1.AgentClosed",
-        "close/1",
-        LAUNCHED + 20,
-        Parts::default(),
+        "v1.StageEnded",
+        LAUNCHED + 30,
+        on_code(json!({ "state": "delivered", "end": end, "counts_cleared": true })),
     ));
     let delivered = HeldState::of(&events).expect("a place");
     assert_eq!(delivered.stages[0].state, StageState::Delivered);
-    assert_eq!(delivered.stages[0].end, Some(end));
-    assert_eq!(delivered.ends, vec![ended.clone()]);
-    assert_eq!(delivered.moves, held.moves);
-    assert_eq!(delivered.unsettled, held.unsettled);
-    assert_eq!(delivered.uncarried, held.uncarried);
-    assert!(delivered.effects.is_empty());
+    assert_eq!(delivered.stages[0].end, Some(end.clone()));
+    assert_eq!(delivered.stages[0].counts, None);
+    assert!(!delivered.stages[0].start.as_ref().expect("a start").live);
+
+    // Requeued after a spent account: waiting for room, carrying its
+    // conversation, no end, the agent not live.
+    let room = RoomWait {
+        order: 3,
+        words: Some("Go on.".into()),
+        ..RoomWait::default()
+    };
     events.push(event(
-        "v1.EndRecorded",
-        LAUNCHED + 21,
-        json!({ "key": "stage/code/1/delivered", "end": ended }),
-        Parts::default(),
+        "v1.AccountMoved",
+        LAUNCHED + 40,
+        on_code(json!({ "room": room })),
     ));
-    assert_eq!(
-        HeldState::of(&events).expect("a place").ends.len(),
-        1,
-        "an end is kept once by its key"
-    );
+    let waiting = HeldState::of(&events).expect("a place");
+    assert_eq!(waiting.stages[0].state, StageState::WaitingForRoom);
+    assert_eq!(waiting.stages[0].room, Some(room));
+    assert_eq!(waiting.stages[0].end, None);
+
+    // An agent closed reads stopped, and an agent lost reads lost with
+    // what was read of it.
+    let mut closed = started();
+    closed.push(event(
+        "v1.AgentClosed",
+        LAUNCHED + 50,
+        on_code(json!({ "state": "never_begun", "end": end })),
+    ));
+    let never = HeldState::of(&closed).expect("a place");
+    assert_eq!(never.stages[0].state, StageState::NeverBegun);
+    assert_eq!(never.stages[0].end, Some(end.clone()));
+    let mut lost = started();
+    lost.push(event(
+        "v1.AgentLost",
+        LAUNCHED + 50,
+        on_code(json!({ "live": false, "end": end })),
+    ));
+    let lost = HeldState::of(&lost).expect("a place");
+    assert_eq!(lost.stages[0].state, StageState::Lost);
+    assert!(!lost.stages[0].start.as_ref().expect("a start").live);
 }
 
 #[test]
 fn the_fold_keeps_each_request_and_its_id() {
-    let mut events = made();
-    let names = [
-        ("v1.RetryAsked", json!({"stage": "code", "words": "again"})),
-        ("v1.StopAsked", json!({"stage": "code"})),
-        ("v1.FinishAsked", json!({"stage": "code"})),
-        (
-            "v1.HibernateAsked",
-            json!({"stage": "code", "force": false}),
-        ),
-        ("v1.ResumeAsked", json!({"stage": "code", "words": null})),
-        (
-            "v1.AnswerGiven",
-            json!({"question": "stage/code/1/ended-short", "words": "both", "by": "ops"}),
-        ),
-        (
-            "v1.MessageAsked",
-            json!({"words": "the base moved", "by": null}),
-        ),
-        (
-            "v1.HoldAsked",
-            json!({"on": "submission", "put": true, "words": "until the release", "bound": null}),
-        ),
-        ("v1.PriorityAsked", json!({"given": 7})),
-        (
-            "v1.NeedsSaid",
-            json!({"stage": "code", "start": 1, "words": "which?", "needs": "needs_answer", "addressee": null}),
-        ),
-        ("v1.DropAsked", json!({})),
-        ("v1.DoneAsked", json!({})),
-        ("v1.TidyAsked", json!({})),
-    ];
-    let hold = Hold {
-        on: HoldOn::Submission,
-        words: Some("until the release".into()),
-        since: LAUNCHED + 30,
-        bound: None,
-        lapsed: None,
-    };
-    for (n, (name, own)) in names.iter().enumerate() {
-        let mut own = fields(own.clone());
-        let id = request(10 + n as u32);
-        own.insert("request".into(), json!(id));
-        let parts = match *name {
-            "v1.HoldAsked" => Parts {
-                holds: Some(vec![hold.clone()]),
-                ..Parts::default()
-            },
-            "v1.PriorityAsked" => Parts {
-                priority: Some(7),
-                ..Parts::default()
-            },
-            "v1.DropAsked" => Parts {
-                phase: Some(Phase::Over {
-                    over: Over::Dropped,
-                    kept: None,
-                }),
-                ..Parts::default()
-            },
-            _ => Parts::default(),
-        };
-        events.push(event(name, LAUNCHED + 30, Value::Object(own), parts));
-    }
-    let place = HeldState::of(&events).expect("a place");
-    for (n, (name, _)) in names.iter().enumerate() {
-        let id = request(10 + n as u32);
-        assert!(place.holds_request(&id), "{name}");
-        assert_eq!(place.requests[&id], *name);
-    }
-    assert_eq!(place.holds, vec![hold]);
-    assert_eq!(place.priority, 7);
-    assert_eq!(
-        place.phase,
-        Phase::Over {
-            over: Over::Dropped,
-            kept: None
-        }
-    );
-
-    // A request whose id the place holds changes nothing, whatever it
-    // sets.
+    // A request is kept by its id, and one whose id the place holds
+    // changes nothing.
+    let mut events = started();
     events.push(event(
         "v1.PriorityAsked",
-        LAUNCHED + 40,
-        json!({"request": request(18), "given": 1}),
-        Parts {
-            priority: Some(1),
-            ..Parts::default()
-        },
+        LAUNCHED + 20,
+        json!({ "request": request(2), "given": 7 }),
     ));
-    assert_eq!(HeldState::of(&events), Some(place));
+    let set = HeldState::of(&events).expect("a place");
+    assert_eq!(set.priority, 7);
+    assert!(set.holds_request(&request(2)));
+    events.push(event(
+        "v1.PriorityAsked",
+        LAUNCHED + 21,
+        json!({ "request": request(2), "given": 9 }),
+    ));
+    assert_eq!(HeldState::of(&events).expect("a place").priority, 7);
+
+    // A hold asked is held since its event, the stages it holds on hold;
+    // a hold lifted goes.
+    events.push(event(
+        "v1.HoldAsked",
+        LAUNCHED + 22,
+        json!({ "request": request(3), "on": "submission", "words": "Until the release." }),
+    ));
+    let held = HeldState::of(&events).expect("a place");
+    assert_eq!(
+        held.holds.last(),
+        Some(&Hold {
+            on: HoldOn::Submission,
+            words: Some("Until the release.".into()),
+            since: LAUNCHED + 22,
+            bound: None,
+            lapsed: None,
+        })
+    );
+    events.push(event(
+        "v1.HoldLifted",
+        LAUNCHED + 23,
+        json!({ "on": "stage", "stage": "review" }),
+    ));
+    let lifted = HeldState::of(&events).expect("a place");
+    assert_eq!(
+        lifted
+            .holds
+            .iter()
+            .map(|hold| hold.on.clone())
+            .collect::<Vec<_>>(),
+        vec![HoldOn::Submission]
+    );
+
+    // A stop-short ends its stage short with its words, the lines it made
+    // and until when it is kept open.
+    events.push(event(
+        "v1.NeedsSaid",
+        LAUNCHED + 24,
+        on_code(json!({
+            "request": request(4),
+            "words": "Which base?",
+            "needs": "needs_answer",
+            "made": "5555555555555555555555555555555555555555555555555555555555555555",
+            "open_until": LAUNCHED + 3624,
+        })),
+    ));
+    let short = HeldState::of(&events).expect("a place");
+    assert_eq!(short.stages[0].state, StageState::EndedShort);
+    let end = short.stages[0].end.as_ref().expect("an end");
+    assert_eq!(end.words.as_deref(), Some("Which base?"));
+    assert_eq!(end.open_until, Some(LAUNCHED + 3624));
+    assert!(short.holds_request(&request(4)));
+
+    // A message offered waits on the start, taken once its agent takes it,
+    // and taken back goes.
+    let message = MessageHeld {
+        words: "Use main.".into(),
+        at: LAUNCHED + 25,
+        by: Some("ops".into()),
+        taken_at: None,
+    };
+    events.push(event(
+        "v1.MessageOffered",
+        LAUNCHED + 25,
+        on_code(json!({ "message": message })),
+    ));
+    events.push(event(
+        "v1.MessageTaken",
+        LAUNCHED + 26,
+        on_code(
+            json!({ "words": "Use main.", "offered_at": LAUNCHED + 25, "taken_at": LAUNCHED + 26 }),
+        ),
+    ));
+    let taken = HeldState::of(&events).expect("a place");
+    let messages = &taken.stages[0].start.as_ref().expect("a start").messages;
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].taken_at, Some(LAUNCHED + 26));
+    events.push(event(
+        "v1.MessageTakenBack",
+        LAUNCHED + 27,
+        on_code(json!({ "words": "Use main.", "offered_at": LAUNCHED + 25 })),
+    ));
+    let back = HeldState::of(&events).expect("a place");
+    assert!(back.stages[0]
+        .start
+        .as_ref()
+        .expect("a start")
+        .messages
+        .is_empty());
 }
 
 #[test]
 fn the_fold_gives_a_submission_its_ends_and_their_deliveries() {
+    // A submit begun sends the submission; its outcome counts it and keeps
+    // its id.
     let mut events = made();
-    let held = held();
-    events.push(begun(
-        "submit/1",
-        json!({"act": "submit", "submit": 1}),
-        LAUNCHED + 50,
-        Parts {
-            submission: Some(SubmissionHeld {
-                due: true,
-                submitting: true,
-                ..SubmissionHeld::default()
-            }),
-            ..Parts::default()
-        },
+    events.push(event(
+        "v1.SubmissionDue",
+        LAUNCHED + 10,
+        json!({ "due": true }),
     ));
-    let taken = SubmissionHeld {
-        submits: 1,
-        id: Some("s-42".into()),
-        ..SubmissionHeld::default()
-    };
+    events.push(begun(
+        "submit/5",
+        json!({"act": "submit", "submit": 1}),
+        LAUNCHED + 11,
+        json!({}),
+    ));
+    let submitting = HeldState::of(&events).expect("a place");
+    assert!(submitting.submission.submitting);
+    assert!(!submitting.submission.due);
     events.push(outcome(
         "v1.Submitted",
-        "submit/1",
-        LAUNCHED + 51,
-        Parts {
-            submission: Some(taken.clone()),
-            ..Parts::default()
-        },
+        "submit/5",
+        LAUNCHED + 12,
+        json!({ "id": "7" }),
     ));
-    let landed = SubmissionHeld {
-        verdict: Some(Verdict::Landed {
-            commit: Revision::new("c9"),
-            place_removed: false,
-            branch_removed: false,
-        }),
-        ..taken.clone()
-    };
-    let end = EndHeld {
-        of: EndOf::Submission {
-            submit: 1,
-            verdict: landed.verdict.clone().unwrap(),
-        },
-        read_at: LAUNCHED + 52,
-        deliveries: vec![],
-        noticing: vec![],
-        answer: None,
-        claim: None,
+    let submitted = HeldState::of(&events).expect("a place");
+    assert!(!submitted.submission.submitting);
+    assert_eq!(submitted.submission.submits, 1);
+    assert_eq!(submitted.submission.id.as_deref(), Some("7"));
+
+    // The forge refused its landing: it waits on its caller since then;
+    // back in the queue, it waits on nothing.
+    events.push(event(
+        "v1.LandingRefused",
+        LAUNCHED + 13,
+        json!({ "waiting": "the forge refused the submission's landing: review" }),
+    ));
+    let refused = HeldState::of(&events).expect("a place");
+    assert!(refused.submission.landing_refused);
+    assert_eq!(refused.submission.waiting_since, Some(LAUNCHED + 13));
+    events.push(event("v1.LandingRetaken", LAUNCHED + 14, json!({})));
+    let back = HeldState::of(&events).expect("a place");
+    assert!(!back.submission.landing_refused);
+    assert_eq!(back.submission.waiting, None);
+    assert_eq!(back.submission.waiting_since, None);
+
+    // Its landing decided, the work is over, and its end recorded once by
+    // its key, with its deliveries until the host's deliveries hold them.
+    let landed = Verdict::Landed {
+        commit: Revision::new("9fceb02d0ae598e95dc970b74767f19372d61af8"),
+        place_removed: false,
+        branch_removed: false,
     };
     events.push(event(
         "v1.SubmissionDecided",
-        LAUNCHED + 52,
-        json!({}),
-        Parts {
-            submission: Some(landed.clone()),
-            phase: Some(Phase::Over {
-                over: Over::Landed {
-                    commit: Revision::new("c9"),
-                },
-                kept: None,
-            }),
-            ends: Some(vec![end.clone()]),
-            ..Parts::default()
+        LAUNCHED + 20,
+        json!({ "verdict": landed }),
+    ));
+    events.push(event(
+        "v1.WorkOver",
+        LAUNCHED + 20,
+        json!({ "over": "landed", "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8" }),
+    ));
+    let end = EndHeld {
+        of: EndOf::Submission {
+            submit: 1,
+            verdict: landed.clone(),
         },
-    ));
-    events.push(begun(
-        "confirm/1",
-        json!({"act": "confirm", "submission": "s-42"}),
-        LAUNCHED + 53,
-        Parts::default(),
-    ));
-    events.push(outcome(
-        "v1.OutcomeConfirmed",
-        "confirm/1",
-        LAUNCHED + 54,
-        Parts::default(),
-    ));
-    let noticed = EndHeld {
-        noticing: vec![NoticeClaim {
-            recipient: "caller".into(),
-            at: LAUNCHED + 55,
-            sending: false,
-        }],
-        ..end.clone()
+        read_at: LAUNCHED + 20,
+        deliveries: vec![],
+        answer: None,
+        claim: None,
+        noticing: vec![],
     };
-    events.push(begun(
-        "deliver/1",
-        json!({"act": "deliver", "end": "submission/1/landed", "recipient": "caller"}),
-        LAUNCHED + 55,
-        Parts::default(),
-    ));
-    events.push(outcome(
-        "v1.EndDelivered",
-        "deliver/1",
-        LAUNCHED + 55,
-        Parts::default(),
-    ));
-    events.push(begun(
-        "notice/1",
-        json!({"act": "notice", "end": "submission/1/landed", "recipient": "caller"}),
-        LAUNCHED + 55,
-        Parts::default(),
-    ));
-    events.push(outcome(
-        "v1.EndNoticed",
-        "notice/1",
-        LAUNCHED + 56,
-        Parts {
-            ends: Some(vec![noticed.clone()]),
-            ..Parts::default()
-        },
+    let key = end.of.end_key().to_string();
+    events.push(event(
+        "v1.EndRecorded",
+        LAUNCHED + 20,
+        json!({ "key": key, "end": end }),
     ));
     let over = HeldState::of(&events).expect("a place");
-    assert_eq!(over.submission, landed);
-    assert_eq!(over.ends, vec![noticed]);
+    assert_eq!(over.submission.verdict, Some(landed));
+    assert!(matches!(
+        over.phase,
+        Phase::Over {
+            over: Over::Landed { .. },
+            ..
+        }
+    ));
+    assert_eq!(over.ends, vec![end.clone()]);
+    events.push(event(
+        "v1.EndRecorded",
+        LAUNCHED + 21,
+        json!({ "key": key, "end": end }),
+    ));
+    assert_eq!(
+        HeldState::of(&events).expect("a place").ends,
+        vec![end],
+        "an end recorded again stands once by its key"
+    );
 
-    // A hold that lapsed, a wait opened and ended, a forecast read, a
-    // fix launched and ended, a role woken and one not, clues shown, a
-    // base place's branch opened, closed and its base taken in.
-    events.push(event(
-        "v1.HoldLapsed",
-        LAUNCHED + 60,
-        json!({}),
-        Parts {
-            holds: Some(held.holds.clone()),
-            ..Parts::default()
-        },
-    ));
-    events.push(event(
-        "v1.WaitOpened",
-        LAUNCHED + 61,
-        json!({"span": "53995c3f42cd8ad8"}),
-        Parts {
-            waits: Some(held.waits.clone()),
-            waiting: held.waiting.clone(),
-            ..Parts::default()
-        },
-    ));
-    let forecast = ForecastHeld {
-        at: LAUNCHED + 62,
-        forecast: Forecast::Clear {
-            head: Revision::new("c1"),
-            onto: Revision::new("c2"),
-        },
-    };
-    events.push(event(
-        "v1.ForecastRead",
-        LAUNCHED + 62,
-        json!({}),
-        Parts {
-            forecast: Some(forecast.clone()),
-            ..Parts::default()
-        },
-    ));
-    events.push(event(
-        "v1.RoleUnwoken",
-        LAUNCHED + 63,
-        json!({}),
-        Parts {
-            unwoken: Some(BTreeMap::from([(
-                "east/ops".into(),
-                "no source declares a run for it".into(),
-            )])),
-            ..Parts::default()
-        },
-    ));
+    // Tidied, it stays while an end of it is pending, its agents not
+    // live; its pending recipients read again.
     events.push(begun(
-        "wake/1",
-        json!({"act": "wake", "address": "east/ops"}),
-        LAUNCHED + 64,
-        Parts::default(),
-    ));
-    events.push(outcome(
-        "v1.RoleWoken",
-        "wake/1",
-        LAUNCHED + 65,
-        Parts {
-            unwoken: Some(BTreeMap::new()),
-            ..Parts::default()
-        },
-    ));
-    events.push(begun(
-        "show/1",
-        json!({"act": "show"}),
-        LAUNCHED + 66,
-        Parts::default(),
-    ));
-    events.push(outcome(
-        "v1.CluesShown",
-        "show/1",
-        LAUNCHED + 66,
-        Parts {
-            shown: Some("code is working".into()),
-            ..Parts::default()
-        },
-    ));
-    for (n, (act, name)) in [
-        (
-            json!({"act": "open-branch", "branch": "train/spring"}),
-            "v1.BranchOpened",
-        ),
-        (
-            json!({"act": "close-branch", "branch": "train/spring"}),
-            "v1.BranchClosed",
-        ),
-        (json!({"act": "take-in"}), "v1.BaseTakenIn"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let key = format!("{}/{}", act["act"].as_str().unwrap(), n + 1);
-        events.push(begun(&key, act, LAUNCHED + 67, Parts::default()));
-        events.push(outcome(name, &key, LAUNCHED + 68, Parts::default()));
-    }
-    events.push(begun(
-        "launch-fix/1",
-        json!({"act": "launch-fix", "number": 1, "name": "spring-1"}),
-        LAUNCHED + 69,
-        Parts {
-            fixes: Some(vec![fix(FixEnded::Live)]),
-            ..Parts::default()
-        },
-    ));
-    events.push(outcome(
-        "v1.FixLaunched",
-        "launch-fix/1",
-        LAUNCHED + 70,
-        Parts::default(),
-    ));
-    events.push(event(
-        "v1.FixEnded",
-        LAUNCHED + 71,
-        json!({}),
-        Parts {
-            fixes: Some(vec![fix(FixEnded::Dropped)]),
-            ..Parts::default()
-        },
-    ));
-    events.push(event(
-        "v1.WaitEnded",
-        LAUNCHED + 72,
-        json!({"span": "53995c3f42cd8ad8"}),
-        Parts {
-            waits: Some(vec![]),
-            cleared: vec!["waiting".into()],
-            ..Parts::default()
-        },
-    ));
-    let read = HeldState::of(&events).expect("a place");
-    assert_eq!(read.holds, held.holds);
-    assert!(read.waits.is_empty(), "the wait ended");
-    assert_eq!(read.waiting, None);
-    assert_eq!(read.forecast, Some(forecast));
-    assert!(read.unwoken.is_empty(), "the role was woken");
-    assert_eq!(read.shown.as_deref(), Some("code is working"));
-    assert_eq!(read.fixes, vec![fix(FixEnded::Dropped)]);
-    assert!(read.effects.is_empty());
-
-    // Gone from its host, tidied, then removed: the fold gives the place
-    // no more, its events kept.
-    events.push(event(
-        "v1.PlaceGone",
-        LAUNCHED + 80,
-        json!({}),
-        Parts {
-            phase: Some(Phase::Gone {
-                over: Over::Done,
-                at: Some(LAUNCHED + 80),
-            }),
-            ..Parts::default()
-        },
-    ));
-    events.push(begun(
-        "tidy/1",
+        "tidy/9",
         json!({"act": "tidy"}),
-        LAUNCHED + 81,
-        Parts::default(),
+        LAUNCHED + 30,
+        json!({}),
     ));
-    let tidied = Phase::Tidied {
-        over: Over::Done,
-        at: LAUNCHED + 82,
-        pending_for: vec!["caller".into()],
-    };
     events.push(outcome(
         "v1.PlaceTidied",
-        "tidy/1",
-        LAUNCHED + 82,
-        Parts {
-            phase: Some(tidied.clone()),
-            ..Parts::default()
-        },
+        "tidy/9",
+        LAUNCHED + 31,
+        json!({
+            "over": "landed",
+            "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+            "tidied_at": LAUNCHED + 31,
+            "pending_for": ["caller"],
+            "stopped": [0],
+        }),
     ));
-    assert_eq!(HeldState::of(&events).expect("a place").phase, tidied);
     events.push(event(
-        "v1.PlaceRemoved",
-        LAUNCHED + 90,
-        json!({}),
-        Parts::default(),
+        "v1.TidiedPending",
+        LAUNCHED + 32,
+        json!({ "pending_for": ["ops"] }),
     ));
-    assert_eq!(HeldState::of(&events), None);
-}
-
-/// The base place's fix 1, ended as `ended`.
-fn fix(ended: FixEnded) -> BaseFix {
-    BaseFix {
-        number: 1,
-        name: "spring-1".into(),
-        place: PlaceId::new("/data/flume/places/mend--spring-1").into(),
-        cause: FixCause::Forecast {
-            head: Revision::new("c1"),
-            onto: Revision::new("c2"),
-        },
-        launched: LAUNCHED + 69,
-        ended,
-    }
+    let tidied = HeldState::of(&events).expect("a place");
+    assert!(matches!(
+        &tidied.phase,
+        Phase::Tidied { at, pending_for, .. } if *at == LAUNCHED + 31 && pending_for == &["ops".to_string()]
+    ));
 }
 
 #[test]
 fn the_fold_gives_a_statechart_its_ticks_and_answers() {
-    let mut events = made();
-    let chart = held_chart();
+    let chart = ChartHeld {
+        state: ObjectHeld::default(),
+        template: Material::named("6".repeat(64)),
+        answers: vec![],
+        stages: Default::default(),
+        words: Some("Go on.".into()),
+        over: false,
+        decisions: vec![],
+    };
+    let mut launch = launch();
+    if let Event::LaunchAsked(asked) = &mut launch {
+        let mut json = serde_json::to_value(&*asked).unwrap();
+        json["chart"] = serde_json::to_value(&chart).unwrap();
+        *asked = serde_json::from_value(json).unwrap();
+    }
+    let mut events = vec![launch];
     events.push(event(
         "v1.ChartTicked",
-        LAUNCHED + 100,
-        json!({}),
-        Parts {
-            chart: Some(chart.clone()),
-            ..Parts::default()
-        },
+        LAUNCHED + 10,
+        json!({
+            "state": {"regions": {"main": "code"}, "entered_at": {"main": LAUNCHED + 10}},
+            "over": false,
+            "due": false,
+            "done": false,
+            "entered": [{"path": "code", "entry": 1, "words_taken": true}],
+            "stages": [StageHeld::not_reached("code/1")],
+        }),
     ));
-    let mut session = held().stages[0].clone();
-    session.name = "stages.test#1/1".into();
-    session.session = Some(ChartSession {
-        stage: "stages.test".into(),
-        entry: 1,
-        n: 1,
-        file: Some("personas/a.md".into()),
-        declared: Stage::default().into(),
-    });
-    events.push(event(
-        "v1.ChartSessionsRecorded",
-        LAUNCHED + 101,
-        json!({}),
-        Parts {
-            stages: Some(vec![StageSet {
-                index: 2,
-                stage: session.clone(),
-            }]),
-            ..Parts::default()
-        },
-    ));
-    let mut answered = chart.clone();
-    answered.answers = vec![AnswerGiven {
-        id: "stages#1".into(),
-        region: "stages".into(),
-        answer: "retry".into(),
-        by: "operator".into(),
-        at: LAUNCHED + 102,
-    }];
+    let ticked = HeldState::of(&events).expect("a place");
+    let held_chart = ticked.chart.clone().expect("a chart");
+    assert_eq!(held_chart.words, None, "the words its sessions took");
+    assert_eq!(
+        held_chart.stages.get("code").map(|stage| stage.entry),
+        Some(1)
+    );
+    assert_eq!(ticked.stages.len(), 3);
+    assert_eq!(ticked.stages[2].name, "code/1");
+    assert_eq!(ticked.stages[2].since, Some(LAUNCHED + 10));
+
+    // An answer given a decision is kept by its id, with who gave it and
+    // when.
     events.push(event(
         "v1.AnswerGiven",
-        LAUNCHED + 102,
-        json!({"request": request(40), "question": "stages#1", "words": "retry", "by": "operator"}),
-        Parts {
-            chart: Some(answered.clone()),
-            ..Parts::default()
-        },
+        LAUNCHED + 20,
+        json!({ "request": request(2), "question": "main", "words": "retry", "by": "ops", "id": "main#1" }),
     ));
-    let place = HeldState::of(&events).expect("a place");
-    assert_eq!(place.chart, Some(answered));
+    let answered = HeldState::of(&events).expect("a place");
     assert_eq!(
-        place.stages.len(),
-        3,
-        "the session follows the kind's stages"
+        answered.chart.expect("a chart").answers,
+        vec![AnswerGiven {
+            id: "main#1".into(),
+            region: "main".into(),
+            answer: "retry".into(),
+            by: "ops".into(),
+            at: LAUNCHED + 20,
+        }]
     );
-    assert_eq!(place.stages[2].session, session.session);
-    assert_eq!(place.stages[2].since, Some(LAUNCHED + 101));
-}
-
-/// A statechart's run as its place holds it: the engine's state, its
-/// template, a stage's entry and a decision standing.
-fn held_chart() -> ChartHeld {
-    ChartHeld {
-        state: ObjectHeld {
-            regions: BTreeMap::from([("stages".into(), "test".into())]),
-            entered_at: BTreeMap::from([("stages".into(), LAUNCHED)]),
-            counters: BTreeMap::new(),
-            applied: vec![],
-            set_aside: BTreeMap::new(),
-        },
-        template: "[kinds.stage]\nversion = 1\n".into(),
-        answers: vec![],
-        stages: BTreeMap::from([(
-            "stages.test".into(),
-            ChartStageHeld {
-                entry: 1,
-                send_backs: 0,
-            },
-        )]),
-        words: None,
-        over: false,
-        decisions: vec![DecisionHeld {
-            region: "stages".into(),
-            state: "test".into(),
-            kind: "approve".into(),
-            answers: vec!["retry".into(), "go".into()],
-            shows: vec![],
-            since: Some(LAUNCHED),
-        }],
-    }
 }
 
 #[test]
 fn the_fold_keeps_each_effect_open_until_its_outcome() {
-    // An effect begun is open by its key until its outcome or its failure;
-    // a second beginning of an open key changes nothing, and an outcome of
-    // a key that is not open changes nothing, whatever it sets (design 5).
+    // An effect begun stands open by its key from its beginning.
     let mut events = made();
     events.push(begun(
-        "start/1",
-        start_effect(),
+        "submit/5",
+        json!({"act": "submit", "submit": 1}),
         LAUNCHED + 10,
-        Parts {
-            stages: stages(StageState::Starting, start(), None),
-            ..Parts::default()
-        },
+        json!({}),
     ));
     let open = HeldState::of(&events).expect("a place");
-    assert_eq!(open.effects.keys().collect::<Vec<_>>(), ["start/1"]);
-    assert_eq!(open.effects["start/1"].begun, LAUNCHED + 10);
-
-    let mut again = events.clone();
-    again.push(begun(
-        "start/1",
-        start_effect(),
-        LAUNCHED + 11,
-        Parts {
-            priority: Some(9),
-            ..Parts::default()
-        },
-    ));
-    assert_eq!(HeldState::of(&again), Some(open.clone()));
-
-    let mut stray = events.clone();
-    stray.push(outcome(
-        "v1.AgentStarted",
-        "start/2",
-        LAUNCHED + 12,
-        Parts {
-            priority: Some(9),
-            ..Parts::default()
-        },
-    ));
-    assert_eq!(HeldState::of(&stray), Some(open.clone()));
-
-    events.push(event(
-        "v1.EffectFailed",
-        LAUNCHED + 13,
-        json!({"effect": "start/1", "words": "the terminal refused"}),
-        Parts {
-            stages: Some(vec![code(StageState::NeverBegun, Some(start()), None)]),
-            ..Parts::default()
-        },
-    ));
-    let failed = HeldState::of(&events).expect("a place");
-    assert!(failed.effects.is_empty());
-    assert_eq!(failed.stages[0].state, StageState::NeverBegun);
-    events.push(outcome(
-        "v1.AgentStarted",
-        "start/1",
-        LAUNCHED + 14,
-        Parts {
-            priority: Some(9),
-            ..Parts::default()
-        },
-    ));
     assert_eq!(
-        HeldState::of(&events),
-        Some(failed),
-        "an outcome after its failure changes nothing"
+        open.effects.get("submit/5").map(|effect| effect.begun),
+        Some(LAUNCHED + 10)
+    );
+
+    // Its key begun again changes nothing; an outcome of a key that is
+    // not open changes nothing.
+    let again = {
+        let mut again = events.clone();
+        again.push(begun(
+            "submit/5",
+            json!({"act": "submit", "submit": 1}),
+            LAUNCHED + 11,
+            json!({}),
+        ));
+        again.push(outcome(
+            "v1.Submitted",
+            "submit/9",
+            LAUNCHED + 12,
+            json!({ "id": "8" }),
+        ));
+        HeldState::of(&again).expect("a place")
+    };
+    assert_eq!(again, open);
+
+    // Its failure ends it, in its words, and nothing more of it is taken.
+    events.push(outcome(
+        "v1.EffectFailed",
+        "submit/5",
+        LAUNCHED + 13,
+        json!({ "words": "the merge queue did not answer" }),
+    ));
+    events.push(outcome(
+        "v1.Submitted",
+        "submit/5",
+        LAUNCHED + 14,
+        json!({ "id": "7" }),
+    ));
+    let ended = HeldState::of(&events).expect("a place");
+    assert!(ended.effects.is_empty());
+    assert_eq!(ended.submission.id, None, "no outcome after its failure");
+}
+
+#[test]
+fn the_fold_opens_ends_and_marks_each_wait_and_reads_the_waiting_move() {
+    let mut events = made();
+    let waiting = Waiting {
+        on: WaitingOn {
+            act: Act::Retry,
+            stage: Some("code".into()),
+            why: Waits::Answer,
+            since: Some(LAUNCHED + 10),
+            words: Some("Which base?".into()),
+            open_until: None,
+            closed: None,
+        },
+        stalled: false,
+    };
+    events.push(event(
+        "v1.WaitingRead",
+        LAUNCHED + 10,
+        json!({ "waiting": waiting, "moved": false }),
+    ));
+    events.push(event(
+        "v1.WaitOpened",
+        LAUNCHED + 10,
+        json!({ "span": "53995c3f42cd8ad8", "on": "caller", "move": "a retry of code", "stage": "code", "since": LAUNCHED + 10, "held": false, "stalled": false }),
+    ));
+    let opened = HeldState::of(&events).expect("a place");
+    assert_eq!(opened.waiting, Some(waiting));
+    assert_eq!(opened.waits.len(), 1);
+    events.push(event(
+        "v1.WaitMarked",
+        LAUNCHED + 11,
+        json!({ "wait": { "span": "53995c3f42cd8ad8", "on": "caller", "move": "a retry of code", "stage": "code", "since": LAUNCHED + 10, "held": true } }),
+    ));
+    assert!(HeldState::of(&events).expect("a place").waits[0].held);
+    events.push(event(
+        "v1.WaitEnded",
+        LAUNCHED + 12,
+        json!({ "span": "53995c3f42cd8ad8" }),
+    ));
+    events.push(event(
+        "v1.WaitingRead",
+        LAUNCHED + 12,
+        json!({ "moved": true }),
+    ));
+    let ended = HeldState::of(&events).expect("a place");
+    assert!(ended.waits.is_empty());
+    assert_eq!(ended.waiting, None);
+    assert!(
+        ended.holds.iter().all(|hold| hold.on != HoldOn::Waiting),
+        "a hold on the waiting move goes with the move"
     );
 }

@@ -62,7 +62,7 @@ pub enum AccountMoveWhy {
     #[serde(rename = "full")]
     Full,
 }
-///A stage, or an intent's affinity, moved from one account to another.
+///A start's agent stopped at its account's usage limit, and its stage waits for room to start again under another account.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -74,69 +74,15 @@ pub enum AccountMoveWhy {
 #[serde(deny_unknown_fields)]
 pub struct AccountMoved {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    ///The stage, by its index.
+    pub index: i64,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub room: RoomWait,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
 }
 ///A caller's act on a place.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -168,7 +114,29 @@ pub enum Act {
     #[serde(rename = "resume")]
     Resume,
 }
-///A start's agent was ended.
+///A start's agent took an answer: its count of answers grows, and, kept open, it works again on its stage.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentAnswered")]
+#[serde(deny_unknown_fields)]
+pub struct AgentAnswered {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub kept_open: bool,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///A start's agent was ended: the stage's state after it, and what was read of a start that had not begun.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -180,72 +148,23 @@ pub enum Act {
 #[serde(deny_unknown_fields)]
 pub struct AgentClosed {
     pub at: Time,
+    ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
+    pub effect: ::std::option::Option<EffectKey>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub end: ::std::option::Option<StageEnd>,
+    ///The stage, by its index.
+    pub index: i64,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub state: ::std::option::Option<HeldStageState>,
 }
-///flume read a start's agent where it lives.
+///What a start's agent shows a person while it starts, or with no `dialog` that it shows none.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -253,75 +172,22 @@ pub struct AgentClosed {
     Clone,
     Debug
 )]
-#[event(name = "v1.AgentRead")]
+#[event(name = "v1.AgentDialog")]
 #[serde(deny_unknown_fields)]
-pub struct AgentRead {
+pub struct AgentDialog {
     pub at: Time,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub dialog: ::std::option::Option<Dialog>,
+    ///The stage, by its index.
+    pub index: i64,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
 }
-///A start's agent's own record was read.
+///A start's agent no longer runs, as flume read it.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -329,75 +195,160 @@ pub struct AgentRead {
     Clone,
     Debug
 )]
-#[event(name = "v1.AgentRecorded")]
+#[event(name = "v1.AgentGone")]
 #[serde(deny_unknown_fields)]
-pub struct AgentRecorded {
+pub struct AgentGone {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///A hibernating start's agent ended: the stage hibernates, or, ended short, its session was ended then.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentHibernated")]
+#[serde(deny_unknown_fields)]
+pub struct AgentHibernated {
     pub at: Time,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub ended_at: ::std::option::Option<Seconds>,
+    pub ended_short: bool,
+    ///The stage, by its index.
+    pub index: i64,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
 }
-///A start's agent opened in its terminal.
+///flume is hibernating a start's agent: since when, why, and its account; a stop-short's session closed with it.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentHibernating")]
+#[serde(deny_unknown_fields)]
+pub struct AgentHibernating {
+    pub at: Time,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub closed: ::std::option::Option<SessionClosed>,
+    pub hibernation: HibernationHeld,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///A start's agent was lost: whether its process still runs, and what was read of the stage.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentLost")]
+#[serde(deny_unknown_fields)]
+pub struct AgentLost {
+    pub at: Time,
+    pub end: StageEnd,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub live: bool,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///A start's agent never began its stage: whether it was stopped, and what was read of it.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentNeverBegun")]
+#[serde(deny_unknown_fields)]
+pub struct AgentNeverBegun {
+    pub at: Time,
+    pub end: StageEnd,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+    pub stopped: bool,
+}
+///A start's agent was not opened: the stage never began, in the terminal's words.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentNotOpened")]
+#[serde(deny_unknown_fields)]
+pub struct AgentNotOpened {
+    pub at: Time,
+    ///The side effect whose outcome this is, where one was begun.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub effect: ::std::option::Option<EffectKey>,
+    pub failure: Words,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///A start's agent said it started and waits for its prompt.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentReady")]
+#[serde(deny_unknown_fields)]
+pub struct AgentReady {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///A start's agent was opened in its terminal and is no longer opening: the own files it was passed, and, where it came up, whether it carried its conversation and what it printed.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -410,69 +361,53 @@ pub struct AgentRecorded {
 pub struct AgentStarted {
     pub at: Time,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
+    pub carried: ::std::option::Option<bool>,
+    ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub effect: ::std::option::Option<EffectKey>,
+    ///The stage, by its index.
+    pub index: i64,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
+    pub opened: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
+    pub own: ::std::option::Option<Digest>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
+    pub printed: ::std::option::Option<Digest>,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///What a settle read of a start's agent at work: since when it asks a person, its branch's last head and when it moved, since when it is quiet, whether it ran past its limit, and the stage's state where that changed.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentWatched")]
+#[serde(deny_unknown_fields)]
+pub struct AgentWatched {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
+    pub asking_since: ::std::option::Option<Seconds>,
+    pub at: Time,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
+    pub first_quiet: ::std::option::Option<Seconds>,
+    ///The stage, by its index.
+    pub index: i64,
+    pub last_head: Revision,
+    pub last_head_move: Seconds,
+    pub lease: Lease,
+    pub past_limit: bool,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub state: ::std::option::Option<HeldStageState>,
 }
 ///An answer being taken for a stop-short: who, the key, when and until when.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -485,7 +420,40 @@ pub struct AnswerClaim {
     pub key: ::std::option::Option<::std::string::String>,
     pub until: Seconds,
 }
-///A caller answered a stop-short by its end's key, or a decision by its id: the answer flume took, with who gave it.
+///An answer's claim on the stop-short of an end's key went.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AnswerClaimLet")]
+#[serde(deny_unknown_fields)]
+pub struct AnswerClaimLet {
+    pub at: Time,
+    pub key: ::std::string::String,
+    pub lease: Lease,
+    pub place: PlaceId,
+}
+///An answer claimed the stop-short of an end's key before it is typed.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AnswerClaimed")]
+#[serde(deny_unknown_fields)]
+pub struct AnswerClaimed {
+    pub at: Time,
+    pub claim: AnswerClaim,
+    pub key: ::std::string::String,
+    pub lease: Lease,
+    pub place: PlaceId,
+}
+///A caller or a person answered a question of the place: a statechart's decision by its region, the answer's words and who gave them; flume took it under `id` where it was a decision's.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -497,73 +465,13 @@ pub struct AnswerClaim {
 #[serde(deny_unknown_fields)]
 pub struct AnswerGiven {
     pub at: Time,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub by: ::std::option::Option<::std::string::String>,
+    pub by: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub id: ::std::option::Option<::std::string::String>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
     pub question: ::std::string::String,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
     pub words: Words,
 }
 ///The answer that answered a stop-short: its words, its act, when, how it was handed, who gave it and the key it named.
@@ -579,6 +487,23 @@ pub struct AnswerHeld {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub session: ::std::option::Option<Handed>,
     pub words: Words,
+}
+///flume took an answer to the stop-short of an end's key, and the end holds no claim.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AnswerTaken")]
+#[serde(deny_unknown_fields)]
+pub struct AnswerTaken {
+    pub answer: AnswerHeld,
+    pub at: Time,
+    pub key: ::std::string::String,
+    pub lease: Lease,
+    pub place: PlaceId,
 }
 ///A fix flume launched for a base place: its number, its place's name, its place by digest, why, when, and how it ended.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -635,70 +560,9 @@ pub enum BaseFix {
 #[serde(deny_unknown_fields)]
 pub struct BaseTakenIn {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///A base place's branch was closed by the merge queue.
 #[derive(
@@ -712,72 +576,11 @@ pub struct BaseTakenIn {
 #[serde(deny_unknown_fields)]
 pub struct BranchClosed {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
-///A base place's branch was opened by the merge queue.
+///The merge queue opened a base place's branch at a revision, and the base place is live.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -789,70 +592,12 @@ pub struct BranchClosed {
 #[serde(deny_unknown_fields)]
 pub struct BranchOpened {
     pub at: Time,
+    ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub effect: ::std::option::Option<EffectKey>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub revision: Revision,
 }
 ///A stage's wait to carry an earlier start's conversation.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -926,82 +671,6 @@ pub struct ChartSession {
     pub n: i64,
     pub stage: ::std::string::String,
 }
-///A statechart place's stage recorded its sessions, each declaration a material.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.ChartSessionsRecorded")]
-#[serde(deny_unknown_fields)]
-pub struct ChartSessionsRecorded {
-    pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
-    pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
-    pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
-}
 ///A stage of a statechart kind as its place holds it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -1009,7 +678,7 @@ pub struct ChartStageHeld {
     pub entry: i64,
     pub send_backs: i64,
 }
-///A statechart place's engine ticked once: its state, its decisions standing, whether it is over and its words.
+///A statechart place's engine ticked once: its state, its decisions standing, whether its run is over, whether the place is due to be submitted or done, what its submission waits on, each stage it sent back, each stage it entered, each failure, and each session's stage it begins.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -1021,69 +690,56 @@ pub struct ChartStageHeld {
 #[serde(deny_unknown_fields)]
 pub struct ChartTicked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
+    pub decisions: ::std::vec::Vec<DecisionHeld>,
+    pub done: bool,
+    pub due: bool,
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
+    pub entered: ::std::vec::Vec<ChartTickedEnteredItem>,
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
+    pub over: bool,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
+    pub sent_back: ::std::vec::Vec<ChartTickedSentBackItem>,
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub stages: ::std::vec::Vec<StageHeld>,
+    pub state: ObjectHeld,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
+    pub waiting: ::std::option::Option<Words>,
+}
+///`ChartTickedEnteredItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ChartTickedEnteredItem {
+    pub entry: i64,
+    pub path: ::std::string::String,
+    pub words_taken: bool,
+}
+///`ChartTickedSentBackItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ChartTickedSentBackItem {
+    pub path: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub words: ::std::option::Option<Words>,
+}
+///The words a statechart place's next stage starts with, read from its submission's outcome.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.ChartWordsRead")]
+#[serde(deny_unknown_fields)]
+pub struct ChartWordsRead {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub words: Words,
 }
 ///A standing role's checkout: its repository and binding as materials, and where it stands.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -1102,6 +758,22 @@ pub struct CheckoutHeld {
     pub revision: Revision,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub unmoved: ::std::option::Option<Unmoved>,
+}
+///A standing role's checkouts as they now stand.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.CheckoutsMoved")]
+#[serde(deny_unknown_fields)]
+pub struct CheckoutsMoved {
+    pub at: Time,
+    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
+    pub lease: Lease,
+    pub place: PlaceId,
 }
 ///Each part of the place the event sets to none, or to no item.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -1159,7 +831,7 @@ pub enum ClearedItem {
     #[serde(rename = "checkouts")]
     Checkouts,
 }
-///The place's clues were shown.
+///flume showed the place's clues for the end of a key.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -1171,70 +843,12 @@ pub enum ClearedItem {
 #[serde(deny_unknown_fields)]
 pub struct CluesShown {
     pub at: Time,
+    ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub effect: ::std::option::Option<EffectKey>,
+    pub key: ::std::string::String,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -1294,6 +908,22 @@ pub struct DecisionHeld {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub since: ::std::option::Option<Seconds>,
     pub state: ::std::string::String,
+}
+///The host's deliveries recorded the deliveries of each end of these keys.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.DeliveriesRecorded")]
+#[serde(deny_unknown_fields)]
+pub struct DeliveriesRecorded {
+    pub at: Time,
+    pub keys: ::std::vec::Vec<::std::string::String>,
+    pub lease: Lease,
+    pub place: PlaceId,
 }
 ///A hand-over of an end to one recipient: to whom, when and by what.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -1356,70 +986,9 @@ impl ::std::convert::From<::std::string::String> for Digest {
 #[serde(deny_unknown_fields)]
 pub struct DoneAsked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///A caller dropped the place's work.
 #[derive(
@@ -1433,70 +1002,9 @@ pub struct DoneAsked {
 #[serde(deny_unknown_fields)]
 pub struct DropAsked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///A side effect the machine begins: its act, its key and what it acts on.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -1562,7 +1070,7 @@ pub enum Effect {
     #[serde(rename = "tidy")]
     Tidy { key: EffectKey },
 }
-///The machine began a side effect of the place: its act and key and what it acts on, under the place's lease.
+///The machine began a side effect of the place: its act and key and what it acts on, under the place's lease. A start's names the start whole, its stage's count of starts, each move between accounts, the terminal it opens in and what its stage counts from; a submit's names the submission it follows; a fix's launch names the fix.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -1574,72 +1082,29 @@ pub enum Effect {
 #[serde(deny_unknown_fields)]
 pub struct EffectBegun {
     pub at: Time,
+    ///The submission the submit follows.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
+    pub before: ::std::option::Option<::std::string::String>,
+    ///What the start's stage counts its deliverable from, where it counted from nothing before.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
+    pub counts: ::std::option::Option<Counted>,
     pub effect: Effect,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub fix: ::std::option::Option<BaseFix>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
+    ///Each move between accounts the start makes.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
+    pub start: ::std::option::Option<StartHeld>,
+    ///The stage's count of starts once this one is made.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
+    pub starts: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub terminal: ::std::option::Option<ProfileHeld>,
 }
-///A side effect of the place failed, with its words.
+///A side effect of the place failed, in its words.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -1651,70 +1116,9 @@ pub struct EffectBegun {
 #[serde(deny_unknown_fields)]
 pub struct EffectFailed {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
     pub words: Words,
 }
 ///A side effect's key, `<act>/<n>`, by which its outcome names it.
@@ -1749,70 +1153,9 @@ impl ::std::convert::From<::std::string::String> for EffectKey {
 #[serde(deny_unknown_fields)]
 pub struct EndDelivered {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///An end of a place, by what ended, with what flume read of it, its deliveries of the old form, its notices claimed, and a stop-short's answer and its claim.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -1898,72 +1241,11 @@ pub enum EndHeld {
 #[serde(deny_unknown_fields)]
 pub struct EndNoticed {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
-///An end of the place, by its key: of a stage, of a submission, a stall or the work's end, with what flume read of it.
+///flume read an end of the place: a stage's start delivered, ended short, finished, lost or never begun, a submission's outcome, a stall, or the work's end, by its key, with what flume read of it. It is recorded once by its key, and recorded again in place of itself where flume reads more of it.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -1975,71 +1257,26 @@ pub struct EndNoticed {
 #[serde(deny_unknown_fields)]
 pub struct EndRecorded {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub end: EndHeld,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub key: ::std::string::String,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+}
+///An end flume asked for that the agent did not take, in its words.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.FailureRead")]
+#[serde(deny_unknown_fields)]
+pub struct FailureRead {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub words: Words,
 }
 ///A caller asked flume to finish a stage that delivered, ending its agent.
 #[derive(
@@ -2053,74 +1290,13 @@ pub struct EndRecorded {
 #[serde(deny_unknown_fields)]
 pub struct FinishAsked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub stage: ::std::option::Option<::std::string::String>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
-///A base place's fix ended.
+///A base place's fix ended: landed or dropped, and what the base place now waits on.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2132,69 +1308,23 @@ pub struct FinishAsked {
 #[serde(deny_unknown_fields)]
 pub struct FixEnded {
     pub at: Time,
+    ///The commit a landing made, for work over landed.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub commit: ::std::option::Option<Revision>,
+    pub ended: FixEndedEnded,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
+    pub number: i64,
     pub place: PlaceId,
-    ///The place's priority, higher first.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub waiting: ::std::option::Option<Words>,
+}
+///`FixEndedEnded`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum FixEndedEnded {
+    #[serde(rename = "landed")]
+    Landed,
+    #[serde(rename = "dropped")]
+    Dropped,
 }
 ///A base place's fix was launched.
 #[derive(
@@ -2208,70 +1338,9 @@ pub struct FixEnded {
 #[serde(deny_unknown_fields)]
 pub struct FixLaunched {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///The base place flume launched a fix for, by the digest of its place, the fix's number and why.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2282,6 +1351,27 @@ pub struct FixOf {
     pub number: i64,
     pub place: Digest,
 }
+///A base place's fix was not launched, in its words, and what the base place now waits on.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.FixRefused")]
+#[serde(deny_unknown_fields)]
+pub struct FixRefused {
+    pub at: Time,
+    ///The side effect whose outcome this is, where one was begun.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub effect: ::std::option::Option<EffectKey>,
+    pub lease: Lease,
+    pub number: i64,
+    pub place: PlaceId,
+    pub reason: Words,
+    pub waiting: Words,
+}
 ///The newest forecast of a base place's branch, and when.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -2290,7 +1380,7 @@ pub struct ForecastHeld {
     ///The forecast, as flume's Forecast writes it.
     pub forecast: ::serde_json::Value,
 }
-///flume read a forecast of a base place's branch against its base.
+///What the merge queue forecast of a base place's branch onto its base.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2302,69 +1392,9 @@ pub struct ForecastHeld {
 #[serde(deny_unknown_fields)]
 pub struct ForecastRead {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub forecast: ForecastHeld,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///An answer handed to the session of an agent kept open.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2372,6 +1402,29 @@ pub struct ForecastRead {
 pub struct Handed {
     pub received_at: Seconds,
     pub sent_at: Seconds,
+}
+///flume is handing words to a start's agent until a time, or with no `until` no longer is.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.HandingMarked")]
+#[serde(deny_unknown_fields)]
+pub struct HandingMarked {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub until: ::std::option::Option<Seconds>,
 }
 ///A stage's state, as the place holds it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2423,73 +1476,12 @@ pub enum HeldStageState {
 #[serde(deny_unknown_fields)]
 pub struct HibernateAsked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
     pub force: bool,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub stage: ::std::option::Option<::std::string::String>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///A start's agent hibernated: since when, why, and its account.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2509,6 +1501,48 @@ pub enum HibernationHeldWhy {
     Caller,
     #[serde(rename = "kept_open")]
     KeptOpen,
+}
+///The terminal refused to end a hibernating start's agent, and it runs on.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.HibernationRefused")]
+#[serde(deny_unknown_fields)]
+pub struct HibernationRefused {
+    pub at: Time,
+    pub closed_cleared: bool,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///A hibernating start was stopped: its stage, or the stop-short it was kept open for.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.HibernationStopped")]
+#[serde(deny_unknown_fields)]
+pub struct HibernationStopped {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    pub stage_stopped: bool,
 }
 ///A hold on a stage, the submission or the move the place waits on, with its words, since when, its bound and when it lapsed.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2546,7 +1580,7 @@ pub enum Hold {
         words: ::std::option::Option<Words>,
     },
 }
-///A caller held a stage, the submission or the move the place waits on, or let a hold go.
+///A caller asked flume to hold a stage, the submission or the waiting move, with words and a bound; the stages it holds that waited for room stand on hold, and a hold on the waiting move takes the move flume read.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2558,78 +1592,33 @@ pub enum Hold {
 #[serde(deny_unknown_fields)]
 pub struct HoldAsked {
     pub at: Time,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub bound: ::std::option::Option<i64>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
+    pub bound: ::std::option::Option<Seconds>,
+    ///Each stage that waited for room and is on hold now.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub held: ::std::vec::Vec<i64>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    pub on: ::std::string::String,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
+    pub on: HoldAskedOn,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    pub put: bool,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
+    pub stage: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub words: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub words: ::std::option::Option<Words>,
 }
-///A hold on the move the place waits on lapsed at its bound.
+///`HoldAskedOn`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum HoldAskedOn {
+    #[serde(rename = "stage")]
+    Stage,
+    #[serde(rename = "submission")]
+    Submission,
+    #[serde(rename = "waiting")]
+    Waiting,
+}
+///A hold of the place was lifted: on a stage, the submission or the waiting move.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2637,73 +1626,25 @@ pub struct HoldAsked {
     Clone,
     Debug
 )]
-#[event(name = "v1.HoldLapsed")]
+#[event(name = "v1.HoldLifted")]
 #[serde(deny_unknown_fields)]
-pub struct HoldLapsed {
+pub struct HoldLifted {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
+    pub on: HoldLiftedOn,
     pub place: PlaceId,
-    ///The place's priority, higher first.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub stage: ::std::option::Option<::std::string::String>,
+}
+///`HoldLiftedOn`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum HoldLiftedOn {
+    #[serde(rename = "stage")]
+    Stage,
+    #[serde(rename = "submission")]
+    Submission,
+    #[serde(rename = "waiting")]
+    Waiting,
 }
 ///A start's agent's identity: its repository's id, its place, its stage, its start and its resume.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2746,7 +1687,38 @@ pub struct LabelHeld {
     pub from: ::std::string::String,
     pub name: ::std::string::String,
 }
-///A caller asked flume to launch a place: the request's id, the command that asked, what the launch fixed of the place but its materials, which it names by their digest, its priority, its bound on a stall, its trace, and the role it serves. The place is making, each stage not reached. A second one for a place that one already launched changes nothing.
+///The forge refused the submission's landing, in its words.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.LandingRefused")]
+#[serde(deny_unknown_fields)]
+pub struct LandingRefused {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub waiting: Words,
+}
+///The submission is back in the merge queue after its landing was refused.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.LandingRetaken")]
+#[serde(deny_unknown_fields)]
+pub struct LandingRetaken {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+}
+///A caller asked flume to launch a place: the request's id, the command that asked, what the launch fixed of the place but its materials, which it names by their digest, its priority, its bound on a stall, its trace, the role it serves, the holds it puts, the submission it follows and a statechart's run. The place is making, each stage not reached. A second one for a place that one already launched changes nothing.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2758,74 +1730,24 @@ pub struct LabelHeld {
 #[serde(deny_unknown_fields)]
 pub struct LaunchAsked {
     pub at: Time,
+    ///The submission the place's first submission follows.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub before: ::std::option::Option<::std::string::String>,
     pub by: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
+    ///Each hold the launch puts.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
     pub priority: i64,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub record: PlaceRecord,
     pub request: RequestId,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub role: ::std::option::Option<::std::string::String>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
     pub stall_after: Seconds,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub trace: TraceHeld,
 }
 ///A host declined an offer of a launch that it cannot take: the launch, the lease's number, the host by the id that `LeaseTaken` names, the first thing the host lacks, and when.
 #[derive(
@@ -3009,70 +1931,9 @@ pub struct MessageAsked {
     pub at: Time,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub by: ::std::option::Option<::std::string::String>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
     pub words: Words,
 }
 ///A message waiting on a start for its agent's take.
@@ -3086,6 +1947,98 @@ pub struct MessageHeld {
     pub taken_at: ::std::option::Option<Seconds>,
     pub words: Words,
 }
+///A message waits on a start for its agent to take it.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.MessageOffered")]
+#[serde(deny_unknown_fields)]
+pub struct MessageOffered {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub message: MessageHeld,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///A start's agent took a message, and when.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.MessageTaken")]
+#[serde(deny_unknown_fields)]
+pub struct MessageTaken {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub offered_at: Seconds,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+    pub taken_at: Seconds,
+    pub words: Words,
+}
+///A message no longer waits on a start: by its words and when it was offered.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.MessageTakenBack")]
+#[serde(deny_unknown_fields)]
+pub struct MessageTakenBack {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub offered_at: Seconds,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+    pub words: Words,
+}
+///A message's take was let go, and it waits on its start again.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.MessageUntaken")]
+#[serde(deny_unknown_fields)]
+pub struct MessageUntaken {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub offered_at: Seconds,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+    pub words: Words,
+}
 ///The mode a start asked and the one its agent began in.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -3094,7 +2047,7 @@ pub struct ModeBegan {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub began: ::std::option::Option<::std::string::String>,
 }
-///A stage's agent stopped short, needing an answer or having found work, with its words and the role they are for.
+///A stage's agent stopped short: its words, whether it needs an answer or found work, whom its words are for, the lines it made, its group, until when it is kept open, and the record of a prompt it took then.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3105,77 +2058,35 @@ pub struct ModeBegan {
 #[event(name = "v1.NeedsSaid")]
 #[serde(deny_unknown_fields)]
 pub struct NeedsSaid {
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub addressee: ::std::option::Option<::std::string::String>,
     pub at: Time,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub group: ::std::option::Option<Digest>,
+    ///The stage, by its index.
+    pub index: i64,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    pub needs: StopKind,
-    ///Where the place stands as a whole, as flume's Phase writes it.
+    pub made: Digest,
+    pub needs: NeedsSaidNeeds,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
+    pub open_until: ::std::option::Option<Seconds>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
+    pub record: ::std::option::Option<::std::string::String>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
+    ///The stage's name.
     pub stage: ::std::string::String,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
+    ///The start's number.
     pub start: i64,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
     pub words: Words,
+}
+///`NeedsSaidNeeds`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum NeedsSaidNeeds {
+    #[serde(rename = "needs_answer")]
+    NeedsAnswer,
+    #[serde(rename = "found_work")]
+    FoundWork,
 }
 ///A notice of an end claimed for a recipient before its send.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3217,70 +2128,9 @@ pub struct ObjectHeld {
 #[serde(deny_unknown_fields)]
 pub struct OutcomeConfirmed {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///Why a place's work is over.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3299,7 +2149,7 @@ pub struct PassedOver {
     pub branch: ::std::string::String,
     pub words: Words,
 }
-///flume read the place's work over, or the place gone from its host.
+///The place is gone: why its work is over, and when it went, none where it never stood.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3311,69 +2161,26 @@ pub struct PassedOver {
 #[serde(deny_unknown_fields)]
 pub struct PlaceGone {
     pub at: Time,
+    ///The commit a landing made, for work over landed.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
+    pub commit: ::std::option::Option<Revision>,
+    ///When it went.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub gone_at: ::std::option::Option<Seconds>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
+    ///Why the place's work is over.
+    pub over: PlaceGoneOver,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+}
+///Why the place's work is over.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum PlaceGoneOver {
+    #[serde(rename = "landed")]
+    Landed,
+    #[serde(rename = "dropped")]
+    Dropped,
+    #[serde(rename = "done")]
+    Done,
 }
 ///A place's id in flume's store: the 32 hexadecimal digits of its launch's trace.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3395,7 +2202,24 @@ impl ::std::convert::From<::std::string::String> for PlaceId {
         Self(value)
     }
 }
-///The place's worktree and branch were made.
+///flume kept the place, whose work is over, from its tidy, and why.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.PlaceKept")]
+#[serde(deny_unknown_fields)]
+pub struct PlaceKept {
+    pub at: Time,
+    ///Why the place is kept, as flume's Kept writes it.
+    pub kept: ::serde_json::Value,
+    pub lease: Lease,
+    pub place: PlaceId,
+}
+///The place's worktree and branch were made, or a standing role's place stood, and the place is live.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3407,70 +2231,11 @@ impl ::std::convert::From<::std::string::String> for PlaceId {
 #[serde(deny_unknown_fields)]
 pub struct PlaceMade {
     pub at: Time,
+    ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub effect: ::std::option::Option<EffectKey>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///What a launch fixed of a place, but its materials, which it names by their digest.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3543,71 +2308,27 @@ pub enum PlaceRecordDeclared {
 #[serde(deny_unknown_fields)]
 pub struct PlaceRemoved {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
-///The place's worktree and branch were removed, the last step of its tidy.
+///The place stalled waiting on its caller: the stall's end, and whether a hold on the waiting move lapsed with it.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.PlaceStalled")]
+#[serde(deny_unknown_fields)]
+pub struct PlaceStalled {
+    pub at: Time,
+    pub end: EndHeld,
+    pub lapsed: bool,
+    pub lease: Lease,
+    pub place: PlaceId,
+}
+///The place's tidy ended: its worktree and branch are gone or kept, its agents no longer run, and it stays tidied while an end of it is pending for a recipient.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3619,72 +2340,30 @@ pub struct PlaceRemoved {
 #[serde(deny_unknown_fields)]
 pub struct PlaceTidied {
     pub at: Time,
+    ///The commit a landing made, for work over landed.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
+    pub commit: ::std::option::Option<Revision>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
+    ///Why the place's work is over.
+    pub over: PlaceTidiedOver,
+    pub pending_for: ::std::vec::Vec<::std::string::String>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    ///Each stage whose start no longer runs, by its index.
+    pub stopped: ::std::vec::Vec<i64>,
+    pub tidied_at: Seconds,
 }
-///A caller gave a place a priority.
+///Why the place's work is over.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum PlaceTidiedOver {
+    #[serde(rename = "landed")]
+    Landed,
+    #[serde(rename = "dropped")]
+    Dropped,
+    #[serde(rename = "done")]
+    Done,
+}
+///A caller set the place's priority.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3696,71 +2375,10 @@ pub struct PlaceTidied {
 #[serde(deny_unknown_fields)]
 pub struct PriorityAsked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
     pub given: i64,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///A profile by its name, and what named it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3789,7 +2407,7 @@ pub struct Prompt {
     pub sendings: ::std::vec::Vec<Seconds>,
     pub text: Digest,
 }
-///A start's agent received its prompt.
+///A start's agent took its prompt: its record, and the stage has begun.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3801,69 +2419,36 @@ pub struct Prompt {
 #[serde(deny_unknown_fields)]
 pub struct PromptReceived {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    ///The stage, by its index.
+    pub index: i64,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub record: ::std::string::String,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///flume sent a start's prompt to its agent once more.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.PromptSent")]
+#[serde(deny_unknown_fields)]
+pub struct PromptSent {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
 }
 ///Each readiness step's outcome and words.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3871,7 +2456,7 @@ pub struct PromptReceived {
 pub struct Readiness {
     pub steps: ::std::vec::Vec<ReadyStep>,
 }
-///The place's readiness ran, each step with its outcome and words.
+///The place's readiness ran, with what each step said; where `index` is given, that stage stands in `state` after it.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3883,70 +2468,17 @@ pub struct Readiness {
 #[serde(deny_unknown_fields)]
 pub struct ReadinessRan {
     pub at: Time,
+    ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
+    pub effect: ::std::option::Option<EffectKey>,
+    ///The stage the readiness leaves in `state`.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub index: ::std::option::Option<i64>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
+    pub readiness: Readiness,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub state: ::std::option::Option<HeldStageState>,
 }
 ///A readiness step's outcome and words.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -4036,72 +2568,11 @@ impl ::std::convert::From<::std::string::String> for RequestId {
 #[serde(deny_unknown_fields)]
 pub struct ResumeAsked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub stage: ::std::option::Option<::std::string::String>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
 }
@@ -4140,72 +2611,11 @@ pub enum ResumeHeldBy {
 #[serde(deny_unknown_fields)]
 pub struct RetryAsked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub stage: ::std::option::Option<::std::string::String>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
 }
@@ -4229,7 +2639,7 @@ impl ::std::convert::From<::std::string::String> for Revision {
         Self(value)
     }
 }
-///A role's address the place has an end pending for was not woken, and why.
+///Why each role's address was not woken, by its address.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -4241,69 +2651,9 @@ impl ::std::convert::From<::std::string::String> for Revision {
 #[serde(deny_unknown_fields)]
 pub struct RoleUnwoken {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
     pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///A role's address the place has an end pending for was woken.
 #[derive(
@@ -4317,70 +2667,68 @@ pub struct RoleUnwoken {
 #[serde(deny_unknown_fields)]
 pub struct RoleWoken {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+}
+///A stage waits for room on the host to start, with its place in the queue, its words and the conversation it carries; it is the place's current stage.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.RoomAwaited")]
+#[serde(deny_unknown_fields)]
+pub struct RoomAwaited {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub room: RoomWait,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+}
+///A stage's wait for room no longer carries a conversation.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.RoomCarryCleared")]
+#[serde(deny_unknown_fields)]
+pub struct RoomCarryCleared {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+}
+///What flume read of a stage's wait for room: the process that runs its conversation, if any.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.RoomRead")]
+#[serde(deny_unknown_fields)]
+pub struct RoomRead {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub room: RoomWait,
+    ///The stage's name.
+    pub stage: ::std::string::String,
 }
 ///A stage waiting for room on the host: its order, its words, and what it carries.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -4416,6 +2764,24 @@ impl ::std::convert::From<i64> for Seconds {
         Self(value)
     }
 }
+///The submission's outcome sent the work back to a stage: that stage and those after it are not reached again, the submission is due no more and waits on nothing.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.SentBack")]
+#[serde(deny_unknown_fields)]
+pub struct SentBack {
+    pub at: Time,
+    ///The stage the work goes back to.
+    pub index: i64,
+    pub indices: ::std::vec::Vec<i64>,
+    pub lease: Lease,
+    pub place: PlaceId,
+}
 ///An agent kept open for its answer let go: when, why, when it was ended and whether it was left in its pane.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -4441,6 +2807,29 @@ pub enum SessionClosedBy {
     #[serde(rename = "hibernated")]
     Hibernated,
 }
+///A let-go session's agent ended; one let go to hibernate hibernates.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.SessionEnded")]
+#[serde(deny_unknown_fields)]
+pub struct SessionEnded {
+    pub at: Time,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub hibernation: ::std::option::Option<HibernationHeld>,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
 ///The session a start's agent opened in, and where it came from.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -4448,6 +2837,45 @@ pub struct SessionHeld {
     pub from: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub name: ::std::option::Option<::std::string::String>,
+}
+///A let-go session was left in its pane.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.SessionLeftInPane")]
+#[serde(deny_unknown_fields)]
+pub struct SessionLeftInPane {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+}
+///flume let go of a stop-short's session kept open: when, why, when it was ended and whether it was left in its pane.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.SessionLetGo")]
+#[serde(deny_unknown_fields)]
+pub struct SessionLetGo {
+    pub at: Time,
+    pub closed: SessionClosed,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
 }
 ///A span of the place's trace, 16 hexadecimal digits.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -4499,6 +2927,52 @@ pub struct StageEnd {
     pub unsettled: ::std::option::Option<Unsettled>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
+}
+///What flume read of a stage's end so far, or with no `end` that it read none.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.StageEndRead")]
+#[serde(deny_unknown_fields)]
+pub struct StageEndRead {
+    pub at: Time,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub end: ::std::option::Option<StageEnd>,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+}
+///A start's agent ended its stage in `state`: delivered, finished, repeating or another end, with what was read of it.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.StageEnded")]
+#[serde(deny_unknown_fields)]
+pub struct StageEnded {
+    pub at: Time,
+    pub counts_cleared: bool,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub end: ::std::option::Option<StageEnd>,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+    pub state: HeldStageState,
 }
 ///A stage of a place as it stands, its start and its end with it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -4655,6 +3129,47 @@ pub enum StageHeldStartAccountFrom {
     #[serde(rename = "conversation")]
     Conversation,
 }
+///A stage stands on hold.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.StageOnHold")]
+#[serde(deny_unknown_fields)]
+pub struct StageOnHold {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+}
+///A start's agent no longer runs, and its stage waits for room to start again, carrying its conversation.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.StageRequeued")]
+#[serde(deny_unknown_fields)]
+pub struct StageRequeued {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub room: RoomWait,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
 ///A stage of the place by its index, as the event sets it whole.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -4699,6 +3214,42 @@ pub enum StageState {
     Finished,
     #[serde(rename = "hibernating")]
     Hibernating,
+}
+///A stage that had not started was stopped.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.StageStopped")]
+#[serde(deny_unknown_fields)]
+pub struct StageStopped {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+}
+///The stages after a retried one are not reached again; where `submission` is true, the submission is due no more, waits on nothing and its landing is no longer refused.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.StagesUnreached")]
+#[serde(deny_unknown_fields)]
+pub struct StagesUnreached {
+    pub at: Time,
+    pub indices: ::std::vec::Vec<i64>,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub submission: bool,
 }
 ///One start of a stage and its agent, each part the store does not hold, the start's secret, settings and their layers, its prompt's text, its own settings and its printed command among them, a material.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -4797,7 +3348,32 @@ pub struct StartRecord {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub session: ::std::option::Option<::std::string::String>,
 }
-///A start that carried its stage's conversation did not begin.
+///A stage's start was refused before its agent was opened: the part of its prompt that could not be filled, or the setting at fault.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.StartRefused")]
+#[serde(deny_unknown_fields)]
+pub struct StartRefused {
+    pub at: Time,
+    ///Whether the stage is the place's current one now.
+    pub current: bool,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub part: ::std::option::Option<::std::string::String>,
+    pub place: PlaceId,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub setting: ::std::option::Option<Words>,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+}
+///A start that carried a conversation did not begin, in its words.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -4809,71 +3385,17 @@ pub struct StartRecord {
 #[serde(deny_unknown_fields)]
 pub struct StartUncarried {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    ///The stage, by its index.
+    pub index: i64,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+    pub words: Words,
 }
-///A start's agent began without the settings its start recorded.
+///A start's agent began unsettled, as its program reported.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -4885,69 +3407,15 @@ pub struct StartUncarried {
 #[serde(deny_unknown_fields)]
 pub struct StartUnsettled {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    ///The stage, by its index.
+    pub index: i64,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+    pub unsettled: Unsettled,
 }
 ///A caller asked flume to stop a stage's agent.
 #[derive(
@@ -4961,72 +3429,11 @@ pub struct StartUnsettled {
 #[serde(deny_unknown_fields)]
 pub struct StopAsked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub stage: ::std::option::Option<::std::string::String>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///Whether a stop-short needs an answer or found work.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -5055,7 +3462,7 @@ pub struct StreamHeld {
     pub from: ::std::string::String,
     pub name: ::std::string::String,
 }
-///flume read the merge queue's outcome of the place's submission.
+///The merge queue's verdict on the submission, as flume acted on it, and what the place now waits on.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -5067,69 +3474,28 @@ pub struct StreamHeld {
 #[serde(deny_unknown_fields)]
 pub struct SubmissionDecided {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
+    ///The merge queue's verdict, as flume's Verdict writes it.
+    pub verdict: ::serde_json::Value,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub waiting: ::std::option::Option<Words>,
+}
+///Whether the place is due to be submitted.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.SubmissionDue")]
+#[serde(deny_unknown_fields)]
+pub struct SubmissionDue {
+    pub at: Time,
+    pub due: bool,
+    pub lease: Lease,
+    pub place: PlaceId,
 }
 ///A landing kind's submission as the place holds it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -5159,7 +3525,72 @@ pub struct SubmissionHeld {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub waiting_since: ::std::option::Option<i64>,
 }
-///The merge queue took the place's submission, or refused it.
+///flume read the place's submission again, and the submissions that passed it over.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.SubmissionRead")]
+#[serde(deny_unknown_fields)]
+pub struct SubmissionRead {
+    pub at: Time,
+    pub lease: Lease,
+    pub passed_over: ::std::vec::Vec<PassedOver>,
+    pub place: PlaceId,
+}
+///The merge queue took the submission under its id.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.SubmissionTaken")]
+#[serde(deny_unknown_fields)]
+pub struct SubmissionTaken {
+    pub at: Time,
+    pub id: ::std::string::String,
+    pub lease: Lease,
+    pub place: PlaceId,
+}
+///flume could not read the place's submission, in the merge queue's words.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.SubmissionUnread")]
+#[serde(deny_unknown_fields)]
+pub struct SubmissionUnread {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub words: Words,
+}
+///What the place's submission waits on, or with no `waiting` that it waits on nothing.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.SubmissionWaits")]
+#[serde(deny_unknown_fields)]
+pub struct SubmissionWaits {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub waiting: ::std::option::Option<Words>,
+}
+///The place was submitted to the merge queue: the submission's id and request, the one it follows, or the merge queue's refusal and what the place now waits on.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -5172,69 +3603,36 @@ pub struct SubmissionHeld {
 pub struct Submitted {
     pub at: Time,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
+    pub before: ::std::option::Option<::std::string::String>,
+    ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
+    pub effect: ::std::option::Option<EffectKey>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub id: ::std::option::Option<::std::string::String>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
+    pub refused: ::std::option::Option<Words>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
+    pub submission_request: ::std::option::Option<::std::string::String>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub waiting: ::std::option::Option<Words>,
+}
+///The recipients a tidied place's ends are still pending for.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.TidiedPending")]
+#[serde(deny_unknown_fields)]
+pub struct TidiedPending {
+    pub at: Time,
+    pub lease: Lease,
+    pub pending_for: ::std::vec::Vec<::std::string::String>,
+    pub place: PlaceId,
 }
 ///A caller asked flume to tidy the place.
 #[derive(
@@ -5248,70 +3646,9 @@ pub struct Submitted {
 #[serde(deny_unknown_fields)]
 pub struct TidyAsked {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
     pub request: RequestId,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///A moment, in RFC 3339 in UTC.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -5332,6 +3669,21 @@ impl ::std::convert::From<::std::string::String> for Time {
     fn from(value: ::std::string::String) -> Self {
         Self(value)
     }
+}
+///The place's work is over, and its trace ended then.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.TraceEnded")]
+#[serde(deny_unknown_fields)]
+pub struct TraceEnded {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
 }
 ///A place's trace: its 32 hex digits, its place's span's 16, when the place's span runs from, and when it went.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -5400,70 +3752,9 @@ pub struct UnsettledStart {
 #[serde(deny_unknown_fields)]
 pub struct WaitEnded {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
     pub span: SpanId,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
 }
 ///An open wait of a place: its span, whom it waits on, its move, its stage and since when.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -5493,7 +3784,23 @@ pub enum WaitHeldOn {
     #[serde(rename = "person")]
     Person,
 }
-///A wait of the place opened, with its span and whom it waits on.
+///An open wait of the place was held by a hold, or the place stalled on it, since it opened: the wait as it now stands, by its span.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.WaitMarked")]
+#[serde(deny_unknown_fields)]
+pub struct WaitMarked {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub wait: WaitHeld,
+}
+///A wait of the place opened: its span, whom it waits on, its move, its stage, since when, and whether a hold holds it or the place stalled on it.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -5505,70 +3812,29 @@ pub enum WaitHeldOn {
 #[serde(deny_unknown_fields)]
 pub struct WaitOpened {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
+    pub held: bool,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
+    #[serde(rename = "move")]
+    pub move_: ::std::string::String,
+    pub on: WaitOpenedOn,
     pub place: PlaceId,
-    ///The place's priority, higher first.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
+    pub since: Seconds,
     pub span: SpanId,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub stage: ::std::option::Option<::std::string::String>,
+    pub stalled: bool,
+}
+///`WaitOpenedOn`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum WaitOpenedOn {
+    #[serde(rename = "caller")]
+    Caller,
+    #[serde(rename = "host")]
+    Host,
+    #[serde(rename = "merge-queue")]
+    MergeQueue,
+    #[serde(rename = "person")]
+    Person,
 }
 ///The move a place waits on its caller for, why, since when, its words, and whether it stalled.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -5587,6 +3853,24 @@ pub struct Waiting {
     pub why: Waits,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
+}
+///flume read the move the place waits on its caller for, or, with no `waiting`, that it waits on none; where the move is another than the one it waited on, a hold on the waiting move goes.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.WaitingRead")]
+#[serde(deny_unknown_fields)]
+pub struct WaitingRead {
+    pub at: Time,
+    pub lease: Lease,
+    pub moved: bool,
+    pub place: PlaceId,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub waiting: ::std::option::Option<Waiting>,
 }
 ///Why a place waits on its caller.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -5652,70 +3936,39 @@ impl ::std::convert::From<::std::string::String> for Words {
 #[serde(deny_unknown_fields)]
 pub struct WordsHanded {
     pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub chart: ::std::option::Option<ChartHeld>,
-    ///A standing role's checkouts, as they now stand.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub cleared: ::std::option::Option<Cleared>,
-    ///The stage the place most recently started, by its index.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub current: ::std::option::Option<i64>,
     pub effect: EffectKey,
-    ///Each end the event sets, by its key.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub ends: ::std::vec::Vec<EndHeld>,
-    ///Each end flume asked for that the agent did not take.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub failures: ::std::vec::Vec<Words>,
-    ///Every fix flume launched for the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub fixes: ::std::vec::Vec<BaseFix>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub forecast: ::std::option::Option<ForecastHeld>,
-    ///Every hold of the place.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub holds: ::std::vec::Vec<Hold>,
     pub lease: Lease,
-    ///Every move of the place between accounts.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub moves: ::std::vec::Vec<AccountMove>,
-    ///Where the place stands as a whole, as flume's Phase writes it.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub phase: ::std::option::Option<::serde_json::Value>,
     pub place: PlaceId,
-    ///The place's priority, higher first.
+}
+///The place's work is over: landed, dropped or done.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.WorkOver")]
+#[serde(deny_unknown_fields)]
+pub struct WorkOver {
+    pub at: Time,
+    ///The commit a landing made, for work over landed.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub priority: ::std::option::Option<i64>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub readiness: ::std::option::Option<Readiness>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub shown: ::std::option::Option<Words>,
-    ///Each stage the event sets, whole, by its index.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub stages: ::std::vec::Vec<StageSet>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submission: ::std::option::Option<SubmissionHeld>,
-    ///Every terminal a start of the place opened its agent in.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub terminals: ::std::vec::Vec<ProfileHeld>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub trace: ::std::option::Option<TraceHeld>,
-    ///Every start that carried a conversation and did not begin.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub uncarried: ::std::vec::Vec<UncarriedStart>,
-    ///Every start whose agent began unsettled.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub unsettled: ::std::vec::Vec<UnsettledStart>,
-    ///Why each role's address was not woken.
-    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
-    pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub waiting: ::std::option::Option<Waiting>,
-    ///Every wait of the place open.
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub waits: ::std::vec::Vec<WaitHeld>,
+    pub commit: ::std::option::Option<Revision>,
+    pub lease: Lease,
+    ///Why the place's work is over.
+    pub over: WorkOverOver,
+    pub place: PlaceId,
+}
+///Why the place's work is over.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum WorkOverOver {
+    #[serde(rename = "landed")]
+    Landed,
+    #[serde(rename = "dropped")]
+    Dropped,
+    #[serde(rename = "done")]
+    Done,
 }
 impl ::livestore_schema::SchemaType for AccountHeld {
     fn schema() -> ::livestore_schema::ValueSchema {
@@ -6064,6 +4317,34 @@ impl ::livestore_schema::SchemaType for ChartStageHeld {
         ::livestore_schema::value_schema::struct_([
             ("entry", <i64 as ::livestore_schema::SchemaType>::schema()),
             ("send_backs", <i64 as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for ChartTickedEnteredItem {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            ("entry", <i64 as ::livestore_schema::SchemaType>::schema()),
+            (
+                "path",
+                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+            ),
+            ("words_taken", <bool as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for ChartTickedSentBackItem {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "path",
+                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "words",
+                <::std::option::Option<
+                    Words,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
         ])
     }
 }
@@ -6607,6 +4888,11 @@ impl ::livestore_schema::SchemaType for EndHeld {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for FixEndedEnded {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["landed", "dropped"])
+    }
+}
 impl ::livestore_schema::SchemaType for FixOf {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
@@ -6751,6 +5037,16 @@ impl ::livestore_schema::SchemaType for Hold {
                 ),
             ]),
         ])
+    }
+}
+impl ::livestore_schema::SchemaType for HoldAskedOn {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["stage", "submission", "waiting"])
+    }
+}
+impl ::livestore_schema::SchemaType for HoldLiftedOn {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["stage", "submission", "waiting"])
     }
 }
 impl ::livestore_schema::SchemaType for Identity {
@@ -6927,6 +5223,11 @@ impl ::livestore_schema::SchemaType for ModeBegan {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for NeedsSaidNeeds {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["needs_answer", "found_work"])
+    }
+}
 impl ::livestore_schema::SchemaType for NoticeClaim {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
@@ -6999,6 +5300,11 @@ impl ::livestore_schema::SchemaType for PassedOver {
             ),
             ("words", <Words as ::livestore_schema::SchemaType>::schema()),
         ])
+    }
+}
+impl ::livestore_schema::SchemaType for PlaceGoneOver {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["landed", "dropped", "done"])
     }
 }
 impl ::livestore_schema::SchemaType for PlaceId {
@@ -7115,6 +5421,11 @@ impl ::livestore_schema::SchemaType for PlaceRecordDeclared {
             "flume",
             "host",
         ])
+    }
+}
+impl ::livestore_schema::SchemaType for PlaceTidiedOver {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["landed", "dropped", "done"])
     }
 }
 impl ::livestore_schema::SchemaType for ProfileHeld {
@@ -8255,6 +6566,16 @@ impl ::livestore_schema::SchemaType for WaitHeldOn {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for WaitOpenedOn {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals([
+            "caller",
+            "host",
+            "merge-queue",
+            "person",
+        ])
+    }
+}
 impl ::livestore_schema::SchemaType for Waiting {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
@@ -8315,5 +6636,10 @@ impl ::livestore_schema::SchemaType for Waits {
 impl ::livestore_schema::SchemaType for Words {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for WorkOverOver {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["landed", "dropped", "done"])
     }
 }

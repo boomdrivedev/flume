@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "flume read the move the place waits on its caller for, or, with no `waiting`, that it waits on none; where the move is another than the one it waited on, a hold on the waiting move goes.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "moved"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "waiting": {
+      "$ref": "shared.schema.json#/$defs/waiting"
+    },
+    "moved": {
+      "type": "boolean"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "waiting": {
+        "act": "retry",
+        "stage": "code",
+        "why": "answer",
+        "since": 1764495600,
+        "words": "Which base?",
+        "stalled": false
+      },
+      "moved": false
+    },
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "moved": true
+    }
+  ]
+}

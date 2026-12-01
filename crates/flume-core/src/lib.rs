@@ -66,7 +66,7 @@ pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
 pub use fixes::cause_words;
-pub use held::{location_digest, Commit, Decision};
+pub use held::{location_digest, Commit};
 pub use kinds_lock::{KindsLock, LockOf};
 pub use line::NOT_ITS_AGENT;
 pub use machine::{Asked, Outcome, Refused, Request};
@@ -424,21 +424,105 @@ mod tests {
                     .expect("a material");
             }
         });
-        let mut fields = serde_json::Map::new();
-        fields.insert("request".into(), serde_json::json!(&id));
-        fields.insert("by".into(), serde_json::json!("set up"));
-        fields.insert("record".into(), serde_json::to_value(&held.place).unwrap());
-        fields.insert("priority".into(), serde_json::json!(held.priority));
-        fields.insert("stall_after".into(), serde_json::json!(held.stall_after));
-        if let Some(role) = &held.role {
-            fields.insert("role".into(), serde_json::json!(role));
+        // Its launch's request, its make's outcome, its first stage's
+        // start begun and opened, its stop-short, and the move it waits on
+        // its caller for: the events of a place as far as a test sets it.
+        let mut facts = vec![
+            crate::Commit::of("v1.LaunchAsked")
+                .with("request", &id)
+                .with("by", "set up")
+                .with("record", &held.place)
+                .with("priority", held.priority)
+                .with("stall_after", held.stall_after)
+                .with_some("role", held.role.as_ref())
+                .with("trace", &held.trace),
+            crate::Commit::of("v1.PlaceMade"),
+        ];
+        let stage = &held.stages[0];
+        if let Some(start) = &stage.start {
+            facts.push(
+                crate::Commit::of("v1.EffectBegun")
+                    .with(
+                        "effect",
+                        serde_json::json!({
+                            "act": "start",
+                            "key": "start/3",
+                            "stage": stage.name,
+                            "index": 0,
+                            "identity": start.identity,
+                            "span": start.span.clone().unwrap_or_else(|| "0".repeat(16)),
+                            "account": null,
+                            "mode": null,
+                            "effort": null,
+                            "settings": start.settings.digest(),
+                        }),
+                    )
+                    .with("start", start)
+                    .with("starts", stage.starts),
+            );
+            facts.push(
+                crate::Commit::of("v1.AgentStarted")
+                    .with("effect", "start/3")
+                    .of_start(&held, 0)
+                    .with("opened", false),
+            );
+            if stage.state == flume_seams::StageState::EndedShort {
+                let words = stage
+                    .end
+                    .as_ref()
+                    .and_then(|end| end.words.clone())
+                    .unwrap_or_else(|| "Which base?".into());
+                facts.push(
+                    crate::Commit::of("v1.NeedsSaid")
+                        .with(
+                            "request",
+                            flume_seams::digest_of(b"needs")[..32].to_string(),
+                        )
+                        .of_start(&held, 0)
+                        .with("words", words)
+                        .with("needs", flume_seams::StopKind::NeedsAnswer)
+                        .with(
+                            "made",
+                            flume_seams::Material::new(Vec::<flume_seams::Made>::new()),
+                        ),
+                );
+            }
         }
-        let parts = flume_seams::Parts::whole(&held);
-        let launch = flume_seams::place_event("v1.LaunchAsked", &id, 1, fields, &parts)
-            .expect("the launch's request");
-        let read = flume_seams::place_event("v1.AgentRead", &id, 1, Default::default(), &parts)
-            .expect("its state read");
-        drive.commit(&[launch, read]).expect("the place set up");
+        if stage.start.is_none() && stage.state != flume_seams::StageState::NotReached {
+            // The place's current stage, as waiting for room makes it.
+            if held.current == Some(0) {
+                facts.push(
+                    crate::Commit::of("v1.RoomAwaited")
+                        .of_stage(&held, 0)
+                        .with("room", stage.room.clone().unwrap_or_default()),
+                );
+            }
+            facts.push(
+                crate::Commit::of("v1.StageEnded")
+                    .of_start(&held, 0)
+                    .with("state", stage.state)
+                    .with_some("end", stage.end.as_ref())
+                    .with("counts_cleared", false),
+            );
+        }
+        if let Some(waiting) = &held.waiting {
+            facts.push(
+                crate::Commit::of("v1.WaitingRead")
+                    .with("waiting", waiting)
+                    .with("moved", false),
+            );
+        }
+        let mut events = vec![];
+        for fact in facts {
+            let (name, fields, materials) = fact.into_parts();
+            for (_, bytes) in &materials {
+                store.write_material(&id, bytes).expect("a material");
+            }
+            events.push(
+                flume_seams::place_event(name, &id, 1, fields).expect("an event of the set-up"),
+            );
+        }
+        drive.commit(&events).expect("the place set up");
     }
 
     #[test]

@@ -749,11 +749,14 @@ fn a_credential_the_program_keeps_from_its_hooks() {
         }
     }
     let mut found = vec![];
-    for (_, text) in host.state() {
-        if let Ok(document) = serde_json::from_slice::<Value>(&text) {
-            records(&document, &mut found);
-        }
-    }
+    let held = host
+        .engine()
+        .held(&PlaceId::new(&agent.place))
+        .expect("the place");
+    records(
+        &serde_json::to_value(&held).expect("the place's state"),
+        &mut found,
+    );
     assert_eq!(found.len(), 1, "the start's record");
     let names: Vec<&String> = found[0]["env"]
         .as_object()
@@ -1634,14 +1637,24 @@ fn delivering() -> (
     let id = world
         .begun("build", Some(flume_seams::Deliverable::Commits), "one")
         .expect("build begun");
-    let mut held = world.held(&id).expect("the place");
-    let start = held.stages[0].start.as_mut().expect("a start");
-    start.messages.push(flume_seams::MessageHeld {
-        words: "use the second".into(),
-        at: 10,
-        by: Some("ops".into()),
-        taken_at: None,
-    });
+    let held = world.held(&id).expect("the place");
+    let start = held.stages[0].start.as_ref().expect("a start");
+    world.commit_facts(
+        &id,
+        vec![flume_core::Commit::of("v1.MessageOffered")
+            .with("index", 0)
+            .with("stage", "work")
+            .with("start", start.n)
+            .with(
+                "message",
+                flume_seams::MessageHeld {
+                    words: "use the second".into(),
+                    at: 10,
+                    by: Some("ops".into()),
+                    taken_at: None,
+                },
+            )],
+    );
     let hook = flume::profiles::agent::claude::hook::Start {
         agent: Some(start.identity.to_string()),
         secret: Some(start.secret.0.clone()),
@@ -1649,7 +1662,6 @@ fn delivering() -> (
         stage: Some("work".into()),
         ..Default::default()
     };
-    world.put(held);
     (world, id, hook)
 }
 

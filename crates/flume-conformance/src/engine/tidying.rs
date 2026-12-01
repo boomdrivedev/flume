@@ -311,12 +311,14 @@ fn an_agent_still_working(_: &()) -> Outcome {
     let work = World::identity("notes", "one", "work", 1);
     world.terminal.set_state(&work, AgentState::Working);
     refused(&world.engine.done(&id, false))?;
-    let mut held = world.held(&id).ok_or("no place")?;
-    held.phase = Phase::Over {
-        over: Over::Done,
-        kept: None,
-    };
-    world.put(held);
+    world.held(&id).ok_or("no place")?;
+    world.set_phase(
+        &id,
+        Phase::Over {
+            over: Over::Done,
+            kept: None,
+        },
+    );
     let tidy = tidied(world.engine.tidy(Some(&id)))?;
     ensure!(
         matches!(
@@ -602,10 +604,9 @@ fn the_waking_command_gone(_: &()) -> Outcome {
     // The wake's command died having made the first checkout alone.
     let (blueprints, _) = checkout_at(&world, &id, "blueprints");
     world.place.vanish(&blueprints);
-    let mut held = world.held(&id).ok_or("no place")?;
+    world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
-    held.phase = Phase::Making { by: by.clone() };
-    world.put(held);
+    world.set_phase(&id, Phase::Making { by: by.clone() });
     world.host.end_command(&by);
     world.engine().settle(None);
     ensure!(world.held(&id).is_none(), "the place's held state stands");

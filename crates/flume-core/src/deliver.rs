@@ -26,17 +26,8 @@
 
 use crate::start::Starts;
 use crate::uncarried::{carries, uncarried, ENDED_FIRST, NOT_BY_THE_LIMIT, NOT_RECEIVED};
-use crate::{Commit, Decision, Engine, POLL, QUIET_LIMIT, RECEIVED_WITHIN};
+use crate::{Commit, Engine, POLL, QUIET_LIMIT, RECEIVED_WITHIN};
 use flume_seams::*;
-
-/// The start's prompt read received at `now` in the agent's `record`,
-/// and the start begun then, any dialog it showed gone (35, 38).
-pub(crate) fn received_now(start: &mut StartHeld, record: &str, now: Seconds) {
-    start.prompt.received_at = Some(now);
-    start.record = Some(record.to_string());
-    start.begun_at = Some(now);
-    start.dialog = None;
-}
 
 impl Engine {
     /// Moves the prompt of the start of the stage at `at`, else of the
@@ -103,10 +94,16 @@ impl Engine {
                 if unsettled.is_none() && agent.started(&folder, identity) == Reading::Yes {
                     // Another settle may have ended the start since it was
                     // read: the word is taken only while it still starts.
-                    self.with_start(id, identity, |start, state| {
-                        if start.live && *state == StageState::Starting {
-                            start.dialog = None;
-                            *state = StageState::Started;
+                    self.on_start(id, identity, |held, index| {
+                        let starting = held.stages[index].state == StageState::Starting
+                            && held.stages[index]
+                                .start
+                                .as_ref()
+                                .is_some_and(|start| start.live);
+                        if starting {
+                            vec![Commit::of("v1.AgentReady").of_start(held, index)]
+                        } else {
+                            vec![]
                         }
                     });
                     sent = true;
@@ -154,15 +151,24 @@ impl Engine {
                 return sent;
             }
             if let Received::Received { record } = agent.received(&folder, identity, &prompt.text) {
-                let now = self.host.now();
                 // Another settle may have ended the start since it was
                 // read, its agent read stopped or lost: the receipt is
                 // recorded only while the start still runs, so it never
                 // writes the stage begun over that end (35, 38, 75).
-                self.with_start(id, identity, |start, state| {
-                    if start.live && matches!(*state, StageState::Starting | StageState::Started) {
-                        received_now(start, &record, now);
-                        *state = StageState::Begun;
+                self.on_start(id, identity, |held, index| {
+                    let runs = matches!(
+                        held.stages[index].state,
+                        StageState::Starting | StageState::Started
+                    ) && held.stages[index]
+                        .start
+                        .as_ref()
+                        .is_some_and(|start| start.live);
+                    if runs {
+                        vec![Commit::of("v1.PromptReceived")
+                            .of_start(held, index)
+                            .with("record", &record)]
+                    } else {
+                        vec![]
                     }
                 });
                 return true;
@@ -170,15 +176,12 @@ impl Engine {
             let state = self.state_of(Some(agent.as_ref()), &folder, &start);
             if state == AgentState::Stopped {
                 let end = self.read_out(&held, &start, false);
-                self.end_start(
-                    id,
-                    identity,
-                    |start, state| {
-                        start.live = false;
-                        *state = StageState::Lost;
-                    },
-                    Some(end),
-                );
+                self.on_start(id, identity, |held, index| {
+                    vec![Commit::of("v1.AgentLost")
+                        .of_start(held, index)
+                        .with("live", false)
+                        .with("end", &end)]
+                });
                 return true;
             }
             // A dialog shown before the agent takes its prompt holds the
@@ -225,9 +228,11 @@ impl Engine {
                     let failure =
                         format!("the terminal did not send {identity} its prompt: {reason}");
                     self.never_begun(id, &held, &start, false);
-                    self.decide(id, Commit::of("v1.AgentRead"), |held| {
-                        held.failures.push(failure.clone());
-                        Decision::Commit(())
+                    self.act_on(id, |_| {
+                        (
+                            (),
+                            vec![Commit::of("v1.FailureRead").with("words", &failure)],
+                        )
                     });
                     return true;
                 }
@@ -253,18 +258,12 @@ impl Engine {
             .iter()
             .find(|read| read.stage == start.identity.stage && read.start == start.n)
             .map(|read| Box::new(read.unsettled.clone()));
-        self.end_start(
-            id,
-            &start.identity,
-            |start, state| {
-                if stopped {
-                    start.live = false;
-                }
-                start.dialog = None;
-                *state = StageState::NeverBegun;
-            },
-            Some(end),
-        );
+        self.on_start(id, &start.identity, |held, index| {
+            vec![Commit::of("v1.AgentNeverBegun")
+                .of_start(held, index)
+                .with("stopped", stopped)
+                .with("end", &end)]
+        });
     }
 
     /// Reads whether the agent's program shows a person a dialog before
@@ -292,8 +291,10 @@ impl Engine {
             _ => None,
         };
         if dialog != start.dialog {
-            self.with_start(id, &start.identity, |start, _| {
-                start.dialog.clone_from(&dialog);
+            self.on_start(id, &start.identity, |held, index| {
+                vec![Commit::of("v1.AgentDialog")
+                    .of_start(held, index)
+                    .with_some("dialog", dialog.as_ref())]
             });
         }
         dialog.is_some()
@@ -342,28 +343,23 @@ impl Engine {
         {
             return false;
         }
-        let now = self.host.now();
-        self.decide(id, Commit::of("v1.PromptReceived"), |held| {
+        self.act_on(id, |held| {
             let Some(index) = held.index_of(identity) else {
-                return Decision::Keep(false);
+                return (false, vec![]);
             };
-            let stage = &mut held.stages[index];
-            if stage.state != StageState::NeverBegun {
-                return Decision::Keep(false);
+            let stage = &held.stages[index];
+            if stage.state != StageState::NeverBegun
+                || !stage.start.as_ref().is_some_and(|start| start.live)
+            {
+                return (false, vec![]);
             }
-            let Some(start) = stage.start.as_mut().filter(|start| start.live) else {
-                return Decision::Keep(false);
+            let fact = match &received {
+                Some(record) => Commit::of("v1.PromptReceived")
+                    .of_start(held, index)
+                    .with("record", record),
+                None => Commit::of("v1.AgentReady").of_start(held, index),
             };
-            start.dialog = None;
-            stage.end = None;
-            stage.state = match &received {
-                Some(record) => {
-                    received_now(start, record, now);
-                    StageState::Begun
-                }
-                None => StageState::Started,
-            };
-            Decision::Commit(true)
+            (true, vec![fact])
         })
         .unwrap_or(false)
     }
@@ -384,32 +380,31 @@ impl Engine {
         };
         let mut end = self.read_out(&held, &start, false);
         end.screen = Some(screen.into());
-        self.end_start(
-            id,
-            identity,
-            |start, state| {
-                start.dialog = None;
-                *state = StageState::NeverBegun;
-            },
-            Some(end),
-        );
+        self.on_start(id, identity, |held, index| {
+            vec![Commit::of("v1.AgentNeverBegun")
+                .of_start(held, index)
+                .with("stopped", false)
+                .with("end", &end)]
+        });
     }
 
     /// Records a sending at `now`, if the start has made `made` so far;
     /// false when another act made it first.
-    fn claim_sending(&self, id: &PlaceId, identity: &Identity, made: usize, now: Seconds) -> bool {
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
+    fn claim_sending(&self, id: &PlaceId, identity: &Identity, made: usize, _now: Seconds) -> bool {
+        self.act_on(id, |held| {
             let Some(index) = held.index_of(identity) else {
-                return Decision::Keep(false);
+                return (false, vec![]);
             };
-            let Some(start) = held.stages[index].start.as_mut() else {
-                return Decision::Keep(false);
+            let Some(start) = held.stages[index].start.as_ref() else {
+                return (false, vec![]);
             };
             if start.prompt.sendings.len() != made {
-                return Decision::Keep(false);
+                return (false, vec![]);
             }
-            start.prompt.sendings.push(now);
-            Decision::Commit(true)
+            (
+                true,
+                vec![Commit::of("v1.PromptSent").of_start(held, index)],
+            )
         })
         .unwrap_or(false)
     }

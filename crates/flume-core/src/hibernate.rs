@@ -33,7 +33,7 @@
 use crate::acts::{asked, waited_key, Answering};
 use crate::open_sessions::waits_on_answer;
 use crate::start::{Start, StartReason};
-use crate::{Answer, Commit, Decision, Engine, MESSAGE_BOUND};
+use crate::{Answer, Commit, Engine, MESSAGE_BOUND};
 use flume_seams::*;
 
 /// What a hibernate of a place's current stage finds: the stage's index
@@ -115,7 +115,7 @@ impl Engine {
                 index,
                 ResumedBy::Caller,
                 Some(StartReason::Woken.words()),
-                &|_| true,
+                &|_| Some(vec![]),
             ) {
                 Ok(()) => self.acted(Act::Resume, place),
                 Err(reason) => Answer::refused(reason),
@@ -180,24 +180,27 @@ impl Engine {
             by: answering.by.clone(),
             key: answering.key.clone(),
         };
-        let record = |held: &mut HeldState| -> bool {
-            let Some(end) = held
-                .ends
-                .iter_mut()
-                .find(|end| end.answer.is_none() && end.of.end_key() == key)
-            else {
-                return false;
-            };
-            end.answer = Some(answer.clone());
-            end.claim = None;
-            if let Some(start) = held.stages[index].start.as_mut() {
-                start.answered += 1;
+        let record = |held: &HeldState| -> Option<Vec<Commit>> {
+            held.ends
+                .iter()
+                .find(|end| end.answer.is_none() && end.of.end_key() == key)?;
+            let mut facts = vec![Commit::of("v1.AnswerTaken")
+                .with("key", key.to_string())
+                .with("answer", &answer)];
+            if held.stages[index].start.is_some() {
+                facts.push(
+                    Commit::of("v1.AgentAnswered")
+                        .of_start(held, index)
+                        .with("kept_open", false),
+                );
             }
             let on = HoldOn::Stage {
                 stage: name.clone(),
             };
-            held.holds.retain(|hold| hold.on != on);
-            true
+            if held.holds.iter().any(|hold| hold.on == on) {
+                facts.push(crate::acts::hold_lifted(&on));
+            }
+            Some(facts)
         };
         match self.resume_stage(
             place,
@@ -219,7 +222,7 @@ impl Engine {
             index,
             ResumedBy::Message,
             Some(words.to_string()),
-            &|_| true,
+            &|_| Some(vec![]),
         ) {
             Ok(()) => self.acted(Act::Message, place),
             Err(reason) => Answer::refused(reason),
@@ -240,12 +243,12 @@ impl Engine {
         index: usize,
         by: ResumedBy,
         words: Option<String>,
-        record: &dyn Fn(&mut HeldState) -> bool,
+        record: &dyn Fn(&HeldState) -> Option<Vec<Commit>>,
     ) -> Result<(), String> {
         let room = self.host.room();
         let order = self.queue().next_order();
         let woken = self
-            .decide(place, Commit::of("v1.AgentRead"), |held| {
+            .act_on(place, |held| {
                 if held.phase != Phase::Live
                     || held.current != Some(index)
                     || !matches!(
@@ -253,14 +256,14 @@ impl Engine {
                         StageState::Hibernating | StageState::EndedShort
                     )
                 {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 }
-                if !record(held) {
-                    return Decision::Keep(false);
-                }
-                let stage = &mut held.stages[index];
+                let Some(mut facts) = record(held) else {
+                    return (false, vec![]);
+                };
+                let stage = &held.stages[index];
                 let Some(start) = stage.start.as_ref().filter(|start| !start.live) else {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 };
                 let carry = CarryFrom {
                     start: start.identity.clone(),
@@ -269,15 +272,16 @@ impl Engine {
                     why: None,
                     resumed_by: Some(by),
                 };
-                stage.state = StageState::WaitingForRoom;
-                stage.room = Some(RoomWait {
-                    order,
-                    words: words.clone(),
-                    carry: Some(carry),
-                    ..RoomWait::default()
-                });
-                held.current = Some(index);
-                Decision::Commit(true)
+                facts.push(Commit::of("v1.RoomAwaited").of_stage(held, index).with(
+                    "room",
+                    RoomWait {
+                        order,
+                        words: words.clone(),
+                        carry: Some(carry),
+                        ..RoomWait::default()
+                    },
+                ));
+                (true, facts)
             })
             .unwrap_or(false);
         drop(room);
@@ -326,7 +330,7 @@ impl Engine {
             return None;
         }
         match self.resume_stage(&id, index, ResumedBy::Delivery, None, &|held| {
-            held.stages[index].state == StageState::Hibernating
+            (held.stages[index].state == StageState::Hibernating).then(Vec::new)
         }) {
             Ok(()) => Some(id),
             Err(why) => {
@@ -364,20 +368,19 @@ impl Engine {
     /// again first, since a turn ended then that no settle need have read
     /// (44, 121, 212).
     pub fn settle_on_quiet(&self, place: &PlaceId) -> Answer {
-        self.decide(place, Commit::of("v1.AgentRead"), |held| {
+        self.act_on(place, |held| {
             let Some(index) = held.current else {
-                return Decision::Keep(());
+                return ((), vec![]);
             };
             let declared = held.declared(index);
             if !(declared.conversation && declared.hibernates) {
-                return Decision::Keep(());
+                return ((), vec![]);
             }
-            match held.stages[index].start.as_mut() {
+            match held.stages[index].start.as_ref() {
                 Some(start) if start.live && start.first_quiet.is_some() => {
-                    start.first_quiet = None;
-                    Decision::Commit(())
+                    ((), crate::end::quiet_since(held, index, None))
                 }
-                _ => Decision::Keep(()),
+                _ => ((), vec![]),
             }
         });
         self.settle(Some(place))
@@ -407,30 +410,34 @@ impl Engine {
             ));
         }
         let claimed = self
-            .decide(id, Commit::of("v1.AgentRead"), |held| {
+            .act_on(id, |held| {
                 let Some(start) = current_start(held, due.index, &identity) else {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 };
                 if !start.live || start.hibernated.is_some() {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 }
-                start.hibernated = Some(HibernationHeld {
+                let hibernation = HibernationHeld {
                     since: now,
                     why,
                     account: start.account.as_ref().map(|account| account.name.clone()),
+                };
+                let stage = &held.stages[due.index];
+                let closed = (stage.state == StageState::EndedShort
+                    && stage.end.as_ref().is_some_and(|end| end.closed.is_none()))
+                .then_some(SessionClosed {
+                    at: now,
+                    by: ClosedBy::Hibernated,
+                    ended_at: None,
+                    left_in_pane: false,
                 });
-                let stage = &mut held.stages[due.index];
-                if stage.state == StageState::EndedShort {
-                    if let Some(end) = stage.end.as_mut().filter(|end| end.closed.is_none()) {
-                        end.closed = Some(SessionClosed {
-                            at: now,
-                            by: ClosedBy::Hibernated,
-                            ended_at: None,
-                            left_in_pane: false,
-                        });
-                    }
-                }
-                Decision::Commit(true)
+                (
+                    true,
+                    vec![Commit::of("v1.AgentHibernating")
+                        .of_start(held, due.index)
+                        .with("hibernation", hibernation)
+                        .with_some("closed", closed)],
+                )
             })
             .unwrap_or(false);
         if !claimed {
@@ -448,49 +455,49 @@ impl Engine {
         if close {
             if let Closed::Refused { reason } = self.agent_on(&due.start).close() {
                 self.failed_end(id, identity, &reason);
-                self.decide(id, Commit::of("v1.AgentRead"), |held| {
-                    match current_start(held, due.index, identity) {
-                        Some(start) if start.live => {
-                            start.hibernated = None;
-                            if let Some(end) = held.stages[due.index].end.as_mut() {
-                                if end
-                                    .closed
+                self.act_on(id, |held| match current_start(held, due.index, identity) {
+                    Some(start) if start.live => {
+                        let closed_cleared =
+                            held.stages[due.index].end.as_ref().is_some_and(|end| {
+                                end.closed
                                     .is_some_and(|closed| closed.by == ClosedBy::Hibernated)
-                                {
-                                    end.closed = None;
-                                }
-                            }
-                            Decision::Commit(())
-                        }
-                        _ => Decision::Keep(()),
+                            });
+                        (
+                            (),
+                            vec![Commit::of("v1.HibernationRefused")
+                                .of_start(held, due.index)
+                                .with("closed_cleared", closed_cleared)],
+                        )
                     }
+                    _ => ((), vec![]),
                 });
                 return Err(format!("the agent {identity} did not end: {reason}"));
             }
         }
         let now = self.host.now();
         Ok(self
-            .decide(id, Commit::of("v1.AgentRead"), |held| {
+            .act_on(id, |held| {
                 let Some(start) = current_start(held, due.index, identity) else {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 };
                 if !start.live || start.hibernated.is_none() {
-                    return Decision::Keep(false);
+                    return (false, vec![]);
                 }
-                start.live = false;
-                start.first_quiet = None;
-                start.past_limit = false;
-                start.handing = None;
-                let stage = &mut held.stages[due.index];
-                if stage.state == StageState::EndedShort {
-                    if let Some(closed) = stage.end.as_mut().and_then(|end| end.closed.as_mut()) {
-                        closed.ended_at.get_or_insert(now);
-                    }
-                } else {
-                    stage.state = StageState::Hibernating;
-                    stage.end = None;
-                }
-                Decision::Commit(true)
+                let stage = &held.stages[due.index];
+                let ended_short = stage.state == StageState::EndedShort;
+                let ended_at = stage
+                    .end
+                    .as_ref()
+                    .and_then(|end| end.closed)
+                    .map(|closed| closed.ended_at.unwrap_or(now))
+                    .filter(|_| ended_short);
+                (
+                    true,
+                    vec![Commit::of("v1.AgentHibernated")
+                        .of_start(held, due.index)
+                        .with("ended_short", ended_short)
+                        .with_some("ended_at", ended_at)],
+                )
             })
             .unwrap_or(false))
     }
@@ -553,16 +560,16 @@ pub(crate) fn hibernation_claimed(held: &HeldState) -> bool {
 /// The current stage at `index` and its live start under `identity`, as a
 /// write decides it: none where the place moved on (75).
 fn current_start<'a>(
-    held: &'a mut HeldState,
+    held: &'a HeldState,
     index: usize,
     identity: &Identity,
-) -> Option<&'a mut StartHeld> {
+) -> Option<&'a StartHeld> {
     if held.phase != Phase::Live || held.current != Some(index) {
         return None;
     }
     held.stages[index]
         .start
-        .as_mut()
+        .as_ref()
         .filter(|start| &start.identity == identity)
 }
 

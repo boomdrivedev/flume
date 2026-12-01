@@ -415,10 +415,9 @@ fn the_merge_queue_refuses_the_branch(_: &()) -> Outcome {
 fn a_launch_that_died_while_making(_: &()) -> Outcome {
     let world = World::new();
     let id = spring(&world)?;
-    let mut held = world.held(&id).ok_or("no place")?;
+    world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
-    held.phase = Phase::Making { by: by.clone() };
-    world.put(held);
+    world.set_phase(&id, Phase::Making { by: by.clone() });
     world.engine().settle(None);
     ensure!(
         world.held(&id).is_some(),
@@ -1879,26 +1878,43 @@ fn a_launch_that_died_between_its_writing_and_its_making(_: &()) -> Outcome {
     let (head, onto) = forecast_conflict(&world, &[])?;
     let forecast = world.queue.forecast(REPOSITORY, "train/spring", "main");
     let now = world.host.now();
-    world
-        .engine
-        .decide(&spring, flume_core::Commit::of("v1.ForecastRead"), |held| {
-            held.forecast = Some(ForecastHeld {
-                at: now,
-                forecast: forecast.clone(),
-            });
-            held.fixes.push(BaseFix {
-                number: 1,
-                name: "spring-1".into(),
-                place: mend_fix(1).into(),
-                cause: FixCause::Forecast {
-                    head: head.clone(),
-                    onto: onto.clone(),
+    // The fix began, an effect of its base place, and the core stopped
+    // before it launched it: its beginning stands with no outcome.
+    let fix = BaseFix {
+        number: 1,
+        name: "spring-1".into(),
+        place: mend_fix(1).into(),
+        cause: FixCause::Forecast {
+            head: head.clone(),
+            onto: onto.clone(),
+        },
+        launched: now,
+        ended: FixEnded::Live,
+    };
+    world.commit_facts(
+        &spring,
+        vec![
+            flume_core::Commit::of("v1.ForecastRead").with(
+                "forecast",
+                ForecastHeld {
+                    at: now,
+                    forecast: forecast.clone(),
                 },
-                launched: now,
-                ended: FixEnded::Live,
-            });
-            flume_core::Decision::Commit(())
-        });
+            ),
+            flume_core::Commit::of("v1.EffectBegun")
+                .with(
+                    "effect",
+                    serde_json::json!({"act": "launch-fix", "key": "launch-fix/90", "number": 1, "name": "spring-1"}),
+                )
+                .with("fix", &fix),
+        ],
+    );
+    ensure!(
+        world
+            .held(&spring)
+            .is_some_and(|held| held.effects.contains_key("launch-fix/90")),
+        "the fix begun is no effect open"
+    );
     ensure!(world.held(&mend_fix(1)).is_none(), "the fix stands");
     world.engine().settle(None);
     let brief = brief_of(&world, &mend_fix(1))?;
@@ -1909,6 +1925,11 @@ fn a_launch_that_died_between_its_writing_and_its_making(_: &()) -> Outcome {
     let held = world.held(&spring).ok_or("no base place")?;
     ensure_eq!(held.fixes.len(), 1, "the fixes the base place holds");
     ensure_eq!(held.fixes[0].ended, FixEnded::Live, "the fix's end");
+    ensure!(
+        !held.effects.contains_key("launch-fix/90"),
+        "the fix's launch left its effect open: {:?}",
+        held.effects
+    );
     Ok(())
 }
 

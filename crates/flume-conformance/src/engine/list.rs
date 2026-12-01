@@ -146,16 +146,13 @@ fn copied(world: &World, from: &PlaceId, repository: &str, name: &str) -> Result
         materials.location = location.clone();
     });
     held.place.id = PlaceId::new(held.place.materials.location.clone());
-    let id = held.place.id.clone();
-    world.put(held);
-    Ok(id)
+    Ok(world.copy_place(from, held))
 }
 
-/// The place's held state set to `phase`, as the core would leave it.
+/// The place standing in `phase`, by the events that put it there.
 fn phased(world: &World, id: &PlaceId, phase: Phase) -> Outcome {
-    let mut held = world.held(id).ok_or("no place")?;
-    held.phase = phase;
-    world.put(held);
+    world.held(id).ok_or("no place")?;
+    world.set_phase(id, phase);
     Ok(())
 }
 
@@ -886,19 +883,26 @@ fn every_long_word_left_to_status(_: &()) -> Outcome {
     let held = World::id("fix", "held");
     world.settle(&held);
     let unready = world.begun("notes", Some(Deliverable::Commits), "unready")?;
-    let mut state = world.held(&unready).ok_or("no notes place")?;
-    state.readiness.steps.push(ReadyStep {
+    let mut readiness = world.held(&unready).ok_or("no notes place")?.readiness;
+    readiness.steps.push(ReadyStep {
         step: "setup".into(),
         passed: false,
         words: "no toolchain".into(),
     });
-    world.put(state);
+    world.commit_facts(
+        &unready,
+        vec![flume_core::Commit::of("v1.ReadinessRan").with("readiness", readiness)],
+    );
     let failed = begun_fix(&world, "failed")?;
-    let mut state = world.held(&failed).ok_or("no fix")?;
-    state.submission.verdict = Some(Verdict::Failed {
-        words: "check failed".into(),
-    });
-    world.put(state);
+    world.commit_facts(
+        &failed,
+        vec![flume_core::Commit::of("v1.SubmissionDecided").with(
+            "verdict",
+            Verdict::Failed {
+                words: "check failed".into(),
+            },
+        )],
+    );
     let worded = begun_fix(&world, "worded")?;
     world
         .agent

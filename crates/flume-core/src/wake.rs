@@ -44,8 +44,8 @@ use crate::message::{is_message_key, sent};
 use crate::standing::Standing;
 use crate::start::Starts;
 use crate::{
-    what_ended, AddressStatus, Answer, Commit, Decision, Engine, PendingEnd, PendingMessage,
-    RoleStatus, StandingRoleStatus, Woke,
+    what_ended, AddressStatus, Answer, Commit, Engine, PendingEnd, PendingMessage, RoleStatus,
+    StandingRoleStatus, Woke,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -243,9 +243,11 @@ impl Engine {
             }
         }
         if unwoken != held.unwoken {
-            self.decide(id, Commit::of("v1.RoleUnwoken"), |held| {
-                held.unwoken = unwoken.clone();
-                Decision::Commit(())
+            self.act_on(id, |_| {
+                (
+                    (),
+                    vec![Commit::of("v1.RoleUnwoken").with("unwoken", &unwoken)],
+                )
             });
         }
     }

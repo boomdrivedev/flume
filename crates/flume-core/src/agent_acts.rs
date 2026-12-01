@@ -12,7 +12,7 @@
 use crate::prompt::{addressed, group_text, listed_names};
 use crate::reading::find_group;
 use crate::start::Starts;
-use crate::{Act, Answer, Commit, Decision, Engine, KEEP_OPEN, POLL};
+use crate::{Act, Answer, Commit, Engine, KEEP_OPEN, POLL};
 use flume_seams::*;
 
 /// How long a stop-short its agent makes in its session after taking an
@@ -98,17 +98,6 @@ impl Engine {
         }
         let stream = &held.place.stream.name;
         let addressee = to.map(|to| addressed(to, stream));
-        // The agent's request, committed before anything acts on it
-        // (design 4).
-        let said = Commit::of("v1.NeedsSaid")
-            .with("stage", &held.stages[index].name)
-            .with("start", start.n)
-            .with("words", words)
-            .with("needs", kind)
-            .with("addressee", &addressee);
-        if let Err(why) = self.commit_request(&held.place.id, said) {
-            return Answer::refused(why);
-        }
         if let Some(addressee) = &addressee {
             if !start.may_name.contains(addressee) {
                 let to = to.unwrap_or_default();
@@ -123,6 +112,9 @@ impl Engine {
                     )
                 });
             }
+        }
+        if !held.stages[index].state.running() {
+            return Answer::refused(format!("the stage of {identity} is not running"));
         }
         let id = held.place.id.clone();
         let made = self.stage_made(&held, &start);
@@ -145,36 +137,21 @@ impl Engine {
                     _ => None,
                 },
             );
-        let now = self.host.now();
-        let taken = self
-            .decide(&id, Commit::of("v1.AgentRead"), |held| {
-                let Some(index) = held.index_of(&start.identity) else {
-                    return Decision::Keep(false);
-                };
-                let stage = &mut held.stages[index];
-                if !stage.state.running() {
-                    return Decision::Keep(false);
-                }
-                if let (Some(record), Some(start)) = (&receipt, stage.start.as_mut()) {
-                    if start.prompt.received_at.is_none() {
-                        crate::deliver::received_now(start, record, now);
-                    }
-                }
-                stage.state = StageState::EndedShort;
-                stage.end = Some(StageEnd {
-                    words: Some(words.to_string()),
-                    needs: Some(kind),
-                    addressee: addressee.clone(),
-                    made: made.clone().into(),
-                    group: start.group.clone(),
-                    open_until,
-                    ..StageEnd::default()
-                });
-                Decision::Commit(true)
-            })
-            .unwrap_or(false);
-        if !taken {
-            return Answer::refused(format!("the stage of {identity} is not running"));
+        // The agent's request, committed before anything acts on it, its
+        // stage ended short with its words, the lines it made, its group
+        // and until when it is kept open (design 4).
+        let made: flume_seams::Material<Vec<Made>> = made.into();
+        let said = Commit::of("v1.NeedsSaid")
+            .of_start(&held, index)
+            .with("words", words)
+            .with("needs", kind)
+            .with_some("addressee", addressee.as_ref())
+            .with("made", &made)
+            .with_some("group", start.group.as_ref())
+            .with_some("open_until", open_until)
+            .with_some("record", receipt.as_ref());
+        if let Err(why) = self.commit_request(&id, said) {
+            return Answer::refused(why);
         }
         self.acted(Act::Needs, &id)
     }

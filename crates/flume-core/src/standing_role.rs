@@ -25,7 +25,7 @@
 //! keeps its own meaning, a standing agent flume did not open (132).
 
 use crate::prompt::asks;
-use crate::{Bound, Commit, Decision, Engine};
+use crate::{Bound, Commit, Engine};
 use flume_seams::*;
 
 /// Whether `kind` is a standing role's kind: one stage, a conversation
@@ -177,17 +177,13 @@ impl Engine {
         }
         let first = &held.place.materials.kind.stages[0];
         if held.hold_on(&first.name).is_some() || first.waits {
-            self.decide(id, Commit::of("v1.AgentRead"), |held| {
-                held.stages[0].state = StageState::OnHold;
-                Decision::Commit(())
+            self.act_on(id, |held| {
+                ((), vec![Commit::of("v1.StageOnHold").of_stage(held, 0)])
             });
         } else {
             self.start_stage(id, 0, None);
         }
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
-            held.phase = Phase::Live;
-            Decision::Commit(())
-        });
+        self.act_on(id, |_| ((), vec![Commit::of("v1.PlaceMade")]));
         self.held(id)
             .ok_or_else(|| format!("the place {id} was removed while it was woken"))
     }
@@ -253,8 +249,9 @@ impl Engine {
                 }
             })
             .collect();
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
-            for (checkout, outcome) in held.place.checkouts.iter_mut().zip(&outcomes) {
+        self.act_on(id, |held| {
+            let mut checkouts = held.place.checkouts.clone();
+            for (checkout, outcome) in checkouts.iter_mut().zip(&outcomes) {
                 match outcome {
                     Ok((revision, from)) => {
                         checkout.revision = revision.clone();
@@ -265,7 +262,10 @@ impl Engine {
                     Err(unmoved) => checkout.unmoved = Some(unmoved.clone()),
                 }
             }
-            Decision::Commit(())
+            (
+                (),
+                vec![Commit::of("v1.CheckoutsMoved").with("checkouts", checkouts)],
+            )
         });
     }
 }

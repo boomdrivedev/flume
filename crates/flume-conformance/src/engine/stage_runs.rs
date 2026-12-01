@@ -117,11 +117,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_delivered_stages_retry_starts_afresh,
         },
         Scenario {
-            name: "end: a stage written before it kept its count counts from its next start, as flume did",
-            cites: &["25", "49"],
-            run: a_stage_written_before_counts_from_its_next_start,
-        },
-        Scenario {
             name: "end: S131, a fix round whose agent makes no commit is not delivered, and the caller's retry of the submission submits the same head with no agent started",
             cites: &["25", "49", "112", "131", "S52"],
             run: a_fix_round_counts_only_what_follows,
@@ -1012,57 +1007,6 @@ fn a_delivered_stages_retry_starts_afresh(_: &()) -> Outcome {
         words.contains("change written") && words.contains("since the stage started"),
         "the words name not the change it lacks: {words}"
     );
-    Ok(())
-}
-
-fn a_stage_written_before_counts_from_its_next_start(_: &()) -> Outcome {
-    let world = World::new();
-    world.queue.plan_submits(vec![Plan::Hold]);
-    let id = fix_begun(&world, "one")?;
-    let first = World::identity("fix", "one", "code", 1);
-    world.terminal.set_state(&first, AgentState::Working);
-    world.commit("fix/one", &["fix.rs"]);
-    asks(&world, &id, &first, 0, COMMITTED_ASKS)?;
-    // The document as a flume before stages kept their count wrote it.
-    let read = world.held(&id).ok_or("no held state")?;
-    let mut json = serde_json::to_value(&read).map_err(|error| error.to_string())?;
-    let code = &mut json["stages"][0];
-    code.as_object_mut().ok_or("a stage")?.remove("counts");
-    code["start"]
-        .as_object_mut()
-        .ok_or("a start")?
-        .remove("counts");
-    let mut before: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
-    before.place = read.place.clone();
-    before.stages[0].start.clone_from(&read.stages[0].start);
-    if let Some(start) = before.stages[0].start.as_mut() {
-        start.counts = None;
-    }
-    ensure_eq!(before.stages[0].counts, None, "code's count written before");
-    world.put(before);
-    retried(&world, &id, "code", COMMITTED_ANSWER)?;
-    world.settle(&id);
-    let code = stage_held(&world, &id, 0)?;
-    ensure_eq!(
-        code.state,
-        StageState::Begun,
-        "code, counting from the retry's start"
-    );
-    ensure_eq!(
-        (
-            code.counts.map(|counts| counts.start),
-            code.start.and_then(|start| start.counts)
-        ),
-        (Some(2), None),
-        "code's count and its retry's"
-    );
-    let second = World::identity("fix", "one", "code", 2);
-    let words = stop_words(&world, &second).ok_or("the agent was not sent back")?;
-    ensure!(
-        words.contains("commits"),
-        "the words name not commits: {words}"
-    );
-    ensure_eq!(world.queue.log.count("submit"), 0, "submissions");
     Ok(())
 }
 

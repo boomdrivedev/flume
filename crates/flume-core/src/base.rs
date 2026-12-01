@@ -7,8 +7,8 @@
 //! is submitted by name on its caller's retry once none of them is live,
 //! and its outcome is read from the merge queue's record of its branch.
 
-use crate::fixes::{decide, Found};
-use crate::{Commit, Decision, Engine};
+use crate::fixes::{plan, Found};
+use crate::{Commit, Engine};
 use flume_seams::*;
 
 /// Whether a place of `kind` is a base place: its kind lands and has no
@@ -112,21 +112,35 @@ impl Engine {
     ) -> Result<HeldState, String> {
         let place = &held.place;
         let id = &place.id;
-        let revision = match queue.open(&place.materials.repository, &place.branch, &place.base) {
-            BranchOpened::Made { revision } => revision,
+        // The open, an effect of the place begun before the merge queue is
+        // asked, and concluded by its outcome or its failure (design 5).
+        let key = self
+            .begin(
+                id,
+                EffectAct::OpenBranch {
+                    branch: place.branch.clone(),
+                },
+                vec![],
+            )
+            .ok_or_else(|| self.refusal_of(id))?;
+        match queue.open(&place.materials.repository, &place.branch, &place.base) {
+            BranchOpened::Made { revision } => {
+                self.end_effect(
+                    id,
+                    &key,
+                    Commit::of("v1.BranchOpened").with("revision", &revision),
+                    vec![],
+                );
+            }
             BranchOpened::Refused { reason } => {
+                self.fail(id, &key, &reason, vec![]);
                 self.remove_place(id);
                 return Err(format!(
                     "the merge queue would not open the branch {} from {}: {reason}",
                     place.branch, place.base
                 ));
             }
-        };
-        self.decide(id, Commit::of("v1.AgentRead"), |held| {
-            held.place.base_revision = revision.clone();
-            held.phase = Phase::Live;
-            Decision::Commit(())
-        });
+        }
         self.held(id)
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
@@ -174,34 +188,33 @@ impl Engine {
         let now = self.host.now();
         let limit = self.defaults.send_backs;
         let place_of = self.fix_place_of(&held);
-        let number = self.decide_as(
-            id,
-            |held| {
-                if held.phase != Phase::Live {
-                    return Decision::Keep(None);
-                }
-                if !held
-                    .forecast
-                    .as_ref()
-                    .is_some_and(|was| same_forecast(&was.forecast, &forecast))
-                {
-                    held.forecast = Some(ForecastHeld {
+        let number = self.act_on(id, |held| {
+            if held.phase != Phase::Live {
+                return (None, vec![]);
+            }
+            let mut facts = vec![];
+            if !held
+                .forecast
+                .as_ref()
+                .is_some_and(|was| same_forecast(&was.forecast, &forecast))
+            {
+                facts.push(Commit::of("v1.ForecastRead").with(
+                    "forecast",
+                    ForecastHeld {
                         at: now,
                         forecast: forecast.clone(),
-                    });
-                }
-                let number = found
-                    .as_ref()
-                    .and_then(|found| decide(held, found, limit, now, &place_of));
-                Decision::Commit(number)
-            },
-            |number, next| match number {
-                // The fix, an effect of its base place begun before it is
-                // launched (203; design 3).
-                Some(number) => crate::fixes::fix_begun(next, *number),
-                None => Commit::of("v1.ForecastRead"),
-            },
-        );
+                    },
+                ));
+            }
+            // The fix, an effect of its base place begun before it is
+            // launched (203; design 3).
+            let (number, planned) = match &found {
+                Some(found) => plan(held, found, limit, now, &place_of).facts(),
+                None => (None, vec![]),
+            };
+            facts.extend(planned);
+            (number, facts)
+        });
         if let (Some(Some(number)), Some(found)) = (number, &found) {
             self.launch_fix(id, number, Some(found));
         }

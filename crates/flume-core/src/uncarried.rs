@@ -10,8 +10,8 @@
 //! caller is waited on and no bound of the kind's counted (31, 35, 112,
 //! 213).
 
-use crate::start::{StartReason, Starts};
-use crate::{Commit, Decision, Engine};
+use crate::start::StartReason;
+use crate::{Commit, Engine};
 use flume_seams::*;
 
 /// What happened to a carried start whose agent stopped before it said it
@@ -106,17 +106,17 @@ impl Engine {
         words: &str,
     ) -> bool {
         let now = self.host.now();
-        let Some(words) = self.decide(id, Commit::of("v1.StartUncarried"), |held| {
+        let _ = now;
+        let Some(words) = self.act_on(id, |held| {
             if let Some(read) = uncarried(held, start) {
-                return Decision::Keep(read.to_string());
+                return (read.to_string(), vec![]);
             }
-            held.uncarried.push(UncarriedStart {
-                stage: held.stages[index].name.clone(),
-                start: start.n,
-                at: now,
-                words: words.to_string(),
-            });
-            Decision::Commit(words.to_string())
+            (
+                words.to_string(),
+                vec![Commit::of("v1.StartUncarried")
+                    .of_start(held, index)
+                    .with("words", words)],
+            )
         }) else {
             return false;
         };
@@ -136,25 +136,16 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.decide(id, Commit::of("v1.StartUncarried"), |held| {
-                let Some(at) = held.index_of(identity) else {
-                    return Decision::Keep(());
-                };
-                let stage = &mut held.stages[at];
-                if let Some(start) = stage.start.as_mut() {
-                    start.live = false;
-                    start.first_quiet = None;
-                    start.past_limit = false;
-                }
-                stage.state = StageState::WaitingForRoom;
-                stage.end = None;
-                stage.room = Some(RoomWait {
-                    order,
-                    words: again.clone(),
-                    carry: carry.clone(),
-                    ..RoomWait::default()
-                });
-                Decision::Commit(())
+            self.on_start(id, identity, |held, at| {
+                vec![Commit::of("v1.StageRequeued").of_start(held, at).with(
+                    "room",
+                    RoomWait {
+                        order,
+                        words: again.clone(),
+                        carry: carry.clone(),
+                        ..RoomWait::default()
+                    },
+                )]
             });
         }
         self.start_stage(id, index, again);
