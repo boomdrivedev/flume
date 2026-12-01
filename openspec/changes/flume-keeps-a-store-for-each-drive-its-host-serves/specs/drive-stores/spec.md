@@ -6,9 +6,9 @@ flume's store for each drive that its host serves: flume host leads it, brings i
 
 ## ADDED Requirements
 
-### Requirement: An unattached host serves one drive of its own
+### Requirement: A host that is not attached serves one drive, local
 
-Until flume reads `host.toml`, every place SHALL go to one drive of the host's own, `local`, whose store is `flume_local` (`a-store-syncs-only-through-boomdrive-cloud`). The store SHALL have no backend, and nothing of it SHALL leave the host.
+On a host that is not attached, every place SHALL go to one drive, the host's own, with the id `local`, whose store is `flume_local`, as sluice's is `sluice_local` (`a-host-that-is-not-attached-serves-one-drive-named-local`, `a-store-syncs-only-through-boomdrive-cloud`). The store SHALL have no backend, and nothing of it SHALL leave the host.
 
 #### Scenario: Every place in one store
 

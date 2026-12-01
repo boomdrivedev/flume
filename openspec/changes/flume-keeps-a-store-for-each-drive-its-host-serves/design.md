@@ -19,6 +19,7 @@ This design relies on these claims:
 - `a-stores-schema-holds-one-file-for-each-event-with-its-permission`, which is proposed and which weir's generator holds the schema to: one file for each event, its permission at its root (decisions 1, 3).
 - `the-shared-framework-is-livestore-and-effect`: the store is a LiveStore store, on the host through LiveStore's Rust client. flume has no TypeScript, so it takes no Effect (decision 6).
 - `a-store-syncs-only-through-boomdrive-cloud` and `no-open-source-tool-needs-the-cloud`: the store has no backend, and flume works the same with no cloud (decision 7).
+- `a-host-that-is-not-attached-serves-one-drive-named-local`, which is proposed, by sluice's S1, for the whole system: a host that is not attached serves one drive, `local`, so flume's store is `flume_local` as sluice's is `sluice_local` (decision 7).
 - `a-persons-decision-is-kept-by-the-tool-that-asks`: a place's questions and the answers that flume took are flume's to keep (decision 2). The answer that a person signs on a device of theirs comes with the rail's answer in wave 2.
 - `the-cloud-learns-flumes-status-from-flumes-store` and `a-places-end-reaches-the-cloud-as-an-event-in-flumes-store`: the store holds what status gives of each place and each end of it, as events in the order flume made them (decisions 2, 8).
 - `a-store-has-one-audience-and-a-share-is-a-drive-or-an-item` and `a-tools-store-holds-no-repository-content`: each event names one permission, and no event holds a path, a file of a repository or a terminal's bytes (decisions 2, 3, 4).
@@ -39,7 +40,7 @@ This design relies on these claims:
 
 The design departs from none.
 
-It proposes four decisions to Boom, each caused by `each-tool-keeps-its-own-store-for-each-drive`: `flume-host-brings-flumes-store-into-line-with-the-held-state` (decision 8), `an-unattached-host-keeps-one-drive-of-its-own-named-local` (decision 7), `a-place-is-named-in-flumes-store-by-its-trace` (decision 4) and `flumes-events-name-the-permissions-a-host-a-planner-and-an-operator-hold` (decision 3).
+It proposes three decisions to Boom, each caused by `each-tool-keeps-its-own-store-for-each-drive`: `flume-host-brings-flumes-store-into-line-with-the-held-state` (decision 8), `a-place-is-named-in-flumes-store-by-its-trace` (decision 4) and `flumes-events-name-the-permissions-a-host-a-planner-and-an-operator-hold` (decision 3).
 
 ## Goals / Non-Goals
 
@@ -168,13 +169,15 @@ flume host opens the store on its tokio runtime at its start. The profile holds 
 
 This is the one module of flume that names LiveStore's store. `flume-events` names `livestore-schema` for the derive that weir's generated Rust uses.
 
-### 7. Each drive the host serves, and the host's own drive
+### 7. A host that is not attached serves one drive, `local`
 
-A place goes to the store of the drive whose repositories hold the place's repository. Until flume reads `host.toml`, the host is a drive of its own (`a-store-syncs-only-through-boomdrive-cloud`). Its id is `local`, so its store is `flume_local`, in the store id's form that the cloud gives (`<store>_<drive>`). The word `local` can never be a cloud drive's id, so the store can never meet a cloud drive's store. One function of the core, `drive_of`, gives every place the drive `local`. W2, W3 and F2 give it the drives of `host.toml`, and W3 gives the one way that each tool opens its store for a drive. That change takes this store's id and folder into weir's way, so F1's choice stays in `drive_of` and the profile's folder alone.
+flume names the drive of a host that is not attached as sluice does, so the two tools agree with no call between them (`a-host-that-is-not-attached-serves-one-drive-named-local`). Such a host is one drive, its own, with the id `local` (`a-store-syncs-only-through-boomdrive-cloud`). flume's store for it is `flume_local`, as sluice's is `sluice_local`: the store's name, an underscore and the drive's id (`a-store-of-a-drive-is-named-by-its-store-and-its-drive`). A drive id of the cloud is a UUID, so `local` names no drive of the cloud.
 
-The store has no backend. No release of flume offers version 1 to the cloud, since nothing syncs (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
+One function of the core, `drive_of`, gives the drive of a place's repository. On a host that is not attached, it gives `local` for every repository. Once `host.toml` names the host's drives (W2, F2), `drive_of` is the one place of flume's that reads them, and W3 gives the one way that each tool opens its store, its id and its folder. A host that attaches keeps `flume_local` with what it holds, and the stores of its drives are stores of their own.
 
-Alternatives: one store for each repository, which is not a drive. An id made at random on the host, which tells a reader nothing and buys nothing while no store syncs. Waiting for `host.toml`, which F1 does not rest on.
+The store has no backend, and nothing of it leaves the host. No release of flume offers version 1 to the cloud, since nothing syncs (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
+
+Alternatives: a drive for each repository. A drive holds many repositories, and the page reads one store of flume's for a drive. The host's own id. A host that is not attached has no key, and so no id. Reading `host.toml` here. W2's crate is its one reader.
 
 ### 8. flume host brings the store into line with the held state
 
