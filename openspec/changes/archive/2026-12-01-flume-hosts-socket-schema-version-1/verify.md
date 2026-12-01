@@ -1,10 +1,14 @@
 # Verify
 
-The change `flume-hosts-socket-schema-version-1` on `change/flume-hosts-socket-schema-version-1` at `8e926bec`, cut from `main`.
+The change `flume-hosts-socket-schema-version-1` on `change/flume-hosts-socket-schema-version-1` at `dacb16e4`, cut from `main` at `644664f1`.
+
+The change was already archived at `dacb16e4` when this verify began, as `openspec/changes/archive/2026-12-01-flume-hosts-socket-schema-version-1/`, its spec applied to `openspec/specs/host-socket-schema/spec.md`. The tree at `dacb16e4` is the tree at `d9e34b2b`, the change's first archive: the send-back of #194 on main's `flume:tools` left no change in it.
 
 ## The whole checks
 
-`sluice exec main`, once, as the branch stands: **passed**, 51 tasks, recorded under their keys for `8e926be`. They are the `check-fast` and `check-tools` layers that `.config/sluice.toml` requires of `main`, `flume:tools` among them.
+`sluice exec main`, once, as the branch stands: **passed**, 51 tasks, 50 replayed from results recorded under their keys, and 1 result recorded under its key for `dacb16e`. They are the `check-fast` and `check-tools` layers that `.config/sluice.toml` requires of `main`. `flume:tools` is among the replayed, so this run did not run the stand-in's walkthroughs again, and the herdr race that sent #194 back was not tried again here. The race is left to its own fix on main (`91c7de9e`).
+
+The gate ran with the host's sluice, 0.112.4. The devenv shell's sluice, 0.110.0, refused the host's `~/.config/sluice/config.toml` (`unknown field daemon`) and ran no check.
 
 The new project's tasks:
 
@@ -14,19 +18,24 @@ The new project's tasks:
 | `host-socket:lint` | passed |
 | `host-socket:test` | passed: `version_one_holds_the_capacity_alone`, `the_generated_rust_is_what_weir_writes`, `each_example_reads_through_its_type_and_its_schema`, `the_schema_takes_each_range_and_refuses_beyond_it`, `the_capacity_is_closed` |
 
-`root:format`, `root:layers`, `root:specs` (58 items, 0 failed), `root:changes` and `site:build` also passed, the checks that tasks 1.1, 2.3 and 3.1 name.
+`root:format`, `root:layers`, `root:specs`, `root:changes` and `site:build` also passed, the checks that tasks 1.1, 2.3 and 3.1 name.
 
 ## OpenSpec
 
+With the change archived, OpenSpec finds no change by its name in the place: `openspec instructions apply --change flume-hosts-socket-schema-version-1 --json` gives `change_error`, `Change 'flume-hosts-socket-schema-version-1' not found`, and `openspec list` gives `No active changes found`. Each command ran again on a scratch copy of `openspec/`, the change put back under `openspec/changes/` and its spec taken out of `openspec/specs/`:
+
 - `openspec instructions apply --change flume-hosts-socket-schema-version-1 --json`: state `all_done`, 8 of 8 tasks done.
 - `openspec validate flume-hosts-socket-schema-version-1 --strict`: `Change 'flume-hosts-socket-schema-version-1' is valid`.
+- `openspec archive flume-hosts-socket-schema-version-1 --yes`: `+ 7` requirements to `host-socket-schema`, archived as `2026-12-01-flume-hosts-socket-schema-version-1`. Its `openspec/specs/` and its archive are the same, byte for byte, as the branch's at `dacb16e4`, this report aside.
+
+In the place, `openspec validate host-socket-schema --type spec --strict`: `Specification 'host-socket-schema' is valid`.
 
 ## The spec `host-socket-schema` against the work
 
 | requirement | scenario | held by |
 |---|---|---|
 | The socket's schema is one folder in a store's form | weir reads the schema | `crates/flume-host-socket/schema/v1/`, `Capacity.schema.json` with `x-permission` at its root and `shared.schema.json`. `weir_schema::check` and `check_schema` in the store form refuse nothing (`tests/generated.rs`, `tests/schema.rs`) |
-| The socket's Rust is what weir's generator writes from its schema | Alike | `the_generated_rust_is_what_weir_writes` finds no difference between `src/generated/` and what weir at `def4ff55` writes |
+| The socket's Rust is what weir's generator writes from its schema | Alike | `the_generated_rust_is_what_weir_writes` finds no difference between `src/generated/` and what weir writes |
 | | A file changed by hand | the same test changes the last byte of a copy of `v1.rs` and holds that the one difference names `v1.rs` |
 | Version 1 holds the host's capacity alone | The capacity and its permission | `version_one_holds_the_capacity_alone`: versions `[1]`, messages `["Capacity"]`, `v1.Capacity`, `fw.host.report`, the host's and the stream's required fields |
 | A count, a bound, a room and a priority are integers in their ranges | A full host | `the_schema_takes_each_range_and_refuses_beyond_it`, `full()` |
@@ -39,12 +48,11 @@ The new project's tasks:
 
 ## The design and the tasks against the work
 
-- Decision 1 and task 1.1: the crate `flume-host-socket` is at the workspace's version, edition and licence, with `publish = false`, `doctest = false`, `livestore-schema`, and `weir-schema` and `jsonschema` as dev-dependencies, each with a comment. It is in `Cargo.toml`'s `members` and in `Cargo.lock`. `.moon/workspace.yml` lists it as `host-socket`, and its `moon.yml` has the inputs that `crates/flume-events/moon.yml` declares, for its own folder. `lib.rs` names the two claims and no tool.
-- Decision 3: the ranges, the 16 streams, the 1 to 64 characters, the `stream` definition in `shared.schema.json`, and the two examples are as the design's table gives them. Each integer is an `i64` and no newtype.
-- Decision 4 and task 2.3: `lib.rs` takes the generated Rust under `#[rustfmt::skip]`, and `treefmt.nix` excludes `crates/flume-host-socket/src/generated/*` with its reason.
-- Decision 6: no file under `crates/flume-events/` changes, and no spec that the change beside this one changes.
+- Task 1.1: the crate `flume-host-socket` is at the workspace's version, edition and licence, with `publish = false`, `doctest = false`, `livestore-schema`, and `weir-schema` and `jsonschema` as dev-dependencies, each with a comment. It is in `Cargo.toml`'s `members` and in `Cargo.lock`. `.moon/workspace.yml` lists it as `host-socket`, and its `moon.yml` has `format`, `lint` and `test`, each in `check-fast`, with the inputs that `crates/flume-events/moon.yml` declares, for its own folder. `lib.rs` names the two claims and no tool.
+- Tasks 2.1 to 2.6: the schema, its ranges, the 16 streams, the 1 to 64 characters, the `stream` definition in `shared.schema.json` and the two examples are as design 3 gives them. `lib.rs` takes the generated Rust under `#[rustfmt::skip]`, and `treefmt.nix` excludes `crates/flume-host-socket/src/generated/*` with its reason (design 4).
 - Task 3.1: `README.md`, `CLAUDE.md` and `site/src/content/docs/architecture/overview.md` name `flume-host-socket` (`host-socket`), and none names a cloud's product.
+- Design 6: no file under `crates/flume-events/` changes.
 
 ## Outcome
 
-The whole checks pass, OpenSpec reads every task done and the change valid, and the work meets each requirement and scenario of `host-socket-schema`. The change is ready to archive.
+The whole checks pass, OpenSpec reads every task done and the change valid, and the work meets each requirement and scenario of `host-socket-schema`. The change is archived at `dacb16e4` as OpenSpec's own archive writes it, so this verify archives nothing anew.
