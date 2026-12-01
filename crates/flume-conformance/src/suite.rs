@@ -58,6 +58,11 @@ pub fn every() -> Vec<Cited> {
             .map(Scenario::cited),
     );
     every.extend(
+        drive::scenarios::<FakeDriveStoreHarness>()
+            .iter()
+            .map(Scenario::cited),
+    );
+    every.extend(
         history::scenarios::<FakeHistoryHarness>()
             .iter()
             .map(Scenario::cited),
