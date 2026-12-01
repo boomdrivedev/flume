@@ -417,10 +417,9 @@ fn delivered(name: &str) -> String {
 /// The tidied documents standing on the host.
 fn tidied(world: &World) -> Vec<HeldState> {
     world
-        .store
-        .read_every()
+        .engine
+        .every_place()
         .into_iter()
-        .map(|read| read.state)
         .filter(|held| matches!(held.phase, Phase::Tidied { .. }))
         .collect()
 }
@@ -497,7 +496,7 @@ fn an_agent_killed(_: &()) -> Outcome {
     ensure_eq!(ends.len(), 1, "ends recorded");
     ensure!(
         matches!(&ends[0].end.of, EndOf::Stage { state: StageState::Lost, end, .. }
-            if end.last_words.as_deref() == Some("I was cut off")),
+            if end.last_words.as_ref().map(|words| words.value().as_str()) == Some("I was cut off")),
         "the lost end carries no reading: {:?}",
         ends[0].end.of
     );
@@ -1209,6 +1208,7 @@ fn clear_calls(world: &World) {
         &world.queue.log,
         &world.resolver.log,
         &world.store.log,
+        &world.drive.log,
     ] {
         log.clear();
     }
@@ -1230,7 +1230,10 @@ fn a_wait_under_a_watch(_: &()) -> Outcome {
         Vec::<String>::new(),
         "calls but the store's"
     );
-    ensure!(world.store.log.count("read") > 0, "the store was not read");
+    ensure!(
+        world.drive.log.count("place") > 0,
+        "flume's store was not read"
+    );
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
@@ -1559,7 +1562,7 @@ fn a_standing_agent_waiting(_: &()) -> Outcome {
         vec![PLANNER.to_string()],
         "pending for, handed by notice"
     );
-    ensure_eq!(world.store.places(), vec![id], "the places on the host");
+    ensure_eq!(world.places(), vec![id], "the places on the host");
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
     Ok(())
 }
@@ -2293,7 +2296,6 @@ fn kept_pending_for(world: &World) -> Result<Vec<String>, String> {
 /// Whether any role's run stands on the host.
 fn any_run(world: &World) -> bool {
     world
-        .store
         .places()
         .iter()
         .any(|place| world.held(place).is_some_and(|held| held.role.is_some()))
@@ -2569,7 +2571,7 @@ fn an_inbox_naming_a_place(_: &()) -> Outcome {
     let kept = tidied(&world);
     ensure_eq!(kept.len(), 1, "tidied documents");
     ensure_eq!(
-        kept[0].place.location.as_str(),
+        kept[0].place.materials.location.as_str(),
         two.0.as_str(),
         "the document that stays"
     );
@@ -2722,14 +2724,14 @@ fn a_place_written_before_the_token(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
     let id = fix_for_ops(&world, "before")?;
-    world.engine.update(&id, |held| {
-        held.place.token = None;
-        flume_core::Step::Write(())
-    });
-    ensure!(
-        world.held(&id).ok_or("no place")?.place.token.is_none(),
-        "the document holds a token"
-    );
+    // The token is its launch's request's, as each launch names one, and
+    // no later act gives the place another (design 3).
+    let launched = world
+        .drive
+        .events(&world.store_id(&id))?
+        .first()
+        .map(|event| event.json()["record"]["token"].clone())
+        .ok_or("no launch's request")?;
     deliver_fix(&world, &id);
     world.settle(&id);
     let token = world
@@ -2737,7 +2739,12 @@ fn a_place_written_before_the_token(_: &()) -> Outcome {
         .ok_or("no place")?
         .place
         .token
-        .ok_or("the settle gave the document no token")?;
+        .ok_or("the place holds no token")?;
+    ensure_eq!(
+        launched,
+        serde_json::json!(token),
+        "the token its launch's request names"
+    );
     ensure!(a_token(&token), "the token given: {token}");
     let key = format!("fix--before/{token}/stage/code/1/delivered");
     ensure!(
@@ -3241,8 +3248,8 @@ fn a_live_place_upgraded(_: &()) -> Outcome {
     // The document as the old form wrote it: no token, no claim, code's
     // end delivered to ops by notice; and no deliveries on the host.
     let delivered_at = world.host.now() - 30;
-    let read = world.store.read(&id).ok_or("no place")?;
-    let mut old = read.state.clone();
+    let read = world.held(&id).ok_or("no place")?;
+    let mut old = read.clone();
     old.place.token = None;
     for end in &mut old.ends {
         end.noticing.clear();
@@ -3254,13 +3261,7 @@ fn a_live_place_upgraded(_: &()) -> Outcome {
             }];
         }
     }
-    ensure!(
-        matches!(
-            world.store.write(&id, Some(read.version), Some(&old)),
-            Written::Written { .. }
-        ),
-        "the old form's document was not written"
-    );
+    world.put(old);
     if let Some(deliveries) = world.store.read_host(&HostKey::Deliveries) {
         world
             .store
@@ -3521,21 +3522,21 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
     let kept = PlaceId::new(format!("{}@{}", id.0, world.host.now()));
-    world.store.refuse_next_write_of(&kept);
+    world
+        .drive
+        .refuse_next_named("v1.PlaceTidied", "the disk is full");
     world.settle(&id);
     ensure!(
         matches!(
             world.held(&id).map(|held| held.phase),
             Some(Phase::Gone { .. })
         ),
-        "the place's own document once the one kept was refused"
+        "the place once its tidy's last step was refused"
     );
-    ensure!(world.held(&kept).is_none(), "a document kept");
+    ensure!(world.held(&kept).is_none(), "a place tidied");
     ensure_eq!(
         logged(&world, "the place "),
-        vec![format!(
-            "the place {id} was not removed: the document {kept} kept for its ends pending for ops could not be written"
-        )],
+        vec![format!("the place {id} was not removed: the disk is full")],
         "the log"
     );
     let keys: Vec<Option<String>> = ["stage/code/1/delivered", "submission/1/landed"]

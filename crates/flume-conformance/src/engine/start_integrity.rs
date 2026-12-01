@@ -209,7 +209,7 @@ fn the_record_holds_no_value(_: &()) -> Outcome {
         "the record's account"
     );
     let held = world.held(&id).ok_or("no held state")?;
-    let location = &held.place.location;
+    let location = &held.place.materials.location.clone();
     for (name, value) in [
         ("AGENT_HOME", "/s/work-1"),
         ("AGENT_TOKEN", TOKEN),

@@ -1,6 +1,7 @@
 //! flume's store's schema and its events: the JSON Schema of each version
 //! under `schema/`, in weir's form, the Rust that weir's generator writes
-//! from it, and what the events mean
+//! from it, and its events: a place's requests, its side effects begun
+//! and their outcomes, and what flume read of the world
 //! (each-stores-schema-is-closed-json-schema-one-folder-per-version,
 //! each-stores-events-have-one-schema-and-one-generator).
 
@@ -14,11 +15,6 @@ mod generated;
 pub use generated::v1;
 
 mod event;
-mod places;
 pub mod schema;
 
 pub use event::Event;
-pub use places::{
-    AnswerFacts, EndFacts, LaunchFacts, LeaseFacts, PlaceFacts, Places, QuestionFacts, StageFacts,
-    MAKING, NOT_REACHED,
-};

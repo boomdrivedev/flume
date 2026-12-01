@@ -7,10 +7,12 @@ description = "The nine seams of Part B of flume's statement, one trait each, th
 
 [dependencies]
 chrono.workspace = true
-# flume's events and the places they make, which the drive store seam
-# passes (each-tool-keeps-its-own-store-for-each-drive).
+# flume's events, which the drive store seam passes and a place's state
+# is built from (each-tool-keeps-its-own-store-for-each-drive).
 flume-events = { path = "../flume-events" }
 serde.workspace = true
+# A material's digest, the SHA-256 of its bytes (design 2).
+sha2.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 weir-delivery.workspace = true
 weir-engine.workspace = true

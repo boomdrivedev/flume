@@ -12,7 +12,7 @@
 use crate::prompt::{addressed, group_text, listed_names};
 use crate::reading::find_group;
 use crate::start::Starts;
-use crate::{Act, Answer, Engine, Step, KEEP_OPEN, POLL};
+use crate::{Act, Answer, Commit, Decision, Engine, KEEP_OPEN, POLL};
 use flume_seams::*;
 
 /// How long a stop-short its agent makes in its session after taking an
@@ -25,8 +25,8 @@ impl Engine {
     /// The place and stage index whose live current start `identity`
     /// names.
     pub(crate) fn current_start(&self, identity: &str) -> Option<(HeldState, usize)> {
-        self.store.read_every().into_iter().find_map(|read| {
-            let held = read.state;
+        self.read_every().into_iter().find_map(|read| {
+            let held = read;
             // A statechart place's sessions run side by side, each its own
             // live start; a simple kind's place has its current one (30,
             // 175).
@@ -92,12 +92,23 @@ impl Engine {
         };
         let start = held.stages[index].start.clone().expect("a live start");
         let agent = self.agent(&start.program);
-        let folder = self.store.folder(&held.place.id);
+        let folder = self.folder(&held.place.id);
         if self.state_of(agent.as_deref(), &folder, &start) == AgentState::Stopped {
             return Answer::refused(format!("the agent {identity} is not live"));
         }
         let stream = &held.place.stream.name;
         let addressee = to.map(|to| addressed(to, stream));
+        // The agent's request, committed before anything acts on it
+        // (design 4).
+        let said = Commit::of("v1.NeedsSaid")
+            .with("stage", &held.stages[index].name)
+            .with("start", start.n)
+            .with("words", words)
+            .with("needs", kind)
+            .with("addressee", &addressee);
+        if let Err(why) = self.commit_request(&held.place.id, said) {
+            return Answer::refused(why);
+        }
         if let Some(addressee) = &addressee {
             if !start.may_name.contains(addressee) {
                 let to = to.unwrap_or_default();
@@ -136,13 +147,13 @@ impl Engine {
             );
         let now = self.host.now();
         let taken = self
-            .update(&id, |held| {
+            .decide(&id, Commit::of("v1.AgentRead"), |held| {
                 let Some(index) = held.index_of(&start.identity) else {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 };
                 let stage = &mut held.stages[index];
                 if !stage.state.running() {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 }
                 if let (Some(record), Some(start)) = (&receipt, stage.start.as_mut()) {
                     if start.prompt.received_at.is_none() {
@@ -154,12 +165,12 @@ impl Engine {
                     words: Some(words.to_string()),
                     needs: Some(kind),
                     addressee: addressee.clone(),
-                    made: made.clone(),
-                    group: start.group.clone().map(Box::new),
+                    made: made.clone().into(),
+                    group: start.group.clone(),
                     open_until,
                     ..StageEnd::default()
                 });
-                Step::Write(true)
+                Decision::Commit(true)
             })
             .unwrap_or(false);
         if !taken {
@@ -217,7 +228,7 @@ impl Engine {
         if start.secret.0 != secret {
             return Err(format!("the secret is not {identity}'s start's"));
         }
-        Ok(self.store.folder(&held.place.id))
+        Ok(self.folder(&held.place.id))
     }
 
     /// The place's own folder and the start's record of what the agent of
@@ -238,10 +249,7 @@ impl Engine {
         if start.secret.0 != secret {
             return Err(format!("the secret is not {identity}'s start's"));
         }
-        Ok((
-            self.store.folder(&held.place.id),
-            start.start_record.clone(),
-        ))
+        Ok((self.folder(&held.place.id), start.start_record.clone()))
     }
 
     /// The stop check: words naming the deliverable, each thing the stage
@@ -263,7 +271,7 @@ impl Engine {
         }
         let start = held.stages[index].start.as_ref()?;
         let agent = self.agent(&start.program)?;
-        let folder = self.store.folder(&place.id);
+        let folder = self.folder(&place.id);
         if agent.started_without(&folder, &start.identity).is_some() {
             return None;
         }

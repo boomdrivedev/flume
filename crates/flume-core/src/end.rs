@@ -22,7 +22,7 @@ use crate::open_sessions::last_answer;
 use crate::reading::lines_from;
 use crate::reading::{repeats_on, AgentReading, Facts};
 use crate::start::Starts;
-use crate::{Engine, Step, HIBERNATE_AFTER, QUIET_LIMIT};
+use crate::{Commit, Decision, Engine, HIBERNATE_AFTER, QUIET_LIMIT};
 use flume_seams::*;
 
 impl Engine {
@@ -30,10 +30,10 @@ impl Engine {
     /// statechart kind's stage among them; true when it ended or was lost
     /// (31, 175).
     pub(crate) fn read_end(&self, id: &PlaceId, at: Option<usize>) -> bool {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return false;
         };
-        let held = read.state;
+        let held = read;
         let Some(index) = at.or(held.current) else {
             return false;
         };
@@ -195,30 +195,29 @@ impl Engine {
     /// handed to it by nothing, which waits to be handed to its session
     /// (212, 214).
     fn batch_waits_on(&self, id: &PlaceId) -> bool {
-        self.store
-            .read(id)
-            .and_then(|read| read.state.role)
+        self.held(id)
+            .and_then(|read| read.role)
             .is_some_and(|address| self.batch_pending(&address))
     }
 
     /// A stuck stage's end carries what was read of its agent while it
     /// stays stuck, and a stage that is stuck no more carries none (43).
     fn mark_stuck(&self, id: &PlaceId, start: &StartHeld) {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return;
         };
-        let Some(index) = read.state.index_of(&start.identity) else {
+        let Some(index) = read.index_of(&start.identity) else {
             return;
         };
-        let stage = &read.state.stages[index];
+        let stage = &read.stages[index];
         let end = match (stage.state, stage.end.is_some()) {
-            (StageState::Stuck, false) => Some(self.read_out(&read.state, start, false)),
+            (StageState::Stuck, false) => Some(self.read_out(&read, start, false)),
             (StageState::Begun, true) => None,
             _ => return,
         };
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             held.stages[index].end = end.clone();
-            Step::Write(())
+            Decision::Commit(())
         });
     }
 
@@ -270,17 +269,17 @@ impl Engine {
         head: Revision,
         report: Option<String>,
     ) -> bool {
-        let lines = self.store.made(id);
-        self.update(id, |held| {
+        let lines = self.made_of(id);
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             let Some(index) = held.index_of(identity) else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             let stage = &mut held.stages[index];
             // A lost or hibernating stage has no agent to end, and ends at
             // its caller's finish (45, 109, 212).
             let lost = matches!(stage.state, StageState::Lost | StageState::Hibernating);
             let Some(start) = stage.start.as_mut().filter(|start| start.live || lost) else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             start.live = false;
             start.first_quiet = None;
@@ -288,7 +287,7 @@ impl Engine {
             stage.state = state;
             if state == StageState::Repeating {
                 stage.end = None;
-                return Step::Write(true);
+                return Decision::Commit(true);
             }
             let from = stage
                 .start
@@ -299,11 +298,11 @@ impl Engine {
                 .iter()
                 .skip(from)
                 .map(|line| Made::read(line))
-                .collect();
+                .collect::<Vec<_>>();
             stage.end = Some(StageEnd {
                 head: Some(head.clone()),
-                report: report.clone(),
-                made,
+                report: report.clone().map(Material::new),
+                made: made.into(),
                 ..StageEnd::default()
             });
             // The stage's delivery, or its caller's finish, lets go of
@@ -314,10 +313,13 @@ impl Engine {
             }
             // A statechart place is submitted once its run is over, never
             // at a session's delivery (111, 176).
-            if index + 1 == held.stages.len() && held.place.kind.lands && held.chart.is_none() {
+            if index + 1 == held.stages.len()
+                && held.place.materials.kind.lands
+                && held.chart.is_none()
+            {
                 held.submission.due = true;
             }
-            Step::Write(true)
+            Decision::Commit(true)
         })
         .unwrap_or(false)
     }
@@ -326,11 +328,11 @@ impl Engine {
     /// failure (31).
     pub(crate) fn failed_end(&self, id: &PlaceId, identity: &Identity, reason: &str) {
         let failure = format!("{identity} did not end when closed: {reason}");
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             if held.failures.last() != Some(&failure) {
                 held.failures.push(failure.clone());
             }
-            Step::Write(())
+            Decision::Commit(())
         });
     }
 }

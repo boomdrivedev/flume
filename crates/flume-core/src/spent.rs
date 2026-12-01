@@ -13,7 +13,7 @@
 
 use crate::reading::AgentReading;
 use crate::start::{StartReason, Starts};
-use crate::{Engine, Step};
+use crate::{Commit, Decision, Engine};
 use flume_seams::*;
 
 /// How long an account stays spent where its agent's record names no
@@ -116,7 +116,7 @@ impl Engine {
         let Some(agent) = self.agent(&start.program) else {
             return false;
         };
-        let folder = self.store.folder(id);
+        let folder = self.folder(id);
         let Spent::Yes { until, words } = agent.spent(&folder, &start.identity) else {
             return false;
         };
@@ -131,16 +131,16 @@ impl Engine {
                 return false;
             }
         }
-        let words = self.store.read(id).map_or_else(
+        let words = self.held(id).map_or_else(
             || StartReason::Spent.words(),
-            |read| StartReason::Spent.after(&read.state, start),
+            |read| StartReason::Spent.after(&read, start),
         );
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.update(id, |held| {
+            self.decide(id, Commit::of("v1.AccountMoved"), |held| {
                 let Some(at) = held.index_of(identity) else {
-                    return Step::Keep(());
+                    return Decision::Keep(());
                 };
                 let stage = &mut held.stages[at];
                 if let Some(start) = stage.start.as_mut() {
@@ -162,7 +162,7 @@ impl Engine {
                     }),
                     ..RoomWait::default()
                 });
-                Step::Write(())
+                Decision::Commit(())
             });
         }
         self.start_stage(id, index, Some(words));

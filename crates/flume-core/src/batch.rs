@@ -30,7 +30,7 @@ use crate::ends::notice_to;
 use crate::message::is_message_key;
 use crate::standing::{Reached, Standing};
 use crate::start::Starts;
-use crate::{Answer, Engine, Step};
+use crate::{Answer, Commit, Decision, Engine};
 use flume_seams::*;
 use std::collections::BTreeSet;
 use weir_delivery::Handed;
@@ -218,11 +218,7 @@ impl Engine {
 
     /// Every place's document on the host, as one read gives them.
     fn documents(&self) -> Vec<HeldState> {
-        self.store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .collect()
+        self.read_every().into_iter().collect()
     }
 
     /// Settles each claim a start of a role's run holds for its prompt:
@@ -332,12 +328,7 @@ impl Engine {
         if recipients.is_empty() {
             return;
         }
-        let documents: Vec<HeldState> = self
-            .store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .collect();
+        let documents: Vec<HeldState> = self.read_every().into_iter().collect();
         for held in documents
             .iter()
             .filter(|held| held.ends.iter().any(|end| !end.noticing.is_empty()))
@@ -374,12 +365,7 @@ impl Engine {
     /// Hands `recipient` its batch alone, as a settle would, where its
     /// session reads waiting (43, 214).
     pub(crate) fn hand_batch_to(&self, recipient: &str) {
-        let documents: Vec<HeldState> = self
-            .store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .collect();
+        let documents: Vec<HeldState> = self.read_every().into_iter().collect();
         self.hand_batch(recipient, &mut None, &held_back(&documents));
     }
 
@@ -630,10 +616,10 @@ impl Engine {
     /// (41, 42, 53, 54, 214, 215; design 7).
     pub fn take(&self, place: &PlaceId, identity: &str, secret: &str) -> Answer {
         let none = Answer::Taken { words: None };
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        let held = read.state;
+        let held = read;
         let Some((index, start)) = held
             .current
             .and_then(|index| {
@@ -663,7 +649,7 @@ impl Engine {
                 start.program
             ));
         }
-        let folder = self.store.folder(place);
+        let folder = self.folder(place);
         if start.prompt.received_at.is_none()
             || agent.asking(&folder, &start.identity) == Reading::Yes
         {
@@ -676,13 +662,13 @@ impl Engine {
         let at = self.host.now();
         let start_identity = start.identity.clone();
         let taken = self
-            .update(place, |held| {
+            .decide(place, Commit::of("v1.AgentRead"), |held| {
                 let Some(start) = held.stages[index]
                     .start
                     .as_mut()
                     .filter(|start| start.live && start.identity == start_identity)
                 else {
-                    return Step::Keep(None);
+                    return Decision::Keep(None);
                 };
                 match start
                     .messages
@@ -691,9 +677,9 @@ impl Engine {
                 {
                     Some(message) => {
                         message.taken_at = Some(at);
-                        Step::Write(Some(message.words.clone()))
+                        Decision::Commit(Some(message.words.clone()))
                     }
-                    None => Step::Keep(None),
+                    None => Decision::Keep(None),
                 }
             })
             .flatten();

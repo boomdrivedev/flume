@@ -20,7 +20,7 @@ use flume::host::config::{self, HostConfig};
 use flume::profiles::kinds::weir::Weir;
 use flume::profiles::place::git_worktree;
 use flume::profiles::store::state_dir::StateDir;
-use flume::profiles::{core_over, core_with, BuiltIn};
+use flume::profiles::{core_with, BuiltIn};
 use flume_core::Answer;
 use flume_seams::*;
 use serde_json::{json, Value};
@@ -415,7 +415,7 @@ fn stand_in_flume() {
         return;
     };
     let words: Vec<String> = serde_json::from_str(&words).expect("the command's words");
-    let build: commands::Build = std::sync::Arc::new(|| {
+    let build: commands::Build = std::sync::Arc::new(|drive| {
         let home = std::env::var("HOME").unwrap_or_default();
         let state = config::flume_state()?;
         core_with(
@@ -426,6 +426,7 @@ fn stand_in_flume() {
                 BuiltIn::with_login(&[("HOME", &home)]).over(&state),
             )),
             Some(vec![("HOME".into(), home)]),
+            drive,
         )
     });
     let outcome = commands::run_built(
@@ -607,9 +608,55 @@ impl Host {
         }
     }
 
-    /// The place's own folder in the store.
+    /// The place's own folder in the store, by its id in flume's store
+    /// as status gives it.
     fn folder(&self, place: &str) -> String {
-        StateDir::at(self.state()).folder(&PlaceId::new(place))
+        let ran = self.flume(Path::new("/"), &["status", place, "--json"], &[]);
+        let id = ran.json()["status"]["places"][0]["store_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no store id for {place}: {}", ran.text))
+            .to_string();
+        StateDir::at(self.state()).folder(&id)
+    }
+
+    /// `over` asked of the core over this host's state and flume's store,
+    /// as its flume host builds it with the stand-ins, once that flume
+    /// host has stopped, so the test leads the store meanwhile.
+    fn with_core<T>(&self, over: impl FnOnce(&flume_core::Engine) -> T) -> T {
+        self.resident.borrow_mut().take();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime for the store");
+        let tasks = tokio_util::task::TaskTracker::new();
+        let stop = tokio_util::sync::CancellationToken::new();
+        let store_id = flume_core::drive::store_id_of(flume_core::drive::LOCAL_DRIVE);
+        let (drive, _changes) = runtime
+            .block_on(flume::profiles::drive_store(
+                &self.state(),
+                &store_id,
+                &tasks,
+                stop.child_token(),
+            ))
+            .expect("flume's store opens");
+        let home = self.home().to_string_lossy().into_owned();
+        let core = core_with(
+            &self.state(),
+            HostConfig::default(),
+            flume::host::recipient(),
+            Arc::new(StandIn(
+                BuiltIn::with_login(&[("HOME", &home)]).over(&self.state()),
+            )),
+            Some(vec![("HOME".into(), home.clone())]),
+            drive,
+        )
+        .expect("the core over the same state");
+        let answer = over(&core);
+        drop(core);
+        stop.cancel();
+        tasks.close();
+        runtime.block_on(tasks.wait());
+        answer
     }
 
     /// Writes the stand-in agent's mark that its session ended.
@@ -711,21 +758,11 @@ fn the_same_answer_through_the_command_line_and_the_core() {
     let place = host.place_of(&repository, "fix--one");
     let ran = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
     assert_eq!(ran.code, 0, "{}", ran.text);
+    let person = host.flume(&repository.dir, &["status", &place], &[]);
     // The host's resident answers status, over the profiles the stand-in
     // flume builds its core with.
-    let home = host.home().to_string_lossy().into_owned();
-    let core = core_with(
-        &host.state(),
-        HostConfig::default(),
-        flume::host::recipient(),
-        Arc::new(StandIn(
-            BuiltIn::with_login(&[("HOME", &home)]).over(&host.state()),
-        )),
-        Some(vec![("HOME".into(), home.clone())]),
-    )
-    .expect("the core over the same state");
-    assert_eq!(ran.answer(), core.status(Some(&PlaceId::new(&place))));
-    let person = host.flume(&repository.dir, &["status", &place], &[]);
+    let status = host.with_core(|core| core.status(Some(&PlaceId::new(&place))));
+    assert_eq!(ran.answer(), status);
     assert_eq!(person.code, 0);
     assert!(
         person.text.starts_with(&format!("{place}: fix@1")),
@@ -840,7 +877,7 @@ fn a_hold_after_the_launch_and_a_stall_bound() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "change--one");
-    assert_eq!(held_of(&host, &place).state.stall_after, 30 * 60);
+    assert_eq!(held_of(&host, &place).stall_after, 30 * 60);
     let held = answered(
         &host.flume(
             &repository.dir,
@@ -1038,24 +1075,27 @@ fn the_list_through_the_command_line_and_the_core() {
     let (host, repository, _) = one_unstarted_fix("list-same");
     let ran = host.flume(&repository.dir, &["list", "--json"], &[]);
     assert_eq!(ran.code, 0, "{}", ran.text);
-    let core = core_over(
-        &host.state(),
-        HostConfig::default(),
-        None,
-        BuiltIn::with_login(&[("HOME", &host.home().to_string_lossy())]),
-    )
-    .expect("the core over the same state");
-    assert_eq!(ran.answer(), core.list(false));
-    let ran = host.flume(&repository.dir, &["list", "--all", "--json"], &[]);
-    assert_eq!(ran.code, 0, "{}", ran.text);
-    assert_eq!(ran.answer(), core.list(true));
+    let every = host.flume(&repository.dir, &["list", "--all", "--json"], &[]);
+    assert_eq!(every.code, 0, "{}", every.text);
+    let (list, all) = host.with_core(|core| (core.list(false), core.list(true)));
+    assert_eq!(ran.answer(), list);
+    assert_eq!(every.answer(), all);
 }
 
-/// The place's held state as the store holds it.
-fn held_of(host: &Host, place: &str) -> Versioned {
-    StateDir::at(host.state())
-        .read(&PlaceId::new(place))
-        .expect("the place's held state")
+/// The place's state as flume's store holds it, through `flume store`.
+fn held_of(host: &Host, place: &str) -> HeldState {
+    let ran = host.flume(Path::new("/"), &["store", "--json"], &[]);
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    let digest = flume_core::location_digest(&PlaceId::new(place));
+    ran.json()["places"]
+        .as_array()
+        .expect("the store's places")
+        .iter()
+        .map(|place| {
+            serde_json::from_value::<HeldState>(place["state"].clone()).expect("a place's state")
+        })
+        .find(|held| held.place.location_digest == digest)
+        .unwrap_or_else(|| panic!("no place at {place}: {}", ran.text))
 }
 
 /// A wait's or an inbox's answer, its exit and its JSON as one value.
@@ -1140,7 +1180,7 @@ fn a_wait_exits_by_its_outcome() {
         person.text
     );
 
-    let held = held_of(&host, &place).state;
+    let held = held_of(&host, &place);
     let start = held.stages[1].start.clone().expect("code's start");
     let needs = host.stand_in(
         &repository.dir,

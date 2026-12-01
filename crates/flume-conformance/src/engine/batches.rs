@@ -504,7 +504,7 @@ fn prompt_of(world: &World, id: &PlaceId, start: u32) -> String {
                 .filter_map(|stage| stage.start.clone())
                 .find(|held| held.n == start)
         })
-        .map(|start| start.prompt.text)
+        .map(|start| start.prompt.text.value().clone())
         .unwrap_or_default()
 }
 
@@ -656,7 +656,7 @@ fn a_run_whose_agent_takes_its_batch(_: &()) -> Outcome {
     let secret = world
         .held(&run)
         .and_then(|held| held.stages[0].start.clone())
-        .map(|start| start.secret.0)
+        .map(|start| start.secret.value().0.clone())
         .ok_or("no start")?;
     world.terminal.set_state(&agent, AgentState::Working);
     let (_, end) = delivered_for(&world, "one", ops)?;
@@ -706,7 +706,7 @@ fn begun_delivering(world: &World) -> Result<(PlaceId, Identity, String), String
     let secret = world
         .held(&id)
         .and_then(|held| held.stages[0].start.clone())
-        .map(|start| start.secret.0)
+        .map(|start| start.secret.value().0.clone())
         .ok_or("no start")?;
     Ok((id, work, secret))
 }
@@ -756,7 +756,7 @@ fn a_message_taken_by_the_deliver_part(_: &()) -> Outcome {
     world.terminal.set_state(&work, AgentState::Working);
     let seen: Arc<Mutex<Option<Seen>>> = Arc::default();
     let (store, terminal, agent, into) = (
-        world.store.clone(),
+        world.engine(),
         world.terminal.clone(),
         world.agent.clone(),
         seen.clone(),

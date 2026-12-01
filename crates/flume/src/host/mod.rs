@@ -180,9 +180,84 @@ pub fn login_environment() -> BTreeMap<String, String> {
 /// The recipient the command's environment names in `$FLUME_RECIPIENT`,
 /// none where it is unset or empty (7).
 pub fn recipient() -> Option<String> {
-    std::env::var(RECIPIENT)
-        .ok()
-        .filter(|recipient| !recipient.is_empty())
+    caller_var(RECIPIENT).filter(|recipient| !recipient.is_empty())
+}
+
+/// The variables a command reads of its caller's environment, which it
+/// sends flume host with its act: who the caller is, the agent it runs in
+/// and the terminal's session it runs in (7, 41, C.5; design 8).
+pub const CALLER_VARIABLES: &[&str] = &[
+    RECIPIENT,
+    "FLUME_AGENT",
+    "FLUME_SECRET",
+    "FLUME_PLACE",
+    "FLUME_STAGE",
+    "HERDR_PANE_ID",
+    "HERDR_SOCKET_PATH",
+    "REX_BLOCK",
+    "REX_SERVER",
+];
+
+/// The act a command sent flume host: the folder it ran in and the
+/// variables of [`CALLER_VARIABLES`] its environment set (design 8).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Caller {
+    pub folder: std::path::PathBuf,
+    pub env: BTreeMap<String, String>,
+}
+
+std::thread_local! {
+    /// The caller whose act this thread runs, in flume host.
+    static CALLER: std::cell::RefCell<Option<Caller>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `act` as `caller`'s: each read of the caller's variables and of
+/// the folder it runs in reads `caller`'s, so flume host runs a command's
+/// act where the command ran (design 8).
+pub fn as_caller<T>(caller: Caller, act: impl FnOnce() -> T) -> T {
+    let before = CALLER.with(|held| held.replace(Some(caller)));
+    let done = act();
+    CALLER.with(|held| *held.borrow_mut() = before);
+    done
+}
+
+/// The caller's variable `name`: the act's where this thread runs a
+/// caller's act, of which a variable it did not send is unset; else this
+/// process's.
+pub fn caller_var(name: &str) -> Option<String> {
+    CALLER
+        .with(|held| {
+            held.borrow()
+                .as_ref()
+                .map(|caller| caller.env.get(name).cloned())
+        })
+        .unwrap_or_else(|| std::env::var(name).ok())
+}
+
+/// The folder the caller runs in: the act's where this thread runs a
+/// caller's act, else this process's working directory.
+pub fn caller_folder() -> std::io::Result<std::path::PathBuf> {
+    match CALLER.with(|held| held.borrow().as_ref().map(|caller| caller.folder.clone())) {
+        Some(folder) => Ok(folder),
+        None => std::env::current_dir(),
+    }
+}
+
+/// This process's caller: its folder and the variables of
+/// [`CALLER_VARIABLES`] its environment sets.
+pub fn this_caller() -> Result<Caller, String> {
+    Ok(Caller {
+        folder: std::env::current_dir()
+            .map_err(|error| format!("the working directory cannot be read: {error}"))?,
+        env: CALLER_VARIABLES
+            .iter()
+            .filter_map(|name| {
+                std::env::var(name)
+                    .ok()
+                    .map(|value| (name.to_string(), value))
+            })
+            .collect(),
+    })
 }
 
 /// A process's start, as the host gives it, which no other process with

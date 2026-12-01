@@ -160,7 +160,8 @@ pub fn group_of(world: &World, id: &PlaceId) -> Result<Option<GroupHeld>, String
         .start
         .clone()
         .ok_or("code never started")?
-        .group)
+        .group
+        .map(|group| group.value().clone()))
 }
 
 /// Each start the terminal opened, in order, and whether one was opened
@@ -401,7 +402,7 @@ fn one_notice_for_the_stage(_: &()) -> Outcome {
 
 /// The notes' path of the place's code stage.
 fn notes(world: &World, id: &PlaceId) -> String {
-    format!("{}/notes/code.md", world.store.folder(id))
+    format!("{}/notes/code.md", world.folder(id))
 }
 
 fn the_parts_rendered(_: &()) -> Outcome {
@@ -477,16 +478,21 @@ fn notes_never_read(_: &()) -> Outcome {
         Some(written),
         "the notes, as the agent left them"
     );
+    let store_id = world.store_id(&id);
     super::settling::archive(&world, "plan");
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
+    // The tidied place goes, its folder with it, once no end of it stands
+    // pending (43, 62).
+    world.confirm_all();
+    world.engine().settle(None);
     ensure!(
         world
             .store
             .log
             .of("remove")
             .iter()
-            .any(|call| call.contains(&id.0)),
+            .any(|call| call.contains(&store_id)),
         "the place's held state and its folder, the notes with it, were not removed"
     );
     Ok(())
@@ -734,7 +740,7 @@ fn a_retry_after_a_stop_short(_: &()) -> Outcome {
         "the retry's fresh agent"
     );
     ensure_eq!(
-        third.group.and_then(|group| group.number),
+        third.group.and_then(|group| group.value().number.clone()),
         Some("2".to_string()),
         "the retry's group"
     );
@@ -843,7 +849,7 @@ fn a_retry_after_the_last_group(_: &()) -> Outcome {
     }
     let third = code_start(&world, &id)?;
     ensure_eq!(
-        third.group.and_then(|group| group.number),
+        third.group.and_then(|group| group.value().number.clone()),
         Some("3".to_string()),
         "the third repetition's group"
     );
@@ -906,16 +912,16 @@ fn a_repetition_given_its_group_again(_: &()) -> Outcome {
         r#"{"name":"preview","what":"group two"}"#,
         r#"{"name":"preview","what":"group three"}"#,
     ];
-    world.store.record_made(&id, lines[0]);
+    world.record_made(&id, lines[0]);
     world.tick_groups(&branch("plan"), "plan", GROUPS, 2);
     world.settle(&id);
     let second = code_start(&world, &id)?;
     ensure_eq!(
-        second.group.and_then(|group| group.number),
+        second.group.and_then(|group| group.value().number.clone()),
         Some("2".to_string()),
         "the second repetition's group"
     );
-    world.store.record_made(&id, lines[1]);
+    world.record_made(&id, lines[1]);
     asks_and_is_answered(
         &world,
         &id,
@@ -926,7 +932,7 @@ fn a_repetition_given_its_group_again(_: &()) -> Outcome {
     ensure_eq!(
         (
             again.identity.start,
-            again.group.and_then(|group| group.number),
+            again.group.and_then(|group| group.value().number.clone()),
             again.counts.map(|counts| counts.start)
         ),
         (3, Some("2".to_string()), Some(2)),
@@ -939,20 +945,28 @@ fn a_repetition_given_its_group_again(_: &()) -> Outcome {
     ensure_eq!(
         (
             next.identity.start,
-            next.group.and_then(|group| group.number),
+            next.group.and_then(|group| group.value().number.clone()),
             next.counts
         ),
         (4, Some("3".to_string()), None),
         "the repetition after group 2 delivered, counting from itself"
     );
-    world.store.record_made(&id, lines[2]);
+    world.record_made(&id, lines[2]);
     world.tick_groups(&branch("plan"), "plan", GROUPS, 5);
     world.settle(&id);
     let held = world.held(&id).ok_or("the place is gone")?;
     ensure_eq!(held.stages[1].state, StageState::Delivered, "code");
     ensure_eq!(
-        held.stages[1].end.as_ref().map(|end| end.made.clone()),
-        Some(lines.iter().map(|line| Made::read(line)).collect()),
+        held.stages[1]
+            .end
+            .as_ref()
+            .map(|end| end.made.value().clone()),
+        Some(
+            lines
+                .iter()
+                .map(|line| Made::read(line))
+                .collect::<Vec<_>>()
+        ),
         "the stage's end, every repetition's lines"
     );
     Ok(())
@@ -967,7 +981,7 @@ fn every_repetitions_made_lines(_: &()) -> Outcome {
         "not one object",
     ];
     for (ticked, line) in [(2, lines[0]), (4, lines[1]), (5, lines[2])] {
-        world.store.record_made(&id, line);
+        world.record_made(&id, line);
         world.tick_groups(&branch("plan"), "plan", GROUPS, ticked);
         world.settle(&id);
     }
@@ -979,7 +993,10 @@ fn every_repetitions_made_lines(_: &()) -> Outcome {
     );
     let made: Vec<Made> = lines.iter().map(|line| Made::read(line)).collect();
     ensure_eq!(
-        held.stages[1].end.as_ref().map(|end| end.made.clone()),
+        held.stages[1]
+            .end
+            .as_ref()
+            .map(|end| end.made.value().clone()),
         Some(made.clone()),
         "the stage's end"
     );
@@ -992,7 +1009,7 @@ fn every_repetitions_made_lines(_: &()) -> Outcome {
         .ends
         .iter()
         .filter_map(|end| match &end.of {
-            EndOf::Stage { stage, end, .. } if stage == "code" => Some(end.made.clone()),
+            EndOf::Stage { stage, end, .. } if stage == "code" => Some(end.made.value().clone()),
             _ => None,
         })
         .collect();

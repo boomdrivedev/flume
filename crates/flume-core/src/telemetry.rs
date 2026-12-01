@@ -50,10 +50,10 @@ impl crate::Engine {
         if !sends.any() {
             return;
         }
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return;
         };
-        let held = read.state;
+        let held = read;
         let Some(start) = held
             .stages
             .iter()
@@ -101,8 +101,8 @@ impl crate::Engine {
     pub(crate) fn read_host(&self) {
         let mut counted: std::collections::BTreeMap<(String, String, Option<String>), u64> =
             std::collections::BTreeMap::new();
-        for read in self.store.read_every() {
-            let held = &read.state;
+        for read in self.read_every() {
+            let held = &read;
             if matches!(held.phase, Phase::Tidied { .. }) {
                 continue;
             }
@@ -607,6 +607,7 @@ impl With for Attributes {
 pub(crate) fn repository_named(held: &HeldState) -> String {
     held.place.address.clone().unwrap_or_else(|| {
         held.place
+            .materials
             .repository
             .trim_end_matches('/')
             .rsplit('/')
@@ -711,7 +712,7 @@ fn hold_attributes(place: &Attributes, on: &HoldOn) -> Attributes {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::Step;
+    use crate::Decision;
     use flume_seams::{
         AccountFrom, AccountHeld, Act, Binding, Dialog, Hold, Host, Identity, Prompt, Readiness,
         Revision, Secret, Settings, StageEnd, StageHeld, StartRecord, SubmissionHeld, Waiting,
@@ -726,11 +727,16 @@ pub(crate) mod tests {
     /// `code`, not yet reached, its brief holding [`PHRASE`] and a path.
     pub(crate) fn held() -> HeldState {
         let mut place = crate::tests::record(Binding::default());
-        place.repository = "/home/someone/r".into();
-        place.location = "/home/someone/r/places/fix--one".into();
-        place.brief = Some(format!("mend it: {PHRASE} in /home/someone/r/src"));
+        place.materials.edit(|materials| {
+            materials.repository = "/home/someone/r".into();
+            materials.location = "/home/someone/r/places/fix--one".into();
+            materials.brief = Some(format!("mend it: {PHRASE} in /home/someone/r/src"));
+            materials.kind.stages = vec![code_stage()];
+        });
+        place.id = flume_seams::PlaceId::new("/home/someone/r/places/fix--one");
+        place.location_digest = crate::location_digest(&place.id);
         place.mark = Some("FL-7".into());
-        place.kind.stages = vec![code_stage()];
+        place.kind.stages = vec!["code".into()];
         HeldState {
             place,
             phase: Phase::Live,
@@ -769,6 +775,8 @@ pub(crate) mod tests {
             trace: None,
             waits: vec![],
             chart: None,
+            effects: BTreeMap::new(),
+            requests: BTreeMap::new(),
         }
     }
 
@@ -806,10 +814,10 @@ pub(crate) mod tests {
                 start: n,
                 resume: 0,
             },
-            secret: Secret(format!("secret-{n}")),
+            secret: Secret(format!("secret-{n}")).into(),
             program: "agent".into(),
-            settings: Settings::default(),
-            from: BTreeMap::new(),
+            settings: Settings::default().into(),
+            from: BTreeMap::new().into(),
             account: Some(AccountHeld {
                 pool: "work".into(),
                 name: "work-1".into(),
@@ -818,7 +826,7 @@ pub(crate) mod tests {
             start_record: StartRecord::default(),
             record: None,
             prompt: Prompt {
-                text: format!("the brief: {PHRASE}"),
+                text: format!("the brief: {PHRASE}").into(),
                 ..Prompt::default()
             },
             live: true,
@@ -1418,6 +1426,7 @@ pub(crate) mod tests {
         pub queue: std::sync::Arc<flume_fakes::FakeMergeQueue>,
         pub host: std::sync::Arc<flume_fakes::FakeHost>,
         pub store: std::sync::Arc<flume_fakes::FakeStore>,
+        pub drive: std::sync::Arc<flume_fakes::FakeDriveStore>,
         pub agent: std::sync::Arc<flume_fakes::FakeAgent>,
         pub terminal: std::sync::Arc<flume_fakes::FakeTerminal>,
         pub telemetry: std::sync::Arc<flume_fakes::FakeTelemetry>,
@@ -1475,6 +1484,7 @@ pub(crate) mod tests {
                 queue,
                 host,
                 store: Arc::new(FakeStore::default()),
+                drive: Arc::new(FakeDriveStore::default()),
                 agent,
                 terminal,
                 telemetry: Arc::new(FakeTelemetry::default()),
@@ -1489,6 +1499,7 @@ pub(crate) mod tests {
                 self.resolver.clone(),
                 self.terminal.clone(),
                 self.store.clone(),
+                self.drive.clone(),
                 self.history.clone(),
                 self.host.clone(),
                 crate::Defaults {
@@ -1526,40 +1537,41 @@ pub(crate) mod tests {
 
     #[test]
     fn a_launch_names_its_trace_before_any_start() {
-        // The place's first document names its trace, its place's span and
-        // the launch's time, before its stage starts; the start's span is
-        // named as its claim is written, and its record goes under it in
-        // the place's trace (217; core.16).
+        // The place's launch's request names its trace, its place's span
+        // and the launch's time, before its stage starts; the start's span
+        // is named as its start begins, and its record goes under it in the
+        // place's trace (217; core.16).
+        use flume_seams::DriveStore as _;
         let world = World::new();
-        let first: std::sync::Arc<std::sync::Mutex<Option<HeldState>>> = Default::default();
-        let (store, kept) = (world.store.clone(), first.clone());
-        world.store.before_next_write(move || {
-            let (store, kept) = (store.clone(), kept.clone());
-            store.clone().before_next_write(move || {
-                let created = store.places().first().and_then(|id| store.held(id));
-                *kept.lock().unwrap() = created;
-            });
-        });
         let launched_at = world.host.now();
         let id = world.launch("one");
-        let created = first.lock().unwrap().clone().expect("the first document");
+        let held = world.engine().held(&id).expect("the place");
+        let store_id = held.store_id().expect("its trace").to_string();
+        let events = world.drive.events(&store_id).expect("its events");
+        assert_eq!(events[0].name(), "v1.LaunchAsked");
+        let created = HeldState::of(&events[..1]).expect("the place as its launch asked it");
         let trace = created.trace.clone().expect("named at the launch");
         assert_eq!((trace.trace.len(), trace.span.len()), (32, 16));
         assert!(trace.trace.chars().all(|c| c.is_ascii_hexdigit()));
         assert_eq!((trace.from, trace.ended), (launched_at, None));
         assert!(created.stages.iter().all(|stage| stage.start.is_none()));
-
-        let held = world.store.held(&id).expect("the place");
         assert_eq!(
             held.trace,
             Some(trace.clone()),
-            "every later write keeps it"
+            "every later event keeps it"
         );
         let span = held.stages[0]
             .start
             .as_ref()
             .and_then(|start| start.span.clone())
             .expect("the start's span");
+        let begun = events
+            .iter()
+            .find(|event| {
+                event.name() == "v1.EffectBegun" && event.json()["effect"]["act"] == "start"
+            })
+            .expect("the start begun");
+        assert_eq!(begun.json()["effect"]["span"], serde_json::json!(span));
         let started: Vec<Signal> = world
             .telemetry
             .signals()
@@ -1579,41 +1591,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_write_refused_for_its_version_sends_nothing() {
-        // Two settles read one change at once: the one whose write lands
-        // sends its signals, and the one refused for its version sends
-        // none and, reading again, finds nothing more to send (217;
-        // core.17).
+    fn a_commit_refused_sends_nothing() {
+        // A commit the store refuses sends no signal; the next that lands
+        // sends its signals once (217; core.17).
         let world = World::new();
         let id = world.launch("one");
         world.telemetry.clear();
         let engine = world.engine();
-        let (place, racing) = (id.clone(), world.engine());
-        world.store.before_next_write(move || {
-            racing.update(&place, |held| {
-                held.stages[0].state = StageState::Stuck;
-                Step::Write(())
-            });
-        });
-        let mut decided = 0;
-        engine.update(&id, |held| {
-            decided += 1;
-            held.stages[0].state = StageState::Stuck;
-            Step::Write(())
-        });
-        assert_eq!(decided, 2, "read again after the refused write");
-        let events = world.telemetry.events();
-        assert_eq!(
-            events.iter().filter(|event| *event == "stuck").count(),
-            1,
-            "{events:?}"
-        );
-
-        world.telemetry.clear();
-        world.store.refuse_next_write_of(&id);
-        let mut decided = 0;
-        engine.update(&id, |held| {
-            decided += 1;
+        world.drive.refuse_next("the disk is full");
+        let hold = |held: &mut HeldState| {
             held.priority = 9;
             held.holds.push(flume_seams::Hold {
                 on: HoldOn::Submission,
@@ -1622,13 +1608,22 @@ pub(crate) mod tests {
                 bound: None,
                 lapsed: None,
             });
-            Step::Write(())
-        });
-        assert_eq!(decided, 2);
+            Decision::Commit(())
+        };
+        assert_eq!(
+            engine.decide(&id, crate::Commit::of("v1.HoldLapsed"), hold),
+            None
+        );
+        assert!(
+            world.telemetry.events().is_empty(),
+            "nothing sent of a refused commit"
+        );
+        assert_eq!(engine.take_refusal().as_deref(), Some("the disk is full"));
+        engine.decide(&id, crate::Commit::of("v1.HoldLapsed"), hold);
         assert_eq!(
             world.telemetry.events(),
             ["hold"],
-            "once, from the write that landed"
+            "once, from the commit that landed"
         );
     }
     /// The place `fix--<name>` launched and settled until its stage
@@ -1636,7 +1631,7 @@ pub(crate) mod tests {
     fn begun(world: &World, name: &str) -> (flume_seams::PlaceId, Identity) {
         let id = world.launch(name);
         world.engine().settle(Some(&id));
-        let held = world.store.held(&id).expect("the place");
+        let held = world.engine().held(&id).expect("the place");
         assert_eq!(held.stages[0].state, StageState::Begun, "{held:?}");
         let identity = held.stages[0].start.as_ref().unwrap().identity.clone();
         (id, identity)
@@ -1654,7 +1649,7 @@ pub(crate) mod tests {
         let asked = world.host.now();
         world.agent.set_asking(&identity, flume_seams::Reading::Yes);
         world.engine().settle(Some(&id));
-        let held = world.store.held(&id).unwrap();
+        let held = world.engine().held(&id).unwrap();
         let start = held.stages[0].start.as_ref().unwrap();
         assert_eq!(start.asking_since, Some(asked));
         assert_eq!(held.waits.len(), 1, "{:?}", held.waits);
@@ -1667,7 +1662,7 @@ pub(crate) mod tests {
         world.host.advance(120);
         world.engine().settle(Some(&id));
         assert_eq!(
-            world.store.held(&id).unwrap().stages[0]
+            world.engine().held(&id).unwrap().stages[0]
                 .start
                 .as_ref()
                 .unwrap()
@@ -1679,7 +1674,7 @@ pub(crate) mod tests {
         let answered = world.host.now();
         world.agent.set_asking(&identity, flume_seams::Reading::No);
         world.engine().settle(Some(&id));
-        let held = world.store.held(&id).unwrap();
+        let held = world.engine().held(&id).unwrap();
         assert_eq!(held.stages[0].start.as_ref().unwrap().asking_since, None);
         assert!(held.waits.is_empty());
         let spans = world.telemetry.spans();
@@ -1717,7 +1712,7 @@ pub(crate) mod tests {
         );
         world.host.set_host_pool(Some("work"));
         let id = world.launch("one");
-        let held = world.store.held(&id).unwrap();
+        let held = world.engine().held(&id).unwrap();
         let start = held.stages[0].start.clone().unwrap();
         let (command, _) = world.terminal.opened(&start.identity).expect("opened");
         assert_eq!(
@@ -1749,7 +1744,7 @@ pub(crate) mod tests {
             .host
             .set_login(RESOURCE_VARIABLE, Some("team=ops,flume.place=other"));
         let id = world.launch("two");
-        let start = world.store.held(&id).unwrap().stages[0]
+        let start = world.engine().held(&id).unwrap().stages[0]
             .start
             .clone()
             .unwrap();
@@ -1769,7 +1764,7 @@ pub(crate) mod tests {
 
         let world = World::new();
         let id = world.launch("three");
-        let start = world.store.held(&id).unwrap().stages[0]
+        let start = world.engine().held(&id).unwrap().stages[0]
             .start
             .clone()
             .unwrap();
@@ -1807,7 +1802,7 @@ pub(crate) mod tests {
             waits.place.name = name.into();
             waits.place.stream.name = "work".into();
             waits.stages[0].state = StageState::EndedShort;
-            world.store.put(&waits.place.id.clone(), waits);
+            crate::tests::set_up(&*world.drive, &*world.store, &waits);
         }
         world.telemetry.clear();
         world.engine().settle(Some(&id));

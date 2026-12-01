@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// A named list of stages in order, at a version (23).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kind {
     pub name: String,
     pub version: u32,
@@ -161,7 +161,7 @@ impl std::fmt::Display for Join {
 /// One step of a kind (23), as declared: every agent and every
 /// deliverable it names is kept, so the core can refuse a stage that asks
 /// for more than flume runs (4).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stage {
     pub name: String,
     /// The prompt's text, with its parts unfilled (27).
@@ -640,7 +640,7 @@ pub const LAUNCH_SOURCE: &str = "launch";
 /// spelling as the kinds profile's reader gave them, which the core
 /// carries as given and never parses or spells (core.4; weir 88, C.4). It
 /// is named apart from an agent's [`Identity`](crate::Identity) (33).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct KindIdentity {
     pub source: String,
     pub name: String,
@@ -724,7 +724,7 @@ pub enum LockRead {
 /// its file; and any package its hash, with the lock that recorded it,
 /// the repository's where it does, else the host's, none where neither
 /// does (155, 191).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KindFrom {
     pub identity: KindIdentity,
     pub source: String,

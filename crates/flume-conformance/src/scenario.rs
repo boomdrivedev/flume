@@ -168,24 +168,25 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
     HeldState {
         place: PlaceRecord {
             id: id.clone(),
-            repository: repository.into(),
+            materials: Materials {
+                repository: repository.into(),
+                location: id.0.clone(),
+                kind: kind.clone(),
+                brief: Some("mend it".into()),
+                ..Materials::default()
+            }
+            .into(),
+            location_digest: flume_core::location_digest(id),
+            repository_key: "0a1b2c3d4e5f".into(),
             address: None,
-            kind,
+            kind: KindHeld::of(&kind, None),
             declared: Declared::Flume,
-            kind_from: None,
             name: "one".into(),
             branch: "fix/one".into(),
             base: "main".into(),
             base_revision: Revision::new("c1"),
             base_from: None,
-            location: id.0.clone(),
-            binding: Binding::default(),
-            brief: Some("mend it".into()),
             mark: None,
-            settings: BTreeMap::new(),
-            every_stage: Settings::default(),
-            repository_settings: KindSettings::default(),
-            repository_agents: Settings::default(),
             hold: vec![],
             hold_submission: false,
             hold_words: BTreeMap::new(),
@@ -200,7 +201,6 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
                 digest: "d1".into(),
             },
             fix_of: None,
-            fixes_as: None,
             token: None,
             checkouts: Vec::new(),
         },
@@ -240,5 +240,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         waits: vec![],
         forecast: None,
         chart: None,
+        effects: BTreeMap::new(),
+        requests: BTreeMap::new(),
     }
 }

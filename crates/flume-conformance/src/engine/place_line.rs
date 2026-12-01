@@ -224,10 +224,10 @@ fn a_landed_place(_: &()) -> Outcome {
     let line = line(&world, &id)?;
     ensure!(
         world
-            .store
-            .read_every()
+            .engine
+            .every_place()
             .iter()
-            .any(|read| matches!(read.state.phase, Phase::Tidied { .. })),
+            .any(|read| matches!(read.phase, Phase::Tidied { .. })),
         "no tidied document kept for the end pending"
     );
     ensure_eq!(
@@ -356,7 +356,7 @@ fn submitted_then_landed(_: &()) -> Outcome {
 fn nothing_called_and_nothing_written(_: &()) -> Outcome {
     let world = World::new();
     let id = begun_fix(&world, "parser")?;
-    let version = |world: &World| world.store.read(&id).map(|read| read.version);
+    let version = |world: &World| world.version(&id);
     let before = version(&world);
     world.terminal.log.clear();
     world.queue.log.clear();

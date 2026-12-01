@@ -6,7 +6,9 @@
 //! or `{"keys": [ … ]}` by flume's key names, read on a thread of the
 //! command's own and ended with it (120; core.13). The input's close, or
 //! an output no longer read, is the caller's close. The command computes
-//! nothing of the relay itself: the core relays (core.14).
+//! nothing of the relay itself: the core relays (core.14), in flume host,
+//! which the command asks the relay on its socket and to which it carries
+//! each line both ways (design 8).
 
 use super::place;
 use flume_core::{Answer, Engine, RelayLine, RelayLink, RelayNext};
@@ -34,53 +36,111 @@ pub fn serve(
     build: &dyn Fn() -> Result<Engine, String>,
     repository: Option<&Path>,
 ) -> u8 {
-    let reached = place::place(named, repository).and_then(|place| Ok((place, build()?)));
-    let answer = match reached {
-        Ok((place, core)) => {
-            let mut link = CommandLink::new(input, &mut output);
-            core.relay(&place, &mut link)
-        }
-        Err(refused) => Answer::refused(refused),
+    let answer = {
+        let lines = read_lines(input);
+        let give = |line: &RelayLine| {
+            serde_json::to_string(line).is_ok_and(|written| {
+                writeln!(output, "{written}").is_ok() && output.flush().is_ok()
+            })
+        };
+        relayed(named, repository, build, lines, give)
     };
     let _ = writeln!(output, "{}", answer.to_json());
     let _ = output.flush();
     answer.exit()
 }
 
-/// The command's side of a relay: the input's lines as they come, read
-/// on a thread of the command's own, and the core's lines written to
-/// the output as they are given (221).
-struct CommandLink<W: Write> {
+/// The core's relay of the place `named`, its input's lines from `lines`
+/// and each line it gives handed to `give`; its answer, or the refusal of
+/// the place's name or the core's building.
+pub(super) fn relayed(
+    named: &str,
+    repository: Option<&Path>,
+    build: &dyn Fn() -> Result<Engine, String>,
     lines: Receiver<String>,
-    output: W,
-    ticked: Instant,
-}
-
-impl<W: Write> CommandLink<W> {
-    fn new(input: impl Read + Send + 'static, output: W) -> CommandLink<W> {
-        let (send, lines) = channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(input).lines() {
-                let Ok(line) = line else { break };
-                if send.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        CommandLink {
-            lines,
-            output,
-            ticked: Instant::now(),
+    give: impl FnMut(&RelayLine) -> bool,
+) -> Answer {
+    let held = |place: &flume_seams::PlaceId| build().is_ok_and(|core| core.held(place).is_some());
+    let reached = place::place(named, repository, &held).and_then(|place| Ok((place, build()?)));
+    match reached {
+        Ok((place, core)) => {
+            let mut link = CommandLink {
+                lines,
+                give,
+                ticked: Instant::now(),
+            };
+            core.relay(&place, &mut link)
         }
+        Err(refused) => Answer::refused(refused),
     }
 }
 
-impl<W: Write> RelayLink for CommandLink<W> {
+/// The relay the act `acting` asks, through the host's flume host: each
+/// line of this process's input sent it, each line it gives written to
+/// the output, and its answer written last; the exit the answer gives, or
+/// why no flume host answered (design 8).
+pub fn ask(acting: &crate::served::Acting) -> Result<u8, String> {
+    let (lines, mut writer) = crate::served::socket()
+        .map_err(crate::served::Unanswered::NoHost)
+        .and_then(|socket| crate::served::acted_at(&socket, acting))
+        .map_err(|unanswered| unanswered.words())?;
+    std::thread::spawn(move || {
+        for line in BufReader::new(std::io::stdin()).lines() {
+            let Ok(line) = line else { break };
+            if writeln!(writer, "{line}").is_err() {
+                break;
+            }
+        }
+        let _ = writer.shutdown(std::net::Shutdown::Write);
+    });
+    let mut out = std::io::stdout().lock();
+    for line in lines {
+        let Ok(line) = line else { break };
+        let read: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+        if let Some(document) = read.get("document") {
+            let answer =
+                serde_json::from_value::<Answer>(document.clone()).unwrap_or_else(|error| {
+                    Answer::refused(format!("flume host's answer is not flume's: {error}"))
+                });
+            let _ = writeln!(out, "{}", answer.to_json());
+            let _ = out.flush();
+            return Ok(answer.exit());
+        }
+        if writeln!(out, "{line}").is_err() || out.flush().is_err() {
+            break;
+        }
+    }
+    let answer =
+        Answer::refused(crate::served::Unanswered::Lost("it closed the connection".into()).words());
+    let _ = writeln!(out, "{}", answer.to_json());
+    Ok(answer.exit())
+}
+
+/// The lines of `input`, read on a thread of the command's own.
+fn read_lines(input: impl Read + Send + 'static) -> Receiver<String> {
+    let (send, lines) = channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(input).lines() {
+            let Ok(line) = line else { break };
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    lines
+}
+
+/// The command's side of a relay: the input's lines as they come, and
+/// each line the core gives handed on as it is given (221).
+struct CommandLink<G: FnMut(&RelayLine) -> bool> {
+    lines: Receiver<String>,
+    give: G,
+    ticked: Instant,
+}
+
+impl<G: FnMut(&RelayLine) -> bool> RelayLink for CommandLink<G> {
     fn give(&mut self, line: &RelayLine) -> bool {
-        let Ok(written) = serde_json::to_string(line) else {
-            return false;
-        };
-        writeln!(self.output, "{written}").is_ok() && self.output.flush().is_ok()
+        (self.give)(line)
     }
 
     fn next(&mut self, every: Duration) -> RelayNext {

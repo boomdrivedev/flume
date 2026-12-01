@@ -1604,16 +1604,42 @@ fn the_store_keeps_the_hosts_watch_and_the_clock_lets_it_lapse() {
 }
 
 #[test]
-fn the_store_runs_an_interleaved_act_before_the_next_write() {
+fn the_store_runs_an_interleaved_act_before_the_next_host_write() {
     let store = Arc::new(FakeStore::default());
-    let id = PlaceId::new("/r/places/fix--one");
     let other = store.clone();
-    let moved = id.clone();
-    store.before_next_write(move || {
-        assert!(other.read(&moved).is_none());
+    store.before_next_host_write(move || {
+        assert!(other.read_host(&HostKey::Watch).is_none());
     });
-    assert_eq!(store.read_every().len(), 0);
-    assert!(store.folder(&id).starts_with("/host/state/flume/"));
+    let written = store.write_host(
+        &HostKey::Watch,
+        None,
+        Some(&HostDocument::Watch(Watched {
+            began: 1,
+            bound: 2,
+            by: None,
+            ended: None,
+        })),
+    );
+    assert!(matches!(written, Written::Written { .. }));
+    let place = "0af7651916cd43dd8448eb211c80319c";
+    assert_eq!(
+        store.folder(place),
+        format!("/host/state/flume/places/{place}")
+    );
+}
+
+#[test]
+fn the_fake_store_keeps_a_places_materials_by_their_digest() {
+    let store = FakeStore::default();
+    let place = "0af7651916cd43dd8448eb211c80319c";
+    let digest = store.write_material(place, b"{}").expect("written");
+    assert_eq!(digest, digest_of(b"{}"));
+    assert_eq!(store.write_material(place, b"{}"), Ok(digest.clone()));
+    assert_eq!(store.material(place, &digest), Some(b"{}".to_vec()));
+    assert_eq!(store.material(place, &"0".repeat(64)), None);
+    assert_eq!(store.materials(place), vec![digest.clone()]);
+    store.remove(place).expect("removed");
+    assert_eq!(store.material(place, &digest), None);
 }
 
 #[test]
@@ -3339,18 +3365,24 @@ fn the_fake_kinds_reads_a_held_statechart() {
     assert!(words.contains("stage template"), "{words}");
 }
 
-/// A place's launch, valid by its schema.
+/// The launch's request of the place `place`, its schema's first example.
 fn launched(place: &str) -> flume_seams::Event {
+    let mut json = flume_events::schema::examples("v1.LaunchAsked")[0].clone();
+    json["place"] = serde_json::json!(place);
+    json["trace"]["trace"] = serde_json::json!(place);
+    flume_seams::Event::read("v1.LaunchAsked", json).expect("a launch")
+}
+
+/// The make of the place `place` begun.
+fn make_begun(place: &str) -> flume_seams::Event {
     flume_seams::Event::read(
-        "v1.PlaceLaunched",
+        "v1.EffectBegun",
         serde_json::json!({
-            "place": place, "lease": null, "name": "store-drives", "kind": "fix",
-            "version": 2, "identity": null, "repository": "madswan/atlas",
-            "branch": "fix/store-drives", "base": "main", "lands": true,
-            "stream": "default", "mark": null, "stages": ["code"], "launched_at": null
+            "place": place, "lease": null, "at": "2026-11-30T09:16:00Z",
+            "effect": {"act": "make", "key": "make/1"}
         }),
     )
-    .expect("a launch")
+    .expect("the make begun, which its Rust type takes")
 }
 
 #[test]
@@ -3358,22 +3390,15 @@ fn the_fake_drive_store_refuses_an_event_its_schema_refuses() {
     use flume_seams::DriveStore;
     let store = flume_fakes::FakeDriveStore::default();
     let place = "0af7651916cd43dd8448eb211c80319c";
-    let stage = flume_seams::Event::read(
-        "v1.StageChanged",
-        serde_json::json!({
-            "place": "abc", "lease": null, "index": 0, "name": "code",
-            "state": "begun", "starts": 1, "since": null
-        }),
-    )
-    .expect("a stage's change, which its Rust type takes");
     let refused = store
-        .commit(&[launched(place), stage])
-        .expect_err("the schema refuses the stage's place");
+        .commit(&[launched(place), make_begun("abc")])
+        .expect_err("the schema refuses the effect's place");
     assert!(
-        refused.contains("v1.StageChanged") && refused.contains("/place"),
+        refused.contains("v1.EffectBegun") && refused.contains("/place"),
         "{refused}"
     );
     assert_eq!(store.places(), Ok(vec![]), "neither event is taken");
+    assert_eq!(store.every_event(), vec![]);
     assert_eq!(store.commits().len(), 1);
     assert!(!store.commits()[0].1);
 
@@ -3383,11 +3408,62 @@ fn the_fake_drive_store_refuses_an_event_its_schema_refuses() {
         store.commit(&[launched(place)]),
         Err("the disk is full".to_string())
     );
-    assert_eq!(store.commit(&[launched(place)]), Ok(()));
+    assert_eq!(store.commit(&[launched(place), make_begun(place)]), Ok(()));
     let places = store.places().expect("the places");
     assert_eq!(places.len(), 1);
-    assert_eq!(places[0].id, place);
+    assert_eq!(places[0].store_id(), Some(place));
+    assert_eq!(
+        store.place(place).expect("read"),
+        HeldState::of(&[launched(place), make_begun(place)]),
+        "the place by the one fold of its events"
+    );
+    assert_eq!(
+        store.events(place).expect("read"),
+        vec![launched(place), make_begun(place)]
+    );
+    assert_eq!(
+        store.at(&places[0].place.location_digest).expect("read"),
+        Some(place.to_string())
+    );
+    assert_eq!(store.at(&"0".repeat(64)).expect("read"), None);
     assert_eq!(store.log.count("commit"), 3);
-    assert_eq!(store.taken(), vec![vec![launched(place)]]);
+    assert_eq!(
+        store.taken(),
+        vec![vec![launched(place), make_begun(place)]]
+    );
     assert_eq!(store.id(), "flume_local");
+}
+
+#[test]
+fn the_fake_drive_store_refuses_a_told_places_commits() {
+    use flume_seams::DriveStore;
+    let store = flume_fakes::FakeDriveStore::default();
+    let first = "0af7651916cd43dd8448eb211c80319c";
+    let second = "4bf92f3577b34da6a3ce929d0e0e4736";
+    store
+        .commit(&[launched(first)])
+        .expect("the first launched");
+    store.refuse_place(first, Some("its folder cannot be written"));
+    let refused = store
+        .commit(&[launched(second), make_begun(first)])
+        .expect_err("a commit holding an event of the first is refused");
+    assert!(
+        refused.contains("its folder cannot be written"),
+        "{refused}"
+    );
+    assert!(refused.contains(first), "{refused}");
+    assert_eq!(store.events(second).expect("read"), vec![], "none taken");
+    assert_eq!(store.events(first).expect("read"), vec![launched(first)]);
+    store
+        .commit(&[launched(second)])
+        .expect("a commit of another place is taken");
+    assert!(store.commit(&[make_begun(first)]).is_err());
+    store.refuse_place(first, None);
+    store
+        .commit(&[make_begun(first)])
+        .expect("taken again once told");
+    assert_eq!(
+        store.events(first).expect("read"),
+        vec![launched(first), make_begun(first)]
+    );
 }

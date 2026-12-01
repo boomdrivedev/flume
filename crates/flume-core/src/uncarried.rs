@@ -11,7 +11,7 @@
 //! 213).
 
 use crate::start::{StartReason, Starts};
-use crate::{Engine, Step};
+use crate::{Commit, Decision, Engine};
 use flume_seams::*;
 
 /// What happened to a carried start whose agent stopped before it said it
@@ -106,9 +106,9 @@ impl Engine {
         words: &str,
     ) -> bool {
         let now = self.host.now();
-        let Some(words) = self.update(id, |held| {
+        let Some(words) = self.decide(id, Commit::of("v1.StartUncarried"), |held| {
             if let Some(read) = uncarried(held, start) {
-                return Step::Keep(read.to_string());
+                return Decision::Keep(read.to_string());
             }
             held.uncarried.push(UncarriedStart {
                 stage: held.stages[index].name.clone(),
@@ -116,7 +116,7 @@ impl Engine {
                 at: now,
                 words: words.to_string(),
             });
-            Step::Write(words.to_string())
+            Decision::Commit(words.to_string())
         }) else {
             return false;
         };
@@ -136,9 +136,9 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.update(id, |held| {
+            self.decide(id, Commit::of("v1.StartUncarried"), |held| {
                 let Some(at) = held.index_of(identity) else {
-                    return Step::Keep(());
+                    return Decision::Keep(());
                 };
                 let stage = &mut held.stages[at];
                 if let Some(start) = stage.start.as_mut() {
@@ -154,7 +154,7 @@ impl Engine {
                     carry: carry.clone(),
                     ..RoomWait::default()
                 });
-                Step::Write(())
+                Decision::Commit(())
             });
         }
         self.start_stage(id, index, again);

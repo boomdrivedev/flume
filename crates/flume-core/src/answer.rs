@@ -367,8 +367,15 @@ impl Answer {
         }
     }
 
+    /// The answer's JSON, each material of a place it gives shown as its
+    /// value (design 2).
     pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("an answer is always written")
+        flume_seams::shown(|| serde_json::to_string(self)).expect("an answer is always written")
+    }
+
+    /// The answer's JSON as a value, as [`Answer::to_json`] writes it.
+    pub fn to_value(&self) -> serde_json::Value {
+        flume_seams::shown(|| serde_json::to_value(self)).expect("an answer is always written")
     }
 }
 

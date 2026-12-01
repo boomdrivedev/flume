@@ -632,6 +632,7 @@ name = "flume-conformance"
 version = "0.0.0"
 dependencies = [
  "flume-core",
+ "flume-events",
  "flume-fakes",
  "flume-seams",
  "serde_json",
@@ -685,6 +686,7 @@ dependencies = [
  "flume-events",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "time",
  "weir-delivery",
  "weir-engine",

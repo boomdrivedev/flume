@@ -10,7 +10,7 @@ mod common;
 
 use common::{Repository, Scratch};
 use flume::profiles::store::state_dir::StateDir;
-use flume_seams::{PlaceId, Store};
+use flume_seams::Store;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -345,9 +345,19 @@ impl Host {
             .to_string()
     }
 
+    /// The place's id in flume's store, as status gives it.
+    fn store_id(&self, place: &str) -> String {
+        let ran = self.flume(&["status", place, "--json"], &[]);
+        let json: serde_json::Value = serde_json::from_str(ran.text.trim()).expect("status");
+        json["status"]["places"][0]["store_id"]
+            .as_str()
+            .expect("the place's id in flume's store")
+            .to_string()
+    }
+
     /// The printed command's environment file of the place's agent.
     fn printed_env(&self, place: &str) -> String {
-        let folder = StateDir::at(self.scratch.path("state/flume")).folder(&PlaceId::new(place));
+        let folder = StateDir::at(self.scratch.path("state/flume")).folder(&self.store_id(place));
         let dir = Path::new(&folder).join("printed");
         let file = std::fs::read_dir(&dir)
             .expect("the printed command's folder")

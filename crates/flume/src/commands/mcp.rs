@@ -8,11 +8,11 @@
 //! check and refusal is the command line's, its result the act's JSON and
 //! a refusal marked an error. A launch takes no file over MCP: its brief
 //! is text. The server runs in its caller's environment, so a launch from
-//! a role's run reports to its address (7, 132, 214). Each call builds the
-//! core afresh, as each command does.
+//! a role's run reports to its address (7, 132, 214). Each call asks flume
+//! host, as each command does (design 8).
 
 use super::place;
-use flume_core::{Answer, Engine};
+use flume_core::Answer;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -210,8 +210,7 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
 fn act(
     name: &str,
     arguments: &Value,
-    env: &super::Env<'_>,
-    build: &dyn Fn() -> Result<Engine, String>,
+    run: &dyn Fn(Vec<String>) -> super::Outcome,
     repository: Option<&Path>,
 ) -> Option<Value> {
     let mut argv = vec!["flume".to_string(), "--json".to_string()];
@@ -222,7 +221,7 @@ fn act(
         ]);
     }
     argv.extend(words(name, arguments)?);
-    let outcome = super::run(argv, env, build);
+    let outcome = run(argv);
     Some(json!({
         "content": [{ "type": "text", "text": outcome.text.trim() }],
         "isError": outcome.code != 0,
@@ -237,7 +236,7 @@ fn status(arguments: &Value, repository: Option<&Path>) -> Value {
         let named = arguments["place"]
             .as_str()
             .filter(|place| !place.is_empty())
-            .map(|place| place::place(place, repository))
+            .map(|place| place::place(place, repository, &|_| false))
             .transpose()?;
         let repositories = if arguments["binding"].as_bool() == Some(true) {
             vec![place::repository(repository)?]
@@ -269,8 +268,7 @@ fn act_named(name: &Value) -> bool {
 /// The answer to one request, none for a notification.
 fn answer(
     request: &Value,
-    env: &super::Env<'_>,
-    build: &dyn Fn() -> Result<Engine, String>,
+    run: &dyn Fn(Vec<String>) -> super::Outcome,
     repository: Option<&Path>,
 ) -> Option<Value> {
     let id = request.get("id")?.clone();
@@ -291,8 +289,7 @@ fn answer(
         "tools/call" if act_named(&request["params"]["name"]) => act(
             request["params"]["name"].as_str().unwrap_or_default(),
             &request["params"]["arguments"],
-            env,
-            build,
+            run,
             repository,
         )?,
         "tools/call" => {
@@ -314,12 +311,12 @@ fn answer(
 }
 
 /// Serves requests read from `input`, one a line, answering each on
-/// `output`, until `input` ends.
+/// `output`, until `input` ends, each act's tool run as `run` runs the
+/// command line's words.
 pub fn serve(
     input: impl BufRead,
     mut output: impl Write,
-    env: &super::Env<'_>,
-    build: &dyn Fn() -> Result<Engine, String>,
+    run: &dyn Fn(Vec<String>) -> super::Outcome,
     repository: Option<&Path>,
 ) {
     for line in input.lines() {
@@ -330,7 +327,7 @@ pub fn serve(
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => answer(&request, env, build, repository),
+            Ok(request) => answer(&request, run, repository),
             Err(error) => Some(json!({
                 "jsonrpc": "2.0",
                 "id": null,

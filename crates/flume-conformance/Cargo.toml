@@ -10,6 +10,7 @@ publish = false
 flume-seams = { path = "../flume-seams" }
 flume-fakes = { path = "../flume-fakes" }
 flume-core = { path = "../flume-core" }
+flume-events = { path = "../flume-events" }
 serde_json.workspace = true
 weir-delivery.workspace = true
 weir-pack.workspace = true

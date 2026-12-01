@@ -352,8 +352,8 @@ impl Engine {
     /// and waiting on its answer, so a delivery is never taken for the
     /// answer (42, 53, 214).
     fn holds_back(&self, address: &str) -> bool {
-        self.store.read_every().into_iter().any(|read| {
-            let held = read.state;
+        self.read_every().into_iter().any(|read| {
+            let held = read;
             held.role.as_deref() == Some(address)
                 && !matches!(held.phase, Phase::Tidied { .. })
                 && (crate::open_sessions::waits_on_answer(&held).is_some()

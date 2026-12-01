@@ -22,8 +22,8 @@ use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::{
-    AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued, Reserves,
-    RoomWanted, Step, StreamStatus, TitleFrom, TitleHeld,
+    AccountStatus, Act, Answer, Commit, Decision, Engine, HostStatus, LabelStatus, PoolStatus,
+    Queued, Reserves, RoomWanted, StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -823,7 +823,7 @@ impl Engine {
         self.host
             .label_for(&place.repository_name(), &place.kind.name)
             .or_else(|| {
-                place.kind.label.as_ref().map(|name| LabelHeld {
+                place.materials.kind.label.as_ref().map(|name| LabelHeld {
                     name: name.clone(),
                     from: LabelFrom::Kind,
                 })
@@ -835,7 +835,7 @@ impl Engine {
     /// them now, one read, asking nothing of its program (153, 184;
     /// core.32).
     pub(crate) fn queue(&self) -> Queue {
-        let every = self.store.read_every();
+        let every = self.read_every();
         let mut streams: BTreeMap<String, StreamRoom> = self
             .host
             .streams()
@@ -850,7 +850,7 @@ impl Engine {
             .collect();
         let mut running = 0u32;
         let mut on_accounts: BTreeMap<(String, String), u32> = BTreeMap::new();
-        for held in every.iter().map(|read| &read.state) {
+        for held in every.iter() {
             let live: Vec<&StartHeld> = held
                 .stages
                 .iter()
@@ -943,7 +943,6 @@ impl Engine {
         let as_read = &queue;
         let waiting: Vec<Waiting> = every
             .iter()
-            .map(|read| &read.state)
             .filter(|held| matches!(held.phase, Phase::Live | Phase::Making { .. }))
             .flat_map(|held| {
                 let stream = held.place.stream.name.clone();
@@ -1001,9 +1000,8 @@ impl Engine {
     /// carry has the agent profile's live asked again, passed over while it
     /// runs and claimed, room allowing, once it reads none (49, 207).
     pub(crate) fn start_waiting(&self) {
-        let any = self.store.read_every().iter().any(|read| {
-            read.state
-                .stages
+        let any = self.read_every().iter().any(|read| {
+            read.stages
                 .iter()
                 .any(|stage| stage.state == StageState::WaitingForRoom)
         });
@@ -1207,19 +1205,23 @@ impl Engine {
     /// refused once its work is over (7, 70). flume assigns none itself.
     pub fn priority(&self, place: &PlaceId, priority: i64) -> Answer {
         self.settle_attended();
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        if read.state.phase != Phase::Live {
+        if read.phase != Phase::Live {
             return Answer::refused(format!("the work of the place {place} is over"));
         }
-        let set = self.update(place, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(false);
-            }
-            held.priority = priority;
-            Step::Write(true)
-        });
+        let set = self.decide(
+            place,
+            Commit::of("v1.PriorityAsked").with("given", priority),
+            |held| {
+                if held.phase != Phase::Live {
+                    return Decision::Keep(false);
+                }
+                held.priority = priority;
+                Decision::Commit(true)
+            },
+        );
         if set != Some(true) {
             return Answer::refused(format!("the work of the place {place} is over"));
         }

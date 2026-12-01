@@ -1221,7 +1221,7 @@ impl StoreHarness for FakeStoreHarness {
         REPOSITORY.into()
     }
 
-    fn record_made(&self, place: &PlaceId, line: &str) {
+    fn record_made(&self, place: &str, line: &str) {
         self.store.record_made(place, line);
     }
 }
@@ -1248,7 +1248,7 @@ impl DriveStoreHarness for FakeDriveStoreHarness {
         let mut store = self.store.lock().expect("the fake drive store");
         let again = Arc::new(FakeDriveStore::new(store.id()));
         again
-            .commit(&store.events())
+            .commit(&store.every_event())
             .expect("the events the store took are taken again");
         *store = again;
     }

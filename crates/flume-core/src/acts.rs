@@ -6,13 +6,13 @@
 //! never ends a working session (35, 50).
 
 use crate::base::base_place;
-use crate::held::refresh_waiting;
+use crate::held::read_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
 use crate::launch::and_list;
 use crate::open_sessions::{answer_index, waits_on_answer};
 use crate::start::{Start, Starts};
 use crate::status::waiting_on;
-use crate::{Act, Answer, Engine, Step, Tidied, MESSAGE_BOUND, POLL, RECEIVED_WITHIN};
+use crate::{Act, Answer, Commit, Decision, Engine, Tidied, MESSAGE_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
 
 /// What a retry names (49).
@@ -39,10 +39,10 @@ impl Engine {
     /// rendered with nothing started, sent, settled or written (29,
     /// 119).
     pub fn prompt(&self, place: &PlaceId, stage: &str) -> Answer {
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        let held = read.state;
+        let held = read;
         let Some(index) = held.stages.iter().position(|held| held.name == stage) else {
             return Answer::refused(format!("the place {place} has no stage {stage}"));
         };
@@ -54,7 +54,7 @@ impl Engine {
             .ok();
         let head = self
             .history
-            .head(&held.place.repository, &held.place.branch)
+            .head(&held.place.materials.repository, &held.place.branch)
             .unwrap_or_else(|| held.place.base_revision.clone());
         let group = self.group_at(&held, index, &head);
         let listed = self.may_name(&held);
@@ -94,16 +94,16 @@ impl Engine {
     /// session's, as [`Engine::end_agent`] ends the place's; a simple
     /// kind's place's agent, whatever `at` names (31, 175).
     fn end_agent_at(&self, id: &PlaceId, at: Option<usize>, force: bool) -> Result<(), String> {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return Ok(());
         };
-        let Some((index, start)) = live_at(&read.state, at) else {
+        let Some((index, start)) = live_at(&read, at) else {
             return Ok(());
         };
         let identity = start.identity.clone();
         let reading = self.read_agent(id, start);
-        let starting = (read.state.stages[index].state == StageState::Starting)
-            .then(|| self.read_out(&read.state, start, true));
+        let starting = (read.stages[index].state == StageState::Starting)
+            .then(|| self.read_out(&read, start, true));
         if reading.state != AgentState::Stopped {
             if !reading.quiet() && !force {
                 return Err(format!(
@@ -137,11 +137,11 @@ impl Engine {
     /// session. The refusal names the agent and the stop that ends it
     /// first; none where the agent is not so (31, 35, 50, 51).
     fn working(&self, id: &PlaceId, at: Option<usize>) -> Option<String> {
-        let read = self.store.read(id)?;
-        self.begun_after(id, at.filter(|_| read.state.chart.is_some()));
-        let read = self.store.read(id)?;
-        let (index, start) = live_at(&read.state, at)?;
-        let stage = &read.state.stages[index];
+        let read = self.held(id)?;
+        self.begun_after(id, at.filter(|_| read.chart.is_some()));
+        let read = self.held(id)?;
+        let (index, start) = live_at(&read, at)?;
+        let stage = &read.stages[index];
         let what = match stage.state {
             StageState::Started => "said it started",
             StageState::Begun => "has begun",
@@ -199,16 +199,16 @@ impl Engine {
         answering: &Answering,
     ) -> Answer {
         self.settle_attended();
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        let held = read.state;
+        let held = read;
         if held.phase != Phase::Live {
             return Answer::refused(format!("the work of the place {place} is over"));
         }
         // A base place has no stage, and its submission waits on the
         // places on its branch, which land there first (49, 203).
-        if base_place(&held.place.kind) {
+        if base_place(&held.place.materials.kind) {
             if target != Retry::Submission {
                 return Answer::refused(format!(
                     "the base place {place} has no stage; a retry names its submission"
@@ -235,7 +235,7 @@ impl Engine {
                 }
                 None => return Answer::refused(format!("the place {place} has no stage {name}")),
             },
-            Retry::Submission if !held.place.kind.lands => {
+            Retry::Submission if !held.place.materials.kind.lands => {
                 return Answer::refused(format!(
                     "the place {place}'s kind does not land, so it has no submission"
                 ))
@@ -252,6 +252,14 @@ impl Engine {
             if let Err(reason) = keyed(&held, on_branch, place, key, stage, words.is_some()) {
                 return Answer::refused(reason);
             }
+        }
+        // The retry's request, committed before anything acts on it
+        // (an-act-is-done-only-after-its-event-is-committed; design 4).
+        let asked = Commit::of("v1.RetryAsked")
+            .with("stage", index.map(|index| held.stages[index].name.clone()))
+            .with("words", &words);
+        if let Err(why) = self.commit_request(place, asked) {
+            return Answer::refused(why);
         }
         // An answer to the agent kept open for it: handed to its session,
         // which carries the stage on (42, 49, 198).
@@ -316,7 +324,7 @@ impl Engine {
                 },
             ))
         });
-        self.update(place, |held| {
+        self.decide(place, Commit::of("v1.AgentRead"), |held| {
             held.holds
                 .retain(|hold| hold.on != ends && hold.on != HoldOn::Waiting);
             if let Some((key, answer)) = &answer {
@@ -329,7 +337,7 @@ impl Engine {
                     end.claim = None;
                 }
             }
-            Step::Write(())
+            Decision::Commit(())
         });
         let Some(index) = index else {
             self.submit(place, true);
@@ -351,13 +359,13 @@ impl Engine {
                 .place
                 .ready(&held.place.place_ref(), &held.place.base_revision);
             let failed = readiness.failed().is_some();
-            let waits = failed && !held.place.kind.starts_unready;
-            self.update(place, |held| {
+            let waits = failed && !held.place.materials.kind.starts_unready;
+            self.decide(place, Commit::of("v1.AgentRead"), |held| {
                 held.readiness = readiness.clone();
                 if waits {
                     held.stages[index].state = StageState::WaitingOnReadiness;
                 }
-                Step::Write(())
+                Decision::Commit(())
             });
             if waits {
                 return self.acted(Act::Retry, place);
@@ -366,7 +374,7 @@ impl Engine {
         let words = answered(&held.stages[index], words);
         let room = lost.as_ref().map(|_| self.host.room());
         let order = lost.as_ref().map(|_| self.queue().next_order());
-        self.update(place, |held| {
+        self.decide(place, Commit::of("v1.AgentRead"), |held| {
             match (&lost, order) {
                 // A lost conversation's start waits to carry its
                 // conversation, as a spent agent's does (49, 179).
@@ -409,7 +417,7 @@ impl Engine {
                 // the stages withdraws the held one (112; core.58).
                 held.submission.landing_refused = false;
             }
-            Step::Write(())
+            Decision::Commit(())
         });
         drop(room);
         match self.start_stage(place, index, words) {
@@ -450,16 +458,16 @@ impl Engine {
     pub fn hold(&self, place: &PlaceId, on: HoldOn, words: &str, bound: Option<Seconds>) -> Answer {
         self.settle_attended();
         let now = self.host.now();
-        let refused = self.update(place, |held| {
+        let refused = self.decide(place, Commit::of("v1.HoldAsked").with("on", hold_on_word(&on)).with("put", true).with("words", words).with("bound", bound), |held| {
             if held.phase != Phase::Live {
-                return Step::Keep(Some(format!("the work of the place {place} is over")));
+                return Decision::Keep(Some(format!("the work of the place {place} is over")));
             }
             if on == HoldOn::Waiting {
                 let on_branch = self.on_branch_count(held);
                 return hold_waiting(held, on_branch, place, words, bound, now);
             }
             if bound.is_some() {
-                return Step::Keep(Some(
+                return Decision::Keep(Some(
                     "a bound is given only to a hold on the move the place waits on".into(),
                 ));
             }
@@ -471,14 +479,14 @@ impl Engine {
                         // its sessions not yet started (47, 175).
                         None if crate::chart::is_chart_stage(held, stage) => None,
                         None => {
-                            return Step::Keep(Some(format!(
+                            return Decision::Keep(Some(format!(
                                 "the place {place} has no stage {stage}"
                             )))
                         }
                     }
                 }
-                HoldOn::Submission if !held.place.kind.lands => {
-                    return Step::Keep(Some(format!(
+                HoldOn::Submission if !held.place.materials.kind.lands => {
+                    return Decision::Keep(Some(format!(
                         "the place {place}'s kind does not land, so it has no submission"
                     )))
                 }
@@ -490,7 +498,7 @@ impl Engine {
                     HoldOn::Submission => "the submission".into(),
                     HoldOn::Waiting => "the move it waits on".into(),
                 };
-                return Step::Keep(Some(format!(
+                return Decision::Keep(Some(format!(
                     "{what} of the place {place} is on hold already, since {}",
                     hold.since
                 )));
@@ -510,7 +518,7 @@ impl Engine {
                         && (stage.state.running() || stage.state == StageState::Repeating);
                     let current = held.current == Some(index) || held.chart.is_some();
                     if current && !unstarted && !next_repetition {
-                        return Step::Keep(Some(format!(
+                        return Decision::Keep(Some(format!(
                             "the stage {} of the place {place} has started; a hold is put on a stage not started, or on a repeating stage's next repetition while one runs",
                             stage.name
                         )));
@@ -538,7 +546,7 @@ impl Engine {
                 None => {
                     let submission = &held.submission;
                     if submission.submits > 0 && submission.verdict.is_none() {
-                        return Step::Keep(Some(format!(
+                        return Decision::Keep(Some(format!(
                             "the submission of the place {place} is made and not yet decided"
                         )));
                     }
@@ -551,7 +559,7 @@ impl Engine {
                 bound: None,
                 lapsed: None,
             });
-            Step::Write(None)
+            Decision::Commit(None)
         });
         match refused {
             None => Answer::refused(format!("no place {place} stands on this host")),
@@ -568,10 +576,20 @@ impl Engine {
     /// after (42, 51, 212).
     pub fn stop(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        if hibernating(&read.state).is_some() || hibernated_waiting(&read.state).is_some() {
+        let hibernated = hibernating(&read).is_some() || hibernated_waiting(&read).is_some();
+        if !hibernated && read.live_start().is_none() {
+            return Answer::refused(format!("the place {place} has no live agent"));
+        }
+        let stage = read.current.map(|index| read.stages[index].name.clone());
+        if let Err(why) =
+            self.commit_request(place, Commit::of("v1.StopAsked").with("stage", stage))
+        {
+            return Answer::refused(why);
+        }
+        if hibernated {
             return match self.stop_hibernated(place) {
                 true => self.acted(Act::Stop, place),
                 false => Answer::refused(format!(
@@ -579,7 +597,7 @@ impl Engine {
                 )),
             };
         }
-        if read.state.live_start().is_none() {
+        if read.live_start().is_none() {
             return Answer::refused(format!("the place {place} has no live agent"));
         }
         match self.end_agent(place, force) {
@@ -598,9 +616,9 @@ impl Engine {
     /// place on its branch is live, since those land there and are
     /// dropped first (204).
     pub fn drop_place(&self, place: &PlaceId, force: bool) -> Answer {
-        if let Some(read) = self.store.read(place) {
-            let held = read.state;
-            if base_place(&held.place.kind) && held.phase == Phase::Live {
+        if let Some(read) = self.held(place) {
+            let held = read;
+            if base_place(&held.place.materials.kind) && held.phase == Phase::Live {
                 let on_branch = self.on_branch(&held.place);
                 if !on_branch.is_empty() {
                     return Answer::refused(format!(
@@ -614,18 +632,12 @@ impl Engine {
             }
         }
         let live = self
-            .store
-            .read(place)
-            .is_some_and(|read| !matches!(read.state.phase, Phase::Tidied { .. }));
+            .held(place)
+            .is_some_and(|read| !matches!(read.phase, Phase::Tidied { .. }));
         let tidied = if live { vec![] } else { self.tidied_of(place) };
         if !tidied.is_empty() {
-            let documents: Vec<HeldState> = self.recorded(
-                tidied
-                    .iter()
-                    .filter_map(|id| self.store.read(id))
-                    .map(|read| read.state)
-                    .collect(),
-            );
+            let documents: Vec<HeldState> =
+                self.recorded(tidied.iter().filter_map(|id| self.held(id)).collect());
             let owing = self.owing();
             let mut pending: Vec<String> = vec![];
             for held in &documents {
@@ -647,7 +659,7 @@ impl Engine {
             let removed = documents
                 .iter()
                 .filter(|held| {
-                    let removed = self.remove_held(&held.place.id);
+                    let removed = self.remove_place(&held.place.id);
                     if removed {
                         self.let_go_of(held);
                     }
@@ -671,8 +683,8 @@ impl Engine {
     /// Declares the work of a place whose kind does not land complete
     /// (114).
     pub fn done(&self, place: &PlaceId, force: bool) -> Answer {
-        if let Some(read) = self.store.read(place) {
-            if read.state.place.kind.lands {
+        if let Some(read) = self.held(place) {
+            if read.place.materials.kind.lands {
                 return Answer::refused(format!(
                     "the place {place}'s kind lands, so it is never done; drop it instead"
                 ));
@@ -684,7 +696,7 @@ impl Engine {
     fn give_up(&self, place: &PlaceId, force: bool, act: Act, over: Over) -> Answer {
         let mut tidy = Tidied::default();
         tidy.add(self.settle_attended());
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::Acted {
                 act,
                 place: place.clone(),
@@ -692,7 +704,14 @@ impl Engine {
                 tidy: Some(only(tidy, place)),
             };
         };
-        if read.state.phase == Phase::Live {
+        if read.phase == Phase::Live {
+            let asked = Commit::of(match act {
+                Act::Done => "v1.DoneAsked",
+                _ => "v1.DropAsked",
+            });
+            if let Err(why) = self.commit_request(place, asked) {
+                return Answer::refused(why);
+            }
             if let Err(reason) = self.end_agent(place, force) {
                 return Answer::refused(reason);
             }
@@ -702,10 +721,7 @@ impl Engine {
         Answer::Acted {
             act,
             place: place.clone(),
-            status: self
-                .store
-                .read(place)
-                .map(|read| self.place_status(&read.state)),
+            status: self.held(place).map(|read| self.place_status(&read)),
             tidy: Some(only(tidy, place)),
         }
     }
@@ -716,10 +732,10 @@ impl Engine {
     /// agent to end, and waits on a retry or this finish (45, 212).
     pub fn finish(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        let held = read.state;
+        let held = read;
         let current = held.current.filter(|index| {
             let state = held.stages[*index].state;
             held.declared(*index).conversation
@@ -733,6 +749,10 @@ impl Engine {
         let Some(start) = held.stages[index].start.clone() else {
             return Answer::refused(format!("the place {place}'s conversation has no agent"));
         };
+        let asked = Commit::of("v1.FinishAsked").with("stage", &held.stages[index].name);
+        if let Err(why) = self.commit_request(place, asked) {
+            return Answer::refused(why);
+        }
         let reading = start.live.then(|| self.read_agent(place, &start));
         if let Some(reading) = reading.filter(|reading| reading.state != AgentState::Stopped) {
             if !reading.quiet() && !force {
@@ -751,7 +771,7 @@ impl Engine {
         }
         let head = self
             .history
-            .head(&held.place.repository, &held.place.branch)
+            .head(&held.place.materials.repository, &held.place.branch)
             .unwrap_or_else(|| held.place.base_revision.clone());
         self.ended(place, &start.identity, StageState::Finished, head, None);
         self.settle_place(place);
@@ -769,12 +789,12 @@ impl Engine {
     pub fn answer_decision(&self, place: &PlaceId, region: &str, answer: &str, by: &str) -> Answer {
         self.settle_attended();
         let now = self.host.now();
-        let refused = self.update(place, |held| {
+        let refused = self.decide(place, Commit::of("v1.AnswerGiven").with("question", region).with("words", answer).with("by", by), |held| {
             if held.phase != Phase::Live {
-                return Step::Keep(Some(format!("the work of the place {place} is over")));
+                return Decision::Keep(Some(format!("the work of the place {place} is over")));
             }
             if held.chart.is_none() {
-                return Step::Keep(Some(format!(
+                return Decision::Keep(Some(format!(
                     "the place {place}'s kind is no statechart kind, so it has no decision"
                 )));
             }
@@ -785,7 +805,7 @@ impl Engine {
                     .flat_map(|chart| &chart.decisions)
                     .map(|decision| decision.region.clone())
                     .collect();
-                return Step::Keep(Some(format!(
+                return Decision::Keep(Some(format!(
                     "the region {region} of the place {place} carries no decision standing; {}",
                     if standing.is_empty() {
                         "none stands".to_string()
@@ -795,10 +815,10 @@ impl Engine {
                 )));
             }
             let Some(chart) = held.chart.as_mut() else {
-                return Step::Keep(None);
+                return Decision::Keep(None);
             };
             if let Some(taken) = crate::chart::unapplied(chart, region) {
-                return Step::Keep(Some(format!(
+                return Decision::Keep(Some(format!(
                     "the decision at {region} of the place {place} was answered {} by {} at {}, and the next settle applies it; an answer is taken once",
                     taken.answer, taken.by, taken.at
                 )));
@@ -815,7 +835,7 @@ impl Engine {
                 by: by.to_string(),
                 at: now,
             });
-            Step::Write(None)
+            Decision::Commit(None)
         });
         match refused {
             None => Answer::refused(format!("no place {place} stands on this host")),
@@ -855,19 +875,25 @@ impl Engine {
         answering: &Answering,
     ) -> Answer {
         self.settle_attended();
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
         if let Some(key) = &answering.key {
-            let on_branch = self.on_branch_count(&read.state);
-            if let Err(reason) = keyed(&read.state, on_branch, place, key, None, true) {
+            let on_branch = self.on_branch_count(&read);
+            if let Err(reason) = keyed(&read, on_branch, place, key, None, true) {
                 return Answer::refused(reason);
             }
         }
-        if let Some(stage) = waits_on_answer(&read.state) {
+        let asked = Commit::of("v1.MessageAsked")
+            .with("words", words)
+            .with("by", &answering.by);
+        if let Err(why) = self.commit_request(place, asked) {
+            return Answer::refused(why);
+        }
+        if let Some(stage) = waits_on_answer(&read) {
             return match (
-                self.kept_open(&read.state),
-                hibernated_waiting(&read.state),
+                self.kept_open(&read),
+                hibernated_waiting(&read),
             ) {
                 (Some(kept), _) => self.answer(place, &kept, words, Act::Message, bound, answering),
                 (None, Some(index)) => {
@@ -880,10 +906,10 @@ impl Engine {
         }
         // A message to a hibernating stage resumes it, its words the resumed
         // agent's prompt (53, 213).
-        if let Some(index) = hibernating(&read.state) {
+        if let Some(index) = hibernating(&read) {
             return self.message_hibernating(place, index, words);
         }
-        let Some((_, start)) = read.state.live_start() else {
+        let Some((_, start)) = read.live_start() else {
             return Answer::refused(format!("the place {place} has no live agent"));
         };
         match self.hand(place, start, words, bound, answering.by.as_deref()) {
@@ -918,7 +944,7 @@ impl Engine {
                 start.program
             ));
         };
-        let folder = self.store.folder(place);
+        let folder = self.folder(place);
         let deadline = self.host.now() + bound.unwrap_or(MESSAGE_BOUND);
         let _handing = Handing::mark(self, place, identity, deadline + 2 * RECEIVED_WITHIN);
         if agent.deliver() == Offered::Offered {
@@ -977,21 +1003,21 @@ impl Engine {
     /// answer and its agent's close reads hibernated, its close read
     /// stopped, in one write; true when it was written (42, 51, 212).
     fn stop_hibernated(&self, place: &PlaceId) -> bool {
-        self.update(place, |held| {
+        self.decide(place, Commit::of("v1.AgentRead"), |held| {
             if let Some(index) = hibernating(held) {
                 let stage = &mut held.stages[index];
                 stage.state = StageState::Stopped;
                 if let Some(start) = stage.start.as_mut() {
                     start.hibernated = None;
                 }
-                return Step::Write(true);
+                return Decision::Commit(true);
             }
             let Some(index) = held.current.filter(|_| held.phase == Phase::Live) else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             let stage = &mut held.stages[index];
             if stage.state != StageState::EndedShort {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             }
             match stage.end.as_mut().and_then(|end| end.closed.as_mut()) {
                 Some(closed) if closed.by == ClosedBy::Hibernated => {
@@ -999,9 +1025,9 @@ impl Engine {
                     if let Some(start) = stage.start.as_mut() {
                         start.hibernated = None;
                     }
-                    Step::Write(true)
+                    Decision::Commit(true)
                 }
-                _ => Step::Keep(false),
+                _ => Decision::Keep(false),
             }
         })
         .unwrap_or(false)
@@ -1027,7 +1053,7 @@ impl Engine {
         by: Option<&str>,
     ) -> Result<Handed, String> {
         let identity = &start.identity;
-        let folder = self.store.folder(place);
+        let folder = self.folder(place);
         let state = self.state_of(Some(agent), &folder, start);
         if state == AgentState::Asking || agent.asking(&folder, identity) == Reading::Yes {
             return Err(format!(
@@ -1056,16 +1082,16 @@ impl Engine {
             Some((index, at))
         };
         let written = self
-            .update(place, |held| {
+            .decide(place, Commit::of("v1.AgentRead"), |held| {
                 let Some(start) = held
                     .index_of(identity)
                     .and_then(|index| held.stages[index].start.as_mut())
                     .filter(|start| start.live)
                 else {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 };
                 start.messages.push(message.clone());
-                Step::Write(true)
+                Decision::Commit(true)
             })
             .unwrap_or(false);
         if !written {
@@ -1075,23 +1101,23 @@ impl Engine {
         }
         // Takes the message back off the start, untaken where `untaken`.
         let take_back = |untaken: bool| -> bool {
-            self.update(place, |held| {
+            self.decide(place, Commit::of("v1.AgentRead"), |held| {
                 let Some((index, at)) = mine(held) else {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 };
                 let start = held.stages[index].start.as_mut().expect("a start");
                 if untaken && start.messages[at].taken_at.is_some() {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 }
                 start.messages.remove(at);
-                Step::Write(true)
+                Decision::Commit(true)
             })
             .unwrap_or(false)
         };
         let mut takes = 0;
         loop {
-            let taken = self.store.read(place).and_then(|read| {
-                let mut held = read.state;
+            let taken = self.held(place).and_then(|read| {
+                let mut held = read;
                 let (index, at) = mine(&mut held)?;
                 held.stages[index].start.as_ref()?.messages[at].taken_at
             });
@@ -1118,13 +1144,13 @@ impl Engine {
                     ));
                 }
                 // Put back untaken, once, for one more take (38).
-                self.update(place, |held| {
+                self.decide(place, Commit::of("v1.AgentRead"), |held| {
                     let Some((index, at)) = mine(held) else {
-                        return Step::Keep(());
+                        return Decision::Keep(());
                     };
                     held.stages[index].start.as_mut().expect("a start").messages[at].taken_at =
                         None;
-                    Step::Write(())
+                    Decision::Commit(())
                 });
                 continue;
             }
@@ -1134,8 +1160,8 @@ impl Engine {
                         "the agent {identity} did not take the words within the bound; nothing was typed"
                     ));
                 }
-                let stands = self.store.read(place).is_some_and(|read| {
-                    let mut held = read.state;
+                let stands = self.held(place).is_some_and(|read| {
+                    let mut held = read;
                     mine(&mut held).is_some()
                 });
                 if !stands {
@@ -1155,10 +1181,7 @@ impl Engine {
         Answer::Acted {
             act,
             place: place.clone(),
-            status: self
-                .store
-                .read(place)
-                .map(|read| self.place_status(&read.state)),
+            status: self.held(place).map(|read| self.place_status(&read)),
             tidy: None,
         }
     }
@@ -1176,13 +1199,17 @@ struct Handing<'a> {
 
 impl<'a> Handing<'a> {
     fn mark(engine: &'a Engine, place: &PlaceId, identity: &Identity, until: Seconds) -> Self {
-        engine.update(place, |held| match start_under(held, identity) {
-            Some(start) => {
-                start.handing = Some(until);
-                Step::Write(())
-            }
-            None => Step::Keep(()),
-        });
+        engine.decide(
+            place,
+            Commit::of("v1.AgentRead"),
+            |held| match start_under(held, identity) {
+                Some(start) => {
+                    start.handing = Some(until);
+                    Decision::Commit(())
+                }
+                None => Decision::Keep(()),
+            },
+        );
         Handing {
             engine,
             place: place.clone(),
@@ -1195,15 +1222,17 @@ impl<'a> Handing<'a> {
 impl Drop for Handing<'_> {
     fn drop(&mut self) {
         let until = self.until;
-        self.engine.update(&self.place, |held| {
-            match start_under(held, &self.identity) {
+        self.engine.decide(
+            &self.place,
+            Commit::of("v1.AgentRead"),
+            |held| match start_under(held, &self.identity) {
                 Some(start) if start.handing == Some(until) => {
                     start.handing = None;
-                    Step::Write(())
+                    Decision::Commit(())
                 }
-                _ => Step::Keep(()),
-            }
-        });
+                _ => Decision::Keep(()),
+            },
+        );
     }
 }
 
@@ -1320,7 +1349,7 @@ impl Drop for Claimed<'_> {
             key,
             claim,
         } = self;
-        engine.update(place, |held| {
+        engine.decide(place, Commit::of("v1.AgentRead"), |held| {
             match held
                 .ends
                 .iter_mut()
@@ -1328,9 +1357,9 @@ impl Drop for Claimed<'_> {
             {
                 Some(end) => {
                     end.claim = None;
-                    Step::Write(())
+                    Decision::Commit(())
                 }
-                None => Step::Keep(()),
+                None => Decision::Keep(()),
             }
         });
     }
@@ -1359,20 +1388,19 @@ impl Engine {
             until: now + bound + CLAIM_PAST_HAND,
         };
         let on_branch = self
-            .store
-            .read(place)
-            .and_then(|read| self.on_branch_count(&read.state));
-        let claimed = self.update(place, |held| {
+            .held(place)
+            .and_then(|read| self.on_branch_count(&read));
+        let claimed = self.decide(place, Commit::of("v1.AgentRead"), |held| {
             if let Err(reason) = keyed(held, on_branch, place, key, None, true) {
-                return Step::Keep(Err(reason));
+                return Decision::Keep(Err(reason));
             }
             let Some(end) = held.ends.iter_mut().find(|end| end.of.end_key() == *key) else {
-                return Step::Keep(Err(format!(
+                return Decision::Keep(Err(format!(
                     "the place {place} holds no stop-short {key}"
                 )));
             };
             if let Some(other) = end.claim.as_ref().filter(|other| now < other.until) {
-                return Step::Keep(Err(format!(
+                return Decision::Keep(Err(format!(
                     "an answer to the stop-short {key} of the place {place} is being taken, given by {} at {}: an answer is taken once, and nothing was typed",
                     other
                         .by
@@ -1382,7 +1410,7 @@ impl Engine {
                 )));
             }
             end.claim = Some(claim.clone());
-            Step::Write(Ok(()))
+            Decision::Commit(Ok(()))
         });
         match claimed {
             Some(Ok(())) => Ok(Claimed {
@@ -1456,13 +1484,13 @@ fn hold_waiting(
     words: &str,
     bound: Option<Seconds>,
     now: Seconds,
-) -> Step<Option<String>> {
+) -> Decision<Option<String>> {
     if waiting_on(held, on_branch).is_none() {
-        return Step::Keep(Some(format!(
+        return Decision::Keep(Some(format!(
             "the place {place} waits on no move of its caller's"
         )));
     }
-    refresh_waiting(held, now, on_branch);
+    read_waiting(held, now, on_branch);
     held.holds.retain(|hold| hold.on != HoldOn::Waiting);
     held.holds.push(Hold {
         on: HoldOn::Waiting,
@@ -1474,7 +1502,7 @@ fn hold_waiting(
     if let Some(waiting) = &mut held.waiting {
         waiting.stalled = false;
     }
-    Step::Write(None)
+    Decision::Commit(None)
 }
 
 /// The live start of the stage at `at` of a statechart place, a
@@ -1488,5 +1516,15 @@ fn live_at(held: &HeldState, at: Option<usize>) -> Option<(usize, &StartHeld)> {
             .filter(|start| start.live)
             .map(|start| (at, start)),
         _ => held.live_start(),
+    }
+}
+
+/// What a hold holds, as its request names it: a stage by its name, the
+/// submission, or the move the place waits on (47, 130).
+fn hold_on_word(on: &HoldOn) -> String {
+    match on {
+        HoldOn::Stage { stage } => stage.clone(),
+        HoldOn::Submission => "submission".into(),
+        HoldOn::Waiting => "waiting".into(),
     }
 }

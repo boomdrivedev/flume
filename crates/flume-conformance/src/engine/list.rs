@@ -138,13 +138,16 @@ fn line_of(places: &[Listed], repository: &str, name: &str) -> Result<String, St
 /// a host's documents.
 fn copied(world: &World, from: &PlaceId, repository: &str, name: &str) -> Result<PlaceId, String> {
     let mut held = world.held(from).ok_or("no place to copy")?;
-    held.place.repository = repository.into();
     held.place.name = name.into();
-    held.place.branch = format!("{}/{name}", held.place.kind.branch_prefix);
-    held.place.location = place_location(repository, &held.place.short());
-    held.place.id = PlaceId::new(held.place.location.clone());
+    held.place.branch = format!("{}/{name}", held.place.materials.kind.branch_prefix);
+    let location = place_location(repository, &held.place.short());
+    held.place.materials.edit(|materials| {
+        materials.repository = repository.into();
+        materials.location = location.clone();
+    });
+    held.place.id = PlaceId::new(held.place.materials.location.clone());
     let id = held.place.id.clone();
-    world.store.put(&id, held);
+    world.put(held);
     Ok(id)
 }
 
@@ -152,7 +155,7 @@ fn copied(world: &World, from: &PlaceId, repository: &str, name: &str) -> Result
 fn phased(world: &World, id: &PlaceId, phase: Phase) -> Outcome {
     let mut held = world.held(id).ok_or("no place")?;
     held.phase = phase;
-    world.store.put(id, held);
+    world.put(held);
     Ok(())
 }
 
@@ -188,11 +191,11 @@ fn landed_and_tidied(world: &World, name: &str) -> Result<PlaceId, String> {
     world.settle(&id);
     ensure!(
         world
-            .store
-            .read_every()
+            .engine
+            .every_place()
             .iter()
-            .any(|read| read.state.place.location == id.0
-                && matches!(read.state.phase, Phase::Tidied { .. })),
+            .any(|read| read.place.materials.location == id.0
+                && matches!(read.phase, Phase::Tidied { .. })),
         "no tidied document of {name} kept for its end pending"
     );
     Ok(id)
@@ -308,9 +311,8 @@ fn places_of_two_repositories(_: &()) -> Outcome {
     copied(&world, &one, "/b", "one")?;
     copied(&world, &one, "/a", "two")?;
     copied(&world, &one, "/a", "one")?;
-    let version = world.store.read(&one).map(|read| read.version);
-    world.store.write(&one, version, None);
-    let store = world.store.read_every();
+    world.engine.remove_place(&one);
+    let store = world.engine.every_place();
     let (places, _) = list(&world)?;
     ensure_eq!(
         places
@@ -740,10 +742,13 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
     }
     let versions = |world: &World| -> BTreeMap<PlaceId, u64> {
         world
-            .store
-            .read_every()
+            .engine
+            .every_place()
             .into_iter()
-            .map(|read| (read.state.place.id, read.version))
+            .map(|read| {
+                let version = world.version(&read.place.id) as u64;
+                (read.place.id, version)
+            })
             .collect()
     };
     let before = versions(&world);
@@ -754,6 +759,7 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         &world.place.log,
         &world.terminal.log,
         &world.store.log,
+        &world.drive.log,
     ] {
         log.clear();
     }
@@ -837,12 +843,17 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         "the terminal's calls: three runs and nothing else, no session started"
     );
     ensure_eq!(
-        world.store.log.calls(),
-        vec!["read_every".to_string()],
-        "the store's calls: one read and no write"
+        (
+            world.store.log.calls(),
+            world.drive.log.count("places"),
+            world.drive.log.count("commit")
+        ),
+        (Vec::<String>::new(), 1, 0),
+        "the stores' calls: one read of flume's store and no commit"
     );
     ensure_eq!(versions(&world), before, "every document's version");
     world.store.log.clear();
+    world.drive.log.clear();
     let (places, _) = every(&world)?;
     ensure_eq!(places.len(), 50, "every place listed");
     for (name, line) in [
@@ -852,9 +863,13 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
         ensure_eq!(line_of(&places, REPOSITORY, name)?, line, "{name}'s line");
     }
     ensure_eq!(
-        world.store.log.calls(),
-        vec!["read_every".to_string()],
-        "the store's calls for every place: one read and no write"
+        (
+            world.store.log.calls(),
+            world.drive.log.count("places"),
+            world.drive.log.count("commit")
+        ),
+        (Vec::<String>::new(), 1, 0),
+        "the stores' calls for every place: one read of flume's store and no commit"
     );
     ensure_eq!(versions(&world), before, "every document's version");
     Ok(())
@@ -877,13 +892,13 @@ fn every_long_word_left_to_status(_: &()) -> Outcome {
         passed: false,
         words: "no toolchain".into(),
     });
-    world.store.put(&unready, state);
+    world.put(state);
     let failed = begun_fix(&world, "failed")?;
     let mut state = world.held(&failed).ok_or("no fix")?;
     state.submission.verdict = Some(Verdict::Failed {
         words: "check failed".into(),
     });
-    world.store.put(&failed, state);
+    world.put(state);
     let worded = begun_fix(&world, "worded")?;
     world
         .agent

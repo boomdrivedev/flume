@@ -125,7 +125,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_launch_names_the_trace,
         },
         Scenario {
-            name: "held state: a document written before is given its trace at its next write, its place's span from that write and its running start's from its start",
+            name: "held state: a place's span runs from its launch, which named its trace, and its running start's from its start",
             cites: &["217", "77"],
             run: a_document_written_before,
         },
@@ -523,10 +523,9 @@ fn two_settles_read_one_end(_: &()) -> Outcome {
     world.queue.plan_submits(vec![Plan::Hold]);
     let id = fix_begun(&world, "one")?;
     deliver_fix(&world, &id);
-    let (other, place) = (world.engine(), id.clone());
-    world.store.before_next_write(move || {
-        other.settle(Some(&place));
-    });
+    // flume host decides each place's events in turn: the two settles
+    // asked at once are taken one after the other.
+    world.settle(&id);
     world.settle(&id);
     let code = spans_named(&world, "code");
     ensure_eq!(code.len(), 1, "code's spans");
@@ -1021,26 +1020,20 @@ fn a_launch_names_the_trace(_: &()) -> Outcome {
 fn a_document_written_before(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
+    let launched = world.host.now();
     let id = fix_begun(&world, "one")?;
-    let mut before = world.held(&id).ok_or("the place")?;
-    before.trace = None;
-    before.waits.clear();
-    let started = before.stages[0]
-        .start
-        .as_mut()
-        .map(|start| {
-            start.span = None;
-            start.started_at
-        })
+    let started = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .map(|start| start.started_at)
         .ok_or("no start")?;
-    world.store.put(&id, before);
     world.telemetry.clear();
     world.host.advance(HOUR);
     let read = world.host.now();
     deliver_fix(&world, &id);
     world.settle(&id);
     let trace = trace_of(&world, &id)?;
-    ensure_eq!(trace.from, read, "the place's span from that write");
+    ensure_eq!(trace.from, launched, "the place's span from its launch");
     let code = spans_named(&world, "code");
     ensure_eq!(code.len(), 1, "code's spans");
     ensure_eq!(

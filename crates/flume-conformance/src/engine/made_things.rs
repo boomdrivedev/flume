@@ -122,7 +122,7 @@ fn the_path_rendered(_: &()) -> Outcome {
     let prompt = world
         .prompt(&id, &World::identity("spike", "one", "code", 1))
         .ok_or("no prompt")?;
-    let path = format!("{}/made.jsonl", world.store.folder(&id));
+    let path = format!("{}/made.jsonl", world.folder(&id));
     ensure!(
         prompt.contains(&format!("Record what you made at {path}.")),
         "the prompt carries not {path}: {prompt}"
@@ -176,7 +176,7 @@ fn commits_and_no_line(_: &()) -> Outcome {
         "the words name not preview: {words}"
     );
     ensure!(
-        words.contains(&format!("{}/made.jsonl", world.store.folder(&id))),
+        words.contains(&format!("{}/made.jsonl", world.folder(&id))),
         "the words name not the file: {words}"
     );
     ensure!(
@@ -196,7 +196,7 @@ fn the_line_written(_: &()) -> Outcome {
         r#"{{"name":"preview","what":"preview","branch":"spike/one","revision":"{}"}}"#,
         head.0
     );
-    world.store.record_made(&id, &line);
+    world.record_made(&id, &line);
     let code = World::identity("spike", "one", "code", 1);
     ensure_eq!(stop_words(&world, &code), None, "the stop check once made");
     world.settle(&id);
@@ -222,7 +222,7 @@ fn a_line_an_earlier_start_wrote(_: &()) -> Outcome {
         r#"{{"name":"preview","what":"preview","branch":"spike/one","revision":"{}"}}"#,
         head.0
     );
-    world.store.record_made(&id, &line);
+    world.record_made(&id, &line);
     let secret = world
         .held(&id)
         .and_then(|held| held.stages[0].start.clone())
@@ -275,7 +275,7 @@ fn a_line_an_earlier_start_wrote(_: &()) -> Outcome {
 fn an_address_carried_whole(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
-    world.store.record_made(
+    world.record_made(
         &World::id("spike", "one"),
         r#"{"name":"spike","what":"spike","address":"https://forge.example/o/r/tree/spike/old"}"#,
     );
@@ -286,7 +286,7 @@ fn an_address_carried_whole(_: &()) -> Outcome {
         r#"{"name":"notes","what":"page","address":"https://pages.example/notes#Top"}"#.to_string(),
     ];
     for line in &lines {
-        world.store.record_made(&id, line);
+        world.record_made(&id, line);
     }
     world.commit("spike/one", &["spike.rs"]);
     world.settle(&id);
@@ -298,7 +298,10 @@ fn an_address_carried_whole(_: &()) -> Outcome {
     ensure_eq!(code_end(&world, &id)?.made, made, "the end's lines");
     let status = world.status(&id)?;
     ensure_eq!(
-        status.stages[0].end.as_ref().map(|end| end.made.clone()),
+        status.stages[0]
+            .end
+            .as_ref()
+            .map(|end| end.made.value().clone()),
         Some(made.clone()),
         "status's stage"
     );
@@ -330,7 +333,7 @@ fn a_thing_that_must_run(_: &()) -> Outcome {
     world.queue.plan_submits(vec![Plan::Hold]);
     let id = begun(&world, "one", &["preview"], &[])?;
     let head = world.commit("spike/one", &["spike.rs"]);
-    world.store.record_made(
+    world.record_made(
         &id,
         &format!(
             r#"{{"name":"preview","what":"preview","branch":"spike/one","revision":"{}"}}"#,
@@ -356,24 +359,29 @@ fn after_the_tidy(_: &()) -> Outcome {
     let world = World::new();
     let id = begun(&world, "one", &["preview"], &[])?;
     let head = world.commit("spike/one", &["spike.rs"]);
-    world.store.record_made(
+    world.record_made(
         &id,
         &format!(
             r#"{{"name":"preview","what":"preview","branch":"spike/one","revision":"{}"}}"#,
             head.0
         ),
     );
-    ensure!(world.store.holds_made(&id), "no line recorded");
+    ensure!(world.holds_made(&id), "no line recorded");
+    let store_id = world.store_id(&id);
     world.settle(&id);
-    ensure!(world.held(&id).is_none(), "the landed place's document");
-    ensure!(!world.store.holds_made(&id), "the store keeps the lines");
+    ensure!(world.held(&id).is_none(), "the landed place stands");
+    // The tidied place keeps its own folder, the lines in it, while an end
+    // of it stands pending; once none does, the place and its folder go
+    // (62, 129; core.23).
+    world.confirm_all();
+    world.engine().settle(None);
     ensure!(
-        world.store.read_every().iter().all(|read| read
-            .state
-            .stages
-            .iter()
-            .all(|stage| stage.end.as_ref().is_none_or(|end| end.made.is_empty()))),
-        "a document keeps the lines"
+        world.engine.every_place().is_empty(),
+        "the tidied place is kept once its ends were delivered"
+    );
+    ensure!(
+        !world.store.holds_made(&store_id),
+        "the store keeps the lines"
     );
     Ok(())
 }

@@ -506,7 +506,8 @@ fn nothing_written(_: &()) -> Outcome {
     world
         .terminal
         .set_screen(&agent, Some("the agent shows secret-screen"));
-    let before = world.store.read(&id).ok_or("no held state")?;
+    let before = world.held(&id).ok_or("no held state")?;
+    let events = world.version(&id);
     let status = world.status(&id)?;
     world.store.log.clear();
     let mut link = Script::new(vec![typed(Typed::Text("secret-typed".into())), tick()]);
@@ -520,16 +521,16 @@ fn nothing_written(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.store.log.calls(),
-        vec![format!("read {id}")],
-        "the store's calls during the relay"
+        Vec::<String>::new(),
+        "the store's calls during the relay, which reads the place from flume's store"
     );
-    let after = world.store.read(&id).ok_or("no held state after")?;
-    ensure_eq!(after.version, before.version, "the held state's version");
+    let after = world.held(&id).ok_or("no held state after")?;
     ensure_eq!(
-        after.state,
-        before.state,
-        "the held state, its acts among it"
+        world.version(&id),
+        events,
+        "the place's events, none committed"
     );
+    ensure_eq!(after, before, "the held state, its acts among it");
     ensure_eq!(world.status(&id)?, status, "the place's status");
     for secret in ["secret-typed", "secret-screen"] {
         ensure!(

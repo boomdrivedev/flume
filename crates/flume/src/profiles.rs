@@ -60,6 +60,35 @@ pub mod store {
 // ---- the drive store seam's profiles: a profile unit appends its module line below ----
 pub mod drive {
     pub mod livestore;
+
+    /// flume's store as a process that does not lead it holds it.
+    pub struct Unled(pub String);
+
+    impl flume_seams::DriveStore for Unled {
+        fn id(&self) -> &str {
+            &self.0
+        }
+
+        fn commit(&self, _: &[flume_seams::Event]) -> Result<(), String> {
+            Err("flume's store is flume host's to commit to, and this command leads none".into())
+        }
+
+        fn place(&self, _: &str) -> Result<Option<flume_seams::HeldState>, String> {
+            Ok(None)
+        }
+
+        fn places(&self) -> Result<Vec<flume_seams::HeldState>, String> {
+            Ok(vec![])
+        }
+
+        fn at(&self, _: &str) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+
+        fn events(&self, _: &str) -> Result<Vec<flume_seams::Event>, String> {
+            Ok(vec![])
+        }
+    }
 }
 
 // ---- the window seam's profiles: a profile unit appends its module line below ----
@@ -530,7 +559,7 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
 /// refused, naming its fault (C.7; design 16); its signals handed to the
 /// command's telemetry, which the managed layer's `[telemetry]` chose as
 /// the command's first engine was built (216).
-pub fn core() -> Result<Engine, String> {
+pub fn core(drive: Arc<dyn DriveStore>) -> Result<Engine, String> {
     let config = HostConfig::of_host()?;
     let telemetry = crate::telemetry::held(config.telemetry.as_ref());
     Ok(core_over(
@@ -538,6 +567,7 @@ pub fn core() -> Result<Engine, String> {
         config,
         host::recipient(),
         BuiltIn::new(),
+        drive,
     )?
     .with_telemetry(telemetry))
 }
@@ -547,12 +577,13 @@ pub fn core() -> Result<Engine, String> {
 /// the store in flume's state directory `state`, git's history, and the
 /// host with `config` and `recipient`, and the login environment
 /// `resolver` was given where it was given one, with flume's
-/// [`defaults`] (design 16).
+/// [`defaults`], over flume's store `drive` (design 16; design 6).
 pub fn core_over(
     state: &Path,
     config: HostConfig,
     recipient: Option<String>,
     resolver: BuiltIn,
+    drive: Arc<dyn DriveStore>,
 ) -> Result<Engine, String> {
     let login = resolver.login.clone();
     let resolver = resolver.over(state);
@@ -564,6 +595,7 @@ pub fn core_over(
         Arc::new(resolver),
         login,
         terminal,
+        drive,
     )
 }
 
@@ -572,21 +604,23 @@ pub fn core_over(
 /// gives by that name where it gives one, so a start in the host's own
 /// terminal reaches the core's own (190), the store in `state`, git's
 /// history, and the host with `config`, `recipient` and exactly `login`
-/// for the host user's login environment where it is given one (design
-/// 16). A test binds a stand-in agent program through it.
+/// for the host user's login environment where it is given one, over
+/// flume's store `drive` (design 16; design 6). A test binds a stand-in
+/// agent program through it.
 pub fn core_with(
     state: &Path,
     config: HostConfig,
     recipient: Option<String>,
     resolver: Arc<dyn Resolver>,
     login: Option<Vec<(String, String)>>,
+    drive: Arc<dyn DriveStore>,
 ) -> Result<Engine, String> {
     let named = config.terminal.as_deref();
     let own = match resolver.terminal(named.unwrap_or(terminal::printed::NAME)) {
         Some(own) => own,
         None => terminal(named, state, login.as_deref())?,
     };
-    core_built(state, config, recipient, resolver, login, own)
+    core_built(state, config, recipient, resolver, login, own, drive)
 }
 
 /// The core over `resolver` and the host's own `terminal`, as
@@ -598,6 +632,7 @@ fn core_built(
     resolver: Arc<dyn Resolver>,
     login: Option<Vec<(String, String)>>,
     terminal: Arc<dyn Terminal>,
+    drive: Arc<dyn DriveStore>,
 ) -> Result<Engine, String> {
     let mut host = RealHost::new(state, config, recipient);
     if let Some(login) = &login {
@@ -607,10 +642,21 @@ fn core_built(
         resolver,
         terminal,
         Arc::new(store::state_dir::StateDir::at(state)),
+        drive,
         Arc::new(GitHistory),
         Arc::new(host),
         defaults(),
     ))
+}
+
+/// flume's store where this process does not lead it: it reads no place
+/// and refuses each commit, naming flume host, which alone leads it. A
+/// command that reads no place, `flume kinds lock`, runs its core over it
+/// (design 8).
+pub fn unled() -> Arc<dyn DriveStore> {
+    Arc::new(drive::Unled(flume_core::drive::store_id_of(
+        flume_core::drive::LOCAL_DRIVE,
+    )))
 }
 
 /// The words `flume hook` takes, one per hook of the agent program's
@@ -649,10 +695,15 @@ pub async fn drive_store(
     store_id: &str,
     tasks: &tokio_util::task::TaskTracker,
     stop: tokio_util::sync::CancellationToken,
-) -> Result<Arc<dyn DriveStore>, String> {
+) -> Result<(Arc<dyn DriveStore>, Changes), String> {
     let opened = drive::livestore::LiveStoreDrive::open(state, store_id, tasks, stop).await?;
-    Ok(Arc::new(opened))
+    let changes = opened.changes();
+    Ok((Arc::new(opened), changes))
 }
+
+/// The ids of the places each commit to flume's store changed, whoever
+/// made it, one list for each commit (design 7).
+pub type Changes = tokio::sync::mpsc::UnboundedReceiver<Vec<String>>;
 
 /// Whether the hook for `event` reads its input on standard input: every
 /// hook of the agent program's does, and the usage windows' report, and
@@ -667,12 +718,24 @@ pub fn hook_reads_input(event: &str) -> bool {
 /// SessionStart's, what waits on the session the terminal names (43, C.4;
 /// design 14).
 pub fn hook(event: &str, input: &str, build: &dyn Fn() -> Result<Engine, String>) -> String {
-    agent::claude::hook::hook(
+    hook_as(
         event,
         input,
         &agent::claude::hook::Start::of_process(),
         build,
     )
+}
+
+/// What the agent program's hook for `event` answers to `input`, in the
+/// agent `start` names: flume host's run of a hook a command sent it
+/// (design 8).
+pub fn hook_as(
+    event: &str,
+    input: &str,
+    start: &agent::claude::hook::Start,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> String {
+    agent::claude::hook::hook(event, input, start, build)
 }
 
 /// The started ack of the agent this process's environment names: its
@@ -686,8 +749,28 @@ pub fn ack_started(
     plugin_version: &str,
     build: &dyn Fn() -> Result<Engine, String>,
 ) -> Result<String, String> {
-    agent::claude::hook::ack_started(
+    ack_started_as(
         &agent::claude::hook::Start::of_process(),
+        session,
+        transcript,
+        source,
+        plugin_version,
+        build,
+    )
+}
+
+/// The started ack of the agent `start` names, as [`ack_started`] takes
+/// it: flume host's run of an ack a command sent it (design 8).
+pub fn ack_started_as(
+    start: &agent::claude::hook::Start,
+    session: &str,
+    transcript: &str,
+    source: &str,
+    plugin_version: &str,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<String, String> {
+    agent::claude::hook::ack_started(
+        start,
         &agent::claude::record::Started {
             session_id: session.into(),
             transcript_path: transcript.into(),
@@ -708,13 +791,22 @@ pub fn ack_received(
     mode: Option<&str>,
     build: &dyn Fn() -> Result<Engine, String>,
 ) -> Result<String, String> {
-    agent::claude::hook::ack_received(
+    ack_received_as(
         &agent::claude::hook::Start::of_process(),
         digest,
         mode,
-        "",
-        "",
         build,
     )
-    .map_err(agent::claude::hook::Unacked::words)
+}
+
+/// The received ack of the agent `start` names, as [`ack_received`]
+/// takes it: flume host's run of an ack a command sent it (design 8).
+pub fn ack_received_as(
+    start: &agent::claude::hook::Start,
+    digest: &str,
+    mode: Option<&str>,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<String, String> {
+    agent::claude::hook::ack_received(start, digest, mode, "", "", build)
+        .map_err(agent::claude::hook::Unacked::words)
 }

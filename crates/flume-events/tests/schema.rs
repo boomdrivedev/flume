@@ -43,18 +43,89 @@ fn version_one_holds_each_event_with_its_permission() {
             .find(|event| event.name == name)
             .unwrap_or_else(|| panic!("version 1 holds no {name}"))
     };
-    let expected: [(&str, &str, &[&str]); 11] = [
-        ("PlaceLaunched", "fw.host.report", &["place", "lease"]),
-        ("PlacePhaseChanged", "fw.host.report", &["place", "lease"]),
-        ("PlaceRemoved", "fw.host.report", &["place", "lease"]),
-        ("StageChanged", "fw.host.report", &["place", "lease"]),
-        ("QuestionAsked", "fw.host.report", &["place", "lease"]),
-        ("QuestionAnswered", "fw.host.report", &["place", "lease"]),
-        ("EndRecorded", "fw.host.report", &["place", "lease"]),
+    // Design 3's events of a place: its requests, `EffectBegun`, the
+    // outcome of each side effect with `EffectFailed`, and what flume read
+    // of the world, each committed by flume host under its permission.
+    let requests = [
+        "LaunchAsked",
+        "RetryAsked",
+        "StopAsked",
+        "FinishAsked",
+        "DropAsked",
+        "DoneAsked",
+        "HibernateAsked",
+        "ResumeAsked",
+        "TidyAsked",
+        "AnswerGiven",
+        "MessageAsked",
+        "HoldAsked",
+        "PriorityAsked",
+        "NeedsSaid",
+    ];
+    let outcomes = [
+        "PlaceMade",
+        "ReadinessRan",
+        "AgentStarted",
+        "AgentClosed",
+        "WordsHanded",
+        "Submitted",
+        "OutcomeConfirmed",
+        "FixLaunched",
+        "EndDelivered",
+        "EndNoticed",
+        "RoleWoken",
+        "CluesShown",
+        "BranchOpened",
+        "BranchClosed",
+        "BaseTakenIn",
+        "PlaceTidied",
+        "PlaceRemoved",
+        "EffectFailed",
+    ];
+    let readings = [
+        "AgentRead",
+        "PromptReceived",
+        "AgentRecorded",
+        "EndRecorded",
+        "SubmissionDecided",
+        "ForecastRead",
+        "ChartTicked",
+        "ChartSessionsRecorded",
+        "AccountMoved",
+        "StartUnsettled",
+        "StartUncarried",
+        "WaitOpened",
+        "WaitEnded",
+        "HoldLapsed",
+        "RoleUnwoken",
+        "FixEnded",
+        "PlaceGone",
+    ];
+    let mut expected: Vec<(&str, &str, &[&str])> = vec![];
+    for name in requests {
+        expected.push((name, "fw.host.report", &["place", "lease", "at", "request"]));
+    }
+    expected.push((
+        "EffectBegun",
+        "fw.host.report",
+        &["place", "lease", "at", "effect"],
+    ));
+    for name in outcomes {
+        let fields: &[&str] = if name == "PlaceRemoved" {
+            &["place", "lease", "at"]
+        } else {
+            &["place", "lease", "at", "effect"]
+        };
+        expected.push((name, "fw.host.report", fields));
+    }
+    for name in readings {
+        expected.push((name, "fw.host.report", &["place", "lease", "at"]));
+    }
+    expected.extend([
         (
             "LaunchOffered",
             "fw.launch.offer",
-            &["launch", "lease", "expires_at"],
+            &["launch", "lease", "expires_at"][..],
         ),
         (
             "LeaseTaken",
@@ -63,7 +134,20 @@ fn version_one_holds_each_event_with_its_permission() {
         ),
         ("LiveControlAsked", "fw.hosts.manage", &["id", "control"]),
         ("LiveControlAnswered", "fw.host.report", &["id", "done"]),
-    ];
+    ]);
+    // The events the compare step made are gone.
+    for gone in [
+        "PlaceLaunched",
+        "PlacePhaseChanged",
+        "StageChanged",
+        "QuestionAsked",
+        "QuestionAnswered",
+    ] {
+        assert!(
+            events.iter().all(|event| event.name != gone),
+            "version 1 still holds {gone}"
+        );
+    }
     let mut names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
     names.sort_unstable();
     let mut listed: Vec<&str> = expected.iter().map(|(name, _, _)| *name).collect();

@@ -1036,6 +1036,7 @@ fn survey_under(name: &str, config: &str, files: &[(&str, Value)]) -> (Repositor
             ("PATH", &path),
             ("LANG", "C"),
         ]),
+        std::sync::Arc::new(flume_fakes::FakeDriveStore::default()),
     )
     .expect("the core");
     std::fs::create_dir_all(scratch.path("kinds/prompts")).expect("prompts");

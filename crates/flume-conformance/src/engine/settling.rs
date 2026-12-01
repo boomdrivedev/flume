@@ -344,7 +344,13 @@ fn an_outcome_handed_again_holds_no_stage(_: &()) -> Outcome {
     let code = World::identity("change", "plan", "code", 2);
     let prompt = world.prompt(&id, &code).ok_or("code did not start again")?;
     ensure!(prompt.contains(words), "{words} is not in {prompt}");
-    let location = world.held(&id).ok_or("no place")?.place.location;
+    let location = world
+        .held(&id)
+        .ok_or("no place")?
+        .place
+        .materials
+        .location
+        .clone();
     ensure_eq!(
         world.queue.pending(&location),
         vec![SubmissionOutcome::Failed {
@@ -393,7 +399,7 @@ fn the_record_read_in_the_places_folder(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let id = World::id("fix", "one");
     let code = World::identity("fix", "one", "code", 1);
-    let folder = world.store.folder(&id);
+    let folder = world.folder(&id);
     world.agent.keep_record_in(&code, &folder);
     world.settle(&id);
     ensure_eq!(
@@ -684,7 +690,7 @@ fn a_launch_that_died(_: &()) -> Outcome {
     held.phase = Phase::Making {
         by: world.host.another_command(),
     };
-    world.store.put(&id, held);
+    world.put(held);
     world.settle(&id);
     ensure!(
         world.held(&id).is_some(),
@@ -1032,7 +1038,13 @@ fn an_inbox_asked_only_while_open(_: &()) -> Outcome {
         .plan_submits(vec![Plan::Fail("check x failed".into()), Plan::Hold]);
     world.queue.moves_on_its_own();
     let id = fix_begun(&world, "one")?;
-    let location = world.held(&id).ok_or("no place")?.place.location;
+    let location = world
+        .held(&id)
+        .ok_or("no place")?
+        .place
+        .materials
+        .location
+        .clone();
     world.settle(&id);
     ensure_eq!(world.queue.log.count("inbox"), 0, "inboxes before a submit");
 
@@ -1401,7 +1413,7 @@ fn a_settle_that_runs_past_its_bound(_: &()) -> Outcome {
         let host = world.host.clone();
         let engine = world.engine();
         let during = during.clone();
-        world.store.during_next_read_every(move || {
+        world.drive.during_next_places(move || {
             host.advance(5 * 60);
             *during.lock().expect("the reading") = Some(engine.attended());
         });

@@ -30,10 +30,8 @@ use flume_core::{
     AddressStatus, Answer, Answering, Engine, PendingEnd, PlaceStatus, Retry, StandingFound,
     StandingStatus, Woke,
 };
-use flume_fakes::{FakeHistory, FakeStore};
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -372,7 +370,7 @@ fn deliver_turn(world: &World, run: &PlaceId) {
     world.host.advance(60);
     world
         .host
-        .write_file(&format!("{}/turn.md", world.store.folder(run)));
+        .write_file(&format!("{}/turn.md", world.folder(run)));
     world.settle(run);
 }
 
@@ -420,7 +418,6 @@ fn woken(answer: &Answer) -> Result<(Woke, PlaceStatus), String> {
 /// The places of every role's run on the host.
 pub(crate) fn runs(world: &World) -> Vec<PlaceId> {
     world
-        .store
         .places()
         .into_iter()
         .filter(|id| world.held(id).is_some_and(|held| held.role.is_some()))
@@ -511,7 +508,7 @@ fn a_role_configured(_: &()) -> Outcome {
         "the run's recipients"
     );
     let held = world.held(&place.place).ok_or("no run")?;
-    ensure_eq!(held.place.brief, None, "the run's brief");
+    ensure_eq!(held.place.materials.brief, None, "the run's brief");
     let refused = world.engine.wake("planner");
     ensure!(
         refused
@@ -548,7 +545,7 @@ fn an_address_with_no_kind(_: &()) -> Outcome {
     world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     world.settle(&id);
     ensure_eq!(runs(&world), Vec::<PlaceId>::new(), "runs launched");
-    ensure_eq!(world.store.places(), vec![id.clone()], "places on the host");
+    ensure_eq!(world.places(), vec![id.clone()], "places on the host");
     let addresses = addresses(&world)?;
     ensure_eq!(addresses.len(), 1, "addresses status names");
     let ops = &addresses[0];
@@ -599,20 +596,6 @@ fn the_runs_session(_: &()) -> Outcome {
     Ok(())
 }
 
-/// Runs `then` at the first write after the history has been asked
-/// whether a branch is valid, as a launch asks just before it creates its
-/// place's document; re-armed at each write before that.
-fn at_the_create(store: Arc<FakeStore>, history: Arc<FakeHistory>, then: Box<dyn FnOnce() + Send>) {
-    let again = store.clone();
-    store.before_next_write(move || {
-        if history.log.count("valid_branch") > 0 {
-            then();
-        } else {
-            at_the_create(again, history, then);
-        }
-    });
-}
-
 fn two_settles_at_once(_: &()) -> Outcome {
     let world = World::new();
     configure(
@@ -624,32 +607,16 @@ fn two_settles_at_once(_: &()) -> Outcome {
     world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     deliver_fix(&world, &id);
     world.history.log.clear();
-    let other: Engine = world.engine();
-    let place = id.clone();
-    let ran = Arc::new(Mutex::new(false));
-    let into = ran.clone();
-    at_the_create(
-        world.store.clone(),
-        world.history.clone(),
-        Box::new(move || {
-            other.settle(Some(&place));
-            *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
-        }),
-    );
+    // flume host decides each place's events in turn: the two settles
+    // asked at once are taken one after the other, the second finding
+    // the run the first woke (flume-host-decides-each-places-events-in-
+    // turn).
     let answer = world.engine().settle(Some(&id));
     ensure!(answer.refusal().is_none(), "the settle failed: {answer:?}");
+    let again = world.engine().settle(Some(&id));
     ensure!(
-        *ran.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
-        "the other settle did not run"
-    );
-    ensure!(
-        world
-            .store
-            .log
-            .calls()
-            .iter()
-            .any(|call| call == &format!("write {} at new moved", planner_id())),
-        "the second launch was not refused at its create"
+        again.refusal().is_none(),
+        "the second settle failed: {again:?}"
     );
     ensure_eq!(runs(&world), vec![planner_id()], "the runs made");
     let opened = World::identity("turn", "east-planner", "plan", 1);
@@ -782,11 +749,11 @@ fn a_wake_while_the_run_waits_for_room(_: &()) -> Outcome {
         "the run's stage"
     );
     let opens = world.terminal.log.count("open");
-    let places = world.store.places();
+    let places = world.places();
     let (woke, place) = woken(&world.engine().wake(PLANNER))?;
     ensure_eq!(woke, Woke::Waiting, "the carrier's wake");
     ensure_eq!(place.place, planner_id(), "the run it names");
-    ensure_eq!(world.store.places(), places, "the places on the host");
+    ensure_eq!(world.places(), places, "the places on the host");
     ensure_eq!(world.terminal.log.count("open"), opens, "agents opened");
     world.settle(&planner_id());
     Ok(())
@@ -1005,7 +972,7 @@ fn a_roles_kind_unlocked(_: &()) -> Outcome {
         reason.contains("acme/turn") && reason.contains(launch_refused),
         "the refusal names not the kind as unlocked: {reason}"
     );
-    ensure_eq!(world.store.places(), Vec::<PlaceId>::new(), "places made");
+    ensure_eq!(world.places(), Vec::<PlaceId>::new(), "places made");
     ensure_eq!(world.place.log.count("make"), 0, "makes");
     Ok(())
 }
@@ -1066,7 +1033,7 @@ fn ends_pending_while_the_agent_is_away(_: &()) -> Outcome {
     world.engine().settle(None);
     let mut sorted = places.clone();
     sorted.sort();
-    ensure_eq!(world.store.places(), sorted, "the places on the host");
+    ensure_eq!(world.places(), sorted, "the places on the host");
     ensure_eq!(runs(&world), Vec::<PlaceId>::new(), "runs launched");
     ensure_eq!(world.terminal.log.count("open"), opens, "agents opened");
     for id in &places {
@@ -1152,7 +1119,7 @@ fn a_carrier_wakes_a_standing_address(_: &()) -> Outcome {
         vec![world.confirming(&code_delivered("one"), PLANNER)],
         "the notice the wake's settle sent"
     );
-    ensure_eq!(world.store.places(), vec![id], "the places on the host");
+    ensure_eq!(world.places(), vec![id], "the places on the host");
     ensure_eq!(runs(&world), Vec::<PlaceId>::new(), "runs launched");
     ensure_eq!(world.terminal.log.count("open"), opens, "agents opened");
     Ok(())
@@ -1268,7 +1235,7 @@ fn a_stream_the_host_does_not_declare(_: &()) -> Outcome {
         format!("south/planner wakes nothing: {why}"),
         "the wake's refusal"
     );
-    ensure_eq!(world.store.places(), Vec::<PlaceId>::new(), "places made");
+    ensure_eq!(world.places(), Vec::<PlaceId>::new(), "places made");
     let acme = sources(&world)?
         .into_iter()
         .find(|source| source.name == ACME)
@@ -1492,7 +1459,7 @@ fn a_run_not_yet_given_its_prompt(_: &()) -> Outcome {
     let prompt = world
         .held(&planner_id())
         .and_then(|held| held.stages[0].start.clone())
-        .map(|start| start.prompt.text)
+        .map(|start| start.prompt.text.value().clone())
         .unwrap_or_default();
     ensure!(
         prompt.contains(&world.confirming(&code_delivered("one"), PLANNER)),
@@ -1561,7 +1528,7 @@ fn a_carried_address(_: &()) -> Outcome {
         reason.contains("carried") && reason.contains(ACME),
         "the wake's refusal: {reason}"
     );
-    ensure_eq!(world.store.places(), vec![id], "the places on the host");
+    ensure_eq!(world.places(), vec![id], "the places on the host");
     Ok(())
 }
 
@@ -1612,7 +1579,7 @@ fn a_standing_design_agent(_: &()) -> Outcome {
         opens + 1,
         "agents opened: the fix's alone"
     );
-    ensure_eq!(world.store.places(), vec![id], "the places on the host");
+    ensure_eq!(world.places(), vec![id], "the places on the host");
     Ok(())
 }
 
@@ -1755,7 +1722,7 @@ fn a_faults_address(_: &()) -> Outcome {
         format!("{PLANNER} wakes nothing: {both}"),
         "the planner's wake"
     );
-    ensure_eq!(world.store.places(), Vec::<PlaceId>::new(), "places made");
+    ensure_eq!(world.places(), Vec::<PlaceId>::new(), "places made");
     world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     let id = fix_for(&world, "one", &["east/ops"])?;
     deliver_fix(&world, &id);
@@ -1975,7 +1942,7 @@ fn a_planners_run_is_lost(_: &()) -> Outcome {
     let prompt = world
         .held(&operator)
         .and_then(|held| held.stages[0].start.clone())
-        .map(|start| start.prompt.text)
+        .map(|start| start.prompt.text.value().clone())
         .unwrap_or_default();
     let stall = world.confirming(
         "flume: turn--east-planner stalled: a retry of plan [stall/1000000]; read: flume inbox",

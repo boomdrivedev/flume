@@ -393,7 +393,7 @@ fn priority_once_over(_: &()) -> Outcome {
     let id = fix_begun(&world, "one")?;
     let held = world.held(&id).ok_or("no place")?;
     world.place.set_holds(
-        &held.place.location,
+        &held.place.materials.location,
         Holds {
             untracked: vec!["notes.txt".into()],
             ..Holds::default()

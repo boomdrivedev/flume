@@ -3,7 +3,7 @@ name = "flume-events"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "flume's store's schema, closed JSON Schema in weir's form, one folder for each version; the Rust that weir's generator writes from it; and the events and the places they make."
+description = "flume's store's schema, closed JSON Schema in weir's form, one folder for each version; the Rust that weir's generator writes from it; and its events."
 publish = false
 
 [dependencies]

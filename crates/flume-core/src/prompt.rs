@@ -197,7 +197,7 @@ pub(crate) fn session_part(part: PromptPart, session: Option<&ChartSession>) -> 
     let session = session?;
     match part {
         PromptPart::Session => Some(session.n.to_string()),
-        PromptPart::File => session.file.clone(),
+        PromptPart::File => session.file.as_ref().map(|file| file.value().clone()),
         _ => None,
     }
 }
@@ -275,7 +275,7 @@ mod tests {
             entry: 2,
             n: 3,
             file: Some("personas/c.md".into()),
-            declared: flume_seams::Stage {
+            declared: flume_seams::Material::new(flume_seams::Stage {
                 name: "stages.test#2/3".into(),
                 prompt: String::new(),
                 conversation: false,
@@ -288,7 +288,7 @@ mod tests {
                 makes: vec![],
                 repeats: false,
                 hibernates: false,
-            },
+            }),
         };
         let template = "Session {{session}} tests {{file}}.";
         assert_eq!(

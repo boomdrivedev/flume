@@ -1,13 +1,12 @@
 //! The store profile over the host's state directory (C.7; design 10).
-//! Each place's held state is one document,
-//! `$XDG_STATE_HOME/flume/places/<flat>.json`, its version inside it, and
-//! the place's own folder `<flat>/` beside it, the location flattened to
-//! one file name (102, 128). A write takes `<flat>.lock`, reads the
-//! version, and writes a temporary file renamed over the document, or
-//! refuses where the version moved; a new place's first write creates
-//! the document by a link that fails where one exists (75, 103); a write
-//! of none removes the document and the folder (62), and with it the
-//! lines of `made.jsonl` a stage's run wrote there (129). The host's own
+//! A place's state is its events in flume's store, and this profile keeps
+//! no document of a place: it keeps each place's own folder,
+//! `$XDG_STATE_HOME/flume/places/<id>/` by the place's id in flume's
+//! store, readable by the host's user alone (128). Its materials lie in
+//! `materials/<sha256>`, each written beside and renamed over and read
+//! back only where its bytes give its digest (design 2); the lines of
+//! `made.jsonl` a stage's run wrote lie there too (129). The folder goes
+//! with the place's removal from flume's store (62). The host's own
 //! documents lie beside the places, an account's spent time at
 //! `accounts/<pool>/<account>.json`, an intent's affinity at
 //! `intents/<digest>.json`, the host's watch at `watch.json` and the
@@ -20,12 +19,12 @@
 //! into a repository (104, core.16).
 
 use flume_seams::{
-    HeldState, HostDocument, HostKey, HostVersioned, PlaceId, Store, Versioned, Written, MADE,
+    digest_of, is_digest, HostDocument, HostKey, HostVersioned, Store, Written, MADE,
 };
 use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -50,42 +49,27 @@ impl StateDir {
         StateDir { root: root.into() }
     }
 
-    /// The directory the store's documents lie in.
+    /// The directory each place's own folder lies in.
     pub fn places(&self) -> PathBuf {
         self.root.join("places")
     }
 
-    /// A place's location flattened to one file name.
-    fn flat(place: &PlaceId) -> String {
-        place.0.trim_start_matches('/').replace('/', "%")
+    /// The place's own folder, by its id in flume's store: an id is
+    /// hex, or a location's digest and a time joined by `@`, so it never
+    /// reaches outside `places/`.
+    fn folder_path(&self, place: &str) -> PathBuf {
+        self.places().join(flat_name(place))
     }
 
-    fn document(&self, place: &PlaceId) -> PathBuf {
-        self.places().join(format!("{}.json", Self::flat(place)))
-    }
-
-    fn lock_file(&self, place: &PlaceId) -> PathBuf {
-        self.places().join(format!("{}.lock", Self::flat(place)))
-    }
-
-    fn folder_path(&self, place: &PlaceId) -> PathBuf {
-        self.places().join(Self::flat(place))
-    }
-
-    /// The document at `path`, none where there is none or it cannot be
-    /// read as held state.
-    fn read_document(path: &Path) -> Option<Versioned> {
-        read_json(path)
-    }
-
-    /// The place's lock, held while the file lives.
-    fn lock(&self, place: &PlaceId) -> std::io::Result<File> {
-        lock_at(&self.lock_file(place))
-    }
-
-    /// A temporary file beside the documents holding `versioned`.
-    fn temporary(&self, place: &PlaceId, versioned: &Versioned) -> std::io::Result<PathBuf> {
-        temporary_at(&self.places(), &Self::flat(place), versioned)
+    /// The place's own folder made where it stands not, readable by the
+    /// host's user alone (128).
+    fn made_folder(&self, place: &str) -> std::io::Result<PathBuf> {
+        let folder = self.folder_path(place);
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&folder)?;
+        Ok(folder)
     }
 
     /// Where the host's document under `key` lies, and its lock.
@@ -145,54 +129,31 @@ impl StateDir {
         drop(lock);
         Written::Written { version }
     }
+}
 
-    fn written(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
-        let Ok(lock) = self.lock(place) else {
-            return Written::Moved;
-        };
-        let document = self.document(place);
-        let current = Self::read_document(&document).map(|versioned| versioned.version);
-        if current != at {
-            return Written::Moved;
-        }
-        let Some(next) = next else {
-            let _ = fs::remove_dir_all(self.folder_path(place));
-            if fs::remove_file(&document).is_err() && document.exists() {
-                return Written::Moved;
-            }
-            let _ = fs::remove_file(self.lock_file(place));
-            drop(lock);
-            return Written::Written {
-                version: at.map_or(0, |version| version + 1),
-            };
-        };
-        let version = next_version(current);
-        let versioned = Versioned {
-            version,
-            state: next.clone(),
-        };
-        let Ok(temporary) = self.temporary(place, &versioned) else {
-            return Written::Moved;
-        };
-        let placed = match at {
-            None => {
-                let linked = fs::hard_link(&temporary, &document);
-                let _ = fs::remove_file(&temporary);
-                linked
-            }
-            Some(_) => fs::rename(&temporary, &document).inspect_err(|_| {
-                let _ = fs::remove_file(&temporary);
-            }),
-        };
-        if placed.is_err() {
-            return Written::Moved;
-        }
-        if at.is_none() {
-            let _ = fs::create_dir_all(self.folder_path(place));
-        }
-        drop(lock);
-        Written::Written { version }
-    }
+/// The folder of a place's materials, inside its own folder (design 2).
+const MATERIALS: &str = "materials";
+
+/// `bytes` written whole as `name` in `directory`: beside, readable by
+/// the host's user alone, and renamed over, so writing it again is the
+/// same act (196; design 2).
+fn written_whole(directory: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let temporary = directory.join(format!(
+        ".{name}.{}-{}.tmp",
+        std::process::id(),
+        TEMPORARY.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut open = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)?;
+    open.write_all(bytes)
+        .and_then(|()| open.sync_all())
+        .and_then(|()| fs::rename(&temporary, directory.join(name)))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&temporary);
+        })
 }
 
 /// The document at `path`, none where there is none or it cannot be read.
@@ -276,41 +237,11 @@ fn next_version(current: Option<u64>) -> u64 {
 }
 
 impl Store for StateDir {
-    fn read(&self, place: &PlaceId) -> Option<Versioned> {
-        Self::read_document(&self.document(place))
-    }
-
-    fn read_every(&self) -> Vec<Versioned> {
-        let Ok(entries) = fs::read_dir(self.places()) else {
-            return vec![];
-        };
-        let mut documents: Vec<PathBuf> = entries
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|extension| extension == "json")
-                    && !path
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
-            })
-            .collect();
-        documents.sort();
-        documents
-            .iter()
-            .filter_map(|path| Self::read_document(path))
-            .collect()
-    }
-
-    fn write(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
-        self.written(place, at, next)
-    }
-
-    fn folder(&self, place: &PlaceId) -> String {
+    fn folder(&self, place: &str) -> String {
         self.folder_path(place).to_string_lossy().into_owned()
     }
 
-    fn made(&self, place: &PlaceId) -> Vec<String> {
+    fn made(&self, place: &str) -> Vec<String> {
         fs::read_to_string(self.folder_path(place).join(MADE))
             .map(|text| {
                 text.lines()
@@ -321,7 +252,7 @@ impl Store for StateDir {
             .unwrap_or_default()
     }
 
-    fn write_file(&self, place: &PlaceId, path: &str, text: &str) -> Result<(), String> {
+    fn write_file(&self, place: &str, path: &str, text: &str) -> Result<(), String> {
         let folder = self.folder_path(place);
         let file = Path::new(path);
         let under = file.starts_with(&folder)
@@ -332,26 +263,44 @@ impl Store for StateDir {
         let (Some(directory), Some(name), true) = (file.parent(), file.file_name(), under) else {
             return Err(format!("{path} lies outside the place's folder"));
         };
-        let written = fs::create_dir_all(directory).and_then(|()| {
-            let temporary = directory.join(format!(
-                ".{}.{}-{}.tmp",
-                name.to_string_lossy(),
-                std::process::id(),
-                TEMPORARY.fetch_add(1, Ordering::Relaxed)
-            ));
-            let mut open = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temporary)?;
-            open.write_all(text.as_bytes())
-                .and_then(|()| open.sync_all())
-                .and_then(|()| fs::rename(&temporary, file))
-                .inspect_err(|_| {
-                    let _ = fs::remove_file(&temporary);
-                })
+        self.made_folder(place)
+            .and_then(|_| fs::create_dir_all(directory))
+            .and_then(|()| written_whole(directory, &name.to_string_lossy(), text.as_bytes()))
+            .map_err(|error| format!("{path} could not be written: {error}"))
+    }
+
+    fn write_material(&self, place: &str, bytes: &[u8]) -> Result<String, String> {
+        let digest = digest_of(bytes);
+        let written = self.made_folder(place).and_then(|folder| {
+            let materials = folder.join(MATERIALS);
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&materials)?;
+            written_whole(&materials, &digest, bytes)
         });
-        written.map_err(|error| format!("{path} could not be written: {error}"))
+        written
+            .map(|()| digest.clone())
+            .map_err(|error| format!("the material {digest} could not be written: {error}"))
+    }
+
+    fn material(&self, place: &str, digest: &str) -> Option<Vec<u8>> {
+        if !is_digest(digest) {
+            return None;
+        }
+        let bytes = fs::read(self.folder_path(place).join(MATERIALS).join(digest)).ok()?;
+        (digest_of(&bytes) == digest).then_some(bytes)
+    }
+
+    fn remove(&self, place: &str) -> Result<(), String> {
+        match fs::remove_dir_all(self.folder_path(place)) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!(
+                "{} could not be removed: {error}",
+                self.folder(place)
+            )),
+        }
     }
 
     fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {

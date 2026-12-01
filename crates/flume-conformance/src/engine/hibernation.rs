@@ -398,7 +398,7 @@ fn asking_own_work_a_tell_refuse_a_callers_hibernate(_: &()) -> Outcome {
     let other = world.engine();
     let (place, store, terminal, who) = (
         id.clone(),
-        world.store.clone(),
+        world.engine(),
         world.terminal.clone(),
         talk.clone(),
     );
@@ -640,11 +640,9 @@ fn two_settles_at_once(_: &()) -> Outcome {
     world.settle(&id);
     world.host.advance(HOUR);
     let at = world.host.now();
-    let other = world.engine();
-    let place = id.clone();
-    world.store.before_next_write(move || {
-        other.settle(Some(&place));
-    });
+    // flume host decides each place's events in turn: the two settles
+    // asked at once are taken one after the other.
+    world.settle(&id);
     world.settle(&id);
     ensure_eq!(
         closed(&world),

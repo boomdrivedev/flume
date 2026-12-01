@@ -26,7 +26,7 @@
 
 use crate::start::Starts;
 use crate::uncarried::{carries, uncarried, ENDED_FIRST, NOT_BY_THE_LIMIT, NOT_RECEIVED};
-use crate::{Engine, Step, POLL, QUIET_LIMIT, RECEIVED_WITHIN};
+use crate::{Commit, Decision, Engine, POLL, QUIET_LIMIT, RECEIVED_WITHIN};
 use flume_seams::*;
 
 /// The start's prompt read received at `now` in the agent's `record`,
@@ -61,10 +61,10 @@ impl Engine {
         let mut sent = false;
         let mut read_again = false;
         loop {
-            let Some(read) = self.store.read(id) else {
+            let Some(read) = self.held(id) else {
                 return sent;
             };
-            let held = read.state;
+            let held = read;
             let Some(index) = at.or(held.current) else {
                 return sent;
             };
@@ -83,7 +83,7 @@ impl Engine {
             };
             let identity = &start.identity;
             let prompt = &start.prompt;
-            let folder = self.store.folder(id);
+            let folder = self.folder(id);
             // A carried start read as not begun is sent nothing more: it
             // is ended once quiet and its stage started afresh (146).
             if let Some(words) = uncarried(&held, &start) {
@@ -225,9 +225,9 @@ impl Engine {
                     let failure =
                         format!("the terminal did not send {identity} its prompt: {reason}");
                     self.never_begun(id, &held, &start, false);
-                    self.update(id, |held| {
+                    self.decide(id, Commit::of("v1.AgentRead"), |held| {
                         held.failures.push(failure.clone());
-                        Step::Write(())
+                        Decision::Commit(())
                     });
                     return true;
                 }
@@ -307,10 +307,10 @@ impl Engine {
     /// It reads the stage at `at`, else the current stage: a session of a
     /// statechart kind's stage among them (175).
     pub(crate) fn begun_after(&self, id: &PlaceId, at: Option<usize>) -> bool {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return false;
         };
-        let held = read.state;
+        let held = read;
         let Some(index) = at.or(held.current) else {
             return false;
         };
@@ -327,7 +327,7 @@ impl Engine {
         let Some(agent) = self.agent(&start.program) else {
             return false;
         };
-        let folder = self.store.folder(id);
+        let folder = self.folder(id);
         let identity = &start.identity;
         if agent.started_without(&folder, identity).is_some() {
             return false;
@@ -343,16 +343,16 @@ impl Engine {
             return false;
         }
         let now = self.host.now();
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.PromptReceived"), |held| {
             let Some(index) = held.index_of(identity) else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             let stage = &mut held.stages[index];
             if stage.state != StageState::NeverBegun {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             }
             let Some(start) = stage.start.as_mut().filter(|start| start.live) else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             start.dialog = None;
             stage.end = None;
@@ -363,7 +363,7 @@ impl Engine {
                 }
                 None => StageState::Started,
             };
-            Step::Write(true)
+            Decision::Commit(true)
         })
         .unwrap_or(false)
     }
@@ -372,10 +372,10 @@ impl Engine {
     /// terminal having read its program not come up, with what the
     /// terminal showed then; no prompt is sent (35, 43).
     pub(crate) fn never_begun_with(&self, id: &PlaceId, identity: &Identity, screen: String) {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return;
         };
-        let held = read.state;
+        let held = read;
         let Some(start) = held
             .index_of(identity)
             .and_then(|index| held.stages[index].start.clone())
@@ -383,7 +383,7 @@ impl Engine {
             return;
         };
         let mut end = self.read_out(&held, &start, false);
-        end.screen = Some(screen);
+        end.screen = Some(screen.into());
         self.end_start(
             id,
             identity,
@@ -398,18 +398,18 @@ impl Engine {
     /// Records a sending at `now`, if the start has made `made` so far;
     /// false when another act made it first.
     fn claim_sending(&self, id: &PlaceId, identity: &Identity, made: usize, now: Seconds) -> bool {
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             let Some(index) = held.index_of(identity) else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             let Some(start) = held.stages[index].start.as_mut() else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             if start.prompt.sendings.len() != made {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             }
             start.prompt.sendings.push(now);
-            Step::Write(true)
+            Decision::Commit(true)
         })
         .unwrap_or(false)
     }

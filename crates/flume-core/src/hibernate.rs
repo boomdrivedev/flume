@@ -33,7 +33,7 @@
 use crate::acts::{asked, waited_key, Answering};
 use crate::open_sessions::waits_on_answer;
 use crate::start::{Start, StartReason};
-use crate::{Answer, Engine, Step, MESSAGE_BOUND};
+use crate::{Answer, Commit, Decision, Engine, MESSAGE_BOUND};
 use flume_seams::*;
 
 /// What a hibernate of a place's current stage finds: the stage's index
@@ -55,10 +55,10 @@ impl Engine {
     /// starts (70).
     pub fn hibernate(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        let held = read.state;
+        let held = read;
         if held.phase != Phase::Live {
             return Answer::refused(format!("the work of the place {place} is over"));
         }
@@ -75,6 +75,12 @@ impl Engine {
             Ok(due) => due,
             Err(reason) => return Answer::refused(reason),
         };
+        let asked = Commit::of("v1.HibernateAsked")
+            .with("stage", &held.stages[index].name)
+            .with("force", force);
+        if let Err(why) = self.commit_request(place, asked) {
+            return Answer::refused(why);
+        }
         match self.hibernate_start(place, &due, HibernatedBy::Caller, force) {
             Ok(_) => {
                 self.settle_place(place);
@@ -91,13 +97,19 @@ impl Engine {
     /// which a message or a retry with words gives (42, 213).
     pub fn resume(&self, place: &PlaceId) -> Answer {
         self.settle_attended();
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        let held = read.state;
+        let held = read;
         let index = held.current.unwrap_or(0);
         let stage = &held.stages[index];
         if held.phase == Phase::Live && stage.state == StageState::Hibernating {
+            let asked = Commit::of("v1.ResumeAsked")
+                .with("stage", &stage.name)
+                .with("words", Option::<String>::None);
+            if let Err(why) = self.commit_request(place, asked) {
+                return Answer::refused(why);
+            }
             return match self.resume_stage(
                 place,
                 index,
@@ -142,10 +154,10 @@ impl Engine {
         act: Act,
         answering: &Answering,
     ) -> Answer {
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        let held = read.state;
+        let held = read;
         let Some(key) = waited_key(&held) else {
             return Answer::refused(format!("the place {place} waits on no answer"));
         };
@@ -233,7 +245,7 @@ impl Engine {
         let room = self.host.room();
         let order = self.queue().next_order();
         let woken = self
-            .update(place, |held| {
+            .decide(place, Commit::of("v1.AgentRead"), |held| {
                 if held.phase != Phase::Live
                     || held.current != Some(index)
                     || !matches!(
@@ -241,14 +253,14 @@ impl Engine {
                         StageState::Hibernating | StageState::EndedShort
                     )
                 {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 }
                 if !record(held) {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 }
                 let stage = &mut held.stages[index];
                 let Some(start) = stage.start.as_ref().filter(|start| !start.live) else {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 };
                 let carry = CarryFrom {
                     start: start.identity.clone(),
@@ -265,7 +277,7 @@ impl Engine {
                     ..RoomWait::default()
                 });
                 held.current = Some(index);
-                Step::Write(true)
+                Decision::Commit(true)
             })
             .unwrap_or(false);
         drop(room);
@@ -302,8 +314,8 @@ impl Engine {
     /// pending until the answer resumes it and its agent next waits (42,
     /// 132, 213, 214; core.10, core.32).
     pub(crate) fn resume_by_delivery(&self, address: &str) -> Option<PlaceId> {
-        let (id, index) = self.store.read_every().into_iter().find_map(|read| {
-            let held = read.state;
+        let (id, index) = self.read_every().into_iter().find_map(|read| {
+            let held = read;
             let index = held.current?;
             (held.role.as_deref() == Some(address)
                 && held.phase == Phase::Live
@@ -338,10 +350,10 @@ impl Engine {
         why: HibernatedBy,
         force: bool,
     ) -> Result<bool, String> {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return Ok(false);
         };
-        match due(&read.state, id) {
+        match due(&read, id) {
             Ok(due) => self.hibernate_start(id, &due, why, force),
             Err(_) => Ok(false),
         }
@@ -352,20 +364,20 @@ impl Engine {
     /// again first, since a turn ended then that no settle need have read
     /// (44, 121, 212).
     pub fn settle_on_quiet(&self, place: &PlaceId) -> Answer {
-        self.update(place, |held| {
+        self.decide(place, Commit::of("v1.AgentRead"), |held| {
             let Some(index) = held.current else {
-                return Step::Keep(());
+                return Decision::Keep(());
             };
             let declared = held.declared(index);
             if !(declared.conversation && declared.hibernates) {
-                return Step::Keep(());
+                return Decision::Keep(());
             }
             match held.stages[index].start.as_mut() {
                 Some(start) if start.live && start.first_quiet.is_some() => {
                     start.first_quiet = None;
-                    Step::Write(())
+                    Decision::Commit(())
                 }
-                _ => Step::Keep(()),
+                _ => Decision::Keep(()),
             }
         });
         self.settle(Some(place))
@@ -395,12 +407,12 @@ impl Engine {
             ));
         }
         let claimed = self
-            .update(id, |held| {
+            .decide(id, Commit::of("v1.AgentRead"), |held| {
                 let Some(start) = current_start(held, due.index, &identity) else {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 };
                 if !start.live || start.hibernated.is_some() {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 }
                 start.hibernated = Some(HibernationHeld {
                     since: now,
@@ -418,7 +430,7 @@ impl Engine {
                         });
                     }
                 }
-                Step::Write(true)
+                Decision::Commit(true)
             })
             .unwrap_or(false);
         if !claimed {
@@ -436,32 +448,34 @@ impl Engine {
         if close {
             if let Closed::Refused { reason } = self.agent_on(&due.start).close() {
                 self.failed_end(id, identity, &reason);
-                self.update(id, |held| match current_start(held, due.index, identity) {
-                    Some(start) if start.live => {
-                        start.hibernated = None;
-                        if let Some(end) = held.stages[due.index].end.as_mut() {
-                            if end
-                                .closed
-                                .is_some_and(|closed| closed.by == ClosedBy::Hibernated)
-                            {
-                                end.closed = None;
+                self.decide(id, Commit::of("v1.AgentRead"), |held| {
+                    match current_start(held, due.index, identity) {
+                        Some(start) if start.live => {
+                            start.hibernated = None;
+                            if let Some(end) = held.stages[due.index].end.as_mut() {
+                                if end
+                                    .closed
+                                    .is_some_and(|closed| closed.by == ClosedBy::Hibernated)
+                                {
+                                    end.closed = None;
+                                }
                             }
+                            Decision::Commit(())
                         }
-                        Step::Write(())
+                        _ => Decision::Keep(()),
                     }
-                    _ => Step::Keep(()),
                 });
                 return Err(format!("the agent {identity} did not end: {reason}"));
             }
         }
         let now = self.host.now();
         Ok(self
-            .update(id, |held| {
+            .decide(id, Commit::of("v1.AgentRead"), |held| {
                 let Some(start) = current_start(held, due.index, identity) else {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 };
                 if !start.live || start.hibernated.is_none() {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 }
                 start.live = false;
                 start.first_quiet = None;
@@ -476,7 +490,7 @@ impl Engine {
                     stage.state = StageState::Hibernating;
                     stage.end = None;
                 }
-                Step::Write(true)
+                Decision::Commit(true)
             })
             .unwrap_or(false))
     }
@@ -486,13 +500,13 @@ impl Engine {
     /// quiet or stopped, never forced; true when it changed something
     /// (31, 74, 212).
     pub(crate) fn carry_hibernation_on(&self, id: &PlaceId) -> bool {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return false;
         };
-        let Some(index) = read.state.current else {
+        let Some(index) = read.current else {
             return false;
         };
-        let Some(start) = read.state.stages[index]
+        let Some(start) = read.stages[index]
             .start
             .clone()
             .filter(|start| start.live && start.hibernated.is_some())

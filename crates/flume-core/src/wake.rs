@@ -44,8 +44,8 @@ use crate::message::{is_message_key, sent};
 use crate::standing::Standing;
 use crate::start::Starts;
 use crate::{
-    what_ended, AddressStatus, Answer, Engine, PendingEnd, PendingMessage, RoleStatus,
-    StandingRoleStatus, Step, Woke,
+    what_ended, AddressStatus, Answer, Commit, Decision, Engine, PendingEnd, PendingMessage,
+    RoleStatus, StandingRoleStatus, Woke,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -115,7 +115,7 @@ impl Engine {
             // A run whose stage hibernates is resumed by a batch pending
             // at its address, and nothing is launched (213, 214).
             let held = match self.resume_by_delivery(address) {
-                Some(id) => self.store.read(&id).map_or(held, |read| read.state),
+                Some(id) => self.held(&id).unwrap_or(held),
                 None => held,
             };
             return Ok((standing(&held), held));
@@ -188,7 +188,7 @@ impl Engine {
         let short = format!("{kind}--{}", run_name(address, run));
         standing.into_iter().find(|held| {
             held.role.is_none()
-                && held.place.repository == run.repository
+                && held.place.materials.repository == run.repository
                 && held.place.short() == short
         })
     }
@@ -201,10 +201,10 @@ impl Engine {
     /// once, is passed over, nothing launched and nothing kept (43, 132,
     /// 193; core.28).
     pub(crate) fn wake_roles(&self, id: &PlaceId) {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return;
         };
-        let held = read.state;
+        let held = read;
         if matches!(held.phase, Phase::Making { .. }) {
             return;
         }
@@ -243,9 +243,9 @@ impl Engine {
             }
         }
         if unwoken != held.unwoken {
-            self.update(id, |held| {
+            self.decide(id, Commit::of("v1.RoleUnwoken"), |held| {
                 held.unwoken = unwoken.clone();
-                Step::Write(())
+                Decision::Commit(())
             });
         }
     }
@@ -348,11 +348,7 @@ impl Engine {
 impl Engine {
     /// Every place's held state on the host, tidied documents among them.
     fn every_held(&self) -> Vec<HeldState> {
-        self.store
-            .read_every()
-            .into_iter()
-            .map(|read| read.state)
-            .collect()
+        self.read_every().into_iter().collect()
     }
 }
 

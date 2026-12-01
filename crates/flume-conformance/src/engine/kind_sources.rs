@@ -402,10 +402,10 @@ fn launching(world: &World, kind: &str, name: &str) -> flume_core::Answer {
 /// The launch refused, and nothing it made: no make, no held state.
 fn refused_whole(world: &World, kind: &str, name: &str) -> Result<String, String> {
     let makes = world.place.log.count("make");
-    let places = world.store.places().len();
+    let places = world.places().len();
     let reason = refused(&launching(world, kind, name))?;
     ensure_eq!(world.place.log.count("make"), makes, "makes");
-    ensure_eq!(world.store.places().len(), places, "places held");
+    ensure_eq!(world.places().len(), places, "places held");
     Ok(reason)
 }
 
@@ -496,7 +496,11 @@ fn two_versions_side_by_side(_: &()) -> Outcome {
     for (name, version, digit) in [("one", 1, '1'), ("two", 2, '2')] {
         let id = World::id("review", name);
         let held = world.held(&id).ok_or("no place")?;
-        ensure_eq!(held.place.kind, packaged("review", version), "the kind run");
+        ensure_eq!(
+            held.place.materials.kind,
+            packaged("review", version),
+            "the kind run"
+        );
         ensure_eq!(held.place.declared, Declared::Host, "the declaration");
         world.settle(&id);
         let prompt = world
@@ -1035,6 +1039,10 @@ fn a_package_edited_after_a_launch(_: &()) -> Outcome {
     );
     ensure_eq!(world.kinds.log.count("read_package"), 2, "packages read");
     let held = world.held(&World::id("review", "one")).ok_or("no place")?;
-    ensure_eq!(held.place.kind, packaged("review", 1), "the held kind");
+    ensure_eq!(
+        held.place.materials.kind,
+        packaged("review", 1),
+        "the held kind"
+    );
     Ok(())
 }

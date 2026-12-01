@@ -115,14 +115,14 @@ impl Engine {
         let place = &held.place;
         let head_now = || {
             self.history
-                .head(&place.repository, &place.branch)
+                .head(&place.materials.repository, &place.branch)
                 .unwrap_or_else(|| place.base_revision.clone())
         };
         let mut head = head_now();
         loop {
-            let change = match (&bound.change, reads_change(&place.kind)) {
+            let change = match (&bound.change, reads_change(&place.materials.kind)) {
                 (Some(change), true) => {
-                    Some(change.read_change(&place.repository, &head, &place.name))
+                    Some(change.read_change(&place.materials.repository, &head, &place.name))
                 }
                 _ => None,
             };
@@ -151,14 +151,13 @@ impl Engine {
     /// The path of `made.jsonl` in the place's own folder, which
     /// `{{made}}` renders (129).
     pub(crate) fn made_path(&self, place: &PlaceId) -> String {
-        format!("{}/{MADE}", self.store.folder(place))
+        format!("{}/{MADE}", self.folder(place))
     }
 
     /// The lines written to `made.jsonl` since the start its deliverable
     /// counts from, each as written (25, 129).
     pub(crate) fn made_since(&self, place: &PlaceId, start: &StartHeld) -> Vec<Made> {
-        self.store
-            .made(place)
+        self.made_of(place)
             .iter()
             .skip(start.counted().made_from)
             .map(|line| Made::read(line))
@@ -176,8 +175,7 @@ impl Engine {
                 .as_ref()
                 .is_some_and(|held| held.identity == start.identity)
         });
-        self.store
-            .made(&held.place.id)
+        self.made_of(&held.place.id)
             .iter()
             .skip(lines_from(stage, start))
             .map(|line| Made::read(line))
@@ -227,14 +225,20 @@ impl Engine {
         let touched = || {
             bound.change.as_ref().is_some_and(|change| {
                 self.history
-                    .newest_touching(&place.repository, head, since, &change.path(&place.name))
+                    .newest_touching(
+                        &place.materials.repository,
+                        head,
+                        since,
+                        &change.path(&place.name),
+                    )
                     .is_some_and(|touch| touch.since)
             })
         };
         match stage.deliverables.first() {
             None | Some(Deliverable::Unreadable { .. }) => (false, None),
             Some(Deliverable::Commits) => (
-                self.history.holds_since(&place.repository, head, since),
+                self.history
+                    .holds_since(&place.materials.repository, head, since),
                 None,
             ),
             Some(Deliverable::ChangeWritten) => (
@@ -252,7 +256,9 @@ impl Engine {
             }
             Some(Deliverable::ChangeArchived) => (
                 facts.is_some_and(|facts| facts.archived)
-                    && self.history.holds_since(&place.repository, head, since),
+                    && self
+                        .history
+                        .holds_since(&place.materials.repository, head, since),
                 None,
             ),
             Some(Deliverable::Report { path }) => {
@@ -264,9 +270,9 @@ impl Engine {
                 (written, written.then_some(path))
             }
             Some(Deliverable::CommittedReport { path }) => {
-                let committed = self
-                    .history
-                    .in_commit_since(&place.repository, head, since, path);
+                let committed =
+                    self.history
+                        .in_commit_since(&place.materials.repository, head, since, path);
                 (committed, committed.then(|| path.clone()))
             }
         }
@@ -276,7 +282,7 @@ impl Engine {
     /// read it, the agent's record read in the place's own folder (128).
     pub(crate) fn read_agent(&self, place: &PlaceId, start: &StartHeld) -> AgentReading {
         let agent = self.agent(&start.program);
-        let folder = self.store.folder(place);
+        let folder = self.folder(place);
         let state = self.state_of(agent.as_deref(), &folder, start);
         let own_record = own_record(agent.as_deref(), &folder, start);
         match agent {
@@ -336,20 +342,26 @@ impl Engine {
         let place = &held.place;
         let head = self
             .history
-            .head(&place.repository, &place.branch)
+            .head(&place.materials.repository, &place.branch)
             .unwrap_or_else(|| start.start_head.clone());
-        let folder = self.store.folder(&place.id);
+        let folder = self.folder(&place.id);
         StageEnd {
-            commits: self
-                .history
-                .commits_since(&place.repository, &head, &start.start_head),
+            commits: self.history.commits_since(
+                &place.materials.repository,
+                &head,
+                &start.start_head,
+            ),
             head: Some(head),
             last_words: self
                 .agent(&start.program)
-                .and_then(|agent| agent.last_words(&folder, &start.identity)),
-            screen: never_begun.then(|| self.agent_on(start).screen()).flatten(),
-            made: self.stage_made(held, start),
-            group: start.group.clone().map(Box::new),
+                .and_then(|agent| agent.last_words(&folder, &start.identity))
+                .map(Material::new),
+            screen: never_begun
+                .then(|| self.agent_on(start).screen())
+                .flatten()
+                .map(Material::new),
+            made: self.stage_made(held, start).into(),
+            group: start.group.clone(),
             ..StageEnd::default()
         }
     }

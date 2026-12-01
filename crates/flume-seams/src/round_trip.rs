@@ -269,39 +269,55 @@ fn prompt() -> Prompt {
     }
 }
 
-fn held() -> HeldState {
+/// What a launch fixed of the place that flume's store does not hold.
+pub(crate) fn materials() -> Materials {
+    Materials {
+        repository: "/r".into(),
+        location: "/r/places/bump--one".into(),
+        kind: kind(),
+        kind_from: Some(kind_from()),
+        binding: Binding {
+            place: Some("place-tool".into()),
+            change: Some("change-tool".into()),
+            merge_queue: Some("queue-tool".into()),
+        },
+        brief: Some("bump it".into()),
+        settings: BTreeMap::from([(
+            "code".into(),
+            Settings {
+                mode: Some(programs()),
+                programs: own_programs(),
+                ..settings()
+            },
+        )]),
+        every_stage: settings(),
+        repository_settings: kind_settings(),
+        repository_agents: every_kind(),
+        fixes_as: None,
+    }
+}
+
+/// The place's materials as their JSON.
+fn materials_json(state: &HeldState) -> serde_json::Value {
+    serde_json::to_value(state.place.materials.value()).expect("materials as JSON")
+}
+
+pub(crate) fn held() -> HeldState {
     HeldState {
         place: PlaceRecord {
-            id: PlaceId::new("/r/places/bump--one"),
-            repository: "/r".into(),
+            id: PlaceId::default(),
+            materials: Material::new(materials()),
+            location_digest: digest_of(b"/r/places/bump--one"),
+            repository_key: "acme/acme".into(),
             address: Some("acme/acme".into()),
-            kind: kind(),
+            kind: KindHeld::of(&kind(), Some(&kind_from())),
             declared: Declared::Host,
-            kind_from: Some(kind_from()),
             name: "one".into(),
             branch: "bump/one".into(),
             base: "main".into(),
             base_revision: Revision::new("c1"),
             base_from: Some(BaseFrom::OriginLacks),
-            location: "/r/places/bump--one".into(),
-            binding: Binding {
-                place: Some("place-tool".into()),
-                change: Some("change-tool".into()),
-                merge_queue: Some("queue-tool".into()),
-            },
-            brief: Some("bump it".into()),
             mark: Some("team-a".into()),
-            settings: BTreeMap::from([(
-                "code".into(),
-                Settings {
-                    mode: Some(programs()),
-                    programs: own_programs(),
-                    ..settings()
-                },
-            )]),
-            every_stage: settings(),
-            repository_settings: kind_settings(),
-            repository_agents: every_kind(),
             hold: vec!["review".into()],
             hold_submission: true,
             hold_words: BTreeMap::from([("review".into(), "until the design is ruled".into())]),
@@ -316,7 +332,6 @@ fn held() -> HeldState {
                 digest: "d1".into(),
             },
             fix_of: None,
-            fixes_as: None,
             token: None,
             checkouts: Vec::new(),
         },
@@ -343,8 +358,8 @@ fn held() -> HeldState {
                 last_words: Some("I could not sign in".into()),
                 commits: vec![Revision::new("c3")],
                 screen: Some("Bypass Permissions mode".into()),
-                made: made(),
-                group: Some(Box::new(GroupHeld {
+                made: made().into(),
+                group: Some(Material::new(GroupHeld {
                     index: 1,
                     number: Some("2".into()),
                     title: Some("Two".into()),
@@ -384,13 +399,14 @@ fn held() -> HeldState {
                 made_from: 2,
                 words: Some("the second".into()),
                 identity: identity(),
-                secret: Secret("s3cret".into()),
+                secret: Secret("s3cret".into()).into(),
                 program: "agent".into(),
                 settings: Settings {
                     mode: Some(programs()),
                     ..settings()
-                },
-                from: BTreeMap::from([
+                }
+                .into(),
+                from: Material::new(BTreeMap::from([
                     (
                         "model".into(),
                         Given {
@@ -431,7 +447,7 @@ fn held() -> HeldState {
                             file: Some("/home/operator/.config/agent/settings.json".into()),
                         },
                     ),
-                ]),
+                ])),
                 account: Some(AccountHeld {
                     pool: "work".into(),
                     name: "work-2".into(),
@@ -447,12 +463,12 @@ fn held() -> HeldState {
                 last_head_move: 90,
                 past_limit: true,
                 printed: Some("cd /r/places/bump--one && agent 'bump it'".into()),
-                group: Some(GroupHeld {
+                group: Some(Material::new(GroupHeld {
                     index: 1,
                     number: Some("2".into()),
                     title: Some("Task groups".into()),
                     tasks: vec!["2.1 add the groups".into(), "2.2 read them".into()],
-                }),
+                })),
                 may_name: vec!["east/ops".into(), "west/ops".into()],
                 opening: Some("4242@Thu Oct 30 15:45:50 2026".into()),
                 dialog: Some(Dialog {
@@ -477,7 +493,7 @@ fn held() -> HeldState {
                     profile: "fake".into(),
                     from: NamedBy::Stream,
                 }),
-                own: Some(OwnHeld {
+                own: Some(Material::new(OwnHeld {
                     files: vec![OwnFile {
                         layer: Layer::Host,
                         written: "~/.config/agent/settings.json".into(),
@@ -485,7 +501,7 @@ fn held() -> HeldState {
                         left_out: vec!["env".into()],
                     }],
                     passed: Some("--own /state/places/x/agent/own.json".into()),
-                }),
+                })),
                 answered: 0,
                 hibernated: None,
                 resumes: vec![],
@@ -595,6 +611,8 @@ fn held() -> HeldState {
         waits: vec![],
         forecast: None,
         chart: None,
+        effects: BTreeMap::new(),
+        requests: BTreeMap::new(),
     }
 }
 
@@ -805,7 +823,7 @@ fn a_statechart_places_held_state() {
     // written; a held state written before reads with no chart and no
     // session, and writes none (21, 103, 176, 177).
     let mut chart = held();
-    chart.place.kind = statechart_kind();
+    chart.place.kind = KindHeld::of(&statechart_kind(), None);
     let session = |n: u32, file: &str| {
         let mut held_stage = held().stages[0].clone();
         held_stage.name = format!("stages.test#1/{n}");
@@ -819,7 +837,8 @@ fn a_statechart_places_held_state() {
                     path: format!("results/{file}"),
                 }],
                 ..stage()
-            },
+            }
+            .into(),
         });
         held_stage
     };
@@ -896,7 +915,7 @@ fn a_statechart_places_held_state() {
     let read: HeldState = serde_json::from_value(json).expect("a state written before");
     assert_eq!(read.chart, None);
     assert_eq!(read.stages[0].session, None);
-    assert_eq!(read.declared(0), &read.place.kind.stages[0]);
+    assert_eq!(read.place.materials, held().place.materials);
 }
 
 #[test]
@@ -1048,8 +1067,12 @@ fn a_held_state() {
         .as_object_mut()
         .expect("the place")
         .remove("address");
-    let read: HeldState = serde_json::from_value(before).expect("a state written before");
+    let mut read: HeldState = serde_json::from_value(before).expect("a state written before");
     assert_eq!(read.place.address, None);
+    read.place
+        .materials
+        .fill(&held().place.materials.bytes())
+        .expect("its materials read by their digest");
     assert_eq!(
         read.place.repository_name(),
         RepositoryName::of_folder("/r")
@@ -1117,7 +1140,9 @@ fn a_held_state_with_a_stream_an_account_and_a_record() {
     assert_eq!(start["account"]["name"], "work-2");
     assert_eq!(start["start_record"]["account"], "work-2");
     assert_eq!(start["start_record"]["env"]["AGENT_HOME"], "9f2c");
-    assert_eq!(start["from"]["env.AGENT_HOME"]["layer"], "account");
+    let from = serde_json::to_value(state.stages[0].start.as_ref().unwrap().from.value())
+        .expect("its layers as JSON");
+    assert_eq!(from["env.AGENT_HOME"]["layer"], "account");
 }
 
 #[test]
@@ -1193,112 +1218,68 @@ fn a_held_state_with_a_caller_reads_without_it() {
     assert!(launch.get("caller").is_none(), "no caller written");
 }
 
-/// `value` with every `mode` key taken out, at any depth.
-fn without_modes(value: &mut serde_json::Value) {
-    match value {
-        serde_json::Value::Object(object) => {
-            object.remove("mode");
-            object.values_mut().for_each(without_modes);
-        }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(without_modes),
-        _ => {}
-    }
-}
-
 #[test]
 fn a_held_state_with_a_mode() {
     // The launch gives code a table of programs, the kind gives every
     // stage `edits`, and the start records the value passed and began in
-    // another (161, 162, 169).
+    // another (161, 162, 169): the settings in the place's materials, the
+    // start's record in its state.
     let state = held();
     round_trips(state.clone());
-    let json = serde_json::to_value(&state).expect("held state as JSON");
+    round_trips(state.place.materials.value().clone());
+    let materials = materials_json(&state);
     assert_eq!(
-        json["place"]["settings"]["code"]["mode"],
+        materials["settings"]["code"]["mode"],
         serde_json::json!({"agent": "careful", "other": "edits"})
     );
-    assert_eq!(
-        json["place"]["kind"]["agents"]["every_stage"]["mode"],
-        "edits"
-    );
+    assert_eq!(materials["kind"]["agents"]["every_stage"]["mode"], "edits");
+    let json = serde_json::to_value(&state).expect("held state as JSON");
     let start = &json["stages"][0]["start"];
     assert_eq!(start["start_record"]["mode"], "careful");
+    let from = serde_json::to_value(
+        state.stages[0]
+            .start
+            .as_ref()
+            .expect("a start")
+            .from
+            .value(),
+    )
+    .expect("its layers as JSON");
     assert_eq!(
-        start["from"]["mode"]["value"],
+        from["mode"]["value"],
         r#"{ agent = "careful", other = "edits" }"#
     );
     assert_eq!(
         json["unsettled"][0]["mode"],
         serde_json::json!({"asked": "careful", "began": "ask-each"})
     );
-
-    // The same state written before the mode reads with none, and writes
-    // none back.
-    let mut before = json.clone();
-    without_modes(&mut before);
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read with no mode");
-    assert_eq!(read.place.settings["code"].mode, None);
-    assert_eq!(read.place.kind.agents.every_stage.mode, None);
-    let start = read.stages[0].start.as_ref().expect("a start");
-    assert_eq!(start.start_record.mode, None);
-    assert_eq!(start.settings.mode, None);
-    assert_eq!(read.unsettled[0].unsettled.mode, None);
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "no mode written where none is held"
-    );
-}
-
-/// `value` with every `effort` key taken out, at any depth.
-fn without_efforts(value: &mut serde_json::Value) {
-    match value {
-        serde_json::Value::Object(object) => {
-            object.remove("effort");
-            object.values_mut().for_each(without_efforts);
-        }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(without_efforts),
-        _ => {}
-    }
 }
 
 #[test]
 fn a_held_state_with_an_effort() {
     // The launch gives verify the effort `max` and the kind gives every
-    // stage `high`, each its program's own word as written; the same
-    // state written before the effort reads with none, and writes none
-    // back (32, 197).
+    // stage `high`, each its program's own word as written, in the place's
+    // materials (32, 197).
     let mut state = held();
-    state.place.settings.insert(
-        "verify".into(),
-        Settings {
-            effort: Some("max".into()),
-            ..Settings::default()
-        },
-    );
-    state.place.kind.agents.every_stage.effort = Some("high".into());
+    state.place.materials.edit(|materials| {
+        materials.settings.insert(
+            "verify".into(),
+            Settings {
+                effort: Some("max".into()),
+                ..Settings::default()
+            },
+        );
+        materials.kind.agents.every_stage.effort = Some("high".into());
+    });
     round_trips(state.clone());
-    let json = serde_json::to_value(&state).expect("held state as JSON");
-    assert_eq!(json["place"]["settings"]["verify"]["effort"], "max");
+    round_trips(state.place.materials.value().clone());
+    let materials = materials_json(&state);
+    assert_eq!(materials["settings"]["verify"]["effort"], "max");
+    assert_eq!(materials["kind"]["agents"]["every_stage"]["effort"], "high");
     assert_eq!(
-        json["place"]["kind"]["agents"]["every_stage"]["effort"],
-        "high"
-    );
-    assert_eq!(
-        json["place"]["settings"]["code"].get("effort"),
+        materials["settings"]["code"].get("effort"),
         None,
         "no effort written where none is given"
-    );
-
-    let mut before = json;
-    without_efforts(&mut before);
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read with no effort");
-    assert_eq!(read.place.settings["verify"].effort, None);
-    assert_eq!(read.place.kind.agents.every_stage.effort, None);
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "no effort written where none is held"
     );
 }
 
@@ -1609,9 +1590,12 @@ fn talk() -> HeldState {
 /// 213).
 fn hibernated_talk() -> HeldState {
     let mut state = held();
-    state.place.kind.stages[0].name = "talk".into();
-    state.place.kind.stages[0].conversation = true;
-    state.place.kind.stages[0].hibernates = true;
+    state.place.materials.edit(|materials| {
+        materials.kind.stages[0].name = "talk".into();
+        materials.kind.stages[0].conversation = true;
+        materials.kind.stages[0].hibernates = true;
+    });
+    state.place.kind.stages[0] = "talk".into();
     let stage = &mut state.stages[0];
     stage.name = "talk".into();
     stage.state = StageState::Hibernating;
@@ -1678,7 +1662,10 @@ fn a_hibernation_held_and_resumed() {
         stage["start"]["resumes"][0]["conversation"]["cause"],
         "hibernated"
     );
-    assert_eq!(json["place"]["kind"]["stages"][0]["hibernates"], true);
+    assert_eq!(
+        materials_json(&state)["kind"]["stages"][0]["hibernates"],
+        true
+    );
     assert_eq!(StageState::Hibernating.word(), "hibernating");
     assert!(!StageState::Hibernating.ended());
     assert!(!StageState::Hibernating.running());
@@ -1753,12 +1740,8 @@ fn a_hibernations_types_round_trip() {
 /// mark, and none is written back (74).
 #[test]
 fn a_hibernation_absent_from_a_state_written_before() {
-    let mut before = serde_json::to_value(held()).expect("held state as JSON");
-    for stage in before["place"]["kind"]["stages"].as_array_mut().unwrap() {
-        stage.as_object_mut().unwrap().remove("hibernates");
-    }
+    let before = serde_json::to_value(held()).expect("held state as JSON");
     let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert!(read.place.kind.stages.iter().all(|stage| !stage.hibernates));
     for stage in &read.stages {
         if let Some(start) = &stage.start {
             assert_eq!(start.hibernated, None);
@@ -1767,11 +1750,7 @@ fn a_hibernation_absent_from_a_state_written_before() {
             assert_eq!(start.identity.resume, 0);
         }
     }
-    let mut again = serde_json::to_value(&read).expect("written again");
-    for stage in again["place"]["kind"]["stages"].as_array_mut().unwrap() {
-        assert_eq!(stage["hibernates"], false);
-        stage.as_object_mut().unwrap().remove("hibernates");
-    }
+    let again = serde_json::to_value(&read).expect("written again");
     assert_eq!(again, before, "nothing of a hibernation written");
     let start = &again["stages"][0]["start"];
     for field in ["hibernated", "resumes", "handing"] {
@@ -1789,11 +1768,11 @@ fn standing_role_talk() -> HeldState {
     state.place.branch = String::new();
     state.place.checkouts = vec![
         CheckoutHeld {
-            repository: state.place.repository.clone(),
+            repository: state.place.materials.repository.clone().into(),
             address: state.place.address.clone(),
             folder: "r".into(),
             base: "main".into(),
-            binding: state.place.binding.clone(),
+            binding: state.place.materials.binding.clone().into(),
             revision: Revision::new("c1"),
             base_from: Some(BaseFrom::MergeQueue),
             moved_at: Some(1000),
@@ -1804,7 +1783,7 @@ fn standing_role_talk() -> HeldState {
             address: None,
             folder: "blueprints".into(),
             base: "main".into(),
-            binding: Binding::default(),
+            binding: Binding::default().into(),
             revision: Revision::new("b1"),
             base_from: Some(BaseFrom::NoOrigin),
             moved_at: None,
@@ -1835,7 +1814,12 @@ fn checkouts_held_round_trip() {
     assert_eq!(checkouts[0]["base_from"], "merge-queue");
     assert_eq!(checkouts[0]["moved_at"], 1000);
     assert!(checkouts[0].get("unmoved").is_none());
-    assert_eq!(checkouts[1]["repository"], "/blueprints");
+    assert_eq!(
+        checkouts[1]["repository"],
+        digest_of(b"\"/blueprints\""),
+        "the checkout's repository a material"
+    );
+    assert_eq!(state.place.checkouts[1].repository.value(), "/blueprints");
     assert_eq!(checkouts[1]["unmoved"]["tip"], "b2");
     assert!(checkouts[1].get("moved_at").is_none());
     assert_eq!(json["place"]["branch"], "");
@@ -1856,10 +1840,10 @@ fn checkouts_held_round_trip() {
         round_trips(moved);
     }
     assert_eq!(
-        state.place.checkouts[1].place_ref(&state.place.location),
+        state.place.checkouts[1].place_ref(&state.place.materials.location),
         PlaceRef {
             repository: "/blueprints".into(),
-            location: format!("{}/blueprints", state.place.location),
+            location: format!("{}/blueprints", state.place.materials.location),
             branch: String::new(),
             base: "main".into(),
         }
@@ -2022,13 +2006,14 @@ fn a_wait_on_a_live_session() {
 fn a_held_state_with_a_session_and_a_label() {
     // A held state whose kind declares a label, whose launch's settings
     // name a session, and whose live start holds its session and label,
-    // reads back unchanged; one written before reads with no label and no
-    // session, and writes none back (107, 180).
+    // reads back unchanged, the kind and the launch's settings in its
+    // materials (107, 180).
     let state = held();
     round_trips(state.clone());
+    let materials = materials_json(&state);
+    assert_eq!(materials["kind"]["label"], "operation");
+    assert_eq!(materials["every_stage"]["session"], "office");
     let json = serde_json::to_value(&state).expect("held state as JSON");
-    assert_eq!(json["place"]["kind"]["label"], "operation");
-    assert_eq!(json["place"]["every_stage"]["session"], "office");
     let start = &json["stages"][0]["start"];
     assert_eq!(
         start["session"],
@@ -2038,51 +2023,6 @@ fn a_held_state_with_a_session_and_a_label() {
         start["label"],
         serde_json::json!({"name": "operation", "from": "kind"})
     );
-    let mut before = json;
-    let without_sessions = |value: &mut serde_json::Value| {
-        value.as_object_mut().unwrap().remove("session");
-    };
-    before["place"]["kind"]
-        .as_object_mut()
-        .unwrap()
-        .remove("label");
-    without_sessions(&mut before["place"]["every_stage"]);
-    without_sessions(&mut before["place"]["settings"]["code"]);
-    without_sessions(&mut before["place"]["kind"]["stages"][0]["agents"][0]);
-    without_sessions(&mut before["place"]["kind"]["agents"]["stages"]["code"]);
-    without_sessions(&mut before["place"]["repository_settings"]["stages"]["code"]);
-    let start = &mut before["stages"][0]["start"];
-    without_sessions(&mut start["settings"]);
-    without_sessions(start);
-    start.as_object_mut().unwrap().remove("label");
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert_eq!(read.place.kind.label, None);
-    assert_eq!(read.place.every_stage.session, None);
-    assert_eq!(read.place.settings["code"].session, None);
-    let start = read.stages[0].start.as_ref().expect("a start");
-    assert_eq!((&start.session, &start.label), (&None, &None));
-    assert_eq!(start.settings.session, None);
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "no session and no label written where none is held"
-    );
-}
-
-/// `value` with every `programs` of a settings' table, a start's `own`
-/// and a setting's `file` taken out, at any depth, as a held state
-/// written before own settings holds none.
-fn without_programs(value: &mut serde_json::Value) {
-    match value {
-        serde_json::Value::Object(map) => {
-            map.remove("programs");
-            map.remove("own");
-            map.remove("file");
-            map.values_mut().for_each(without_programs);
-        }
-        serde_json::Value::Array(values) => values.iter_mut().for_each(without_programs),
-        _ => {}
-    }
 }
 
 #[test]
@@ -2090,12 +2030,12 @@ fn a_held_state_with_own_settings() {
     // A held state whose launch gives own settings for two programs, one
     // by a named file whose `env` its profile left out, and whose start
     // took a key from the host's table for its stream, reads back
-    // unchanged, holding `env` by name alone; one written before reads
-    // with none, and writes none back (195).
+    // unchanged, holding `env` by name alone, the settings and the start's
+    // own in materials (195).
     let state = held();
     round_trips(state.clone());
-    let json = serde_json::to_value(&state).expect("held state as JSON");
-    let agent = &json["place"]["settings"]["code"]["programs"]["agent"];
+    let materials = materials_json(&state);
+    let agent = &materials["settings"]["code"]["programs"]["agent"];
     assert_eq!(
         agent["file"]["left_out"],
         serde_json::json!(["env", "permissions.default"])
@@ -2111,43 +2051,29 @@ fn a_held_state_with_own_settings() {
     );
     assert_eq!(agent["settings"]["line"]["padding"], 1);
     assert_eq!(
-        json["place"]["settings"]["code"]["programs"]["other"],
+        materials["settings"]["code"]["programs"]["other"],
         serde_json::json!({"settings": {"theme": "dark"}}),
         "a program with no file writes none"
     );
+    let start = state.stages[0].start.as_ref().expect("a start");
+    let from = serde_json::to_value(start.from.value()).expect("its layers");
+    assert_eq!(from["programs.agent.settings.line"]["layer"], "host-stream");
     assert_eq!(
-        json["stages"][0]["start"]["from"]["programs.agent.settings.line"]["layer"],
-        "host-stream"
-    );
-    assert_eq!(
-        json["stages"][0]["start"]["from"]["programs.agent.settings.line"].get("file"),
+        from["programs.agent.settings.line"].get("file"),
         None,
         "a key given inline names no file"
     );
-    assert_eq!(
-        json["stages"][0]["start"]["own"]["files"][0]["left_out"],
-        serde_json::json!(["env"])
-    );
-    let mut before = json;
-    without_programs(&mut before);
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert!(read.place.settings["code"].programs.is_empty());
-    assert!(read.place.repository_agents.programs.is_empty());
-    let start = read.stages[0].start.as_ref().expect("a start");
-    assert_eq!(start.own, None);
-    assert_eq!(start.from["programs.agent.settings.tips"].file, None);
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "no programs written where none are held"
-    );
+    let own = serde_json::to_value(start.own.as_ref().expect("its own").value())
+        .expect("its own as JSON");
+    assert_eq!(own["files"][0]["left_out"], serde_json::json!(["env"]));
 }
 
 #[test]
 fn a_held_state_with_a_repositorys_settings_for_every_kind() {
     // A kinds read and a held state whose repository gave its agents'
-    // attribution for every kind read back unchanged; each written before
-    // reads with none (21, 32, 195, C.2).
+    // attribution for every kind read back unchanged, the held state's in
+    // its materials; a kinds read written before reads with none (21, 32,
+    // 195, C.2).
     let read = KindsRead::Read {
         kinds: vec![kind()],
         settings: BTreeMap::from([("change".into(), kind_settings())]),
@@ -2162,17 +2088,10 @@ fn a_held_state_with_a_repositorys_settings_for_every_kind() {
             ["attribution"],
         attribution
     );
-    let mut before = serde_json::to_value(&state).unwrap();
     assert_eq!(
-        before["place"]["repository_agents"]["programs"]["agent"]["settings"]["attribution"],
+        materials_json(&state)["repository_agents"]["programs"]["agent"]["settings"]["attribution"],
         attribution
     );
-    before["place"]
-        .as_object_mut()
-        .unwrap()
-        .remove("repository_agents");
-    let state: HeldState = serde_json::from_value(before).expect("held state from before");
-    assert_eq!(state.place.repository_agents, Settings::default());
     let mut before = serde_json::to_value(&read).unwrap();
     before["read"].as_object_mut().unwrap().remove("agents");
     let KindsRead::Read { agents, .. } =
@@ -2742,7 +2661,9 @@ fn let_go(by: ClosedBy, ended_at: Option<Seconds>, left_in_pane: bool) -> HeldSt
         ..StageEnd::default()
     });
     let start = stage.start.as_mut().expect("a start");
-    start.settings.keep_open = Some("1h".into());
+    start
+        .settings
+        .edit(|settings| settings.keep_open = Some("1h".into()));
     start.live = ended_at.is_none();
     state.waiting = Some(Waiting {
         on: WaitingOn {
@@ -2774,7 +2695,10 @@ fn an_agent_let_go() {
         serde_json::json!({"at": 3000, "by": "account_spent", "ended_at": 3010}),
         "no left_in_pane written where none was left"
     );
-    assert_eq!(stage["start"]["settings"]["keep_open"], "1h");
+    assert_eq!(
+        state.stages[0].start.as_ref().unwrap().settings.keep_open,
+        Some("1h".into())
+    );
     assert_eq!(json["waiting"]["closed"]["by"], "account_spent");
     assert!(json["waiting"].get("open_until").is_none());
     // A conversation's agent lost while kept open, a bare agent the
@@ -4212,11 +4136,8 @@ fn the_hosts_watch() {
 }
 
 #[test]
-fn a_versioned_held_state() {
-    round_trips(Versioned {
-        version: 4,
-        state: held(),
-    });
+fn a_held_state_and_a_host_documents_write() {
+    round_trips(held());
     round_trips(Written::Written { version: 5 });
     round_trips(Written::Moved);
 }
@@ -4352,7 +4273,8 @@ fn a_held_state_with_where_its_kind_came_from() {
     let state = held();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
-    let from = &json["place"]["kind_from"];
+    let materials = materials_json(&state);
+    let from = &materials["kind_from"];
     assert_eq!(from["identity"]["spelled"], "acme/review@2");
     assert_eq!(from["source"], "acme");
     assert_eq!(from["source_file"], "/config/flume/sources/acme.toml");
@@ -4363,10 +4285,11 @@ fn a_held_state_with_where_its_kind_came_from() {
         from.get("declaration_file").is_none() && from.get("revision").is_none(),
         "a field that does not apply is written: {from}"
     );
-    let mut before = json;
-    before["place"].as_object_mut().unwrap().remove("kind_from");
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert_eq!(read.place.kind_from, None);
+    assert_eq!(json["place"]["kind"]["identity"], "acme/review@2");
+    let mut before = materials;
+    before.as_object_mut().unwrap().remove("kind_from");
+    let read: Materials = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(read.kind_from, None);
     assert_eq!(
         serde_json::to_value(&read).expect("written again"),
         before,
@@ -4599,7 +4522,7 @@ fn a_stage_with_two_agents_keeps_both() {
 #[test]
 fn a_binding() {
     round_trips(BindingRead::Read {
-        binding: held().place.binding,
+        binding: held().place.materials.binding.clone(),
     });
     round_trips(BindingRead::CouldNotRead {
         reason: "fetch failed".into(),
@@ -4614,7 +4537,7 @@ fn a_binding_held_and_a_base_landed_on() {
             revision: Revision::new("abc123"),
             from,
             declaration: Some(".config/flume.toml".into()),
-            binding: held().place.binding,
+            binding: held().place.materials.binding.clone(),
         });
     }
     round_trips(BindingHeld::Read {
@@ -4767,7 +4690,7 @@ fn what_a_stage_made() {
     }
     round_trips(StageEnd {
         head: Some(Revision::new("c3")),
-        made: made.clone(),
+        made: made.clone().into(),
         ..StageEnd::default()
     });
     let Made::Thing(spike) = &made[0] else {
@@ -4820,13 +4743,13 @@ fn a_stage_held_before_it_could_repeat() {
         kind(),
         "every other field as held"
     );
-    let mut state = serde_json::to_value(held()).unwrap();
-    state["place"]["kind"]["stages"][0]
+    let mut materials = materials_json(&held());
+    materials["kind"]["stages"][0]
         .as_object_mut()
         .unwrap()
         .remove("repeats");
-    let state: HeldState = serde_json::from_value(state).unwrap();
-    assert!(!state.place.kind.stages[0].repeats, "a place held before");
+    let materials: Materials = serde_json::from_value(materials).unwrap();
+    assert!(!materials.kind.stages[0].repeats, "a place held before");
 }
 
 #[test]
@@ -5753,12 +5676,9 @@ fn base_with_fixes() -> HeldState {
         spelled: "repo/mend@1".into(),
     };
     held.place.kind.stages = vec![];
-    held.place.kind.lands = true;
-    held.place.kind.fix = Some("mend".into());
-    held.place.kind.fix_limit = Some(4);
     held.stages = vec![];
     held.current = None;
-    held.place.fixes_as = Some(FixKind {
+    let fixes_as = Some(FixKind {
         identity: mend.clone(),
         from: KindFrom {
             identity: mend,
@@ -5770,6 +5690,13 @@ fn base_with_fixes() -> HeldState {
             hash: None,
             lock_file: None,
         },
+    });
+    held.place.materials.edit(|materials| {
+        materials.kind.stages = vec![];
+        materials.kind.lands = true;
+        materials.kind.fix = Some("mend".into());
+        materials.kind.fix_limit = Some(4);
+        materials.fixes_as = fixes_as;
     });
     held.forecast = Some(ForecastHeld {
         at: 1_700_000_900,
@@ -5784,7 +5711,7 @@ fn base_with_fixes() -> HeldState {
     let fix = |number: u32, cause: FixCause, ended: FixEnded| BaseFix {
         number,
         name: format!("spring-{number}"),
-        place: PlaceId::new(format!("/data/flume/places/mend--spring-{number}")),
+        place: PlaceId::new(format!("/data/flume/places/mend--spring-{number}")).into(),
         cause,
         launched: 1_700_000_000 + u64::from(number),
         ended,
@@ -5844,7 +5771,7 @@ fn a_fix_of_its_base_place_with_its_recipients() {
     // recipients are its base place's (43, 203).
     let mut held = held();
     held.place.fix_of = Some(FixOf {
-        place: PlaceId::new("/data/flume/places/train--spring"),
+        place: PlaceId::new("/data/flume/places/train--spring").into(),
         number: 1,
         cause: FixCause::Forecast {
             head: Revision::new("aaa111"),
@@ -5873,25 +5800,20 @@ fn a_fix_of_its_base_place_with_its_recipients() {
 
 #[test]
 fn a_held_state_written_before_base_places_fixes() {
-    // A held state written before this change reads with no fix kind, no
-    // forecast, no fixes and no base place, and writes none back (21, 61).
+    // A held state with no fixes reads with no forecast, no fixes and no
+    // base place, and writes none back (21, 61).
     let before = serde_json::to_value(held()).expect("held state as JSON");
     for field in ["forecast", "fixes"] {
         assert!(before.get(field).is_none(), "{field} written: {before}");
     }
-    for field in ["fixes_as", "fix_of"] {
-        assert!(before["place"].get(field).is_none(), "{field} written");
-    }
-    for field in ["fix", "fix_limit"] {
-        assert!(before["place"]["kind"].get(field).is_none(), "{field}");
-    }
+    assert!(before["place"].get("fix_of").is_none(), "fix_of written");
     let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
     assert_eq!(read.forecast, None);
     assert!(read.fixes.is_empty());
-    assert_eq!(read.place.fixes_as, None);
     assert_eq!(read.place.fix_of, None);
-    assert_eq!(read.place.kind.fix, None);
-    assert_eq!(read.place.kind.fix_limit, None);
+    assert_eq!(held().place.materials.fixes_as, None);
+    assert_eq!(held().place.materials.kind.fix, None);
+    assert_eq!(held().place.materials.kind.fix_limit, None);
     assert_eq!(
         serde_json::to_value(&read).expect("written again"),
         before,
@@ -6356,4 +6278,55 @@ fn a_held_state_written_before_its_trace() {
         before,
         "nothing of a trace written where none is held"
     );
+}
+
+#[test]
+fn materials_and_their_digest_round_trip() {
+    // A place's materials are written whole as their JSON, named by the
+    // SHA-256 of those bytes, and read back from them; the place's state
+    // holds their digest alone, and reads back with them named, not read,
+    // until their bytes fill them (design 1, 2).
+    let state = held();
+    let materials = &state.place.materials;
+    let bytes = materials.bytes();
+    assert_eq!(materials.digest(), digest_of(&bytes));
+    assert!(is_digest(materials.digest()));
+    let read: Materials = serde_json::from_slice(&bytes).expect("the materials read back");
+    assert_eq!(&read, materials.value());
+    round_trips(read);
+
+    let json = serde_json::to_value(&state).expect("held state as JSON");
+    assert_eq!(json["place"]["materials"], materials.digest());
+    assert_eq!(json["place"]["location"], digest_of(b"/r/places/bump--one"));
+    assert_eq!(json["place"]["repository"], "acme/acme");
+    assert!(json["place"].get("brief").is_none(), "{json}");
+    assert!(json["place"].get("binding").is_none(), "{json}");
+    let mut back: HeldState = serde_json::from_value(json).expect("the state read back");
+    assert_eq!(back, state);
+    assert!(!back.place.materials.is_read());
+    back.place
+        .materials
+        .fill(&bytes)
+        .expect("filled from its bytes");
+    assert_eq!(back.place.materials.value(), materials.value());
+    assert_eq!(back.place.materials.brief.as_deref(), Some("bump it"));
+
+    // Bytes of another digest, or a digest that is none, are refused.
+    let mut other: Material<Materials> = Material::named(digest_of(b"other"));
+    assert!(other.fill(&bytes).is_err());
+    assert!(serde_json::from_value::<Material<Materials>>(serde_json::json!("/r/places")).is_err());
+
+    // A start's secret, settings, layers and prompt are materials of
+    // their own, named by their digest in the start.
+    let start = state.stages[0].start.as_ref().expect("a start");
+    let json = serde_json::to_value(start).expect("a start as JSON");
+    for (field, digest) in [
+        ("secret", start.secret.digest()),
+        ("settings", start.settings.digest()),
+        ("from", start.from.digest()),
+    ] {
+        assert_eq!(json[field], digest, "{field}");
+        assert!(is_digest(digest), "{field}");
+    }
+    assert_eq!(json["prompt"]["text"], start.prompt.text.digest());
 }

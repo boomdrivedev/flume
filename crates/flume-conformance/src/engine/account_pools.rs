@@ -1852,7 +1852,7 @@ fn a_stage_under_no_account(_: &()) -> Outcome {
         .and_then(|held| held.stages[0].end.clone())
         .ok_or("no end")?;
     ensure_eq!(
-        end.last_words.as_deref(),
+        end.last_words.as_ref().map(|words| words.value().as_str()),
         Some("a usage limit this test writes"),
         "the stuck end's last words"
     );
@@ -3191,7 +3191,7 @@ fn the_lost_starts_account_gone_from_the_pool(_: &()) -> Outcome {
         vec![format!(
             "carry {} in {} to {}: yes s-1",
             talk(1),
-            world.store.folder(&id),
+            world.folder(&id),
             home("work-2")
         )],
         "the carries asked of the profile"

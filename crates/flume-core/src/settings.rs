@@ -349,14 +349,19 @@ impl Engine {
             Layer::HostStream,
             format!("for the stream `{}`", place.stream.name),
         );
-        let repository = &place.repository_settings;
-        let declared = &place.kind.agents;
+        let repository = &place.materials.repository_settings;
+        let declared = &place.materials.kind.agents;
         Ok(vec![
             (
                 Layer::Launch,
                 vec![
-                    place.settings.get(name).cloned().unwrap_or_default(),
-                    place.every_stage.clone(),
+                    place
+                        .materials
+                        .settings
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_default(),
+                    place.materials.every_stage.clone(),
                 ],
             ),
             (Layer::HostRepository, host_repository),
@@ -374,7 +379,7 @@ impl Engine {
                 vec![
                     placeless(own_of(repository)),
                     placeless(repository.every_stage.clone()),
-                    placeless(place.repository_agents.clone()),
+                    placeless(place.materials.repository_agents.clone()),
                 ],
             ),
             (

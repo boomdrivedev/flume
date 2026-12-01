@@ -41,12 +41,7 @@ impl Engine {
                 }
                 held
             }
-            None => self
-                .store
-                .read_every()
-                .into_iter()
-                .map(|read| read.state)
-                .collect(),
+            None => self.read_every().into_iter().collect(),
         };
         Answer::Lines {
             lines: side_by_side(&held, |held| self.line_of(held, None)),
@@ -86,7 +81,7 @@ impl Engine {
     pub(crate) fn asking(&self, held: &HeldState) -> bool {
         held.live_start().is_some_and(|(_, start)| {
             self.agent(&start.program).is_some_and(|agent| {
-                agent.asking(&self.store.folder(&held.place.id), &start.identity) == Reading::Yes
+                agent.asking(&self.folder(&held.place.id), &start.identity) == Reading::Yes
             })
         })
     }
@@ -94,13 +89,12 @@ impl Engine {
     /// The place's documents as status reads them: its own, else each
     /// tidied one kept for its pending ends.
     fn held_for_line(&self, place: &PlaceId) -> Vec<HeldState> {
-        match self.store.read(place) {
-            Some(read) => vec![read.state],
+        match self.held(place) {
+            Some(read) => vec![read],
             None => self
                 .tidied_of(place)
                 .iter()
-                .filter_map(|id| self.store.read(id))
-                .map(|read| read.state)
+                .filter_map(|id| self.held(id))
                 .collect(),
         }
     }
@@ -110,15 +104,15 @@ impl Engine {
     /// change cannot be read (58).
     fn change_at_head(&self, held: &HeldState) -> Option<ChangeFacts> {
         let place = &held.place;
-        if !reads_change(&place.kind) {
+        if !reads_change(&place.materials.kind) {
             return None;
         }
         let change = self.bound(place).ok()?.change?;
         let head = self
             .history
-            .head(&place.repository, &place.branch)
+            .head(&place.materials.repository, &place.branch)
             .unwrap_or_else(|| place.base_revision.clone());
-        match change.read_change(&place.repository, &head, &place.name) {
+        match change.read_change(&place.materials.repository, &head, &place.name) {
             ChangeRead::Read { facts } => Some(facts),
             ChangeRead::CouldNotRead { .. } => None,
         }
@@ -340,63 +334,42 @@ pub(crate) fn state_words(
 mod tests {
     use super::*;
     use serde_json::{json, to_value};
-    use std::collections::BTreeMap;
 
     /// A base place `train--spring` on `main`, live, its kind landing
     /// with no stages (202).
     fn spring() -> HeldState {
-        let place = PlaceRecord {
-            id: PlaceId::new("/d/places/1/train--spring"),
-            repository: "/r".into(),
-            address: None,
-            kind: Kind {
-                name: "train".into(),
-                version: 1,
-                branch_prefix: "train".into(),
-                starts_unready: false,
-                lands: true,
-                agents: KindSettings::default(),
-                stages: vec![],
-                label: None,
-                fix: None,
-                fix_limit: None,
-                statechart: None,
-            },
-            declared: Declared::Repository,
-            kind_from: None,
-            name: "spring".into(),
-            branch: "train/spring".into(),
-            base: "main".into(),
-            base_revision: Revision::new("c1"),
-            base_from: None,
-            location: "/d/places/1/train--spring".into(),
-            binding: Binding::default(),
-            brief: None,
-            mark: None,
-            settings: BTreeMap::new(),
-            every_stage: Settings::default(),
-            repository_settings: KindSettings::default(),
-            repository_agents: Settings::default(),
-            hold: vec![],
-            hold_submission: false,
-            hold_words: BTreeMap::new(),
-            recipients: vec![],
-            recipients_from: None,
-            stream: StreamHeld {
-                name: DEFAULT_STREAM.into(),
-                from: StreamFrom::Default,
-            },
-            intent: IntentKey::Launch {
-                name: "spring".into(),
-                digest: "d1".into(),
-            },
-            fix_of: None,
-            fixes_as: None,
-            token: None,
-            checkouts: Vec::new(),
+        let kind = Kind {
+            name: "train".into(),
+            version: 1,
+            branch_prefix: "train".into(),
+            starts_unready: false,
+            lands: true,
+            agents: KindSettings::default(),
+            stages: vec![],
+            label: None,
+            fix: None,
+            fix_limit: None,
+            statechart: None,
         };
-        serde_json::from_value(json!({
-            "place": to_value(place).unwrap(),
+        let mut place = crate::tests::record(Binding::default());
+        place.id = PlaceId::new("/d/places/1/train--spring");
+        place.materials = Materials {
+            repository: "/r".into(),
+            location: "/d/places/1/train--spring".into(),
+            kind: kind.clone(),
+            ..Materials::default()
+        }
+        .into();
+        place.kind = KindHeld::of(&kind, None);
+        place.declared = Declared::Repository;
+        place.name = "spring".into();
+        place.branch = "train/spring".into();
+        place.intent = IntentKey::Launch {
+            name: "spring".into(),
+            digest: "d1".into(),
+        };
+        let mut held: HeldState = serde_json::from_value(json!({
+            "place": to_value(&place).unwrap(),
             "phase": to_value(Phase::Live).unwrap(),
             "readiness": to_value(Readiness::default()).unwrap(),
             "stages": [],
@@ -406,7 +379,9 @@ mod tests {
             "moves": [],
             "unsettled": [],
         }))
-        .unwrap()
+        .unwrap();
+        held.place = place;
+        held
     }
 
     /// The base place's line with `on_branch` places live on its branch.

@@ -10,7 +10,7 @@
 
 use crate::room::{Queue, Waiting};
 use crate::start::Starts;
-use crate::{Engine, Step};
+use crate::{Commit, Decision, Engine};
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -128,10 +128,10 @@ impl Engine {
     /// the session at each settle; true while it still holds the stage
     /// (49, 70, 207; core.13).
     pub(crate) fn session_again(&self, waiting: &Waiting, queue: &Queue) -> bool {
-        let Some(read) = self.store.read(&waiting.place) else {
+        let Some(read) = self.held(&waiting.place) else {
             return false;
         };
-        let stage = &read.state.stages[waiting.index];
+        let stage = &read.stages[waiting.index];
         let Some(after) = stage.room.as_ref().and_then(|room| room.carry.clone()) else {
             return false;
         };
@@ -148,11 +148,11 @@ impl Engine {
             true,
         );
         let lost = lost.map(|start| start.identity.clone());
-        self.update(&waiting.place, |held| {
+        self.decide(&waiting.place, Commit::of("v1.AgentRead"), |held| {
             if held.phase != Phase::Live
                 || held.stages[waiting.index].state != StageState::WaitingForRoom
             {
-                return Step::Keep(());
+                return Decision::Keep(());
             }
             if let Some(lost) = lost.as_ref().filter(|_| standing == Some(false)) {
                 if let Some(start) = held
@@ -165,7 +165,7 @@ impl Engine {
             if let Some(room) = held.stages[waiting.index].room.as_mut() {
                 session.clone().unwrap_or_default().hold(room);
             }
-            Step::Write(())
+            Decision::Commit(())
         });
         session.is_some()
     }
@@ -182,11 +182,7 @@ impl Engine {
         queue: &Queue,
     ) -> Option<LiveRead> {
         let live = match self.agent(program) {
-            Some(agent) => agent.live(
-                &self.store.folder(id),
-                start,
-                &self.live_envs(program, queue),
-            ),
+            Some(agent) => agent.live(&self.folder(id), start, &self.live_envs(program, queue)),
             None => Live::Unknown {
                 what: format!("no agent profile runs the program {program}"),
             },

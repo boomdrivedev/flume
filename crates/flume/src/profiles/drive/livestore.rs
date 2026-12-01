@@ -16,8 +16,7 @@
 //! a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
 
 use flume_seams::{
-    AnswerFacts, DriveStore, EndFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, QuestionFacts,
-    StageFacts,
+    seconds_at, DriveStore, EndHeld, Event, HeldState, Parts, Phase, SubmissionHeld,
 };
 use futures::StreamExt as _;
 use livestore::adapter::InMemoryAdapter;
@@ -53,7 +52,11 @@ const TAKEN_WITHIN: Duration = Duration::from_secs(30);
 /// One ask of the task that owns the store.
 enum Ask {
     Commit(Vec<Event>, oneshot::Sender<Result<(), String>>),
-    Places(oneshot::Sender<Result<Vec<PlaceFacts>, String>>),
+    Place(String, oneshot::Sender<Result<Option<HeldState>, String>>),
+    Places(oneshot::Sender<Result<Vec<HeldState>, String>>),
+    At(String, oneshot::Sender<Result<Option<String>, String>>),
+    Events(String, oneshot::Sender<Result<Vec<Event>, String>>),
+    Subscribe(mpsc::UnboundedSender<Vec<String>>),
     Close(oneshot::Sender<()>),
 }
 
@@ -143,13 +146,39 @@ impl LiveStoreDrive {
     }
 }
 
+impl LiveStoreDrive {
+    /// The ids of the places each commit changed, whoever made it: one
+    /// list for each commit, the places whose tables it changed, in order
+    /// of their ids (design 7).
+    pub fn changes(&self) -> mpsc::UnboundedReceiver<Vec<String>> {
+        let (changed, changes) = mpsc::unbounded_channel();
+        let _ = self.asks.send(Ask::Subscribe(changed));
+        changes
+    }
+}
+
 impl DriveStore for LiveStoreDrive {
     fn id(&self) -> &str {
         &self.id
     }
 
-    fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+    fn place(&self, place: &str) -> Result<Option<HeldState>, String> {
+        let place = place.to_string();
+        self.ask(|answer| Ask::Place(place, answer))
+    }
+
+    fn places(&self) -> Result<Vec<HeldState>, String> {
         self.ask(Ask::Places)
+    }
+
+    fn at(&self, location: &str) -> Result<Option<String>, String> {
+        let location = location.to_string();
+        self.ask(|answer| Ask::At(location, answer))
+    }
+
+    fn events(&self, place: &str) -> Result<Vec<Event>, String> {
+        let place = place.to_string();
+        self.ask(|answer| Ask::Events(place, answer))
     }
 
     /// Holds each event to its version's JSON Schema, then commits them:
@@ -183,9 +212,19 @@ async fn own(
             Some(Ask::Commit(events, answer)) => {
                 let _ = answer.send(commit(&store, &events).await);
             }
+            Some(Ask::Place(id, answer)) => {
+                let _ = answer.send(place(&store, &id));
+            }
             Some(Ask::Places(answer)) => {
                 let _ = answer.send(places(&store));
             }
+            Some(Ask::At(location, answer)) => {
+                let _ = answer.send(at(&store, &location));
+            }
+            Some(Ask::Events(id, answer)) => {
+                let _ = answer.send(events(&store, &id));
+            }
+            Some(Ask::Subscribe(changed)) => watch(&store, changed),
             Some(Ask::Close(closed)) => {
                 store.shutdown(None).await;
                 drop(lock);
@@ -275,64 +314,98 @@ async fn commit(store: &Store, events: &[Event]) -> Result<(), String> {
 }
 
 // ---- the store's tables, and what each event makes of them ----
+//
+// A place's whole state is in its tables, each part an event sets whole
+// one JSON column of its row: `places` its record and every part of it
+// but its stages, its ends, its side effects open and its requests, each
+// in a table of its own by the place and its key; `events` each of its
+// events in the order committed; `changes` a counter for each place, which
+// a commit of any of its events moves (design 9). Each materializer is a
+// pure function of its event, and gives each part as the fold gives it
+// (`HeldState::apply`): a launch's request makes the place once, a request
+// whose id the place holds, a side effect begun whose key is open and an
+// outcome whose key is not change nothing, a stage that enters a state
+// stands in it since the event, and a place's removal deletes its rows from
+// every table but `events`.
 
 fn places_table() -> Table {
+    let json = |name: &str| Column::text(name);
+    let maybe_json = |name: &str| Column::text(name).nullable();
     Table::new("places")
         .column(Column::text("id").primary_key())
-        .column(Column::text("lease_launch").nullable())
-        .column(Column::integer("lease_number").nullable())
-        .column(Column::text("name"))
-        .column(Column::text("kind"))
-        .column(Column::integer("version"))
-        .column(Column::text("identity").nullable())
-        .column(Column::text("repository").nullable())
-        .column(Column::text("branch"))
-        .column(Column::text("base"))
-        .column(Column::boolean("lands"))
-        .column(Column::text("stream"))
-        .column(Column::text("mark").nullable())
-        .column(Column::text("stages"))
-        .column(Column::text("launched_at").nullable())
-        .column(Column::text("phase"))
-        .column(Column::text("over_word").nullable())
-        .column(Column::text("landed_commit").nullable())
-        .column(Column::text("phase_at").nullable())
+        .column(Column::text("location"))
+        .column(json("record"))
+        .column(json("phase"))
+        .column(json("readiness"))
+        .column(Column::integer("current").nullable())
+        .column(json("submission"))
+        .column(json("failures"))
+        .column(Column::integer("priority"))
+        .column(Column::text("shown").nullable())
+        .column(Column::text("role").nullable())
+        .column(json("holds"))
+        .column(maybe_json("waiting"))
+        .column(Column::integer("stall_after"))
+        .column(json("unwoken"))
+        .column(json("moves"))
+        .column(json("unsettled"))
+        .column(json("uncarried"))
+        .column(json("terminals"))
+        .column(maybe_json("forecast"))
+        .column(json("fixes"))
+        .column(maybe_json("trace"))
+        .column(json("waits"))
+        .column(maybe_json("chart"))
 }
 
 fn stages_table() -> Table {
     Table::new("stages")
         .column(Column::text("place"))
         .column(Column::integer("idx"))
-        .column(Column::text("name"))
-        .column(Column::text("state"))
-        .column(Column::integer("starts"))
-        .column(Column::text("since").nullable())
+        .column(Column::text("stage"))
         .unique_index("stages_of_a_place", &["place", "idx"])
-}
-
-fn questions_table() -> Table {
-    Table::new("questions")
-        .column(Column::text("place"))
-        .column(Column::text("question"))
-        .column(Column::text("stage").nullable())
-        .column(Column::text("words").nullable())
-        .column(Column::text("addressee").nullable())
-        .column(Column::text("answer_words").nullable())
-        .column(Column::text("answer_by").nullable())
-        .column(Column::text("answer_at").nullable())
-        .unique_index("questions_of_a_place", &["place", "question"])
 }
 
 fn ends_table() -> Table {
     Table::new("ends")
         .column(Column::text("place"))
         .column(Column::text("end_key"))
-        .column(Column::text("end_of"))
-        .column(Column::text("stage").nullable())
-        .column(Column::integer("start").nullable())
-        .column(Column::text("word"))
-        .column(Column::text("read_at"))
+        .column(Column::integer("seq"))
+        .column(Column::text("end_held"))
         .unique_index("ends_of_a_place", &["place", "end_key"])
+}
+
+fn effects_table() -> Table {
+    Table::new("effects")
+        .column(Column::text("place"))
+        .column(Column::text("effect_key"))
+        .column(Column::text("act"))
+        .column(Column::integer("begun"))
+        .unique_index("effects_of_a_place", &["place", "effect_key"])
+}
+
+fn requests_table() -> Table {
+    Table::new("requests")
+        .column(Column::text("place"))
+        .column(Column::text("request"))
+        .column(Column::text("event_name"))
+        .unique_index("requests_of_a_place", &["place", "request"])
+}
+
+fn events_table() -> Table {
+    Table::new("events")
+        .column(Column::text("place"))
+        .column(Column::integer("global"))
+        .column(Column::integer("client"))
+        .column(Column::text("event_name"))
+        .column(Column::text("args"))
+        .unique_index("events_in_order", &["place", "global", "client"])
+}
+
+fn changes_table() -> Table {
+    Table::new("changes")
+        .column(Column::text("place").primary_key())
+        .column(Column::integer("n"))
 }
 
 fn offers_table() -> Table {
@@ -384,12 +457,11 @@ fn number(value: i64) -> SqlValue {
     SqlValue::Integer(value)
 }
 
-/// A value of the schema's words as the text it is written as.
-fn word<T: serde::Serialize>(value: &T) -> SqlValue {
-    match serde_json::to_value(value) {
-        Ok(Value::String(word)) => SqlValue::Text(word),
-        _ => SqlValue::Null,
-    }
+/// A value's JSON as the text a column holds it in.
+fn json<T: serde::Serialize>(value: &T) -> Result<SqlValue, MaterializeError> {
+    serde_json::to_string(value)
+        .map(SqlValue::Text)
+        .map_err(|error| MaterializeError::Other(error.to_string()))
 }
 
 fn statement(sql: &str, binds: Vec<SqlValue>) -> SqlStatement {
@@ -398,195 +470,510 @@ fn statement(sql: &str, binds: Vec<SqlValue>) -> SqlStatement {
 
 type Made = Result<Vec<SqlStatement>, MaterializeError>;
 
-fn lease_of(lease: &flume_events::v1::Lease) -> (SqlValue, SqlValue) {
-    match &lease.0 {
-        Some(lease) => (text(&lease.launch), number(lease.number)),
-        None => (SqlValue::Null, SqlValue::Null),
+/// What a place event holds beside its parts, as its materializer reads
+/// it.
+#[derive(serde::Deserialize)]
+struct Head {
+    place: String,
+    at: String,
+    #[serde(default)]
+    request: Option<String>,
+    #[serde(default)]
+    effect: Option<Value>,
+    #[serde(default)]
+    end: Option<EndHeld>,
+}
+
+/// What a launch's request names beside its parts.
+#[derive(serde::Deserialize)]
+struct Launched {
+    by: String,
+    record: Value,
+    priority: i64,
+    stall_after: i64,
+    #[serde(default)]
+    role: Option<String>,
+}
+
+fn invalid(error: impl std::fmt::Display) -> MaterializeError {
+    MaterializeError::Other(error.to_string())
+}
+
+/// Whether the event `name` is a side effect's outcome, which names its
+/// effect's key (design 3).
+fn outcome(name: &str) -> bool {
+    matches!(
+        name,
+        "v1.PlaceMade"
+            | "v1.ReadinessRan"
+            | "v1.AgentStarted"
+            | "v1.AgentClosed"
+            | "v1.WordsHanded"
+            | "v1.Submitted"
+            | "v1.OutcomeConfirmed"
+            | "v1.FixLaunched"
+            | "v1.EndDelivered"
+            | "v1.EndNoticed"
+            | "v1.RoleWoken"
+            | "v1.CluesShown"
+            | "v1.BranchOpened"
+            | "v1.BranchClosed"
+            | "v1.BaseTakenIn"
+            | "v1.PlaceTidied"
+            | "v1.EffectFailed"
+    )
+}
+
+/// An event's position in LiveStore's log: its global and client number.
+#[derive(Clone, Copy)]
+struct Seq {
+    global: i64,
+    client: i64,
+}
+
+/// The statements the place event `event`, committed as `log`, makes of
+/// the tables: a pure function of the event (design 9).
+fn place_statements(event: &Event, log: Seq) -> Made {
+    let name = event.name();
+    let args = event.json();
+    let head: Head = serde_json::from_value(args.clone()).map_err(invalid)?;
+    let place = head.place.clone();
+    let at = seconds_at(&head.at).ok_or_else(|| invalid(format!("{} is no time", head.at)))?;
+    let at = i64::try_from(at).unwrap_or(i64::MAX);
+    let mut made = vec![];
+    // The guard each statement of the event's meaning holds to, and its
+    // binds, as the fold decides whether the event changes anything.
+    let (guard, binds): (String, Vec<SqlValue>) = match (name, &head.effect) {
+        ("v1.LaunchAsked", _) => (
+            r#"not exists (select 1 from "events" where "place" = ? and "event_name" = 'v1.LaunchAsked')"#.into(),
+            vec![text(&place)],
+        ),
+        ("v1.EffectBegun", Some(effect)) => (
+            r#"exists (select 1 from "places" where "id" = ?) and not exists (select 1 from "effects" where "place" = ? and "effect_key" = ?)"#.into(),
+            vec![
+                text(&place),
+                text(&place),
+                maybe(effect.get("key").and_then(Value::as_str)),
+            ],
+        ),
+        (name, Some(Value::String(key))) if outcome(name) => (
+            r#"exists (select 1 from "places" where "id" = ?) and exists (select 1 from "effects" where "place" = ? and "effect_key" = ?)"#.into(),
+            vec![text(&place), text(&place), text(key)],
+        ),
+        _ => match &head.request {
+            Some(request) => (
+                r#"exists (select 1 from "places" where "id" = ?) and not exists (select 1 from "requests" where "place" = ? and "request" = ?)"#.into(),
+                vec![text(&place), text(&place), text(request)],
+            ),
+            None => (
+                r#"exists (select 1 from "places" where "id" = ?)"#.into(),
+                vec![text(&place)],
+            ),
+        },
+    };
+    let guarded = |sql: &str, mut own: Vec<SqlValue>| {
+        own.extend(binds.iter().cloned());
+        statement(&format!("{sql} and {guard}"), own)
+    };
+    match name {
+        "v1.PlaceRemoved" => {
+            for table in ["places", "stages", "ends", "effects", "requests"] {
+                let column = if table == "places" { "id" } else { "place" };
+                made.push(statement(
+                    &format!(r#"delete from "{table}" where "{column}" = ?"#),
+                    vec![text(&place)],
+                ));
+            }
+        }
+        "v1.LaunchAsked" => {
+            let launched: Launched = serde_json::from_value(args.clone()).map_err(invalid)?;
+            let location = launched
+                .record
+                .get("location")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let phase = serde_json::json!({ "making": { "by": launched.by } });
+            made.push(guarded(
+                r#"insert into "places" ("id", "location", "record", "phase", "readiness",
+                     "current", "submission", "failures", "priority", "shown", "role", "holds",
+                     "waiting", "stall_after", "unwoken", "moves", "unsettled", "uncarried",
+                     "terminals", "forecast", "fixes", "trace", "waits", "chart")
+                   select ?, ?, ?, ?, '{"steps":[]}', null, ?, '[]', ?, null, ?, '[]', null, ?,
+                     '{}', '[]', '[]', '[]', '[]', null, '[]', null, '[]', null where 1"#,
+                vec![
+                    text(&place),
+                    text(&location),
+                    json(&launched.record)?,
+                    json(&phase)?,
+                    json(&SubmissionHeld::default())?,
+                    number(launched.priority),
+                    maybe(launched.role.as_deref()),
+                    number(launched.stall_after),
+                ],
+            ));
+            let stages = launched
+                .record
+                .pointer("/kind/stages")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for (index, stage) in stages.iter().enumerate() {
+                let stage = flume_seams::StageHeld::not_reached(stage.as_str().unwrap_or_default());
+                made.push(guarded(
+                    r#"insert into "stages" ("place", "idx", "stage") select ?, ?, ? where 1"#,
+                    vec![text(&place), number(index as i64), json(&stage)?],
+                ));
+            }
+        }
+        _ => {}
     }
+    if name != "v1.PlaceRemoved" {
+        if let Some(end) = &head.end {
+            made.push(guarded(
+                r#"insert into "ends" ("place", "end_key", "seq", "end_held")
+                   select ?, ?, ?, ? where 1"#,
+                vec![
+                    text(&place),
+                    text(&end.of.key()),
+                    number(order(log)),
+                    json(end)?,
+                ],
+            ));
+            made.push(guarded(
+                r#"update "ends" set "end_held" = ? where "place" = ? and "end_key" = ?"#,
+                vec![json(end)?, text(&place), text(&end.of.key())],
+            ));
+        }
+        let parts = Parts::of(event).map_err(invalid)?;
+        made.extend(parts_statements(
+            &parts,
+            &place,
+            at,
+            name == "v1.LaunchAsked",
+            log,
+            &guarded,
+        )?);
+        // What decides whether a later event changes anything goes last,
+        // once every part is set.
+        match (name, &head.effect) {
+            ("v1.EffectBegun", Some(effect)) => {
+                let mut act = effect.clone();
+                let key = act
+                    .as_object_mut()
+                    .and_then(|act| act.remove("key"))
+                    .and_then(|key| key.as_str().map(str::to_string))
+                    .unwrap_or_default();
+                made.push(guarded(
+                    r#"insert into "effects" ("place", "effect_key", "act", "begun")
+                       select ?, ?, ?, ? where 1"#,
+                    vec![text(&place), text(&key), json(&act)?, number(at)],
+                ));
+            }
+            (name, Some(Value::String(key))) if outcome(name) => {
+                made.push(guarded(
+                    r#"delete from "effects" where "place" = ? and "effect_key" = ?"#,
+                    vec![text(&place), text(key)],
+                ));
+            }
+            _ => {}
+        }
+        if let Some(request) = &head.request {
+            made.push(guarded(
+                r#"insert into "requests" ("place", "request", "event_name")
+                   select ?, ?, ? where 1"#,
+                vec![text(&place), text(request), text(name)],
+            ));
+        }
+    }
+    made.push(statement(
+        r#"insert into "changes" ("place", "n") values (?, 1)
+           on conflict ("place") do update set "n" = "n" + 1"#,
+        vec![text(&place)],
+    ));
+    made.push(statement(
+        r#"insert into "events" ("place", "global", "client", "event_name", "args")
+           values (?, ?, ?, ?, ?) on conflict do nothing"#,
+        vec![
+            text(&place),
+            number(log.global),
+            number(log.client),
+            text(name),
+            json(&args)?,
+        ],
+    ));
+    Ok(made)
+}
+
+/// An event's place in the order committed, one number.
+fn order(log: Seq) -> i64 {
+    log.global
+        .saturating_mul(1 << 20)
+        .saturating_add(log.client)
+}
+
+/// The statements that set each part `parts` names, under `guard`: a stage
+/// that enters a state stands in it since `at`, but where a launch's
+/// request sets it as it gives it; the submission waits since `at` where
+/// what it waits for changes (design 1, 9).
+fn parts_statements(
+    parts: &Parts,
+    place: &str,
+    at: i64,
+    launch: bool,
+    log: Seq,
+    guarded: &dyn Fn(&str, Vec<SqlValue>) -> SqlStatement,
+) -> Made {
+    let mut made = vec![];
+    if let Some(stages) = &parts.stages {
+        for set in stages {
+            let index = i64::try_from(set.index).unwrap_or(i64::MAX);
+            let stage = json(&set.stage)?;
+            if launch {
+                made.push(guarded(
+                    r#"update "stages" set "stage" = ? where "place" = ? and "idx" = ?"#,
+                    vec![stage.clone(), text(place), number(index)],
+                ));
+            } else {
+                made.push(guarded(
+                    r#"update "stages" set "stage" = case
+                         when json_extract("stage", '$.state') = json_extract(?, '$.state') then json(?)
+                         else json_set(?, '$.since', ?) end
+                       where "place" = ? and "idx" = ?"#,
+                    vec![
+                        stage.clone(),
+                        stage.clone(),
+                        stage.clone(),
+                        number(at),
+                        text(place),
+                        number(index),
+                    ],
+                ));
+            }
+            let since = if launch {
+                statement_stage(&stage)
+            } else {
+                format!("json_set(?, '$.since', {at})")
+            };
+            made.push(guarded(
+                &format!(
+                    r#"insert into "stages" ("place", "idx", "stage")
+                       select ?, ?, {since}
+                       where ? = (select count(*) from "stages" where "place" = ?)"#
+                ),
+                vec![
+                    text(place),
+                    number(index),
+                    stage,
+                    number(index),
+                    text(place),
+                ],
+            ));
+        }
+    }
+    let column = |column: &str, value: SqlValue| {
+        guarded(
+            &format!(r#"update "places" set "{column}" = ? where "id" = ?"#),
+            vec![value, text(place)],
+        )
+    };
+    if let Some(phase) = &parts.phase {
+        made.push(column("phase", json(phase)?));
+    }
+    if let Some(readiness) = &parts.readiness {
+        made.push(column("readiness", json(readiness)?));
+    }
+    if let Some(current) = parts.current {
+        made.push(column(
+            "current",
+            number(i64::try_from(current).unwrap_or(i64::MAX)),
+        ));
+    }
+    if let Some(submission) = &parts.submission {
+        let submission = json(submission)?;
+        made.push(guarded(
+            r#"update "places" set "submission" = case
+                 when json_extract(?, '$.waiting') is null then json_set(?, '$.waiting_since', null)
+                 when json_extract("submission", '$.waiting') = json_extract(?, '$.waiting') then json(?)
+                 else json_set(?, '$.waiting_since', ?) end
+               where "id" = ?"#,
+            vec![
+                submission.clone(),
+                submission.clone(),
+                submission.clone(),
+                submission.clone(),
+                submission,
+                number(at),
+                text(place),
+            ],
+        ));
+    }
+    if let Some(failures) = &parts.failures {
+        made.push(column("failures", json(failures)?));
+    }
+    if let Some(priority) = parts.priority {
+        made.push(column("priority", number(priority)));
+    }
+    if let Some(shown) = &parts.shown {
+        made.push(column("shown", text(shown)));
+    }
+    if let Some(ends) = &parts.ends {
+        for (n, end) in ends.iter().enumerate() {
+            let key = end.of.key();
+            made.push(guarded(
+                r#"insert into "ends" ("place", "end_key", "seq", "end_held")
+                   select ?, ?, ?, ? where 1"#,
+                vec![
+                    text(place),
+                    text(&key),
+                    number(order(log).saturating_mul(1 << 10).saturating_add(n as i64)),
+                    json(end)?,
+                ],
+            ));
+            made.push(guarded(
+                r#"update "ends" set "end_held" = ? where "place" = ? and "end_key" = ?"#,
+                vec![json(end)?, text(place), text(&key)],
+            ));
+        }
+    }
+    for (name, value) in [
+        ("holds", parts.holds.as_ref().map(json).transpose()?),
+        ("waiting", parts.waiting.as_ref().map(json).transpose()?),
+        ("unwoken", parts.unwoken.as_ref().map(json).transpose()?),
+        ("moves", parts.moves.as_ref().map(json).transpose()?),
+        ("unsettled", parts.unsettled.as_ref().map(json).transpose()?),
+        ("uncarried", parts.uncarried.as_ref().map(json).transpose()?),
+        ("terminals", parts.terminals.as_ref().map(json).transpose()?),
+        ("forecast", parts.forecast.as_ref().map(json).transpose()?),
+        ("fixes", parts.fixes.as_ref().map(json).transpose()?),
+        ("trace", parts.trace.as_ref().map(json).transpose()?),
+        ("waits", parts.waits.as_ref().map(json).transpose()?),
+        ("chart", parts.chart.as_ref().map(json).transpose()?),
+    ] {
+        if let Some(value) = value {
+            made.push(column(name, value));
+        }
+    }
+    if let Some(checkouts) = &parts.checkouts {
+        made.push(guarded(
+            r#"update "places" set "record" = json_set("record", '$.checkouts', json(?)) where "id" = ?"#,
+            vec![json(checkouts)?, text(place)],
+        ));
+    }
+    for cleared in &parts.cleared {
+        let (column_name, value) = match cleared.as_str() {
+            "current" | "shown" | "waiting" | "forecast" | "trace" | "chart" => {
+                (cleared.as_str(), SqlValue::Null)
+            }
+            "unwoken" => ("unwoken", text("{}")),
+            "checkouts" => {
+                made.push(guarded(
+                    r#"update "places" set "record" = json_remove("record", '$.checkouts') where "id" = ?"#,
+                    vec![text(place)],
+                ));
+                continue;
+            }
+            "failures" | "holds" | "moves" | "unsettled" | "uncarried" | "terminals" | "fixes"
+            | "waits" => (cleared.as_str(), text("[]")),
+            _ => continue,
+        };
+        made.push(column(column_name, value));
+    }
+    Ok(made)
+}
+
+/// The SQL that writes a stage a launch's request gives as it gives it.
+fn statement_stage(_stage: &SqlValue) -> String {
+    "?".into()
+}
+
+/// Registers the materializer of each event of a place.
+macro_rules! place_events {
+    ($builder:expr, $($event:ident),+ $(,)?) => {{
+        let mut builder = $builder;
+        $(
+            builder = builder.materialize::<flume_events::v1::$event, _>(|e, ctx| -> Made {
+                let log = Seq {
+                    global: ctx.event.seq_num.global,
+                    client: ctx.event.seq_num.client,
+                };
+                place_statements(&Event::from(e), log)
+            });
+        )+
+        builder
+    }};
 }
 
 /// The schema of flume's store as LiveStore keeps it: the generated event
 /// of each version, its tables, and the materializer of each event, each
-/// writing what `Places::apply` gives for it.
+/// giving what the fold gives for it (design 9).
 pub fn schema() -> Arc<Schema> {
     use flume_events::v1;
-    Schema::builder()
+    let builder = Schema::builder()
         .table(places_table())
         .table(stages_table())
-        .table(questions_table())
         .table(ends_table())
+        .table(effects_table())
+        .table(requests_table())
+        .table(events_table())
+        .table(changes_table())
         .table(offers_table())
         .table(leases_table())
-        .table(controls_table())
-        .materialize::<v1::PlaceLaunched, _>(|e, _| -> Made {
-            let (launch, number_) = lease_of(&e.lease);
-            let stages = serde_json::to_string(&e.stages)
-                .map_err(|error| MaterializeError::Other(error.to_string()))?;
-            // A new place's stages, not reached, before the place is
-            // written; a place launched again keeps its own.
-            let mut made: Vec<SqlStatement> = e
-                .stages
-                .iter()
-                .enumerate()
-                .map(|(index, name)| {
-                    statement(
-                        r#"insert into "stages" ("place", "idx", "name", "state", "starts", "since")
-                           select ?, ?, ?, 'not-reached', 0, null
-                           where not exists (select 1 from "places" where "id" = ?)"#,
-                        vec![
-                            text(&e.place),
-                            number(index as i64),
-                            text(name),
-                            text(&e.place),
-                        ],
-                    )
-                })
-                .collect();
-            made.push(statement(
-                r#"insert into "places" ("id", "lease_launch", "lease_number", "name", "kind",
-                     "version", "identity", "repository", "branch", "base", "lands", "stream",
-                     "mark", "stages", "launched_at", "phase")
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'making')
-                   on conflict ("id") do update set
-                     "lease_launch" = excluded."lease_launch",
-                     "lease_number" = excluded."lease_number",
-                     "name" = excluded."name", "kind" = excluded."kind",
-                     "version" = excluded."version", "identity" = excluded."identity",
-                     "repository" = excluded."repository", "branch" = excluded."branch",
-                     "base" = excluded."base", "lands" = excluded."lands",
-                     "stream" = excluded."stream", "mark" = excluded."mark",
-                     "stages" = excluded."stages", "launched_at" = excluded."launched_at""#,
-                vec![
-                    text(&e.place),
-                    launch,
-                    number_,
-                    text(&e.name),
-                    text(&e.kind),
-                    number(e.version),
-                    maybe(e.identity.as_deref()),
-                    maybe(e.repository.as_deref()),
-                    text(&e.branch),
-                    text(&e.base),
-                    number(i64::from(e.lands)),
-                    text(&e.stream),
-                    maybe(e.mark.as_deref()),
-                    text(&stages),
-                    maybe(e.launched_at.as_deref()),
-                ],
-            ));
-            Ok(made)
-        })
-        .materialize::<v1::PlacePhaseChanged, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"update "places" set "phase" = ?, "over_word" = ?, "landed_commit" = ?,
-                     "phase_at" = ? where "id" = ?"#,
-                vec![
-                    word(&e.phase),
-                    e.over.as_ref().map_or(SqlValue::Null, word),
-                    maybe(e.commit.as_deref()),
-                    maybe(e.at.as_deref()),
-                    text(&e.place),
-                ],
-            )])
-        })
-        .materialize::<v1::PlaceRemoved, _>(|e, _| -> Made {
-            Ok(["places", "stages", "questions", "ends"]
-                .into_iter()
-                .map(|table| {
-                    let column = if table == "places" { "id" } else { "place" };
-                    statement(
-                        &format!(r#"delete from "{table}" where "{column}" = ?"#),
-                        vec![text(&e.place)],
-                    )
-                })
-                .collect())
-        })
-        .materialize::<v1::StageChanged, _>(|e, _| -> Made {
-            let binds = || {
-                vec![
-                    text(&e.name),
-                    word(&e.state),
-                    number(e.starts),
-                    maybe(e.since.as_deref()),
-                ]
-            };
-            let mut update = binds();
-            update.extend([text(&e.place), number(e.index)]);
-            let mut insert = vec![text(&e.place), number(e.index)];
-            insert.extend(binds());
-            insert.extend([text(&e.place), number(e.index), text(&e.place)]);
-            Ok(vec![
-                statement(
-                    r#"update "stages" set "name" = ?, "state" = ?, "starts" = ?, "since" = ?
-                       where "place" = ? and "idx" = ?"#,
-                    update,
-                ),
-                // A stage past the last one held follows it at once.
-                statement(
-                    r#"insert into "stages" ("place", "idx", "name", "state", "starts", "since")
-                       select ?, ?, ?, ?, ?, ?
-                       where exists (select 1 from "places" where "id" = ?)
-                         and ? = (select count(*) from "stages" where "place" = ?)"#,
-                    insert,
-                ),
-            ])
-        })
-        .materialize::<v1::QuestionAsked, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"insert into "questions" ("place", "question", "stage", "words", "addressee")
-                   select ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
-                   on conflict ("place", "question") do update set
-                     "stage" = excluded."stage", "words" = excluded."words",
-                     "addressee" = excluded."addressee""#,
-                vec![
-                    text(&e.place),
-                    text(&e.question),
-                    maybe(e.stage.as_deref()),
-                    maybe(e.words.as_deref()),
-                    maybe(e.addressee.as_deref()),
-                    text(&e.place),
-                ],
-            )])
-        })
-        .materialize::<v1::QuestionAnswered, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"insert into "questions" ("place", "question", "answer_words", "answer_by",
-                     "answer_at")
-                   select ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
-                   on conflict ("place", "question") do update set
-                     "answer_words" = excluded."answer_words",
-                     "answer_by" = excluded."answer_by", "answer_at" = excluded."answer_at""#,
-                vec![
-                    text(&e.place),
-                    text(&e.question),
-                    text(&e.words),
-                    maybe(e.by.as_deref()),
-                    text(&e.at),
-                    text(&e.place),
-                ],
-            )])
-        })
-        .materialize::<v1::EndRecorded, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"insert into "ends" ("place", "end_key", "end_of", "stage", "start", "word",
-                     "read_at")
-                   select ?, ?, ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
-                   on conflict ("place", "end_key") do update set
-                     "end_of" = excluded."end_of", "stage" = excluded."stage",
-                     "start" = excluded."start", "word" = excluded."word",
-                     "read_at" = excluded."read_at""#,
-                vec![
-                    text(&e.place),
-                    text(&e.key),
-                    word(&e.of),
-                    maybe(e.stage.as_deref()),
-                    e.start.map_or(SqlValue::Null, number),
-                    text(&e.word),
-                    text(&e.read_at),
-                    text(&e.place),
-                ],
-            )])
-        })
+        .table(controls_table());
+    let builder = place_events!(
+        builder,
+        LaunchAsked,
+        RetryAsked,
+        StopAsked,
+        FinishAsked,
+        DropAsked,
+        DoneAsked,
+        HibernateAsked,
+        ResumeAsked,
+        TidyAsked,
+        AnswerGiven,
+        MessageAsked,
+        HoldAsked,
+        PriorityAsked,
+        NeedsSaid,
+        EffectBegun,
+        PlaceMade,
+        ReadinessRan,
+        AgentStarted,
+        AgentClosed,
+        WordsHanded,
+        Submitted,
+        OutcomeConfirmed,
+        FixLaunched,
+        EndDelivered,
+        EndNoticed,
+        RoleWoken,
+        CluesShown,
+        BranchOpened,
+        BranchClosed,
+        BaseTakenIn,
+        PlaceTidied,
+        PlaceRemoved,
+        EffectFailed,
+        AgentRead,
+        PromptReceived,
+        AgentRecorded,
+        EndRecorded,
+        SubmissionDecided,
+        ForecastRead,
+        ChartTicked,
+        ChartSessionsRecorded,
+        AccountMoved,
+        StartUnsettled,
+        StartUncarried,
+        WaitOpened,
+        WaitEnded,
+        HoldLapsed,
+        RoleUnwoken,
+        FixEnded,
+        PlaceGone,
+    );
+    builder
         .materialize::<v1::LaunchOffered, _>(|e, _| -> Made {
             Ok(vec![statement(
                 r#"insert or replace into "offers" ("launch", "lease", "expires_at",
@@ -623,13 +1010,11 @@ pub fn schema() -> Arc<Schema> {
             )])
         })
         .materialize::<v1::LiveControlAsked, _>(|e, _| -> Made {
-            let control = serde_json::to_string(&e.control)
-                .map_err(|error| MaterializeError::Other(error.to_string()))?;
             Ok(vec![statement(
                 r#"insert into "controls" ("id", "control", "asked_at") values (?, ?, ?)
                    on conflict ("id") do update set
                      "control" = excluded."control", "asked_at" = excluded."asked_at""#,
-                vec![text(&e.id), text(&control), text(&e.at)],
+                vec![text(&e.id), json(&e.control)?, text(&e.at)],
             )])
         })
         .materialize::<v1::LiveControlAnswered, _>(|e, _| -> Made {
@@ -651,7 +1036,7 @@ pub fn schema() -> Arc<Schema> {
         .build()
 }
 
-// ---- the places, read from the tables ----
+// ---- each place, read from the tables ----
 
 fn rows(store: &Store, sql: &str, binds: &[SqlValue]) -> Result<Vec<Map<String, Value>>, String> {
     store
@@ -659,115 +1044,199 @@ fn rows(store: &Store, sql: &str, binds: &[SqlValue]) -> Result<Vec<Map<String, 
         .map_err(|error| format!("flume's store could not be read: {error}"))
 }
 
-fn field(row: &Map<String, Value>, name: &str) -> Option<String> {
-    row.get(name).and_then(Value::as_str).map(str::to_string)
+/// A column holding JSON, read as its value; null where it holds none.
+fn column_json(row: &Map<String, Value>, name: &str) -> Result<Value, String> {
+    match row.get(name) {
+        Some(Value::String(written)) => serde_json::from_str(written)
+            .map_err(|error| format!("flume's store holds {name} it cannot read: {error}")),
+        Some(Value::Null) | None => Ok(Value::Null),
+        Some(other) => Ok(other.clone()),
+    }
 }
 
-fn whole(row: &Map<String, Value>, name: &str) -> Option<i64> {
-    row.get(name).and_then(Value::as_i64)
+/// The place `id` as its tables hold it, none where they hold none.
+fn place(store: &Store, id: &str) -> Result<Option<HeldState>, String> {
+    let binds = [text(id)];
+    let Some(row) = rows(store, r#"select * from "places" where "id" = ?"#, &binds)?
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    let mut held = Map::new();
+    held.insert("place".into(), column_json(&row, "record")?);
+    for name in [
+        "phase",
+        "readiness",
+        "submission",
+        "failures",
+        "holds",
+        "waiting",
+        "unwoken",
+        "moves",
+        "unsettled",
+        "uncarried",
+        "terminals",
+        "forecast",
+        "fixes",
+        "trace",
+        "waits",
+        "chart",
+    ] {
+        held.insert(name.into(), column_json(&row, name)?);
+    }
+    for name in ["current", "priority", "stall_after", "shown", "role"] {
+        held.insert(name.into(), row.get(name).cloned().unwrap_or(Value::Null));
+    }
+    let stages = rows(
+        store,
+        r#"select "stage" from "stages" where "place" = ? order by "idx""#,
+        &binds,
+    )?
+    .iter()
+    .map(|stage| column_json(stage, "stage"))
+    .collect::<Result<Vec<_>, _>>()?;
+    held.insert("stages".into(), Value::Array(stages));
+    let ends = rows(
+        store,
+        r#"select "end_held" from "ends" where "place" = ? order by "seq""#,
+        &binds,
+    )?
+    .iter()
+    .map(|end| column_json(end, "end_held"))
+    .collect::<Result<Vec<_>, _>>()?;
+    held.insert("ends".into(), Value::Array(ends));
+    let mut effects = Map::new();
+    for effect in rows(
+        store,
+        r#"select * from "effects" where "place" = ? order by "effect_key""#,
+        &binds,
+    )? {
+        let mut act = column_json(&effect, "act")?;
+        if let Some(act) = act.as_object_mut() {
+            act.insert(
+                "begun".into(),
+                effect.get("begun").cloned().unwrap_or(Value::Null),
+            );
+        }
+        let key = effect
+            .get("effect_key")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        effects.insert(key.to_string(), act);
+    }
+    held.insert("effects".into(), Value::Object(effects));
+    let mut requests = Map::new();
+    for request in rows(
+        store,
+        r#"select * from "requests" where "place" = ?"#,
+        &binds,
+    )? {
+        if let (Some(Value::String(id)), Some(name)) =
+            (request.get("request"), request.get("event_name"))
+        {
+            requests.insert(id.clone(), name.clone());
+        }
+    }
+    held.insert("requests".into(), Value::Object(requests));
+    serde_json::from_value(Value::Object(held))
+        .map(Some)
+        .map_err(|error| format!("flume's store holds a place {id} it cannot read: {error}"))
 }
 
-fn needed(row: &Map<String, Value>, name: &str) -> Result<String, String> {
-    field(row, name).ok_or_else(|| format!("flume's store holds a row with no {name}: {row:?}"))
-}
-
-/// Each place the store's tables hold, in order of its id, with its
-/// stages by index, and its questions and ends in order of their keys.
-fn places(store: &Store) -> Result<Vec<PlaceFacts>, String> {
+/// Each place the tables hold, in order of its id.
+fn places(store: &Store) -> Result<Vec<HeldState>, String> {
     let mut places = vec![];
-    for row in rows(store, r#"select * from "places" order by "id""#, &[])? {
-        let id = needed(&row, "id")?;
-        let place = [text(&id)];
-        let launch = LaunchFacts {
-            name: needed(&row, "name")?,
-            kind: needed(&row, "kind")?,
-            version: whole(&row, "version").unwrap_or_default(),
-            identity: field(&row, "identity"),
-            repository: field(&row, "repository"),
-            branch: needed(&row, "branch")?,
-            base: needed(&row, "base")?,
-            lands: whole(&row, "lands").is_some_and(|lands| lands != 0),
-            stream: needed(&row, "stream")?,
-            mark: field(&row, "mark"),
-            stages: serde_json::from_str(&needed(&row, "stages")?)
-                .map_err(|error| format!("flume's store holds stages it cannot read: {error}"))?,
-            launched_at: field(&row, "launched_at"),
-        };
-        let lease = match (field(&row, "lease_launch"), whole(&row, "lease_number")) {
-            (Some(launch), Some(number)) => Some(LeaseFacts { launch, number }),
-            _ => None,
-        };
-        let stages = rows(
-            store,
-            r#"select * from "stages" where "place" = ? order by "idx""#,
-            &place,
-        )?
-        .iter()
-        .map(|stage| {
-            Ok(StageFacts {
-                name: needed(stage, "name")?,
-                state: needed(stage, "state")?,
-                starts: whole(stage, "starts").unwrap_or_default(),
-                since: field(stage, "since"),
-            })
-        })
-        .collect::<Result<_, String>>()?;
-        let questions = rows(
-            store,
-            r#"select * from "questions" where "place" = ? order by "question""#,
-            &place,
-        )?
-        .iter()
-        .map(|question| {
-            let answer = match (
-                field(question, "answer_words"),
-                field(question, "answer_at"),
-            ) {
-                (Some(words), Some(at)) => Some(AnswerFacts {
-                    words,
-                    by: field(question, "answer_by"),
-                    at,
-                }),
-                _ => None,
-            };
-            Ok(QuestionFacts {
-                key: needed(question, "question")?,
-                stage: field(question, "stage"),
-                words: field(question, "words"),
-                addressee: field(question, "addressee"),
-                answer,
-            })
-        })
-        .collect::<Result<_, String>>()?;
-        let ends = rows(
-            store,
-            r#"select * from "ends" where "place" = ? order by "end_key""#,
-            &place,
-        )?
-        .iter()
-        .map(|end| {
-            Ok(EndFacts {
-                key: needed(end, "end_key")?,
-                of: needed(end, "end_of")?,
-                stage: field(end, "stage"),
-                start: whole(end, "start"),
-                word: needed(end, "word")?,
-                read_at: needed(end, "read_at")?,
-            })
-        })
-        .collect::<Result<_, String>>()?;
-        places.push(PlaceFacts {
-            id,
-            lease,
-            launch,
-            phase: needed(&row, "phase")?,
-            over: field(&row, "over_word"),
-            commit: field(&row, "landed_commit"),
-            phase_at: field(&row, "phase_at"),
-            stages,
-            questions,
-            ends,
-        });
+    for row in rows(store, r#"select "id" from "places" order by "id""#, &[])? {
+        let id = row.get("id").and_then(Value::as_str).unwrap_or_default();
+        if let Some(held) = place(store, id)? {
+            places.push(held);
+        }
     }
     Ok(places)
+}
+
+/// The place at the location whose digest is `location`: one not tidied
+/// before one tidied, and the last launched of each.
+fn at(store: &Store, location: &str) -> Result<Option<String>, String> {
+    let mut at: Vec<(bool, i64, String)> = vec![];
+    for row in rows(
+        store,
+        r#"select "places"."id" as "id", "places"."phase" as "phase",
+             (select max("global" * 1048576 + "client") from "events"
+               where "events"."place" = "places"."id") as "launched"
+           from "places" where "location" = ?"#,
+        &[text(location)],
+    )? {
+        let id = row
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let phase: Phase = serde_json::from_value(column_json(&row, "phase")?)
+            .map_err(|error| format!("flume's store holds a phase it cannot read: {error}"))?;
+        let launched = row.get("launched").and_then(Value::as_i64).unwrap_or(0);
+        at.push((!matches!(phase, Phase::Tidied { .. }), launched, id));
+    }
+    at.sort();
+    Ok(at.pop().map(|(_, _, id)| id))
+}
+
+/// Each event of the place `id`, in the order committed.
+fn events(store: &Store, id: &str) -> Result<Vec<Event>, String> {
+    rows(
+        store,
+        r#"select "event_name", "args" from "events" where "place" = ?
+           order by "global", "client""#,
+        &[text(id)],
+    )?
+    .iter()
+    .map(|row| {
+        let name = row
+            .get("event_name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        Event::read(name, column_json(row, "args")?)
+    })
+    .collect()
+}
+
+/// Tells `changed` the ids of the places each commit changed, by the
+/// store's subscription to each place's change counter (design 7).
+fn watch(store: &Store, changed: mpsc::UnboundedSender<Vec<String>>) {
+    let mut stream = store.subscribe_stream(
+        &changes_table(),
+        &livestore::SubscribeOptions {
+            label: Some("flume's places changed".into()),
+            skip_initial_run: false,
+        },
+    );
+    tokio::spawn(async move {
+        let mut counted: std::collections::BTreeMap<String, i64> = Default::default();
+        let mut first = true;
+        while let Some(rows) = stream.next().await {
+            let mut moved = vec![];
+            for row in rows.as_array().cloned().unwrap_or_default() {
+                let place = row
+                    .get("place")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let n = row.get("n").and_then(Value::as_i64).unwrap_or(0);
+                if counted.insert(place.clone(), n) != Some(n) {
+                    moved.push(place);
+                }
+            }
+            if first {
+                first = false;
+                continue;
+            }
+            if !moved.is_empty() {
+                moved.sort();
+                if changed.send(moved).is_err() {
+                    return;
+                }
+            }
+        }
+    });
 }

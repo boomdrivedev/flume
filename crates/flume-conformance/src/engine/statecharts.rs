@@ -203,7 +203,7 @@ fn refused_whole(world: &World, kind: Kind) -> Result<String, String> {
     let reason = refused(&world.engine.launch(&launch("one", "a", Some("the work"))))?;
     ensure_eq!(world.place.log.count("make"), 0, "places made");
     ensure_eq!(world.store.log.count("write"), 0, "held states written");
-    ensure!(world.store.places().is_empty(), "held state was left");
+    ensure!(world.places().is_empty(), "held state was left");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
     Ok(reason)
 }
@@ -221,6 +221,7 @@ fn a_statechart_kind_launched(_: &()) -> Outcome {
     ensure_eq!(held.phase, Phase::Live, "the place's phase");
     ensure_eq!(
         held.place
+            .materials
             .kind
             .statechart
             .as_ref()
@@ -536,7 +537,7 @@ fn one_session_per_persona(_: &()) -> Outcome {
                 stage
                     .session
                     .as_ref()
-                    .and_then(|session| session.file.clone()),
+                    .and_then(|session| session.file.as_ref().map(|file| file.value().clone())),
                 stage
                     .start
                     .as_ref()

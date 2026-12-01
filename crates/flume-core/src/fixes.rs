@@ -23,7 +23,7 @@
 //! decides, and the merge queue's words (I6).
 
 use crate::launch::and_list;
-use crate::{Engine, Step};
+use crate::{Commit, Decision, Engine};
 use flume_seams::*;
 
 /// What launches a base place's fix: its cause, what was found as the
@@ -215,7 +215,7 @@ pub(crate) fn decide(
     if held.fixes.iter().any(|fix| fix.ended == FixEnded::Live) {
         return None;
     }
-    let allowed = held.place.kind.fix_limit.unwrap_or(limit);
+    let allowed = held.place.materials.kind.fix_limit.unwrap_or(limit);
     let count = u32::try_from(held.fixes.len()).unwrap_or(u32::MAX);
     if count >= allowed {
         let spent = match count {
@@ -229,7 +229,7 @@ pub(crate) fn decide(
     let name = format!("{}-{number}", held.place.name);
     held.fixes.push(BaseFix {
         number,
-        place: place_of(&name),
+        place: place_of(&name).into(),
         name,
         cause: found.cause.clone(),
         launched: now,
@@ -245,9 +245,10 @@ impl Engine {
     /// fixes run as; the place's short name where none can be found, whose
     /// launch is then refused naming why (3, 9, C.1).
     pub(crate) fn fix_place_of(&self, held: &HeldState) -> impl Fn(&str) -> PlaceId {
-        let repository = held.place.repository.clone();
+        let repository = held.place.materials.repository.clone();
         let kind = held
             .place
+            .materials
             .fixes_as
             .as_ref()
             .map(|fixes| fixes.identity.name.clone())
@@ -265,17 +266,19 @@ impl Engine {
     /// The place standing as the base place `base`'s fix `number`, by the
     /// base place and number it holds, a tidied document aside (3, 203).
     pub(crate) fn fix_standing(&self, base: &PlaceId, number: u32) -> Option<PlaceId> {
-        self.store
-            .read_every()
+        self.read_every()
             .into_iter()
-            .map(|read| read.state)
             .find(|held| {
-                !matches!(held.phase, Phase::Tidied { .. })
-                    && held
-                        .place
-                        .fix_of
-                        .as_ref()
-                        .is_some_and(|of| of.place == *base && of.number == number)
+                // A place whose make failed is gone since no time: it never
+                // stood (2, 76).
+                !matches!(
+                    held.phase,
+                    Phase::Tidied { .. } | Phase::Gone { at: None, .. }
+                ) && held
+                    .place
+                    .fix_of
+                    .as_ref()
+                    .is_some_and(|of| *of.place == *base && of.number == number)
             })
             .map(|held| held.place.id)
     }
@@ -292,13 +295,13 @@ impl Engine {
     /// bound, and the base place waits on its caller with them (3, 4, 43,
     /// 70, 143, 147, 203; core.28).
     pub(crate) fn launch_fix(&self, base: &PlaceId, number: u32, found: Option<&Found>) {
-        let Some(read) = self.store.read(base) else {
+        let Some(read) = self.held(base) else {
             return;
         };
-        let held = read.state;
+        let held = read;
         let place = &held.place;
         let (Some(fixes_as), Some(fix)) = (
-            &place.fixes_as,
+            &place.materials.fixes_as,
             held.fixes.iter().find(|fix| fix.number == number),
         ) else {
             return;
@@ -310,7 +313,7 @@ impl Engine {
             .cloned()
             .unwrap_or_else(|| Found::again(&held, &fix.cause));
         let launch = Launch {
-            repository: place.repository.clone(),
+            repository: place.materials.repository.clone(),
             kind: fixes_as.identity.spelled.clone(),
             name: fix.name.clone(),
             base: place.branch.clone(),
@@ -329,23 +332,38 @@ impl Engine {
             ..Launch::default()
         };
         let fix_of = FixOf {
-            place: base.clone(),
+            place: base.clone().into(),
             number,
             cause: fix.cause.clone(),
         };
-        let Err(reason) = self.make_place(&launch, None, Some(&fix_of), None) else {
+        let effect = held
+            .effects
+            .iter()
+            .find(|(_, effect)| {
+                matches!(effect.act, EffectAct::LaunchFix { number: begun, .. } if begun == number)
+            })
+            .map(|(key, _)| key.clone());
+        let launched = self.make_place(&launch, None, Some(&fix_of), None);
+        // A launch refused because the fix's place now stands takes that
+        // place as the fix (203; design 5).
+        let reason = match launched {
+            Ok(_) => None,
+            Err(_) if self.fix_standing(base, number).is_some() => None,
+            Err(reason) => Some(reason),
+        };
+        let Some(reason) = reason else {
+            if let Some(key) = &effect {
+                self.end_effect(base, key, Commit::of("v1.FixLaunched"), |_| {});
+            }
             return;
         };
-        if self.fix_standing(base, number).is_some() {
-            return;
-        }
         let identity = fixes_as.identity.spelled.clone();
-        self.update(base, |held| {
+        let refused = |held: &mut HeldState| {
             let Some(fix) = held.fixes.iter_mut().find(|fix| fix.number == number) else {
-                return Step::Keep(());
+                return false;
             };
             if fix.ended != FixEnded::Live {
-                return Step::Keep(());
+                return false;
             }
             fix.ended = FixEnded::Refused {
                 reason: reason.clone(),
@@ -354,8 +372,24 @@ impl Engine {
                 "The fix {number}, {identity}, was not launched: {reason}. {}",
                 found.said
             ));
-            Step::Write(())
-        });
+            true
+        };
+        match &effect {
+            Some(key) => {
+                self.fail(base, key, &reason, |held| {
+                    refused(held);
+                });
+            }
+            None => {
+                self.decide(base, Commit::of("v1.FixEnded"), |held| {
+                    if refused(held) {
+                        Decision::Commit(())
+                    } else {
+                        Decision::Keep(())
+                    }
+                });
+            }
+        }
     }
 
     /// A fix written live onto the base place `id` whose place does not
@@ -391,16 +425,16 @@ impl Engine {
         };
         let short = held.place.short();
         let id = &held.place.id;
-        let written = self.update(&of.place, |base| {
+        let written = self.decide(&of.place, Commit::of("v1.FixEnded"), |base| {
             let Some(fix) = base
                 .fixes
                 .iter_mut()
-                .find(|fix| fix.number == of.number && fix.place == *id)
+                .find(|fix| fix.number == of.number && *fix.place == *id)
             else {
-                return Step::Keep(());
+                return Decision::Keep(());
             };
             if fix.ended != FixEnded::Live {
-                return Step::Keep(());
+                return Decision::Keep(());
             }
             fix.ended = ended.clone();
             if ended == FixEnded::Dropped && base.phase == Phase::Live {
@@ -409,10 +443,26 @@ impl Engine {
                     cause_words(&of.cause)
                 ));
             }
-            Step::Write(())
+            Decision::Commit(())
         });
-        written.is_some() || self.store.read(&of.place).is_none()
+        written.is_some() || self.held(&of.place).is_none()
     }
+}
+
+/// The `EffectBegun` of the base place's fix `number`, as its decision
+/// wrote it live: its act `launch-fix`, its number and its name (203;
+/// design 3).
+pub(crate) fn fix_begun(next: &HeldState, number: u32) -> Commit {
+    let name = next
+        .fixes
+        .iter()
+        .find(|fix| fix.number == number)
+        .map(|fix| fix.name.clone())
+        .unwrap_or_default();
+    Commit::of("v1.EffectBegun").with(
+        "effect",
+        serde_json::json!({"act": "launch-fix", "number": number, "name": name}),
+    )
 }
 
 #[cfg(test)]

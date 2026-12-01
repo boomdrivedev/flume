@@ -29,6 +29,10 @@ pub struct World {
     pub agent: Arc<FakeAgent>,
     pub queue: Arc<FakeMergeQueue>,
     pub store: Arc<FakeStore>,
+    /// flume's store for the host's drive, which every engine of the
+    /// world reads each place from and commits each act's events to
+    /// (each-place-is-a-state-machine-built-from-its-events).
+    pub drive: Arc<FakeDriveStore>,
     pub history: Arc<FakeHistory>,
     pub resolver: Arc<FakeResolver>,
     pub defaults: Defaults,
@@ -88,6 +92,7 @@ impl World {
         let agent = Arc::new(FakeAgent::new(terminal.clone()));
         let queue = Arc::new(FakeMergeQueue::new(git.clone()));
         let store = Arc::new(FakeStore::default());
+        let drive = Arc::new(FakeDriveStore::default());
         let history = Arc::new(FakeHistory::new(git.clone()));
         let resolver = Arc::new(FakeResolver::new(kinds.clone()));
         resolver.bind_no_tool_place(place.clone());
@@ -109,6 +114,7 @@ impl World {
             resolver.clone(),
             terminal.clone(),
             store.clone(),
+            drive.clone(),
             history.clone(),
             host.clone(),
             defaults.clone(),
@@ -125,6 +131,7 @@ impl World {
             agent,
             queue,
             store,
+            drive,
             history,
             resolver,
             defaults,
@@ -150,6 +157,7 @@ impl World {
             self.resolver.clone(),
             self.terminal.clone(),
             self.store.clone(),
+            self.drive.clone(),
             self.history.clone(),
             self.host.clone(),
             self.defaults.clone(),
@@ -183,8 +191,80 @@ impl World {
             .collect()
     }
 
+    /// The place's state as a core reads it from flume's store, its
+    /// materials read (design 6).
     pub fn held(&self, place: &PlaceId) -> Option<HeldState> {
-        self.store.held(place)
+        self.engine.held(place)
+    }
+
+    /// Every place flume's store holds, a tidied one by
+    /// `<location>@<at>`, in order of its id in the store.
+    pub fn places(&self) -> Vec<PlaceId> {
+        self.engine
+            .every_place()
+            .into_iter()
+            // A place whose make failed never stood: it is gone since no
+            // time, its request, its make and its failure kept (2, 76).
+            .filter(|held| !matches!(held.phase, Phase::Gone { at: None, .. }))
+            .map(|held| held.place.id)
+            .collect()
+    }
+
+    /// The place's id in flume's store, its trace's.
+    pub fn store_id(&self, place: &PlaceId) -> String {
+        self.held(place)
+            .and_then(|held| held.store_id().map(str::to_string))
+            .unwrap_or_default()
+    }
+
+    /// The place's own folder, by its id in flume's store (123).
+    pub fn folder(&self, place: &PlaceId) -> String {
+        self.store.folder(&self.store_id(place))
+    }
+
+    /// Whether the place's own folder holds a line of what was made.
+    pub fn holds_made(&self, place: &PlaceId) -> bool {
+        self.store.holds_made(&self.store_id(place))
+    }
+
+    /// How many events of the place flume's store holds: what moves
+    /// where anything of the place is committed (design 3).
+    pub fn version(&self, place: &PlaceId) -> usize {
+        self.drive.names(&self.store_id(place)).len()
+    }
+
+    /// A line written to the place's `made.jsonl`, as a stage's run
+    /// records what it made (129).
+    pub fn record_made(&self, place: &PlaceId, line: &str) {
+        self.store.record_made(&self.store_id(place), line);
+    }
+
+    /// Drives the place as flume host drives it, in one thread: its
+    /// reaction, then each effect left open run again and its outcome
+    /// concluded, until no effect of the place is open (design 7, 13).
+    pub fn drive_place(&self, place: &PlaceId) {
+        let engine = self.engine();
+        for _ in 0..8 {
+            let open = engine.react(place);
+            if open.is_empty() {
+                return;
+            }
+            for key in open {
+                if let Some(outcome) = engine.run_effect(place, &key) {
+                    engine.conclude(place, outcome);
+                }
+            }
+        }
+    }
+
+    /// The place `held` set as it stands in flume's store, as a test
+    /// commits events to set a place up (seam-fakes; design 13): for a
+    /// place standing at its location, a reading of its state whole; for
+    /// any other, its launch's request and that reading, its trace named
+    /// from its location where it names none. Its materials are written
+    /// first.
+    pub fn put(&self, held: HeldState) {
+        set_up(&*self.drive, &*self.store, &self.engine, held);
     }
 
     /// The host's deliveries as the store holds them, in the order added
@@ -261,9 +341,9 @@ impl World {
     /// pending for it, by its inbox confirming on receipt (43; weir 103).
     pub fn confirm_all(&self) {
         let mut recipients: Vec<String> = vec![];
-        for read in self.store.read_every() {
-            for end in &read.state.ends {
-                for recipient in end.recipients(&read.state.place.recipients) {
+        for read in self.engine.every_place() {
+            for end in &read.ends {
+                for recipient in end.recipients(&read.place.recipients) {
                     if !recipients.contains(&recipient) {
                         recipients.push(recipient);
                     }
@@ -504,7 +584,7 @@ impl World {
             .iter()
             .filter_map(|stage| stage.start.as_ref())
             .find(|start| &start.identity == identity)
-            .map(|start| start.prompt.text.clone())
+            .map(|start| start.prompt.text.value().clone())
     }
 }
 
@@ -657,4 +737,92 @@ impl World {
             other => Err(format!("the stage did not begin: {other:?}")),
         }
     }
+}
+
+/// Sets `held` up in flume's store `drive`, its materials written to
+/// `store`, as [`World::put`] says.
+pub fn set_up(drive: &dyn DriveStore, store: &dyn Store, engine: &Engine, mut held: HeldState) {
+    if held.place.materials.location != held.place.id.0 && !held.place.id.0.contains('@') {
+        let location = held.place.id.0.clone();
+        held.place
+            .materials
+            .edit(|materials| materials.location = location);
+    }
+    held.place.location_digest =
+        flume_core::location_digest(&PlaceId::new(held.place.materials.location.clone()));
+    // Every launch names a token, a place set up with none among them.
+    if held.place.token.is_none() {
+        held.place.token = Some(digest_of(held.place.id.0.as_bytes())[..8].to_string());
+    }
+    let mut standing = engine.held(&held.place.id);
+    // A place whose record changed is set up anew: what its launch fixed
+    // is its launch's request's alone.
+    // A place whose record changed is set up anew: what its launch fixed
+    // is its launch's request's alone, which gives its state whole, each
+    // stage since when it says.
+    if let Some(was) = standing.as_ref().filter(|was| {
+        let mut record = was.place.clone();
+        record.id = held.place.id.clone();
+        record != held.place
+    }) {
+        let gone = place_event(
+            "v1.PlaceRemoved",
+            was.store_id().unwrap_or_default(),
+            1,
+            Default::default(),
+            &Parts::default(),
+        )
+        .expect("its removal");
+        drive
+            .commit(&[gone])
+            .expect("the place removed to be set up anew");
+        held.trace = None;
+        standing = None;
+    }
+    if let Some(standing) = &standing {
+        held.trace = held.trace.clone().or_else(|| standing.trace.clone());
+    } else if held.trace.as_ref().is_some_and(|trace| {
+        drive
+            .events(&trace.trace)
+            .is_ok_and(|events| !events.is_empty())
+    }) {
+        // A copy of another place's state is a place of its own, under a
+        // trace of its own.
+        held.trace = None;
+    }
+    let again = drive
+        .events(&digest_of(held.place.id.0.as_bytes())[..32])
+        .map_or(0, |events| events.len());
+    let trace = held.trace.get_or_insert_with(|| TraceHeld {
+        trace: digest_of(format!("{}#{again}", held.place.id.0).as_bytes())[..32].to_string(),
+        span: "b7ad6b7169203331".into(),
+        from: 1,
+        ended: None,
+    });
+    let id = trace.trace.clone();
+    held.each_material(&mut |slot| {
+        if slot.slot_read() {
+            store
+                .write_material(&id, &slot.slot_bytes())
+                .expect("a material written");
+        }
+    });
+    let parts = Parts::whole(&held);
+    let mut events = vec![];
+    if standing.is_none() {
+        let mut fields = serde_json::Map::new();
+        fields.insert("request".into(), serde_json::json!(&id));
+        fields.insert("by".into(), serde_json::json!("set up"));
+        fields.insert("record".into(), serde_json::to_value(&held.place).unwrap());
+        fields.insert("priority".into(), serde_json::json!(held.priority));
+        fields.insert("stall_after".into(), serde_json::json!(held.stall_after));
+        if let Some(role) = &held.role {
+            fields.insert("role".into(), serde_json::json!(role));
+        }
+        events.push(place_event("v1.LaunchAsked", &id, 1, fields, &parts).expect("a launch"));
+    }
+    events.push(
+        place_event("v1.AgentRead", &id, 1, Default::default(), &parts).expect("its state read"),
+    );
+    drive.commit(&events).expect("the place set up");
 }

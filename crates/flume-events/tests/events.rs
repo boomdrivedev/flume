@@ -53,6 +53,7 @@ fn each_event_reads_back_from_its_name_and_its_json() {
         let whole: Event = serde_json::from_value(written).expect("read whole");
         assert_eq!(whole, event);
     }
-    let refused = Event::read("v1.PlaceMoved", serde_json::json!({})).unwrap_err();
-    assert!(refused.contains("v1.PlaceMoved"), "{refused}");
+    // An event the compare step made is no event of version 1.
+    let refused = Event::read("v1.PlaceLaunched", serde_json::json!({})).unwrap_err();
+    assert!(refused.contains("v1.PlaceLaunched"), "{refused}");
 }

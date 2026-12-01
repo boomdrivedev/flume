@@ -1668,7 +1668,7 @@ fn stage_lines(stage: &StageStatus) -> Vec<String> {
     for answer in &stage.answers {
         lines.push(answer_line(answer));
     }
-    for made in stage.end.iter().flat_map(|end| &end.made) {
+    for made in stage.end.iter().flat_map(|end| end.made.iter()) {
         let line = match made {
             Made::Thing(thing) => json!(thing).to_string(),
             Made::Text(text) => text.clone(),
@@ -5268,7 +5268,7 @@ mod tests {
             fixes: vec![BaseFix {
                 number: 1,
                 name: "spring-1".into(),
-                place: PlaceId::new("/d/places/1/mend--spring-1"),
+                place: PlaceId::new("/d/places/1/mend--spring-1").into(),
                 cause: FixCause::Forecast {
                     head: flume_seams::Revision::new("aaa111"),
                     onto: flume_seams::Revision::new("beef00"),
@@ -5296,7 +5296,7 @@ mod tests {
         assert_eq!(json["fixes"][0]["commit"], "abc123");
         let fix = PlaceStatus {
             fix_of: Some(FixOf {
-                place: PlaceId::new("/d/places/1/train--spring"),
+                place: PlaceId::new("/d/places/1/train--spring").into(),
                 number: 1,
                 cause: FixCause::Forecast {
                     head: flume_seams::Revision::new("aaa111"),

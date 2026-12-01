@@ -8,7 +8,7 @@
 //! and its outcome is read from the merge queue's record of its branch.
 
 use crate::fixes::{decide, Found};
-use crate::{Engine, Step};
+use crate::{Commit, Decision, Engine};
 use flume_seams::*;
 
 /// Whether a place of `kind` is a base place: its kind lands and has no
@@ -42,13 +42,11 @@ impl Engine {
     /// are being made or live, read from the store at each ask (130, 203,
     /// 204).
     pub(crate) fn on_branch(&self, place: &PlaceRecord) -> Vec<PlaceId> {
-        self.store
-            .read_every()
+        self.read_every()
             .into_iter()
-            .map(|read| read.state)
             .filter(|other| {
                 matches!(other.phase, Phase::Making { .. } | Phase::Live)
-                    && other.place.repository == place.repository
+                    && other.place.materials.repository == place.materials.repository
                     && other.place.base == place.branch
                     && other.place.id != place.id
             })
@@ -60,7 +58,7 @@ impl Engine {
     /// none for any other place, whose wait reads no other place (130,
     /// 203).
     pub(crate) fn on_branch_count(&self, held: &HeldState) -> Option<usize> {
-        base_place(&held.place.kind).then(|| self.on_branch(&held.place).len())
+        base_place(&held.place.materials.kind).then(|| self.on_branch(&held.place).len())
     }
 
     /// Refuses a launch on `base` where it is the branch of a place of
@@ -72,16 +70,16 @@ impl Engine {
     /// it. A base no place holds is launched on as before (10, 63, 111,
     /// 204, 206).
     pub(crate) fn on_a_places_branch(&self, repository: &str, base: &str) -> Result<(), String> {
-        for read in self.store.read_every() {
-            let other = read.state;
+        for read in self.read_every() {
+            let other = read;
             if matches!(other.phase, Phase::Tidied { .. })
-                || other.place.repository != repository
+                || other.place.materials.repository != repository
                 || other.place.branch != base
             {
                 continue;
             }
             let id = &other.place.id;
-            if !base_place(&other.place.kind) {
+            if !base_place(&other.place.materials.kind) {
                 return Err(format!(
                     "the base {base} is the branch of the place {id}, which is no base place: its worktree checks the branch out, and a landing there would move under its agent (10, 204)"
                 ));
@@ -114,24 +112,22 @@ impl Engine {
     ) -> Result<HeldState, String> {
         let place = &held.place;
         let id = &place.id;
-        let revision = match queue.open(&place.repository, &place.branch, &place.base) {
+        let revision = match queue.open(&place.materials.repository, &place.branch, &place.base) {
             BranchOpened::Made { revision } => revision,
             BranchOpened::Refused { reason } => {
-                self.remove_held(id);
+                self.remove_place(id);
                 return Err(format!(
                     "the merge queue would not open the branch {} from {}: {reason}",
                     place.branch, place.base
                 ));
             }
         };
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             held.place.base_revision = revision.clone();
             held.phase = Phase::Live;
-            Step::Write(())
+            Decision::Commit(())
         });
-        self.store
-            .read(id)
-            .map(|read| read.state)
+        self.held(id)
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
 
@@ -147,12 +143,15 @@ impl Engine {
     /// never asks it; and a fix written live whose place does not stand is
     /// launched in its stead (46, 203, 208, 210; core.13, core.17).
     pub(crate) fn forecast_base(&self, id: &PlaceId) {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return;
         };
-        let held = read.state;
+        let held = read;
         let place = &held.place;
-        if held.phase != Phase::Live || !base_place(&place.kind) || place.fixes_as.is_none() {
+        if held.phase != Phase::Live
+            || !base_place(&place.materials.kind)
+            || place.materials.fixes_as.is_none()
+        {
             return;
         }
         if self.live_fix(id, &held) || !self.on_branch(place).is_empty() || submission_open(&held) {
@@ -161,7 +160,7 @@ impl Engine {
         let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) else {
             return;
         };
-        let forecast = queue.forecast(&place.repository, &place.branch, &place.base);
+        let forecast = queue.forecast(&place.materials.repository, &place.branch, &place.base);
         let found = match &forecast {
             Forecast::Conflict {
                 head,
@@ -175,25 +174,34 @@ impl Engine {
         let now = self.host.now();
         let limit = self.defaults.send_backs;
         let place_of = self.fix_place_of(&held);
-        let number = self.update(id, |held| {
-            if held.phase != Phase::Live {
-                return Step::Keep(None);
-            }
-            if !held
-                .forecast
-                .as_ref()
-                .is_some_and(|was| same_forecast(&was.forecast, &forecast))
-            {
-                held.forecast = Some(ForecastHeld {
-                    at: now,
-                    forecast: forecast.clone(),
-                });
-            }
-            let number = found
-                .as_ref()
-                .and_then(|found| decide(held, found, limit, now, &place_of));
-            Step::Write(number)
-        });
+        let number = self.decide_as(
+            id,
+            |held| {
+                if held.phase != Phase::Live {
+                    return Decision::Keep(None);
+                }
+                if !held
+                    .forecast
+                    .as_ref()
+                    .is_some_and(|was| same_forecast(&was.forecast, &forecast))
+                {
+                    held.forecast = Some(ForecastHeld {
+                        at: now,
+                        forecast: forecast.clone(),
+                    });
+                }
+                let number = found
+                    .as_ref()
+                    .and_then(|found| decide(held, found, limit, now, &place_of));
+                Decision::Commit(number)
+            },
+            |number, next| match number {
+                // The fix, an effect of its base place begun before it is
+                // launched (203; design 3).
+                Some(number) => crate::fixes::fix_begun(next, *number),
+                None => Commit::of("v1.ForecastRead"),
+            },
+        );
         if let (Some(Some(number)), Some(found)) = (number, &found) {
             self.launch_fix(id, number, Some(found));
         }
@@ -208,13 +216,18 @@ impl Engine {
         place: &PlaceRecord,
         queue: &dyn MergeQueue,
     ) -> Result<Revision, String> {
-        match queue.base_revision(&place.repository, &place.branch) {
+        match queue.base_revision(&place.materials.repository, &place.branch) {
             BaseRevision::At { revision } => Ok(revision),
             BaseRevision::Refused { reason } => Err(reason),
             BaseRevision::Unlanded => self
                 .history
-                .head(&place.repository, &place.branch)
-                .ok_or_else(|| format!("{} has no branch {}", place.repository, place.branch)),
+                .head(&place.materials.repository, &place.branch)
+                .ok_or_else(|| {
+                    format!(
+                        "{} has no branch {}",
+                        place.materials.repository, place.branch
+                    )
+                }),
         }
     }
 }

@@ -831,7 +831,7 @@ fn the_six_forms(_: &()) -> Outcome {
                 world.host.advance(1);
                 world
                     .host
-                    .write_file(&format!("{}/conclusion.md", world.store.folder(&id)));
+                    .write_file(&format!("{}/conclusion.md", world.folder(&id)));
             }
             Deliverable::CommittedReport { .. } => {
                 world.commit(&branch, &["notes/report.md"]);
@@ -858,7 +858,7 @@ fn secret_of(world: &World, id: &PlaceId, index: usize) -> Result<Secret, String
     world
         .held(id)
         .and_then(|held| held.stages[index].start.clone())
-        .map(|start| start.secret)
+        .map(|start| start.secret.value().clone())
         .ok_or_else(|| format!("the stage at {index} never started"))
 }
 
@@ -1024,23 +1024,22 @@ fn a_stage_written_before_counts_from_its_next_start(_: &()) -> Outcome {
     world.commit("fix/one", &["fix.rs"]);
     asks(&world, &id, &first, 0, COMMITTED_ASKS)?;
     // The document as a flume before stages kept their count wrote it.
-    let read = world.store.read(&id).ok_or("no held state")?;
-    let mut json = serde_json::to_value(&read.state).map_err(|error| error.to_string())?;
+    let read = world.held(&id).ok_or("no held state")?;
+    let mut json = serde_json::to_value(&read).map_err(|error| error.to_string())?;
     let code = &mut json["stages"][0];
     code.as_object_mut().ok_or("a stage")?.remove("counts");
     code["start"]
         .as_object_mut()
         .ok_or("a start")?
         .remove("counts");
-    let before: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
+    let mut before: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
+    before.place = read.place.clone();
+    before.stages[0].start.clone_from(&read.stages[0].start);
+    if let Some(start) = before.stages[0].start.as_mut() {
+        start.counts = None;
+    }
     ensure_eq!(before.stages[0].counts, None, "code's count written before");
-    ensure!(
-        matches!(
-            world.store.write(&id, Some(read.version), Some(&before)),
-            Written::Written { .. }
-        ),
-        "the earlier held state was not written"
-    );
+    world.put(before);
     retried(&world, &id, "code", COMMITTED_ANSWER)?;
     world.settle(&id);
     let code = stage_held(&world, &id, 0)?;
@@ -1182,7 +1181,7 @@ fn the_start_after_a_spent_account(_: &()) -> Outcome {
         r#"{{"name":"preview","what":"preview","branch":"spike/one","revision":"{}"}}"#,
         head.0
     );
-    world.store.record_made(&id, &line);
+    world.record_made(&id, &line);
     world.settle(&id);
     let code = stage_held(&world, &id, 0)?;
     ensure_eq!(
@@ -1222,7 +1221,7 @@ fn a_report_an_earlier_start_wrote(_: &()) -> Outcome {
     let first = World::identity("notes", "one", "work", 1);
     world.terminal.set_state(&first, AgentState::Working);
     world.host.advance(1);
-    let report = format!("{}/conclusion.md", world.store.folder(&id));
+    let report = format!("{}/conclusion.md", world.folder(&id));
     world.host.write_file(&report);
     asks(
         &world,
@@ -1245,7 +1244,8 @@ fn a_report_an_earlier_start_wrote(_: &()) -> Outcome {
         "the stage, its retry's agent leaving the report as it stands"
     );
     ensure_eq!(
-        work.end.and_then(|end| end.report),
+        work.end
+            .and_then(|end| end.report.map(|report| report.value().clone())),
         Some(report),
         "the report it delivered"
     );
@@ -1470,7 +1470,7 @@ fn first_start(world: &World, id: &PlaceId) -> Result<(String, Vec<String>), Str
         .held(id)
         .and_then(|held| held.stages[0].start.clone())
         .ok_or("no start")?;
-    Ok((start.prompt.text, start.may_name))
+    Ok((start.prompt.text.value().clone(), start.may_name))
 }
 
 /// Where each of `names`, as a list's line gives it with its words,
@@ -1675,7 +1675,11 @@ pub fn construct_in_east_kept(
         .held(&id)
         .and_then(|held| held.stages[0].start.clone())
         .ok_or("no start")?;
-    Ok((id, start.identity.to_string(), start.secret.0))
+    Ok((
+        id,
+        start.identity.to_string(),
+        start.secret.value().0.clone(),
+    ))
 }
 
 /// The recipients the place's newest end stands pending for.
@@ -1688,7 +1692,6 @@ fn pending_for(world: &World, id: &PlaceId) -> Result<Vec<String>, String> {
 /// The places of every role's run on the host, each with its stream.
 fn role_runs(world: &World) -> Vec<(String, String)> {
     world
-        .store
         .places()
         .into_iter()
         .filter_map(|id| world.held(&id))

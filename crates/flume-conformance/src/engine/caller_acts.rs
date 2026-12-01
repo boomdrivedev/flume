@@ -601,12 +601,11 @@ fn an_end_not_taken(_: &()) -> Outcome {
 fn a_stop_and_a_retry_at_once(_: &()) -> Outcome {
     let world = World::new();
     let id = world.begun("build", Some(Deliverable::Commits), "one")?;
-    let other = world.engine();
-    let retried = id.clone();
-    world.store.before_next_write(move || {
-        let _ = other.retry(&retried, Retry::Current, None, false);
-    });
+    // flume host decides one place's acts in turn: the stop and the retry
+    // asked at once are taken one after the other (flume-host-decides-
+    // each-places-events-in-turn).
     let _ = world.engine.stop(&id, false);
+    let _ = world.engine().retry(&id, Retry::Current, None, false);
     let held = world.held(&id).ok_or("no place")?;
     let live: Vec<&StartHeld> = held
         .stages
@@ -687,32 +686,14 @@ fn two_starts_at_once(_: &()) -> Outcome {
     world
         .terminal
         .kill(&World::identity("change", "plan", "construct", 1));
-    world.store.put(&id, held);
-    let other = world.engine();
-    let retried = id.clone();
-    let host = world.host.clone();
-    let retry = Arc::new(Mutex::new(None));
-    let handle = retry.clone();
-    world.store.before_next_write(move || {
-        let rooms = host.log.count("room");
-        let thread = std::thread::spawn(move || {
-            let _ = other.retry(&retried, Retry::Stage("code".into()), None, false);
-        });
-        while host.log.count("room") == rooms {
-            std::thread::yield_now();
-        }
-        *handle
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(thread);
-    });
+    world.put(held);
+    // flume host decides one place's acts in turn: the settle and the
+    // retry asked at once are taken one after the other (flume-host-
+    // decides-each-places-events-in-turn).
     world.settle(&id);
-    let thread = retry
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .take();
-    if let Some(thread) = thread {
-        thread.join().map_err(|_| "the retry panicked")?;
-    }
+    let _ = world
+        .engine()
+        .retry(&id, Retry::Stage("code".into()), None, false);
     let code = World::identity("change", "plan", "code", 1);
     ensure_eq!(
         world

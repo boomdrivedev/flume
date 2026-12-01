@@ -29,11 +29,10 @@ impl Engine {
     /// 200).
     pub fn list(&self, every: bool) -> Answer {
         let mut places: Vec<Listed> = self
-            .store
             .read_every()
             .iter()
-            .filter(|read| every || !landed_or_dropped(&read.state.phase))
-            .map(|read| self.listed(&read.state))
+            .filter(|read| every || !landed_or_dropped(&read.phase))
+            .map(|read| self.listed(read))
             .collect();
         order(&mut places);
         let mut streams: Vec<(i64, StreamListed)> = self
@@ -81,7 +80,7 @@ impl Engine {
         ]);
         Listed {
             place: place.id.clone(),
-            repository: place.repository.clone(),
+            repository: place.materials.repository.clone(),
             name,
             kind: format!("{}@{}", place.kind.name, place.kind.version),
             stage,

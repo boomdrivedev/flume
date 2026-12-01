@@ -335,7 +335,7 @@ fn two_checkouts(_: &()) -> Outcome {
     );
     ensure_eq!(
         (
-            held.place.repository.as_str(),
+            held.place.materials.repository.as_str(),
             Some(held.place.base_revision.clone())
         ),
         (REPOSITORY, main),

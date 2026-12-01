@@ -251,7 +251,7 @@ fn carried(world: &World, id: &PlaceId, start: &StartHeld) -> Outcome {
         start: 1,
         ..start.identity.clone()
     };
-    let folder = world.store.folder(id);
+    let folder = world.folder(id);
     ensure!(
         world.agent.log.of("carry").iter().any(|line| line
             .starts_with(&format!("carry {earlier} in {folder} to "))
@@ -623,7 +623,7 @@ fn a_profile_that_carries_nothing(_: &()) -> Outcome {
         vec![format!(
             "carry {} in {} to {}: not offered",
             code("one", 1),
-            world.store.folder(&id),
+            world.folder(&id),
             home("work-2")
         )],
         "the carries asked of the profile"
@@ -1432,7 +1432,7 @@ fn a_host_with_no_pool(_: &()) -> Outcome {
         vec![format!(
             "carry {} in {} to no home: yes s-1",
             talk(1),
-            world.store.folder(&id)
+            world.folder(&id)
         )],
         "the carries asked of the profile"
     );

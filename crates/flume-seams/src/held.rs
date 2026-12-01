@@ -5,7 +5,7 @@
 
 use crate::{
     is_address, Binding, Declared, Forecast, Given, Holds, Identity, Kind, KindFrom, KindIdentity,
-    KindSettings, LabelHeld, PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt, Readiness,
+    LabelHeld, Material, Materials, PassedOver, PlaceId, PlaceRef, ProfileHeld, Prompt, Readiness,
     RepositoryName, Revision, Seconds, Secret, SessionHeld, Settings, Stage, StopKind, StreamHeld,
     Unsettled, Verdict,
 };
@@ -113,6 +113,110 @@ pub struct HeldState {
     /// 176).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart: Option<ChartHeld>,
+    /// Each side effect begun and not yet ended, by its key, from its
+    /// `EffectBegun` until its outcome or its failure (design 5).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub effects: BTreeMap<String, OpenEffect>,
+    /// Each request committed of the place, by its id, with its event's
+    /// name, so a request asked again commits nothing (design 4).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub requests: BTreeMap<String, String>,
+}
+
+/// A side effect of a place as the machine begins it: what it acts on,
+/// by its act (design 3, 5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "act", rename_all = "kebab-case")]
+pub enum EffectAct {
+    /// Make the place's worktree and branch.
+    Make,
+    /// Run the place's readiness.
+    Ready,
+    /// Start a stage's agent: its stage, its index, the start's identity
+    /// and span, its account, mode and effort, and its settings.
+    Start {
+        stage: String,
+        index: usize,
+        identity: Identity,
+        span: String,
+        account: Option<String>,
+        mode: Option<String>,
+        effort: Option<String>,
+        settings: Material<Settings>,
+    },
+    /// End a start's agent.
+    Close { stage: String, start: u32 },
+    /// Hand words to a start's agent kept open, for the end whose key it
+    /// names, if any.
+    Hand {
+        stage: String,
+        start: u32,
+        end: Option<String>,
+    },
+    /// Submit the place to the merge queue, its submit's number.
+    Submit { submit: u32 },
+    /// Confirm to the merge queue an outcome flume acted on.
+    Confirm { submission: String },
+    /// Launch a base place's fix.
+    LaunchFix { number: u32, name: String },
+    /// Record an end in the host's deliveries for a recipient.
+    Deliver { end: String, recipient: String },
+    /// Send a notice of an end to a recipient.
+    Notice { end: String, recipient: String },
+    /// Wake a role's address.
+    Wake { address: String },
+    /// Show the place's clues.
+    Show,
+    /// Ask the merge queue to open a base place's branch.
+    OpenBranch { branch: String },
+    /// Ask the merge queue to close a base place's branch.
+    CloseBranch { branch: String },
+    /// Submit a base place's base to its branch.
+    TakeIn,
+    /// Tidy the place.
+    Tidy,
+}
+
+impl EffectAct {
+    /// Its act's word, as its key begins.
+    pub fn word(&self) -> &'static str {
+        match self {
+            EffectAct::Make => "make",
+            EffectAct::Ready => "ready",
+            EffectAct::Start { .. } => "start",
+            EffectAct::Close { .. } => "close",
+            EffectAct::Hand { .. } => "hand",
+            EffectAct::Submit { .. } => "submit",
+            EffectAct::Confirm { .. } => "confirm",
+            EffectAct::LaunchFix { .. } => "launch-fix",
+            EffectAct::Deliver { .. } => "deliver",
+            EffectAct::Notice { .. } => "notice",
+            EffectAct::Wake { .. } => "wake",
+            EffectAct::Show => "show",
+            EffectAct::OpenBranch { .. } => "open-branch",
+            EffectAct::CloseBranch { .. } => "close-branch",
+            EffectAct::TakeIn => "take-in",
+            EffectAct::Tidy => "tidy",
+        }
+    }
+}
+
+/// A side effect as `EffectBegun` names it: its key, `<act>/<n>`, and
+/// what it acts on (design 3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Effect {
+    pub key: String,
+    #[serde(flatten)]
+    pub act: EffectAct,
+}
+
+/// A side effect begun and not yet ended: what it acts on, and when it
+/// began (design 5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenEffect {
+    #[serde(flatten)]
+    pub act: EffectAct,
+    pub begun: Seconds,
 }
 
 /// What a place of a statechart kind holds of its run: the engine's state
@@ -123,8 +227,9 @@ pub struct HeldState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChartHeld {
     pub state: ObjectHeld,
-    /// The stage template's text, as the launch read it (21, 175).
-    pub template: String,
+    /// The stage template's text, as the launch read it, a material (21,
+    /// 175; design 2).
+    pub template: Material<String>,
     /// Each answer given, in the order given (176).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<AnswerGiven>,
@@ -272,8 +377,9 @@ pub struct ChartSession {
     pub entry: u32,
     pub n: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub file: Option<String>,
-    pub declared: Stage,
+    pub file: Option<Material<String>>,
+    /// Its declaration, with its prompt, a material (design 2).
+    pub declared: Material<Stage>,
 }
 
 impl ChartSession {
@@ -377,7 +483,8 @@ pub enum FixEnded {
 pub struct BaseFix {
     pub number: u32,
     pub name: String,
-    pub place: PlaceId,
+    /// The fix's place on the host, a material (design 2).
+    pub place: Material<PlaceId>,
     pub cause: FixCause,
     pub launched: Seconds,
     #[serde(flatten)]
@@ -387,7 +494,7 @@ pub struct BaseFix {
 /// The kind a base place's fixes run as, as its launch resolved the name
 /// its kind gives, and where it came from; written once, at the launch,
 /// and never resolved again (21, 23, 203).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixKind {
     pub identity: KindIdentity,
     pub from: KindFrom,
@@ -397,7 +504,8 @@ pub struct FixKind {
 /// (203).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixOf {
-    pub place: PlaceId,
+    /// The base place on the host, a material (design 2).
+    pub place: Material<PlaceId>,
     pub number: u32,
     pub cause: FixCause,
 }
@@ -443,7 +551,7 @@ impl HeldState {
             .and_then(|stage| stage.session.as_ref())
         {
             Some(session) => &session.declared,
-            None => &self.place.kind.stages[index],
+            None => &self.place.materials.kind.stages[index],
         }
     }
 
@@ -1176,20 +1284,33 @@ impl std::str::FromStr for EndKey {
         let number = |part: &str| part.parse::<u64>().map_err(|_| refused());
         let small = |part: &str| part.parse::<u32>().map_err(|_| refused());
         let parts: Vec<&str> = given.split('/').collect();
-        let key = match parts.as_slice() {
-            ["stage", stage, start, state] | ["stage", stage, start, state, _]
-                if !stage.is_empty() =>
-            {
-                EndKey::Stage {
-                    stage: stage.to_string(),
-                    start: small(start)?,
-                    state: StageState::from_word(state).ok_or_else(refused)?,
-                    answered: match parts.get(4) {
-                        Some(answered) => small(answered)?,
+        // A stage's name may hold `/`, as a statechart session's does
+        // (`<path>#<entry>/<n>`): its start, its state and its answers are
+        // read from the key's end (175).
+        if let ["stage", rest @ ..] = parts.as_slice() {
+            let stage_key = |name: &[&str], start: &str, state: &str, answered: Option<&str>| {
+                let key = EndKey::Stage {
+                    stage: name.join("/"),
+                    start: start.parse().ok()?,
+                    state: StageState::from_word(state)?,
+                    answered: match answered {
+                        Some(answered) => answered.parse().ok()?,
                         None => 0,
                     },
-                }
-            }
+                };
+                (!name.is_empty() && !name.join("/").is_empty() && key.to_string() == given)
+                    .then_some(key)
+            };
+            let n = rest.len();
+            let plain = (n >= 3)
+                .then(|| stage_key(&rest[..n - 2], rest[n - 2], rest[n - 1], None))
+                .flatten();
+            let answered = (n >= 4)
+                .then(|| stage_key(&rest[..n - 3], rest[n - 3], rest[n - 2], Some(rest[n - 1])))
+                .flatten();
+            return answered.or(plain).ok_or_else(refused);
+        }
+        let key = match parts.as_slice() {
             ["submission", submit, outcome] => EndKey::Submission {
                 submit: small(submit)?,
                 outcome: KeyOutcome::from_word(outcome).ok_or_else(refused)?,
@@ -1369,56 +1490,45 @@ pub enum BaseFrom {
     OriginLacks,
 }
 
-/// What a launch fixed of a place (8, 21).
+/// What a launch fixed of a place (8, 21): the parts flume's store holds,
+/// and its materials, which the store names by their digest (design 1, 2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceRecord {
+    /// The place on its host, by its location, which the core gives a
+    /// place it read: no event holds it (C.1; design 2).
+    #[serde(skip)]
     pub id: PlaceId,
-    pub repository: String,
+    /// What the launch fixed that the store does not hold: the
+    /// repository's folder, the location, the kind with its prompts, the
+    /// binding, the brief and the settings (design 2).
+    pub materials: Material<Materials>,
+    /// The digest of the place's location, by which flume finds the live
+    /// place at a location (design 2).
+    #[serde(rename = "location")]
+    pub location_digest: String,
+    /// The repository as flume's store names it: its `owner/name` on its
+    /// forge, or its id where it has no forge origin (design 2).
+    #[serde(rename = "repository")]
+    pub repository_key: String,
     /// The repository's address, `<owner>/<name>`, as the launch read it
-    /// from its clone's origin; none where the clone had no forge origin
-    /// or the place was launched before flume kept one. No other part of
-    /// the origin's URL is kept (8, 56, 143, C.7; core.30).
+    /// from its clone's origin; none where the clone had no forge origin.
+    /// No other part of the origin's URL is kept (8, 56, 143, C.7;
+    /// core.30).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// The kind as it resolved at the launch, its stages with it (21).
-    pub kind: Kind,
+    /// The kind as it resolved at the launch, by its name, version,
+    /// identity and stages by name; the kind whole is a material (21).
+    pub kind: KindHeld,
     pub declared: Declared,
-    /// Where the kind came from, as the launch read it; none in a held
-    /// state written before a launch kept it (19, 21).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind_from: Option<KindFrom>,
     pub name: String,
     pub branch: String,
     pub base: String,
     /// The base's revision the place was cut from (9).
     pub base_revision: Revision,
-    /// Where the launch read the base's revision; none for a place
-    /// launched before flume said (56, C.1).
+    /// Where the launch read the base's revision (56, C.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_from: Option<BaseFrom>,
-    pub location: String,
-    /// The repository's binding as it resolved at the launch (21).
-    pub binding: Binding,
-    pub brief: Option<String>,
     pub mark: Option<String>,
-    /// The launch's settings by stage, kept since each later start reads
-    /// the launch's layer as the launch gave it and the caller who gave
-    /// it may be gone (8, 32).
-    pub settings: BTreeMap<String, Settings>,
-    /// The launch's settings for every stage's agent, kept as `settings`
-    /// is (7, 8, 32).
-    #[serde(default)]
-    pub every_stage: Settings,
-    /// The repository's settings for the kind, which it does not
-    /// declare, as the launch read them at the base's revision (8, 21,
-    /// 32).
-    #[serde(default)]
-    pub repository_settings: KindSettings,
-    /// The repository's settings for every kind, its `[agents]`, as the
-    /// launch read them at the base's revision; none in a held state
-    /// written before (21, 32, 195).
-    #[serde(default)]
-    pub repository_agents: Settings,
     pub hold: Vec<String>,
     pub hold_submission: bool,
     /// The words of each hold the launch put, by stage name (7, 130).
@@ -1429,8 +1539,7 @@ pub struct PlaceRecord {
     #[serde(default)]
     pub recipients: Vec<String>,
     /// Where the launch took its recipients from, the first of the four
-    /// that gave any; none for a role's run, which has none, and for a
-    /// place launched before flume kept it (7, 56, 193).
+    /// that gave any; none for a role's run, which has none (7, 56, 193).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipients_from: Option<RecipientsFrom>,
     /// The stream the place runs in, fixed at its launch, and where it
@@ -1439,26 +1548,49 @@ pub struct PlaceRecord {
     /// The intent the place serves, as its launch named it or its
     /// repository and base give it (147).
     pub intent: IntentKey,
-    /// For a base place whose kind names a fix, the kind its fixes run
-    /// as, resolved at its launch; none for any other place, and in a
-    /// record written before (21, 23, 203).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fixes_as: Option<FixKind>,
     /// For a place flume launched as a base place's fix, that base place,
     /// the fix's number and why; none for any other place (203).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix_of: Option<FixOf>,
     /// The token the place's launch took, by which its ends' deliveries
-    /// are keyed, so two launches of one place never share a key; none in
-    /// a document written before, which its first settle's write gives
-    /// one (43, C.7; weir 101).
+    /// are keyed, so two launches of one place never share a key (43,
+    /// C.7; weir 101).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
     /// A standing role's checkouts, one for each repository its entry
     /// names, in its order, the first the place's own repository; none
-    /// for every other place, and in a record written before (193, C.1).
+    /// for every other place (193, C.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checkouts: Vec<CheckoutHeld>,
+}
+
+/// The kind a place runs as, by name: its name, its version, its identity
+/// `<source>/<name>@<version>` where the launch kept one, and its stages
+/// by name in order, none for a statechart kind (21; design 1).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KindHeld {
+    pub name: String,
+    pub version: u32,
+    pub identity: Option<String>,
+    pub stages: Vec<String>,
+}
+
+impl KindHeld {
+    /// The kind by name, as `kind` and where it came from give it.
+    pub fn of(kind: &Kind, from: Option<&KindFrom>) -> KindHeld {
+        KindHeld {
+            name: kind.name.clone(),
+            version: kind.version,
+            identity: from.map(|from| from.identity.spelled.clone()),
+            stages: kind.stages.iter().map(|stage| stage.name.clone()).collect(),
+        }
+    }
+}
+
+impl std::fmt::Display for KindHeld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)
+    }
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its
@@ -1470,12 +1602,14 @@ pub struct PlaceRecord {
 /// later move is made (9, 21, 56, 126, 193, 213; core.55).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckoutHeld {
-    pub repository: String,
+    /// The repository's folder on the host, a material (design 2).
+    pub repository: Material<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
     pub folder: String,
     pub base: String,
-    pub binding: Binding,
+    /// The binding as the wake read it, a material (design 2).
+    pub binding: Material<Binding>,
     pub revision: Revision,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_from: Option<BaseFrom>,
@@ -1501,7 +1635,7 @@ impl CheckoutHeld {
     /// `location`: its own location, on no branch (80, 193).
     pub fn place_ref(&self, location: &str) -> PlaceRef {
         PlaceRef {
-            repository: self.repository.clone(),
+            repository: self.repository.value().clone(),
             location: format!("{location}/{}", self.folder),
             branch: String::new(),
             base: self.base.clone(),
@@ -1541,14 +1675,14 @@ impl PlaceRecord {
     pub fn repository_name(&self) -> RepositoryName {
         RepositoryName {
             address: self.address.clone(),
-            folder: self.repository.clone(),
+            folder: self.materials.repository.clone(),
         }
     }
 
     pub fn place_ref(&self) -> PlaceRef {
         PlaceRef {
-            repository: self.repository.clone(),
-            location: self.location.clone(),
+            repository: self.materials.repository.clone(),
+            location: self.materials.location.clone(),
             branch: self.branch.clone(),
             base: self.base.clone(),
         }
@@ -1576,7 +1710,8 @@ impl PlaceRecord {
     /// The first line of its brief that holds anything, trimmed; none
     /// where it has no brief or a blank one (43; design 9).
     pub fn brief_line(&self) -> Option<&str> {
-        self.brief
+        self.materials
+            .brief
             .as_deref()?
             .lines()
             .map(str::trim)
@@ -1920,7 +2055,8 @@ pub struct LiveProcess {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageEnd {
     pub head: Option<Revision>,
-    pub report: Option<String>,
+    /// The report as read, a material (design 2).
+    pub report: Option<Material<String>>,
     /// A stop-short's words, whole (42).
     pub words: Option<String>,
     /// Whether the stop-short needs an answer or found work (41, 131).
@@ -1932,25 +2068,26 @@ pub struct StageEnd {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub addressee: Option<String>,
     /// For a stuck, lost or never-begun end, the agent's last words as
-    /// its own record held them (43).
+    /// its own record held them, a material (43; design 2).
     #[serde(default)]
-    pub last_words: Option<String>,
+    pub last_words: Option<Material<String>>,
     /// For a stuck, lost or never-begun end, the commits on the place's
     /// branch since the start (43).
     #[serde(default)]
     pub commits: Vec<Revision>,
-    /// For a never-begun end, what the terminal showed of the agent (43).
+    /// For a never-begun end, what the terminal showed of the agent, a
+    /// material (43; design 2).
     #[serde(default)]
-    pub screen: Option<String>,
+    pub screen: Option<Material<String>>,
     /// What the stage's run recorded it made since the start, each line
-    /// as written (129).
+    /// as written, a material (129; design 2).
     #[serde(default)]
-    pub made: Vec<Made>,
+    pub made: Material<Vec<Made>>,
     /// For a repetition of a repeating stage that ended short, stuck,
     /// lost or never begun, the task group it was given (142); boxed, so
-    /// an end stays small beside a submission's.
+    /// a material (design 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<Box<GroupHeld>>,
+    pub group: Option<Material<GroupHeld>>,
     /// For a start never begun because its agent began without its
     /// settings a second time in a row, how it began otherwise, by its
     /// variables' names alone (35, 161); boxed, so an end stays small.
@@ -2021,17 +2158,18 @@ pub struct StartHeld {
     /// A retry's or a failed submission's words.
     pub words: Option<String>,
     pub identity: Identity,
-    pub secret: Secret,
+    /// Its secret, a material, which no event holds (161; design 2).
+    pub secret: Material<Secret>,
     pub program: String,
-    /// The settings it started with, each value as its layer wrote it
-    /// (32, 56).
-    pub settings: Settings,
+    /// The settings it started with, each value as its layer wrote it, a
+    /// material (32, 56; design 2).
+    pub settings: Material<Settings>,
     /// Each setting's layer and value as written, by `program`, `model`,
     /// `effort`, `instructions` or `env.<NAME>`, a variable's from its
     /// account and its value [`crate::SET`], so no value is kept (32, 56,
-    /// 144, 197).
+    /// 144, 197), a material (design 2).
     #[serde(default)]
-    pub from: BTreeMap<String, Given>,
+    pub from: Material<BTreeMap<String, Given>>,
     /// The account it runs under, none where its stream and the host
     /// name no pool (144, 145).
     pub account: Option<AccountHeld>,
@@ -2053,14 +2191,15 @@ pub struct StartHeld {
     /// Reported working past its limit (118).
     pub past_limit: bool,
     /// The command a person runs in the place to start the agent, where
-    /// the terminal printed it rather than ran it (C.5).
+    /// the terminal printed it rather than ran it, a material (C.5;
+    /// design 2).
     #[serde(default)]
-    pub printed: Option<String>,
+    pub printed: Option<Material<String>>,
     /// For a repetition of a repeating stage, the task group it was
     /// given: the first holding a task unticked at `start_head`, or none
-    /// where every task was ticked there (140).
+    /// where every task was ticked there (140), a material (design 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<GroupHeld>,
+    pub group: Option<Material<GroupHeld>>,
     /// Each role's address, whole, its prompt listed for a stop-short to
     /// name, in the prompt's order, read from the host's sources at the
     /// start; none where it listed none, and in a start written before
@@ -2101,9 +2240,9 @@ pub struct StartHeld {
     /// Its program's own settings beyond the keys its settings hold: each
     /// file a layer named for its program, and how its command passed the
     /// keys; none where no layer gave its program an entry, and in a start
-    /// written before (56, 195, 196).
+    /// written before (56, 195, 196), a material (design 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub own: Option<OwnHeld>,
+    pub own: Option<Material<OwnHeld>>,
     /// How many answers its agent took in its session, each handed to it
     /// while it was kept open; zero, written by no field, in a start
     /// written before (42, 198).

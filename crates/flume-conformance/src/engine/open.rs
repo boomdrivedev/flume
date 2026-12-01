@@ -430,7 +430,7 @@ fn two_askings(_: &()) -> Outcome {
     world.host.set_stream("work", Some(Stream::default()));
     let id = fix_begun(&world, "one")?;
     let before = world.held(&id);
-    let places = world.store.places();
+    let places = world.places();
     world.host.log.clear();
     world.store.log.clear();
     world.terminal.log.clear();
@@ -440,7 +440,7 @@ fn two_askings(_: &()) -> Outcome {
     ensure_eq!(world.window.log.count("show"), 2, "the window's shows");
     ensure_eq!(world.window.windows().len(), 2, "the windows opened");
     ensure_eq!(world.held(&id), before, "the place's held state");
-    ensure_eq!(world.store.places(), places, "the places the store holds");
+    ensure_eq!(world.places(), places, "the places the store holds");
     ensure_eq!(
         world.store.log.calls(),
         Vec::<String>::new(),

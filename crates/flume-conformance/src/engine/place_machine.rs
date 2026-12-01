@@ -1,0 +1,788 @@
+//! Each place as a state machine built from its events, over the fakes
+//! (each-place-is-a-state-machine-built-from-its-events): the world drives
+//! `ask`, `react`, `run_effect` and `conclude` in one thread as flume host
+//! drives them in tasks (design 4, 7, 13). Each scenario is the
+//! `place-machine`, `drive-stores` or `seam-fakes` delta's of its name.
+
+use super::settling::{deliver_fix, fix_begun};
+use super::world::*;
+use crate::{ensure, ensure_eq, Outcome, Scenario};
+use flume_core::{Asked, Request, Retry};
+use flume_seams::*;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+pub fn scenarios() -> Vec<Scenario<()>> {
+    vec![
+        Scenario {
+            name: "place machine: read again from its events, a core built afresh over the same drive store reads the place as it stood, and the store holds no document of it",
+            cites: &["73", "74", "77", "102"],
+            run: read_again_from_its_events,
+        },
+        Scenario {
+            name: "place machine: the launch's request first, committed before the place seam makes the worktree",
+            cites: &["2", "17", "75", "76"],
+            run: the_launchs_request_first,
+        },
+        Scenario {
+            name: "place machine: a make that fails is refused naming the location, its events its request, the make begun and the make's failure",
+            cites: &["2", "17", "76"],
+            run: a_make_that_fails,
+        },
+        Scenario {
+            name: "place machine: a launch's materials, named by digest in its request and held in the place's folder, no event holding the location or the kind's prompts",
+            cites: &["21", "62", "123"],
+            run: a_launchs_materials,
+        },
+        Scenario {
+            name: "place machine: a refused commit refuses a retry naming the store's words, the terminal opening nothing and the place as before",
+            cites: &["49", "75", "103"],
+            run: a_refused_commit,
+        },
+        Scenario {
+            name: "place machine: done of a place that lands is refused naming the place, and the drive store takes no event",
+            cites: &["114", "61"],
+            run: done_of_a_place_that_lands,
+        },
+        Scenario {
+            name: "place machine: a drop repeated answers as the first did, and the drive store takes no event for it",
+            cites: &["52", "63", "75"],
+            run: a_drop_repeated,
+        },
+        Scenario {
+            name: "place machine: one retry asked twice under one id commits one request, opens one agent, and answers alike",
+            cites: &["49", "75"],
+            run: one_retry_asked_twice,
+        },
+        Scenario {
+            name: "place machine: an agent started, its start begun with its identity before its agent started, one agent opened",
+            cites: &["33", "35", "48"],
+            run: an_agent_started,
+        },
+        Scenario {
+            name: "place machine: a restart while an agent starts commits the agent started under the start's identity, and opens no second agent",
+            cites: &["74", "77"],
+            run: a_restart_while_an_agent_starts,
+        },
+        Scenario {
+            name: "place machine: an outcome leads on, a fix's code delivered and the reaction beginning its submission with no other ask",
+            cites: &["111", "117"],
+            run: an_outcome_leads_on,
+        },
+        Scenario {
+            name: "place machine: tidied with an end pending, the place given tidied until the end is delivered, then removed, its events kept",
+            cites: &["43", "62"],
+            run: tidied_with_an_end_pending,
+        },
+        Scenario {
+            name: "drive stores: every place in one store, flume_local",
+            cites: &["102", "104"],
+            run: every_place_in_one_store,
+        },
+        Scenario {
+            name: "drive stores: a stop-short asked and answered, the store giving the question with its words and then its answer and who gave it",
+            cites: &["41", "42"],
+            run: a_stop_short_asked_and_answered,
+        },
+        Scenario {
+            name: "drive stores: a statechart decision, the store giving the decision by its id and then the answer taken for it",
+            cites: &["130", "176"],
+            run: a_statechart_decision,
+        },
+        Scenario {
+            name: "drive stores: a delivered stage and a landing, each end kept once by the key status gives it",
+            cites: &["43", "74"],
+            run: ends_kept_once,
+        },
+        Scenario {
+            name: "drive stores: a refused place before a good one, the first's act refused naming it and the second's retry committed",
+            cites: &["75", "103"],
+            run: a_refused_place_before_a_good_one,
+        },
+        Scenario {
+            name: "seam fakes: a place set up by its events, its launch's request, its make begun and its place made, read live",
+            cites: &["102", "106"],
+            run: a_place_set_up_by_its_events,
+        },
+        Scenario {
+            name: "seam fakes: a place's commits refused, nothing of it committed and nothing acting on its failed submission until its commits are taken again",
+            cites: &["75", "103", "112"],
+            run: a_places_commits_refused,
+        },
+    ]
+}
+
+/// The names of the place's events, in order.
+fn names(world: &World, id: &PlaceId) -> Vec<&'static str> {
+    world.drive.names(&world.store_id(id))
+}
+
+/// The place's events.
+fn events(world: &World, id: &PlaceId) -> Result<Vec<Event>, String> {
+    world.drive.events(&world.store_id(id))
+}
+
+/// A request with the id `n`, 32 hexadecimal digits.
+fn asked(n: u32, request: Request) -> Asked {
+    Asked {
+        id: format!("{n:032x}"),
+        request,
+    }
+}
+
+fn read_again_from_its_events(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code once begun"
+    );
+    let before = world.held(&id).ok_or("no place")?;
+    let read = world
+        .engine()
+        .held(&id)
+        .ok_or("a core built afresh reads no place")?;
+    ensure_eq!(read, before, "the place a core built afresh reads");
+    ensure!(
+        world
+            .store
+            .every_text()
+            .iter()
+            .all(|text| serde_json::from_str::<HeldState>(text).is_err()),
+        "the store holds a document of the place"
+    );
+    Ok(())
+}
+
+fn the_launchs_request_first(_: &()) -> Outcome {
+    let world = World::new();
+    let made = Arc::new(AtomicUsize::new(usize::MAX));
+    {
+        let (place, made) = (world.place.clone(), made.clone());
+        world.drive.before_next_commit(move || {
+            made.store(place.log.count("make"), Ordering::SeqCst);
+        });
+    }
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    ensure_eq!(
+        made.load(Ordering::SeqCst),
+        0,
+        "the makes before the first commit"
+    );
+    ensure_eq!(
+        names(&world, &id).first().copied(),
+        Some("v1.LaunchAsked"),
+        "the place's first event"
+    );
+    ensure_eq!(world.place.log.count("make"), 1, "the makes");
+    Ok(())
+}
+
+fn a_make_that_fails(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    world.place.occupy(&id.0);
+    let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure!(
+        reason.contains(&id.0),
+        "the refusal names not the location: {reason}"
+    );
+    let gone = world
+        .engine
+        .every_place()
+        .into_iter()
+        .find(|held| held.place.id == id)
+        .ok_or("the store gives no place")?;
+    ensure_eq!(
+        world.drive.names(gone.store_id().ok_or("no trace")?),
+        vec!["v1.LaunchAsked", "v1.EffectBegun", "v1.EffectFailed"],
+        "the place's events"
+    );
+    Ok(())
+}
+
+/// Every text the event's JSON holds, at any depth.
+fn texts(value: &Value, into: &mut Vec<String>) {
+    match value {
+        Value::String(text) => into.push(text.clone()),
+        Value::Array(items) => items.iter().for_each(|item| texts(item, into)),
+        Value::Object(fields) => fields.values().for_each(|field| texts(field, into)),
+        _ => {}
+    }
+}
+
+fn a_launchs_materials(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let events = events(&world, &id)?;
+    let request = events.first().ok_or("no event")?.json();
+    let digest = request["record"]["materials"]
+        .as_str()
+        .ok_or("the request names no material")?
+        .to_string();
+    ensure!(
+        is_digest(&digest),
+        "the material's name is no digest: {digest}"
+    );
+    ensure!(
+        world
+            .store
+            .materials(&world.store_id(&id))
+            .contains(&digest),
+        "the place's folder holds no material {digest}"
+    );
+    let held = world.held(&id).ok_or("no place")?;
+    let prompt = held.place.materials.kind.stages[0].prompt.clone();
+    let mut every = vec![];
+    for event in &events {
+        texts(&event.json(), &mut every);
+    }
+    ensure!(
+        every.iter().all(|text| !text.contains(&id.0)),
+        "an event holds the location {id}"
+    );
+    ensure!(
+        prompt.len() < 8 || every.iter().all(|text| !text.contains(&prompt)),
+        "an event holds the kind's prompt"
+    );
+    Ok(())
+}
+
+fn a_refused_commit(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "code once its agent was lost"
+    );
+    let before = world.held(&id).ok_or("no place")?;
+    let opens = world.terminal.log.count("open");
+    world.drive.refuse_next("the disk is full");
+    let answer = world.engine.ask(&asked(
+        7,
+        Request::Retry {
+            place: id.clone(),
+            target: Retry::Current,
+            words: None,
+            force: false,
+            answering: Default::default(),
+        },
+    ));
+    let reason = refused(&answer)?;
+    ensure!(
+        reason.contains("the disk is full"),
+        "the refusal names not the store's words: {reason}"
+    );
+    ensure_eq!(world.terminal.log.count("open"), opens, "agents opened");
+    ensure_eq!(world.held(&id), Some(before), "the place");
+    Ok(())
+}
+
+fn done_of_a_place_that_lands(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let commits = world.drive.commits().len();
+    let answer = world.engine.ask(&asked(
+        8,
+        Request::Done {
+            place: id.clone(),
+            force: false,
+        },
+    ));
+    let reason = refused(&answer)?;
+    ensure!(
+        reason.contains(&id.0),
+        "the refusal names not the place: {reason}"
+    );
+    ensure_eq!(world.drive.commits().len(), commits, "the commits asked");
+    Ok(())
+}
+
+fn a_drop_repeated(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    // A place whose end stands pending is kept tidied, so the second drop
+    // reads it.
+    let drop = |n| {
+        world.engine.ask(&asked(
+            n,
+            Request::Drop {
+                place: id.clone(),
+                force: true,
+            },
+        ))
+    };
+    let first = drop(9);
+    ensure!(first.refusal().is_none(), "the drop was refused: {first:?}");
+    let commits = world.drive.taken().len();
+    let second = drop(10);
+    ensure_eq!(
+        second.refusal().is_none(),
+        first.refusal().is_none(),
+        "the second answer as the first"
+    );
+    ensure_eq!(
+        world.drive.taken().len(),
+        commits,
+        "the commits taken for the second drop"
+    );
+    Ok(())
+}
+
+fn one_retry_asked_twice(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(&id);
+    let opens = world.terminal.log.count("open");
+    let retry = asked(
+        11,
+        Request::Retry {
+            place: id.clone(),
+            target: Retry::Current,
+            words: None,
+            force: false,
+            answering: Default::default(),
+        },
+    );
+    let first = world.engine.ask(&retry);
+    ensure!(
+        first.refusal().is_none(),
+        "the retry was refused: {first:?}"
+    );
+    let second = world.engine().ask(&retry);
+    ensure_eq!(second, first, "the two answers");
+    ensure_eq!(
+        names(&world, &id)
+            .iter()
+            .filter(|name| **name == "v1.RetryAsked")
+            .count(),
+        1,
+        "the retry's requests committed"
+    );
+    ensure_eq!(world.terminal.log.count("open"), opens + 1, "agents opened");
+    Ok(())
+}
+
+fn an_agent_started(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let events = events(&world, &id)?;
+    let identity = World::identity("fix", "one", "code", 1);
+    let begun = events
+        .iter()
+        .position(|event| {
+            event.name() == "v1.EffectBegun"
+                && event.json()["effect"]["act"] == "start"
+                && event.json()["effect"]["identity"]
+                    == serde_json::to_value(&identity).unwrap_or_default()
+        })
+        .ok_or("no start begun with its identity")?;
+    let started = events
+        .iter()
+        .position(|event| event.name() == "v1.AgentStarted")
+        .ok_or("no agent started")?;
+    ensure!(begun < started, "the agent started before its start began");
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    Ok(())
+}
+
+fn a_restart_while_an_agent_starts(_: &()) -> Outcome {
+    let world = World::new();
+    // flume stops after the terminal opened the agent and before its
+    // outcome was committed.
+    world
+        .drive
+        .refuse_next_named("v1.AgentStarted", "flume host stopped");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    let open = world.held(&id).ok_or("no place")?.effects;
+    ensure!(
+        open.values()
+            .any(|effect| matches!(effect.act, EffectAct::Start { .. })),
+        "the start is no effect open: {open:?}"
+    );
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened before");
+    // A core built afresh over the same drive store reacts to the place.
+    world.drive_place(&id);
+    ensure_eq!(
+        names(&world, &id)
+            .iter()
+            .filter(|name| **name == "v1.AgentStarted")
+            .count(),
+        1,
+        "the agent started, committed once"
+    );
+    ensure!(
+        world.held(&id).ok_or("no place")?.effects.is_empty(),
+        "an effect left open"
+    );
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    Ok(())
+}
+
+fn an_outcome_leads_on(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    let before = names(&world, &id).len();
+    world.drive_place(&id);
+    let events = events(&world, &id)?;
+    ensure!(
+        events[before..].iter().any(|event| {
+            event.name() == "v1.EffectBegun" && event.json()["effect"]["act"] == "submit"
+        }),
+        "the reaction began no submission: {:?}",
+        names(&world, &id)
+    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    Ok(())
+}
+
+fn tidied_with_an_end_pending(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let store_id = world.store_id(&id);
+    let dropped = world.engine.drop_place(&id, true);
+    ensure!(
+        dropped.refusal().is_none(),
+        "the drop was refused: {dropped:?}"
+    );
+    world.settle(&id);
+    let tidied = world
+        .engine
+        .every_place()
+        .into_iter()
+        .find(|held| held.store_id() == Some(store_id.as_str()))
+        .ok_or("the store gives the place no more while its end is pending")?;
+    ensure!(
+        matches!(tidied.phase, Phase::Tidied { .. }),
+        "the place is not tidied: {:?}",
+        tidied.phase
+    );
+    world.confirm_all();
+    world.engine().settle(None);
+    ensure!(
+        world
+            .engine
+            .every_place()
+            .iter()
+            .all(|held| held.store_id() != Some(store_id.as_str())),
+        "the store gives the place once its end was delivered"
+    );
+    ensure_eq!(
+        world.drive.names(&store_id).last().copied(),
+        Some("v1.PlaceRemoved"),
+        "the place's last event"
+    );
+    ensure_eq!(
+        world.drive.names(&store_id).first().copied(),
+        Some("v1.LaunchAsked"),
+        "the place's first event, kept"
+    );
+    Ok(())
+}
+
+fn every_place_in_one_store(_: &()) -> Outcome {
+    let world = World::new();
+    world.git.init("/second", "main");
+    world.kinds.set_binding(
+        "/second",
+        Binding {
+            place: Some("trees".into()),
+            change: None,
+            merge_queue: Some("queue".into()),
+        },
+    );
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let mut other = launch("fix", "two", Some("x"));
+    other.repository = "/second".into();
+    launched(&world.engine.launch(&other))?;
+    ensure_eq!(world.drive.id(), "flume_local", "the store's id");
+    ensure_eq!(world.engine.every_place().len(), 2, "the places it holds");
+    Ok(())
+}
+
+fn a_stop_short_asked_and_answered(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let who = World::identity("fix", "one", "code", 1);
+    let secret = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("no start")?
+        .secret
+        .value()
+        .0
+        .clone();
+    let said = world.engine().needs(
+        &who.to_string(),
+        &secret,
+        "Which store keeps the rules?",
+        StopKind::NeedsAnswer,
+    );
+    ensure!(said.refusal().is_none(), "the stop-short: {said:?}");
+    world.settle(&id);
+    let question = |world: &World| -> Result<EndHeld, String> {
+        world
+            .drive
+            .place(&world.store_id(&id))?
+            .ok_or("no place")?
+            .ends
+            .into_iter()
+            .find(|end| {
+                matches!(&end.of, EndOf::Stage { end, .. } if end.words.as_deref() == Some("Which store keeps the rules?"))
+            })
+            .ok_or_else(|| "the store gives no question".to_string())
+    };
+    ensure_eq!(
+        question(&world)?.answer,
+        None,
+        "the question's answer at first"
+    );
+    let retried = world.engine.retry_answering(
+        &id,
+        Retry::Current,
+        Some("Both".into()),
+        false,
+        &flume_core::Answering {
+            key: None,
+            by: Some("ops".into()),
+        },
+    );
+    ensure!(
+        retried.refusal().is_none(),
+        "the answer was refused: {retried:?}"
+    );
+    let answer = question(&world)?
+        .answer
+        .ok_or("the store gives no answer")?;
+    ensure_eq!(
+        (answer.words.as_str(), answer.by.as_deref()),
+        ("Both", Some("ops")),
+        "the answer and who gave it"
+    );
+    Ok(())
+}
+
+fn a_statechart_decision(_: &()) -> Outcome {
+    let world = World::new();
+    let id = super::statecharts::to_decision(&world)?;
+    let store_id = world.store_id(&id);
+    let chart = |world: &World| -> Result<ChartHeld, String> {
+        world
+            .drive
+            .place(&store_id)?
+            .ok_or("no place")?
+            .chart
+            .ok_or_else(|| "the store gives no statechart".to_string())
+    };
+    let standing = chart(&world)?;
+    ensure!(
+        standing
+            .decisions
+            .iter()
+            .any(|decision| decision.region == "main"),
+        "the store gives no decision at main: {:?}",
+        standing.decisions
+    );
+    ensure!(
+        standing.answers.is_empty(),
+        "an answer before any was given"
+    );
+    let answer = world.engine.answer_decision(&id, "main", "retry", "ops");
+    ensure!(
+        answer.refusal().is_none(),
+        "the answer was refused: {answer:?}"
+    );
+    let answered = chart(&world)?;
+    let given = answered
+        .answers
+        .iter()
+        .find(|given| given.region == "main")
+        .ok_or("the store gives no answer at main")?;
+    ensure_eq!(
+        (given.answer.as_str(), given.by.as_str()),
+        ("retry", "ops"),
+        "the answer and who gave it"
+    );
+    ensure!(
+        world.drive.names(&store_id).contains(&"v1.AnswerGiven"),
+        "no answer's request committed"
+    );
+    Ok(())
+}
+
+fn ends_kept_once(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let store_id = world.store_id(&id);
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    world.engine().settle(None);
+    world.engine().settle(None);
+    let recorded: Vec<String> = world
+        .drive
+        .events(&store_id)?
+        .iter()
+        .filter(|event| event.name() == "v1.EndRecorded")
+        .filter_map(|event| event.json()["key"].as_str().map(str::to_string))
+        .collect();
+    for key in ["stage/code/1/delivered", "submission/1/landed"] {
+        ensure_eq!(
+            recorded.iter().filter(|recorded| *recorded == key).count(),
+            1,
+            format!("the end {key} recorded: {recorded:?}")
+        );
+    }
+    Ok(())
+}
+
+fn a_refused_place_before_a_good_one(_: &()) -> Outcome {
+    let world = World::new();
+    let first = fix_begun(&world, "one")?;
+    let second = fix_begun(&world, "two")?;
+    for (id, name) in [(&first, "one"), (&second, "two")] {
+        world
+            .terminal
+            .kill(&World::identity("fix", name, "code", 1));
+        world.settle(id);
+    }
+    world.drive.refuse_place(
+        &world.store_id(&first),
+        Some("its folder cannot be written"),
+    );
+    let refused_answer = world.engine.retry(&first, Retry::Current, None, false);
+    let reason = refused(&refused_answer)?;
+    ensure!(
+        reason.contains(&world.store_id(&first)),
+        "the refusal names not the first place: {reason}"
+    );
+    let opens = world.terminal.log.count("open");
+    let retried = world.engine.retry(&second, Retry::Current, None, false);
+    ensure!(
+        retried.refusal().is_none(),
+        "the second's retry: {retried:?}"
+    );
+    ensure_eq!(world.terminal.log.count("open"), opens + 1, "agents opened");
+    ensure!(
+        names(&world, &second).contains(&"v1.RetryAsked"),
+        "the second's retry committed nothing"
+    );
+    Ok(())
+}
+
+fn a_place_set_up_by_its_events(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "set");
+    let mut held = crate::scenario::sample_held(&id, REPOSITORY);
+    held.phase = Phase::Making {
+        by: "launch".into(),
+    };
+    let store_id = digest_of(id.0.as_bytes())[..32].to_string();
+    held.trace = Some(TraceHeld {
+        trace: store_id.clone(),
+        span: "b7ad6b7169203331".into(),
+        from: 1,
+        ended: None,
+    });
+    let mut materials = held.place.materials.clone();
+    held.each_material(&mut |slot| {
+        let _ = world.store.write_material(&store_id, &slot.slot_bytes());
+    });
+    let _ = &mut materials;
+    let mut fields = serde_json::Map::new();
+    fields.insert("request".into(), json!(format!("{:032x}", 1)));
+    fields.insert("by".into(), json!("launch"));
+    fields.insert(
+        "record".into(),
+        serde_json::to_value(&held.place).map_err(|why| why.to_string())?,
+    );
+    fields.insert("priority".into(), json!(0));
+    fields.insert("stall_after".into(), json!(STALL_AFTER));
+    let parts = Parts {
+        trace: held.trace.clone(),
+        ..Parts::default()
+    };
+    let launch = place_event("v1.LaunchAsked", &store_id, 1, fields, &parts)?;
+    let mut begun = serde_json::Map::new();
+    begun.insert("effect".into(), json!({"act": "make", "key": "make/2"}));
+    let make = place_event("v1.EffectBegun", &store_id, 2, begun, &Parts::default())?;
+    let mut ended = serde_json::Map::new();
+    ended.insert("effect".into(), json!("make/2"));
+    let made = place_event(
+        "v1.PlaceMade",
+        &store_id,
+        3,
+        ended,
+        &Parts {
+            phase: Some(Phase::Live),
+            ..Parts::default()
+        },
+    )?;
+    world.drive.commit(&[launch, make, made])?;
+    let read = world.engine().held(&id).ok_or("the core reads no place")?;
+    ensure_eq!(read.phase, Phase::Live, "the place's phase");
+    ensure!(read.effects.is_empty(), "an effect open");
+    ensure_eq!(
+        read.place.materials.brief.as_deref(),
+        Some("mend it"),
+        "its brief"
+    );
+    Ok(())
+}
+
+fn a_places_commits_refused(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    let store_id = world.store_id(&id);
+    world.queue.decide(
+        REPOSITORY,
+        "fix/one",
+        flume_fakes::Plan::Fail("check x failed".into()),
+    );
+    let events = world.drive.names(&store_id).len();
+    world
+        .drive
+        .refuse_place(&store_id, Some("its folder cannot be written"));
+    let opens = world.terminal.log.count("open");
+    world.settle(&id);
+    ensure_eq!(
+        world.drive.names(&store_id).len(),
+        events,
+        "the place's events while its commits are refused"
+    );
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        opens,
+        "agents opened while its commits are refused"
+    );
+    world.drive.refuse_place(&store_id, None);
+    world.settle(&id);
+    ensure!(
+        world.drive.names(&store_id).len() > events,
+        "the next settle acted on nothing"
+    );
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        opens + 1,
+        "the fix round's agent, once its commits are taken"
+    );
+    Ok(())
+}

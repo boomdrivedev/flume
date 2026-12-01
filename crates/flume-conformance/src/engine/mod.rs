@@ -11,7 +11,6 @@ pub mod batches;
 pub mod caller_acts;
 pub mod caller_waits;
 pub mod carried_conversations;
-pub mod drive_store;
 pub mod end_delivery;
 pub mod held_state;
 pub mod hibernation;
@@ -27,6 +26,7 @@ pub mod open;
 pub mod open_sessions;
 pub mod own_settings;
 pub mod place_line;
+pub mod place_machine;
 pub mod place_status;
 pub mod places;
 pub mod relay;
@@ -52,6 +52,7 @@ use crate::Scenario;
 /// Every engine scenario.
 pub fn scenarios() -> Vec<Scenario<()>> {
     let mut every = vec![];
+    every.extend(place_machine::scenarios());
     every.extend(held_state::scenarios());
     every.extend(launching::scenarios());
     every.extend(settling::scenarios());

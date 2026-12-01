@@ -79,12 +79,7 @@ impl Engine {
                 }
                 named
             }
-            None => self
-                .store
-                .read_every()
-                .into_iter()
-                .map(|read| read.state)
-                .collect(),
+            None => self.read_every().into_iter().collect(),
         };
         let owing = self.owing();
         let mut submissions = self.submissions(&held);
@@ -112,15 +107,15 @@ impl Engine {
     /// deliveries, gives them (43, 56; weir 104, 106; core.15).
     pub(crate) fn expired(&self, owing: &Owing) -> Vec<ExpiredEnd> {
         let mut expired = vec![];
-        for read in self.store.read_every() {
-            let place = &read.state.place;
-            for end in &read.state.ends {
+        for read in self.read_every() {
+            let place = &read.place;
+            for end in &read.ends {
                 let Some(delivery) = end.delivery(place, owing) else {
                     continue;
                 };
                 for owed in delivery.owed.iter().filter(|owed| owed.expired) {
                     expired.push(ExpiredEnd {
-                        place: PlaceId::new(place.location.clone()),
+                        place: PlaceId::new(place.materials.location.clone()),
                         key: end.of.end_key(),
                         delivery: delivery.key.clone(),
                         recipient: owed.recipient.clone(),
@@ -141,10 +136,10 @@ impl Engine {
         let mut asks: Vec<Ask> = vec![];
         for (at, held) in held.iter().enumerate() {
             let place = &held.place;
-            let Some(profile) = place.binding.merge_queue.as_ref() else {
+            let Some(profile) = place.materials.binding.merge_queue.as_ref() else {
                 continue;
             };
-            if !place.kind.lands || !reads_facts(held) {
+            if !place.materials.kind.lands || !reads_facts(held) {
                 continue;
             }
             let Ok(Bound {
@@ -157,11 +152,11 @@ impl Engine {
             let branch = (at, place.branch.clone());
             match asks
                 .iter_mut()
-                .find(|ask| ask.repository == place.repository && &ask.profile == profile)
+                .find(|ask| ask.repository == place.materials.repository && &ask.profile == profile)
             {
                 Some(ask) => ask.places.push(branch),
                 None => asks.push(Ask {
-                    repository: place.repository.clone(),
+                    repository: place.materials.repository.clone(),
                     profile: profile.clone(),
                     queue,
                     places: vec![branch],
@@ -215,7 +210,7 @@ impl Engine {
         let with_start = current.filter(|index| {
             held.stages[*index].start.is_some() && !held.declared(*index).conversation
         });
-        let base = base_place(&place.kind);
+        let base = base_place(&place.materials.kind);
         let facts = bound
             .as_ref()
             .filter(|_| read_facts && !base)
@@ -257,7 +252,7 @@ impl Engine {
             .map(|(index, start)| {
                 let reading = self.read_agent(&place.id, start);
                 cannot_read.extend(reading.unread());
-                let folder = self.store.folder(&place.id);
+                let folder = self.folder(&place.id);
                 let mut last_words = None;
                 let mut notes = vec![];
                 let mut read_back = false;
@@ -313,7 +308,7 @@ impl Engine {
                     stage: held.declared(index).name.clone(),
                     program: start.program.clone(),
                     settings: AgentSettings {
-                        settings: start.settings.clone(),
+                        settings: start.settings.value().clone(),
                         env: start
                             .from
                             .keys()
@@ -330,7 +325,10 @@ impl Engine {
                     past_limit: start.past_limit,
                     screen: starting.then(|| self.agent_on(start).screen()).flatten(),
                     dialog: start.dialog.as_ref().map(|dialog| dialog.words.clone()),
-                    printed: start.printed.clone(),
+                    printed: start
+                        .printed
+                        .as_ref()
+                        .map(|printed| printed.value().clone()),
                     last_words,
                     notes,
                     mode,
@@ -356,10 +354,11 @@ impl Engine {
         let line = Engine::place_line(held, change, asking, on_branch_count, None);
         let waiting = waiting_now(held, on_branch_count);
         let waits_on = waits_on(held, &line.state, on_branch_count);
-        let submission = match (&bound, place.kind.lands) {
+        let submission = match (&bound, place.materials.kind.lands) {
             (Some(bound), true) if read_facts => bound.merge_queue.as_ref().map(|queue| {
-                let across = submission
-                    .unwrap_or_else(|| queue.read_submission(&place.repository, &place.branch));
+                let across = submission.unwrap_or_else(|| {
+                    queue.read_submission(&place.materials.repository, &place.branch)
+                });
                 if let SubmissionRead::CouldNotRead { reason } = &across.read {
                     cannot_read.push(format!("the merge queue: {reason}"));
                 }
@@ -393,7 +392,9 @@ impl Engine {
             }),
             _ => None,
         };
-        if reads_change(&place.kind) && bound.as_ref().is_some_and(|bound| bound.change.is_none()) {
+        if reads_change(&place.materials.kind)
+            && bound.as_ref().is_some_and(|bound| bound.change.is_none())
+        {
             cannot_read.push("the change: no change profile is bound".into());
         }
         let stages: Vec<StageStatus> = held
@@ -432,22 +433,23 @@ impl Engine {
         PlaceStatus {
             place: place.id.clone(),
             store_id: crate::drive::store_id(held.trace.as_ref()),
-            repository: place.repository.clone(),
+            repository: place.materials.repository.clone(),
             address: place.address.clone(),
             kind: place.kind.name.clone(),
             version: place.kind.version,
             declared: place.declared,
             identity: place
+                .materials
                 .kind_from
                 .as_ref()
                 .map(|from| from.identity.spelled.clone()),
-            kind_from: place.kind_from.clone(),
+            kind_from: place.materials.kind_from.clone(),
             name: place.name.clone(),
             branch: place.branch.clone(),
             base: place.base.clone(),
             base_from: place.base_from,
             mark: place.mark.clone(),
-            lands: place.kind.lands,
+            lands: place.materials.kind.lands,
             phase: held.phase.clone(),
             readiness: held.readiness.clone(),
             stages,
@@ -485,11 +487,14 @@ impl Engine {
             waits_on,
             worktree: base.then_some(false),
             on_branch,
-            fix_kind: place.fixes_as.clone(),
-            fix_limit: place
-                .fixes_as
-                .as_ref()
-                .map(|_| place.kind.fix_limit.unwrap_or(self.defaults.send_backs)),
+            fix_kind: place.materials.fixes_as.clone(),
+            fix_limit: place.materials.fixes_as.as_ref().map(|_| {
+                place
+                    .materials
+                    .kind
+                    .fix_limit
+                    .unwrap_or(self.defaults.send_backs)
+            }),
             forecast: held.forecast.clone(),
             fixes: held.fixes.clone(),
             fix_of: place.fix_of.clone(),
@@ -507,7 +512,7 @@ impl Engine {
             .checkouts
             .iter()
             .map(|checkout| CheckoutStatus {
-                repository: checkout.repository.clone(),
+                repository: checkout.repository.value().clone(),
                 address: checkout.address.clone(),
                 folder: checkout.folder.clone(),
                 base: checkout.base.clone(),
@@ -516,11 +521,13 @@ impl Engine {
                 base_from: checkout.base_from,
                 unmoved: checkout.unmoved.clone(),
                 read: match bound {
-                    Some(bound) => bound.place.read(&checkout.place_ref(&place.location)),
+                    Some(bound) => bound
+                        .place
+                        .read(&checkout.place_ref(&place.materials.location)),
                     None => PlaceRead::CouldNotRead {
                         reason: format!(
                             "{} binds no place seam flume could read",
-                            place.repository
+                            place.materials.repository
                         ),
                     },
                 },
@@ -607,9 +614,9 @@ impl Engine {
         let change = self.bound(place).ok()?.change?;
         let head = self
             .history
-            .head(&place.repository, &place.branch)
+            .head(&place.materials.repository, &place.branch)
             .unwrap_or_else(|| place.base_revision.clone());
-        match change.read_change(&place.repository, &head, &place.name) {
+        match change.read_change(&place.materials.repository, &head, &place.name) {
             ChangeRead::Read { facts } => group_status(held, index, &facts),
             ChangeRead::CouldNotRead { .. } => None,
         }
@@ -733,7 +740,7 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
         return None;
     }
     let place = &held.place;
-    if base_place(&place.kind) {
+    if base_place(&place.materials.kind) {
         return base_waiting_on(held, on_branch.unwrap_or(0));
     }
     if held.chart.is_some() {
@@ -819,7 +826,7 @@ pub(crate) fn waiting_on(held: &HeldState, on_branch: Option<usize>) -> Option<W
     let stage = &held.stages[index];
     match stage.state {
         StageState::Delivered | StageState::Finished if index == last => {
-            if !place.kind.lands {
+            if !place.materials.kind.lands {
                 waits(Act::Done, None, Waits::Delivered, stage.since, None)
             } else if let Some(hold) = held.submission_hold().filter(|_| submission.due) {
                 waits(
@@ -844,7 +851,7 @@ impl Engine {
     /// it cannot be; none for a simple kind's place (56, 175, 176).
     fn chart_status(&self, held: &HeldState, cannot_read: &mut Vec<String>) -> Option<ChartStatus> {
         let chart = held.chart.as_ref()?;
-        let statechart = held.place.kind.statechart.as_ref()?;
+        let statechart = held.place.materials.kind.statechart.as_ref()?;
         let charts = match self
             .resolver
             .kinds()
@@ -989,7 +996,7 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
     }
     // A run over whose kind lands nothing waits on its caller's done (114,
     // 130).
-    (chart.over && !held.place.kind.lands).then(|| WaitingOn {
+    (chart.over && !held.place.materials.kind.lands).then(|| WaitingOn {
         act: Act::Done,
         stage: None,
         why: Waits::Delivered,

@@ -10,7 +10,7 @@ use flume::profiles::drive::livestore::{LiveStoreDrive, CLIENT_ID, LEADER_LOCK, 
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, DriveStoreHarness};
 use flume_seams::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
@@ -139,29 +139,12 @@ async fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     tasks.wait().await;
 }
 
-/// A place launched, as `PlaceFacts` gives it.
-fn a_place(id: &str) -> PlaceFacts {
-    PlaceFacts::launched(
-        id,
-        None,
-        LaunchFacts {
-            name: "store-drives".into(),
-            kind: "fix".into(),
-            version: 2,
-            identity: None,
-            repository: Some("madswan/atlas".into()),
-            branch: "fix/store-drives".into(),
-            base: "main".into(),
-            lands: true,
-            stream: "default".into(),
-            mark: None,
-            stages: vec!["code".into()],
-            launched_at: None,
-        },
-    )
-}
-
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
+
+/// The launch's request of the place `PLACE`.
+fn a_place() -> Event {
+    drive::launched(PLACE, None)
+}
 
 #[tokio::test(start_paused = true)]
 async fn a_drives_store_is_a_folder_with_no_backend() {
@@ -172,9 +155,7 @@ async fn a_drives_store_is_a_folder_with_no_backend() {
         .await
         .expect("the store opens");
     asked(&drive, |drive| {
-        drive
-            .commit(&[a_place(PLACE).launched_event()])
-            .expect("the commit")
+        drive.commit(&[a_place()]).expect("the commit")
     })
     .await;
     let folder = state.join(STORES).join("flume_local");
@@ -204,8 +185,8 @@ async fn a_drives_store_is_a_folder_with_no_backend() {
     close(drive).await;
     let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
     assert!(
-        memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
-        "the event log holds no PlaceLaunched"
+        memchr::memmem::find(&log, b"v1.LaunchAsked").is_some(),
+        "the event log holds no LaunchAsked"
     );
 }
 
@@ -217,21 +198,31 @@ async fn a_store_opened_again_keeps_its_places_and_its_client_id() {
     let drive = open(&state, &tasks, CancellationToken::new())
         .await
         .expect("the store opens");
-    let mut place = a_place(PLACE);
-    place.phase = "live".into();
-    let events = [place.launched_event(), place.phase_event()];
+    let events = [a_place(), drive::make_begun(PLACE), drive::made(PLACE)];
+    let committed = events.clone();
     asked(&drive, move |drive| {
-        drive.commit(&events).expect("the commit")
+        drive.commit(&committed).expect("the commit")
     })
     .await;
     let client = drive.client_id().to_string();
-    let before = asked(&drive, |drive| drive.places().expect("the places")).await;
-    assert_eq!(before, vec![place]);
+    let read = |drive: &LiveStoreDrive| {
+        (
+            drive.places().expect("the places"),
+            drive.events(PLACE).expect("the events"),
+            drive
+                .at(&drive.places().expect("the places")[0].place.location_digest)
+                .expect("the place at its location"),
+        )
+    };
+    let before = asked(&drive, read).await;
+    assert_eq!(before.0, vec![HeldState::of(&events).expect("the place")]);
+    assert_eq!(before.1, events.to_vec());
+    assert_eq!(before.2.as_deref(), Some(PLACE));
     close(drive).await;
     let again = open(&state, &tasks, CancellationToken::new())
         .await
         .expect("the store opens again");
-    let after = asked(&again, |drive| drive.places().expect("the places again")).await;
+    let after = asked(&again, read).await;
     assert_eq!(after, before);
     assert_eq!(again.client_id(), client);
     close(again).await;
@@ -252,9 +243,7 @@ async fn a_second_leader_is_refused() {
     let folder = state.join(STORES).join("flume_local");
     assert!(refused.contains(&folder.display().to_string()), "{refused}");
     let places = asked(&first, |drive| {
-        drive
-            .commit(&[a_place(PLACE).launched_event()])
-            .expect("the first still commits");
+        drive.commit(&[a_place()]).expect("the first still commits");
         drive.places().expect("the places")
     })
     .await;
@@ -272,9 +261,7 @@ async fn the_stores_task_ends_with_its_token_and_lets_its_lock_go() {
         .await
         .expect("the store opens");
     asked(&drive, |drive| {
-        drive
-            .commit(&[a_place(PLACE).launched_event()])
-            .expect("the commit")
+        drive.commit(&[a_place()]).expect("the commit")
     })
     .await;
     // The resident's stop: its root token cancelled, and its tracker
@@ -297,88 +284,209 @@ async fn the_stores_task_ends_with_its_token_and_lets_its_lock_go() {
     close(again).await;
 }
 
-/// The examples of each event of version 1, by its name.
-fn examples(event: &str) -> Vec<Value> {
-    let file = flume_events::schema::event_schema(&format!("v1.{event}")).expect("its file");
-    let schema: Value = serde_json::from_str(file.text).expect("its JSON");
-    schema["examples"].as_array().cloned().unwrap_or_default()
+/// The first example of the event `name` of version 1, with `set` over
+/// its fields.
+fn example(name: &str, set: Value) -> Event {
+    let mut example = flume_events::schema::examples(&format!("v1.{name}"))
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("no example of {name}"));
+    if let (Some(example), Value::Object(set)) = (example.as_object_mut(), set) {
+        example.extend(set);
+    }
+    Event::read(&format!("v1.{name}"), example).unwrap_or_else(|why| panic!("{name}: {why}"))
+}
+
+/// The side effect `act` begun under the key `<act>/1`, its own fields
+/// `own`.
+fn begun(act: &str, own: Value) -> Event {
+    let mut effect = json!({ "act": act, "key": format!("{act}/1") });
+    if let (Some(effect), Value::Object(own)) = (effect.as_object_mut(), own) {
+        effect.extend(own);
+    }
+    example("EffectBegun", json!({ "effect": effect }))
+}
+
+/// The examples of every event of a place, in an order the machine makes
+/// them: its launch's request, its making and its readiness, its agent's
+/// start and what is read of it, the requests of its callers, its stage's
+/// end handed on, its submission, its fixes and its branch, its ends
+/// delivered, a failed effect, its end, its tidy and its removal; each
+/// outcome after the effect it ends.
+fn a_places_life() -> Vec<Event> {
+    let start = flume_events::schema::examples("v1.EffectBegun")
+        .into_iter()
+        .find(|example| example["effect"]["act"] == "start")
+        .expect("a start's example");
+    let start = Event::read("v1.EffectBegun", start).expect("the start's example");
+    let mut life = vec![
+        example("LaunchAsked", json!({})),
+        begun("make", json!({})),
+        example("PlaceMade", json!({})),
+        begun("ready", json!({})),
+        example("ReadinessRan", json!({})),
+        start,
+        example("AgentStarted", json!({})),
+    ];
+    for name in [
+        "AgentRead",
+        "PromptReceived",
+        "AgentRecorded",
+        "AccountMoved",
+        "StartUnsettled",
+        "StartUncarried",
+        "HoldAsked",
+        "HoldLapsed",
+        "PriorityAsked",
+        "MessageAsked",
+        "NeedsSaid",
+        "WaitOpened",
+        "WaitEnded",
+        "RoleUnwoken",
+        "AnswerGiven",
+        "ChartTicked",
+        "ChartSessionsRecorded",
+        "ForecastRead",
+    ] {
+        life.push(example(name, json!({})));
+    }
+    life.extend([
+        begun("close", json!({ "stage": "code", "start": 1 })),
+        example("AgentClosed", json!({})),
+        example("EndRecorded", json!({})),
+        begun(
+            "hand",
+            json!({ "stage": "code", "start": 1, "end": "stage/code/1/delivered" }),
+        ),
+        example("WordsHanded", json!({})),
+        example("RetryAsked", json!({})),
+        example("StopAsked", json!({})),
+        example("FinishAsked", json!({})),
+        example("HibernateAsked", json!({})),
+        example("ResumeAsked", json!({})),
+        begun("submit", json!({ "submit": 1 })),
+        example("Submitted", json!({})),
+        example("SubmissionDecided", json!({})),
+        begun("confirm", json!({ "submission": 1 })),
+        example("OutcomeConfirmed", json!({})),
+        begun("launch-fix", json!({ "number": 1, "name": "spring-1" })),
+        example("FixLaunched", json!({})),
+        example("FixEnded", json!({})),
+        begun("open-branch", json!({ "branch": "fix/store-drives" })),
+        example("BranchOpened", json!({})),
+        begun("take-in", json!({})),
+        example("BaseTakenIn", json!({})),
+        begun("show", json!({})),
+        example("CluesShown", json!({})),
+        begun("wake", json!({ "address": "default/ops" })),
+        example("RoleWoken", json!({})),
+        begun(
+            "deliver",
+            json!({ "end": "stage/code/1/delivered", "recipient": "caller" }),
+        ),
+        example("EndDelivered", json!({})),
+        begun(
+            "notice",
+            json!({ "end": "stage/code/1/delivered", "recipient": "caller" }),
+        ),
+        example("EndNoticed", json!({})),
+        begun("close-branch", json!({ "branch": "fix/store-drives" })),
+        example("BranchClosed", json!({})),
+        begun("close", json!({ "stage": "code", "start": 1 })),
+        example("EffectFailed", json!({})),
+        example("DoneAsked", json!({})),
+        example("DropAsked", json!({})),
+        example("PlaceGone", json!({})),
+        example("TidyAsked", json!({})),
+        begun("tidy", json!({})),
+        example("PlaceTidied", json!({})),
+        example("PlaceRemoved", json!({})),
+    ]);
+    life
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_tables_give_what_the_events_mean() {
+    // design 9: each event committed through the profile, and the place's
+    // state its tables give held equal to the fold's of the events so far.
     let scratch = Scratch::new("drive-tables");
     let state = scratch.path("state/flume");
     let tasks = TaskTracker::new();
     let drive = open(&state, &tasks, CancellationToken::new())
         .await
         .expect("the store opens");
-    // The examples of each event, in an order the fold reads: the places
-    // launched first, then what changes them, and the place removed last.
-    let mut events = vec![];
-    for event in [
-        "PlaceLaunched",
-        "PlacePhaseChanged",
-        "StageChanged",
-        "QuestionAsked",
-        "QuestionAnswered",
-        "EndRecorded",
-        "LaunchOffered",
-        "LeaseTaken",
-        "LiveControlAsked",
-        "LiveControlAnswered",
-    ] {
-        for example in examples(event) {
-            events.push(Event::read(&format!("v1.{event}"), example).expect("an example"));
-        }
+    let life = a_places_life();
+    let names: Vec<&str> = life.iter().map(Event::name).collect();
+    for name in flume_events::schema::FILES
+        .iter()
+        .filter(|file| file.version == 1 && file.file != "shared.schema.json")
+        .map(|file| format!("v1.{}", file.file.trim_end_matches(".schema.json")))
+        .filter(|name| {
+            ![
+                "v1.LaunchOffered",
+                "v1.LeaseTaken",
+                "v1.LiveControlAsked",
+                "v1.LiveControlAnswered",
+            ]
+            .contains(&name.as_str())
+        })
+    {
+        assert!(names.contains(&name.as_str()), "the life holds no {name}");
     }
-    // A stage past the last held, and an answer to a question never asked.
-    let mut second = a_place("4bf92f3577b34da6a3ce929d0e0e4736");
-    second.stages.push(StageFacts {
-        name: "stages.test#1/1".into(),
-        state: "starting".into(),
-        starts: 1,
-        since: None,
-    });
-    events.push(second.stage_event(1));
-    events.push(
-        Event::read(
-            "v1.QuestionAnswered",
-            serde_json::json!({
-                "place": PLACE, "lease": null, "question": "never#1", "words": "retry",
-                "by": null, "at": "2026-11-30T09:31:00Z"
-            }),
-        )
-        .expect("an answer"),
-    );
-    let each = events.clone();
-    let places = asked(&drive, move |drive| {
-        for event in &each {
+    let each = life.clone();
+    asked(&drive, move |drive| {
+        for (n, event) in each.iter().enumerate() {
             drive
                 .commit(std::slice::from_ref(event))
                 .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+            assert_eq!(
+                drive.place(PLACE).expect("the place's tables"),
+                HeldState::of(&each[..=n]),
+                "the tables and the fold after {}",
+                event.name()
+            );
         }
-        drive.places().expect("the places")
+        assert_eq!(
+            drive.events(PLACE).expect("the place's events"),
+            each,
+            "the place's events in the order committed"
+        );
+        assert_eq!(drive.places().expect("the places"), vec![]);
     })
     .await;
-    assert_eq!(
-        places,
-        Places::of(&events).places(),
-        "the tables and the fold"
-    );
-    let removed = Event::read("v1.PlaceRemoved", examples("PlaceRemoved").remove(0)).unwrap();
-    let removal = removed.clone();
-    let places = asked(&drive, move |drive| {
+    close(drive).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_commit_tells_of_its_place() {
+    // design 7: each commit's places, once for each commit, whoever made
+    // it; a place no commit touched named in none.
+    let scratch = Scratch::new("drive-changes");
+    let state = scratch.path("state/flume");
+    let tasks = TaskTracker::new();
+    let drive = open(&state, &tasks, CancellationToken::new())
+        .await
+        .expect("the store opens");
+    let mut changes = drive.changes();
+    const OTHER: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+    asked(&drive, |drive| {
+        drive.commit(&[a_place()]).expect("the first commit");
+    })
+    .await;
+    assert_eq!(changes.recv().await, Some(vec![PLACE.to_string()]));
+    asked(&drive, |drive| {
         drive
-            .commit(std::slice::from_ref(&removal))
-            .expect("the removal");
-        drive.places().expect("the places")
+            .commit(&[drive::launched(OTHER, None)])
+            .expect("the other's commit");
+        drive
+            .commit(&[drive::make_begun(PLACE), drive::made(PLACE)])
+            .expect("the second commit");
     })
     .await;
-    events.push(removed);
-    assert_eq!(
-        places,
-        Places::of(&events).places(),
-        "the tables and the fold once a place is removed"
-    );
+    assert_eq!(changes.recv().await, Some(vec![OTHER.to_string()]));
+    assert_eq!(changes.recv().await, Some(vec![PLACE.to_string()]));
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    assert!(changes.try_recv().is_err(), "a change told twice");
+    drop(changes);
     close(drive).await;
 }

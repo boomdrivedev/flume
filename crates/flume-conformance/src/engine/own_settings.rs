@@ -512,7 +512,7 @@ fn a_launchs_file_read_at_the_launch(_: &()) -> Outcome {
     }
     let held = world.held(&id).ok_or("no held state")?;
     ensure_eq!(
-        held.place.every_stage.programs["agent"]
+        held.place.materials.every_stage.programs["agent"]
             .file
             .as_ref()
             .map(|file| file.keys.clone()),
@@ -1329,7 +1329,7 @@ fn a_credential_in_an_entry_no_stage_runs(_: &()) -> Outcome {
         "the refusal: {reason}"
     );
     nothing_made(&world, &World::id("fix", "one"))?;
-    ensure!(world.store.places().is_empty(), "a place held");
+    ensure!(world.places().is_empty(), "a place held");
     Ok(())
 }
 
@@ -1360,7 +1360,7 @@ fn a_named_file_not_passed(_: &()) -> Outcome {
     let id = fix_begun(&world, &launch("fix", "one", Some("mend it")))?;
     let code = World::identity("fix", "one", "code", 1);
     let command = opened(&world, &code)?;
-    let own = FakeAgent::own_file(&world.store.folder(&id), &code);
+    let own = FakeAgent::own_file(&world.folder(&id), &code);
     ensure_eq!(
         command.files.keys().collect::<Vec<_>>(),
         vec![&own],
@@ -1386,7 +1386,7 @@ fn a_scripted_way_and_a_reserved_key(_: &()) -> Outcome {
     ));
     let id = fix_begun(&world, &launch("fix", "one", Some("mend it")))?;
     let code = World::identity("fix", "one", "code", 1);
-    let file = FakeAgent::own_file(&world.store.folder(&id), &code);
+    let file = FakeAgent::own_file(&world.folder(&id), &code);
     ensure_eq!(
         world
             .store

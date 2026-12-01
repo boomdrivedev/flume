@@ -1,7 +1,8 @@
-//! flume's binary (design 16): each command builds the core over the
-//! profiles built in, asks it one act and prints its answer for a person
-//! or as JSON with `--json`, the one form every surface gives (61); the
-//! commands are under `src/commands/`.
+//! flume's binary (design 16): each command asks the host's flume host
+//! its one act, which flume host runs in the core over the profiles built
+//! in, and prints its answer for a person or as JSON with `--json`, the
+//! one form every surface gives (61; design 8); the commands are under
+//! `src/commands/`.
 
 use flume::{commands, profiles};
 use std::process::ExitCode;
@@ -20,8 +21,14 @@ mod tests {
     #[test]
     fn the_answer_is_written_as_json_and_read_back() {
         let state = std::env::temp_dir().join(format!("flume-main-{}", std::process::id()));
-        let core = core_over(&state, HostConfig::default(), None, BuiltIn::new())
-            .expect("the core over an empty state directory");
+        let core = core_over(
+            &state,
+            HostConfig::default(),
+            None,
+            BuiltIn::new(),
+            flume::profiles::unled(),
+        )
+        .expect("the core over an empty state directory");
         let answer = core.status(None);
         let _ = std::fs::remove_dir_all(&state);
         let back: Answer = serde_json::from_str(&answer.to_json()).expect("an answer's JSON");

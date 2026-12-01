@@ -17,11 +17,9 @@ use super::world::*;
 use crate::seams::kinds::entry;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Retry, Waits};
-use flume_fakes::FakeStore;
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -145,7 +143,9 @@ fn secret(world: &World, id: &PlaceId, index: usize) -> Result<Secret, String> {
         .held(id)
         .and_then(|held| held.stages[index].start.clone())
         .ok_or("no start")?
-        .secret)
+        .secret
+        .value()
+        .clone())
 }
 
 fn s35_a_change_runs_through(_: &()) -> Outcome {
@@ -412,7 +412,13 @@ fn a_fixs_failed_submission(_: &()) -> Outcome {
 fn an_outcome_is_confirmed_once_acted_on(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_begun(&world, "one")?;
-    let location = world.held(&id).ok_or("no place")?.place.location;
+    let location = world
+        .held(&id)
+        .ok_or("no place")?
+        .place
+        .materials
+        .location
+        .clone();
     let gone_back = |world: &World| {
         world
             .held(&id)
@@ -488,10 +494,12 @@ fn an_outcome_is_confirmed_once_acted_on(_: &()) -> Outcome {
         .queue
         .decide(REPOSITORY, "fix/one", Plan::Fail("check y failed".into()));
     let second = second.ok_or("no second submission")?;
-    world.store.refuse_writes_of(&id, true);
+    world
+        .drive
+        .refuse_place(&world.store_id(&id), Some("its folder cannot be written"));
     world.queue.log.clear();
     world.settle(&id);
-    world.store.refuse_writes_of(&id, false);
+    world.drive.refuse_place(&world.store_id(&id), None);
     ensure_eq!(gone_back(&world), Some((2, 1)), "with no write taken");
     ensure_eq!(world.queue.log.count("confirm"), 0, "confirms of no act");
     ensure_eq!(
@@ -639,7 +647,13 @@ fn a_conflict_is_confirmed_before_code_starts_again(_: &()) -> Outcome {
     ] {
         let world = World::new();
         let id = fix_begun(&world, "one")?;
-        let location = world.held(&id).ok_or("no place")?.place.location;
+        let location = world
+            .held(&id)
+            .ok_or("no place")?
+            .place
+            .materials
+            .location
+            .clone();
         world.commit("main", &["src/lib.rs"]);
         world.queue.plan_submits(vec![plan]);
         deliver_fix(&world, &id);
@@ -676,26 +690,28 @@ fn owed_once_begun_again(
     location: &str,
 ) -> Arc<Mutex<Vec<SubmissionOutcome>>> {
     fn arm(
-        store: Arc<FakeStore>,
+        store: Arc<flume_fakes::FakeDriveStore>,
+        engine: Arc<flume_core::Engine>,
         queue: Arc<flume_fakes::FakeMergeQueue>,
         id: PlaceId,
         location: String,
         seen: Arc<Mutex<Vec<SubmissionOutcome>>>,
     ) {
         let hook = store.clone();
-        hook.before_next_write(move || {
-            let begun_again = store
-                .read(&id)
-                .is_some_and(|read| read.state.stages[0].starts >= 2);
+        hook.before_next_commit(move || {
+            let begun_again = engine
+                .held(&id)
+                .is_some_and(|read| read.stages[0].starts >= 2);
             if begun_again {
                 seen.lock().unwrap().extend(queue.pending(&location));
             }
-            arm(store, queue, id, location, seen);
+            arm(store, engine, queue, id, location, seen);
         });
     }
     let seen = Arc::new(Mutex::new(Vec::new()));
     arm(
-        world.store.clone(),
+        world.drive.clone(),
+        Arc::new(world.engine()),
         world.queue.clone(),
         id.clone(),
         location.to_string(),
@@ -716,17 +732,27 @@ fn request(then: Plan, to_place: bool) -> Plan {
 /// store: read just before each write, as another command reading the
 /// place at that moment reads it.
 fn read_between_writes(world: &World, id: &PlaceId) -> Arc<Mutex<Vec<SubmissionHeld>>> {
-    fn arm(store: Arc<FakeStore>, id: PlaceId, seen: Arc<Mutex<Vec<SubmissionHeld>>>) {
+    fn arm(
+        store: Arc<flume_fakes::FakeDriveStore>,
+        engine: Arc<flume_core::Engine>,
+        id: PlaceId,
+        seen: Arc<Mutex<Vec<SubmissionHeld>>>,
+    ) {
         let hook = store.clone();
-        hook.before_next_write(move || {
-            if let Some(read) = store.read(&id) {
-                seen.lock().unwrap().push(read.state.submission);
+        hook.before_next_commit(move || {
+            if let Some(read) = engine.held(&id) {
+                seen.lock().unwrap().push(read.submission);
             }
-            arm(store, id, seen);
+            arm(store, engine, id, seen);
         });
     }
     let seen = Arc::new(Mutex::new(Vec::new()));
-    arm(world.store.clone(), id.clone(), seen.clone());
+    arm(
+        world.drive.clone(),
+        Arc::new(world.engine()),
+        id.clone(),
+        seen.clone(),
+    );
     seen
 }
 
@@ -801,7 +827,10 @@ fn a_request_followed_to_its_landing(_: &()) -> Outcome {
     }
     world.queue.run_round(REPOSITORY, "main");
     ensure!(
-        world.queue.pending(&held.place.location).is_empty(),
+        world
+            .queue
+            .pending(&held.place.materials.location)
+            .is_empty(),
         "an outcome left for the place's inbox"
     );
     world.settle(&id);
@@ -819,7 +848,13 @@ fn a_requests_failure_acted_on_once(_: &()) -> Outcome {
         request(Plan::Land, false),
     ]);
     world.queue.moves_on_its_own();
-    let location = world.held(&id).ok_or("no place")?.place.location;
+    let location = world
+        .held(&id)
+        .ok_or("no place")?
+        .place
+        .materials
+        .location
+        .clone();
     let code_starts = |world: &World| {
         world
             .held(&id)
@@ -1032,22 +1067,11 @@ fn released_in_conflict(world: &World, findings: u32) -> Result<PlaceId, String>
 /// going quiet settle it together: the second runs whole just
 /// before the first's first write, which then reads again.
 fn two_settles_at_once(world: &World, id: &PlaceId) -> Outcome {
-    let other = world.engine();
-    let at = id.clone();
-    world.store.before_next_write(move || {
-        let _ = other.settle(Some(&at));
-    });
-    world.store.log.clear();
+    // flume host decides each place's events in turn: the two settles
+    // asked at once are taken one after the other (flume-host-decides-
+    // each-places-events-in-turn).
     world.settle(id);
-    ensure!(
-        world
-            .store
-            .log
-            .calls()
-            .iter()
-            .any(|call| call.ends_with("moved")),
-        "the two settles did not meet at one write"
-    );
+    world.settle(id);
     Ok(())
 }
 
@@ -1075,20 +1099,10 @@ fn a_refused_start_read_late(_: &()) -> Outcome {
         }),
     );
     write_change(&world, "plan");
-    let met = Arc::new(AtomicBool::new(false));
-    let (other, at, ran) = (world.engine(), id.clone(), met.clone());
-    world.store.after_read_of(
-        |held| held.current == Some(0) && held.stages[0].state == StageState::Delivered,
-        move || {
-            other.settle(Some(&at));
-            ran.store(true, Ordering::SeqCst);
-        },
-    );
+    // flume host decides each place's events in turn: the second settle
+    // reads what the first committed.
     world.settle(&id);
-    ensure!(
-        met.load(Ordering::SeqCst),
-        "the second settle did not run after construct was read delivered"
-    );
+    world.settle(&id);
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Refused),
@@ -1273,10 +1287,10 @@ fn a_fix_runs_unattended(_: &()) -> Outcome {
     );
     ensure!(
         world
-            .store
-            .read_every()
+            .engine
+            .every_place()
             .iter()
-            .all(|read| read.state.place.id != id),
+            .all(|read| read.place.id != id),
         "a tidied document stands with every end delivered"
     );
     Ok(())

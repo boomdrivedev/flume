@@ -1,23 +1,18 @@
 use crate::{lock, Log};
-use flume_seams::{
-    HeldState, HostDocument, HostKey, HostVersioned, PlaceId, Store, Versioned, Written,
-};
+use flume_seams::{digest_of, HostDocument, HostKey, HostVersioned, Store, Written};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 type Interleaved = Box<dyn FnOnce() + Send>;
 
-/// A test of the held state a read hands out.
-type Holds = Box<dyn Fn(&HeldState) -> bool + Send>;
-
-/// The store seam: each place's held state with its version, written by
-/// compare-and-set, the files written into its folder, the host's own
-/// documents in memory beside them, and hooks that run another act just
-/// before the next write, or just after a read hands out a held state a
-/// test holds of, as two commands acting at once do.
+/// The store seam: each place's own folder by its id in flume's store,
+/// the files written into it and its materials, and the host's own
+/// documents in memory beside them, each written by compare-and-set, with
+/// hooks that run another act just before the next write of a host's
+/// document, as two commands acting at once do. It keeps no document of a
+/// place's state (design 10).
 pub struct FakeStore {
     state: Mutex<StoreState>,
-    before_write: Mutex<Vec<Interleaved>>,
     /// Acts run once, just before the next write of a host's document is
     /// decided.
     before_host_write: Mutex<Vec<Interleaved>>,
@@ -25,26 +20,19 @@ pub struct FakeStore {
     /// whose version moves at each write would refuse it.
     refuses_host_writes: Mutex<bool>,
     refuses_next_host_writes: Mutex<usize>,
-    after_read: Mutex<Vec<(Holds, Interleaved)>>,
-    /// Acts run once, inside the next read of every place, between its
-    /// listing of the documents and its read of each.
-    during_read_every: Mutex<Vec<Interleaved>>,
-    /// The places whose next write is refused, each once.
-    refused: Mutex<Vec<PlaceId>>,
-    /// The places every write of which is refused while they are named.
-    refusing: Mutex<Vec<PlaceId>>,
     root: String,
     pub log: Log,
 }
 
 #[derive(Default)]
 struct StoreState {
-    documents: BTreeMap<PlaceId, Versioned>,
     /// The lines of each place's `made.jsonl`, which go with its folder.
-    made: BTreeMap<PlaceId, Vec<String>>,
+    made: BTreeMap<String, Vec<String>>,
     /// The files written into each place's folder, by path, each with its
     /// text and its mode, which go with the folder (196).
-    files: BTreeMap<PlaceId, BTreeMap<String, (String, u32)>>,
+    files: BTreeMap<String, BTreeMap<String, (String, u32)>>,
+    /// Each place's materials, by their digest (design 2).
+    materials: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
     /// The host's own documents, by key (153).
     host: BTreeMap<HostKey, HostVersioned>,
     next: u64,
@@ -61,22 +49,12 @@ impl FakeStore {
     pub fn at(root: &str) -> FakeStore {
         FakeStore {
             state: Mutex::default(),
-            before_write: Mutex::default(),
             before_host_write: Mutex::default(),
             refuses_host_writes: Mutex::default(),
             refuses_next_host_writes: Mutex::default(),
-            after_read: Mutex::default(),
-            during_read_every: Mutex::default(),
-            refused: Mutex::default(),
-            refusing: Mutex::default(),
             root: root.into(),
             log: Log::default(),
         }
-    }
-
-    /// `act` runs once, just before the next write is decided.
-    pub fn before_next_write(&self, act: impl FnOnce() + Send + 'static) {
-        lock(&self.before_write).push(Box::new(act));
     }
 
     /// Every write of a host's document refused from now while `refuses`,
@@ -97,75 +75,12 @@ impl FakeStore {
         lock(&self.before_host_write).push(Box::new(act));
     }
 
-    /// `act` runs once, just after the first read of a place that hands
-    /// out a held state `when` holds of, so the reader goes on with what
-    /// it read while `act` has moved the place on.
-    pub fn after_read_of(
-        &self,
-        when: impl Fn(&HeldState) -> bool + Send + 'static,
-        act: impl FnOnce() + Send + 'static,
-    ) {
-        lock(&self.after_read).push((Box::new(when), Box::new(act)));
-    }
-
-    /// `act` runs once, inside the next read of every place, after it
-    /// listed the documents standing and before it reads each: a document
-    /// `act` writes is not listed, and one it removes is read as none, so
-    /// a document `act` moves to another name is read under neither, as a
-    /// read of a directory misses a file another process renames while it
-    /// reads.
-    pub fn during_next_read_every(&self, act: impl FnOnce() + Send + 'static) {
-        lock(&self.during_read_every).push(Box::new(act));
-    }
-
-    /// The next write of `place` refused as moved, once, nothing written,
-    /// as a store refuses one whose file it could not write.
-    pub fn refuse_next_write_of(&self, place: &PlaceId) {
-        lock(&self.refused).push(place.clone());
-    }
-
-    /// Every write of `place` refused from now while `refuses`, as moved,
-    /// nothing written, as a store refuses writes to a file it cannot
-    /// write, and taken again once it is false.
-    pub fn refuse_writes_of(&self, place: &PlaceId, refuses: bool) {
-        let mut refusing = lock(&self.refusing);
-        refusing.retain(|named| named != place);
-        if refuses {
-            refusing.push(place.clone());
-        }
-    }
-
-    /// Takes out and runs the first hook whose test holds of `held`.
-    fn read_out(&self, held: &HeldState) {
-        let act = {
-            let mut hooks = lock(&self.after_read);
-            hooks
-                .iter()
-                .position(|(when, _)| when(held))
-                .map(|at| hooks.remove(at).1)
-        };
-        if let Some(act) = act {
-            act();
-        }
-    }
-
-    pub fn held(&self, place: &PlaceId) -> Option<HeldState> {
-        lock(&self.state)
-            .documents
-            .get(place)
-            .map(|versioned| versioned.state.clone())
-    }
-
-    pub fn places(&self) -> Vec<PlaceId> {
-        lock(&self.state).documents.keys().cloned().collect()
-    }
-
     /// A line written to the place's `made.jsonl`, as a stage's run
     /// records what it made (129).
-    pub fn record_made(&self, place: &PlaceId, line: &str) {
+    pub fn record_made(&self, place: &str, line: &str) {
         lock(&self.state)
             .made
-            .entry(place.clone())
+            .entry(place.to_string())
             .or_default()
             .push(line.to_string());
     }
@@ -180,39 +95,37 @@ impl FakeStore {
     }
 
     /// Whether the place's folder holds a line of what was made.
-    pub fn holds_made(&self, place: &PlaceId) -> bool {
+    pub fn holds_made(&self, place: &str) -> bool {
         lock(&self.state).made.contains_key(place)
     }
 
-    /// The held state set as it stands, past every check, for a scenario
-    /// that needs the store in a state the core would reach.
-    pub fn put(&self, place: &PlaceId, held: HeldState) {
-        let mut state = lock(&self.state);
-        state.next += 1;
-        let version = state.next;
-        state.documents.insert(
-            place.clone(),
-            Versioned {
-                version,
-                state: held,
-            },
-        );
+    /// Whether the place's own folder holds anything: a line of what was
+    /// made, a file or a material.
+    pub fn holds_folder(&self, place: &str) -> bool {
+        let state = lock(&self.state);
+        state.made.contains_key(place)
+            || state.files.contains_key(place)
+            || state.materials.contains_key(place)
+    }
+
+    /// The digests of the place's materials, in order.
+    pub fn materials(&self, place: &str) -> Vec<String> {
+        lock(&self.state)
+            .materials
+            .get(place)
+            .map(|materials| materials.keys().cloned().collect())
+            .unwrap_or_default()
     }
 }
 
 impl FakeStore {
     /// Every document the store holds as it stands, past the log, each
-    /// as its text: each place's held state and the host's documents
-    /// written as JSON, each line of what a place made and each file
-    /// written into a place's folder, for a scenario that reads what
-    /// was kept (56, 221).
+    /// as its text: the host's documents written as JSON, each line of
+    /// what a place made, each file written into a place's folder and each
+    /// material, for a scenario that reads what was kept (56, 221).
     pub fn every_text(&self) -> Vec<String> {
         let state = lock(&self.state);
-        let mut texts: Vec<String> = state
-            .documents
-            .values()
-            .map(|versioned| serde_json::to_string(&versioned.state).unwrap_or_default())
-            .collect();
+        let mut texts: Vec<String> = vec![];
         texts.extend(
             state
                 .host
@@ -226,6 +139,11 @@ impl FakeStore {
                 .values()
                 .flat_map(|files| files.values().map(|(text, _)| text.clone())),
         );
+        texts.extend(state.materials.values().flat_map(|materials| {
+            materials
+                .values()
+                .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+        }));
         texts
     }
 
@@ -250,89 +168,11 @@ impl FakeStore {
 }
 
 impl Store for FakeStore {
-    fn read(&self, place: &PlaceId) -> Option<Versioned> {
-        self.log.push(format!("read {place}"));
-        let read = lock(&self.state).documents.get(place).cloned();
-        if let Some(read) = &read {
-            self.read_out(&read.state);
-        }
-        read
+    fn folder(&self, place: &str) -> String {
+        format!("{}/places/{place}", self.root)
     }
 
-    fn read_every(&self) -> Vec<Versioned> {
-        self.log.push("read_every");
-        let hooks: Vec<Interleaved> = std::mem::take(&mut *lock(&self.during_read_every));
-        if hooks.is_empty() {
-            return lock(&self.state).documents.values().cloned().collect();
-        }
-        let listed: Vec<PlaceId> = lock(&self.state).documents.keys().cloned().collect();
-        for hook in hooks {
-            hook();
-        }
-        let state = lock(&self.state);
-        listed
-            .iter()
-            .filter_map(|place| state.documents.get(place).cloned())
-            .collect()
-    }
-
-    fn write(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
-        let hooks: Vec<Interleaved> = std::mem::take(&mut *lock(&self.before_write));
-        for hook in hooks {
-            hook();
-        }
-        let mut state = lock(&self.state);
-        let current = state
-            .documents
-            .get(place)
-            .map(|versioned| versioned.version);
-        let what = if next.is_some() { "write" } else { "remove" };
-        let at_text = at.map_or("new".to_string(), |version| version.to_string());
-        let refused = {
-            let mut refused = lock(&self.refused);
-            let at = refused.iter().position(|refused| refused == place);
-            at.map(|at| refused.remove(at)).is_some() || lock(&self.refusing).contains(place)
-        };
-        if refused {
-            self.log
-                .push(format!("{what} {place} at {at_text} refused"));
-            return Written::Moved;
-        }
-        if current != at {
-            self.log.push(format!("{what} {place} at {at_text} moved"));
-            return Written::Moved;
-        }
-        self.log.push(format!("{what} {place} at {at_text}"));
-        state.next += 1;
-        let version = state.next;
-        match next {
-            Some(held) => {
-                state.documents.insert(
-                    place.clone(),
-                    Versioned {
-                        version,
-                        state: held.clone(),
-                    },
-                );
-            }
-            None => {
-                state.documents.remove(place);
-                state.made.remove(place);
-                state.files.remove(place);
-            }
-        }
-        Written::Written { version }
-    }
-
-    fn folder(&self, place: &PlaceId) -> String {
-        format!(
-            "{}/{}",
-            self.root,
-            place.0.trim_start_matches('/').replace('/', "%")
-        )
-    }
-
-    fn made(&self, place: &PlaceId) -> Vec<String> {
+    fn made(&self, place: &str) -> Vec<String> {
         self.log.push(format!("made {place}"));
         lock(&self.state)
             .made
@@ -343,7 +183,7 @@ impl Store for FakeStore {
 
     /// Refuses a path outside the place's folder, and otherwise keeps the
     /// text whole, readable by the host's user alone (196).
-    fn write_file(&self, place: &PlaceId, path: &str, text: &str) -> Result<(), String> {
+    fn write_file(&self, place: &str, path: &str, text: &str) -> Result<(), String> {
         self.log.push(format!("write_file {place} {path}"));
         let under = format!("{}/", self.folder(place));
         if !path.starts_with(&under) || path.split('/').any(|part| part == "..") {
@@ -351,9 +191,38 @@ impl Store for FakeStore {
         }
         lock(&self.state)
             .files
-            .entry(place.clone())
+            .entry(place.to_string())
             .or_default()
             .insert(path.to_string(), (text.to_string(), 0o600));
+        Ok(())
+    }
+
+    fn write_material(&self, place: &str, bytes: &[u8]) -> Result<String, String> {
+        let digest = digest_of(bytes);
+        self.log.push(format!("write_material {place} {digest}"));
+        lock(&self.state)
+            .materials
+            .entry(place.to_string())
+            .or_default()
+            .insert(digest.clone(), bytes.to_vec());
+        Ok(digest)
+    }
+
+    fn material(&self, place: &str, digest: &str) -> Option<Vec<u8>> {
+        lock(&self.state)
+            .materials
+            .get(place)?
+            .get(digest)
+            .filter(|bytes| digest_of(bytes) == digest)
+            .cloned()
+    }
+
+    fn remove(&self, place: &str) -> Result<(), String> {
+        self.log.push(format!("remove {place}"));
+        let mut state = lock(&self.state);
+        state.made.remove(place);
+        state.files.remove(place);
+        state.materials.remove(place);
         Ok(())
     }
 

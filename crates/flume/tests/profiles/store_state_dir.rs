@@ -1,19 +1,18 @@
 //! The store profile over the host's state directory (C.7; design 10):
 //! the store seam's scenarios against it over a scratch state directory,
-//! two processes writing at one version, and S12 with the store the
-//! engine's.
+//! a place's own folder and its materials, a folder that goes with its
+//! place, S12 with the store the engine's beside flume's store, and a
+//! document of a place written before flume's store held places.
 
 use crate::common::*;
 use flume::profiles::store::state_dir::StateDir;
 use flume_conformance::engine::world::{launch, launched, World};
-use flume_conformance::scenario::{pass_all, sample_held};
+use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::store::{self, StoreHarness};
 use flume_core::Engine;
 use flume_seams::*;
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 struct Harness {
     scratch: Scratch,
@@ -46,13 +45,14 @@ impl StoreHarness for Harness {
             .into_owned()
     }
 
-    fn record_made(&self, place: &PlaceId, line: &str) {
+    fn record_made(&self, place: &str, line: &str) {
         use std::io::Write;
-        let path = Path::new(&self.seam.folder(place)).join(MADE);
+        let folder = Path::new(&self.seam.folder(place)).to_path_buf();
+        std::fs::create_dir_all(&folder).expect("the place's folder");
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(path)
+            .open(folder.join(MADE))
             .expect("made.jsonl");
         writeln!(file, "{line}").expect("a line of made.jsonl");
     }
@@ -63,118 +63,115 @@ fn the_store_profile_passes_the_store_scenarios() {
     pass_all("store", &store::scenarios(), Harness::new);
 }
 
+/// A place's id in flume's store.
+const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
+
 #[test]
 fn a_removed_place_leaves_nothing_in_the_state_directory() {
+    // design 10: the place's folder, its materials and its files go at its
+    // removal from flume's store, and the state folder keeps no document of
+    // a place.
     let harness = Harness::new();
-    let id = PlaceId::new("/repository/places/fix--gone");
-    let held = sample_held(&id, "/repository");
-    let Written::Written { version } = harness.seam.write(&id, None, Some(&held)) else {
-        panic!("the first write was refused");
-    };
-    let folder = harness.seam.folder(&id);
-    assert!(
-        Path::new(&folder).is_dir(),
-        "the place's folder is not made"
-    );
+    let digest = harness
+        .seam
+        .write_material(PLACE, b"{\"brief\":\"one\"}")
+        .expect("the material");
+    let folder = harness.seam.folder(PLACE);
+    assert_eq!(folder, harness.seam.places().join(PLACE).to_string_lossy());
+    assert!(Path::new(&folder).join("materials").join(&digest).is_file());
     std::fs::write(Path::new(&folder).join("mark"), "").unwrap();
-    assert!(matches!(
-        harness.seam.write(&id, Some(version), None),
-        Written::Written { .. }
-    ));
+    assert_eq!(harness.seam.remove(PLACE), Ok(()));
     let left: Vec<String> = std::fs::read_dir(harness.seam.places())
         .unwrap()
         .filter_map(Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     assert!(left.is_empty(), "the state directory keeps {left:?}");
-    let Written::Written { version: again } = harness.seam.write(&id, None, Some(&held)) else {
-        panic!("a place made again was refused");
-    };
-    assert!(
-        again > version,
-        "a place made again reused the version {version}"
+    assert_eq!(harness.seam.material(PLACE, &digest), None);
+    assert_eq!(harness.seam.remove(PLACE), Ok(()), "a removal again");
+}
+
+#[test]
+fn a_material_is_its_bytes_named_by_their_digest_for_the_hosts_user_alone() {
+    // design 2, 10: written beside and renamed over, its folder and its
+    // file the host's user's alone, and read back only where its bytes give
+    // its digest.
+    use std::os::unix::fs::PermissionsExt;
+    let harness = Harness::new();
+    let bytes = b"the brief of fix--one";
+    let digest = harness.seam.write_material(PLACE, bytes).expect("written");
+    assert_eq!(digest, digest_of(bytes));
+    assert_eq!(
+        harness.seam.write_material(PLACE, bytes),
+        Ok(digest.clone()),
+        "written again"
+    );
+    assert_eq!(harness.seam.material(PLACE, &digest), Some(bytes.to_vec()));
+    let folder = Path::new(&harness.seam.folder(PLACE)).to_path_buf();
+    let file = folder.join("materials").join(&digest);
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&folder), 0o700, "the place's folder's mode");
+    assert_eq!(mode(&file), 0o600, "the material's mode");
+    let beside: Vec<_> = std::fs::read_dir(folder.join("materials"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(
+        beside,
+        vec![std::ffi::OsString::from(&digest)],
+        "nothing left beside it"
+    );
+    std::fs::write(&file, b"changed since").unwrap();
+    assert_eq!(
+        harness.seam.material(PLACE, &digest),
+        None,
+        "bytes that do not give their digest"
+    );
+    assert_eq!(harness.seam.material(PLACE, "../../etc"), None);
+    assert_eq!(
+        harness
+            .seam
+            .material("4bf92f3577b34da6a3ce929d0e0e4736", &digest),
+        None
     );
 }
 
-/// The variables a child process of this test binary is handed.
-const CHILD_ROOT: &str = "FLUME_TEST_STORE_ROOT";
-const CHILD_AT: &str = "FLUME_TEST_STORE_AT";
-const CHILD_MARK: &str = "FLUME_TEST_STORE_MARK";
-const CHILD_GO: &str = "FLUME_TEST_STORE_GO";
-const CHILD: &str = "store_state_dir::a_child_process_writes_at_a_version";
-
-/// The child's half of the two-process write: once the go file stands,
-/// one write at the version it is handed, its answer printed. Run by the
-/// test below as a process of its own; it does nothing otherwise.
 #[test]
-fn a_child_process_writes_at_a_version() {
-    let Some(root) = std::env::var_os(CHILD_ROOT) else {
-        return;
+fn a_document_from_before_reads_as_no_place() {
+    // held-state, store-profile: a document of a place a release before
+    // flume's store held places wrote, `places/<flat>.json`, gives no
+    // place, and nothing reads or writes it.
+    let scratch = Scratch::new("before");
+    let root = scratch.path("state/flume");
+    let places = root.join("places");
+    std::fs::create_dir_all(&places).unwrap();
+    let document = places.join("repository%places%fix--before.json");
+    let text =
+        r#"{"version": 7, "state": {"place": {"location": "/repository/places/fix--before"}}}"#;
+    std::fs::write(&document, text).unwrap();
+    let world = World::new();
+    let engine = Engine::new(
+        world.resolver.clone(),
+        world.terminal.clone(),
+        Arc::new(StateDir::at(&root)),
+        world.drive.clone(),
+        world.history.clone(),
+        world.host.clone(),
+        world.defaults.clone(),
+    );
+    let flume_core::Answer::Status { places: listed, .. } = engine.status(None) else {
+        panic!("status was refused");
     };
-    let at: u64 = std::env::var(CHILD_AT).unwrap().parse().unwrap();
-    let mark = std::env::var(CHILD_MARK).unwrap();
-    let go = std::env::var_os(CHILD_GO).unwrap();
-    let store = StateDir::at(root);
-    let id = PlaceId::new("/repository/places/fix--shared");
-    let mut held = store.read(&id).expect("the place's held state").state;
-    held.place.mark = Some(mark);
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !Path::new(&go).exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let answer = match store.write(&id, Some(at), Some(&held)) {
-        Written::Written { .. } => "written",
-        Written::Moved => "moved",
-    };
-    println!("\nanswer={answer}");
-}
-
-#[test]
-fn two_processes_writing_at_one_version_leave_one_write() {
-    let harness = Harness::new();
-    let root = harness.scratch.path("state/flume");
-    let id = PlaceId::new("/repository/places/fix--shared");
-    let held = sample_held(&id, "/repository");
-    let Written::Written { mut version } = harness.seam.write(&id, None, Some(&held)) else {
-        panic!("the first write was refused");
-    };
-    for round in 0..5 {
-        let go = harness.scratch.path(&format!("go-{round}"));
-        let children: Vec<_> = ["one", "two"]
-            .iter()
-            .map(|mark| {
-                Command::new(std::env::current_exe().unwrap())
-                    .args([CHILD, "--exact", "--nocapture", "--test-threads=1"])
-                    .env(CHILD_ROOT, &root)
-                    .env(CHILD_AT, version.to_string())
-                    .env(CHILD_MARK, format!("{mark}-{round}"))
-                    .env(CHILD_GO, &go)
-                    .stdout(std::process::Stdio::piped())
-                    .spawn()
-                    .expect("a child process")
-            })
-            .collect();
-        std::fs::write(&go, "").unwrap();
-        let answers: Vec<String> = children
-            .into_iter()
-            .map(|child| {
-                let output = child.wait_with_output().expect("the child's answer");
-                assert!(output.status.success(), "a child failed");
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                stdout
-                    .lines()
-                    .find_map(|line| line.split("answer=").nth(1).map(str::to_string))
-                    .unwrap_or_else(|| panic!("the child gave no answer: {stdout}"))
-            })
-            .collect();
-        let written = answers.iter().filter(|answer| *answer == "written").count();
-        assert_eq!(written, 1, "round {round}: {answers:?}");
-        let read = harness.seam.read(&id).expect("the held state");
-        assert!(read.version > version, "the version did not move");
-        let mark = read.state.place.mark.clone().unwrap_or_default();
-        assert!(mark.ends_with(&format!("-{round}")), "the mark {mark}");
-        version = read.version;
-    }
+    assert!(listed.is_empty(), "a place from the document: {listed:?}");
+    let named = PlaceId::new("/repository/places/fix--before");
+    assert!(engine.held(&named).is_none());
+    assert!(engine.status(Some(&named)).refusal().is_some());
+    engine.settle(None);
+    assert_eq!(
+        std::fs::read_to_string(&document).unwrap(),
+        text,
+        "the document as written"
+    );
 }
 
 #[test]
@@ -187,6 +184,7 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
             world.resolver.clone(),
             world.terminal.clone(),
             store,
+            world.drive.clone(),
             world.history.clone(),
             world.host.clone(),
             world.defaults.clone(),
@@ -199,7 +197,9 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
     let code = World::identity("fix", "one", "code", 1);
     world.terminal.set_state(&code, AgentState::Working);
     over(Arc::new(StateDir::at(&root))).settle(Some(&id));
-    let before = StateDir::at(&root).read(&id).expect("the place").state;
+    let before = over(Arc::new(StateDir::at(&root)))
+        .held(&id)
+        .expect("the place");
     assert!(
         before
             .stages
@@ -212,20 +212,13 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
     world.host.restart();
     world.terminal.forget_all();
     let rebuilt = over(Arc::new(StateDir::at(&root)));
-    let after = StateDir::at(&root)
-        .read(&id)
-        .expect("the place's held state was lost")
-        .state;
+    let after = rebuilt.held(&id).expect("the place's held state was lost");
     assert_eq!(after, before, "the held state after a restart");
+    assert!(after.place.materials.is_read(), "its materials read again");
     rebuilt.settle(None);
-    let state = StateDir::at(&root)
-        .read(&id)
-        .and_then(|read| {
-            read.state
-                .stages
-                .into_iter()
-                .find(|stage| stage.name == "code")
-        })
+    let state = over(Arc::new(StateDir::at(&root)))
+        .held(&id)
+        .and_then(|read| read.stages.into_iter().find(|stage| stage.name == "code"))
         .map(|stage| stage.state);
     assert_eq!(
         state,
@@ -250,6 +243,7 @@ fn the_hosts_deliveries_are_seen_by_another_process() {
             world.resolver.clone(),
             world.terminal.clone(),
             store,
+            world.drive.clone(),
             world.history.clone(),
             world.host.clone(),
             world.defaults.clone(),
@@ -622,16 +616,11 @@ fn a_name_reaches_nothing_outside_its_directory() {
 fn a_file_of_a_places_folder_is_written_whole_for_the_hosts_user_alone() {
     use std::os::unix::fs::PermissionsExt;
     let harness = Harness::new();
-    let id = PlaceId::new("/repository/places/fix--own");
-    let held = sample_held(&id, "/repository");
-    assert!(matches!(
-        harness.seam.write(&id, None, Some(&held)),
-        Written::Written { .. }
-    ));
-    let folder = harness.seam.folder(&id);
+    let id = PLACE;
+    let folder = harness.seam.folder(id);
     let path = format!("{folder}/agent/flume%r%fix--own%code%1/own.json");
-    assert_eq!(harness.seam.write_file(&id, &path, "{\"a\":1}"), Ok(()));
-    assert_eq!(harness.seam.write_file(&id, &path, "{\"a\":2}"), Ok(()));
+    assert_eq!(harness.seam.write_file(id, &path, "{\"a\":1}"), Ok(()));
+    assert_eq!(harness.seam.write_file(id, &path, "{\"a\":2}"), Ok(()));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":2}");
     let mode = std::fs::metadata(&path).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600, "the file's mode");
@@ -649,19 +638,10 @@ fn a_file_of_a_places_folder_is_written_whole_for_the_hosts_user_alone() {
         format!("{folder}/../escape.json"),
         folder.clone(),
     ] {
-        let refused = harness.seam.write_file(&id, &outside, "x").unwrap_err();
+        let refused = harness.seam.write_file(id, &outside, "x").unwrap_err();
         assert!(refused.contains("outside the place's folder"), "{refused}");
     }
     assert!(!harness.scratch.path("elsewhere.json").exists());
-    assert!(matches!(
-        harness
-            .seam
-            .write(&id, Some(read_version(&harness, &id)), None),
-        Written::Written { .. }
-    ));
+    assert_eq!(harness.seam.remove(id), Ok(()));
     assert!(!Path::new(&path).exists(), "the file went with the folder");
-}
-
-fn read_version(harness: &Harness, id: &PlaceId) -> u64 {
-    harness.seam.read(id).expect("held state").version
 }

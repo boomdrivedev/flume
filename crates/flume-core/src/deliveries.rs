@@ -11,7 +11,7 @@
 
 use crate::answer::and_list;
 use crate::ends::notice;
-use crate::{lock, Answer, Engine, KeyConfirmed, Step};
+use crate::{lock, Answer, Commit, Decision, Engine, KeyConfirmed};
 use chrono::{DateTime, SecondsFormat, Utc};
 use flume_seams::{
     ConfirmedBy, DeliveredBy, Deliveries, Delivery, DeliveryClaim, DeliveryRecord, EndDelivery,
@@ -320,23 +320,12 @@ pub(crate) fn token(secret: &Secret) -> String {
 }
 
 impl Engine {
-    /// The place's document holding a token, given one by this write
-    /// where it held none, as a document written before; none where the
-    /// place has no document (43, C.7; weir 101).
+    /// The place's state, holding the token its launch's request named:
+    /// what its launch fixed is its request's alone, so no later act gives
+    /// it one; none where the place stands nowhere (43, C.7; weir 101;
+    /// design 3).
     pub(crate) fn with_token(&self, id: &PlaceId) -> Option<HeldState> {
-        let read = self.store.read(id)?;
-        if read.state.place.token.is_some() {
-            return Some(read.state);
-        }
-        let token = token(&self.host.secret());
-        self.update(id, |held| {
-            if held.place.token.is_some() {
-                return Step::Keep(());
-            }
-            held.place.token = Some(token.clone());
-            Step::Write(())
-        });
-        self.store.read(id).map(|read| read.state)
+        self.held(id)
     }
 
     /// Records, through weir's `record`, the delivery of each end of
@@ -489,7 +478,7 @@ impl Engine {
             if !held.ends.iter().any(upgraded) {
                 continue;
             }
-            self.update(&held.place.id, |next| {
+            self.decide(&held.place.id, Commit::of("v1.AgentRead"), |next| {
                 let place = next.place.clone();
                 let mut changed = false;
                 for end in &mut next.ends {
@@ -503,9 +492,9 @@ impl Engine {
                     }
                 }
                 if changed {
-                    Step::Write(())
+                    Decision::Commit(())
                 } else {
-                    Step::Keep(())
+                    Decision::Keep(())
                 }
             });
             emptied = true;
@@ -529,7 +518,7 @@ impl Engine {
         }
         documents
             .into_iter()
-            .filter_map(|held| self.store.read(&held.place.id).map(|read| read.state))
+            .filter_map(|held| self.held(&held.place.id))
             .collect()
     }
 
@@ -733,11 +722,10 @@ impl Engine {
     /// reading one of its ends owed again (43, 62; weir 107, I9).
     pub(crate) fn let_go_of_the_gone(&self) {
         let standing = || -> Vec<String> {
-            self.store
-                .read_every()
+            self.read_every()
                 .into_iter()
                 .filter_map(|read| {
-                    let place = read.state.place;
+                    let place = read.place;
                     Some(format!("{}/{}/", place.short(), place.token?))
                 })
                 .collect()
@@ -884,145 +872,6 @@ fn noticed(records: &[Record], key: &str, recipient: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Defaults;
-    use flume_fakes::*;
-    use flume_seams::{Binding, Host, Over, Phase, Readiness, Settings, SubmissionHeld};
-    use serde_json::{json, to_value};
-    use std::sync::Arc;
-
-    /// An engine over fresh fakes, with its store and host.
-    fn engine() -> (Engine, Arc<FakeStore>, Arc<FakeHost>) {
-        let git = FakeGit::new();
-        let host = Arc::new(FakeHost::default());
-        let store = Arc::new(FakeStore::default());
-        let engine = Engine::new(
-            Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
-            Arc::new(FakeTerminal::new(host.clone())),
-            store.clone(),
-            Arc::new(FakeHistory::new(git)),
-            host.clone(),
-            Defaults {
-                settings: Settings::default(),
-                send_backs: 2,
-            },
-        );
-        (engine, store, host)
-    }
-
-    /// The place `fix--one`, token `0a1b2c3d`, for `ops`, under `id` in
-    /// the phase `phase`.
-    fn document(id: &str, phase: Phase) -> HeldState {
-        let mut place = crate::tests::record(Binding::default());
-        place.id = PlaceId::new(id);
-        place.recipients = vec!["ops".into()];
-        place.token = Some("0a1b2c3d".into());
-        serde_json::from_value(json!({
-            "place": to_value(place).unwrap(),
-            "phase": to_value(phase).unwrap(),
-            "readiness": to_value(Readiness::default()).unwrap(),
-            "stages": [],
-            "current": null,
-            "submission": to_value(SubmissionHeld::default()).unwrap(),
-            "failures": [],
-            "moves": [],
-            "unsettled": [],
-        }))
-        .unwrap()
-    }
-
-    const KEY: &str = "fix--one/0a1b2c3d/stage/code/1/delivered";
-
-    /// The host's deliveries holding `KEY`'s delivery, owed to `ops` and
-    /// confirmed by it, so done.
-    fn done(store: &dyn Store, host: &FakeHost) {
-        let at = time(host.now());
-        let Ok(Recorded::Add(mut records)) =
-            weir_delivery::record(&[], KEY, "code delivered", &["ops"], &at, 604_800)
-        else {
-            panic!("the delivery was not recorded");
-        };
-        let Ok(Confirmed::Add(confirmed)) = weir_delivery::confirm(&records, KEY, "ops", &at)
-        else {
-            panic!("the delivery was not confirmed");
-        };
-        records.extend(confirmed);
-        rewrite(store, |_| Some(records.clone())).unwrap();
-    }
-
-    fn holds_the_delivery(store: &dyn Store) -> bool {
-        read(store).unwrap().1.iter().any(
-            |record| matches!(record, Record::Delivery(delivery) if delivery.key().as_str() == KEY),
-        )
-    }
-
-    fn let_go_lines(host: &FakeHost) -> Vec<String> {
-        host.logged
-            .calls()
-            .into_iter()
-            .filter(|line| line.starts_with("let go of the delivery"))
-            .collect()
-    }
-
-    #[test]
-    fn a_done_delivery_of_a_document_a_tidy_moves_during_the_read_is_kept() {
-        // 62; weir 107, I9: a host's let-go of the gone whose read of
-        // every place lists the place's own document, and then reads it
-        // once a tidy wrote the document it keeps and removed the place's
-        // own, lets go of nothing of the place's while that document
-        // stands; once no document of it stands, it lets go, and its log
-        // says so.
-        let (engine, store, host) = engine();
-        let own = PlaceId::new("/r/places/fix--one");
-        let kept = PlaceId::new("/r/places/fix--one@5");
-        store.put(
-            &own,
-            document(
-                &own.0,
-                Phase::Over {
-                    over: Over::Done,
-                    kept: None,
-                },
-            ),
-        );
-        done(&*store, &host);
-        let moving = store.clone();
-        let (from, to) = (own.clone(), kept.clone());
-        store.during_next_read_every(move || {
-            moving.put(
-                &to,
-                document(
-                    &to.0,
-                    Phase::Tidied {
-                        over: Over::Done,
-                        at: 5,
-                        pending_for: vec!["boomdrive".into()],
-                    },
-                ),
-            );
-            let version = moving.read(&from).unwrap().version;
-            moving.write(&from, Some(version), None);
-        });
-        engine.let_go_of_the_gone();
-        assert!(store.read(&own).is_none() && store.read(&kept).is_some());
-        assert!(
-            holds_the_delivery(&*store),
-            "the delivery of a place whose document stands was let go of"
-        );
-        assert!(let_go_lines(&host).is_empty());
-        let version = store.read(&kept).unwrap().version;
-        store.write(&kept, Some(version), None);
-        engine.let_go_of_the_gone();
-        assert!(
-            !holds_the_delivery(&*store),
-            "the gone place's delivery kept"
-        );
-        assert_eq!(
-            let_go_lines(&host),
-            vec![format!(
-                "let go of the delivery {KEY}, confirmed by ops: no document of its place stands"
-            )]
-        );
-    }
 
     #[test]
     fn a_hosts_second_is_written_in_utc_and_read_back() {

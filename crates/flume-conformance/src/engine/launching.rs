@@ -426,7 +426,7 @@ fn a_kind_of_a_hosts_source_named_whole(_: &()) -> Outcome {
     );
     let held = world.held(&World::id("review", "one")).ok_or("no place")?;
     ensure_eq!(
-        held.place.kind,
+        held.place.materials.kind,
         super::kind_sources::packaged("review", 2),
         "the place's kind"
     );
@@ -822,7 +822,17 @@ fn each_step_named_as_it_passed(_: &()) -> Outcome {
 
 fn nothing_made(world: &World) -> Outcome {
     ensure_eq!(makes(&world.place.log), 0, "makes");
-    ensure!(world.store.places().is_empty(), "held state was left");
+    // The place's request, its make begun and the make's failure stand
+    // in flume's store, the place gone (no-act-leaves-a-worktree-or-
+    // branch-that-the-held-state-does-not-name).
+    ensure!(
+        world
+            .engine
+            .every_place()
+            .iter()
+            .all(|held| matches!(held.phase, Phase::Gone { .. })),
+        "a place was left that is not gone"
+    );
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
     ensure_eq!(world.terminal.log.count("send"), 0, "prompts sent");
     Ok(())
@@ -936,10 +946,11 @@ fn a_place_profile_flume_does_not_hold(_: &()) -> Outcome {
 
 fn two_launches_at_once(_: &()) -> Outcome {
     let world = World::new();
-    let other = world.engine();
-    world.store.before_next_write(move || {
-        let _ = other.launch(&launch("fix", "one", Some("from a send")));
-    });
+    // flume host decides each launch in turn: the two asked at once are
+    // taken one after the other, the second finding the first's place.
+    let _ = world
+        .engine()
+        .launch(&launch("fix", "one", Some("from a send")));
     let reason = refused(
         &world
             .engine
@@ -950,7 +961,7 @@ fn two_launches_at_once(_: &()) -> Outcome {
         "the refusal names not the place: {reason}"
     );
     ensure_eq!(makes(&world.place.log), 1, "makes");
-    ensure_eq!(world.store.places().len(), 1, "places held");
+    ensure_eq!(world.places().len(), 1, "places held");
     Ok(())
 }
 
@@ -1007,7 +1018,17 @@ fn a_refused_make(_: &()) -> Outcome {
         reason.contains(&location),
         "the refusal names not the location: {reason}"
     );
-    ensure!(world.store.places().is_empty(), "held state was left");
+    // The place's request, its make begun and the make's failure stand
+    // in flume's store, the place gone (no-act-leaves-a-worktree-or-
+    // branch-that-the-held-state-does-not-name).
+    ensure!(
+        world
+            .engine
+            .every_place()
+            .iter()
+            .all(|held| matches!(held.phase, Phase::Gone { .. })),
+        "a place was left that is not gone"
+    );
     ensure!(
         world.git.branch_head(REPOSITORY, "fix/one").is_none(),
         "a branch was left"
@@ -1026,7 +1047,17 @@ fn no_location(_: &()) -> Outcome {
         "the refusal names not why: {reason}"
     );
     ensure_eq!(makes(&world.place.log), 0, "makes");
-    ensure!(world.store.places().is_empty(), "held state was left");
+    // The place's request, its make begun and the make's failure stand
+    // in flume's store, the place gone (no-act-leaves-a-worktree-or-
+    // branch-that-the-held-state-does-not-name).
+    ensure!(
+        world
+            .engine
+            .every_place()
+            .iter()
+            .all(|held| matches!(held.phase, Phase::Gone { .. })),
+        "a place was left that is not gone"
+    );
     ensure!(
         world.git.branch_head(REPOSITORY, "fix/one").is_none(),
         "a branch was left"

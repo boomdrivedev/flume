@@ -31,6 +31,7 @@ mod launch;
 mod line;
 mod list;
 mod live;
+pub mod machine;
 pub mod message;
 mod open;
 mod open_sessions;
@@ -65,9 +66,10 @@ pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
 pub use fixes::cause_words;
-pub use held::Step;
+pub use held::{location_digest, Commit, Decision};
 pub use kinds_lock::{KindsLock, LockOf};
 pub use line::NOT_ITS_AGENT;
+pub use machine::{Asked, Outcome, Refused, Request};
 pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
@@ -78,10 +80,10 @@ pub use start_record::{
 pub use wait::{session_words, WaitFor, WAIT_POLL};
 
 use flume_seams::{
-    Agent, Binding, Change, History, Host, MergeQueue, Place, PlaceRecord, Resolver, Seconds,
-    Settings, Store, Telemetry, Terminal,
+    Agent, Binding, Change, DriveStore, History, Host, MergeQueue, Place, PlaceRecord, Resolver,
+    Seconds, Settings, Store, Telemetry, Terminal,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A stage's quiet limit where its declaration sets none (44).
@@ -127,14 +129,17 @@ pub struct Defaults {
     pub send_backs: u32,
 }
 
-/// The engine, built for one command over a resolver from profile names
-/// to seams, the host's terminal and store, git's history and the host,
-/// and the telemetry it hands its signals to, which sends nothing where
-/// it is given none (design 2, 3, 10; 216).
+/// The engine, built over a resolver from profile names to seams, the
+/// host's terminal and store, flume's store for the host's drive, git's
+/// history and the host, and the telemetry it hands its signals to, which
+/// sends nothing where it is given none (design 2, 3, 10; 216). It reads
+/// each place from flume's store and commits each act's events there
+/// (each-place-is-a-state-machine-built-from-its-events).
 pub struct Engine {
     resolver: Arc<dyn Resolver>,
     terminal: Arc<dyn Terminal>,
     store: Arc<dyn Store>,
+    drive: Arc<dyn DriveStore>,
     history: Arc<dyn History>,
     host: Arc<dyn Host>,
     defaults: Defaults,
@@ -145,6 +150,18 @@ pub struct Engine {
     /// The host's deliveries as this engine last read or wrote them, and
     /// what they owe, kept while their version stands (43; core.15).
     reading: Mutex<deliveries::Reading>,
+    /// Each material read or written, by its digest, kept while the
+    /// engine runs, since a material never changes (design 1).
+    materials: Mutex<BTreeMap<String, Vec<u8>>>,
+    /// Each material written, by its place's id in the store and its
+    /// digest: a material is written once to each place's folder.
+    written: Mutex<BTreeSet<(String, String)>>,
+    /// The id of the request being asked, where a command asked one
+    /// (design 4, 8).
+    asking: Mutex<Option<String>>,
+    /// The store's words refusing the last commit, until an act answers
+    /// with them (design 4).
+    refusal: Mutex<Option<String>>,
 }
 
 /// A repository's id from its common git directory's path: the first
@@ -222,6 +239,7 @@ impl Engine {
         resolver: Arc<dyn Resolver>,
         terminal: Arc<dyn Terminal>,
         store: Arc<dyn Store>,
+        drive: Arc<dyn DriveStore>,
         history: Arc<dyn History>,
         host: Arc<dyn Host>,
         defaults: Defaults,
@@ -230,13 +248,24 @@ impl Engine {
             resolver,
             terminal,
             store,
+            drive,
             history,
             host,
             defaults,
             telemetry: Arc::new(flume_seams::telemetry::Off),
             stepped: Mutex::default(),
             reading: Mutex::default(),
+            materials: Mutex::default(),
+            written: Mutex::default(),
+            asking: Mutex::default(),
+            refusal: Mutex::default(),
         }
+    }
+
+    /// flume's store for the host's drive, which the engine reads each
+    /// place from and commits each act's events to (design 6).
+    pub fn drive(&self) -> &Arc<dyn DriveStore> {
+        &self.drive
     }
 
     /// The engine handing its signals to `telemetry` (216, 217; design
@@ -289,7 +318,7 @@ impl Engine {
 
     /// The seams of a place's binding as its launch resolved it (21).
     pub(crate) fn bound(&self, place: &PlaceRecord) -> Result<Bound, String> {
-        self.bind(&place.repository, &place.binding)
+        self.bind(&place.materials.repository, &place.materials.binding)
     }
 
     /// The agent profile a stage's settings name by its program (32,
@@ -303,42 +332,52 @@ impl Engine {
 mod tests {
     use super::*;
     use flume_fakes::*;
-    use flume_seams::{Binding, Declared, Kind, KindSettings, PlaceId, Readiness, Revision};
+    use flume_seams::{
+        Binding, Declared, HeldState, Kind, KindSettings, PlaceId, Readiness, Revision,
+    };
     use std::collections::BTreeMap;
 
     pub(crate) fn record(binding: Binding) -> PlaceRecord {
+        let kind = Kind {
+            name: "fix".into(),
+            version: 1,
+            branch_prefix: "fix".into(),
+            starts_unready: true,
+            lands: true,
+            agents: KindSettings::default(),
+            stages: vec![],
+            label: None,
+            fix: None,
+            fix_limit: None,
+            statechart: None,
+        };
         PlaceRecord {
             id: PlaceId::new("/r/places/fix--one"),
-            repository: "/r".into(),
+            materials: flume_seams::Materials {
+                repository: "/r".into(),
+                location: "/r/places/fix--one".into(),
+                kind: kind.clone(),
+                kind_from: None,
+                binding,
+                brief: None,
+                settings: BTreeMap::new(),
+                every_stage: Settings::default(),
+                repository_settings: KindSettings::default(),
+                repository_agents: Settings::default(),
+                fixes_as: None,
+            }
+            .into(),
+            location_digest: crate::location_digest(&PlaceId::new("/r/places/fix--one")),
+            repository_key: "0a1b2c3d4e5f".into(),
             address: None,
-            kind: Kind {
-                name: "fix".into(),
-                version: 1,
-                branch_prefix: "fix".into(),
-                starts_unready: true,
-                lands: true,
-                agents: KindSettings::default(),
-                stages: vec![],
-                label: None,
-                fix: None,
-                fix_limit: None,
-                statechart: None,
-            },
+            kind: flume_seams::KindHeld::of(&kind, None),
             declared: Declared::Flume,
-            kind_from: None,
             name: "one".into(),
             branch: "fix/one".into(),
             base: "main".into(),
             base_revision: Revision::new("c1"),
             base_from: None,
-            location: "/r/places/fix--one".into(),
-            binding,
-            brief: None,
             mark: None,
-            settings: BTreeMap::new(),
-            every_stage: Settings::default(),
-            repository_settings: KindSettings::default(),
-            repository_agents: Settings::default(),
             hold: vec![],
             hold_submission: false,
             hold_words: BTreeMap::new(),
@@ -353,10 +392,53 @@ mod tests {
                 digest: "d1".into(),
             },
             fix_of: None,
-            fixes_as: None,
             token: None,
             checkouts: Vec::new(),
         }
+    }
+
+    /// Sets `held` up in flume's store, as a test commits events to set a
+    /// place up: its materials written, its launch's request and the
+    /// reading that gives the rest of its state, its trace named from its
+    /// location where it names none (seam-fakes; design 13).
+    pub(crate) fn set_up(drive: &dyn flume_seams::DriveStore, store: &dyn Store, held: &HeldState) {
+        let mut held = held.clone();
+        if held.place.materials.location != held.place.id.0 {
+            let location = held.place.id.0.clone();
+            held.place
+                .materials
+                .edit(|materials| materials.location = location);
+        }
+        held.place.location_digest = crate::location_digest(&held.place.id);
+        let trace = held.trace.get_or_insert_with(|| flume_seams::TraceHeld {
+            trace: flume_seams::digest_of(held.place.id.0.as_bytes())[..32].to_string(),
+            span: "b7ad6b7169203331".into(),
+            from: 1,
+            ended: None,
+        });
+        let id = trace.trace.clone();
+        held.each_material(&mut |slot| {
+            if slot.slot_read() {
+                store
+                    .write_material(&id, &slot.slot_bytes())
+                    .expect("a material");
+            }
+        });
+        let mut fields = serde_json::Map::new();
+        fields.insert("request".into(), serde_json::json!(&id));
+        fields.insert("by".into(), serde_json::json!("set up"));
+        fields.insert("record".into(), serde_json::to_value(&held.place).unwrap());
+        fields.insert("priority".into(), serde_json::json!(held.priority));
+        fields.insert("stall_after".into(), serde_json::json!(held.stall_after));
+        if let Some(role) = &held.role {
+            fields.insert("role".into(), serde_json::json!(role));
+        }
+        let parts = flume_seams::Parts::whole(&held);
+        let launch = flume_seams::place_event("v1.LaunchAsked", &id, 1, fields, &parts)
+            .expect("the launch's request");
+        let read = flume_seams::place_event("v1.AgentRead", &id, 1, Default::default(), &parts)
+            .expect("its state read");
+        drive.commit(&[launch, read]).expect("the place set up");
     }
 
     #[test]
@@ -380,6 +462,7 @@ mod tests {
             resolver,
             Arc::new(FakeTerminal::new(host.clone())),
             Arc::new(FakeStore::default()),
+            Arc::new(flume_fakes::FakeDriveStore::default()),
             Arc::new(FakeHistory::new(git)),
             host,
             defaults.clone(),

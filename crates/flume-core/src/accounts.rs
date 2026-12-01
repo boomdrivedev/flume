@@ -670,8 +670,8 @@ impl Engine {
     /// Marks the intent's affinity gone at the host's clock where no
     /// place of the intent but `leaving` still stands (147).
     pub(crate) fn intent_left(&self, intent: &IntentKey, leaving: &PlaceId) {
-        let stands = self.store.read_every().iter().any(|read| {
-            let held = &read.state;
+        let stands = self.read_every().iter().any(|read| {
+            let held = &read;
             &held.place.id != leaving
                 && held.place.intent.digest() == intent.digest()
                 && !matches!(held.phase, Phase::Gone { .. } | Phase::Tidied { .. })

@@ -25,10 +25,18 @@
 //! that closes the agent's pane ends only the client (121;
 //! nothing-detached; one-resident-per-tool). A line flume
 //! host cannot read gets `{"error": <words>}`, and the connection closes.
-//! Or the client asks `{"ask":"store"}`: flume host brings flume's store
-//! into line, answers one `{"document": {"store": <id>, "places": [...]}}`
-//! line, or `{"error": <words>}` where its store is not open, and closes
-//! the connection (each-tool-keeps-its-own-store-for-each-drive).
+//! Or the client asks `{"ask":"store"}`: flume host answers one
+//! `{"document": {"store": <id>, "places": [...]}}` line, each place its
+//! id, its state and its events in the order committed, and closes the
+//! connection (each-tool-keeps-its-own-store-for-each-drive). Or the
+//! client asks `{"ask":"act","request":<id>,"folder":<path>,"env":{...},
+//! "act":<the command>}`: flume host runs the command's act in the
+//! place's task, where the command ran and with the variables it read,
+//! answers one `{"document": <answer>}` line once the act's answer stands,
+//! or a hook's own words as `{"printed": <words>, "code": <exit>}`, and
+//! closes the connection; a relay's act holds the connection, each line
+//! of the client's its input and each line of flume host's one the relay
+//! gives, the answer's `document` line last (design 8).
 
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
@@ -69,9 +77,50 @@ pub enum Ask {
     /// One `taken` line, then the connection closes and flume host
     /// settles the place.
     Settle(Settling),
-    /// flume's store brought into line, its one document, then the
-    /// connection closes.
+    /// flume's store, its one document, then the connection closes.
     Store,
+    /// A command's act, run in the place's task, its answer once it
+    /// stands, then the connection closes (design 8).
+    Act(Acting),
+}
+
+/// A command's act as it sends it flume host: the command as parsed, the
+/// request's id, 32 hexadecimal digits, the folder it ran in and the
+/// variables it reads; a hook's whole environment, the program its
+/// parent runs and what it read on its standard input (design 8).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Acting {
+    pub request: String,
+    pub folder: PathBuf,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+    pub act: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran: Option<PathBuf>,
+}
+
+/// Why a command's act came back with no answer: no flume host answered,
+/// its connection ended before the answer, or the command refused itself
+/// before asking (design 8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unanswered {
+    NoHost(String),
+    Lost(String),
+    Refused(String),
+}
+
+impl Unanswered {
+    /// The words a command gives for it.
+    pub fn words(&self) -> String {
+        match self {
+            Unanswered::NoHost(words) | Unanswered::Refused(words) => words.clone(),
+            Unanswered::Lost(why) => format!(
+                "the connection to flume host ended before its answer ({why}): whether flume host took the request is not known, and `flume status` gives the place"
+            ),
+        }
+    }
 }
 
 /// The place a client asks flume host to settle, by its location, and
@@ -117,7 +166,7 @@ pub fn socket_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, St
     .join("flume");
     let state = state.canonicalize().map_err(|error| {
         format!(
-            "flume's state folder {} is not there ({error}): flume host has never run as this user",
+            "flume host answers on no socket: flume's state folder {} is not there ({error}), so flume host has never run as this user; the host's service manager runs flume host",
             state.display()
         )
     })?;
@@ -211,6 +260,87 @@ pub fn settle(settling: &Settling) -> Result<(), String> {
     socket().and_then(|socket| settle_at(&socket, settling))
 }
 
+/// Asks the flume host answering on `socket` the command's act `acting`,
+/// holding the connection until its answer stands however long the act
+/// takes: the answer's line, or why none came (design 8).
+pub fn act_at(socket: &Path, acting: &Acting) -> Result<Value, Unanswered> {
+    let (mut lines, _writer) = acted_at(socket, acting)?;
+    let line = lines
+        .next()
+        .ok_or_else(|| Unanswered::Lost("it closed the connection".into()))?
+        .map_err(|error| Unanswered::Lost(error.to_string()))?;
+    let answer: Value = serde_json::from_str(&line)
+        .map_err(|error| Unanswered::Lost(format!("its answer, {line}, is not JSON: {error}")))?;
+    if let Some(words) = answer.get("error") {
+        let words = words
+            .as_str()
+            .map_or_else(|| words.to_string(), str::to_string);
+        return Err(Unanswered::Refused(format!(
+            "flume host refused the ask: {words}"
+        )));
+    }
+    Ok(answer)
+}
+
+/// The command's act `acting`, asked of this host's flume host.
+pub fn act(acting: &Acting) -> Result<Value, Unanswered> {
+    let socket = socket().map_err(Unanswered::NoHost)?;
+    act_at(&socket, acting)
+}
+
+/// The connection to the flume host answering on `socket` once its
+/// hello is read and the act `acting` is asked, its lines and its writer,
+/// with no bound on the read, for an act that holds it (design 8).
+pub fn acted_at(
+    socket: &Path,
+    acting: &Acting,
+) -> Result<
+    (
+        std::io::Lines<std::io::BufReader<std::os::unix::net::UnixStream>>,
+        std::os::unix::net::UnixStream,
+    ),
+    Unanswered,
+> {
+    use std::io::{BufRead, Write};
+    let stream = std::os::unix::net::UnixStream::connect(socket)
+        .map_err(|error| Unanswered::NoHost(unanswered(socket, error)))?;
+    let mut writer = stream
+        .try_clone()
+        .map_err(|error| Unanswered::NoHost(format!("asking flume host: {error}")))?;
+    let control = stream
+        .try_clone()
+        .map_err(|error| Unanswered::NoHost(format!("asking flume host: {error}")))?;
+    control
+        .set_read_timeout(Some(WITHIN))
+        .map_err(|error| Unanswered::NoHost(format!("bounding the ask: {error}")))?;
+    let mut lines = std::io::BufReader::new(stream).lines();
+    let mut send = |line: &Value| {
+        writeln!(writer, "{line}")
+            .map_err(|error| Unanswered::NoHost(format!("writing to flume host: {error}")))
+    };
+    send(&json!({ "hello": format!("flume/{}", crate::VERSION) }))?;
+    let hello = lines
+        .next()
+        .ok_or_else(|| Unanswered::NoHost("flume host closed before its hello".into()))?
+        .map_err(|error| Unanswered::NoHost(format!("reading flume host's hello: {error}")))?;
+    if serde_json::from_str::<Value>(&hello)
+        .ok()
+        .and_then(|hello| hello.get("version").cloned())
+        .is_none()
+    {
+        return Err(Unanswered::NoHost(format!(
+            "flume host's hello names no version: {hello}"
+        )));
+    }
+    let ask = serde_json::to_value(Ask::Act(acting.clone()))
+        .map_err(|error| Unanswered::Refused(error.to_string()))?;
+    send(&ask)?;
+    control
+        .set_read_timeout(None)
+        .map_err(|error| Unanswered::Lost(format!("unbounding the read: {error}")))?;
+    Ok((lines, writer))
+}
+
 /// Says the hello to the flume host answering on `socket`, asks `ask`,
 /// and gives the first line of its answer; the words saying why none came,
 /// or its refusal.
@@ -284,54 +414,129 @@ pub trait Settles: Send + Sync + 'static {
 
 /// How flume host answers a `store` ask.
 pub trait Stores: Send + Sync + 'static {
-    /// flume's store brought into line, then its document's JSON; or the
-    /// words saying why it gives none.
+    /// flume's store's document's JSON: its id, and each place with its
+    /// state and its events in the order committed; or the words saying
+    /// why it gives none.
     fn store(&self) -> impl Future<Output = Result<String, String>> + Send;
 }
 
-/// The reads and settles of the host's own core: each builds the core
-/// afresh on tokio's blocking pool, as a settle does, and asks it status
-/// or a settle (a-residents-core-stays-synchronous-behind-a-tokio-edge);
-/// and a `store` ask handed to the task that leads flume's store.
+/// How flume host runs a command's act (design 7, 8).
+pub trait Acts: Send + Sync + 'static {
+    /// The act's answer line, once it stands: run in the task of the place
+    /// it is of, beside every place's where it reads alone, and alone on
+    /// the host where it is of no one place.
+    fn act(&self, acting: Acting) -> impl Future<Output = Value> + Send;
+    /// A relay's act: each line of `input` the person's input, each line
+    /// the relay gives sent to `output`, and the answer's line last.
+    fn relay(
+        &self,
+        acting: Acting,
+        input: std::sync::mpsc::Receiver<String>,
+        output: tokio::sync::mpsc::UnboundedSender<Value>,
+    ) -> impl Future<Output = Value> + Send;
+}
+
+/// The reads, settles and acts of the host's own core, over flume's
+/// store, which flume host alone leads: each builds the core afresh on
+/// tokio's blocking pool (a-residents-core-stays-synchronous-behind-a-
+/// tokio-edge), and each settle and act of a place runs in that place's
+/// task (design 7).
 pub struct CoreReads {
-    build: crate::commands::Build,
-    store: Option<tokio::sync::mpsc::UnboundedSender<crate::resident::StoreAsk>>,
+    core: crate::resident::Core,
+    lanes: Arc<crate::resident::Lanes>,
+    drive: Arc<dyn flume_seams::DriveStore>,
 }
 
 impl CoreReads {
-    pub fn new(build: crate::commands::Build) -> CoreReads {
-        CoreReads { build, store: None }
-    }
-
-    /// The core's reads, with each `store` ask handed to `store`.
-    pub fn with_store(
-        build: crate::commands::Build,
-        store: tokio::sync::mpsc::UnboundedSender<crate::resident::StoreAsk>,
+    pub fn new(
+        core: crate::resident::Core,
+        lanes: Arc<crate::resident::Lanes>,
+        drive: Arc<dyn flume_seams::DriveStore>,
     ) -> CoreReads {
-        CoreReads {
-            build,
-            store: Some(store),
-        }
+        CoreReads { core, lanes, drive }
     }
+}
+
+/// flume's store `drive`'s document: its id, and each place its tables
+/// hold, by its id, with its state and its events in the order committed.
+pub fn store_document(drive: &dyn flume_seams::DriveStore) -> Result<String, String> {
+    let mut places = vec![];
+    for state in drive.places()? {
+        let id = state.store_id().unwrap_or_default().to_string();
+        let events: Vec<Value> = drive
+            .events(&id)?
+            .iter()
+            .map(|event| json!({ "name": event.name(), "event": event.json() }))
+            .collect();
+        let state = flume_seams::shown(|| serde_json::to_value(&state))
+            .map_err(|error| format!("the place {id} could not be written: {error}"))?;
+        places.push(json!({ "id": id, "state": state, "events": events }));
+    }
+    serde_json::to_string(&json!({ "store": drive.id(), "places": places }))
+        .map_err(|error| error.to_string())
 }
 
 impl Stores for CoreReads {
     async fn store(&self) -> Result<String, String> {
-        let asks = self.store.as_ref().ok_or("flume host leads no store")?;
-        let (answer, answered) = tokio::sync::oneshot::channel();
-        asks.send(answer)
-            .map_err(|_| "flume host's store is no longer led".to_string())?;
-        answered
+        let drive = self.drive.clone();
+        tokio::task::spawn_blocking(move || store_document(&*drive))
             .await
-            .map_err(|_| "flume host's store ended before it answered".to_string())?
+            .map_err(|error| format!("the store's read ended: {error}"))?
     }
+}
+
+impl Acts for CoreReads {
+    async fn act(&self, acting: Acting) -> Value {
+        let placed = acting.clone();
+        let (lane, alone) = tokio::task::spawn_blocking(move || {
+            (
+                crate::commands::lane_of(&placed),
+                crate::commands::reads_alone(&placed),
+            )
+        })
+        .await
+        .unwrap_or((None, false));
+        let core = self.core.clone();
+        let work: crate::resident::Work =
+            Box::new(move || crate::commands::act_sent(&acting, &*core));
+        match (lane, alone) {
+            (_, true) => tokio::task::spawn_blocking(work)
+                .await
+                .unwrap_or_else(|error| ended(&error)),
+            (Some(lane), false) => self.lanes.on_place(lane, work).await,
+            (None, false) => self.lanes.on_host(work).await,
+        }
+    }
+
+    async fn relay(
+        &self,
+        acting: Acting,
+        input: std::sync::mpsc::Receiver<String>,
+        output: tokio::sync::mpsc::UnboundedSender<Value>,
+    ) -> Value {
+        let core = self.core.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::commands::relay_sent(&acting, &*core, input, output)
+        })
+        .await
+        .unwrap_or_else(|error| ended(&error))
+    }
+}
+
+/// The answer line of an act whose task ended before it answered.
+fn ended(error: &tokio::task::JoinError) -> Value {
+    json!({
+        "document": serde_json::from_str::<Value>(
+            &Answer::refused(format!("the act's task ended: {error}")).to_json()
+        ).unwrap_or(Value::Null),
+    })
 }
 
 impl Reads for CoreReads {
     async fn read(&self, asked: &Asked) -> String {
-        let build = self.build.clone();
+        let core = self.core.clone();
         let asked = asked.clone();
-        tokio::task::spawn_blocking(move || read_core(&*build, &asked))
+        tokio::task::spawn_blocking(move || read_core(&*core, &asked))
             .await
             .unwrap_or_else(|error| {
                 Answer::refused(format!("the status's task ended: {error}")).to_json()
@@ -341,29 +546,33 @@ impl Reads for CoreReads {
 
 impl Settles for CoreReads {
     async fn quiet(&self, place: &str) -> bool {
-        let build = self.build.clone();
+        let core = self.core.clone();
         let place = PlaceId::new(place);
         tokio::task::spawn_blocking(move || {
-            build().map_or(true, |core| crate::commands::quiet(&core, &place))
+            core().map_or(true, |core| crate::commands::quiet(&core, &place))
         })
         .await
         .unwrap_or(true)
     }
 
     async fn settle(&self, place: &str, on_quiet: bool) {
-        let build = self.build.clone();
-        let place = PlaceId::new(place);
-        let _ = tokio::task::spawn_blocking(move || {
-            let Ok(core) = build() else {
-                return;
-            };
-            if on_quiet {
-                core.settle_on_quiet(&place);
-            } else {
-                core.settle(Some(&place));
-            }
-        })
-        .await;
+        let core = self.core.clone();
+        let id = PlaceId::new(place);
+        self.lanes
+            .on_place(
+                place.to_string(),
+                Box::new(move || {
+                    if let Ok(core) = core() {
+                        if on_quiet {
+                            core.settle_on_quiet(&id);
+                        } else {
+                            core.settle(Some(&id));
+                        }
+                    }
+                    Value::Null
+                }),
+            )
+            .await;
     }
 }
 
@@ -421,7 +630,7 @@ pub fn bind(socket: &Path) -> Result<UnixListener, String> {
 /// moves that come within [`GATHER`] of the first making one read, and a
 /// settle asked run on its connection's task. It ends once every
 /// connection's task has (workers-end-with-their-owner).
-pub async fn serve<R: Reads + Settles + Stores>(
+pub async fn serve<R: Reads + Settles + Stores + Acts>(
     listener: UnixListener,
     reads: Arc<R>,
     changed: watch::Receiver<u64>,
@@ -453,7 +662,7 @@ pub async fn serve<R: Reads + Settles + Stores>(
 }
 
 /// One client's connection: its hello, then its one ask.
-async fn connection<R: Reads + Settles + Stores>(
+async fn connection<R: Reads + Settles + Stores + Acts>(
     stream: UnixStream,
     reads: &R,
     mut changed: watch::Receiver<u64>,
@@ -461,13 +670,9 @@ async fn connection<R: Reads + Settles + Stores>(
 ) -> Result<(), String> {
     let (reader, mut writer) = stream.into_split();
     let mut lines = BufReader::new(reader).lines();
-    let mut next = async || -> Result<Option<String>, String> {
-        timeout(WITHIN, lines.next_line())
-            .await
-            .map_err(|_| format!("no line within {} seconds", WITHIN.as_secs()))?
-            .map_err(|error| format!("reading a client: {error}"))
-    };
-    let hello = next().await?.ok_or("the client closed before its hello")?;
+    let hello = next_line(&mut lines)
+        .await?
+        .ok_or("the client closed before its hello")?;
     if serde_json::from_str::<Value>(&hello)
         .ok()
         .and_then(|hello| hello.get("hello").cloned())
@@ -487,7 +692,9 @@ async fn connection<R: Reads + Settles + Stores>(
         }),
     )
     .await?;
-    let line = next().await?.ok_or("the client closed before its ask")?;
+    let line = next_line(&mut lines)
+        .await?
+        .ok_or("the client closed before its ask")?;
     let ask = match serde_json::from_str::<Ask>(&line) {
         Ok(ask) => ask,
         Err(error) => {
@@ -511,6 +718,40 @@ async fn connection<R: Reads + Settles + Stores>(
             Ok(document) => send(&mut writer, &document_line(&document)).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
+        Ask::Act(acting) if crate::commands::relays(&acting) => {
+            let (input, taken) = std::sync::mpsc::channel();
+            let mut input = Some(input);
+            let (output, mut given) = tokio::sync::mpsc::unbounded_channel();
+            let relayed = reads.relay(acting, taken, output);
+            tokio::pin!(relayed);
+            loop {
+                tokio::select! {
+                    answer = &mut relayed => {
+                        while let Ok(line) = given.try_recv() {
+                            send(&mut writer, &line).await?;
+                        }
+                        return send(&mut writer, &answer).await;
+                    }
+                    line = given.recv() => {
+                        if let Some(line) = line {
+                            send(&mut writer, &line).await?;
+                        }
+                    }
+                    line = lines.next_line(), if input.is_some() => match line {
+                        Ok(Some(line)) => {
+                            if let Some(input) = &input {
+                                let _ = input.send(line);
+                            }
+                        }
+                        _ => input = None,
+                    },
+                }
+            }
+        }
+        Ask::Act(acting) => {
+            let answer = reads.act(acting).await;
+            send(&mut writer, &answer).await
+        }
         Ask::Subscribe(asked) => {
             changed.borrow_and_update();
             let mut last = reads.read(&asked).await;
@@ -518,7 +759,7 @@ async fn connection<R: Reads + Settles + Stores>(
             loop {
                 tokio::select! {
                     _ = stop.cancelled() => return Ok(()),
-                    line = next() => match line {
+                    line = next_line(&mut lines) => match line {
                         Ok(None) => return Ok(()),
                         Ok(Some(_)) => {}
                         Err(_) => return Ok(()),
@@ -542,6 +783,16 @@ async fn connection<R: Reads + Settles + Stores>(
             }
         }
     }
+}
+
+/// The client's next line, none where it closed, within [`WITHIN`].
+async fn next_line(
+    lines: &mut tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>,
+) -> Result<Option<String>, String> {
+    timeout(WITHIN, lines.next_line())
+        .await
+        .map_err(|_| format!("no line within {} seconds", WITHIN.as_secs()))?
+        .map_err(|error| format!("reading a client: {error}"))
 }
 
 /// The settle a client asked: where its agent's quiet asked it, the agent
@@ -648,6 +899,21 @@ mod tests {
     impl Stores for Held {
         async fn store(&self) -> Result<String, String> {
             Err("the test's flume host leads no store".into())
+        }
+    }
+
+    impl Acts for Held {
+        async fn act(&self, acting: Acting) -> Value {
+            json!({ "document": { "acted": acting.request } })
+        }
+
+        async fn relay(
+            &self,
+            _: Acting,
+            _: std::sync::mpsc::Receiver<String>,
+            _: tokio::sync::mpsc::UnboundedSender<Value>,
+        ) -> Value {
+            json!(null)
         }
     }
 
@@ -832,6 +1098,60 @@ mod tests {
         assert_eq!(read.unwrap(), r#"{"status":{"n":1}}"#);
         served.stop.cancel();
         served.handle.await.unwrap();
+    }
+
+    fn acting() -> Acting {
+        Acting {
+            request: "0123456789abcdef0123456789abcdef".into(),
+            folder: PathBuf::from("/"),
+            env: Default::default(),
+            act: json!({ "json": true, "command": { "List": { "all": false } } }),
+            input: None,
+            ran: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn an_act_is_answered_once_its_answer_stands() {
+        let served = served("act");
+        let socket = served.socket.clone();
+        let answer = tokio::task::spawn_blocking(move || act_at(&socket, &acting()))
+            .await
+            .unwrap();
+        assert_eq!(
+            answer,
+            Ok(json!({ "document": { "acted": "0123456789abcdef0123456789abcdef" } }))
+        );
+        served.stop.cancel();
+        served.handle.await.unwrap();
+    }
+
+    #[test]
+    fn a_connection_closed_before_the_answer_says_so() {
+        // command-line, design 8: flume host took the ask and the
+        // connection ended before its answer.
+        use std::io::{BufRead, Write};
+        let socket = scratch("closed").join("host.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).expect("the socket");
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("a client");
+            let mut writer = stream.try_clone().expect("the writer");
+            let mut lines = std::io::BufReader::new(stream).lines();
+            lines.next();
+            writeln!(writer, "{}", json!({ "version": "0", "protocol": 1 })).unwrap();
+            lines.next();
+        });
+        let answer = act_at(&socket, &acting());
+        server.join().unwrap();
+        let Err(unanswered @ Unanswered::Lost(_)) = answer else {
+            panic!("{answer:?}");
+        };
+        let words = unanswered.words();
+        assert!(
+            words.contains("whether flume host took the request is not known")
+                && words.contains("`flume status` gives the place"),
+            "{words}"
+        );
     }
 
     #[test]

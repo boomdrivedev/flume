@@ -938,7 +938,7 @@ fn hibernate_after_read_at_each_start(_: &()) -> Outcome {
     let resumed = super::hibernation::talk_resumed("one", 1, 1);
     let start = super::hibernation::start_now(&world, &id, "talk")?;
     ensure_eq!(
-        (start.identity, start.settings.hibernate_after),
+        (start.identity, start.settings.hibernate_after.clone()),
         (resumed, Some("15m".into())),
         "talk's resume and its hibernate_after"
     );

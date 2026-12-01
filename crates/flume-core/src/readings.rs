@@ -39,7 +39,7 @@ impl Engine {
         let Some(agent) = self.agent(&start.program) else {
             return Ok(());
         };
-        let folder = self.store.folder(&held.place.id);
+        let folder = self.folder(&held.place.id);
         let Windows::Reported {
             taken_at,
             windows,

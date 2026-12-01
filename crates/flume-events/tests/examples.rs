@@ -80,29 +80,87 @@ fn holds<T: Serialize + DeserializeOwned>(name: &str) -> usize {
 #[test]
 fn each_example_reads_through_its_type_and_its_schema() {
     let held = [
-        ("PlaceLaunched", holds::<v1::PlaceLaunched>("PlaceLaunched")),
+        ("AccountMoved", holds::<v1::AccountMoved>("AccountMoved")),
+        ("AgentClosed", holds::<v1::AgentClosed>("AgentClosed")),
+        ("AgentRead", holds::<v1::AgentRead>("AgentRead")),
+        ("AgentRecorded", holds::<v1::AgentRecorded>("AgentRecorded")),
+        ("AgentStarted", holds::<v1::AgentStarted>("AgentStarted")),
+        ("AnswerGiven", holds::<v1::AnswerGiven>("AnswerGiven")),
+        ("BaseTakenIn", holds::<v1::BaseTakenIn>("BaseTakenIn")),
+        ("BranchClosed", holds::<v1::BranchClosed>("BranchClosed")),
+        ("BranchOpened", holds::<v1::BranchOpened>("BranchOpened")),
         (
-            "PlacePhaseChanged",
-            holds::<v1::PlacePhaseChanged>("PlacePhaseChanged"),
+            "ChartSessionsRecorded",
+            holds::<v1::ChartSessionsRecorded>("ChartSessionsRecorded"),
         ),
-        ("PlaceRemoved", holds::<v1::PlaceRemoved>("PlaceRemoved")),
-        ("StageChanged", holds::<v1::StageChanged>("StageChanged")),
-        ("QuestionAsked", holds::<v1::QuestionAsked>("QuestionAsked")),
-        (
-            "QuestionAnswered",
-            holds::<v1::QuestionAnswered>("QuestionAnswered"),
-        ),
+        ("ChartTicked", holds::<v1::ChartTicked>("ChartTicked")),
+        ("CluesShown", holds::<v1::CluesShown>("CluesShown")),
+        ("DoneAsked", holds::<v1::DoneAsked>("DoneAsked")),
+        ("DropAsked", holds::<v1::DropAsked>("DropAsked")),
+        ("EffectBegun", holds::<v1::EffectBegun>("EffectBegun")),
+        ("EffectFailed", holds::<v1::EffectFailed>("EffectFailed")),
+        ("EndDelivered", holds::<v1::EndDelivered>("EndDelivered")),
+        ("EndNoticed", holds::<v1::EndNoticed>("EndNoticed")),
         ("EndRecorded", holds::<v1::EndRecorded>("EndRecorded")),
+        ("FinishAsked", holds::<v1::FinishAsked>("FinishAsked")),
+        ("FixEnded", holds::<v1::FixEnded>("FixEnded")),
+        ("FixLaunched", holds::<v1::FixLaunched>("FixLaunched")),
+        ("ForecastRead", holds::<v1::ForecastRead>("ForecastRead")),
+        (
+            "HibernateAsked",
+            holds::<v1::HibernateAsked>("HibernateAsked"),
+        ),
+        ("HoldAsked", holds::<v1::HoldAsked>("HoldAsked")),
+        ("HoldLapsed", holds::<v1::HoldLapsed>("HoldLapsed")),
+        ("LaunchAsked", holds::<v1::LaunchAsked>("LaunchAsked")),
         ("LaunchOffered", holds::<v1::LaunchOffered>("LaunchOffered")),
         ("LeaseTaken", holds::<v1::LeaseTaken>("LeaseTaken")),
-        (
-            "LiveControlAsked",
-            holds::<v1::LiveControlAsked>("LiveControlAsked"),
-        ),
         (
             "LiveControlAnswered",
             holds::<v1::LiveControlAnswered>("LiveControlAnswered"),
         ),
+        (
+            "LiveControlAsked",
+            holds::<v1::LiveControlAsked>("LiveControlAsked"),
+        ),
+        ("MessageAsked", holds::<v1::MessageAsked>("MessageAsked")),
+        ("NeedsSaid", holds::<v1::NeedsSaid>("NeedsSaid")),
+        (
+            "OutcomeConfirmed",
+            holds::<v1::OutcomeConfirmed>("OutcomeConfirmed"),
+        ),
+        ("PlaceGone", holds::<v1::PlaceGone>("PlaceGone")),
+        ("PlaceMade", holds::<v1::PlaceMade>("PlaceMade")),
+        ("PlaceRemoved", holds::<v1::PlaceRemoved>("PlaceRemoved")),
+        ("PlaceTidied", holds::<v1::PlaceTidied>("PlaceTidied")),
+        ("PriorityAsked", holds::<v1::PriorityAsked>("PriorityAsked")),
+        (
+            "PromptReceived",
+            holds::<v1::PromptReceived>("PromptReceived"),
+        ),
+        ("ReadinessRan", holds::<v1::ReadinessRan>("ReadinessRan")),
+        ("ResumeAsked", holds::<v1::ResumeAsked>("ResumeAsked")),
+        ("RetryAsked", holds::<v1::RetryAsked>("RetryAsked")),
+        ("RoleUnwoken", holds::<v1::RoleUnwoken>("RoleUnwoken")),
+        ("RoleWoken", holds::<v1::RoleWoken>("RoleWoken")),
+        (
+            "StartUncarried",
+            holds::<v1::StartUncarried>("StartUncarried"),
+        ),
+        (
+            "StartUnsettled",
+            holds::<v1::StartUnsettled>("StartUnsettled"),
+        ),
+        ("StopAsked", holds::<v1::StopAsked>("StopAsked")),
+        (
+            "SubmissionDecided",
+            holds::<v1::SubmissionDecided>("SubmissionDecided"),
+        ),
+        ("Submitted", holds::<v1::Submitted>("Submitted")),
+        ("TidyAsked", holds::<v1::TidyAsked>("TidyAsked")),
+        ("WaitEnded", holds::<v1::WaitEnded>("WaitEnded")),
+        ("WaitOpened", holds::<v1::WaitOpened>("WaitOpened")),
+        ("WordsHanded", holds::<v1::WordsHanded>("WordsHanded")),
     ];
     // Every event file of the version is among them.
     let mut files: Vec<String> = std::fs::read_dir(version_one())
@@ -133,20 +191,37 @@ fn the_schema_refuses_what_no_event_may_carry() {
     });
     assert!(!fails("LiveControlAsked", &restart).is_empty());
 
-    // A repository is named by its `owner/name` alone, never a path.
-    let mut launched = read("PlaceLaunched.schema.json")["examples"][0].clone();
-    launched["repository"] = json!("/Users/a/atlas");
-    let failed = fails("PlaceLaunched", &launched);
+    // A repository is named by its `owner/name`, or its id, never a
+    // path (the `drive-store-schema` delta).
+    let mut asked = read("LaunchAsked.schema.json")["examples"][0].clone();
+    asked["record"]["repository"] = json!("/Users/a/atlas");
+    let failed = fails("LaunchAsked", &asked);
     assert!(
-        failed.iter().any(|failure| failure.contains("/repository")),
+        failed
+            .iter()
+            .any(|failure| failure.contains("/record/repository")),
         "{failed:?}"
     );
-    launched["repository"] = json!("madswan/atlas");
-    assert_eq!(fails("PlaceLaunched", &launched), Vec::<String>::new());
+    asked["record"]["repository"] = json!("madswan/atlas");
+    assert_eq!(fails("LaunchAsked", &asked), Vec::<String>::new());
+
+    // A material is named by its SHA-256, 64 hexadecimal digits, never by
+    // a path.
+    asked["record"]["materials"] = json!("a".repeat(64));
+    assert_eq!(fails("LaunchAsked", &asked), Vec::<String>::new());
+    asked["record"]["materials"] = json!("/Users/a/.local/state/flume/places/x/materials/launch");
+    let failed = fails("LaunchAsked", &asked);
+    assert!(
+        failed
+            .iter()
+            .any(|failure| failure.contains("/record/materials")),
+        "{failed:?}"
+    );
+    asked["record"]["materials"] = json!("a".repeat(64));
 
     // A field the schema does not name is refused, by the schema and the
     // type alike.
-    launched["path"] = json!("/Users/a/atlas/places/fix--a");
-    assert!(!fails("PlaceLaunched", &launched).is_empty());
-    assert!(serde_json::from_value::<v1::PlaceLaunched>(launched).is_err());
+    asked["path"] = json!("/Users/a/atlas/places/fix--a");
+    assert!(!fails("LaunchAsked", &asked).is_empty());
+    assert!(serde_json::from_value::<v1::LaunchAsked>(asked).is_err());
 }

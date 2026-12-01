@@ -1,19 +1,14 @@
-//! The store seam's answers (102 to 104), and the host's own documents
-//! it keeps beside the places' held state (153).
+//! The store seam's answers (102 to 104): each place's own folder, its
+//! materials, and the host's own documents (153). It keeps no document
+//! of a place's state, which flume's store holds as the place's events
+//! (each-place-is-a-state-machine-built-from-its-events; design 10).
 
-use crate::{AccountMove, HeldState, MoveOn, Seconds};
+use crate::{AccountMove, MoveOn, Seconds};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// A place's held state with the version it was read at (102).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Versioned {
-    pub version: u64,
-    pub state: HeldState,
-}
-
-/// write: done at a new version, or refused because the place's version
-/// moved, or because a first write found held state already (103).
+/// write_host: done at a new version, or refused because the document's
+/// version moved, or because a first write found one already (103).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Written {
@@ -23,35 +18,39 @@ pub enum Written {
 
 /// The store seam (B.7), kept once for the host. The guarantee: it holds
 /// nothing in a repository's content, and every flume process on the
-/// host reaches the same store (104).
+/// host reaches the same store (104). Each place is named by its id in
+/// flume's store, its trace's (a-place-is-named-in-flumes-store-by-its-
+/// trace).
 pub trait Store: Send + Sync {
-    /// The place's held state and the version it was read at (102).
-    fn read(&self, place: &crate::PlaceId) -> Option<Versioned>;
-
-    /// Every place's held state (102).
-    fn read_every(&self) -> Vec<Versioned>;
-
-    /// The place's next held state, all or nothing, only if its held
-    /// state is still at `at`; `at` none is a new place's first write,
-    /// which succeeds only if it has none. `next` none removes the held
-    /// state and the place's folder (103, 62).
-    fn write(&self, place: &crate::PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written;
-
-    /// The place's own folder beside its held state, for what its stages
-    /// write for flume (123, design 2).
-    fn folder(&self, place: &crate::PlaceId) -> String;
+    /// The place's own folder, for what its stages write for flume and
+    /// its materials (123; design 2).
+    fn folder(&self, place: &str) -> String;
 
     /// Every line of `made.jsonl` in the place's own folder, in order and
     /// as written, where a stage's run records what it made; none where
     /// the file is absent. The lines go with the folder (128, 129, 62).
-    fn made(&self, place: &crate::PlaceId) -> Vec<String>;
+    fn made(&self, place: &str) -> Vec<String>;
 
     /// The file at `path`, an absolute path under the place's own folder,
     /// holding `text` whole: written beside and renamed over, readable by
     /// the host's user alone, so writing it again is the same act; or why
     /// it could not be written. It goes with the folder (62, 196; core.16,
     /// core.17).
-    fn write_file(&self, place: &crate::PlaceId, path: &str, text: &str) -> Result<(), String>;
+    fn write_file(&self, place: &str, path: &str, text: &str) -> Result<(), String>;
+
+    /// Writes `bytes` whole as a material of the place, named by their
+    /// SHA-256, and gives that digest: written beside and renamed over,
+    /// readable by the host's user alone, so writing it again changes
+    /// nothing; or why it could not be written (design 2).
+    fn write_material(&self, place: &str, bytes: &[u8]) -> Result<String, String>;
+
+    /// The bytes of the place's material `digest`; none where the place
+    /// holds none, or its bytes do not give the digest (design 2).
+    fn material(&self, place: &str, digest: &str) -> Option<Vec<u8>>;
+
+    /// Removes the place's own folder, its materials with it, once the
+    /// place leaves flume's store; or why it could not (62; design 10).
+    fn remove(&self, place: &str) -> Result<(), String>;
 
     /// The host's own document under `key` and the version it was read
     /// at; none where there is none (153).

@@ -84,10 +84,10 @@ impl Engine {
     /// its terminal is not carried or offers no relay (4, 107, 190, 221,
     /// 222). Its answer names the place, the agent and what ended it.
     pub fn relay(&self, place: &PlaceId, link: &mut dyn RelayLink) -> Answer {
-        let Some(read) = self.store.read(place) else {
+        let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        let held = read.state;
+        let held = read;
         let current = match held.current {
             Some(index) => held
                 .stages

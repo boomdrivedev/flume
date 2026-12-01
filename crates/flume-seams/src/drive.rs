@@ -1,13 +1,12 @@
 //! The drive store seam: flume's store for a drive that its host serves,
-//! its events and the places they make
-//! (each-tool-keeps-its-own-store-for-each-drive). It names no tool, and
-//! passes flume's events and the places they make, as flume-events gives
-//! them.
+//! its events, and each place's state as its events give it
+//! (each-tool-keeps-its-own-store-for-each-drive,
+//! each-place-is-a-state-machine-built-from-its-events). It names no
+//! tool.
 
-pub use flume_events::{
-    AnswerFacts, EndFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, Places, QuestionFacts,
-    StageFacts,
-};
+use crate::HeldState;
+
+pub use flume_events::Event;
 
 /// The drive store seam, the host's and no repository's, as the store seam
 /// is: one profile on every host, which flume host alone opens
@@ -17,10 +16,23 @@ pub trait DriveStore: Send + Sync {
     /// not attached.
     fn id(&self) -> &str;
 
-    /// Each place that the store's events make and that is not removed, in
-    /// order of its id; or why the store cannot be read.
-    fn places(&self) -> Result<Vec<PlaceFacts>, String>;
-
     /// Commits `events` in order, all or none; or why not.
     fn commit(&self, events: &[Event]) -> Result<(), String>;
+
+    /// The state of the place whose id in the store is `place`, as its
+    /// events give it, where the store holds it and it is not removed; or
+    /// why the store cannot be read. Its materials are named, not read.
+    fn place(&self, place: &str) -> Result<Option<HeldState>, String>;
+
+    /// Each place that the store's events make and that is not removed,
+    /// in order of its id; or why the store cannot be read.
+    fn places(&self) -> Result<Vec<HeldState>, String>;
+
+    /// The id of the place live at the location whose digest is
+    /// `location`, where one is; or why the store cannot be read.
+    fn at(&self, location: &str) -> Result<Option<String>, String>;
+
+    /// Each event of the place `place`, in the order committed, a removed
+    /// place's too; or why the store cannot be read.
+    fn events(&self, place: &str) -> Result<Vec<Event>, String>;
 }

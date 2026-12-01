@@ -16,7 +16,7 @@
 use crate::held::read_stall;
 use crate::hibernate::hibernation_claimed;
 use crate::pending::{pending, waits_on_a_wake};
-use crate::{Answer, Engine, Step, Tidied};
+use crate::{Answer, Commit, Decision, Engine, Tidied};
 use flume_seams::*;
 
 /// How many steps one settle of a place takes at most.
@@ -37,10 +37,9 @@ impl Engine {
         let places: Vec<PlaceId> = match place {
             Some(id) => vec![id.clone()],
             None => self
-                .store
                 .read_every()
                 .into_iter()
-                .map(|read| read.state.place.id)
+                .map(|read| read.place.id)
                 .collect(),
         };
         let mut tidy = Tidied::default();
@@ -90,11 +89,10 @@ impl Engine {
     /// watch that hears its merge queue follows these, and no other
     /// (record 0082; core.13).
     pub fn followed(&self) -> std::collections::BTreeSet<String> {
-        self.store
-            .read_every()
+        self.read_every()
             .into_iter()
-            .filter(|read| crate::pending::moved_by_its_merge_queue(&read.state))
-            .map(|read| read.state.place.repository)
+            .filter(crate::pending::moved_by_its_merge_queue)
+            .map(|read| read.place.materials.repository.clone())
             .collect()
     }
 
@@ -216,15 +214,15 @@ impl Engine {
     /// settled and what its tidies did (43, 62, 70, 119, 132, 208, 214,
     /// 225; core.62).
     pub(crate) fn settle_pending(&self) -> (Vec<PlaceId>, Tidied) {
-        let documents = self.store.read_every();
+        let documents = self.read_every();
         let owing = self.owing();
         let now = self.host.now();
         let (mut places, mut unread) = (vec![], vec![]);
         for read in documents {
-            if pending(&read.state, &owing, now).is_some() {
-                places.push(read.state.place.id);
-            } else if waits_on_a_wake(&read.state, &owing) {
-                unread.push(read.state.place.id);
+            if pending(&read, &owing, now).is_some() {
+                places.push(read.place.id);
+            } else if waits_on_a_wake(&read, &owing) {
+                unread.push(read.place.id);
             }
         }
         let mut tidy = Tidied::default();
@@ -299,16 +297,16 @@ impl Engine {
     /// a base place's from the live places on its branch, read now (203).
     fn stall(&self, id: &PlaceId) {
         let now = self.host.now();
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return;
         };
-        let on_branch = self.on_branch_count(&read.state);
-        self.update(id, |held| {
+        let on_branch = self.on_branch_count(&read);
+        self.decide(id, Commit::of("v1.HoldLapsed"), |held| {
             if held.phase != Phase::Live {
-                return Step::Keep(());
+                return Decision::Keep(());
             }
             read_stall(held, now, on_branch, &|held| self.stall_answerer(held));
-            Step::Write(())
+            Decision::Commit(())
         });
     }
 
@@ -336,10 +334,10 @@ impl Engine {
     /// (190). A clue is display only: one that fails is logged and fails
     /// nothing, and nothing reads one back (139).
     fn show(&self, id: &PlaceId) {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return;
         };
-        let held = read.state;
+        let held = read;
         let group = self.current_group(&held);
         let Some(mut clues) = self.clues(&held, None, group.as_ref()) else {
             return;
@@ -363,9 +361,9 @@ impl Engine {
                 self.log(&format!("the clues of {id} did not show: {reason}"));
             }
             Shown::Shown | Shown::ShowsNone => {
-                self.update(id, |held| {
+                self.decide(id, Commit::of("v1.AgentRead"), |held| {
                     held.shown = Some(key.clone());
-                    Step::Write(())
+                    Decision::Commit(())
                 });
             }
         }
@@ -376,10 +374,10 @@ impl Engine {
     /// statechart ticked once, where `ticked` says it has not yet been, in
     /// place of a current stage's step (175, 176).
     fn step(&self, id: &PlaceId, tidied: &mut Tidied, ticked: &mut bool) -> bool {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return false;
         };
-        let held = read.state;
+        let held = read;
         match &held.phase {
             Phase::Making { by } => return !self.host.alive(by) && self.undo(&held),
             Phase::Over { .. } | Phase::Gone { .. } => return self.tidy_place(id, tidied),
@@ -431,9 +429,9 @@ impl Engine {
     /// at its start and current, and the stage after that is not this
     /// settle's to start (75).
     fn advance(&self, id: &PlaceId) -> bool {
-        let next = self.update(id, |held| {
+        let next = self.decide(id, Commit::of("v1.AgentRead"), |held| {
             let Some(index) = held.current else {
-                return Step::Keep(None);
+                return Decision::Keep(None);
             };
             let ended = &held.stages[index];
             let ends = matches!(
@@ -441,25 +439,25 @@ impl Engine {
                 StageState::Delivered | StageState::Finished | StageState::Repeating
             );
             if !ends || ended.start.as_ref().is_some_and(|start| start.live) {
-                return Step::Keep(None);
+                return Decision::Keep(None);
             }
             if ended.state == StageState::Repeating {
                 if held.hold_on(&ended.name).is_some() {
                     held.stages[index].state = StageState::OnHold;
-                    return Step::Write(None);
+                    return Decision::Commit(None);
                 }
-                return Step::Keep(Some(index));
+                return Decision::Keep(Some(index));
             }
             let next = index + 1;
             if next >= held.stages.len() || held.stages[next].state != StageState::NotReached {
-                return Step::Keep(None);
+                return Decision::Keep(None);
             }
             let declared = held.declared(next);
             if held.hold_on(&declared.name).is_some() || declared.waits {
                 held.stages[next].state = StageState::OnHold;
-                return Step::Write(None);
+                return Decision::Commit(None);
             }
-            Step::Keep(Some(next))
+            Decision::Keep(Some(next))
         });
         match next.flatten() {
             Some(next) => {
@@ -478,7 +476,7 @@ impl Engine {
     /// place is read again in the update, so a settle beside this one
     /// that moved it on is not undone (75).
     fn run_over(&self, id: &PlaceId) -> bool {
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.PlaceGone"), |held| {
             let last = held.stages.len().checked_sub(1);
             let delivered = last
                 .filter(|last| held.current == Some(*last))
@@ -488,17 +486,17 @@ impl Engine {
                         && !stage.start.as_ref().is_some_and(|start| start.live)
                 });
             if held.role.is_none()
-                || held.place.kind.lands
+                || held.place.materials.kind.lands
                 || held.phase != Phase::Live
                 || !delivered
             {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             }
             held.phase = Phase::Over {
                 over: Over::Done,
                 kept: None,
             };
-            Step::Write(true)
+            Decision::Commit(true)
         })
         .unwrap_or(false)
     }
@@ -516,8 +514,9 @@ impl Engine {
         };
         if place.standing_role() {
             let checkouts = crate::standing_role::checkouts(place);
-            if let Removed::Refused { step, words } =
-                bound.place.remove_checkouts(&place.location, &checkouts)
+            if let Removed::Refused { step, words } = bound
+                .place
+                .remove_checkouts(&place.materials.location, &checkouts)
             {
                 self.log(&format!(
                     "the checkouts of {}, whose wake died, were kept at {step}: {words}",
@@ -525,12 +524,12 @@ impl Engine {
                 ));
                 return false;
             }
-            return self.remove_held(&place.id);
+            return self.remove_place(&place.id);
         }
-        if crate::base::base_place(&place.kind) {
+        if crate::base::base_place(&place.materials.kind) {
             if let Some(queue) = &bound.merge_queue {
                 if let BranchClosed::Kept { reason } =
-                    queue.close(&place.repository, &place.branch, &place.base)
+                    queue.close(&place.materials.repository, &place.branch, &place.base)
                 {
                     self.log(&format!(
                         "the branch {} of {}, whose launch died, was kept: {reason}",
@@ -538,7 +537,7 @@ impl Engine {
                     ));
                 }
             }
-            return self.remove_held(&place.id);
+            return self.remove_place(&place.id);
         }
         let at = place.place_ref();
         if let PlaceRead::Live { .. } = bound.place.read(&at) {
@@ -548,7 +547,7 @@ impl Engine {
         }
         bound
             .place
-            .remove_branch(&place.repository, &place.branch, &place.base);
-        self.remove_held(&place.id)
+            .remove_branch(&place.materials.repository, &place.branch, &place.base);
+        self.remove_place(&place.id)
     }
 }

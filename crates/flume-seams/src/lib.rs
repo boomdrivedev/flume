@@ -9,11 +9,13 @@
 mod agent;
 mod change;
 mod drive;
+mod fold;
 mod held;
 mod history;
 mod host;
 mod kinds;
 mod launch;
+mod material;
 mod merge_queue;
 mod place;
 mod prompt;
@@ -26,11 +28,13 @@ mod window;
 pub use agent::*;
 pub use change::*;
 pub use drive::*;
+pub use fold::*;
 pub use held::*;
 pub use history::*;
 pub use host::*;
 pub use kinds::*;
 pub use launch::*;
+pub use material::*;
 pub use merge_queue::*;
 pub use place::*;
 pub use prompt::*;
@@ -64,7 +68,7 @@ impl fmt::Display for Revision {
 
 /// A place, by the location the place profile made it at (C.1), which
 /// names one place on the host.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PlaceId(pub String);
 
@@ -101,6 +105,8 @@ pub fn read_span(given: &str) -> Result<Seconds, String> {
         .ok_or_else(|| format!("{given} is no time: it is <n>, <n>s, <n>m or <n>h"))
 }
 
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod round_trip;
 
@@ -154,17 +160,13 @@ mod tests {
                     "stage": "code",
                     "start": 2
                 },
-                "secret": "s3cret",
+                "secret": "a".repeat(64),
                 "program": "agent",
-                "settings": {
-                    "program": "agent",
-                    "model": null,
-                    "instructions": null,
-                    "beside": null
-                },
+                "settings": "b".repeat(64),
+                "from": "c".repeat(64),
                 "start_record": { "program": "agent", "account": null, "env": {} },
                 "record": null,
-                "prompt": { "text": "fix it", "carried": false, "sendings": [], "received_at": null },
+                "prompt": { "text": "d".repeat(64), "carried": false, "sendings": [], "received_at": null },
                 "live": false,
                 "begun_at": 45,
                 "first_quiet": null,

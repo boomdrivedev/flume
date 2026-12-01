@@ -2,10 +2,1490 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$comment": "The definitions that version 1's events share.",
   "$defs": {
-    "place_id": {
-      "description": "A place's id in flume's store: the 32 hexadecimal digits of its launch's trace.",
+    "account_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The account a start runs under: its pool, its name and what chose it.",
+      "required": ["pool", "name", "from"],
+      "properties": {
+        "pool": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "from": {
+          "type": "string",
+          "enum": ["affinity", "strategy", "conversation"]
+        }
+      }
+    },
+    "account_move": {
+      "description": "A move of a stage, or of an intent's affinity, from one account to another.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["on", "stage", "from", "to", "why", "at"],
+          "properties": {
+            "on": {
+              "const": "stage"
+            },
+            "stage": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "from": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "to": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "why": {
+              "type": "string",
+              "enum": ["spent", "threshold", "full"]
+            },
+            "at": {
+              "$ref": "#/$defs/seconds"
+            },
+            "carried": {
+              "type": "boolean"
+            },
+            "window": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "until": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["on", "from", "to", "why", "at"],
+          "properties": {
+            "on": {
+              "const": "intent"
+            },
+            "program": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "from": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "to": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "why": {
+              "type": "string",
+              "enum": ["spent", "threshold", "full"]
+            },
+            "at": {
+              "$ref": "#/$defs/seconds"
+            },
+            "carried": {
+              "type": "boolean"
+            },
+            "window": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "until": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        }
+      ]
+    },
+    "act": {
       "type": "string",
-      "pattern": "^[0-9a-f]{32}$"
+      "enum": [
+        "retry",
+        "stop",
+        "drop",
+        "done",
+        "finish",
+        "message",
+        "needs",
+        "priority",
+        "hold",
+        "answer",
+        "decide",
+        "hibernate",
+        "resume"
+      ],
+      "description": "A caller's act on a place."
+    },
+    "answer_claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An answer being taken for a stop-short: who, the key, when and until when.",
+      "required": ["at", "until"],
+      "properties": {
+        "by": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "until": {
+          "$ref": "#/$defs/seconds"
+        }
+      }
+    },
+    "answer_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The answer that answered a stop-short: its words, its act, when, how it was handed, who gave it and the key it named.",
+      "required": ["words", "act", "at"],
+      "properties": {
+        "words": {
+          "$ref": "#/$defs/words"
+        },
+        "act": {
+          "$ref": "#/$defs/act"
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "session": {
+          "$ref": "#/$defs/handed"
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 400
+        }
+      }
+    },
+    "base_fix": {
+      "description": "A fix flume launched for a base place: its number, its place's name, its place by digest, why, when, and how it ended.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ended", "number", "name", "place", "cause", "launched"],
+          "properties": {
+            "ended": {
+              "const": "live"
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "place": {
+              "$ref": "#/$defs/digest"
+            },
+            "cause": {
+              "description": "Why flume launched the fix, as flume's FixCause writes it."
+            },
+            "launched": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ended", "commit", "number", "name", "place", "cause", "launched"],
+          "properties": {
+            "ended": {
+              "const": "landed"
+            },
+            "commit": {
+              "$ref": "#/$defs/revision"
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "place": {
+              "$ref": "#/$defs/digest"
+            },
+            "cause": {
+              "description": "Why flume launched the fix, as flume's FixCause writes it."
+            },
+            "launched": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ended", "number", "name", "place", "cause", "launched"],
+          "properties": {
+            "ended": {
+              "const": "dropped"
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "place": {
+              "$ref": "#/$defs/digest"
+            },
+            "cause": {
+              "description": "Why flume launched the fix, as flume's FixCause writes it."
+            },
+            "launched": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ended", "reason", "number", "name", "place", "cause", "launched"],
+          "properties": {
+            "ended": {
+              "const": "refused"
+            },
+            "reason": {
+              "$ref": "#/$defs/words"
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "place": {
+              "$ref": "#/$defs/digest"
+            },
+            "cause": {
+              "description": "Why flume launched the fix, as flume's FixCause writes it."
+            },
+            "launched": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        }
+      ]
+    },
+    "carry_from": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A stage's wait to carry an earlier start's conversation.",
+      "required": ["start", "carry"],
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/identity"
+        },
+        "cause": {
+          "type": "string",
+          "enum": ["spent", "lost", "hibernated"]
+        },
+        "carry": {
+          "type": "boolean"
+        },
+        "why": {
+          "$ref": "#/$defs/words"
+        },
+        "resumed_by": {
+          "type": "string",
+          "enum": ["caller", "message", "answer", "delivery"]
+        }
+      }
+    },
+    "chart_answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An answer given a decision.",
+      "required": ["id", "region", "answer", "by", "at"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "answer": {
+          "$ref": "#/$defs/words"
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
+        }
+      }
+    },
+    "chart_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a statechart place holds of its run: the engine's state, its template as a material, its answers, its stages, its words, whether it is over, and its decisions standing.",
+      "required": ["state", "template", "over"],
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/object_held"
+        },
+        "template": {
+          "$ref": "#/$defs/digest"
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chart_answer"
+          },
+          "maxItems": 1000
+        },
+        "stages": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/chart_stage_held"
+          }
+        },
+        "words": {
+          "$ref": "#/$defs/words"
+        },
+        "over": {
+          "type": "boolean"
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/decision_held"
+          },
+          "maxItems": 100
+        }
+      }
+    },
+    "chart_session": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A session of a statechart kind's stage: its stage, entry and number, and its file and declaration as materials.",
+      "required": ["stage", "entry", "n", "declared"],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "entry": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "file": {
+          "$ref": "#/$defs/digest"
+        },
+        "declared": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "chart_stage_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A stage of a statechart kind as its place holds it.",
+      "required": ["entry", "send_backs"],
+      "properties": {
+        "entry": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "send_backs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "checkout_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A standing role's checkout: its repository and binding as materials, and where it stands.",
+      "required": ["repository", "folder", "base", "binding", "revision"],
+      "properties": {
+        "repository": {
+          "$ref": "#/$defs/digest"
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "base": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "binding": {
+          "$ref": "#/$defs/digest"
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "base_from": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "moved_at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "unmoved": {
+          "$ref": "#/$defs/unmoved"
+        }
+      }
+    },
+    "cleared": {
+      "description": "Each part of the place the event sets to none, or to no item.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "enum": [
+          "current",
+          "shown",
+          "waiting",
+          "forecast",
+          "trace",
+          "chart",
+          "failures",
+          "holds",
+          "unwoken",
+          "moves",
+          "unsettled",
+          "uncarried",
+          "terminals",
+          "fixes",
+          "waits",
+          "checkouts"
+        ]
+      }
+    },
+    "control_act": {
+      "description": "A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "stream"],
+          "properties": {
+            "act": {
+              "const": "pause"
+            },
+            "stream": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "stream"],
+          "properties": {
+            "act": {
+              "const": "resume"
+            },
+            "stream": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "stream"],
+          "properties": {
+            "act": {
+              "const": "drain"
+            },
+            "stream": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "place", "priority"],
+          "properties": {
+            "act": {
+              "const": "reprioritise"
+            },
+            "place": {
+              "$ref": "#/$defs/place_id"
+            },
+            "priority": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "place", "stream"],
+          "properties": {
+            "act": {
+              "const": "move"
+            },
+            "place": {
+              "$ref": "#/$defs/place_id"
+            },
+            "stream": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        }
+      ]
+    },
+    "conversation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Whether a start carries its stage's earlier conversation, and why not.",
+      "required": ["from", "carried"],
+      "properties": {
+        "from": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cause": {
+          "type": "string",
+          "enum": ["spent", "lost", "hibernated"]
+        },
+        "carried": {
+          "type": "boolean"
+        },
+        "why": {
+          "$ref": "#/$defs/words"
+        }
+      }
+    },
+    "counted": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The start a stage's deliverable counts from.",
+      "required": ["start", "at", "head", "made_from"],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "head": {
+          "$ref": "#/$defs/revision"
+        },
+        "made_from": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "decision_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A decision standing.",
+      "required": ["region", "state", "kind"],
+      "properties": {
+        "region": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "maxItems": 100
+        },
+        "shows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/words"
+          },
+          "maxItems": 100
+        },
+        "since": {
+          "$ref": "#/$defs/seconds"
+        }
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A hand-over of an end to one recipient: to whom, when and by what.",
+      "required": ["recipient", "at", "by"],
+      "properties": {
+        "recipient": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "by": {
+          "type": "string",
+          "enum": ["notice", "wait", "inbox", "session_start", "message"]
+        }
+      }
+    },
+    "dialog": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A question an agent's program shows a person before it takes its prompt, and since when.",
+      "required": ["words", "since"],
+      "properties": {
+        "words": {
+          "$ref": "#/$defs/words"
+        },
+        "since": {
+          "$ref": "#/$defs/seconds"
+        }
+      }
+    },
+    "digest": {
+      "description": "A material of the place by its SHA-256, 64 hexadecimal digits: content that the store does not hold, a file in the place's own folder on its host.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "effect": {
+      "description": "A side effect the machine begins: its act, its key and what it acts on.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "key"],
+          "properties": {
+            "act": {
+              "const": "make"
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "key"],
+          "properties": {
+            "act": {
+              "const": "ready"
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "act",
+            "stage",
+            "index",
+            "identity",
+            "span",
+            "account",
+            "mode",
+            "effort",
+            "settings",
+            "key"
+          ],
+          "properties": {
+            "act": {
+              "const": "start"
+            },
+            "stage": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "identity": {
+              "$ref": "#/$defs/identity"
+            },
+            "span": {
+              "$ref": "#/$defs/span_id"
+            },
+            "account": {
+              "type": ["string", "null"],
+              "maxLength": 200
+            },
+            "mode": {
+              "type": ["string", "null"],
+              "maxLength": 100
+            },
+            "effort": {
+              "type": ["string", "null"],
+              "maxLength": 100
+            },
+            "settings": {
+              "$ref": "#/$defs/digest"
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "stage", "start", "key"],
+          "properties": {
+            "act": {
+              "const": "close"
+            },
+            "stage": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "stage", "start", "end", "key"],
+          "properties": {
+            "act": {
+              "const": "hand"
+            },
+            "stage": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "end": {
+              "type": ["string", "null"],
+              "maxLength": 400
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "submit", "key"],
+          "properties": {
+            "act": {
+              "const": "submit"
+            },
+            "submit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "submission", "key"],
+          "properties": {
+            "act": {
+              "const": "confirm"
+            },
+            "submission": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "number", "name", "key"],
+          "properties": {
+            "act": {
+              "const": "launch-fix"
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "end", "recipient", "key"],
+          "properties": {
+            "act": {
+              "const": "deliver"
+            },
+            "end": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "recipient": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "end", "recipient", "key"],
+          "properties": {
+            "act": {
+              "const": "notice"
+            },
+            "end": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "recipient": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "address", "key"],
+          "properties": {
+            "act": {
+              "const": "wake"
+            },
+            "address": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "key"],
+          "properties": {
+            "act": {
+              "const": "show"
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "branch", "key"],
+          "properties": {
+            "act": {
+              "const": "open-branch"
+            },
+            "branch": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "branch", "key"],
+          "properties": {
+            "act": {
+              "const": "close-branch"
+            },
+            "branch": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "key"],
+          "properties": {
+            "act": {
+              "const": "take-in"
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["act", "key"],
+          "properties": {
+            "act": {
+              "const": "tidy"
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        }
+      ]
+    },
+    "effect_key": {
+      "description": "A side effect's key, `<act>/<n>`, by which its outcome names it.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 100,
+      "pattern": "^[a-z-]+/[0-9]+$"
+    },
+    "end_held": {
+      "description": "An end of a place, by what ended, with what flume read of it, its deliveries of the old form, its notices claimed, and a stop-short's answer and its claim.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["of", "stage", "start", "state", "end", "read_at", "deliveries"],
+          "properties": {
+            "of": {
+              "const": "stage"
+            },
+            "stage": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "state": {
+              "$ref": "#/$defs/held_stage_state"
+            },
+            "quiet_from": {
+              "$ref": "#/$defs/seconds"
+            },
+            "answered": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "end": {
+              "$ref": "#/$defs/stage_end"
+            },
+            "read_at": {
+              "$ref": "#/$defs/seconds"
+            },
+            "deliveries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/delivery"
+              },
+              "maxItems": 1000
+            },
+            "noticing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/notice_claim"
+              },
+              "maxItems": 1000
+            },
+            "answer": {
+              "$ref": "#/$defs/answer_held"
+            },
+            "claim": {
+              "$ref": "#/$defs/answer_claim"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["of", "submit", "verdict", "read_at", "deliveries"],
+          "properties": {
+            "of": {
+              "const": "submission"
+            },
+            "submit": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "verdict": {
+              "description": "The merge queue's outcome, as flume's Verdict writes it."
+            },
+            "read_at": {
+              "$ref": "#/$defs/seconds"
+            },
+            "deliveries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/delivery"
+              },
+              "maxItems": 1000
+            },
+            "noticing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/notice_claim"
+              },
+              "maxItems": 1000
+            },
+            "answer": {
+              "$ref": "#/$defs/answer_held"
+            },
+            "claim": {
+              "$ref": "#/$defs/answer_claim"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["of", "since", "waiting", "read_at", "deliveries"],
+          "properties": {
+            "of": {
+              "const": "stall"
+            },
+            "since": {
+              "$ref": "#/$defs/seconds"
+            },
+            "waiting": {
+              "$ref": "#/$defs/words"
+            },
+            "answerer": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "stop_short": {
+              "$ref": "#/$defs/stop_short_waited"
+            },
+            "answerer_read": {
+              "type": "boolean"
+            },
+            "lapsed": {
+              "$ref": "#/$defs/words"
+            },
+            "read_at": {
+              "$ref": "#/$defs/seconds"
+            },
+            "deliveries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/delivery"
+              },
+              "maxItems": 1000
+            },
+            "noticing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/notice_claim"
+              },
+              "maxItems": 1000
+            },
+            "answer": {
+              "$ref": "#/$defs/answer_held"
+            },
+            "claim": {
+              "$ref": "#/$defs/answer_claim"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["of", "over", "read_at", "deliveries"],
+          "properties": {
+            "of": {
+              "const": "over"
+            },
+            "over": {
+              "description": "Why the work is over, as flume's Over writes it."
+            },
+            "read_at": {
+              "$ref": "#/$defs/seconds"
+            },
+            "deliveries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/delivery"
+              },
+              "maxItems": 1000
+            },
+            "noticing": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/notice_claim"
+              },
+              "maxItems": 1000
+            },
+            "answer": {
+              "$ref": "#/$defs/answer_held"
+            },
+            "claim": {
+              "$ref": "#/$defs/answer_claim"
+            }
+          }
+        }
+      ]
+    },
+    "fix_of": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The base place flume launched a fix for, by the digest of its place, the fix's number and why.",
+      "required": ["place", "number", "cause"],
+      "properties": {
+        "place": {
+          "$ref": "#/$defs/digest"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cause": {
+          "description": "Why the fix was launched, as flume's FixCause writes it."
+        }
+      }
+    },
+    "forecast_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The newest forecast of a base place's branch, and when.",
+      "required": ["at", "forecast"],
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "forecast": {
+          "description": "The forecast, as flume's Forecast writes it."
+        }
+      }
+    },
+    "handed": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An answer handed to the session of an agent kept open.",
+      "required": ["sent_at", "received_at"],
+      "properties": {
+        "sent_at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "received_at": {
+          "$ref": "#/$defs/seconds"
+        }
+      }
+    },
+    "held_stage_state": {
+      "description": "A stage's state, as the place holds it.",
+      "type": "string",
+      "enum": [
+        "not_reached",
+        "on_hold",
+        "waiting_on_readiness",
+        "waiting_for_room",
+        "refused",
+        "starting",
+        "started",
+        "begun",
+        "never_begun",
+        "stuck",
+        "lost",
+        "stopped",
+        "delivered",
+        "repeating",
+        "ended_short",
+        "finished",
+        "hibernating"
+      ]
+    },
+    "hibernation_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A start's agent hibernated: since when, why, and its account.",
+      "required": ["since", "why"],
+      "properties": {
+        "since": {
+          "$ref": "#/$defs/seconds"
+        },
+        "why": {
+          "type": "string",
+          "enum": ["idle", "caller", "kept_open"]
+        },
+        "account": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "hold": {
+      "description": "A hold on a stage, the submission or the move the place waits on, with its words, since when, its bound and when it lapsed.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["on", "stage", "since"],
+          "properties": {
+            "on": {
+              "const": "stage"
+            },
+            "stage": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "words": {
+              "$ref": "#/$defs/words"
+            },
+            "since": {
+              "$ref": "#/$defs/seconds"
+            },
+            "bound": {
+              "$ref": "#/$defs/seconds"
+            },
+            "lapsed": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["on", "since"],
+          "properties": {
+            "on": {
+              "const": "submission"
+            },
+            "words": {
+              "$ref": "#/$defs/words"
+            },
+            "since": {
+              "$ref": "#/$defs/seconds"
+            },
+            "bound": {
+              "$ref": "#/$defs/seconds"
+            },
+            "lapsed": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["on", "since"],
+          "properties": {
+            "on": {
+              "const": "waiting"
+            },
+            "words": {
+              "$ref": "#/$defs/words"
+            },
+            "since": {
+              "$ref": "#/$defs/seconds"
+            },
+            "bound": {
+              "$ref": "#/$defs/seconds"
+            },
+            "lapsed": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        }
+      ]
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A start's agent's identity: its repository's id, its place, its stage, its start and its resume.",
+      "required": ["repository", "place", "stage", "start"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "place": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "stage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resume": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "intent_key": {
+      "description": "The intent a place serves: the name its launch gave it, or its repository's id and base, with the digest that names it.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "name", "digest"],
+          "properties": {
+            "from": {
+              "const": "launch"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "digest": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "repository", "base", "digest"],
+          "properties": {
+            "from": {
+              "const": "base"
+            },
+            "repository": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "base": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "digest": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        }
+      ]
+    },
+    "kind_named": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The kind a place runs as, by name: its name, version, identity and stages by name in order, none for a statechart kind.",
+      "required": ["name", "version", "identity", "stages"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "identity": {
+          "type": ["string", "null"],
+          "maxLength": 300
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "maxItems": 200
+        }
+      }
+    },
+    "label_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The label a place started under, and where it came from.",
+      "required": ["name", "from"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
     },
     "launch_id": {
       "description": "A launch's id, as planning gives it.",
@@ -14,19 +1494,903 @@
       "maxLength": 64,
       "pattern": "^[A-Za-z0-9_-]+$"
     },
-    "time": {
-      "description": "A moment, in RFC 3339 in UTC.",
-      "type": "string",
-      "format": "date-time"
-    },
     "lease": {
       "description": "The launch and the number of the lease that a place runs under, or null for a place that no lease gave.",
       "type": ["object", "null"],
       "additionalProperties": false,
       "required": ["launch", "number"],
       "properties": {
-        "launch": { "$ref": "#/$defs/launch_id" },
-        "number": { "type": "integer", "minimum": 1 }
+        "launch": {
+          "$ref": "#/$defs/launch_id"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "live_process": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A process of the host running a conversation.",
+      "required": ["pid", "started"],
+      "properties": {
+        "pid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "started": {
+          "$ref": "#/$defs/seconds"
+        }
+      }
+    },
+    "message_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A message waiting on a start for its agent's take.",
+      "required": ["words", "at"],
+      "properties": {
+        "words": {
+          "$ref": "#/$defs/words"
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "taken_at": {
+          "$ref": "#/$defs/seconds"
+        }
+      }
+    },
+    "mode_began": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The mode a start asked and the one its agent began in.",
+      "required": ["asked", "began"],
+      "properties": {
+        "asked": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "began": {
+          "type": ["string", "null"],
+          "maxLength": 100
+        }
+      }
+    },
+    "notice_claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A notice of an end claimed for a recipient before its send.",
+      "required": ["recipient", "at"],
+      "properties": {
+        "recipient": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "sending": {
+          "type": "boolean"
+        }
+      }
+    },
+    "object_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The engine's state of a statechart.",
+      "required": ["regions", "entered_at"],
+      "properties": {
+        "regions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "entered_at": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/seconds"
+          }
+        },
+        "counters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "applied": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "maxItems": 10000
+        },
+        "set_aside": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        }
+      }
+    },
+    "over": {
+      "description": "Why a place's work is over.",
+      "type": "string",
+      "enum": ["landed", "dropped", "done"]
+    },
+    "passed_over": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A branch the place's inbox passed over, with its words.",
+      "required": ["branch", "words"],
+      "properties": {
+        "branch": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "words": {
+          "$ref": "#/$defs/words"
+        }
+      }
+    },
+    "place_id": {
+      "description": "A place's id in flume's store: the 32 hexadecimal digits of its launch's trace.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "place_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a launch fixed of a place, but its materials, which it names by their digest.",
+      "required": [
+        "materials",
+        "location",
+        "repository",
+        "kind",
+        "declared",
+        "name",
+        "branch",
+        "base",
+        "base_revision",
+        "mark",
+        "hold",
+        "hold_submission",
+        "hold_words",
+        "recipients",
+        "stream",
+        "intent"
+      ],
+      "properties": {
+        "materials": {
+          "$ref": "#/$defs/digest"
+        },
+        "location": {
+          "$ref": "#/$defs/digest"
+        },
+        "repository": {
+          "$ref": "#/$defs/repository"
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "kind": {
+          "$ref": "#/$defs/kind_named"
+        },
+        "declared": {
+          "type": "string",
+          "enum": ["launch", "repository", "flume", "host"]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "branch": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "The place's branch, none for a standing role's place, which holds checkouts and no branch."
+        },
+        "base": {
+          "type": "string",
+          "maxLength": 300,
+          "minLength": 1
+        },
+        "base_revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "base_from": {
+          "type": "string",
+          "enum": ["merge-queue", "origin", "no-origin", "origin-lacks"]
+        },
+        "mark": {
+          "type": ["string", "null"],
+          "maxLength": 200
+        },
+        "hold": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "maxItems": 200
+        },
+        "hold_submission": {
+          "type": "boolean"
+        },
+        "hold_words": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/words"
+          }
+        },
+        "recipients": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "maxItems": 200
+        },
+        "recipients_from": {
+          "$ref": "#/$defs/recipients_from"
+        },
+        "stream": {
+          "$ref": "#/$defs/stream_held"
+        },
+        "intent": {
+          "$ref": "#/$defs/intent_key"
+        },
+        "fix_of": {
+          "$ref": "#/$defs/fix_of"
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "checkouts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/checkout_held"
+          },
+          "maxItems": 50
+        }
+      }
+    },
+    "profile_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A profile by its name, and what named it.",
+      "required": ["profile", "from"],
+      "properties": {
+        "profile": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "from": {
+          "type": "string",
+          "enum": ["stream", "host", "neither"]
+        }
+      }
+    },
+    "prompt": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A stage's prompt as flume sent it: its text as a material, whether the start carried it, each sending and when it was received.",
+      "required": ["text", "carried", "sendings", "received_at"],
+      "properties": {
+        "text": {
+          "$ref": "#/$defs/digest"
+        },
+        "carried": {
+          "type": "boolean"
+        },
+        "sendings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/seconds"
+          },
+          "maxItems": 1000
+        },
+        "received_at": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        }
+      }
+    },
+    "readiness": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Each readiness step's outcome and words.",
+      "required": ["steps"],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ready_step"
+          },
+          "maxItems": 100
+        }
+      }
+    },
+    "ready_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A readiness step's outcome and words.",
+      "required": ["step", "passed", "words"],
+      "properties": {
+        "step": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "words": {
+          "$ref": "#/$defs/words"
+        }
+      }
+    },
+    "recipients_from": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Where a launch took a place's recipients from: the launch, the environment, the session, an answerer or a standing agent with its source, the base place, or the role's run.",
+      "required": ["from"],
+      "properties": {
+        "from": {
+          "type": "string",
+          "enum": [
+            "launch",
+            "environment",
+            "session",
+            "answerer",
+            "standing",
+            "base-place",
+            "role-run"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "agent": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "repository": {
+      "description": "A repository by its `owner/name` on its forge, or by its id, the 12 hexadecimal digits of its common git directory's digest, where it has no forge origin.",
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+|[0-9a-f]{12})$"
+    },
+    "request_id": {
+      "description": "A request's id, 32 hexadecimal digits that its command made.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "resume_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One resume of a start.",
+      "required": ["at", "by", "identity", "conversation"],
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "by": {
+          "type": "string",
+          "enum": ["caller", "message", "answer", "delivery"]
+        },
+        "identity": {
+          "$ref": "#/$defs/identity"
+        },
+        "words": {
+          "$ref": "#/$defs/words"
+        },
+        "conversation": {
+          "$ref": "#/$defs/conversation"
+        }
+      }
+    },
+    "revision": {
+      "description": "A commit, by its id.",
+      "type": "string",
+      "maxLength": 100
+    },
+    "room_wait": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A stage waiting for room on the host: its order, its words, and what it carries.",
+      "required": ["order", "words"],
+      "properties": {
+        "order": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "words": {
+          "type": ["string", "null"],
+          "maxLength": 100000
+        },
+        "carry": {
+          "$ref": "#/$defs/carry_from"
+        },
+        "live": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/live_process"
+          },
+          "maxItems": 100
+        },
+        "live_unread": {
+          "$ref": "#/$defs/words"
+        }
+      }
+    },
+    "seconds": {
+      "description": "A moment by the host's clock, in seconds since the epoch.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "session_closed": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An agent kept open for its answer let go: when, why, when it was ended and whether it was left in its pane.",
+      "required": ["at", "by"],
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "by": {
+          "type": "string",
+          "enum": ["time", "stopped", "agent_ended", "account_spent", "hibernated"]
+        },
+        "ended_at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "left_in_pane": {
+          "type": "boolean"
+        }
+      }
+    },
+    "session_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The session a start's agent opened in, and where it came from.",
+      "required": ["from"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
+    "span_id": {
+      "description": "A span of the place's trace, 16 hexadecimal digits.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "stage_end": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A stage's end as it was read: its head, its report, a stop-short's words, and each part of what flume read that the store does not hold, as a material.",
+      "required": ["head", "report", "words", "needs", "last_words", "commits", "screen", "made"],
+      "properties": {
+        "head": {
+          "type": ["string", "null"],
+          "maxLength": 100
+        },
+        "report": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "words": {
+          "type": ["string", "null"],
+          "maxLength": 100000
+        },
+        "needs": {
+          "type": ["string", "null"],
+          "maxLength": 50
+        },
+        "addressee": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "last_words": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "commits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/revision"
+          },
+          "maxItems": 1000
+        },
+        "screen": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "made": {
+          "$ref": "#/$defs/digest"
+        },
+        "group": {
+          "$ref": "#/$defs/digest"
+        },
+        "unsettled": {
+          "$ref": "#/$defs/unsettled"
+        },
+        "left_in_pane": {
+          "type": "boolean"
+        },
+        "open_until": {
+          "$ref": "#/$defs/seconds"
+        },
+        "closed": {
+          "$ref": "#/$defs/session_closed"
+        }
+      }
+    },
+    "stage_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A stage of a place as it stands, its start and its end with it.",
+      "required": [
+        "name",
+        "state",
+        "starts",
+        "refused_part",
+        "refused_setting",
+        "end",
+        "start",
+        "since",
+        "room"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "state": {
+          "$ref": "#/$defs/held_stage_state"
+        },
+        "starts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "refused_part": {
+          "type": ["string", "null"],
+          "maxLength": 200
+        },
+        "refused_setting": {
+          "type": ["string", "null"],
+          "maxLength": 1000
+        },
+        "end": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": [
+            "head",
+            "report",
+            "words",
+            "needs",
+            "last_words",
+            "commits",
+            "screen",
+            "made"
+          ],
+          "properties": {
+            "head": {
+              "type": ["string", "null"],
+              "maxLength": 100
+            },
+            "report": {
+              "type": ["string", "null"],
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "words": {
+              "type": ["string", "null"],
+              "maxLength": 100000
+            },
+            "needs": {
+              "type": ["string", "null"],
+              "maxLength": 50
+            },
+            "addressee": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "last_words": {
+              "type": ["string", "null"],
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "commits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/revision"
+              },
+              "maxItems": 1000
+            },
+            "screen": {
+              "type": ["string", "null"],
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "made": {
+              "$ref": "#/$defs/digest"
+            },
+            "group": {
+              "$ref": "#/$defs/digest"
+            },
+            "unsettled": {
+              "$ref": "#/$defs/unsettled"
+            },
+            "left_in_pane": {
+              "type": "boolean"
+            },
+            "open_until": {
+              "$ref": "#/$defs/seconds"
+            },
+            "closed": {
+              "$ref": "#/$defs/session_closed"
+            }
+          }
+        },
+        "start": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": [
+            "n",
+            "started_at",
+            "start_head",
+            "made_from",
+            "words",
+            "identity",
+            "secret",
+            "program",
+            "settings",
+            "from",
+            "account",
+            "start_record",
+            "record",
+            "prompt",
+            "live",
+            "begun_at",
+            "first_quiet",
+            "last_head",
+            "last_head_move",
+            "past_limit",
+            "printed"
+          ],
+          "properties": {
+            "n": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "started_at": {
+              "$ref": "#/$defs/seconds"
+            },
+            "start_head": {
+              "$ref": "#/$defs/revision"
+            },
+            "made_from": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "words": {
+              "type": ["string", "null"],
+              "maxLength": 100000
+            },
+            "identity": {
+              "$ref": "#/$defs/identity"
+            },
+            "secret": {
+              "$ref": "#/$defs/digest"
+            },
+            "program": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "settings": {
+              "$ref": "#/$defs/digest"
+            },
+            "from": {
+              "$ref": "#/$defs/digest"
+            },
+            "account": {
+              "type": ["object", "null"],
+              "additionalProperties": false,
+              "required": ["pool", "name", "from"],
+              "properties": {
+                "pool": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "from": {
+                  "type": "string",
+                  "enum": ["affinity", "strategy", "conversation"]
+                }
+              }
+            },
+            "start_record": {
+              "$ref": "#/$defs/start_record"
+            },
+            "record": {
+              "type": ["string", "null"],
+              "maxLength": 300
+            },
+            "prompt": {
+              "$ref": "#/$defs/prompt"
+            },
+            "live": {
+              "type": "boolean"
+            },
+            "begun_at": {
+              "type": ["integer", "null"],
+              "minimum": 0
+            },
+            "first_quiet": {
+              "type": ["integer", "null"],
+              "minimum": 0
+            },
+            "last_head": {
+              "$ref": "#/$defs/revision"
+            },
+            "last_head_move": {
+              "$ref": "#/$defs/seconds"
+            },
+            "past_limit": {
+              "type": "boolean"
+            },
+            "printed": {
+              "type": ["string", "null"],
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "group": {
+              "$ref": "#/$defs/digest"
+            },
+            "may_name": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "maxItems": 200
+            },
+            "opening": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "dialog": {
+              "$ref": "#/$defs/dialog"
+            },
+            "conversation": {
+              "$ref": "#/$defs/conversation"
+            },
+            "session": {
+              "$ref": "#/$defs/session_held"
+            },
+            "label": {
+              "$ref": "#/$defs/label_held"
+            },
+            "terminal": {
+              "$ref": "#/$defs/profile_held"
+            },
+            "own": {
+              "$ref": "#/$defs/digest"
+            },
+            "answered": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "hibernated": {
+              "$ref": "#/$defs/hibernation_held"
+            },
+            "resumes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/resume_held"
+              },
+              "maxItems": 1000
+            },
+            "handing": {
+              "$ref": "#/$defs/seconds"
+            },
+            "messages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/message_held"
+              },
+              "maxItems": 1000
+            },
+            "counts": {
+              "$ref": "#/$defs/counted"
+            },
+            "span": {
+              "$ref": "#/$defs/span_id"
+            },
+            "asking_since": {
+              "$ref": "#/$defs/seconds"
+            }
+          }
+        },
+        "since": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "room": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["order", "words"],
+          "properties": {
+            "order": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "words": {
+              "type": ["string", "null"],
+              "maxLength": 100000
+            },
+            "carry": {
+              "$ref": "#/$defs/carry_from"
+            },
+            "live": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/live_process"
+              },
+              "maxItems": 100
+            },
+            "live_unread": {
+              "$ref": "#/$defs/words"
+            }
+          }
+        },
+        "made_from": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "counts": {
+          "$ref": "#/$defs/counted"
+        },
+        "session": {
+          "$ref": "#/$defs/chart_session"
+        }
+      }
+    },
+    "stage_set": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A stage of the place by its index, as the event sets it whole.",
+      "required": ["index", "stage"],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stage": {
+          "$ref": "#/$defs/stage_held"
+        }
       }
     },
     "stage_state": {
@@ -52,62 +2416,567 @@
         "hibernating"
       ]
     },
-    "over": {
-      "description": "Why a place's work is over.",
-      "type": "string",
-      "enum": ["landed", "dropped", "done"]
-    },
-    "control_act": {
-      "description": "A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.",
-      "oneOf": [
-        {
-          "type": "object",
+    "start_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One start of a stage and its agent, each part the store does not hold, the start's secret, settings and their layers, its prompt's text, its own settings and its printed command among them, a material.",
+      "required": [
+        "n",
+        "started_at",
+        "start_head",
+        "made_from",
+        "words",
+        "identity",
+        "secret",
+        "program",
+        "settings",
+        "from",
+        "account",
+        "start_record",
+        "record",
+        "prompt",
+        "live",
+        "begun_at",
+        "first_quiet",
+        "last_head",
+        "last_head_move",
+        "past_limit",
+        "printed"
+      ],
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "started_at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "start_head": {
+          "$ref": "#/$defs/revision"
+        },
+        "made_from": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "words": {
+          "type": ["string", "null"],
+          "maxLength": 100000
+        },
+        "identity": {
+          "$ref": "#/$defs/identity"
+        },
+        "secret": {
+          "$ref": "#/$defs/digest"
+        },
+        "program": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "settings": {
+          "$ref": "#/$defs/digest"
+        },
+        "from": {
+          "$ref": "#/$defs/digest"
+        },
+        "account": {
+          "type": ["object", "null"],
           "additionalProperties": false,
-          "required": ["act", "stream"],
+          "required": ["pool", "name", "from"],
           "properties": {
-            "act": { "const": "pause" },
-            "stream": { "type": "string", "minLength": 1, "maxLength": 200 }
+            "pool": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "from": {
+              "type": "string",
+              "enum": ["affinity", "strategy", "conversation"]
+            }
           }
         },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["act", "stream"],
-          "properties": {
-            "act": { "const": "resume" },
-            "stream": { "type": "string", "minLength": 1, "maxLength": 200 }
-          }
+        "start_record": {
+          "$ref": "#/$defs/start_record"
         },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["act", "stream"],
-          "properties": {
-            "act": { "const": "drain" },
-            "stream": { "type": "string", "minLength": 1, "maxLength": 200 }
-          }
+        "record": {
+          "type": ["string", "null"],
+          "maxLength": 300
         },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["act", "place", "priority"],
-          "properties": {
-            "act": { "const": "reprioritise" },
-            "place": { "$ref": "#/$defs/place_id" },
-            "priority": { "type": "integer" }
-          }
+        "prompt": {
+          "$ref": "#/$defs/prompt"
         },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["act", "place", "stream"],
-          "properties": {
-            "act": { "const": "move" },
-            "place": { "$ref": "#/$defs/place_id" },
-            "stream": { "type": "string", "minLength": 1, "maxLength": 200 }
-          }
+        "live": {
+          "type": "boolean"
+        },
+        "begun_at": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "first_quiet": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "last_head": {
+          "$ref": "#/$defs/revision"
+        },
+        "last_head_move": {
+          "$ref": "#/$defs/seconds"
+        },
+        "past_limit": {
+          "type": "boolean"
+        },
+        "printed": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "group": {
+          "$ref": "#/$defs/digest"
+        },
+        "may_name": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "maxItems": 200
+        },
+        "opening": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "dialog": {
+          "$ref": "#/$defs/dialog"
+        },
+        "conversation": {
+          "$ref": "#/$defs/conversation"
+        },
+        "session": {
+          "$ref": "#/$defs/session_held"
+        },
+        "label": {
+          "$ref": "#/$defs/label_held"
+        },
+        "terminal": {
+          "$ref": "#/$defs/profile_held"
+        },
+        "own": {
+          "$ref": "#/$defs/digest"
+        },
+        "answered": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hibernated": {
+          "$ref": "#/$defs/hibernation_held"
+        },
+        "resumes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/resume_held"
+          },
+          "maxItems": 1000
+        },
+        "handing": {
+          "$ref": "#/$defs/seconds"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/message_held"
+          },
+          "maxItems": 1000
+        },
+        "counts": {
+          "$ref": "#/$defs/counted"
+        },
+        "span": {
+          "$ref": "#/$defs/span_id"
+        },
+        "asking_since": {
+          "$ref": "#/$defs/seconds"
         }
-      ]
+      }
+    },
+    "start_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a start's agent is to run under: its program, its account and each variable's keyed digest, never a value.",
+      "required": ["program", "account", "env"],
+      "properties": {
+        "program": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "account": {
+          "type": ["string", "null"],
+          "maxLength": 200
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "session": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "stop_kind": {
+      "type": "string",
+      "enum": ["needs_answer", "found_work"],
+      "description": "Whether a stop-short needs an answer or found work."
+    },
+    "stop_short_waited": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The stop-short a stalled place waits on.",
+      "required": ["words", "needs", "key"],
+      "properties": {
+        "words": {
+          "type": ["string", "null"],
+          "maxLength": 100000
+        },
+        "needs": {
+          "type": ["string", "null"],
+          "maxLength": 50
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "addressee": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "stream_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The stream a place runs in, and where it came from.",
+      "required": ["name", "from"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
+    "submission_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A landing kind's submission as the place holds it.",
+      "required": [
+        "due",
+        "submits",
+        "send_backs",
+        "id",
+        "verdict",
+        "waiting",
+        "waiting_since",
+        "unread"
+      ],
+      "properties": {
+        "due": {
+          "type": "boolean"
+        },
+        "submits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "submitting": {
+          "type": "boolean"
+        },
+        "send_backs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "id": {
+          "type": ["string", "null"],
+          "maxLength": 300
+        },
+        "request": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "before": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "verdict": {
+          "description": "The last outcome flume collected, or its refusal at submit, as flume's Verdict writes it, or null."
+        },
+        "waiting": {
+          "type": ["string", "null"],
+          "maxLength": 100000
+        },
+        "waiting_since": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "unread": {
+          "type": ["string", "null"],
+          "maxLength": 100000
+        },
+        "passed_over": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/passed_over"
+          },
+          "maxItems": 100
+        },
+        "landing_refused": {
+          "type": "boolean"
+        }
+      }
+    },
+    "time": {
+      "description": "A moment, in RFC 3339 in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "trace_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A place's trace: its 32 hex digits, its place's span's 16, when the place's span runs from, and when it went.",
+      "required": ["trace", "span", "from"],
+      "properties": {
+        "trace": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "span": {
+          "$ref": "#/$defs/span_id"
+        },
+        "from": {
+          "$ref": "#/$defs/seconds"
+        },
+        "ended": {
+          "$ref": "#/$defs/seconds"
+        }
+      }
+    },
+    "uncarried_start": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A start that carried its stage's conversation and did not begin.",
+      "required": ["stage", "start", "at", "words"],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "words": {
+          "$ref": "#/$defs/words"
+        }
+      }
+    },
+    "unmoved": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A checkout's move not made.",
+      "required": ["at", "reason"],
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "tip": {
+          "$ref": "#/$defs/revision"
+        },
+        "reason": {
+          "$ref": "#/$defs/words"
+        }
+      }
+    },
+    "unsettled": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How an agent began otherwise than its start recorded, by its variables' names alone.",
+      "required": ["missing", "different", "program"],
+      "properties": {
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 200
+        },
+        "different": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 200
+        },
+        "program": {
+          "type": "boolean"
+        },
+        "session": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/mode_began"
+        }
+      }
+    },
+    "unsettled_start": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A start whose agent began without the settings its start recorded.",
+      "required": ["stage", "start", "at", "missing", "different", "program"],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 200
+        },
+        "different": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "maxItems": 200
+        },
+        "program": {
+          "type": "boolean"
+        },
+        "session": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/mode_began"
+        }
+      }
+    },
+    "wait_held": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An open wait of a place: its span, whom it waits on, its move, its stage and since when.",
+      "required": ["span", "on", "move", "since"],
+      "properties": {
+        "span": {
+          "$ref": "#/$defs/span_id"
+        },
+        "on": {
+          "type": "string",
+          "enum": ["caller", "host", "merge-queue", "person"]
+        },
+        "move": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "stage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "since": {
+          "$ref": "#/$defs/seconds"
+        },
+        "held": {
+          "type": "boolean"
+        },
+        "stalled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "waiting": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The move a place waits on its caller for, why, since when, its words, and whether it stalled.",
+      "required": ["act", "stage", "why", "since", "words", "stalled"],
+      "properties": {
+        "act": {
+          "$ref": "#/$defs/act"
+        },
+        "stage": {
+          "type": ["string", "null"],
+          "maxLength": 300
+        },
+        "why": {
+          "$ref": "#/$defs/waits"
+        },
+        "since": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "words": {
+          "type": ["string", "null"],
+          "maxLength": 100000
+        },
+        "open_until": {
+          "$ref": "#/$defs/seconds"
+        },
+        "closed": {
+          "$ref": "#/$defs/session_closed"
+        },
+        "stalled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "waits": {
+      "type": "string",
+      "enum": [
+        "on_hold",
+        "answer",
+        "lost",
+        "never_begun",
+        "dialog",
+        "unready",
+        "refused",
+        "stopped",
+        "past_bound",
+        "submission",
+        "delivered",
+        "unsubmitted",
+        "forge_refused",
+        "decision"
+      ],
+      "description": "Why a place waits on its caller."
+    },
+    "words": {
+      "description": "Words, inline: a person's, an agent's or a tool's.",
+      "type": "string",
+      "maxLength": 100000
     }
   }
 }

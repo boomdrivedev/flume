@@ -167,7 +167,7 @@ fn the_launchs_stream(_: &()) -> Outcome {
 /// Nothing of a refused launch stands: no held state, no place, no
 /// branch and no agent.
 fn nothing_made(world: &World, kind: &str, name: &str) -> Outcome {
-    ensure!(world.store.places().is_empty(), "held state was left");
+    ensure!(world.places().is_empty(), "held state was left");
     ensure_eq!(world.place.log.count("make"), 0, "places made");
     ensure!(
         !world

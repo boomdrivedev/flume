@@ -30,17 +30,60 @@ macro_rules! files {
 files! {
     1: [
         "shared.schema.json",
+        "AccountMoved.schema.json",
+        "AgentClosed.schema.json",
+        "AgentRead.schema.json",
+        "AgentRecorded.schema.json",
+        "AgentStarted.schema.json",
+        "AnswerGiven.schema.json",
+        "BaseTakenIn.schema.json",
+        "BranchClosed.schema.json",
+        "BranchOpened.schema.json",
+        "ChartSessionsRecorded.schema.json",
+        "ChartTicked.schema.json",
+        "CluesShown.schema.json",
+        "DoneAsked.schema.json",
+        "DropAsked.schema.json",
+        "EffectBegun.schema.json",
+        "EffectFailed.schema.json",
+        "EndDelivered.schema.json",
+        "EndNoticed.schema.json",
         "EndRecorded.schema.json",
+        "FinishAsked.schema.json",
+        "FixEnded.schema.json",
+        "FixLaunched.schema.json",
+        "ForecastRead.schema.json",
+        "HibernateAsked.schema.json",
+        "HoldAsked.schema.json",
+        "HoldLapsed.schema.json",
+        "LaunchAsked.schema.json",
         "LaunchOffered.schema.json",
         "LeaseTaken.schema.json",
         "LiveControlAnswered.schema.json",
         "LiveControlAsked.schema.json",
-        "PlaceLaunched.schema.json",
-        "PlacePhaseChanged.schema.json",
+        "MessageAsked.schema.json",
+        "NeedsSaid.schema.json",
+        "OutcomeConfirmed.schema.json",
+        "PlaceGone.schema.json",
+        "PlaceMade.schema.json",
         "PlaceRemoved.schema.json",
-        "QuestionAnswered.schema.json",
-        "QuestionAsked.schema.json",
-        "StageChanged.schema.json",
+        "PlaceTidied.schema.json",
+        "PriorityAsked.schema.json",
+        "PromptReceived.schema.json",
+        "ReadinessRan.schema.json",
+        "ResumeAsked.schema.json",
+        "RetryAsked.schema.json",
+        "RoleUnwoken.schema.json",
+        "RoleWoken.schema.json",
+        "StartUncarried.schema.json",
+        "StartUnsettled.schema.json",
+        "StopAsked.schema.json",
+        "SubmissionDecided.schema.json",
+        "Submitted.schema.json",
+        "TidyAsked.schema.json",
+        "WaitEnded.schema.json",
+        "WaitOpened.schema.json",
+        "WordsHanded.schema.json",
     ],
 }
 
@@ -53,6 +96,15 @@ pub fn event_schema(name: &str) -> Option<&'static SchemaFile> {
     FILES
         .iter()
         .find(|held| held.version == version && held.file == file)
+}
+
+/// The examples the file of the event named `v<N>.<Name>` gives, each its
+/// JSON; none where the schema holds no such event.
+pub fn examples(name: &str) -> Vec<serde_json::Value> {
+    event_schema(name)
+        .and_then(|file| serde_json::from_str::<serde_json::Value>(file.text).ok())
+        .and_then(|schema| schema.get("examples").and_then(|e| e.as_array()).cloned())
+        .unwrap_or_default()
 }
 
 /// The shared definitions of version `version`, where it has them.

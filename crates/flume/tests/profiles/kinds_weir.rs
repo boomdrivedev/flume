@@ -412,7 +412,12 @@ fn a_base_places_launch_holds_the_landing_fix_the_profile_reads() {
         "train--spring",
     ));
     let held = world.held(&id).expect("the base place held");
-    let fixes_as = held.place.fixes_as.expect("the kind of its fixes held");
+    let fixes_as = held
+        .place
+        .materials
+        .fixes_as
+        .clone()
+        .expect("the kind of its fixes held");
     assert_eq!(fixes_as.identity.spelled, "repo/mend@1");
     assert_eq!(fixes_as.from.source, REPO_SOURCE, "where it came from");
     assert_eq!(
@@ -452,7 +457,7 @@ fn a_landing_fix_at_a_version_not_declared_refuses_the_launch() {
         "the refusal names neither the landing fix nor the version declared: {reason}"
     );
     assert_eq!(world.queue.log.count("open"), 0, "the merge queue's opens");
-    assert!(world.store.places().is_empty(), "held state was left");
+    assert!(world.places().is_empty(), "held state was left");
 }
 
 /// A declaration of `kind` whose stage `code` delivers `delivers` and
@@ -539,7 +544,7 @@ fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
         "the refusal names not the stage's repeat: {reason}"
     );
     assert_eq!(world.place.log.count("make"), 0, "places made");
-    assert!(world.store.places().is_empty(), "held state was left");
+    assert!(world.places().is_empty(), "held state was left");
 }
 
 #[test]
@@ -2038,7 +2043,7 @@ fn a_place_launched_at_change_1_keeps_it() {
     world.settle(&id);
     let held = world.held(&id).expect("the place");
     assert_eq!(held.place.kind.version, 1, "the place's kind");
-    assert!(!held.place.kind.stages[1].repeats, "code repeats");
+    assert!(!held.place.materials.kind.stages[1].repeats, "code repeats");
     assert_eq!(held.stages[1].starts, 1, "code's starts");
     assert_eq!(world.stage_state(&id, "code"), Some(StageState::Begun));
     let status = world.status(&id).expect("status");
@@ -2070,7 +2075,10 @@ fn a_place_launched_at_change_2_keeps_it() {
     world.settle(&id);
     let held = world.held(&id).expect("the place");
     assert_eq!(held.place.kind.version, 2, "the place's kind");
-    assert!(held.place.kind.stages[1].repeats, "code repeats not");
+    assert!(
+        held.place.materials.kind.stages[1].repeats,
+        "code repeats not"
+    );
     assert_eq!(held.stages[1].starts, 2, "code's starts");
     assert_eq!(world.stage_state(&id, "code"), Some(StageState::Begun));
     let status = world.status(&id).expect("status");
@@ -2128,7 +2136,7 @@ fn a_place_launched_at_change_3_keeps_it() {
             .collect()
     };
     assert_eq!(
-        stages(&held.place.kind),
+        stages(&held.place.materials.kind),
         stages(&own("change", 3)),
         "change@3's stages and prompts as its launch read them"
     );

@@ -343,7 +343,7 @@ fn a_base_place_launched_on_main(_: &()) -> Outcome {
     {
         let queue = world.queue.clone();
         let opened_before = opened_before.clone();
-        world.store.before_next_write(move || {
+        world.drive.before_next_commit(move || {
             opened_before.store(queue.log.count("open"), Ordering::SeqCst);
         });
     }
@@ -351,7 +351,7 @@ fn a_base_place_launched_on_main(_: &()) -> Outcome {
     ensure_eq!(
         opened_before.load(Ordering::SeqCst),
         0,
-        "the opens before the held state's first write"
+        "the opens before the launch's request is committed"
     );
     ensure_eq!(
         world.queue.log.of("open"),
@@ -404,9 +404,9 @@ fn the_merge_queue_refuses_the_branch(_: &()) -> Outcome {
     let reason = refused(&world.engine.launch(&launch("train", "spring", None)))?;
     ensure!(reason.contains(words), "the refusal: {reason}");
     ensure!(
-        world.store.places().is_empty(),
+        world.places().is_empty(),
         "the store holds {:?}",
-        world.store.places()
+        world.places()
     );
     ensure_eq!(world.place.log.count("make"), 0, "the place seam's makes");
     Ok(())
@@ -418,7 +418,7 @@ fn a_launch_that_died_while_making(_: &()) -> Outcome {
     let mut held = world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
     held.phase = Phase::Making { by: by.clone() };
-    world.store.put(&id, held);
+    world.put(held);
     world.engine().settle(None);
     ensure!(
         world.held(&id).is_some(),
@@ -554,7 +554,7 @@ fn on_a_changes_branch(_: &()) -> Outcome {
     change_working(&world, "one", "main")?;
     world.place.log.clear();
     world.queue.log.clear();
-    let before = world.store.places();
+    let before = world.places();
     let reason = refused(&world.engine.launch(&Launch {
         base: "change/one".into(),
         ..launch("fix", "under", Some("mend it"))
@@ -563,7 +563,7 @@ fn on_a_changes_branch(_: &()) -> Outcome {
         reason.contains(&World::id("change", "one").to_string()),
         "the refusal names no change: {reason}"
     );
-    ensure_eq!(world.store.places(), before, "the places held");
+    ensure_eq!(world.places(), before, "the places held");
     ensure_eq!(world.place.log.count("make"), 0, "the place seam's makes");
     ensure_eq!(world.queue.log.count("open"), 0, "the merge queue's opens");
     Ok(())
@@ -582,7 +582,7 @@ fn on_a_submitted_base_places_branch(_: &()) -> Outcome {
         "the base place's submits"
     );
     world.place.log.clear();
-    let before = world.store.places();
+    let before = world.places();
     let reason = refused(&world.engine.launch(&Launch {
         base: "train/spring".into(),
         ..launch("fix", "late", Some("mend it"))
@@ -591,7 +591,7 @@ fn on_a_submitted_base_places_branch(_: &()) -> Outcome {
         reason.contains(&spring.to_string()),
         "the refusal names no base place: {reason}"
     );
-    ensure_eq!(world.store.places(), before, "the places held");
+    ensure_eq!(world.places(), before, "the places held");
     ensure_eq!(world.place.log.count("make"), 0, "the place seam's makes");
     Ok(())
 }
@@ -915,9 +915,9 @@ fn s112_a_failed_base_place_takes_a_fix(_: &()) -> Outcome {
     );
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
     ensure!(
-        world.store.places() == vec![spring.clone()],
+        world.places() == vec![spring.clone()],
         "a place was launched for the failure: {:?}",
-        world.store.places()
+        world.places()
     );
     let fix = World::id("fix", "spring-test");
     launched(&world.engine.launch(&Launch {
@@ -995,9 +995,9 @@ fn a_conflicting_submission(_: &()) -> Outcome {
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
     ensure_eq!(forecasts(&world), Vec::<String>::new(), "the forecasts");
     ensure!(
-        world.store.places() == vec![spring.clone()],
+        world.places() == vec![spring.clone()],
         "a place was launched for the conflict: {:?}",
-        world.store.places()
+        world.places()
     );
     Ok(())
 }
@@ -1047,9 +1047,9 @@ fn the_landed_base_place_tidied(_: &()) -> Outcome {
     world.confirm_all();
     world.engine().settle(None);
     ensure!(
-        world.store.places().is_empty(),
+        world.places().is_empty(),
         "documents stay once every end is confirmed: {:?}",
-        world.store.places()
+        world.places()
     );
     match answer {
         flume_core::Answer::Settled { tidy, .. } => {
@@ -1256,7 +1256,12 @@ fn a_base_place_whose_kind_names_mend(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring_mended(&world, None)?;
     let held = world.held(&spring).ok_or("no base place")?;
-    let fixes_as = held.place.fixes_as.ok_or("no kind of its fixes held")?;
+    let fixes_as = held
+        .place
+        .materials
+        .fixes_as
+        .clone()
+        .ok_or("no kind of its fixes held")?;
     ensure_eq!(
         fixes_as.identity.spelled,
         "repo/mend@1",
@@ -1285,9 +1290,9 @@ fn a_fix_kind_that_resolves_to_nothing(_: &()) -> Outcome {
     );
     ensure_eq!(world.queue.log.count("open"), 0, "the merge queue's opens");
     ensure!(
-        world.store.places().is_empty(),
+        world.places().is_empty(),
         "documents stand: {:?}",
-        world.store.places()
+        world.places()
     );
     Ok(())
 }
@@ -1305,7 +1310,7 @@ fn a_fix_kind_with_no_stages(_: &()) -> Outcome {
         "the refusal names neither the kind of its fixes nor why: {reason}"
     );
     ensure_eq!(world.queue.log.count("open"), 0, "the merge queue's opens");
-    ensure!(world.store.places().is_empty(), "documents stand");
+    ensure!(world.places().is_empty(), "documents stand");
     ensure!(
         world.git.branch_head(REPOSITORY, "train/spring").is_none(),
         "the branch was made"
@@ -1431,11 +1436,7 @@ fn a_forecast_that_could_not_be_read(_: &()) -> Outcome {
         }
     }
     ensure_eq!(forecasts(&world).len(), 2, "the forecasts asked");
-    ensure_eq!(
-        world.store.places(),
-        vec![spring.clone()],
-        "the places standing"
-    );
+    ensure_eq!(world.places(), vec![spring.clone()], "the places standing");
     ensure_eq!(
         world
             .held(&spring)
@@ -1526,7 +1527,9 @@ fn brief_of(world: &World, fix: &PlaceId) -> Result<String, String> {
         .held(fix)
         .ok_or_else(|| format!("{fix} was not launched"))?
         .place
+        .materials
         .brief
+        .clone()
         .ok_or_else(|| format!("{fix} has no brief"))
 }
 
@@ -1659,7 +1662,7 @@ fn a_forecast_conflict_launches_mend(_: &()) -> Outcome {
     ensure_eq!(
         place.fix_of,
         Some(FixOf {
-            place: spring.clone(),
+            place: spring.clone().into(),
             number: 1,
             cause: FixCause::Forecast { head, onto },
         }),
@@ -1728,17 +1731,18 @@ fn s120_a_base_place_forecast_in_conflict_launches_its_fix(_: &()) -> Outcome {
         .ok_or("its fix was not launched at the watch")?;
     ensure!(
         held.place
+            .materials
             .brief
             .as_deref()
             .is_some_and(|brief| brief.ends_with(&conflict_words("main", &onto))),
         "the fix's brief carries no words of the merge queue's: {:?}",
-        held.place.brief
+        held.place.materials.brief
     );
     ensure_eq!(
         held.place
             .fix_of
             .as_ref()
-            .map(|of| (of.place.clone(), of.number)),
+            .map(|of| (of.place.value().clone(), of.number)),
         Some((spring.clone(), 1)),
         "the base place the fix names"
     );
@@ -1846,16 +1850,16 @@ fn two_settles_at_once(_: &()) -> Outcome {
     let spring = spring_mended(&world, None)?;
     world.commit("main", &["README.md"]);
     forecast_conflict(&world, &[])?;
-    let other = world.engine();
-    world.store.before_next_write(move || {
-        other.settle(None);
-    });
+    // flume host decides each place's events in turn: the two settles
+    // asked at once are taken one after the other, the second reading
+    // the fix the first began (flume-host-decides-each-places-events-in-
+    // turn).
+    world.engine().settle(None);
     world.engine().settle(None);
     let fixes: Vec<HeldState> = world
-        .store
-        .read_every()
+        .engine
+        .every_place()
         .into_iter()
-        .map(|read| read.state)
         .filter(|held| held.place.fix_of.is_some())
         .collect();
     ensure_eq!(fixes.len(), 1, "the fixes launched");
@@ -1875,24 +1879,26 @@ fn a_launch_that_died_between_its_writing_and_its_making(_: &()) -> Outcome {
     let (head, onto) = forecast_conflict(&world, &[])?;
     let forecast = world.queue.forecast(REPOSITORY, "train/spring", "main");
     let now = world.host.now();
-    world.engine.update(&spring, |held| {
-        held.forecast = Some(ForecastHeld {
-            at: now,
-            forecast: forecast.clone(),
+    world
+        .engine
+        .decide(&spring, flume_core::Commit::of("v1.ForecastRead"), |held| {
+            held.forecast = Some(ForecastHeld {
+                at: now,
+                forecast: forecast.clone(),
+            });
+            held.fixes.push(BaseFix {
+                number: 1,
+                name: "spring-1".into(),
+                place: mend_fix(1).into(),
+                cause: FixCause::Forecast {
+                    head: head.clone(),
+                    onto: onto.clone(),
+                },
+                launched: now,
+                ended: FixEnded::Live,
+            });
+            flume_core::Decision::Commit(())
         });
-        held.fixes.push(BaseFix {
-            number: 1,
-            name: "spring-1".into(),
-            place: mend_fix(1),
-            cause: FixCause::Forecast {
-                head: head.clone(),
-                onto: onto.clone(),
-            },
-            launched: now,
-            ended: FixEnded::Live,
-        });
-        flume_core::Step::Write(())
-    });
     ensure!(world.held(&mend_fix(1)).is_none(), "the fix stands");
     world.engine().settle(None);
     let brief = brief_of(&world, &mend_fix(1))?;

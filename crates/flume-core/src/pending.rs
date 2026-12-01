@@ -88,7 +88,7 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
     {
         return Some(Pending::Submission);
     }
-    if base_place(&held.place.kind) {
+    if base_place(&held.place.materials.kind) {
         return Some(Pending::Base);
     }
     if time_come(held, now) {
@@ -203,5 +203,5 @@ fn time_come(held: &HeldState, now: Seconds) -> bool {
 /// (124, 202, 203, 225). A watch that hears its merge queue follows the
 /// repository of each such place (record 0082; core.13).
 pub(crate) fn moved_by_its_merge_queue(held: &HeldState) -> bool {
-    held.phase == Phase::Live && (submission_open(held) || base_place(&held.place.kind))
+    held.phase == Phase::Live && (submission_open(held) || base_place(&held.place.materials.kind))
 }

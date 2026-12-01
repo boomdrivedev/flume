@@ -52,7 +52,7 @@ impl fmt::Display for Identity {
 
 /// A secret flume gives one start alone, which a stop-short carries
 /// (41).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Secret(pub String);
 

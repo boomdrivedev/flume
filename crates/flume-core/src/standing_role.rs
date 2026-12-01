@@ -25,7 +25,7 @@
 //! keeps its own meaning, a standing agent flume did not open (132).
 
 use crate::prompt::asks;
-use crate::{Bound, Engine, Step};
+use crate::{Bound, Commit, Decision, Engine};
 use flume_seams::*;
 
 /// Whether `kind` is a standing role's kind: one stage, a conversation
@@ -132,11 +132,11 @@ impl Engine {
                     .base_now(repository, &base, merge_queue.as_deref())
                     .map_err(|reason| unread(format!("could not be read: {reason}")))?;
                 Ok(CheckoutHeld {
-                    repository: repository.clone(),
+                    repository: repository.clone().into(),
                     address: self.repository_name(repository).address,
                     folder: checkout_folder(repository),
                     base,
-                    binding,
+                    binding: binding.into(),
                     revision,
                     base_from: Some(base_from),
                     moved_at: None,
@@ -158,7 +158,7 @@ impl Engine {
         seam: &dyn Place,
     ) -> Result<HeldState, String> {
         let id = &held.place.id;
-        let location = &held.place.location;
+        let location = &held.place.materials.location;
         let made = seam.make_checkouts(location, &checkouts(&held.place));
         let refused = match made {
             MakeOutcome::Made => None,
@@ -172,25 +172,23 @@ impl Engine {
             )),
         };
         if let Some(reason) = refused {
-            self.remove_held(id);
+            self.remove_place(id);
             return Err(reason);
         }
-        let first = &held.place.kind.stages[0];
+        let first = &held.place.materials.kind.stages[0];
         if held.hold_on(&first.name).is_some() || first.waits {
-            self.update(id, |held| {
+            self.decide(id, Commit::of("v1.AgentRead"), |held| {
                 held.stages[0].state = StageState::OnHold;
-                Step::Write(())
+                Decision::Commit(())
             });
         } else {
             self.start_stage(id, 0, None);
         }
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             held.phase = Phase::Live;
-            Step::Write(())
+            Decision::Commit(())
         });
-        self.store
-            .read(id)
-            .map(|read| read.state)
+        self.held(id)
             .ok_or_else(|| format!("the place {id} was removed while it was woken"))
     }
 }
@@ -209,16 +207,16 @@ impl Engine {
     /// change in the checkout is never forced (9, 126, 193, 213; core.5,
     /// core.13, core.18). Nothing is read for any other place.
     pub(crate) fn move_checkouts(&self, id: &PlaceId) {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return;
         };
-        let place = read.state.place;
+        let place = read.place;
         if !place.standing_role() {
             return;
         }
         let now = self.host.now();
         let seam = self
-            .bind(&place.repository, &place.binding)
+            .bind(&place.materials.repository, &place.materials.binding)
             .map(|bound| bound.place);
         let outcomes: Vec<Result<(Revision, BaseFrom), Unmoved>> = place
             .checkouts
@@ -242,20 +240,20 @@ impl Engine {
                         )
                     })
                     .map_err(|reason| unmoved(None, reason))?;
-                match seam.move_checkout(&checkout.place_ref(&place.location), &tip) {
+                match seam.move_checkout(&checkout.place_ref(&place.materials.location), &tip) {
                     Moved::Moved => Ok((tip, from)),
                     Moved::Kept { reason } => Err(unmoved(Some(tip), reason)),
                     Moved::Gone => Err(unmoved(
                         Some(tip),
                         format!(
                             "no checkout stands at {}/{}",
-                            place.location, checkout.folder
+                            place.materials.location, checkout.folder
                         ),
                     )),
                 }
             })
             .collect();
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             for (checkout, outcome) in held.place.checkouts.iter_mut().zip(&outcomes) {
                 match outcome {
                     Ok((revision, from)) => {
@@ -267,7 +265,7 @@ impl Engine {
                     Err(unmoved) => checkout.unmoved = Some(unmoved.clone()),
                 }
             }
-            Step::Write(())
+            Decision::Commit(())
         });
     }
 }
@@ -279,7 +277,7 @@ pub(crate) fn checkouts(place: &PlaceRecord) -> Vec<Checkout> {
         .checkouts
         .iter()
         .map(|checkout| Checkout {
-            repository: checkout.repository.clone(),
+            repository: checkout.repository.value().clone(),
             folder: checkout.folder.clone(),
             revision: checkout.revision.clone(),
         })

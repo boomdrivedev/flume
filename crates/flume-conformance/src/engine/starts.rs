@@ -137,13 +137,26 @@ fn a_file_written_before_the_open(_: &()) -> Outcome {
     one_own_key(&world);
     let id = World::id("fix", "one");
     let code = World::identity("fix", "one", "code", 1);
-    let file = flume_fakes::FakeAgent::own_file(&world.store.folder(&id), &code);
     let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
     world.terminal.before_next_open({
-        let (store, seen, file) = (world.store.clone(), seen.clone(), file.clone());
-        move || *seen.lock().expect("seen") = store.file(&file)
+        let (store, seen, engine, id, code) = (
+            world.store.clone(),
+            seen.clone(),
+            world.engine(),
+            id.clone(),
+            code.clone(),
+        );
+        move || {
+            let folder = engine
+                .held(&id)
+                .and_then(|held| held.store_id().map(|place| store.folder(place)))
+                .unwrap_or_default();
+            let file = flume_fakes::FakeAgent::own_file(&folder, &code);
+            *seen.lock().expect("seen") = store.file(&file);
+        }
     });
     launched(&world.engine.launch(&launch("fix", "one", Some("mend it"))))?;
+    let file = flume_fakes::FakeAgent::own_file(&world.folder(&id), &code);
     let command = world.terminal.opened(&code).ok_or("code was not opened")?.0;
     let text = command
         .files
@@ -432,7 +445,7 @@ fn stopped_before_it_started(_: &()) -> Outcome {
     );
     let end = world.status(&id)?.stages[0].end.clone().ok_or("no end")?;
     ensure_eq!(
-        end.last_words.as_deref(),
+        end.last_words.as_ref().map(|words| words.value().as_str()),
         Some("Invalid API key"),
         "the last words the end carries"
     );
@@ -483,7 +496,7 @@ fn s41_brought_back_bare(_: &()) -> Outcome {
     );
     let end = world.status(&id)?.stages[0].end.clone().ok_or("no end")?;
     ensure_eq!(
-        end.last_words.as_deref(),
+        end.last_words.as_ref().map(|words| words.value().as_str()),
         Some("Halfway through the fix"),
         "the last words the end carries"
     );
@@ -630,7 +643,7 @@ fn opened_by_another_command(_: &()) -> Outcome {
     // it waiting before it has drawn.
     let opener = world.host.another_command();
     start.opening = Some(opener.clone());
-    world.store.put(&id, held);
+    world.put(held);
     world.terminal.set_state(&code, AgentState::Waiting);
     world.settle(&id);
     ensure_eq!(
@@ -707,7 +720,11 @@ fn never_begun_at_open(world: &World, screen: &str) -> Outcome {
     ensure_eq!(world.terminal.log.count("send"), 0, "prompts sent");
     let status = world.status(&id)?;
     let end = status.stages[0].end.clone().ok_or("no end in status")?;
-    ensure_eq!(end.screen.as_deref(), Some(screen), "the end's screen");
+    ensure_eq!(
+        end.screen.as_ref().map(|screen| screen.value().as_str()),
+        Some(screen),
+        "the end's screen"
+    );
     Ok(())
 }
 

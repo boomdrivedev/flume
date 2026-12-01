@@ -22,7 +22,7 @@
 
 use crate::base::base_place;
 use crate::start::Starts;
-use crate::{Answer, BranchKept, Engine, KeptPlace, Step, TerminalTidied, Tidied};
+use crate::{Answer, BranchKept, Commit, Decision, Engine, KeptPlace, TerminalTidied, Tidied};
 use flume_seams::*;
 
 impl Engine {
@@ -33,20 +33,24 @@ impl Engine {
         let mut tidy = self.settle_attended();
         let targets: Vec<PlaceId> = match place {
             Some(id) => {
-                if self.store.read(id).is_none() && !tidy.removed.contains(id) {
+                if self.held(id).is_none() && !tidy.removed.contains(id) {
                     return Answer::refused(format!("no place {id} stands on this host"));
+                }
+                if self.held(id).is_some() {
+                    if let Err(why) = self.commit_request(id, Commit::of("v1.TidyAsked")) {
+                        return Answer::refused(why);
+                    }
                 }
                 vec![id.clone()]
             }
             None => self
-                .store
                 .read_every()
                 .into_iter()
-                .map(|read| read.state.place.id)
+                .map(|read| read.place.id)
                 .collect(),
         };
         for id in &targets {
-            match self.store.read(id).map(|read| read.state.phase) {
+            match self.held(id).map(|read| read.phase) {
                 Some(Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }) => {
                     tidy.add(self.settle_place(id))
                 }
@@ -72,10 +76,10 @@ impl Engine {
     /// Tidies the place if its work is over; true when it changed
     /// something.
     pub(crate) fn tidy_place(&self, id: &PlaceId, tidied: &mut Tidied) -> bool {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return false;
         };
-        let held = read.state;
+        let held = read;
         let place = &held.place;
         let over = match &held.phase {
             Phase::Over { over, .. } | Phase::Gone { over, .. } => over.clone(),
@@ -93,12 +97,12 @@ impl Engine {
             return false;
         };
         let at = place.place_ref();
-        let base = base_place(&place.kind);
+        let base = base_place(&place.materials.kind);
         if let Phase::Over { .. } = held.phase {
-            if let (true, Some(queue)) = (place.kind.lands, &bound.merge_queue) {
+            if let (true, Some(queue)) = (place.materials.kind.lands, &bound.merge_queue) {
                 if let SubmissionRead::CouldNotRead { reason } = crate::submit::on_base(
                     &place.base,
-                    queue.read_submission(&place.repository, &place.branch),
+                    queue.read_submission(&place.materials.repository, &place.branch),
                 ) {
                     return self.keep(id, Kept::Unreadable { reason }, tidied);
                 }
@@ -157,31 +161,38 @@ impl Engine {
             // A place read gone, its worktree gone to its repository, is
             // still removed through the place seam, so nothing of it stands
             // at its location (62; record 0057); a base place has none.
-            match if base || place.standing_role() {
+            let read = if base || place.standing_role() {
                 None
             } else {
                 Some(bound.place.read(&at))
-            } {
-                None => {}
+            };
+            match read {
                 Some(PlaceRead::CouldNotRead { reason }) => {
                     return self.keep(id, Kept::Unreadable { reason }, tidied)
                 }
                 Some(PlaceRead::Live { holds, .. }) if holds.any() => {
                     return self.keep(id, Kept::Holds { holds }, tidied)
                 }
-                Some(PlaceRead::Live { .. } | PlaceRead::Gone) => {
-                    if let Removed::Refused { step, words } = bound.place.remove(&at) {
-                        return self.keep(id, Kept::Teardown { step, words }, tidied);
-                    }
+                _ => {}
+            }
+            // The tidy, an effect of the place begun before its first
+            // step, each step finding what is already gone (62; design 5).
+            let Some(key) = self.tidy_effect(id) else {
+                return false;
+            };
+            if read.is_some() {
+                if let Removed::Refused { step, words } = bound.place.remove(&at) {
+                    self.fail(id, &key, &words, |_| {});
+                    return self.keep(id, Kept::Teardown { step, words }, tidied);
                 }
             }
             let now = self.host.now();
-            self.update(id, |held| {
+            self.decide(id, Commit::of("v1.PlaceGone"), |held| {
                 held.phase = Phase::Gone {
                     over: over.clone(),
                     at: Some(now),
                 };
-                Step::Write(())
+                Decision::Commit(())
             });
         }
         // A standing role's place has no branch: none is removed or kept
@@ -189,18 +200,23 @@ impl Engine {
         let removed = match (base, &bound.merge_queue) {
             _ if place.standing_role() => BranchRemoved::Gone,
             (true, Some(queue)) => {
-                match queue.close(&place.repository, &place.branch, &place.base) {
+                match queue.close(&place.materials.repository, &place.branch, &place.base) {
                     BranchClosed::Removed => BranchRemoved::Removed,
                     BranchClosed::Gone => BranchRemoved::Gone,
                     BranchClosed::Kept { reason } => BranchRemoved::Refused { reason },
                 }
             }
             (true, None) => BranchRemoved::Refused {
-                reason: format!("{} binds no merge queue to close it", place.repository),
+                reason: format!(
+                    "{} binds no merge queue to close it",
+                    place.materials.repository
+                ),
             },
-            (false, _) => bound
-                .place
-                .remove_branch(&place.repository, &place.branch, &place.base),
+            (false, _) => {
+                bound
+                    .place
+                    .remove_branch(&place.materials.repository, &place.branch, &place.base)
+            }
         };
         match removed {
             BranchRemoved::Kept { commits } => tidied.branches_kept.push(BranchKept {
@@ -231,14 +247,16 @@ impl Engine {
         }
         self.intent_left(&place.intent, id);
         self.hand_batches(Some(id));
-        let read = self.store.read(id);
-        // A place whose ends stand pending is removed only once the
-        // document kept for them stands, so no pending end is left with
-        // no document to read it from; the next settle tidies it again
-        // (43, 62; weir I9).
+        let read = self.held(id);
+        let Some(key) = self.tidy_effect(id) else {
+            return false;
+        };
+        // A place whose ends stand pending is tidied and kept in flume's
+        // tables, removed only once none stands pending, so no pending end
+        // is left with no place to read it from (43, 62; weir I9).
         let kept = match read
             .as_ref()
-            .map(|read| self.keep_for_ends(&read.state, &over))
+            .map(|read| self.keep_for_ends(read, &over, &key))
         {
             Some(Err(why)) => {
                 self.log(&format!("the place {id} was not removed: {why}"));
@@ -247,11 +265,14 @@ impl Engine {
             Some(Ok(kept)) => kept,
             None => None,
         };
-        if self.remove_held(id) {
-            // The tidy that keeps no document lets go of its ends'
+        // A place tidied with an end pending is kept in flume's tables
+        // until none is; any other is removed now (43, 62).
+        let removed = kept.is_some() || self.remove_place(id);
+        if removed {
+            // The tidy that keeps no place lets go of its ends'
             // deliveries, every one delivered (62; weir 107).
             if let (None, Some(read)) = (kept, &read) {
-                self.let_go_of(&read.state);
+                self.let_go_of(read);
             }
             tidied.removed.push(id.clone());
             for (profile, terminal) in answers {
@@ -279,7 +300,7 @@ impl Engine {
         let mut held = Holds::default();
         for checkout in &place.checkouts {
             let under = |path: &String| format!("{}/{path}", checkout.folder);
-            match seam.read(&checkout.place_ref(&place.location)) {
+            match seam.read(&checkout.place_ref(&place.materials.location)) {
                 PlaceRead::CouldNotRead { reason } => {
                     return Some(Kept::Unreadable {
                         reason: format!("the checkout {}: {reason}", checkout.folder),
@@ -299,19 +320,34 @@ impl Engine {
         if held.any() {
             return Some(Kept::Holds { holds: held });
         }
-        match seam.remove_checkouts(&place.location, &crate::standing_role::checkouts(place)) {
+        match seam.remove_checkouts(
+            &place.materials.location,
+            &crate::standing_role::checkouts(place),
+        ) {
             Removed::Removed => None,
             Removed::Refused { step, words } => Some(Kept::Teardown { step, words }),
         }
     }
 
+    /// The key of the place's tidy, begun now where none is open (62;
+    /// design 5).
+    fn tidy_effect(&self, id: &PlaceId) -> Option<String> {
+        let held = self.held(id)?;
+        let open = held
+            .effects
+            .iter()
+            .find(|(_, effect)| effect.act == EffectAct::Tidy)
+            .map(|(key, _)| key.clone());
+        open.or_else(|| self.begin(id, EffectAct::Tidy, |_| {}))
+    }
+
     /// Keeps a place whose work is over, naming why (64 to 66, 68, 207).
     fn keep(&self, id: &PlaceId, why: Kept, tidied: &mut Tidied) -> bool {
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.PlaceGone"), |held| {
             if let Phase::Over { kept, .. } = &mut held.phase {
                 *kept = Some(why.clone());
             }
-            Step::Write(())
+            Decision::Commit(())
         });
         tidied.kept.push(KeptPlace {
             place: id.clone(),

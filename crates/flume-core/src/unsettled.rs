@@ -13,7 +13,7 @@
 
 use crate::start::{StartReason, Starts};
 use crate::uncarried::{after_uncarried, carries, words_after};
-use crate::{Engine, Step};
+use crate::{Commit, Decision, Engine};
 use flume_seams::*;
 
 impl Engine {
@@ -35,7 +35,7 @@ impl Engine {
         unsettled: Unsettled,
     ) -> bool {
         let now = self.host.now();
-        let Some(written) = self.update(id, |held| {
+        let Some(written) = self.decide(id, Commit::of("v1.StartUnsettled"), |held| {
             let stage = held.stages[index].name.clone();
             let again = held
                 .unsettled
@@ -46,7 +46,7 @@ impl Engine {
                 .iter()
                 .any(|read| read.stage == stage && read.start == start.n)
             {
-                return Step::Keep((held.clone(), again));
+                return Decision::Keep((held.clone(), again));
             }
             held.unsettled.push(UnsettledStart {
                 stage,
@@ -54,7 +54,7 @@ impl Engine {
                 at: now,
                 unsettled: unsettled.clone(),
             });
-            Step::Write((held.clone(), again))
+            Decision::Commit((held.clone(), again))
         }) else {
             return false;
         };
@@ -96,9 +96,9 @@ impl Engine {
         {
             let _room = self.host.room();
             let order = self.queue().next_order();
-            self.update(id, |held| {
+            self.decide(id, Commit::of("v1.StartUnsettled"), |held| {
                 let Some(at) = held.index_of(identity) else {
-                    return Step::Keep(());
+                    return Decision::Keep(());
                 };
                 let stage = &mut held.stages[at];
                 if let Some(start) = stage.start.as_mut() {
@@ -113,7 +113,7 @@ impl Engine {
                     carry: carry.clone(),
                     ..RoomWait::default()
                 });
-                Step::Write(())
+                Decision::Commit(())
             });
         }
         self.start_stage(id, index, words);

@@ -34,7 +34,7 @@
 use crate::acts::{asked, Answering};
 use crate::reading::AgentReading;
 use crate::start::Starts;
-use crate::{Answer, Engine, Step, MESSAGE_BOUND};
+use crate::{Answer, Commit, Decision, Engine, MESSAGE_BOUND};
 use flume_seams::*;
 
 impl Engine {
@@ -109,9 +109,9 @@ impl Engine {
             Err(reason) => return Answer::refused(reason),
         };
         let recorded = self
-            .update(id, |held| {
+            .decide(id, Commit::of("v1.AgentRead"), |held| {
                 let Some(end) = kept.end_in(held) else {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 };
                 // The agent took the answer while it was kept open. A settle
                 // that read it let go since, its session ended, as the
@@ -126,7 +126,7 @@ impl Engine {
                 let stage = &mut held.stages[kept.index];
                 let name = stage.name.clone();
                 let Some(start) = stage.start.as_ref().filter(|start| start.live || ended) else {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 };
                 let (n, answered) = (start.n, start.answered);
                 let Some(end) = held.ends.iter_mut().rev().find(|end| {
@@ -137,7 +137,7 @@ impl Engine {
                                 if *stage == name && *start == n && *count == answered
                         )
                 }) else {
-                    return Step::Keep(false);
+                    return Decision::Keep(false);
                 };
                 end.answer = Some(AnswerHeld {
                     words: words.to_string(),
@@ -159,7 +159,7 @@ impl Engine {
                 stage.end = None;
                 let on = HoldOn::Stage { stage: name };
                 held.holds.retain(|hold| hold.on != on);
-                Step::Write(true)
+                Decision::Commit(true)
             })
             .unwrap_or(false);
         if !recorded {
@@ -178,13 +178,13 @@ impl Engine {
     /// It reads the stage at `at`, else the current stage: a session of a
     /// statechart kind's stage among them (175).
     pub(crate) fn close_session(&self, id: &PlaceId, at: Option<usize>) -> bool {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return false;
         };
-        let Some(kept) = Kept::at(&read.state, at) else {
+        let Some(kept) = Kept::at(&read, at) else {
             return false;
         };
-        if kept.end.closed.is_none() && !self.let_go(id, &read.state, &kept) {
+        if kept.end.closed.is_none() && !self.let_go(id, &read, &kept) {
             return false;
         }
         self.end_let_go(id, at)
@@ -203,12 +203,12 @@ impl Engine {
         let conversation = held.declared(kept.index).conversation;
         let left = conversation && reading.as_ref().is_some_and(brought_back_bare);
         let now = self.host.now();
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             let Some(end) = kept.end_in(held) else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             if end.closed.is_some() {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             }
             end.closed = Some(SessionClosed {
                 at: now,
@@ -216,7 +216,7 @@ impl Engine {
                 ended_at: (!start.live).then_some(now),
                 left_in_pane: left,
             });
-            Step::Write(true)
+            Decision::Commit(true)
         })
         .unwrap_or(false)
     }
@@ -264,7 +264,7 @@ impl Engine {
             return false;
         };
         if let Some(agent) = self.agent(&start.program) {
-            let folder = self.store.folder(id);
+            let folder = self.folder(id);
             if let Spent::Yes { until, words } = agent.spent(&folder, &start.identity) {
                 self.record_spent(account, until, &words);
                 return true;
@@ -277,10 +277,10 @@ impl Engine {
     /// once it is quiet, and records when; true when it changed something
     /// (31, 77; core.10).
     fn end_let_go(&self, id: &PlaceId, at: Option<usize>) -> bool {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return false;
         };
-        let held = read.state;
+        let held = read;
         let Some(kept) = Kept::at(&held, at) else {
             return false;
         };
@@ -318,23 +318,23 @@ impl Engine {
     /// when this write took it (31, 70, 212).
     fn ended_let_go(&self, id: &PlaceId, kept: &Kept, live: bool) -> bool {
         let now = self.host.now();
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             let Some(index) = held.index_of(&kept.start.identity) else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             if held.stages[index]
                 .start
                 .as_ref()
                 .is_none_or(|start| start.live != live)
             {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             }
             let Some(closed) = kept
                 .end_in(held)
                 .and_then(|end| end.closed.as_mut())
                 .filter(|closed| closed.ended_at.is_none())
             else {
-                return Step::Keep(false);
+                return Decision::Keep(false);
             };
             closed.ended_at = Some(now);
             let hibernated = closed.by == ClosedBy::Hibernated;
@@ -350,7 +350,7 @@ impl Engine {
                     });
                 }
             }
-            Step::Write(true)
+            Decision::Commit(true)
         })
         .unwrap_or(false)
     }
@@ -359,13 +359,13 @@ impl Engine {
     /// brought back bare left in its conversation's pane; true when this
     /// write took it (77).
     fn left_in_pane(&self, id: &PlaceId, kept: &Kept) -> bool {
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.AgentRead"), |held| {
             match kept.end_in(held).and_then(|end| end.closed.as_mut()) {
                 Some(closed) if !closed.left_in_pane && closed.ended_at.is_none() => {
                     closed.left_in_pane = true;
-                    Step::Write(true)
+                    Decision::Commit(true)
                 }
-                _ => Step::Keep(false),
+                _ => Decision::Keep(false),
             }
         })
         .unwrap_or(false)
@@ -508,7 +508,8 @@ impl Kept {
         // A simple kind's place has moved on once another stage is its
         // current one; a statechart kind's sessions stand side by side
         // (175).
-        let moved_on = !held.place.kind.is_statechart() && held.current != Some(self.index);
+        let moved_on =
+            !held.place.materials.kind.is_statechart() && held.current != Some(self.index);
         if held.phase != Phase::Live || moved_on {
             return None;
         }

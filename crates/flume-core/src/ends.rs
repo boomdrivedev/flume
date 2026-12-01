@@ -20,7 +20,7 @@
 
 use crate::answer::and_list;
 use crate::prompt::group_name;
-use crate::{Engine, Step};
+use crate::{Commit, Decision, Engine};
 use flume_seams::*;
 
 /// How much of a brief's first line a notice gives (43; design 9).
@@ -229,43 +229,39 @@ impl Engine {
         &self,
         held: &HeldState,
         over: &Over,
+        tidy: &str,
     ) -> Result<Option<PlaceId>, String> {
         let pending = held.pending_for(&self.owing());
-        if pending.is_empty() {
-            return Ok(None);
-        }
         let at = match &held.phase {
             Phase::Gone { at: Some(at), .. } => *at,
             _ => self.host.now(),
         };
-        let id = PlaceId::new(format!("{}@{at}", held.place.location));
-        let mut kept = held.clone();
-        kept.place.id = id.clone();
-        kept.phase = Phase::Tidied {
-            over: over.clone(),
-            at,
-            pending_for: pending.clone(),
-        };
-        // The made lines go with the place's folder, so the document kept
-        // for its ends holds none of them (62, 129; core.23).
-        for stage in &mut kept.stages {
-            if let Some(start) = stage.start.as_mut() {
-                start.live = false;
+        let id = PlaceId::new(format!("{}@{at}", held.place.materials.location));
+        // The tidy's last step: the place tidied, its worktree and branch
+        // gone, kept in flume's tables while an end of it stands pending
+        // (62; design 3).
+        self.end_effect(&held.place.id, tidy, Commit::of("v1.PlaceTidied"), |kept| {
+            kept.phase = Phase::Tidied {
+                over: over.clone(),
+                at,
+                pending_for: pending.clone(),
+            };
+            for stage in &mut kept.stages {
+                if let Some(start) = stage.start.as_mut() {
+                    start.live = false;
+                }
             }
-            if let Some(end) = stage.end.as_mut() {
-                end.made.clear();
-            }
-        }
-        match self.store.write(&id, None, Some(&kept)) {
-            Written::Written { .. } => Ok(Some(id)),
-            Written::Moved => match self.store.read(&id) {
-                Some(_) => Ok(Some(id)),
-                None => Err(format!(
-                    "the document {id} kept for its ends pending for {} could not be written",
+        })
+        .ok_or_else(|| {
+            self.take_refusal().unwrap_or_else(|| {
+                format!(
+                    "the place {} could not be tidied for its ends pending for {}",
+                    held.place.id,
                     and_list(&pending)
-                )),
-            },
-        }
+                )
+            })
+        })?;
+        Ok((!pending.is_empty()).then_some(id))
     }
 
     /// A tidied place's document: removed once no end of it stands
@@ -273,23 +269,25 @@ impl Engine {
     /// otherwise kept naming the recipients it waits on; true when it
     /// changed something (43, 62; weir 107).
     pub(crate) fn settle_tidied(&self, id: &PlaceId) -> bool {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return false;
         };
-        let pending = read.state.pending_for(&self.owing());
+        let pending = read.pending_for(&self.owing());
         if pending.is_empty() {
-            let removed = self.remove_held(id);
+            let removed = self.remove_place(id);
             if removed {
-                self.let_go_of(&read.state);
+                self.let_go_of(&read);
             }
             return removed;
         }
-        self.update(id, |held| match &mut held.phase {
-            Phase::Tidied { pending_for, .. } if *pending_for != pending => {
-                *pending_for = pending.clone();
-                Step::Write(true)
+        self.decide(id, Commit::of("v1.PlaceGone"), |held| {
+            match &mut held.phase {
+                Phase::Tidied { pending_for, .. } if *pending_for != pending => {
+                    *pending_for = pending.clone();
+                    Decision::Commit(true)
+                }
+                _ => Decision::Keep(false),
             }
-            _ => Step::Keep(false),
         })
         .unwrap_or(false)
     }
@@ -299,25 +297,23 @@ impl Engine {
     /// tidied, `<location>@<at>` naming one; none where no document
     /// stands under the name (43, 62; core.14).
     pub(crate) fn documents_of(&self, id: &PlaceId) -> Vec<HeldState> {
-        if let Some(read) = self.store.read(id) {
-            return vec![read.state];
+        if let Some(read) = self.held(id) {
+            return vec![read];
         }
         self.tidied_of(id)
             .iter()
-            .filter_map(|id| self.store.read(id))
-            .map(|read| read.state)
+            .filter_map(|id| self.held(id))
             .collect()
     }
 
     /// The tidied documents of the place `id` names: the one under that
     /// id, and those kept for the place at that location (43, 62).
     pub(crate) fn tidied_of(&self, id: &PlaceId) -> Vec<PlaceId> {
-        self.store
-            .read_every()
+        self.read_every()
             .into_iter()
-            .filter(|read| matches!(read.state.phase, Phase::Tidied { .. }))
-            .filter(|read| read.state.place.id == *id || read.state.place.location == id.0)
-            .map(|read| read.state.place.id)
+            .filter(|read| matches!(read.phase, Phase::Tidied { .. }))
+            .filter(|read| read.place.id == *id || read.place.materials.location == id.0)
+            .map(|read| read.place.id)
             .collect()
     }
 }

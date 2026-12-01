@@ -71,7 +71,7 @@ fn a_branch_of_its_own(_: &()) -> Outcome {
         "the refusal names not the branch: {reason}"
     );
     ensure_eq!(world.place.log.count("make"), 3, "makes");
-    ensure_eq!(world.store.places().len(), 2, "places held");
+    ensure_eq!(world.places().len(), 2, "places held");
     Ok(())
 }
 
@@ -198,7 +198,12 @@ fn an_earlier_place_where_it_stands(_: &()) -> Outcome {
         reason.contains("fix/one"),
         "the refusal names not the branch: {reason}"
     );
-    ensure!(world.held(&now).is_none(), "a second place was held");
+    ensure!(
+        world
+            .held(&now)
+            .is_none_or(|held| matches!(held.phase, Phase::Gone { at: None, .. })),
+        "a second place stands"
+    );
     ensure!(!world.place.exists(&now.0), "a second place was made");
     world.settle(&earlier);
     world.commit("fix/one", &["Cargo.toml"]);

@@ -1,6 +1,8 @@
-//! The store seam's scenarios (B.7, 102 to 104).
+//! The store seam's scenarios (B.7, 102 to 104): each place's own folder
+//! by its id in flume's store, what its stages write there and its
+//! materials, and the host's own documents. No scenario reads or writes
+//! a place's state, which flume's store holds (design 10).
 
-use crate::scenario::sample_held;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::deliveries::{self, HostDeliveries};
 use flume_seams::*;
@@ -21,14 +23,7 @@ pub trait StoreHarness {
 
     /// A line appended to `made.jsonl` in the place's own folder, as a
     /// stage's run records what it made (129).
-    fn record_made(&self, place: &PlaceId, line: &str);
-}
-
-fn place<H: StoreHarness>(harness: &H, name: &str) -> (PlaceId, HeldState) {
-    let repository = harness.repository();
-    let id = PlaceId::new(format!("{repository}/places/fix--{name}"));
-    let held = sample_held(&id, &repository);
-    (id, held)
+    fn record_made(&self, place: &str, line: &str);
 }
 
 fn written(answer: Written) -> Result<u64, String> {
@@ -38,29 +33,19 @@ fn written(answer: Written) -> Result<u64, String> {
     }
 }
 
+/// A place's id in flume's store, its trace's, by `n`.
+fn place(n: u32) -> String {
+    format!("{n:032x}")
+}
+
 // ---- the store seam: a profile unit appends its own scenarios at the list's end ----
 
 pub fn scenarios<H: StoreHarness>() -> Vec<Scenario<H>> {
     vec![
         Scenario {
-            name: "store: a first write, then reads of one place and of every place",
-            cites: &["102", "103"],
-            run: write_then_read::<H>,
-        },
-        Scenario {
-            name: "store: a write at a version that has moved is refused",
-            cites: &["103", "75"],
-            run: a_moved_version_is_refused::<H>,
-        },
-        Scenario {
-            name: "store: a first write for a place with held state is refused",
-            cites: &["103", "3", "75"],
-            run: a_second_first_write_is_refused::<H>,
-        },
-        Scenario {
-            name: "store: writing nothing removes the held state",
-            cites: &["103", "62"],
-            run: removal::<H>,
+            name: "store: a material written twice is one material, read by its digest, and a digest never written reads as none",
+            cites: &["102", "103", "123"],
+            run: a_material_written_twice::<H>,
         },
         Scenario {
             name: "store: the lines of made.jsonl in a place's folder are read in order as written, and go with the place",
@@ -100,68 +85,44 @@ pub fn scenarios<H: StoreHarness>() -> Vec<Scenario<H>> {
     ]
 }
 
-fn write_then_read<H: StoreHarness>(harness: &H) -> Outcome {
-    let (id, held) = place(harness, "read");
-    let version = written(harness.seam().write(&id, None, Some(&held)))?;
-    let read = harness.seam().read(&id).ok_or("no held state read")?;
-    ensure_eq!(read.version, version, "the version read");
-    ensure_eq!(read.state, held, "the held state read");
-    ensure!(
-        harness
-            .seam()
-            .read_every()
-            .iter()
-            .any(|every| every.state.place.id == id),
-        "every place's read lacks the place"
-    );
-    Ok(())
-}
-
-fn a_moved_version_is_refused<H: StoreHarness>(harness: &H) -> Outcome {
-    let (id, mut held) = place(harness, "moved");
-    let first = written(harness.seam().write(&id, None, Some(&held)))?;
-    held.place.mark = Some("one".into());
-    written(harness.seam().write(&id, Some(first), Some(&held)))?;
-    held.place.mark = Some("two".into());
+fn a_material_written_twice<H: StoreHarness>(harness: &H) -> Outcome {
+    let id = place(1);
+    let material = Material::new(Materials {
+        repository: harness.repository(),
+        location: format!("{}/places/fix--one", harness.repository()),
+        brief: Some("keep the store's rules".into()),
+        ..Materials::default()
+    });
+    let bytes = material.bytes();
+    let first = harness.seam().write_material(&id, &bytes)?;
+    let second = harness.seam().write_material(&id, &bytes)?;
+    ensure_eq!(first, material.digest(), "the digest written");
+    ensure_eq!(second, first, "the digest written again");
     ensure_eq!(
-        harness.seam().write(&id, Some(first), Some(&held)),
-        Written::Moved,
-        "a write at the old version"
+        harness.seam().material(&id, &first),
+        Some(bytes.clone()),
+        "the material read by its digest"
     );
-    let read = harness.seam().read(&id).ok_or("no held state read")?;
     ensure_eq!(
-        read.state.place.mark,
-        Some("one".to_string()),
-        "the held mark"
+        harness.another().material(&id, &first),
+        Some(bytes),
+        "another process's read"
     );
-    Ok(())
-}
-
-fn a_second_first_write_is_refused<H: StoreHarness>(harness: &H) -> Outcome {
-    let (id, held) = place(harness, "twice");
-    written(harness.seam().write(&id, None, Some(&held)))?;
     ensure_eq!(
-        harness.seam().write(&id, None, Some(&held)),
-        Written::Moved,
-        "a second first write"
+        harness.seam().material(&id, &digest_of(b"never written")),
+        None,
+        "a digest never written"
     );
-    Ok(())
-}
-
-fn removal<H: StoreHarness>(harness: &H) -> Outcome {
-    let (id, held) = place(harness, "removed");
-    let version = written(harness.seam().write(&id, None, Some(&held)))?;
-    written(harness.seam().write(&id, Some(version), None))?;
-    ensure!(
-        harness.seam().read(&id).is_none(),
-        "removed held state is read"
+    ensure_eq!(
+        harness.seam().material(&place(2), &first),
+        None,
+        "another place's material"
     );
     Ok(())
 }
 
 fn made_lines<H: StoreHarness>(harness: &H) -> Outcome {
-    let (id, held) = place(harness, "made");
-    let version = written(harness.seam().write(&id, None, Some(&held)))?;
+    let id = place(3);
     ensure_eq!(
         harness.seam().made(&id),
         Vec::<String>::new(),
@@ -181,27 +142,37 @@ fn made_lines<H: StoreHarness>(harness: &H) -> Outcome {
         lines.to_vec(),
         "another process's read"
     );
-    written(harness.seam().write(&id, Some(version), None))?;
+    let digest = harness.seam().write_material(&id, b"\"a\"")?;
+    harness.seam().remove(&id)?;
     ensure_eq!(
         harness.seam().made(&id),
         Vec::<String>::new(),
         "the lines after the place is removed"
     );
+    ensure_eq!(
+        harness.seam().material(&id, &digest),
+        None,
+        "a material after the place is removed"
+    );
     Ok(())
 }
 
 fn one_store_outside_the_repository<H: StoreHarness>(harness: &H) -> Outcome {
-    let (id, held) = place(harness, "shared");
-    written(harness.seam().write(&id, None, Some(&held)))?;
+    let id = place(4);
+    let digest = harness.seam().write_material(&id, b"\"shared\"")?;
     ensure_eq!(
-        harness.another().read(&id).map(|read| read.state),
-        Some(held),
+        harness.another().material(&id, &digest),
+        Some(b"\"shared\"".to_vec()),
         "another process's read"
     );
     let folder = harness.seam().folder(&id);
     ensure!(
         !folder.starts_with(&harness.repository()),
         "the place's folder {folder} is in the repository"
+    );
+    ensure!(
+        folder.ends_with(&id),
+        "the place's folder {folder} is not named by its id in flume's store"
     );
     Ok(())
 }

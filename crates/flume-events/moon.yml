@@ -1,7 +1,7 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 # flume's store's schema: its JSON Schema, one folder for each version, the
-# Rust that weir writes from it, and the events and the places they make.
+# Rust that weir writes from it, and its events.
 # Each check is one task, in the fast layer.
 language: 'rust'
 layer: 'library'

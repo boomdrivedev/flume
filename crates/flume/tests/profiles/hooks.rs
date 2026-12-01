@@ -106,6 +106,7 @@ impl Host {
             self.world.resolver.clone(),
             self.printed.clone(),
             self.store.clone(),
+            self.world.drive.clone(),
             self.world.history.clone(),
             self.world.host.clone(),
             Defaults {
@@ -120,7 +121,7 @@ impl Host {
 
     /// The place's own folder in the state directory.
     pub fn folder(&self, place: &str) -> String {
-        self.store.folder(&PlaceId::new(place))
+        self.engine().folder(&PlaceId::new(place))
     }
 
     /// The agent's record in its place's folder.
@@ -1648,7 +1649,7 @@ fn delivering() -> (
         stage: Some("work".into()),
         ..Default::default()
     };
-    world.store.put(&id, held);
+    world.put(held);
     (world, id, hook)
 }
 

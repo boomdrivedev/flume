@@ -52,8 +52,8 @@ impl Engine {
             return Ok(Some(recipient));
         }
         if let Some(role) = here
-            .and_then(|place| self.store.read(place))
-            .and_then(|read| read.state.role)
+            .and_then(|place| self.held(place))
+            .and_then(|read| read.role)
         {
             return Ok(Some(role));
         }
@@ -214,17 +214,8 @@ impl Engine {
         };
         self.settle_attended();
         let documents: Vec<HeldState> = match named {
-            Some(ids) => ids
-                .iter()
-                .filter_map(|id| self.store.read(id))
-                .map(|read| read.state)
-                .collect(),
-            None => self
-                .store
-                .read_every()
-                .into_iter()
-                .map(|read| read.state)
-                .collect(),
+            Some(ids) => ids.iter().filter_map(|id| self.held(id)).collect(),
+            None => self.read_every().into_iter().collect(),
         };
         let documents = self.recorded(documents);
         let owing = self.owing();
@@ -278,7 +269,7 @@ impl Engine {
             }
             let place = &held.place;
             ends.push(Collected {
-                place: PlaceId::new(place.location.clone()),
+                place: PlaceId::new(place.materials.location.clone()),
                 kind: place.kind.name.clone(),
                 name: place.name.clone(),
                 end: EndStatus::of(end, place, &owing),
@@ -494,7 +485,7 @@ fn waits_on(held: &HeldState, recipient: &str) -> Option<WaitingPlace> {
         return None;
     }
     Some(WaitingPlace {
-        place: PlaceId::new(place.location.clone()),
+        place: PlaceId::new(place.materials.location.clone()),
         kind: place.kind.name.clone(),
         name: place.name.clone(),
         stream: place.stream.name.clone(),
@@ -533,7 +524,7 @@ fn newest(held: &HeldState, of: &WaitFor) -> Result<Option<String>, String> {
             })
         }
         WaitFor::Submission => {
-            if !held.place.kind.lands {
+            if !held.place.materials.kind.lands {
                 return Err(format!(
                     "the kind {} does not land, so the place {place} has no submission",
                     held.place.kind.name

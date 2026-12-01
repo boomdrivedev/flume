@@ -1,13 +1,15 @@
 //! The drive store seam's scenarios
-//! (each-tool-keeps-its-own-store-for-each-drive): what a commit gives
-//! back through `places`, a commit refused whole, an event its schema
-//! refuses, a place launched twice, a place removed, and the places read
-//! back after the store is opened again. A place's facts in the store are
-//! its held state's, so each scenario cites the clauses of a place's held
-//! state.
+//! (each-tool-keeps-its-own-store-for-each-drive,
+//! each-place-is-a-state-machine-built-from-its-events): a commit read
+//! back, a commit refused whole, a place launched twice, a place removed
+//! with its events kept, a side effect open, a place's events in order,
+//! an event its schema refuses, and the store read back after it is
+//! opened again. Each place's state is the one fold of its events, so
+//! each scenario cites the clauses of a place's held state.
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
+use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 pub trait DriveStoreHarness {
@@ -25,39 +27,98 @@ pub trait DriveStoreHarness {
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 const OTHER: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 
-/// A place of a simple kind with two stages, as its launch gives it.
-fn place(id: &str, mark: Option<&str>) -> PlaceFacts {
-    PlaceFacts::launched(
-        id,
-        None,
-        LaunchFacts {
-            name: "store-drives".into(),
-            kind: "fix".into(),
-            version: 2,
-            identity: Some("flume/fix@2".into()),
-            repository: Some("madswan/atlas".into()),
-            branch: "fix/store-drives".into(),
-            base: "main".into(),
-            lands: true,
-            stream: "default".into(),
-            mark: mark.map(str::to_string),
-            stages: vec!["code".into(), "review".into()],
-            launched_at: Some("2026-11-30T09:15:00Z".into()),
+/// When the place was launched.
+const LAUNCHED: Seconds = 1_764_494_100;
+
+/// The event `name` of the place `place` at `at`, its own fields `own` and
+/// the parts it sets.
+fn event(name: &str, place: &str, at: Seconds, own: Value, parts: Parts) -> Event {
+    let own = match own {
+        Value::Object(own) => own,
+        _ => Map::new(),
+    };
+    place_event(name, place, at, own, &parts).expect("an event of the scenarios")
+}
+
+/// The launch's request of the place `place`, its mark `mark`: the first
+/// example of `LaunchAsked`, its trace the place's.
+pub fn launched(place: &str, mark: Option<&str>) -> Event {
+    let mut json = flume_events::schema::examples("v1.LaunchAsked")[0].clone();
+    json["place"] = json!(place);
+    json["trace"]["trace"] = json!(place);
+    json["record"]["mark"] = json!(mark);
+    json["record"]["location"] = json!(digest_of(place.as_bytes()));
+    Event::read("v1.LaunchAsked", json).expect("the launch's request")
+}
+
+/// The make of the place `place` begun.
+pub fn make_begun(place: &str) -> Event {
+    event(
+        "v1.EffectBegun",
+        place,
+        LAUNCHED + 1,
+        json!({"effect": {"act": "make", "key": "make/1"}}),
+        Parts::default(),
+    )
+}
+
+/// The place `place` made, live.
+pub fn made(place: &str) -> Event {
+    event(
+        "v1.PlaceMade",
+        place,
+        LAUNCHED + 2,
+        json!({"effect": "make/1"}),
+        Parts {
+            phase: Some(Phase::Live),
+            ..Parts::default()
         },
     )
 }
 
-/// The place with its code stage begun, once started.
-fn begun(mut place: PlaceFacts) -> PlaceFacts {
-    place.stages[0].state = "begun".into();
-    place.stages[0].starts = 1;
-    place
+/// The place `place`'s removal.
+fn removed(place: &str) -> Event {
+    event(
+        "v1.PlaceRemoved",
+        place,
+        LAUNCHED + 100,
+        json!({}),
+        Parts::default(),
+    )
 }
 
-fn places(store: &dyn DriveStore) -> Result<Vec<PlaceFacts>, String> {
+/// An answer to the place's stop-short whose words are `words`.
+fn answered(place: &str, words: &str) -> Event {
+    event(
+        "v1.AnswerGiven",
+        place,
+        LAUNCHED + 3,
+        json!({
+            "request": format!("{:032x}", 7),
+            "question": "stage/code/1/ended-short",
+            "words": words,
+            "by": "ops",
+        }),
+        Parts::default(),
+    )
+}
+
+fn places(store: &dyn DriveStore) -> Result<Vec<HeldState>, String> {
     store
         .places()
         .map_err(|why| format!("the store's places could not be read: {why}"))
+}
+
+fn events(store: &dyn DriveStore, place: &str) -> Result<Vec<Event>, String> {
+    store
+        .events(place)
+        .map_err(|why| format!("the place's events could not be read: {why}"))
+}
+
+fn place(store: &dyn DriveStore, place: &str) -> Result<Option<HeldState>, String> {
+    store
+        .place(place)
+        .map_err(|why| format!("the place could not be read: {why}"))
 }
 
 // ---- the drive store seam: a profile unit appends its own scenarios at the list's end ----
@@ -65,7 +126,7 @@ fn places(store: &dyn DriveStore) -> Result<Vec<PlaceFacts>, String> {
 pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
     vec![
         Scenario {
-            name: "drive store: a commit read back through places",
+            name: "drive store: a commit read back",
             cites: &["102", "103"],
             run: a_commit_read_back::<H>,
         },
@@ -75,23 +136,33 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             run: a_commit_refused_whole::<H>,
         },
         Scenario {
+            name: "drive store: a place launched twice is one place, as its first request made it",
+            cites: &["102", "103"],
+            run: a_place_launched_twice::<H>,
+        },
+        Scenario {
+            name: "drive store: a place removed is gone from its state, its events kept",
+            cites: &["62", "102", "103"],
+            run: a_place_removed::<H>,
+        },
+        Scenario {
+            name: "drive store: a side effect open until its outcome",
+            cites: &["74", "75", "103"],
+            run: a_side_effect_open::<H>,
+        },
+        Scenario {
+            name: "drive store: a place's events in the order committed",
+            cites: &["102", "103"],
+            run: a_places_events_in_order::<H>,
+        },
+        Scenario {
             name: "drive store: an event its schema refuses refuses its commit whole, before the store takes it",
             cites: &["102", "103"],
             run: an_event_its_schema_refuses::<H>,
         },
         Scenario {
-            name: "drive store: a place launched twice is one place with the second's facts",
-            cites: &["102", "103"],
-            run: a_place_launched_twice::<H>,
-        },
-        Scenario {
-            name: "drive store: a place removed is gone from places",
-            cites: &["102", "103"],
-            run: a_place_removed::<H>,
-        },
-        Scenario {
-            name: "drive store: a store opened again gives the places its events made",
-            cites: &["102", "103"],
+            name: "drive store: a store opened again gives its places and their events",
+            cites: &["77", "102", "103"],
             run: opened_again::<H>,
         },
     ]
@@ -106,122 +177,189 @@ fn a_commit_read_back<H: DriveStoreHarness>(harness: &H) -> Outcome {
     );
     ensure_eq!(
         places(&*store)?,
-        Vec::<PlaceFacts>::new(),
+        Vec::<HeldState>::new(),
         "a new store's places"
     );
-    let launched = place(PLACE, None);
-    let started = begun(launched.clone());
-    store.commit(&[launched.launched_event(), started.stage_event(0)])?;
+    let commit = [launched(PLACE, None), make_begun(PLACE), made(PLACE)];
+    store.commit(&commit)?;
+    let read = place(&*store, PLACE)?.ok_or("the store gives no place")?;
+    ensure_eq!(read.phase, Phase::Live, "the place's phase");
     ensure_eq!(
-        places(&*store)?,
-        vec![started],
-        "the places after the commit"
+        Some(read.clone()),
+        HeldState::of(&commit),
+        "the place's state"
+    );
+    ensure_eq!(places(&*store)?, vec![read.clone()], "the places");
+    ensure_eq!(
+        events(&*store, PLACE)?,
+        commit.to_vec(),
+        "the place's events"
+    );
+    ensure_eq!(
+        store
+            .at(&read.place.location_digest)
+            .map_err(|why| format!("the place at its location: {why}"))?,
+        Some(PLACE.to_string()),
+        "the place at its location"
     );
     Ok(())
 }
 
 fn a_commit_refused_whole<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    let launched = place(PLACE, None);
-    harness.seam().commit(&[launched.launched_event()])?;
+    harness.seam().commit(&[launched(PLACE, None)])?;
     if !harness.refuse_commits(true) {
         return Ok(());
     }
-    let started = begun(launched.clone());
-    let other = place(OTHER, None);
     let refused = harness
         .seam()
-        .commit(&[started.stage_event(0), other.launched_event()]);
+        .commit(&[make_begun(PLACE), launched(OTHER, None)]);
     harness.refuse_commits(false);
     match refused {
         Ok(()) => return Err("a commit the harness made refused was taken".into()),
         Err(words) => ensure!(!words.trim().is_empty(), "the refusal gives no words"),
     }
-    ensure_eq!(
-        places(&*harness.seam())?,
-        vec![launched],
-        "the places once the store takes commits again"
-    );
-    Ok(())
-}
-
-fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let store = harness.seam();
-    let launched = place(PLACE, None);
-    // A question's words past the 8000 characters its schema allows.
-    let asked = launched.asked_event(&QuestionFacts {
-        key: "code#1".into(),
-        stage: Some("code".into()),
-        words: Some("w".repeat(8001)),
-        addressee: None,
-        answer: None,
-    });
-    let refused = store
-        .commit(&[launched.launched_event(), asked])
-        .err()
-        .ok_or("a commit with words past their schema's limit was taken")?;
-    ensure!(
-        refused.contains("v1.QuestionAsked") && refused.contains("/words"),
-        "the refusal names not the event and where it fails: {refused}"
-    );
     ensure_eq!(
-        places(&*store)?,
-        Vec::<PlaceFacts>::new(),
-        "the places once the commit is refused"
+        events(&*store, PLACE)?,
+        vec![launched(PLACE, None)],
+        "the place's events once the store takes commits again"
     );
-    store.commit(&[launched.launched_event()])?;
+    ensure_eq!(events(&*store, OTHER)?, vec![], "the other's events");
     ensure_eq!(
-        places(&*store)?,
-        vec![launched],
-        "the places once a commit its schema takes is made"
+        place(&*store, PLACE)?,
+        HeldState::of(&[launched(PLACE, None)]),
+        "the place's state"
     );
     Ok(())
 }
 
 fn a_place_launched_twice<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let store = harness.seam();
-    let first = place(PLACE, Some("F0"));
-    let second = place(PLACE, Some("F1"));
-    store.commit(&[first.launched_event()])?;
-    store.commit(&[second.launched_event()])?;
-    ensure_eq!(places(&*store)?, vec![second], "the place launched twice");
+    store.commit(&[launched(PLACE, Some("F0"))])?;
+    store.commit(&[launched(PLACE, Some("F1"))])?;
+    let read = places(&*store)?;
+    ensure_eq!(read.len(), 1, "the places of one place launched twice");
+    ensure_eq!(
+        read[0].place.mark.as_deref(),
+        Some("F0"),
+        "the place as its first request made it"
+    );
     Ok(())
 }
 
 fn a_place_removed<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let store = harness.seam();
-    let kept = place(OTHER, None);
-    let removed = place(PLACE, None);
-    store.commit(&[kept.launched_event(), removed.launched_event()])?;
-    store.commit(&[removed.removed_event("2026-11-30T11:00:00Z")])?;
+    store.commit(&[launched(OTHER, None), launched(PLACE, None)])?;
+    store.commit(&[removed(PLACE)])?;
+    ensure_eq!(place(&*store, PLACE)?, None, "the removed place's state");
+    ensure_eq!(
+        places(&*store)?
+            .iter()
+            .filter_map(|held| held.store_id().map(str::to_string))
+            .collect::<Vec<_>>(),
+        vec![OTHER.to_string()],
+        "the places once one is removed"
+    );
+    ensure_eq!(
+        events(&*store, PLACE)?,
+        vec![launched(PLACE, None), removed(PLACE)],
+        "the removed place's events, kept"
+    );
+    Ok(())
+}
+
+fn a_side_effect_open<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    store.commit(&[launched(PLACE, None), make_begun(PLACE)])?;
+    let open = place(&*store, PLACE)?.ok_or("the store gives no place")?;
+    ensure_eq!(
+        open.effects.keys().cloned().collect::<Vec<_>>(),
+        vec!["make/1".to_string()],
+        "the effects open once the make began"
+    );
+    ensure_eq!(
+        open.effects["make/1"].act,
+        EffectAct::Make,
+        "the effect open"
+    );
+    store.commit(&[made(PLACE)])?;
+    let ended = place(&*store, PLACE)?.ok_or("the store gives no place")?;
+    ensure!(
+        ended.effects.is_empty(),
+        "an effect open once its outcome is committed: {:?}",
+        ended.effects
+    );
+    Ok(())
+}
+
+fn a_places_events_in_order<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    store.commit(&[launched(PLACE, None)])?;
+    store.commit(&[launched(OTHER, None), make_begun(PLACE)])?;
+    store.commit(&[made(PLACE), make_begun(OTHER)])?;
+    ensure_eq!(
+        events(&*store, PLACE)?,
+        vec![launched(PLACE, None), make_begun(PLACE), made(PLACE)],
+        "the place's events in the order committed"
+    );
+    ensure_eq!(
+        events(&*store, OTHER)?,
+        vec![launched(OTHER, None), make_begun(OTHER)],
+        "the other's events in the order committed"
+    );
+    Ok(())
+}
+
+fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    // An answer's words past the 100000 characters its schema allows.
+    let refused = store
+        .commit(&[launched(PLACE, None), answered(PLACE, &"w".repeat(100_001))])
+        .err()
+        .ok_or("a commit with words past their schema's limit was taken")?;
+    ensure!(
+        refused.contains("v1.AnswerGiven") && refused.contains("/words"),
+        "the refusal names not the event and where it fails: {refused}"
+    );
     ensure_eq!(
         places(&*store)?,
-        vec![kept],
-        "the places once one is removed"
+        Vec::<HeldState>::new(),
+        "the places once the commit is refused"
+    );
+    store.commit(&[launched(PLACE, None), answered(PLACE, "both")])?;
+    ensure_eq!(
+        events(&*store, PLACE)?.len(),
+        2,
+        "the place's events once a commit its schema takes is made"
     );
     Ok(())
 }
 
 fn opened_again<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    let mut first = begun(place(PLACE, None));
-    first.phase = "live".into();
-    let second = place(OTHER, Some("F1"));
     harness.seam().commit(&[
-        first.launched_event(),
-        first.phase_event(),
-        first.stage_event(0),
-        second.launched_event(),
+        launched(PLACE, None),
+        make_begun(PLACE),
+        made(PLACE),
+        launched(OTHER, Some("F1")),
     ])?;
     let before = places(&*harness.seam())?;
+    let before_events = events(&*harness.seam(), PLACE)?;
     harness.open_again();
-    let after = places(&*harness.seam())?;
+    let store = harness.seam();
+    let after = places(&*store)?;
     ensure_eq!(after, before, "the places once the store is opened again");
     ensure_eq!(
         after
             .iter()
-            .map(|place| place.id.as_str())
+            .filter_map(HeldState::store_id)
             .collect::<Vec<_>>(),
         vec![PLACE, OTHER],
         "the places in order of their ids"
+    );
+    ensure_eq!(
+        events(&*store, PLACE)?,
+        before_events,
+        "the place's events once the store is opened again"
     );
     Ok(())
 }

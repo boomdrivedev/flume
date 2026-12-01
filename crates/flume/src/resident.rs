@@ -14,10 +14,16 @@
 //!
 //! It leads flume's store, `flume_local`
 //! (each-tool-keeps-its-own-store-for-each-drive): it opens the store at
-//! its start and brings it into line with the held state at once, after
-//! each settle, at each event in flume's state folder and at each `store`
-//! ask, one run at a time
-//! (flume-host-brings-flumes-store-into-line-with-the-held-state).
+//! its start, and refuses to run, naming the store's folder, where it does
+//! not open. It keeps one task for each place, with an inbox and a child
+//! of its root token, which runs each act of the place a command asks, each
+//! change of the place's tables the store's subscription names and each
+//! outcome of the place's side effects, one at a time on the blocking pool;
+//! each effect a reaction leaves open runs as a child task on its tracker,
+//! its outcome sent back to the place's inbox (design 7;
+//! flume-host-decides-each-places-events-in-turn). An act of no one place,
+//! and the watch's settle, run alone on the host, while no place's task
+//! runs.
 //!
 //! The core stays synchronous behind this tokio edge: a settle is built
 //! and run on tokio's blocking pool, and the edge decides when to ask
@@ -25,13 +31,14 @@
 //! the profile's, through [`Subscribes`].
 
 use crate::commands::Build;
-use flume_core::Answer;
-use flume_seams::{DriveStore, Seconds};
-use std::collections::BTreeSet;
+use flume_core::{Answer, Engine, Outcome};
+use flume_seams::{PlaceId, Seconds};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot, watch, Notify};
+use tokio::sync::{mpsc, oneshot, watch, Notify, RwLock};
 use tokio::time::{sleep, sleep_until, Instant};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -139,33 +146,50 @@ pub async fn run<S: Settles, Q: Subscribes>(
     tasks.wait().await;
 }
 
-/// The settles of the host's own core: each builds the core afresh, so
-/// it reads the host's configuration as it stands, and runs a watch's
-/// settle with `bound` on tokio's blocking pool, then reads the
+/// The host's own core over flume's store, built afresh for each act,
+/// settle and read, so each reads the host's configuration as it stands.
+pub type Core = Arc<dyn Fn() -> Result<Engine, String> + Send + Sync>;
+
+/// The settles of the host's own core: each runs a watch's settle with
+/// `bound` alone on the host, on tokio's blocking pool, then reads the
 /// repositories to follow (208, 225; core.45).
 pub struct Watch {
-    build: Build,
+    core: Core,
+    lanes: Arc<Lanes>,
     bound: Seconds,
     say: Say,
 }
 
 impl Watch {
-    pub fn new(build: Build, bound: Seconds, say: Say) -> Watch {
-        Watch { build, bound, say }
+    pub fn new(core: Core, lanes: Arc<Lanes>, bound: Seconds, say: Say) -> Watch {
+        Watch {
+            core,
+            lanes,
+            bound,
+            say,
+        }
     }
 }
 
 impl Settles for Watch {
     async fn settle(&self) -> Result<BTreeSet<String>, String> {
-        let build = self.build.clone();
+        let core = self.core.clone();
         let bound = self.bound;
-        let (answer, followed) = tokio::task::spawn_blocking(move || {
-            let core = build()?;
-            let answer = core.settle_every(bound);
-            Ok::<_, String>((answer, core.followed()))
-        })
-        .await
-        .map_err(|error| format!("the settle's task ended: {error}"))??;
+        let settled = self
+            .lanes
+            .on_host(Box::new(move || {
+                let settled = core().map(|core| {
+                    let answer = core.settle_every(bound);
+                    (answer.to_json(), core.followed())
+                });
+                serde_json::to_value(settled).unwrap_or(Value::Null)
+            }))
+            .await;
+        let (answer, followed) =
+            serde_json::from_value::<Result<(String, BTreeSet<String>), String>>(settled)
+                .map_err(|error| format!("the settle's task ended: {error}"))??;
+        let answer: Answer = serde_json::from_str(&answer)
+            .map_err(|error| format!("the settle's answer is not flume's: {error}"))?;
         match answer {
             Answer::Settled { places, .. } if !places.is_empty() => (self.say)(&format!(
                 "settled {} place(s) where something was pending",
@@ -178,184 +202,282 @@ impl Settles for Watch {
     }
 }
 
-/// A `store` ask of flume host's socket: where to answer with the store's
-/// document, `{"store": <id>, "places": [...]}`, as its JSON, or the words
-/// saying why the store gives none.
-pub type StoreAsk = oneshot::Sender<Result<String, String>>;
+/// A place's work in its task: one act, settle or read of the place, run
+/// on the blocking pool, its answer's line given back.
+pub type Work = Box<dyn FnOnce() -> Value + Send>;
 
-/// How flume host leads flume's store of its drive.
-pub trait Keeps: Send + Sync + 'static {
-    /// Opens the store where it is not open; the words saying why it
-    /// cannot be.
-    fn open(&self) -> impl Future<Output = Result<(), String>> + Send;
-    /// One run bringing the open store into line with the held state: how
-    /// many commits it made, or the words of each refusal, one for each
-    /// place the store refused and one where the run could not be made.
-    fn keep(&self) -> impl Future<Output = Result<usize, Vec<String>>> + Send;
-    /// The open store's document, as a `store` ask's answer gives it.
-    fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
-    /// Closes the store, where it is open.
-    fn close(&self) -> impl Future<Output = ()> + Send;
+/// How a place's task reacts to the place's changes and runs its side
+/// effects, each call on the blocking pool (design 4, 7).
+pub trait Machine: Send + Sync + 'static {
+    /// The place in flume's store under `id`, by its location; none where
+    /// the store holds none.
+    fn place_of(&self, id: &str) -> Option<String>;
+    /// The reaction to the place's state: what it reads of the world
+    /// committed and each effect its state calls for begun; the keys of
+    /// its effects left open.
+    fn react(&self, place: &str) -> Vec<String>;
+    /// The open effect `key` of the place run through its seam: its
+    /// outcome, or none where it is not open or concluded itself.
+    fn run_effect(&self, place: &str, key: &str) -> Option<Outcome>;
+    /// The outcome of an effect committed against the place's state.
+    fn conclude(&self, place: &str, outcome: Outcome);
 }
 
-/// Leads flume's store until `stop` is cancelled: a run at once, then one
-/// at each move of `changed`, which moves after each settle and at each
-/// event in flume's state folder, and one at each `store` ask, which it
-/// answers once that run is done. One run is in flight at a time, and
-/// every move heard while one runs makes one more run after it. A store
-/// that cannot be opened is said in one line and opened again at the next
-/// run; each refused commit is one line of its own, and the next run tries
-/// again (flume-host-brings-flumes-store-into-line-with-the-held-state).
-pub async fn lead<K: Keeps>(
-    keeps: &K,
-    mut changed: watch::Receiver<u64>,
-    mut asks: mpsc::UnboundedReceiver<StoreAsk>,
-    stop: CancellationToken,
-    say: Say,
-) {
-    let mut unopened: Option<String> = None;
-    let mut due = true;
-    loop {
-        if due {
-            due = false;
-            changed.borrow_and_update();
-            keep_once(keeps, &mut unopened, &say).await;
-        }
-        tokio::select! {
-            _ = stop.cancelled() => break,
-            moved = changed.changed() => {
-                if moved.is_err() {
-                    break;
-                }
-                due = true;
-            }
-            asked = asks.recv() => {
-                let Some(answer) = asked else { continue };
-                changed.borrow_and_update();
-                keep_once(keeps, &mut unopened, &say).await;
-                let document = match &unopened {
-                    Some(why) => Err(why.clone()),
-                    None => keeps.document().await,
-                };
-                let _ = answer.send(document);
-            }
-        }
-    }
-    keeps.close().await;
-}
+/// The core's machine, the core built afresh for each call.
+pub struct CoreMachine(pub Core);
 
-/// One run of [`lead`]: the store opened where it is not, then brought
-/// into line, each failure said once in one line.
-async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say) {
-    match keeps.open().await {
-        Ok(()) => *unopened = None,
-        Err(why) => {
-            if unopened.as_ref() != Some(&why) {
-                say(&format!(
-                    "flume's store is not open: {why}; opened again at the next change"
-                ));
-            }
-            *unopened = Some(why);
-            return;
-        }
+impl Machine for CoreMachine {
+    fn place_of(&self, id: &str) -> Option<String> {
+        let core = (self.0)().ok()?;
+        core.place_of_store_id(id).map(|place| place.0)
     }
-    if let Err(refusals) = keeps.keep().await {
-        for why in refusals {
-            say(&format!("{why}; tried again at the next change"));
+
+    fn react(&self, place: &str) -> Vec<String> {
+        (self.0)()
+            .map(|core| core.react(&PlaceId::new(place)))
+            .unwrap_or_default()
+    }
+
+    fn run_effect(&self, place: &str, key: &str) -> Option<Outcome> {
+        (self.0)().ok()?.run_effect(&PlaceId::new(place), key)
+    }
+
+    fn conclude(&self, place: &str, outcome: Outcome) {
+        if let Ok(core) = (self.0)() {
+            core.conclude(&PlaceId::new(place), outcome);
         }
     }
 }
 
-/// flume host's lead of flume's store, `flume_local`, in
-/// flume's state folder, which this process alone opens, its task on the
-/// resident's tracker under a child of the resident's token, brought into
-/// line by the core built afresh for each run on tokio's blocking pool
-/// (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
-pub struct DriveLead {
-    build: Build,
-    state: std::path::PathBuf,
+/// What a place's inbox takes.
+enum Inbox {
+    /// A command's act, or a settle, and where its answer goes.
+    Work(Work, oneshot::Sender<Value>),
+    /// A change of the place's tables.
+    Changed,
+    /// The outcome of the effect `key`.
+    Concluded(String, Outcome),
+}
+
+/// One place's task: its inbox, and whether a change waits in it, so
+/// the changes heard while it runs make one reaction.
+struct Lane {
+    inbox: mpsc::UnboundedSender<Inbox>,
+    changed: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// flume host's tasks, one for each place by its location, each with an
+/// inbox and a child of the root token, on the resident's tracker; and the
+/// lock by which an act of no one place runs alone on the host (design 7;
+/// a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
+pub struct Lanes {
+    machine: Arc<dyn Machine>,
+    lanes: std::sync::Mutex<BTreeMap<String, Lane>>,
+    host: Arc<RwLock<()>>,
     tasks: TaskTracker,
     stop: CancellationToken,
-    drive: tokio::sync::Mutex<Option<Arc<dyn DriveStore>>>,
 }
 
-impl DriveLead {
-    /// The lead, which opens its store with its task on `tasks`, ended
-    /// once `stop` is cancelled.
-    pub fn new(
-        build: Build,
-        state: std::path::PathBuf,
-        tasks: TaskTracker,
-        stop: CancellationToken,
-    ) -> DriveLead {
-        DriveLead {
-            build,
-            state,
+impl Lanes {
+    /// The tasks over `machine`, on `tasks`, ended once `stop` is
+    /// cancelled.
+    pub fn new(machine: Arc<dyn Machine>, tasks: TaskTracker, stop: CancellationToken) -> Lanes {
+        Lanes {
+            machine,
+            lanes: std::sync::Mutex::new(BTreeMap::new()),
+            host: Arc::new(RwLock::new(())),
             tasks,
             stop,
-            drive: tokio::sync::Mutex::new(None),
         }
     }
 
-    async fn opened(&self) -> Option<Arc<dyn DriveStore>> {
-        self.drive.lock().await.clone()
+    /// The inbox of the place's task, its task started where none runs.
+    fn lane(
+        &self,
+        place: &str,
+    ) -> (
+        mpsc::UnboundedSender<Inbox>,
+        Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        let mut lanes = self
+            .lanes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(lane) = lanes.get(place).filter(|lane| !lane.inbox.is_closed()) {
+            return (lane.inbox.clone(), lane.changed.clone());
+        }
+        let (inbox, taken) = mpsc::unbounded_channel();
+        let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        lanes.insert(
+            place.to_string(),
+            Lane {
+                inbox: inbox.clone(),
+                changed: changed.clone(),
+            },
+        );
+        self.tasks.spawn(run_lane(
+            place.to_string(),
+            self.machine.clone(),
+            taken,
+            inbox.clone(),
+            changed.clone(),
+            self.host.clone(),
+            self.tasks.clone(),
+            self.stop.child_token(),
+        ));
+        (inbox, changed)
+    }
+
+    /// Runs `work` in the place's task, after the work before it there,
+    /// and gives its answer's line.
+    pub async fn on_place(&self, place: String, work: Work) -> Value {
+        let (answer, answered) = oneshot::channel();
+        let (inbox, _) = self.lane(&place);
+        if inbox.send(Inbox::Work(work, answer)).is_err() {
+            return stopped();
+        }
+        answered.await.unwrap_or_else(|_| stopped())
+    }
+
+    /// Runs `work` alone on the host, while no place's task runs, and
+    /// gives its answer's line.
+    pub async fn on_host(&self, work: Work) -> Value {
+        let _alone = self.host.write().await;
+        tokio::task::spawn_blocking(work)
+            .await
+            .unwrap_or_else(|_| stopped())
+    }
+
+    /// Tells the place's task of a change of its tables: one reaction for
+    /// the changes heard before it runs.
+    pub fn changed(&self, place: &str) {
+        let (inbox, changed) = self.lane(place);
+        if !changed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let _ = inbox.send(Inbox::Changed);
+        }
     }
 }
 
-impl Keeps for DriveLead {
-    async fn open(&self) -> Result<(), String> {
-        let mut drive = self.drive.lock().await;
-        if drive.is_none() {
-            let id = flume_core::drive::store_id_of(flume_core::drive::LOCAL_DRIVE);
-            let opened = crate::profiles::drive_store(
-                &self.state,
-                &id,
-                &self.tasks,
-                self.stop.child_token(),
-            )
-            .await?;
-            *drive = Some(opened);
-        }
-        Ok(())
-    }
+/// The answer's line of work flume host stopped before it ran.
+fn stopped() -> Value {
+    serde_json::from_str(&Answer::refused("flume host stopped before the act ran").to_json())
+        .map(|answer: Value| serde_json::json!({ "document": answer }))
+        .unwrap_or(Value::Null)
+}
 
-    async fn keep(&self) -> Result<usize, Vec<String>> {
-        let drive = self
-            .opened()
-            .await
-            .ok_or_else(|| vec!["flume's store is not open".to_string()])?;
-        let build = self.build.clone();
-        tokio::task::spawn_blocking(move || {
-            let core = build().map_err(|why| vec![why])?;
-            let kept = core.keep_drive(&*drive).map_err(|why| vec![why])?;
-            if kept.refused.is_empty() {
-                Ok(kept.committed.len())
-            } else {
-                Err(kept.refused)
+/// A place's task: each thing its inbox takes, one at a time, while no
+/// act runs alone on the host; each effect its reaction leaves open run
+/// as a child task, once while it runs, its outcome sent back to the inbox.
+#[allow(clippy::too_many_arguments)]
+async fn run_lane(
+    place: String,
+    machine: Arc<dyn Machine>,
+    mut inbox: mpsc::UnboundedReceiver<Inbox>,
+    me: mpsc::UnboundedSender<Inbox>,
+    changed: Arc<std::sync::atomic::AtomicBool>,
+    host: Arc<RwLock<()>>,
+    tasks: TaskTracker,
+    stop: CancellationToken,
+) {
+    let running = Arc::new(std::sync::Mutex::new(BTreeSet::<String>::new()));
+    loop {
+        let taken = tokio::select! {
+            _ = stop.cancelled() => break,
+            taken = inbox.recv() => match taken {
+                Some(taken) => taken,
+                None => break,
+            },
+        };
+        let _turn = host.read().await;
+        match taken {
+            Inbox::Work(work, answer) => {
+                let line = tokio::task::spawn_blocking(work)
+                    .await
+                    .unwrap_or_else(|_| stopped());
+                let _ = answer.send(line);
             }
-        })
-        .await
-        .map_err(|error| vec![format!("the store's run ended: {error}")])?
+            Inbox::Changed => {
+                changed.store(false, std::sync::atomic::Ordering::SeqCst);
+                let reacting = machine.clone();
+                let at = place.clone();
+                let open = tokio::task::spawn_blocking(move || reacting.react(&at))
+                    .await
+                    .unwrap_or_default();
+                for key in open {
+                    let fresh = running
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(key.clone());
+                    if !fresh {
+                        continue;
+                    }
+                    let (machine, at, me, running) =
+                        (machine.clone(), place.clone(), me.clone(), running.clone());
+                    tasks.spawn(async move {
+                        let ran_key = key.clone();
+                        let outcome =
+                            tokio::task::spawn_blocking(move || machine.run_effect(&at, &ran_key))
+                                .await
+                                .ok()
+                                .flatten();
+                        match outcome {
+                            Some(outcome) => {
+                                let _ = me.send(Inbox::Concluded(key, outcome));
+                            }
+                            None => {
+                                running
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .remove(&key);
+                            }
+                        }
+                    });
+                }
+            }
+            Inbox::Concluded(key, outcome) => {
+                let concluding = machine.clone();
+                let at = place.clone();
+                let _ =
+                    tokio::task::spawn_blocking(move || concluding.conclude(&at, outcome)).await;
+                running
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&key);
+            }
+        }
     }
+}
 
-    async fn document(&self) -> Result<String, String> {
-        let drive = self.opened().await.ok_or("flume's store is not open")?;
-        tokio::task::spawn_blocking(move || {
-            let places = drive.places()?;
-            serde_json::to_string(&serde_json::json!({
-                "store": drive.id(),
-                "places": places,
-            }))
-            .map_err(|error| error.to_string())
-        })
-        .await
-        .map_err(|error| format!("the store's read ended: {error}"))?
-    }
-
-    /// Lets the store go: its task shuts it down, its events drained to
-    /// its leader, and the resident's tracker waits on that task.
-    async fn close(&self) {
-        self.drive.lock().await.take();
+/// Tells each place's task of each change the store's subscription
+/// names, whoever committed it, the place found by its id in the store;
+/// and moves `moved` at each, so the subscriptions to status read again,
+/// until `stop` is cancelled (design 7).
+pub async fn follow(
+    mut changes: crate::profiles::Changes,
+    lanes: Arc<Lanes>,
+    machine: Arc<dyn Machine>,
+    moved: watch::Sender<u64>,
+    stop: CancellationToken,
+) {
+    loop {
+        let ids = tokio::select! {
+            _ = stop.cancelled() => return,
+            ids = changes.recv() => match ids {
+                Some(ids) => ids,
+                None => return,
+            },
+        };
+        moved.send_modify(|moves| *moves = moves.wrapping_add(1));
+        for id in ids {
+            let finding = machine.clone();
+            let place = tokio::task::spawn_blocking(move || finding.place_of(&id))
+                .await
+                .ok()
+                .flatten();
+            if let Some(place) = place {
+                lanes.changed(&place);
+            }
+        }
     }
 }
 
@@ -406,11 +528,33 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             .map_err(|error| format!("listening for SIGTERM: {error}"))?;
         let mut interrupt = signal(SignalKind::interrupt())
             .map_err(|error| format!("listening for SIGINT: {error}"))?;
-        let listener = crate::served::bind(&socket)?;
         let stop = CancellationToken::new();
+        let tasks = TaskTracker::new();
+        let store_id = flume_core::drive::store_id_of(flume_core::drive::LOCAL_DRIVE);
+        let opened =
+            crate::profiles::drive_store(&state, &store_id, &tasks, stop.child_token()).await;
+        let (drive, changes) = match opened {
+            Ok(opened) => opened,
+            Err(why) => {
+                stop.cancel();
+                tasks.close();
+                tasks.wait().await;
+                return Err(format!("flume's store does not open: {why}"));
+            }
+        };
+        let listener = match crate::served::bind(&socket) {
+            Ok(listener) => listener,
+            Err(why) => {
+                drop(drive);
+                stop.cancel();
+                tasks.close();
+                tasks.wait().await;
+                return Err(why);
+            }
+        };
         let say: Say = Arc::new(|words| eprintln!("flume host: {words}"));
         say(&format!(
-            "flume {} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
+            "flume {} leads flume's store {store_id}, keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status and each command's act on {}",
             crate::VERSION,
             socket.display()
         ));
@@ -418,35 +562,43 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         let _events = crate::served::watch_state(&state, changed.clone())
             .map_err(|words| say(&format!("{words}; status is read again only after a settle")))
             .ok();
-        let tasks = TaskTracker::new();
-        let (store_asks, asked) = mpsc::unbounded_channel();
-        {
-            let keeps = DriveLead::new(build.clone(), state.clone(), tasks.clone(), stop.child_token());
-            let changes = changed.subscribe();
-            let stop = stop.clone();
-            let say = say.clone();
-            tasks.spawn(async move {
-                lead(&keeps, changes, asked, stop, say).await;
-            });
-        }
+        let core: Core = {
+            let drive = drive.clone();
+            Arc::new(move || build(drive.clone()))
+        };
+        let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
+        let lanes = Arc::new(Lanes::new(
+            machine.clone(),
+            tasks.clone(),
+            stop.child_token(),
+        ));
+        tasks.spawn(follow(
+            changes,
+            lanes.clone(),
+            machine,
+            changed.clone(),
+            stop.clone(),
+        ));
         tasks.spawn(crate::served::serve(
             listener,
-            Arc::new(crate::served::CoreReads::with_store(
-                build.clone(),
-                store_asks,
+            Arc::new(crate::served::CoreReads::new(
+                core.clone(),
+                lanes.clone(),
+                drive.clone(),
             )),
             following,
             stop.clone(),
             say.clone(),
         ));
+        drop(drive);
         let stopping = stop.clone();
-        let watch = Watch::new(build, every, say.clone());
+        let watch = Watch::new(core, lanes, every, say.clone());
         let running = run(
             &watch,
             queue,
             Duration::from_secs(every),
             changed,
-            stop,
+            stop.clone(),
             say.clone(),
         );
         tokio::pin!(running);
@@ -455,6 +607,7 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             _ = terminate.recv() => { stopping.cancel(); running.await; }
             _ = interrupt.recv() => { stopping.cancel(); running.await; }
         }
+        stop.cancel();
         tasks.close();
         tasks.wait().await;
         say("stopped");
@@ -557,135 +710,158 @@ mod tests {
         (stop, handle)
     }
 
-    /// A store that counts its runs, opens only once `opens` lets it, and
-    /// says each run's commit refused while `refuses` does.
+    /// One place as a fake machine holds it: its agents, whether it is
+    /// stopped, and how many acts ran at once at most; each place it
+    /// reacted to, in order.
     #[derive(Default)]
-    struct Kept {
-        runs: Mutex<usize>,
-        opens: Mutex<bool>,
-        refuses: Mutex<bool>,
-        said: Mutex<Vec<String>>,
+    struct Place {
+        agents: Mutex<u32>,
+        stopped: Mutex<bool>,
+        inside: Mutex<u32>,
+        most: Mutex<u32>,
+        reacted: Mutex<Vec<String>>,
+        reacting: Notify,
     }
 
-    impl Keeps for Arc<Kept> {
-        async fn open(&self) -> Result<(), String> {
-            if *self.opens.lock().unwrap() {
-                Ok(())
-            } else {
-                Err("another leader holds its lock".into())
+    impl Place {
+        /// Runs `act` as one act on the place, counting the acts inside at
+        /// once, a moment passing between its read and its write.
+        fn act(&self, act: impl FnOnce(&Place)) {
+            {
+                let mut inside = self.inside.lock().unwrap();
+                *inside += 1;
+                let mut most = self.most.lock().unwrap();
+                *most = (*most).max(*inside);
             }
+            act(self);
+            *self.inside.lock().unwrap() -= 1;
         }
 
-        async fn keep(&self) -> Result<usize, Vec<String>> {
-            *self.runs.lock().unwrap() += 1;
-            // A run takes a moment, so a settle can be heard meanwhile.
-            sleep(Duration::from_secs(5)).await;
-            if *self.refuses.lock().unwrap() {
-                Err(vec![
-                    "flume's store refused the events of the place one".into(),
-                    "flume's store refused the events of the place two".into(),
-                ])
-            } else {
-                Ok(1)
-            }
+        /// A stop: the agent closed, the place stopped.
+        fn stop(&self) {
+            self.act(|place| {
+                let agents = *place.agents.lock().unwrap();
+                std::thread::sleep(Duration::from_millis(30));
+                *place.agents.lock().unwrap() = agents.saturating_sub(1);
+                *place.stopped.lock().unwrap() = true;
+            });
         }
 
-        async fn document(&self) -> Result<String, String> {
-            Ok(format!(
-                r#"{{"store":"flume_local","runs":{}}}"#,
-                self.runs()
-            ))
+        /// A retry of the lost stage: an agent started where none runs and
+        /// the place is not stopped.
+        fn retry(&self) {
+            self.act(|place| {
+                let starts = *place.agents.lock().unwrap() == 0 && !*place.stopped.lock().unwrap();
+                std::thread::sleep(Duration::from_millis(30));
+                if starts {
+                    *place.agents.lock().unwrap() += 1;
+                }
+            });
         }
-
-        async fn close(&self) {}
     }
 
-    impl Kept {
-        fn runs(&self) -> usize {
-            *self.runs.lock().unwrap()
+    /// A machine over one place, `/places/one` under the id `one`.
+    struct Faked(Arc<Place>);
+
+    impl Machine for Faked {
+        fn place_of(&self, id: &str) -> Option<String> {
+            (id == "one").then(|| "/places/one".to_string())
+        }
+
+        fn react(&self, place: &str) -> Vec<String> {
+            self.0.reacted.lock().unwrap().push(place.to_string());
+            self.0.reacting.notify_one();
+            vec![]
+        }
+
+        fn run_effect(&self, _: &str, _: &str) -> Option<Outcome> {
+            None
+        }
+
+        fn conclude(&self, _: &str, _: Outcome) {}
+    }
+
+    fn lanes_of(place: &Arc<Place>) -> (Arc<Lanes>, TaskTracker, CancellationToken) {
+        let tasks = TaskTracker::new();
+        let stop = CancellationToken::new();
+        let lanes = Arc::new(Lanes::new(
+            Arc::new(Faked(place.clone())),
+            tasks.clone(),
+            stop.child_token(),
+        ));
+        (lanes, tasks, stop)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_and_a_retry_at_once_leave_one_agent() {
+        // place-machine, "A stop and a retry at once": both asked of the
+        // place's task at once, each decided after the other.
+        for retry_first in [false, true] {
+            let place = Arc::new(Place::default());
+            let (lanes, tasks, stop) = lanes_of(&place);
+            let (stopping, retrying) = (place.clone(), place.clone());
+            let stopped = lanes.on_place(
+                "/places/one".into(),
+                Box::new(move || {
+                    stopping.stop();
+                    Value::Null
+                }),
+            );
+            let retried = lanes.on_place(
+                "/places/one".into(),
+                Box::new(move || {
+                    retrying.retry();
+                    Value::Null
+                }),
+            );
+            if retry_first {
+                tokio::join!(retried, stopped);
+            } else {
+                tokio::join!(stopped, retried);
+            }
+            assert_eq!(*place.most.lock().unwrap(), 1, "two acts ran at once");
+            let agents = *place.agents.lock().unwrap();
+            assert!(agents <= 1, "{agents} agents");
+            assert!(
+                !*place.stopped.lock().unwrap() || agents == 0,
+                "a stopped place holds an agent"
+            );
+            stop.cancel();
+            tasks.close();
+            tasks.wait().await;
         }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn it_brings_the_store_into_line_at_start_and_after_each_settle() {
-        let settles = Counted::new(&[]);
-        let kept = Arc::new(Kept::default());
-        *kept.opens.lock().unwrap() = true;
-        let stop = CancellationToken::new();
-        let (changed, changes) = watch::channel(0u64);
-        let (asks, asked) = mpsc::unbounded_channel();
-        let said = kept.clone();
-        let say: Say = Arc::new(move |words| said.said.lock().unwrap().push(words.to_string()));
-        let leading = {
-            let kept = kept.clone();
-            let stop = stop.clone();
-            let say = say.clone();
-            tokio::spawn(async move { lead(&kept, changes, asked, stop, say).await })
-        };
-        let running = {
-            let settles = settles.clone();
-            let stop = stop.clone();
-            tokio::spawn(async move {
-                run(&settles, Driven::default(), MINUTE, changed, stop, quiet()).await
-            })
-        };
-        sleep(Duration::from_secs(1)).await;
-        // The run at its start began; the settle at once was heard while
-        // it ran, which makes one run more once it is done.
-        assert_eq!((settles.count(), kept.runs()), (1, 1), "at once");
-        sleep(Duration::from_secs(10)).await;
-        assert_eq!(kept.runs(), 2, "one run after the settle heard meanwhile");
-        sleep(MINUTE).await;
+    async fn a_change_from_elsewhere_wakes_its_place_once() {
+        // place-machine, "A change from elsewhere": the store's
+        // subscription names the place a commit from outside flume host's
+        // acts changed, and flume host reacts to it once and to no other.
+        let place = Arc::new(Place::default());
+        let (lanes, tasks, stop) = lanes_of(&place);
+        let (changes, changed) = mpsc::unbounded_channel();
+        let (moved, mut moves) = watch::channel(0u64);
+        tasks.spawn(follow(
+            changed,
+            lanes.clone(),
+            Arc::new(Faked(place.clone())),
+            moved,
+            stop.clone(),
+        ));
+        changes.send(vec!["one".to_string()]).unwrap();
+        place.reacting.notified().await;
+        moves.changed().await.expect("the subscriptions moved");
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        sleep(Duration::from_secs(5)).await;
         assert_eq!(
-            (settles.count(), kept.runs()),
-            (2, 3),
-            "after the backstop's settle"
+            *place.reacted.lock().unwrap(),
+            vec!["/places/one".to_string()]
         );
-        // A store ask runs once more, then answers.
-        let (answer, answered) = oneshot::channel();
-        asks.send(answer).unwrap();
-        let document = answered.await.unwrap().unwrap();
-        assert_eq!(kept.runs(), 4, "the run a store ask makes");
-        assert!(document.contains(r#""runs":4"#), "{document}");
-        // Each refused commit is one line of its own, tried again at the
-        // next.
-        *kept.refuses.lock().unwrap() = true;
-        sleep(MINUTE).await;
-        assert_eq!(kept.runs(), 5);
-        let refused: Vec<String> = kept
-            .said
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|line| line.contains("refused the events") && line.contains("tried again"))
-            .cloned()
-            .collect();
-        assert!(
-            refused.len() == 2
-                && refused[0].contains("place one")
-                && refused[1].contains("place two"),
-            "{refused:?}"
-        );
-        // A store that cannot be opened is said once, and runs nothing.
-        *kept.opens.lock().unwrap() = false;
-        *kept.refuses.lock().unwrap() = false;
-        sleep(MINUTE * 2).await;
-        assert_eq!(kept.runs(), 5, "no run of a store that is not open");
-        let unopened = kept
-            .said
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|line| line.contains("not open"))
-            .count();
-        assert_eq!(unopened, 1, "the store not opened, said once");
-        let (answer, answered) = oneshot::channel();
-        asks.send(answer).unwrap();
-        let refused = answered.await.unwrap().unwrap_err();
-        assert!(refused.contains("another leader"), "{refused}");
         stop.cancel();
-        running.await.unwrap();
-        leading.await.unwrap();
+        tasks.close();
+        tasks.wait().await;
     }
 
     #[tokio::test(start_paused = true)]

@@ -245,8 +245,8 @@ fn place_status() -> PlaceStatus {
                 last_words: Some("I need the design".into()),
                 commits: vec![Revision::new("c3")],
                 screen: None,
-                made: made(),
-                group: Some(Box::new(GroupHeld {
+                made: made().into(),
+                group: Some(Material::new(GroupHeld {
                     index: 1,
                     number: Some("2".into()),
                     title: Some("Two".into()),
@@ -504,7 +504,7 @@ fn place_status() -> PlaceStatus {
                             words: Some("which design?".into()),
                             needs: Some(StopKind::NeedsAnswer),
                             addressee: Some("east/design".into()),
-                            made: made(),
+                            made: made().into(),
                             ..StageEnd::default()
                         }),
                     },
@@ -668,7 +668,7 @@ fn place_status() -> PlaceStatus {
             BaseFix {
                 number: 1,
                 name: "spring-1".into(),
-                place: PlaceId::new("/r/places/mend--spring-1"),
+                place: PlaceId::new("/r/places/mend--spring-1").into(),
                 cause: FixCause::Forecast {
                     head: Revision::new("aaa000"),
                     onto: Revision::new("beef00"),
@@ -681,7 +681,7 @@ fn place_status() -> PlaceStatus {
             BaseFix {
                 number: 2,
                 name: "spring-2".into(),
-                place: PlaceId::new("/r/places/mend--spring-2"),
+                place: PlaceId::new("/r/places/mend--spring-2").into(),
                 cause: FixCause::Failed {
                     submission: "41".into(),
                 },
@@ -692,7 +692,7 @@ fn place_status() -> PlaceStatus {
             },
         ],
         fix_of: Some(FixOf {
-            place: PlaceId::new("/r/places/train--spring"),
+            place: PlaceId::new("/r/places/train--spring").into(),
             number: 1,
             cause: FixCause::Conflicted {
                 submission: "40".into(),
@@ -3231,7 +3231,7 @@ fn a_watched_host_and_an_unwatched_one(_: &()) -> Outcome {
     );
     let began = world.host.now();
     let host = world.host.clone();
-    world.store.during_next_read_every(move || host.advance(30));
+    world.drive.during_next_places(move || host.advance(30));
     world.engine.settle_every(120);
     let ended = began + 30;
     world.host.advance(60);

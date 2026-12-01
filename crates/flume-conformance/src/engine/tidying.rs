@@ -89,10 +89,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 /// The documents kept for their ends once their places were tidied.
 fn kept_documents(world: &World) -> Vec<HeldState> {
     world
-        .store
-        .read_every()
+        .engine
+        .every_place()
         .into_iter()
-        .map(|read| read.state)
         .filter(|held| matches!(held.phase, Phase::Tidied { .. }))
         .collect()
 }
@@ -208,7 +207,7 @@ fn s18_a_done_round(_: &()) -> Outcome {
     let id = World::id("elaboration", "cache");
     world.settle(&id);
     let prototype = world.commit("sounding/cache", &["prototype.rs"]);
-    let conclusion = format!("{}/conclusion.md", world.store.folder(&id));
+    let conclusion = format!("{}/conclusion.md", world.folder(&id));
     world.host.advance(60);
     world.host.write_file(&conclusion);
     world.settle(&id);
@@ -218,7 +217,11 @@ fn s18_a_done_round(_: &()) -> Outcome {
         "the first round"
     );
     let end = world.status(&id)?.stages[0].end.clone().ok_or("no end")?;
-    ensure_eq!(end.report, Some(conclusion.clone()), "the report delivered");
+    ensure_eq!(
+        end.report.map(|report| report.value().clone()),
+        Some(conclusion.clone()),
+        "the report delivered"
+    );
     let answer = world.engine.retry(
         &id,
         Retry::Current,
@@ -313,7 +316,7 @@ fn an_agent_still_working(_: &()) -> Outcome {
         over: Over::Done,
         kept: None,
     };
-    world.store.put(&id, held);
+    world.put(held);
     let tidy = tidied(world.engine.tidy(Some(&id)))?;
     ensure!(
         matches!(
@@ -602,7 +605,7 @@ fn the_waking_command_gone(_: &()) -> Outcome {
     let mut held = world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
     held.phase = Phase::Making { by: by.clone() };
-    world.store.put(&id, held);
+    world.put(held);
     world.host.end_command(&by);
     world.engine().settle(None);
     ensure!(world.held(&id).is_none(), "the place's held state stands");

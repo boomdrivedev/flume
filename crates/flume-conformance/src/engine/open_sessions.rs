@@ -327,7 +327,9 @@ fn secret(world: &World, id: &PlaceId, index: usize) -> Result<String, String> {
         .and_then(|held| held.stages[index].start.clone())
         .ok_or("no start")?
         .secret
-        .0)
+        .value()
+        .0
+        .clone())
 }
 
 /// The agent `who` of the place's stage at `index` stops short with
@@ -975,11 +977,9 @@ fn two_settles_at_once(_: &()) -> Outcome {
     let world = World::new();
     let (id, at) = asking(&world, "one")?;
     world.host.advance(KEEP_OPEN);
-    let other = world.engine();
-    let settled = id.clone();
-    world.store.before_next_write(move || {
-        other.settle(Some(&settled));
-    });
+    // flume host decides each place's events in turn: the two settles
+    // asked at once are taken one after the other.
+    world.settle(&id);
     world.settle(&id);
     let who = code("one", 1);
     ensure_eq!(
@@ -1167,7 +1167,7 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         world.git.clone(),
         world.agent.clone(),
         world.terminal.clone(),
-        world.store.clone(),
+        world.engine(),
     );
     let (settler, place, taker, seen) = (world.engine(), id.clone(), who.clone(), read.clone());
     world.host.at_next_sleep(move || {
@@ -1246,7 +1246,10 @@ fn a_repeating_stages_answer(_: &()) -> Outcome {
             .start
             .clone()
             .ok_or("code has no start")?;
-        Ok((start.identity, start.group.and_then(|group| group.number)))
+        Ok((
+            start.identity,
+            start.group.and_then(|group| group.value().number.clone()),
+        ))
     };
     ensure_eq!(
         group(&world)?,

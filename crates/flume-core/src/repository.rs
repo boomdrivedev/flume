@@ -301,6 +301,7 @@ mod tests {
             resolver,
             Arc::new(FakeTerminal::new(host.clone())),
             Arc::new(FakeStore::default()),
+            Arc::new(flume_fakes::FakeDriveStore::default()),
             Arc::new(FakeHistory::new(git)),
             host,
             Defaults {
@@ -319,7 +320,10 @@ mod tests {
     /// The kind `name`@1, landing where `lands`, its one stage writing a
     /// change where `change`.
     fn kind(name: &str, lands: bool, change: bool) -> Kind {
-        let mut kind = crate::tests::record(Binding::default()).kind;
+        let mut kind = crate::tests::record(Binding::default())
+            .materials
+            .kind
+            .clone();
         kind.name = name.into();
         kind.lands = lands;
         kind.stages = vec![Stage {

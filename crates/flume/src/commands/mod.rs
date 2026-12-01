@@ -1,8 +1,11 @@
-//! flume's commands (section 9; design 16; command-line spec): each
-//! builds the core for itself, asks it one act, and prints its answer for
-//! a person or as its JSON with `--json`, exiting 1 on a refusal (60, 61).
-//! No command computes a stage's end, a status, a submission or a tidy of
-//! its own (core.14), and none names a tool (core.1).
+//! flume's commands (section 9; design 16; command-line spec): each asks
+//! the host's flume host its one act on flume host's socket, which runs
+//! it in the core it leads, and prints its answer for a person or as its
+//! JSON with `--json`, exiting 1 on a refusal (60, 61; design 8). `flume
+//! host` is that resident, and `flume kinds lock`, which reads no place,
+//! runs in its own process. No command computes a stage's end, a status,
+//! a submission or a tidy of its own (core.14), and none names a tool
+//! (core.1).
 
 pub mod launch;
 pub mod mcp;
@@ -11,8 +14,12 @@ mod print;
 pub mod relay;
 
 use clap::{Args, Parser, Subcommand};
-use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
-use flume_seams::{read_span, AgentState, EndKey, HoldOn, Launch, PlaceId, Reading, StopKind};
+use flume_core::{Answer, Answering, Asked, Engine, KindsLock, LockOf, Request, Retry, WaitFor};
+use flume_seams::{
+    read_span, AgentState, DriveStore, EndKey, HoldOn, Launch, PlaceId, Reading, StopKind,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -29,7 +36,7 @@ pub const SECRET: &str = "FLUME_SECRET";
 /// command run in a role's run finds the role it serves (132, C.4).
 pub const PLACE: &str = "FLUME_PLACE";
 
-#[derive(Debug, Parser)]
+#[derive(Debug, Parser, Serialize, Deserialize)]
 #[command(
     name = "flume",
     version = crate::VERSION,
@@ -46,7 +53,7 @@ struct Cli {
     command: Command,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, Serialize, Deserialize)]
 enum Command {
     /// Make one place and start, hold or queue its first stage (2 to 8).
     Launch(Box<LaunchArgs>),
@@ -406,7 +413,7 @@ enum Command {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, Serialize, Deserialize)]
 enum KindsCommand {
     /// Record each kind, named whole as `<source>/<name>@<version>`, at
     /// its content's hash: in `.config/flume.lock` of the working copy the
@@ -429,7 +436,7 @@ enum KindsCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Subcommand, Serialize, Deserialize)]
 enum Ack {
     /// The agent started under the identity and secret its environment
     /// names, in a session with a transcript (135).
@@ -458,7 +465,7 @@ enum Ack {
     },
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Args, Serialize, Deserialize)]
 struct Forced {
     place: String,
     /// Act on an agent that is not quiet.
@@ -466,7 +473,7 @@ struct Forced {
     force: bool,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Args, Serialize, Deserialize)]
 struct LaunchArgs {
     /// The kind, as the launch's declaration, the repository's or flume's
     /// own names it, `<name>` or `<name>@<version>`, or by its source,
@@ -575,51 +582,427 @@ pub fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// How a command builds the core, once it needs it: shared with the
-/// resident's tasks, which build it afresh for each settle and each read.
-pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync>;
+/// How flume host builds its core over flume's store, which it alone
+/// leads, afresh for each act, settle and read, so each reads the host's
+/// configuration as it stands (design 7).
+pub type Build =
+    std::sync::Arc<dyn Fn(std::sync::Arc<dyn DriveStore>) -> Result<Engine, String> + Send + Sync>;
 
-/// Runs the command `args` give, the core built by `build` once it is
-/// needed (design 16), `flume host` building the profiles' own.
+/// Runs the command `args` give in this process, the core built by
+/// `build` once it is needed, as flume host runs each command's act
+/// (design 8): `flume host` building the profiles' own core.
 pub fn run<I, T>(args: I, env: &Env<'_>, build: &dyn Fn() -> Result<Engine, String>) -> Outcome
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    run_in(args, env, build, None)
+    match parsed(args) {
+        Ok(cli) => outcome_of(cli, env, build, &request_id(), None),
+        Err(outcome) => outcome,
+    }
 }
 
-/// Runs the command `args` give, the core built by `build` once it is
-/// needed, `flume host`'s among them (design 16).
+/// Runs the command `args` give as flume's binary runs it: `flume host`
+/// leading flume's store with the core `build` gives over it, `flume
+/// kinds lock` in this process, and every other command asked of the
+/// host's flume host on its socket (design 8).
 pub fn run_built<I, T>(args: I, env: &Env<'_>, build: &Build) -> Outcome
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    run_in(args, env, &**build, Some(build.clone()))
+    let cli = match parsed(args) {
+        Ok(cli) => cli,
+        Err(outcome) => return outcome,
+    };
+    match &cli.command {
+        Command::Host { .. } => {
+            let unled = || build(crate::profiles::unled());
+            outcome_of(cli, env, &unled, &request_id(), Some(build))
+        }
+        Command::Kinds { .. } | Command::Status { .. } | Command::Store => {
+            let unled = || build(crate::profiles::unled());
+            outcome_of(cli, env, &unled, &request_id(), None)
+        }
+        _ => asking(cli, env),
+    }
 }
 
-fn run_in<I, T>(
-    args: I,
-    env: &Env<'_>,
-    build: &dyn Fn() -> Result<Engine, String>,
-    hosted: Option<Build>,
-) -> Outcome
+/// The command's words parsed, or the outcome their fault gives.
+fn parsed<I, T>(args: I) -> Result<Cli, Outcome>
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let cli = match Cli::try_parse_from(args) {
+    Cli::try_parse_from(args).map_err(|error| {
+        let code = u8::try_from(error.exit_code()).unwrap_or(2);
+        Outcome {
+            text: error.render().to_string(),
+            usage: code != 0,
+            code,
+        }
+    })
+}
+
+/// A request's id: 32 hexadecimal digits from the system's random source
+/// (design 8).
+pub fn request_id() -> String {
+    let mut bytes = [0u8; 16];
+    let _ = getrandom::fill(&mut bytes);
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The answer printed for a person, or as its JSON with `--json`, and
+/// its exit.
+fn printed(answer: &Answer, json: bool) -> Outcome {
+    Outcome {
+        text: if json {
+            answer.to_json()
+        } else {
+            print::person(answer)
+        },
+        usage: false,
+        code: answer.exit(),
+    }
+}
+
+/// Whether the command is a hook of flume's plugins, which goes on where
+/// no flume host answers (design 8).
+fn a_hook(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Hook { .. } | Command::Ack { .. } | Command::Settle { on_quiet: true, .. }
+    )
+}
+
+/// The command asked of the host's flume host: its act sent with the
+/// request's id, the folder it runs in and the variables it reads, and
+/// the answer printed; a refusal where none answers, naming the socket and
+/// the service manager, and a hook going on where none answers, saying so
+/// on its error stream (design 8).
+fn asking(cli: Cli, env: &Env<'_>) -> Outcome {
+    let hook = a_hook(&cli.command);
+    let ask = || -> Result<Outcome, crate::served::Unanswered> {
+        if let Command::Mcp = &cli.command {
+            let repository = cli.repository.clone();
+            let stdin = std::io::stdin();
+            let stdout = std::io::stdout();
+            mcp::serve(
+                stdin.lock(),
+                stdout.lock(),
+                &|argv| match parsed(argv) {
+                    Ok(cli) => asking(cli, env),
+                    Err(outcome) => outcome,
+                },
+                repository.as_deref(),
+            );
+            return Ok(Outcome {
+                text: String::new(),
+                usage: false,
+                code: 0,
+            });
+        }
+        if let Command::Settle {
+            place: Some(place),
+            on_quiet: true,
+            every: None,
+        } = &cli.command
+        {
+            let place = place::place(place, cli.repository.as_deref(), &|_| false)
+                .map_err(crate::served::Unanswered::Refused)?;
+            crate::served::settle(&crate::served::Settling {
+                place: place.0,
+                on_quiet: true,
+            })
+            .map_err(crate::served::Unanswered::NoHost)?;
+            return Ok(Outcome {
+                text: String::new(),
+                usage: false,
+                code: 0,
+            });
+        }
+        let acting = acting_of(&cli, env, hook)?;
+        if let Command::Relay { .. } = &cli.command {
+            return Ok(Outcome {
+                text: String::new(),
+                usage: false,
+                code: relay::ask(&acting).map_err(crate::served::Unanswered::NoHost)?,
+            });
+        }
+        let line = crate::served::act(&acting)?;
+        Ok(answered(&line, cli.json))
+    };
+    match ask() {
+        Ok(outcome) => outcome,
+        Err(unanswered) if hook => {
+            eprintln!("flume: {}", unanswered.words());
+            Outcome {
+                text: String::new(),
+                usage: false,
+                code: 0,
+            }
+        }
+        Err(unanswered) => printed(&Answer::refused(unanswered.words()), cli.json),
+    }
+}
+
+/// The act the command sends flume host: the command as parsed, the
+/// request's id, the folder it runs in, the variables it reads, its whole
+/// environment and the program its parent runs where it is a hook, and
+/// what a hook reads on its standard input (design 8).
+fn acting_of(
+    cli: &Cli,
+    env: &Env<'_>,
+    hook: bool,
+) -> Result<crate::served::Acting, crate::served::Unanswered> {
+    let folder = std::env::current_dir().map_err(|error| {
+        crate::served::Unanswered::Refused(format!("the working directory cannot be read: {error}"))
+    })?;
+    let mut variables: BTreeMap<String, String> = crate::host::CALLER_VARIABLES
+        .iter()
+        .filter_map(|name| env(name).map(|value| (name.to_string(), value)))
+        .collect();
+    let mut ran = None;
+    let mut input = None;
+    if hook {
+        let start = crate::profiles::agent::claude::hook::Start::of_process();
+        variables.extend(start.env.clone());
+        ran = start.ran.clone();
+        if let Command::Hook { event } = &cli.command {
+            if crate::profiles::hook_reads_input(event) {
+                let mut read = String::new();
+                let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut read);
+                input = Some(read);
+            }
+        }
+    }
+    Ok(crate::served::Acting {
+        request: request_id(),
+        folder,
+        env: variables,
+        act: serde_json::to_value(cli).map_err(|error| {
+            crate::served::Unanswered::Refused(format!("the command could not be sent: {error}"))
+        })?,
+        input,
+        ran,
+    })
+}
+
+/// What flume host's answer line prints: an act's answer for a person or
+/// as its JSON, or a hook's own words.
+fn answered(line: &Value, json: bool) -> Outcome {
+    if let Some(text) = line.get("printed") {
+        return Outcome {
+            text: text.as_str().unwrap_or_default().to_string(),
+            usage: false,
+            code: line
+                .get("code")
+                .and_then(Value::as_u64)
+                .and_then(|code| u8::try_from(code).ok())
+                .unwrap_or(0),
+        };
+    }
+    let answer = line
+        .get("document")
+        .cloned()
+        .ok_or_else(|| format!("flume host gave no document: {line}"))
+        .and_then(|document| {
+            serde_json::from_value::<Answer>(document.clone()).map_err(|error| {
+                format!("flume host's answer, {document}, is not flume's: {error}")
+            })
+        })
+        .unwrap_or_else(Answer::refused);
+    printed(&answer, json)
+}
+
+/// The place an act of `acting` is of, by its location, in which flume
+/// host's task for that place runs it: none for an act of no one place,
+/// which runs beside every place's (design 7).
+pub fn lane_of(acting: &crate::served::Acting) -> Option<String> {
+    let cli: Cli = serde_json::from_value(acting.act.clone()).ok()?;
+    let caller = caller_of(acting);
+    crate::host::as_caller(caller, || {
+        let given = cli.repository.as_deref();
+        let named = |place: &str| place::place(place, given, &|_| false).ok();
+        let agents = || {
+            acting
+                .env
+                .get(PLACE)
+                .filter(|place| !place.is_empty())
+                .map(PlaceId::new)
+        };
+        let place = match &cli.command {
+            Command::Launch(args) => {
+                let kind = args.kind.rsplit('/').next().unwrap_or(&args.kind);
+                let kind = kind.split('@').next().unwrap_or(kind);
+                named(&format!("{kind}--{}", args.name))
+            }
+            Command::Retry { place, .. }
+            | Command::Hold { place, .. }
+            | Command::Resume { place }
+            | Command::Priority { place, .. }
+            | Command::Answer { place, .. } => named(place),
+            Command::Stop(forced)
+            | Command::Finish(forced)
+            | Command::Drop(forced)
+            | Command::Done(forced)
+            | Command::Hibernate(forced) => named(&forced.place),
+            Command::Message { target, .. } if !flume_core::message::names_an_address(target) => {
+                named(target)
+            }
+            Command::Tidy { place: Some(place) }
+            | Command::Settle {
+                place: Some(place),
+                every: None,
+                ..
+            } => named(place),
+            Command::Needs { .. } | Command::Hook { .. } | Command::Ack { .. } => agents(),
+            _ => None,
+        };
+        place.map(|place| place.0)
+    })
+}
+
+/// Whether the act of `acting` is a read, or a wait on a place, that
+/// flume host runs beside every place's task (design 7).
+pub fn reads_alone(acting: &crate::served::Acting) -> bool {
+    serde_json::from_value::<Cli>(acting.act.clone()).is_ok_and(|cli| {
+        matches!(
+            cli.command,
+            Command::List { .. } | Command::Prompt { .. } | Command::Wait { .. }
+        )
+    })
+}
+
+/// The caller `acting` names: the folder its command ran in and the
+/// variables it read.
+fn caller_of(acting: &crate::served::Acting) -> crate::host::Caller {
+    crate::host::Caller {
+        folder: acting.folder.clone(),
+        env: acting
+            .env
+            .iter()
+            .filter(|(name, _)| crate::host::CALLER_VARIABLES.contains(&name.as_str()))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect(),
+    }
+}
+
+/// flume host's run of the act `acting` sent, in the core `build` gives:
+/// the command's act where the command ran, with the variables it sent,
+/// answered as one line, `{"document": <answer>}`, or a hook's own words
+/// as `{"printed": <words>, "code": <exit>}` (design 8).
+pub fn act_sent(
+    acting: &crate::served::Acting,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Value {
+    let cli: Cli = match serde_json::from_value(acting.act.clone()) {
         Ok(cli) => cli,
         Err(error) => {
-            let code = u8::try_from(error.exit_code()).unwrap_or(2);
-            return Outcome {
-                text: error.render().to_string(),
-                usage: code != 0,
-                code,
-            };
+            return document(&Answer::refused(format!(
+                "flume host cannot read the command sent: {error}"
+            )))
         }
     };
+    crate::host::as_caller(caller_of(acting), || {
+        let env = |name: &str| acting.env.get(name).cloned();
+        let start = || {
+            crate::profiles::agent::claude::hook::Start::of(acting.env.clone(), acting.ran.clone())
+        };
+        match &cli.command {
+            Command::Hook { event } => json!({
+                "printed": crate::profiles::hook_as(
+                    event,
+                    acting.input.as_deref().unwrap_or_default(),
+                    &start(),
+                    build,
+                ),
+                "code": 0,
+            }),
+            Command::Ack { ack } => {
+                let acked = match ack {
+                    Ack::Started {
+                        session,
+                        transcript,
+                        source,
+                        plugin_version,
+                    } => crate::profiles::ack_started_as(
+                        &start(),
+                        session,
+                        transcript,
+                        source,
+                        plugin_version,
+                        build,
+                    ),
+                    Ack::Received { digest, mode } => {
+                        crate::profiles::ack_received_as(&start(), digest, mode.as_deref(), build)
+                    }
+                };
+                match acked {
+                    Ok(text) => json!({ "printed": text, "code": 0 }),
+                    Err(reason) => json!({ "printed": format!("refused: {reason}"), "code": 1 }),
+                }
+            }
+            _ => document(&act(&cli, &env, build, &acting.request).unwrap_or_else(Answer::refused)),
+        }
+    })
+}
+
+/// Whether the act `acting` is a relay's, which holds its connection.
+pub fn relays(acting: &crate::served::Acting) -> bool {
+    serde_json::from_value::<Cli>(acting.act.clone())
+        .is_ok_and(|cli| matches!(cli.command, Command::Relay { .. }))
+}
+
+/// flume host's run of a relay's act `acting`, in the core `build` gives,
+/// where the command ran: each line of `input` the person's input, each
+/// line the relay gives sent to `output`, and the answer's line given
+/// back (221; design 8).
+pub fn relay_sent(
+    acting: &crate::served::Acting,
+    build: &dyn Fn() -> Result<Engine, String>,
+    input: std::sync::mpsc::Receiver<String>,
+    output: tokio::sync::mpsc::UnboundedSender<Value>,
+) -> Value {
+    let Ok(Cli {
+        repository,
+        command: Command::Relay { place },
+        ..
+    }) = serde_json::from_value::<Cli>(acting.act.clone())
+    else {
+        return document(&Answer::refused("flume host was sent no relay"));
+    };
+    crate::host::as_caller(caller_of(acting), || {
+        let give = |line: &flume_core::RelayLine| {
+            serde_json::to_value(line).is_ok_and(|line| output.send(line).is_ok())
+        };
+        document(&relay::relayed(
+            &place,
+            repository.as_deref(),
+            build,
+            input,
+            give,
+        ))
+    })
+}
+
+/// The answer line `{"document": <answer>}`.
+fn document(answer: &Answer) -> Value {
+    json!({
+        "document": serde_json::from_str::<Value>(&answer.to_json()).unwrap_or(Value::Null),
+    })
+}
+
+/// The command's outcome in this process: `flume host` run with `hosted`
+/// where given, else with the profiles' own core; each other command's
+/// act asked of the core `build` gives under the request's id `request`.
+fn outcome_of(
+    cli: Cli,
+    env: &Env<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+    request: &str,
+    hosted: Option<&Build>,
+) -> Outcome {
     if let Command::Host { every } = &cli.command {
         let hosted = read_span(every)
             .and_then(|bound| match bound {
@@ -630,7 +1013,9 @@ where
             })
             .and_then(|bound| {
                 crate::resident::host(
-                    hosted.unwrap_or_else(|| std::sync::Arc::new(crate::profiles::core)),
+                    hosted
+                        .cloned()
+                        .unwrap_or_else(|| std::sync::Arc::new(crate::profiles::core)),
                     crate::profiles::merge_queue_subscription(),
                     bound,
                 )
@@ -716,18 +1101,7 @@ where
                     usage: false,
                     code: 0,
                 },
-                Err(reason) => {
-                    let answer = Answer::refused(reason);
-                    Outcome {
-                        text: if cli.json {
-                            answer.to_json()
-                        } else {
-                            print::person(&answer)
-                        },
-                        usage: false,
-                        code: answer.exit(),
-                    }
-                }
+                Err(reason) => printed(&Answer::refused(reason), cli.json),
             };
         }
         Command::Mcp => {
@@ -736,8 +1110,7 @@ where
             mcp::serve(
                 stdin.lock(),
                 stdout.lock(),
-                env,
-                build,
+                &|argv| run(argv, env, build),
                 cli.repository.as_deref(),
             );
             return Outcome {
@@ -748,17 +1121,8 @@ where
         }
         _ => {}
     }
-    let answer = act(&cli, env, build).unwrap_or_else(Answer::refused);
-    let text = if cli.json {
-        answer.to_json()
-    } else {
-        print::person(&answer)
-    };
-    Outcome {
-        text,
-        usage: false,
-        code: answer.exit(),
-    }
+    let answer = act(&cli, env, build, request).unwrap_or_else(Answer::refused);
+    printed(&answer, cli.json)
 }
 
 /// The core's answer to the command, or the refusal naming what kept it
@@ -767,9 +1131,17 @@ fn act(
     cli: &Cli,
     env: &Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
+    request: &str,
 ) -> Result<Answer, String> {
     let given = cli.repository.as_deref();
-    let named = |place: &str| place::place(place, given);
+    let held = |place: &PlaceId| build().is_ok_and(|core| core.held(place).is_some());
+    let named = |place: &str| place::place(place, given, &held);
+    let ask = |request_of: Request| -> Result<Answer, String> {
+        Ok(build()?.ask(&Asked {
+            id: request.to_string(),
+            request: request_of,
+        }))
+    };
     let maybe = |place: &Option<String>| place.as_deref().map(named).transpose();
     Ok(match &cli.command {
         Command::Needs { found, to, words } => {
@@ -780,11 +1152,17 @@ fn act(
             } else {
                 StopKind::NeedsAnswer
             };
-            build()?.needs_to(&identity, &secret, words, kind, to.as_deref())
+            ask(Request::Needs {
+                identity,
+                secret,
+                words: words.clone(),
+                kind,
+                to: to.clone(),
+            })?
         }
         Command::Launch(args) => {
             let launch = launch_of(args, env, given)?;
-            build()?.launch(&launch)
+            ask(Request::Launch(Box::new(launch)))?
         }
         Command::Status {
             place,
@@ -822,9 +1200,13 @@ fn act(
                 core.message_address(target, words, within, &answering)
             } else {
                 let place = named(target)?;
-                let core = build()?;
-                let answering = answering(&core, env, key);
-                core.message_answering(&place, words, within, &answering)
+                let answering = answering(&build()?, env, key);
+                ask(Request::Message {
+                    place,
+                    words: words.clone(),
+                    bound: within,
+                    answering,
+                })?
             }
         }
         Command::Answer {
@@ -833,20 +1215,38 @@ fn act(
             answer,
         } => {
             let place = named(place)?;
-            let core = build()?;
-            let by = recipient_of(&core, env, &None)
+            let by = recipient_of(&build()?, env, &None)
                 .unwrap_or_else(|_| "a caller that named no recipient".into());
-            core.answer_decision(&place, region, answer, &by)
+            ask(Request::Answer {
+                place,
+                region: region.clone(),
+                answer: answer.clone(),
+                by,
+            })?
         }
-        Command::Stop(forced) => build_for(forced, &named, build, Engine::stop)?,
-        Command::Finish(forced) => build_for(forced, &named, build, Engine::finish)?,
-        Command::Drop(forced) => build_for(forced, &named, build, Engine::drop_place)?,
-        Command::Done(forced) => build_for(forced, &named, build, Engine::done)?,
-        Command::Hibernate(forced) => build_for(forced, &named, build, Engine::hibernate)?,
-        Command::Resume { place } => {
-            let place = named(place)?;
-            build()?.resume(&place)
-        }
+        Command::Stop(forced) => ask(Request::Stop {
+            place: named(&forced.place)?,
+            force: forced.force,
+        })?,
+        Command::Finish(forced) => ask(Request::Finish {
+            place: named(&forced.place)?,
+            force: forced.force,
+        })?,
+        Command::Drop(forced) => ask(Request::Drop {
+            place: named(&forced.place)?,
+            force: forced.force,
+        })?,
+        Command::Done(forced) => ask(Request::Done {
+            place: named(&forced.place)?,
+            force: forced.force,
+        })?,
+        Command::Hibernate(forced) => ask(Request::Hibernate {
+            place: named(&forced.place)?,
+            force: forced.force,
+        })?,
+        Command::Resume { place } => ask(Request::Resume {
+            place: named(place)?,
+        })?,
         Command::Retry {
             place,
             stage,
@@ -862,9 +1262,14 @@ fn act(
                 (None, false) => Retry::Current,
             };
             let key = key_of(answers)?;
-            let core = build()?;
-            let answering = answering(&core, env, key);
-            core.retry_answering(&place, target, words.clone(), *force, &answering)
+            let answering = answering(&build()?, env, key);
+            ask(Request::Retry {
+                place,
+                target,
+                words: words.clone(),
+                force: *force,
+                answering,
+            })?
         }
         Command::Hold {
             place,
@@ -883,12 +1288,16 @@ fn act(
                 (None, false) => HoldOn::Submission,
             };
             let bound = bound.as_deref().map(read_span).transpose()?;
-            build()?.hold(&place, on, words, bound)
+            ask(Request::Hold {
+                place,
+                on,
+                words: words.clone(),
+                bound,
+            })?
         }
-        Command::Tidy { place } => {
-            let place = maybe(place)?;
-            build()?.tidy(place.as_ref())
-        }
+        Command::Tidy { place } => ask(Request::Tidy {
+            place: maybe(place)?,
+        })?,
         Command::Settle {
             place: Some(given_place),
             every: Some(_),
@@ -922,10 +1331,10 @@ fn act(
                 _ => core.settle(place.as_ref()),
             }
         }
-        Command::Priority { place, priority } => {
-            let place = named(place)?;
-            build()?.priority(&place, *priority)
-        }
+        Command::Priority { place, priority } => ask(Request::Priority {
+            place: named(place)?,
+            priority: *priority,
+        })?,
         Command::Wait {
             place,
             stage,
@@ -1035,17 +1444,6 @@ fn key_of(answers: &Option<String>) -> Result<Option<EndKey>, String> {
     answers.as_deref().map(str::parse::<EndKey>).transpose()
 }
 
-/// A forced act on the place `forced` names.
-fn build_for(
-    forced: &Forced,
-    named: &dyn Fn(&str) -> Result<PlaceId, String>,
-    build: &dyn Fn() -> Result<Engine, String>,
-    act: fn(&Engine, &PlaceId, bool) -> Answer,
-) -> Result<Answer, String> {
-    let place = named(&forced.place)?;
-    Ok(act(&build()?, &place, forced.force))
-}
-
 /// What an agent's environment gives in `name`, or the refusal saying the
 /// command runs only in an agent flume started (41).
 fn from_agent(env: &Env<'_>, name: &str) -> Result<String, String> {
@@ -1064,7 +1462,7 @@ fn launch_of(args: &LaunchArgs, env: &Env<'_>, given: Option<&Path>) -> Result<L
     let brief = match (&args.brief, &args.brief_file) {
         (Some(brief), _) => Some(brief.clone()),
         (None, Some(file)) => Some(
-            std::fs::read_to_string(file)
+            std::fs::read_to_string(in_caller(file)?)
                 .map_err(|error| format!("the brief {}: {error}", file.display()))?,
         ),
         (None, None) => None,
@@ -1072,15 +1470,11 @@ fn launch_of(args: &LaunchArgs, env: &Env<'_>, given: Option<&Path>) -> Result<L
     let declaration = args
         .kinds
         .as_ref()
-        .map(|file| {
-            std::path::absolute(file)
-                .map(|file| file.to_string_lossy().into_owned())
-                .map_err(|error| format!("the declaration {}: {error}", file.display()))
-        })
+        .map(|file| in_caller(file).map(|file| file.to_string_lossy().into_owned()))
         .transpose()?;
     let mut every_stage = Default::default();
     let mut settings = BTreeMap::new();
-    let working = std::env::current_dir()
+    let working = crate::host::caller_folder()
         .map_err(|error| format!("the working directory could not be read: {error}"))?;
     for given in &args.agent {
         launch::agent(given, &working, &mut every_stage, &mut settings)?;
@@ -1116,6 +1510,16 @@ fn launch_of(args: &LaunchArgs, env: &Env<'_>, given: Option<&Path>) -> Result<L
             .filter(|place| !place.is_empty())
             .map(PlaceId::new),
     })
+}
+
+/// `path` from the folder the caller runs in, where it is relative.
+fn in_caller(path: &Path) -> Result<PathBuf, String> {
+    if path.is_absolute() {
+        return Ok(path.to_path_buf());
+    }
+    crate::host::caller_folder()
+        .map(|folder| folder.join(path))
+        .map_err(|error| format!("the working directory could not be read: {error}"))
 }
 
 /// Reads the place's current agent, as status gives it, until it is

@@ -74,10 +74,9 @@ impl Engine {
     /// by what they do (139).
     pub(crate) fn base_count(&self, place: &PlaceRecord) -> BaseCount {
         let mut base = BaseCount::default();
-        for other in self.store.read_every() {
-            let other = other.state;
+        for other in self.read_every() {
             if other.phase == Phase::Live
-                && other.place.repository == place.repository
+                && other.place.materials.repository == place.materials.repository
                 && other.place.base == place.base
             {
                 let state = self.counted_state(&other, &BTreeMap::new());
@@ -115,10 +114,8 @@ impl Engine {
     /// places side by side (58).
     pub(crate) fn bases(&self, agents: &BTreeMap<PlaceId, AgentState>) -> Vec<BaseClues> {
         let live: Vec<HeldState> = self
-            .store
             .read_every()
             .into_iter()
-            .map(|read| read.state)
             .filter(|held| held.phase == Phase::Live)
             .collect();
         let states = side_by_side(&live, |held| self.counted_state(held, agents));

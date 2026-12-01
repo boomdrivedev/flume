@@ -11,7 +11,7 @@
 //! holds is planned no more, so a settle repeated performs nothing twice.
 
 use crate::start::Start;
-use crate::{atoms, Act, Answer, Engine, Step};
+use crate::{atoms, Act, Answer, Commit, Decision, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
 use toml::Value;
@@ -77,17 +77,17 @@ impl Engine {
             }
             let name = stage.name.clone();
             return self
-                .update(id, |held| {
+                .decide(id, Commit::of("v1.AgentRead"), |held| {
                     let Some(stage) = held
                         .stages
                         .get_mut(index)
                         .filter(|stage| stage.name == name && unstarted(stage.state))
                     else {
-                        return Step::Keep(false);
+                        return Decision::Keep(false);
                     };
                     stage.state = StageState::Stopped;
                     stage.room = None;
-                    Step::Write(true)
+                    Decision::Commit(true)
                 })
                 .unwrap_or(false);
         };
@@ -125,14 +125,15 @@ impl Engine {
     /// failure no transition takes left waiting on the caller (111, 112,
     /// 114, 130). True when it wrote anything.
     fn tick_chart(&self, id: &PlaceId) -> bool {
-        let Some(read) = self.store.read(id) else {
+        let Some(read) = self.held(id) else {
             return false;
         };
-        let held = read.state;
+        let held = read;
         if held.phase != Phase::Live {
             return false;
         }
-        let (Some(chart), Some(statechart)) = (&held.chart, &held.place.kind.statechart) else {
+        let (Some(chart), Some(statechart)) = (&held.chart, &held.place.materials.kind.statechart)
+        else {
             return false;
         };
         let charts = match self
@@ -155,7 +156,7 @@ impl Engine {
         let place = &held.place;
         let head = self
             .history
-            .head(&place.repository, &place.branch)
+            .head(&place.materials.repository, &place.branch)
             .unwrap_or_else(|| place.base_revision.clone());
         let state = chart.state.state();
         let now = self.host.now();
@@ -230,23 +231,23 @@ impl Engine {
             .unwrap_or_default();
         let from = chart.state.clone();
         let next = ObjectHeld::of(&tick.next);
-        let started = self.update(id, |held| {
+        let started = self.decide(id, Commit::of("v1.ChartTicked"), |held| {
             if held.phase != Phase::Live {
-                return Step::Keep(vec![]);
+                return Decision::Keep(vec![]);
             }
             let Some(chart) = held.chart.as_mut() else {
-                return Step::Keep(vec![]);
+                return Decision::Keep(vec![]);
             };
             // A settle beside this one ticked first: its tick stands, and
             // this one's is not taken (75).
             if chart.state != from {
-                return Step::Keep(vec![]);
+                return Decision::Keep(vec![]);
             }
             chart.state = next.clone();
             chart.decisions = decisions.clone();
             let turned = over && !chart.over;
             chart.over = over;
-            if turned && held.place.kind.lands {
+            if turned && held.place.materials.kind.lands {
                 // Submitted once no session of it is live (111).
                 held.submission.due = true;
                 held.submission.waiting = None;
@@ -280,6 +281,7 @@ impl Engine {
                     // the next tick, and status says so (56, 175).
                     if let Some(ChartAgents::Rule { rule, pattern }) = held
                         .place
+                        .materials
                         .kind
                         .statechart
                         .as_ref()
@@ -303,7 +305,7 @@ impl Engine {
                     // A place whose readiness failed starts no session, as a
                     // simple kind's first stage waits on it (12, 175).
                     let unready =
-                        held.readiness.failed().is_some() && !held.place.kind.starts_unready;
+                        held.readiness.failed().is_some() && !held.place.materials.kind.starts_unready;
                     if !on_hold && !unready {
                         started.push((held.stages.len(), words.clone()));
                     }
@@ -329,7 +331,7 @@ impl Engine {
                     });
                 }
             }
-            Step::Write(started)
+            Decision::Commit(started)
         });
         for (index, words) in started.unwrap_or_default() {
             self.start_stage(id, index, words);
@@ -361,7 +363,7 @@ impl Engine {
             } if rule == atoms::EVERY_FILE => {
                 let mut files: Vec<String> = self
                     .history
-                    .files(&held.place.repository, head)
+                    .files(&held.place.materials.repository, head)
                     .into_iter()
                     .filter(|file| crate::glob::matches(pattern, file))
                     .collect();
@@ -389,9 +391,9 @@ impl Engine {
         let on = HoldOn::Stage {
             stage: path.to_string(),
         };
-        let held_sessions = self.update(place, |held| {
+        let held_sessions = self.decide(place, Commit::of("v1.AgentRead"), |held| {
             if !held.holds.iter().any(|hold| hold.on == on) {
-                return Step::Keep(None);
+                return Decision::Keep(None);
             }
             held.holds.retain(|hold| hold.on != on);
             let sessions: Vec<usize> = (0..held.stages.len())
@@ -405,15 +407,13 @@ impl Engine {
                             .is_some_and(|session| session.stage == path)
                 })
                 .collect();
-            Step::Write(Some(sessions))
+            Decision::Commit(Some(sessions))
         });
         let Some(Some(sessions)) = held_sessions else {
             let names = self
-                .store
-                .read(place)
+                .held(place)
                 .map(|read| {
-                    read.state
-                        .stages
+                    read.stages
                         .iter()
                         .filter(|stage| {
                             stage
@@ -445,11 +445,11 @@ impl Engine {
     /// failures (56).
     fn chart_failed(&self, id: &PlaceId, failure: String) {
         self.log(&failure);
-        self.update(id, |held| {
+        self.decide(id, Commit::of("v1.ChartTicked"), |held| {
             if held.failures.last() != Some(&failure) {
                 held.failures.push(failure.clone());
             }
-            Step::Write(())
+            Decision::Commit(())
         });
     }
 }
@@ -493,7 +493,7 @@ fn session(
         stage: path.to_string(),
         entry,
         n,
-        file,
+        file: file.map(Material::new),
         declared: Stage {
             name: String::new(),
             prompt: stage.prompt.clone().unwrap_or_default(),
@@ -507,9 +507,11 @@ fn session(
             makes: vec![],
             repeats: false,
             hibernates: false,
-        },
+        }
+        .into(),
     };
-    session.declared.name = session.name();
+    let name = session.name();
+    session.declared.edit(|declared| declared.name = name);
     session
 }
 
@@ -517,6 +519,7 @@ fn session(
 /// (175).
 pub(crate) fn is_chart_stage(held: &HeldState, name: &str) -> bool {
     held.place
+        .materials
         .kind
         .statechart
         .as_ref()

@@ -1,32 +1,51 @@
-//! Held state: one versioned document per place, written by
-//! compare-and-set (73 to 77, 102, 103).
+//! A place's state, built from its events in flume's store: the launch's
+//! request before its make, a restart that reads each place again from
+//! its events, the trace and each wait as events, and acts decided in
+//! turn (73 to 77, 102, 103, 217;
+//! each-place-is-a-state-machine-built-from-its-events).
 
 use super::repeating_stages::GROUPS;
 use super::statecharts::{one, one_stage, ON_PASSED};
 use super::world::*;
-use crate::scenario::sample_held;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::Step;
 use flume_seams::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "held state: a write refused because the version moved is read and decided again",
-            cites: &["75", "103"],
-            run: a_refused_write_is_decided_again,
+            name: "held state: a make that is refused leaves the place's request, its make begun and the make's failure, and the place gone",
+            cites: &["2", "17", "76"],
+            run: a_make_that_is_refused,
         },
         Scenario {
-            name: "held state: a settle reads code's prompt received while another, run before its write, reads code begun and its agent stopped with nothing made and ends it lost; the first settle's receipt then writes nothing, and code stays lost",
+            name: "held state: a settle reads code's prompt received, and another after it reads code begun and its agent stopped with nothing made and ends it lost; code stays lost",
             cites: &["35", "38", "75", "103"],
             run: a_receipt_read_before_another_settle_ended_the_start,
         },
         Scenario {
-            name: "held state: a first write over a place's held state is refused",
-            cites: &["75", "103", "3"],
-            run: a_second_first_write,
+            name: "held state: the host restarts while code works, the place read whole from its events, the stage lost, and no agent started until a caller retries",
+            cites: &["S12", "45", "48", "77"],
+            run: the_host_restarts_while_code_works,
+        },
+        Scenario {
+            name: "held state: a launch's request names the place's trace, its place's span and the launch's time, and the place's id in flume's store is the trace's",
+            cites: &["217"],
+            run: a_launch_names_the_trace,
+        },
+        Scenario {
+            name: "held state: the event that begins a start names its span before the agent seam is asked for its command",
+            cites: &["217", "219"],
+            run: a_starts_span_before_its_command,
+        },
+        Scenario {
+            name: "held state: a place's events with a trace, a start's span, a start asking since a time and two open waits read back the same, and one naming none reads with none",
+            cites: &["217", "102"],
+            run: the_trace_round_trips,
+        },
+        Scenario {
+            name: "held state: a place waiting on its caller opens one wait with its span and whom it waits on, and the caller's retry ends that span",
+            cites: &["217"],
+            run: a_wait_opened_and_ended,
         },
         Scenario {
             name: "held state: a statechart place whose stage recorded its sessions, read by an engine built anew after a restart, settles from the same engine state, starting no session twice and performing no effect already proven",
@@ -41,33 +60,31 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-fn a_refused_write_is_decided_again(_: &()) -> Outcome {
+fn a_make_that_is_refused(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
+    world.place.occupy(&id.0);
+    let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     ensure!(
-        world.engine.create(&sample_held(&id, REPOSITORY)).is_some(),
-        "the first write was refused"
+        reason.contains(&id.0),
+        "the refusal names not the location: {reason}"
     );
-    let decisions = Arc::new(AtomicUsize::new(0));
-    let other = world.engine();
-    let other_id = id.clone();
-    world.store.before_next_write(move || {
-        other.update(&other_id, |held| {
-            held.place.mark = Some(format!("{}b", held.place.mark.clone().unwrap_or_default()));
-            Step::Write(())
-        });
-    });
-    let counted = decisions.clone();
-    world.engine.update(&id, |held| {
-        counted.fetch_add(1, Ordering::SeqCst);
-        held.place.mark = Some(format!("{}a", held.place.mark.clone().unwrap_or_default()));
-        Step::Write(())
-    });
-    ensure_eq!(decisions.load(Ordering::SeqCst), 2, "the act's decisions");
+    let gone = world
+        .engine
+        .every_place()
+        .into_iter()
+        .find(|held| held.place.id == id)
+        .ok_or("flume's store gives no place")?;
+    ensure!(
+        matches!(gone.phase, Phase::Gone { .. }),
+        "the place is not gone: {:?}",
+        gone.phase
+    );
+    let store_id = gone.store_id().ok_or("no trace")?.to_string();
     ensure_eq!(
-        world.held(&id).and_then(|held| held.place.mark),
-        Some("ba".to_string()),
-        "the mark the two acts left"
+        world.drive.names(&store_id),
+        vec!["v1.LaunchAsked", "v1.EffectBegun", "v1.EffectFailed"],
+        "the place's events"
     );
     Ok(())
 }
@@ -85,15 +102,11 @@ fn a_receipt_read_before_another_settle_ended_the_start(_: &()) -> Outcome {
         "code once launched, its prompt sent and not read received"
     );
     // The agent takes its prompt and its session ends with nothing made;
-    // a second settle, run just before the first writes the receipt it
-    // read, reads code begun, then its agent stopped, and ends it lost.
+    // flume host takes the two settles in turn.
     world.agent.receives_at(&code, Some(1));
     world.terminal.kill(&code);
-    let (other, place) = (world.engine(), id.clone());
-    world.store.before_next_write(move || {
-        other.settle(Some(&place));
-    });
     world.settle(&id);
+    world.engine().settle(Some(&id));
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Lost),
@@ -109,23 +122,197 @@ fn a_receipt_read_before_another_settle_ended_the_start(_: &()) -> Outcome {
     Ok(())
 }
 
-fn a_second_first_write(_: &()) -> Outcome {
+fn the_host_restarts_while_code_works(_: &()) -> Outcome {
     let world = World::new();
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let id = World::id("fix", "one");
-    let mut held = sample_held(&id, REPOSITORY);
-    ensure!(
-        world.engine.create(&held).is_some(),
-        "the first write was refused"
+    let code = World::identity("fix", "one", "code", 1);
+    world.settle(&id);
+    let before = world.held(&id).ok_or("no place")?;
+    // The host restarts: the terminal no longer holds the agent, and a
+    // core built afresh over the same drive store reads the place.
+    world.terminal.kill(&code);
+    let again = world.engine();
+    let read = again.held(&id).ok_or("the place read no more")?;
+    ensure_eq!(read, before, "the place as its events give it");
+    ensure!(read.place.materials.is_read(), "its materials read");
+    again.settle(Some(&id));
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "code once the rebuilt core settles"
     );
-    held.place.mark = Some("second".into());
-    ensure!(
-        world.engine.create(&held).is_none(),
-        "a second first write was taken"
+    let opens = world.terminal.log.count("open");
+    again.settle(Some(&id));
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        opens,
+        "agents opened before a caller retries"
+    );
+    Ok(())
+}
+
+fn a_launch_names_the_trace(_: &()) -> Outcome {
+    let world = World::new();
+    let launched_at = world.host.now();
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    let store_id = world.store_id(&id);
+    let events = world.drive.events(&store_id)?;
+    let first = events.first().ok_or("no event")?;
+    ensure_eq!(first.name(), "v1.LaunchAsked", "the first event");
+    let trace = &first.json()["trace"];
+    let digits = |value: &serde_json::Value, count: usize| {
+        value
+            .as_str()
+            .is_some_and(|text| text.len() == count && text.chars().all(|c| c.is_ascii_hexdigit()))
+    };
+    ensure!(digits(&trace["trace"], 32), "the trace's id: {trace}");
+    ensure!(digits(&trace["span"], 16), "the place's span: {trace}");
+    ensure_eq!(
+        trace["from"],
+        serde_json::json!(launched_at),
+        "the launch's time"
     );
     ensure_eq!(
-        world.held(&id).and_then(|held| held.place.mark),
-        None,
-        "the held mark"
+        trace["trace"].as_str(),
+        Some(store_id.as_str()),
+        "the place's id in flume's store"
+    );
+    Ok(())
+}
+
+fn a_starts_span_before_its_command(_: &()) -> Outcome {
+    let world = World::new();
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    let events = world.drive.events(&world.store_id(&id))?;
+    let begun = events
+        .iter()
+        .position(|event| {
+            event.name() == "v1.EffectBegun" && event.json()["effect"]["act"] == "start"
+        })
+        .ok_or("no start begun")?;
+    let span = events[begun].json()["effect"]["span"].clone();
+    let held = world.held(&id).ok_or("no place")?;
+    let start = held.stages[0].start.as_ref().ok_or("no start")?;
+    ensure_eq!(
+        Some(span),
+        start.span.clone().map(serde_json::Value::from),
+        "the span its start holds"
+    );
+    let started = events
+        .iter()
+        .position(|event| event.name() == "v1.AgentStarted")
+        .ok_or("no agent started")?;
+    ensure!(
+        begun < started,
+        "the start was begun after its agent started"
+    );
+    ensure!(
+        world.agent.log.count("command") >= 1,
+        "the agent seam was not asked for its command"
+    );
+    Ok(())
+}
+
+fn the_trace_round_trips(_: &()) -> Outcome {
+    let world = World::new();
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    let mut held = world.held(&id).ok_or("no place")?;
+    if let Some(start) = held.stages[0].start.as_mut() {
+        start.asking_since = Some(world.host.now());
+    }
+    held.waits = vec![
+        WaitHeld {
+            span: "53995c3f42cd8ad8".into(),
+            on: WaitParty::Caller,
+            for_move: "a retry of code".into(),
+            stage: Some("code".into()),
+            since: world.host.now(),
+            held: false,
+            stalled: false,
+        },
+        WaitHeld {
+            span: "6b221d5bc9e6496c".into(),
+            on: WaitParty::Person,
+            for_move: "a person's answer to its agent's dialog".into(),
+            stage: None,
+            since: world.host.now(),
+            held: true,
+            stalled: false,
+        },
+    ];
+    world.put(held.clone());
+    let read = world.engine().held(&id).ok_or("no place read back")?;
+    ensure_eq!(read.trace, held.trace, "the trace");
+    ensure_eq!(read.waits, held.waits, "the waits");
+    ensure_eq!(read.stages[0].start, held.stages[0].start, "the start");
+    let events = world.drive.events(&world.store_id(&id))?;
+    ensure!(
+        HeldState::of(&events).is_some_and(|folded| folded.waits == held.waits),
+        "the fold of the place's events gives not its waits"
+    );
+    let bare = World::id("fix", "two");
+    let mut none = crate::scenario::sample_held(&bare, REPOSITORY);
+    none.trace = None;
+    world.put(none);
+    let read = world.held(&bare).ok_or("no second place")?;
+    ensure!(
+        read.waits.is_empty(),
+        "a place naming no wait reads with one"
+    );
+    ensure!(
+        read.stages[0]
+            .start
+            .as_ref()
+            .is_none_or(|start| start.span.is_none() && start.asking_since.is_none()),
+        "a place naming no span reads with one"
+    );
+    Ok(())
+}
+
+fn a_wait_opened_and_ended(_: &()) -> Outcome {
+    let world = World::new();
+    let id = world.begun("build", Some(Deliverable::Commits), "one")?;
+    world
+        .terminal
+        .kill(&World::identity("build", "one", "work", 1));
+    world.settle(&id);
+    let waits = world.held(&id).ok_or("no place")?.waits;
+    let wait = waits
+        .iter()
+        .find(|wait| wait.on == WaitParty::Caller)
+        .ok_or("no wait on the caller opened")?
+        .clone();
+    let named = |name: &str| -> Result<Vec<String>, String> {
+        Ok(world
+            .drive
+            .events(&world.store_id(&id))?
+            .iter()
+            .filter(|event| event.name() == name)
+            .filter_map(|event| event.json()["span"].as_str().map(str::to_string))
+            .collect())
+    };
+    ensure_eq!(
+        named("v1.WaitOpened")?
+            .iter()
+            .filter(|span| **span == wait.span)
+            .count(),
+        1,
+        "the events opening the wait"
+    );
+    let retried = world
+        .engine
+        .retry(&id, flume_core::Retry::Current, None, false);
+    ensure!(
+        retried.refusal().is_none(),
+        "the retry was refused: {retried:?}"
+    );
+    ensure!(
+        named("v1.WaitEnded")?.contains(&wait.span),
+        "no event ended the wait's span"
     );
     Ok(())
 }
@@ -221,7 +408,8 @@ fn a_change_2_place_across_the_release(_: &()) -> Outcome {
         let stage = stage.as_object_mut().ok_or("a stage is no object")?;
         ensure!(!stage.contains_key("session"), "a stage writes a session");
     }
-    let read: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
+    let mut read: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
+    read.place.id = held.place.id.clone();
     ensure_eq!(read, held, "the held state written before, read back");
     world.host.restart();
     as_before(&world, &id, "after its launch")?;
@@ -232,7 +420,7 @@ fn a_change_2_place_across_the_release(_: &()) -> Outcome {
         .start
         .clone()
         .and_then(|start| start.group)
-        .and_then(|group| group.number);
+        .and_then(|group| group.value().number.clone());
     ensure_eq!(
         group,
         Some("2".to_string()),

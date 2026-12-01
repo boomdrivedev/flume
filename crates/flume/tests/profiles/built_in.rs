@@ -66,7 +66,14 @@ fn the_engine_is_built_over_a_scratch_state_and_configuration() {
     let config = scratch.path("config.toml");
     std::fs::write(&config, "[host]\nagents = 2\n").expect("the host's configuration");
     let config = HostConfig::read(&config).expect("the configuration read");
-    let core = core_over(&state, config, None, built_in(scratch)).expect("the core");
+    let core = core_over(
+        &state,
+        config,
+        None,
+        built_in(scratch),
+        Arc::new(flume_fakes::FakeDriveStore::default()),
+    )
+    .expect("the core");
 
     assert_eq!(core.defaults().send_backs, SEND_BACKS);
     assert_eq!(
@@ -175,7 +182,14 @@ fn a_terminal_the_host_names_is_bound_or_refused() {
         terminal: Some("tmux".into()),
         ..HostConfig::default()
     };
-    assert!(core_over(&state, config, None, built_in(&scratch)).is_err());
+    assert!(core_over(
+        &state,
+        config,
+        None,
+        built_in(&scratch),
+        Arc::new(flume_fakes::FakeDriveStore::default())
+    )
+    .is_err());
 }
 
 #[test]
@@ -480,8 +494,14 @@ fn a_repositorys_binding_names_what_is_missing_until_its_merge_queue_lands_it() 
     let config = scratch.path("config.toml");
     std::fs::write(&config, "").expect("the host's configuration");
     let config = HostConfig::read(&config).expect("the configuration read");
-    let core =
-        core_over(&scratch.path("state"), config, None, built_in(scratch)).expect("the core");
+    let core = core_over(
+        &scratch.path("state"),
+        config,
+        None,
+        built_in(scratch),
+        Arc::new(flume_fakes::FakeDriveStore::default()),
+    )
+    .expect("the core");
     let read = |words: &str| {
         let status = core.repository(&repository.name());
         assert!(!status.kinds.is_empty(), "flume's own kinds");

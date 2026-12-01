@@ -201,7 +201,9 @@ fn secret(world: &World, id: &PlaceId, index: usize) -> Result<Secret, String> {
         .held(id)
         .and_then(|held| held.stages[index].start.clone())
         .ok_or("no start")?
-        .secret)
+        .secret
+        .value()
+        .clone())
 }
 
 /// A change `name` launched for `recipients`, its construct ended short
@@ -468,7 +470,10 @@ fn a_hold_on_a_running_repeating_stage(_: &()) -> Outcome {
     let held = world.held(&id).ok_or("the place is gone")?;
     let start = held.stages[1].start.clone().ok_or("no start")?;
     ensure_eq!(
-        (start.identity, start.group.and_then(|group| group.number)),
+        (
+            start.identity,
+            start.group.and_then(|group| group.value().number.clone())
+        ),
         (
             World::identity("change", "plan", "code", 3),
             Some("3".to_string())
@@ -1040,7 +1045,7 @@ fn the_answerer_is_the_recipient(_: &()) -> Outcome {
     let prompt = world
         .held(&World::id("turn", "east-operator"))
         .and_then(|held| held.stages[0].start.clone())
-        .map(|start| start.prompt.text)
+        .map(|start| start.prompt.text.value().clone())
         .unwrap_or_default();
     let question = world.confirming(
         "flume: change--plan (one of two designs) construct needs an answer, its agent kept open for the answer until 1003600 [stage/construct/1/ended-short]; read: flume inbox", "east/operator"
@@ -1062,8 +1067,8 @@ fn a_stall_from_the_earlier_release(_: &()) -> Outcome {
     // The held state as an earlier flume wrote it: a place with no
     // recipient, its stall delivered to nobody, naming no answerer and no
     // stop-short.
-    let read = world.store.read(&id).ok_or("no place")?;
-    let mut json = serde_json::to_value(&read.state).map_err(|error| error.to_string())?;
+    let read = world.held(&id).ok_or("no place")?;
+    let mut json = serde_json::to_value(&read).map_err(|error| error.to_string())?;
     json["place"]["recipients"] = serde_json::json!([]);
     json["place"]
         .as_object_mut()
@@ -1078,14 +1083,10 @@ fn a_stall_from_the_earlier_release(_: &()) -> Outcome {
             end.insert("deliveries".into(), serde_json::json!([]));
         }
     }
-    let earlier: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
-    ensure!(
-        matches!(
-            world.store.write(&id, Some(read.version), Some(&earlier)),
-            Written::Written { .. }
-        ),
-        "the earlier held state was not written"
-    );
+    let mut earlier: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
+    earlier.place.id = read.place.id.clone();
+    earlier.place.materials = read.place.materials.clone();
+    world.put(earlier);
     answerer_behind(&world, "east");
     world.settle(&id);
     ensure!(

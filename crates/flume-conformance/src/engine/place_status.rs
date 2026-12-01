@@ -468,7 +468,7 @@ fn own_settings_from_three_layers(_: &()) -> Outcome {
     );
     let own = agent.own.ok_or("no own settings")?;
     let file = flume_fakes::FakeAgent::own_file(
-        &world.store.folder(&World::id("fix", "one")),
+        &world.folder(&World::id("fix", "one")),
         &World::identity("fix", "one", "code", 1),
     );
     ensure_eq!(
@@ -651,8 +651,10 @@ fn a_place_launched_before(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let id = World::id("fix", "one");
     let mut held = world.held(&id).ok_or("no place")?;
-    held.place.kind_from = None;
-    world.store.put(&id, held);
+    held.place
+        .materials
+        .edit(|materials| materials.kind_from = None);
+    world.put(held);
     let status = world.status(&id)?;
     ensure_eq!(
         (status.identity, status.kind_from, status.declared),
@@ -1837,7 +1839,7 @@ fn a_pool_with_readings(_: &()) -> Outcome {
     );
     let answer = world.engine().status(None).to_json();
     ensure!(
-        !answer.contains(&world.store.folder(&World::id("fix", "reader")))
+        !answer.contains(&world.folder(&World::id("fix", "reader")))
             && !answer.contains("accounts/work"),
         "status gives a path: {answer}"
     );
@@ -2130,7 +2132,7 @@ fn a_move_recorded_before(_: &()) -> Outcome {
     let mut held = world.held(&id).ok_or("no held state")?;
     held.moves
         .push(serde_json::from_value(before.clone()).map_err(|error| error.to_string())?);
-    world.store.put(&id, held);
+    world.put(held);
     let status = world.status(&id)?;
     ensure_eq!(
         status
@@ -2523,7 +2525,8 @@ fn carries_lost_to(world: &World, name: &str) {
 
 /// The place's status as its JSON form gives it.
 fn status_json(world: &World, id: &PlaceId) -> Result<serde_json::Value, String> {
-    serde_json::to_value(world.status(id)?).map_err(|error| error.to_string())
+    let status = world.status(id)?;
+    flume_seams::shown(|| serde_json::to_value(status)).map_err(|error| error.to_string())
 }
 
 fn a_lost_talk_carried(_: &()) -> Outcome {
@@ -2972,7 +2975,7 @@ fn the_fix_names_its_base_place(_: &()) -> Outcome {
     let status = world.status(&fix)?;
     let of = status.fix_of.clone().ok_or("no fix_of")?;
     ensure_eq!(
-        (of.place.clone(), of.number),
+        (of.place.value().clone(), of.number),
         (spring.clone(), 1),
         "the base place and number"
     );

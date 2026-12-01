@@ -9,8 +9,7 @@
 use crate::git::Git;
 use crate::host::config;
 use crate::profiles::place::git_worktree;
-use crate::profiles::store::state_dir::StateDir;
-use flume_seams::{PlaceId, Store};
+use flume_seams::PlaceId;
 use std::path::{Path, PathBuf};
 
 /// The repository the command runs in: `given`'s, or the working
@@ -20,7 +19,7 @@ use std::path::{Path, PathBuf};
 pub fn repository(given: Option<&Path>) -> Result<String, String> {
     let directory = match given {
         Some(path) => absolute(path)?,
-        None => std::env::current_dir()
+        None => crate::host::caller_folder()
             .map_err(|error| format!("the working directory cannot be read: {error}"))?,
     };
     let directory = directory
@@ -55,7 +54,7 @@ pub fn repository(given: Option<&Path>) -> Result<String, String> {
 pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
     let directory = match given {
         Some(path) => absolute(path)?,
-        None => std::env::current_dir()
+        None => crate::host::caller_folder()
             .map_err(|error| format!("the working directory cannot be read: {error}"))?,
     };
     Git::at(&directory.to_string_lossy())
@@ -75,8 +74,12 @@ pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
 /// holds one at `<repository>/places/<kind>--<name>`, it is that one,
 /// made before record 0027 inside a clone's main worktree or beside a
 /// bare repository's worktrees, which is read and tidied where it
-/// stands.
-pub fn place(named: &str, repository_given: Option<&Path>) -> Result<PlaceId, String> {
+/// stands; `held` says whether flume's store holds a place at a location.
+pub fn place(
+    named: &str,
+    repository_given: Option<&Path>,
+    held: &dyn Fn(&PlaceId) -> bool,
+) -> Result<PlaceId, String> {
     if named.contains('/') {
         let path = absolute(Path::new(named))?;
         return Ok(PlaceId::new(settled(&path).to_string_lossy().into_owned()));
@@ -89,11 +92,6 @@ pub fn place(named: &str, repository_given: Option<&Path>) -> Result<PlaceId, St
         return Ok(inside);
     }
     Ok(place)
-}
-
-/// Whether the host's store holds a place at `place`.
-fn held(place: &PlaceId) -> bool {
-    StateDir::of_host().is_ok_and(|store| store.read(place).is_some())
 }
 
 /// The base a launch naming none is cut from: the repository's default
@@ -110,7 +108,7 @@ fn absolute(path: &Path) -> Result<PathBuf, String> {
     if path.is_absolute() {
         return Ok(path.to_path_buf());
     }
-    std::env::current_dir()
+    crate::host::caller_folder()
         .map(|directory| directory.join(path))
         .map_err(|error| format!("the working directory cannot be read: {error}"))
 }

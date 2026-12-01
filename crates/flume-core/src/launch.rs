@@ -40,7 +40,7 @@ use crate::own::Table;
 use crate::reading::reads_change;
 use crate::settings::no_stage_lacking;
 use crate::standing::{Standing, StandingHere};
-use crate::{atoms, Answer, Bound, Engine, Step};
+use crate::{atoms, location_digest, Answer, Bound, Commit, Engine};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -782,7 +782,7 @@ impl Engine {
                     .map_err(unstarted)?;
                 Some(ChartHeld {
                     state: ObjectHeld::of(&state),
-                    template: atoms::STAGE_TEMPLATE.to_string(),
+                    template: atoms::STAGE_TEMPLATE.to_string().into(),
                     answers: vec![],
                     stages: BTreeMap::new(),
                     words: None,
@@ -824,17 +824,17 @@ impl Engine {
                     ))
                 }
             }
-            if let Some(other) = self.store.read_every().into_iter().find(|other| {
-                let tidied = matches!(other.state.phase, Phase::Tidied { .. });
-                let other = &other.state.place;
+            if let Some(other) = self.read_every().into_iter().find(|other| {
+                let tidied = matches!(other.phase, Phase::Tidied { .. } | Phase::Gone { .. });
+                let other = &other.place;
                 !tidied
-                    && other.repository == *repository
+                    && other.materials.repository == *repository
                     && other.name == launch.name
-                    && reads_change(&other.kind)
+                    && reads_change(&other.materials.kind)
             }) {
                 return Err(format!(
                     "the live place {} has the change name {}",
-                    other.state.place.id, launch.name
+                    other.place.id, launch.name
                 ));
             }
         }
@@ -855,24 +855,34 @@ impl Engine {
         let held = HeldState {
             place: PlaceRecord {
                 id: id.clone(),
-                repository: repository.clone(),
+                materials: Materials {
+                    repository: repository.clone(),
+                    location: location.clone(),
+                    kind: kind.clone(),
+                    kind_from: Some(from.clone()),
+                    binding,
+                    brief: launch.brief.clone(),
+                    settings,
+                    every_stage,
+                    repository_settings,
+                    repository_agents,
+                    fixes_as,
+                }
+                .into(),
+                location_digest: location_digest(&id),
+                repository_key: named_as
+                    .address
+                    .clone()
+                    .unwrap_or_else(|| self.repository_id_of(repository)),
                 address: named_as.address,
-                kind: kind.clone(),
+                kind: KindHeld::of(&kind, Some(&from)),
                 declared,
-                kind_from: Some(from),
                 name: launch.name.clone(),
                 branch: branch.clone(),
                 base: launch.base.clone(),
                 base_revision: base_revision.clone(),
                 base_from: Some(base_from),
-                location: location.clone(),
-                binding,
-                brief: launch.brief.clone(),
                 mark: launch.mark.clone(),
-                settings,
-                every_stage,
-                repository_settings,
-                repository_agents,
                 hold: launch.hold.clone(),
                 hold_submission: launch.hold_submission,
                 hold_words: launch.hold_words.clone(),
@@ -881,7 +891,6 @@ impl Engine {
                 stream,
                 intent,
                 fix_of: fix_of.cloned(),
-                fixes_as,
                 token: Some(crate::deliveries::token(&self.host.secret())),
                 checkouts: checkouts.map(<[CheckoutHeld]>::to_vec).unwrap_or_default(),
             },
@@ -930,6 +939,8 @@ impl Engine {
             trace: None,
             waits: vec![],
             chart,
+            effects: BTreeMap::new(),
+            requests: BTreeMap::new(),
         };
         let programs = kind
             .stages
@@ -942,67 +953,112 @@ impl Engine {
         for (stage, program) in kind.stages.iter().zip(&programs) {
             self.pool_runs(&held.place.stream.name, &stage.name, program.as_deref())?;
         }
-        if self.create(&held).is_none() {
-            return Err(format!("the place {id} already stands"));
-        }
+        // The launch's request, committed before anything acts on it
+        // (an-act-is-done-only-after-its-event-is-committed; design 4).
+        self.ask_launch(&held)?;
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
             return self.open_base_place(&held, queue.as_ref());
         }
         if held.place.standing_role() {
             return self.open_standing_role(&held, place_seam.as_ref());
         }
-        let refused = match place_seam.make(repository, &base_revision, &branch, &location) {
-            MakeOutcome::Made => None,
-            MakeOutcome::BranchExists => Some(format!("the branch {branch} already exists")),
-            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
-            MakeOutcome::Refused { reason } => {
-                Some(format!("the place could not be made: {reason}"))
-            }
-        };
-        if let Some(reason) = refused {
-            self.remove_held(&id);
-            return Err(reason);
-        }
+        // The make, an effect of the place begun before it is made and
+        // concluded by its outcome or its failure (17, 76; design 4, 5).
+        let make = self
+            .begin(&id, EffectAct::Make, |_| {})
+            .ok_or_else(|| self.refusal_of(&id))?;
+        self.make_effect(&id, &make)?;
         let place_ref = held.place.place_ref();
+        let ready = self
+            .begin(&id, EffectAct::Ready, |_| {})
+            .ok_or_else(|| self.refusal_of(&id))?;
         let readiness = place_seam.ready(&place_ref, &base_revision);
         let failed = readiness.failed().is_some();
         if kind.is_statechart() {
             // A statechart place's first stage starts at its first tick,
             // in the one settle its launch runs (175, 176).
-            self.update(&id, |held| {
+            self.end_effect(&id, &ready, Commit::of("v1.ReadinessRan"), |held| {
                 held.readiness = readiness.clone();
-                held.phase = Phase::Live;
-                Step::Write(())
             });
             self.settle_place(&id);
             return self
-                .store
-                .read(&id)
-                .map(|read| read.state)
+                .held(&id)
                 .ok_or_else(|| format!("the place {id} was removed while it was launched"));
         }
         let first = &kind.stages[0];
         let holds = held.hold_on(&first.name).is_some() || first.waits;
-        self.update(&id, |held| {
+        self.end_effect(&id, &ready, Commit::of("v1.ReadinessRan"), |held| {
             held.readiness = readiness.clone();
             if failed && !kind.starts_unready {
                 held.stages[0].state = StageState::WaitingOnReadiness;
             } else if holds {
                 held.stages[0].state = StageState::OnHold;
             }
-            Step::Write(())
         });
         if !(failed && !kind.starts_unready) && !holds {
             self.start_stage(&id, 0, None);
         }
-        self.update(&id, |held| {
-            held.phase = Phase::Live;
-            Step::Write(())
-        });
-        self.store
-            .read(&id)
-            .map(|read| read.state)
+        self.held(&id)
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
+    }
+
+    /// The make of the place `id`, begun as the effect `key`: its worktree
+    /// and branch made by its place seam, the place live, committed by
+    /// `PlaceMade`; or, where the seam refused, the failure committed in
+    /// its words and the place gone, and those words. Run again after a
+    /// restart, the seam's make finds the worktree on its branch at the
+    /// location and takes it as made (2, 17, 76; design 5).
+    pub(crate) fn make_effect(&self, id: &PlaceId, key: &str) -> Result<(), String> {
+        let Some(held) = self.held(id) else {
+            return Err(format!("no place {id} stands on this host"));
+        };
+        let place = &held.place;
+        let bound = self.bound(place)?;
+        let location = place.materials.location.clone();
+        let refused = match bound.place.make(
+            &place.materials.repository,
+            &place.base_revision,
+            &place.branch,
+            &location,
+        ) {
+            MakeOutcome::Made => None,
+            MakeOutcome::BranchExists | MakeOutcome::LocationExists
+                if matches!(
+                    bound.place.read(&place.place_ref()),
+                    PlaceRead::Live { branch, .. } if branch == place.branch
+                ) =>
+            {
+                None
+            }
+            MakeOutcome::BranchExists => {
+                Some(format!("the branch {} already exists", place.branch))
+            }
+            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
+            MakeOutcome::Refused { reason } => {
+                Some(format!("the place could not be made: {reason}"))
+            }
+        };
+        if let Some(reason) = refused {
+            // The place never stood: gone since no time (2, 76).
+            self.fail(id, key, &reason, |held| {
+                held.phase = Phase::Gone {
+                    over: Over::Dropped,
+                    at: None,
+                };
+            });
+            return Err(reason);
+        }
+        self.end_effect(id, key, Commit::of("v1.PlaceMade"), |held| {
+            held.phase = Phase::Live;
+        })
+        .ok_or_else(|| self.refusal_of(id))
+    }
+
+    /// Why an act on the place `id` committed nothing: the store's words
+    /// refusing its commit, or the place gone.
+    pub(crate) fn refusal_of(&self, id: &PlaceId) -> String {
+        self.take_refusal()
+            .unwrap_or_else(|| format!("the place {id} was removed while it was launched"))
     }
 }
 
@@ -1045,9 +1101,9 @@ impl Engine {
         } else if let Some(address) = launch
             .from_place
             .as_ref()
-            .and_then(|place| self.store.read(place))
-            .filter(|read| !matches!(read.state.phase, Phase::Tidied { .. }))
-            .and_then(|read| read.state.role)
+            .and_then(|place| self.held(place))
+            .filter(|read| !matches!(read.phase, Phase::Tidied { .. }))
+            .and_then(|read| read.role)
         {
             (vec![address], RecipientsFrom::RoleRun)
         } else if let StandingHere::One {
