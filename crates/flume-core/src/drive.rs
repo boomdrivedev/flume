@@ -229,29 +229,163 @@ pub fn facts_of_held(held: &HeldState) -> PlaceFacts {
             since: stage.since.map(rfc3339_of),
         })
         .collect();
-    facts.questions = held.ends.iter().filter_map(stop_short_question).collect();
+    let mut questions: Vec<QuestionFacts> =
+        held.ends.iter().filter_map(stop_short_question).collect();
     if let Some(chart) = &held.chart {
         let applied = |given: &AnswerGiven| chart.state.applied.contains(&given.id);
-        facts.questions.extend(decision_questions(
+        questions.extend(decision_questions(
             &chart.decisions,
             &chart.answers,
             &applied,
         ));
     }
-    facts.ends = unique_ends(held.ends.iter().map(end_facts));
+    facts.questions = by_key(questions, |question| &question.key);
+    facts.ends = by_key(held.ends.iter().map(end_facts).collect(), |end| &end.key);
     facts
 }
 
-/// Each end once by its key, in the order first recorded.
-fn unique_ends(ends: impl Iterator<Item = EndFacts>) -> Vec<EndFacts> {
-    let mut seen = BTreeMap::new();
-    let mut unique = vec![];
-    for end in ends {
-        if seen.insert(end.key.clone(), ()).is_none() {
-            unique.push(end);
+/// Each of `items` once by its key, the first of each, in order of the
+/// keys, as the store keeps a place's questions and its ends.
+fn by_key<T>(items: Vec<T>, key: impl Fn(&T) -> &String) -> Vec<T> {
+    let mut kept: BTreeMap<String, T> = BTreeMap::new();
+    for item in items {
+        kept.entry(key(&item).clone()).or_insert(item);
+    }
+    kept.into_values().collect()
+}
+
+/// How far on a phase is, by its word: a place made, live, over, gone,
+/// then tidied.
+fn phase_rank(phase: &str) -> u8 {
+    match phase {
+        "making" => 0,
+        "live" => 1,
+        "over" => 2,
+        "gone" => 3,
+        "tidied" => 4,
+        _ => 0,
+    }
+}
+
+/// The held state's places by their ids: of two documents that name one
+/// id, as a tidied place's does for a moment while its document moves to
+/// `<location>@<at>`, the one whose phase is furthest on.
+pub fn held_places(held: Vec<PlaceFacts>) -> BTreeMap<String, PlaceFacts> {
+    let mut places: BTreeMap<String, PlaceFacts> = BTreeMap::new();
+    for place in held {
+        match places.get(&place.id) {
+            Some(kept) if phase_rank(&kept.phase) >= phase_rank(&place.phase) => {}
+            _ => {
+                places.insert(place.id.clone(), place);
+            }
         }
     }
-    unique
+    places
+}
+
+/// The events that take the store's places to the held state's, one list
+/// for each place that differs, in order of its id, each in an order the
+/// fold reads: for a place the store does not hold, `PlaceLaunched`, then
+/// its phase, its stages, its questions, their answers and its ends; for a
+/// place it holds, the event of each fact that differs; and for a place
+/// whose document is gone, `PlaceRemoved` at `now`. The fold of the
+/// store's events and these gives the held state's places, and where
+/// nothing differs there are none
+/// (flume-host-brings-flumes-store-into-line-with-the-held-state).
+pub fn events_between(
+    store: &[PlaceFacts],
+    held: &BTreeMap<String, PlaceFacts>,
+    now: Seconds,
+) -> Vec<Vec<Event>> {
+    let stored: BTreeMap<&str, &PlaceFacts> = store
+        .iter()
+        .map(|place| (place.id.as_str(), place))
+        .collect();
+    let mut ids: Vec<&str> = stored.keys().copied().collect();
+    ids.extend(held.keys().map(String::as_str));
+    ids.sort_unstable();
+    ids.dedup();
+    ids.into_iter()
+        .map(|id| match (stored.get(id), held.get(id)) {
+            (Some(stored), None) => vec![stored.removed_event(&rfc3339_of(now))],
+            (Some(stored), Some(held)) if takes_back(stored, held) => {
+                let mut events = vec![stored.removed_event(&rfc3339_of(now))];
+                events.extend(launch_of(held));
+                events
+            }
+            (Some(stored), Some(held)) => facts_between(stored, held),
+            (None, Some(held)) => launch_of(held),
+            (None, None) => vec![],
+        })
+        .filter(|events| !events.is_empty())
+        .collect()
+}
+
+/// The events that make `held` in a store that lacks it: its launch, then
+/// each fact its launch alone does not give.
+fn launch_of(held: &PlaceFacts) -> Vec<Event> {
+    let launched = held.launched_event();
+    let made = Places::of([&launched])
+        .get(&held.id)
+        .cloned()
+        .expect("a place's launch makes it");
+    let mut events = vec![launched];
+    events.extend(facts_between(&made, held));
+    events
+}
+
+/// Whether the store holds of the place something its held state no
+/// longer does, which no event takes back: a stage past its last, a
+/// question or an end it lacks, or an answer to a question it holds
+/// unanswered. The store then reads the place removed and made again.
+fn takes_back(stored: &PlaceFacts, held: &PlaceFacts) -> bool {
+    let question = |key: &str| held.questions.iter().find(|held| held.key == key);
+    stored.stages.len() > held.stages.len()
+        || stored.questions.iter().any(|stored| {
+            question(&stored.key)
+                .is_none_or(|held| stored.answer.is_some() && held.answer.is_none())
+        })
+        || stored
+            .ends
+            .iter()
+            .any(|stored| !held.ends.iter().any(|end| end.key == stored.key))
+}
+
+/// The event of each fact of `to` that `from`, the same place, differs in.
+fn facts_between(from: &PlaceFacts, to: &PlaceFacts) -> Vec<Event> {
+    let mut events = vec![];
+    if from.launch != to.launch || from.lease != to.lease {
+        events.push(to.launched_event());
+    }
+    if (&from.phase, &from.over, &from.commit, &from.phase_at)
+        != (&to.phase, &to.over, &to.commit, &to.phase_at)
+    {
+        events.push(to.phase_event());
+    }
+    for (index, stage) in to.stages.iter().enumerate() {
+        if from.stages.get(index) != Some(stage) {
+            events.push(to.stage_event(index));
+        }
+    }
+    for question in &to.questions {
+        let held = from.questions.iter().find(|held| held.key == question.key);
+        let asked = |held: &QuestionFacts| {
+            (&held.stage, &held.words, &held.addressee)
+                == (&question.stage, &question.words, &question.addressee)
+        };
+        if !held.is_some_and(asked) {
+            events.push(to.asked_event(question));
+        }
+        if held.and_then(|held| held.answer.as_ref()) != question.answer.as_ref() {
+            events.extend(to.answered_event(question));
+        }
+    }
+    for end in &to.ends {
+        if !from.ends.contains(end) {
+            events.push(to.end_event(end));
+        }
+    }
+    events
 }
 
 #[cfg(test)]

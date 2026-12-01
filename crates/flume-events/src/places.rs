@@ -80,8 +80,8 @@ pub struct EndFacts {
 
 /// What flume's store gives of a place: its id, its lease, the facts it
 /// was launched with, its phase with why its work is over, the commit that
-/// landed and when its phase took its time, each stage, each question with
-/// its answer, and each end, each in the order it came.
+/// landed and when its phase took its time, each stage by its index, and
+/// each question with its answer and each end, in order of its key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceFacts {
     pub id: String,
@@ -355,9 +355,9 @@ impl Places {
                     word: recorded.word.clone(),
                     read_at: recorded.read_at.0.clone(),
                 };
-                match place.ends.iter_mut().find(|held| held.key == end.key) {
-                    Some(held) => *held = end,
-                    None => place.ends.push(end),
+                match place.ends.binary_search_by(|held| held.key.cmp(&end.key)) {
+                    Ok(at) => place.ends[at] = end,
+                    Err(at) => place.ends.insert(at, end),
                 }
             }
             Event::LaunchOffered(_)
@@ -369,19 +369,25 @@ impl Places {
 }
 
 /// The question of the key, made with nothing asked where the place holds
-/// none.
+/// none, the questions kept in order of their keys.
 fn question<'a>(place: &'a mut PlaceFacts, key: &str) -> &'a mut QuestionFacts {
-    let at = match place.questions.iter().position(|held| held.key == key) {
-        Some(at) => at,
-        None => {
-            place.questions.push(QuestionFacts {
-                key: key.to_string(),
-                stage: None,
-                words: None,
-                addressee: None,
-                answer: None,
-            });
-            place.questions.len() - 1
+    let at = match place
+        .questions
+        .binary_search_by(|held| held.key.as_str().cmp(key))
+    {
+        Ok(at) => at,
+        Err(at) => {
+            place.questions.insert(
+                at,
+                QuestionFacts {
+                    key: key.to_string(),
+                    stage: None,
+                    words: None,
+                    addressee: None,
+                    answer: None,
+                },
+            );
+            at
         }
     };
     &mut place.questions[at]
