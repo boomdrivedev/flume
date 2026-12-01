@@ -7,7 +7,7 @@
 pub mod launch;
 pub mod mcp;
 pub mod place;
-mod print;
+pub(crate) mod print;
 pub mod relay;
 
 use clap::{Args, Parser, Subcommand};
