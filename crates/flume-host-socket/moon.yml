@@ -1,0 +1,25 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+# The schema of flume host's socket: its JSON Schema, one folder for each
+# version, and the Rust that weir writes from it. Each check is one task, in
+# the fast layer.
+language: 'rust'
+layer: 'library'
+dependsOn: []
+
+tasks:
+  format:
+    command: 'cargo fmt --check -p flume-host-socket'
+    inputs: ['/crates/flume-host-socket/**/*', '/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  lint:
+    command: 'cargo clippy -p flume-host-socket --all-targets -- -D warnings'
+    inputs: ['/crates/flume-host-socket/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  test:
+    command: 'cargo test -p flume-host-socket'
+    inputs: ['/crates/flume-host-socket/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}

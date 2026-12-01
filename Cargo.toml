@@ -6,6 +6,7 @@
 resolver = "2"
 members = [
   "crates/flume-events",
+  "crates/flume-host-socket",
   "crates/flume-seams",
   "crates/flume-fakes",
   "crates/flume-conformance",

@@ -762,6 +762,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "flume-host-socket"
+version = "0.0.0"
+dependencies = [
+ "jsonschema 0.60.2",
+ "livestore-schema",
+ "serde",
+ "serde_json",
+ "weir-schema",
+]
+
+[[package]]
 name = "flume-seams"
 version = "0.0.0"
 dependencies = [

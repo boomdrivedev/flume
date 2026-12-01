@@ -32,6 +32,7 @@ $schema: 'https://moonrepo.dev/schemas/workspace.json'
 
 projects:
   events: 'crates/flume-events'
+  host-socket: 'crates/flume-host-socket'
   seams: 'crates/flume-seams'
   core: 'crates/flume-core'
   fakes: 'crates/flume-fakes'
