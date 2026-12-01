@@ -28,7 +28,7 @@
 
 ## 5. The site
 
-- [ ] 5.1 `site/src/content/docs/reference/commands.md` holds `flume host attach` under `flume host`: what it checks before it sends the code, the file it writes, `--new-key`, its JSON answer and its exits 0, 1 and 2. `site/src/content/docs/reference/state.md` lists `$XDG_CONFIG_HOME/flume/host.toml`. Neither page names a word of the family's own (flumes-pages-and-help-speak-to-any-hosts-operator). Check: `sluice exec <base> -- moon run site:build`.
+- [x] 5.1 `site/src/content/docs/reference/commands.md` holds `flume host attach` under `flume host`: what it checks before it sends the code, the file it writes, `--new-key`, its JSON answer and its exits 0, 1 and 2. `site/src/content/docs/reference/state.md` lists `$XDG_CONFIG_HOME/flume/host.toml`. Neither page names a word of the family's own (flumes-pages-and-help-speak-to-any-hosts-operator). Check: `sluice exec <base> -- moon run site:build`.
 
 ## 6. The proof against the cloud's local stage
 

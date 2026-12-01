@@ -29,6 +29,7 @@ sidebar:
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
 | `flume open [<session>]` | Show a session of a stream's, by the session's name, in its stream's view: a window its terminal app opens, its multiplexer's own app, or the line to run. |
 | `flume relay <place>` | Relay the place's live agent's terminal to a program that carries a person's screen and keys: the screen out and the person's input in, as JSON lines. |
+| `flume host attach --cloud <address> <code>` | Attach this host to a cloud by the attach code its page shows, and write `host.toml` beside flume's configuration. |
 | `flume mcp` | Serve flume's status, and its `message`, `launch`, `wake`, `hibernate` and `resume`, over MCP on standard input and output. |
 | `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for. |
 | `flume ack started`, `flume ack received` | From an agent flume started: it started, or it received a prompt. |
@@ -695,6 +696,51 @@ then asks one thing:
 Either ask may name a `place` by its location, and ask each place's
 `line`. Status is read again after each settle, after each change heard
 in the merge queue, and after each change of flume's state folder.
+
+### `flume host attach`
+
+```sh
+flume host attach --cloud <address> <code> [--new-key]
+```
+
+Attaches this host to a cloud by the attach code the cloud's page shows
+beside the command, and exits. It starts nothing and reads no place.
+The code lapses in minutes, and one attach spends it.
+
+Before it sends the code it checks the host, in this order, so a
+refusal spends no code:
+
+1. the address names a cloud's origin: `https`, or `http` for
+   `localhost`, `127.0.0.1` or `[::1]` alone;
+2. `host.toml` is missing, or an attach wrote it and it reads; a
+   `host.toml` a person wrote is left as it is;
+3. the folder that holds `host.toml` is there, or is made;
+4. the host has a credential store, and the host's key, kept there or
+   made and kept, reads back from it;
+5. the machine has a name.
+
+The host's key is a key pair made on the host. Its private half lies
+in the host's credential store alone, under the name of `host.toml`'s
+path: on macOS, the user's keychain. Any other operating system is
+refused, naming it. An attach again sends the key kept, so the host
+stays the same host. `--new-key` makes a new key in place of the one
+kept, as the cloud asks where the key is another account's host's; the
+host then leaves the account its `host.toml` names.
+
+The attach makes one try. Once the cloud attaches the host, the command
+writes `host.toml`, `$XDG_CONFIG_HOME/flume/host.toml`, whole: the
+host's id, its account, the cloud's origin, each drive, and each key of
+a tool's own that the file it replaces held. It writes no other file.
+Where the cloud attached the host and the file could not be written,
+the refusal says so, and a new code attaches it again.
+
+With `--json` the answer is
+`{"attached":{"host":"hst-…","account":"…","cloud":"https://…","drives":[{"id":"…","name":"…"}],"file":"…/flume/host.toml"}}`,
+a drive's `name` left out where the cloud gave none. A refusal is
+`{"refused":{"refusal":{"reason":"…"}}}`, with the cloud's words or
+the check that failed. No answer holds the code. It exits `0` once the
+host is attached, `1` when refused, and `2` for a usage error: no
+address or no code, an option it does not take, or `--every`.
 
 ## `flume wait`
 
