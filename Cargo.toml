@@ -24,14 +24,20 @@ license = "MIT"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# weir's four crates, the kind format, the engine that ticks a statechart
-# kind, the delivery form and the pack that holds a store of deliveries to
-# it, taken at one revision of weir's main, the four moved together by a
-# chore when weir changes (core.4, core.22, core.42).
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
-weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
-weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
-weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
+# weir's crates, taken at one revision of weir's main, def4ff5, the one
+# that holds weir-attach, and moved together by a chore when weir changes
+# (core.4, core.22, core.42): the kind format, the engine that ticks a
+# statechart kind, the delivery form and the pack that holds a store of
+# deliveries to it; weir-attach, the family's one crate for the host's
+# attachment, its host.toml, its key and the calls the key signs
+# (a-host-has-no-runner); and weir-bounded, for the Halt that the attach
+# call takes.
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
+weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
+weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
+weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f" }
 # flume host's tokio edge (record 0082): its runtime, its timers, the
 # socket of the merge queue's resident and the signals that stop it; its
 # tasks tracked and cancelled by tokio-util's TaskTracker and
