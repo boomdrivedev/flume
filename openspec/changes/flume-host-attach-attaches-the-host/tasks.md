@@ -4,6 +4,7 @@
 
 - [x] 1.1 `Cargo.toml` takes `weir-kinds`, `weir-engine`, `weir-delivery` and `weir-pack` at `def4ff558d4193eea85baed6f56e7c475cbc2d3f`, weir's main that holds `weir-attach`, and adds `weir-attach` and `weir-bounded` to `[workspace.dependencies]` at the same revision, the comment above them naming the revision and saying why each is taken. The seams, the core, the fakes and the suite follow what moved in weir's crates (design 12). Check: `sluice exec <base> -- moon run conformance:test`.
 - [x] 1.2 `nix/packages/git-crates.nix` holds each of weir's git crates that `Cargo.lock` names, `weir-attach-0.0.0` and `weir-bounded-0.0.0` among them, at `def4ff558d4193eea85baed6f56e7c475cbc2d3f` with the hash that nix gets for that revision (design 12). Check: `sluice exec <base> -- moon run nix:test`.
+- [x] 1.3 With weir's crates at `def4ff558d4193eea85baed6f56e7c475cbc2d3f` and the lock that takes them, the sluice and herdr profiles and the walkthroughs pass against the pinned tools. Check: `sluice exec <base> -- moon run flume:tools`.
 
 ## 2. The answer
 
