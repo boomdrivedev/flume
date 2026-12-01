@@ -25,7 +25,7 @@ The ticked tasks and the strict validation do not make the work hold. The findin
 
 ## Findings for the code stage
 
-A review read the work against the person's words and the claims (findings 1 to 15). This stage confirmed findings 1, 3 and the part of 5 that `run_effect` shows, by reading the code. The review's finding 10 is the conflict between the proposed `each-command-of-flume-asks-flume-host` and the accepted `the-service-manager-starts-each-resident`, about a bare install. It waits on the person's card, and it is not part of this work.
+A review read the work against the person's words and the claims (findings 1 to 15). This stage confirmed findings 1, 3 and the part of 5 that `run_effect` shows, by reading the code. The person ruled on finding 10, and the claims carry the ruling.
 
 ### 1. Each event holds the whole state of its place
 
@@ -162,6 +162,32 @@ The brief says: "No transition code. An agent moves the state of each live place
   - `crates/flume-conformance/src/engine/held_state.rs:56`;
   - the "written before" and "earlier flume" scenarios in `end_delivery.rs`, `caller_waits.rs`, `role_waking.rs` and `stage_runs.rs`.
 - **Fix:** the uncommitted move program writes the current forms. The old-form fields go from version 1, with the branches and tests that read them.
+
+### 10. On a bare install, a command starts flume host
+
+The person ruled on 2026-12-01: "follow the accepted the-service-manager-starts-each-resident@d0e66e466414. On a bare install, a command that finds no flume host starts it, then asks it. Where the service manager keeps flume host, a command that finds none refuses and names the service manager."
+
+**The claims that carry the ruling.** Each is proposed under the cause `each-place-is-a-state-machine-built-from-its-events`:
+
+- `each-command-of-flume-asks-flume-host@581e577415d8`;
+- `flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue@7f4f719b3eaf`;
+- `flume-host-serves-status-and-its-subscription-on-its-socket@38e4a20dcec5`.
+
+**What the code does.** Every command that finds no flume host refuses on every host (`asking` in `crates/flume/src/commands/mod.rs`, and the words at `crates/flume/src/served.rs:167-215`).
+
+**Fix:**
+
+- **Where no flume host answers,** a command reads the host's settings, as sluice's client reads `[daemon] managed` (`crates/sluice/src/host_process/client.rs` on sluice's main).
+  - Where the settings say the service manager keeps flume host, the command refuses, naming the socket and the service manager, and starts nothing.
+  - On a bare install, the command starts flume host as sluice's client starts its host process, then asks it. Two commands at once start one flume host. The command waits a bounded time and otherwise refuses, naming flume host's log.
+- **A hook** starts nothing, and exits 0 as it does now.
+- **Within the change,** these follow the ruling:
+  - the `command-line` delta's requirement "A command refuses where no flume host answers" and its scenario;
+  - "No flume host" of `drive-stores` and of `command-line`;
+  - task 7.6;
+  - design.md's table of versions, its decision 8 and its risk line on a host whose service manager runs no flume host;
+  - `site/src/content/docs/reference/commands.md`.
+- **Tests:** add a scenario of a bare install whose first command starts flume host, and one of a host whose settings say the service manager keeps it.
 
 ### 11. Commands still run in their own process, but only in tests
 
