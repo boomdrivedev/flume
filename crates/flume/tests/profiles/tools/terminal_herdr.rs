@@ -2427,6 +2427,7 @@ fn engine(server: &TestServer, world: &World) -> Engine {
         world.resolver.clone(),
         herdr,
         Arc::new(StateDir::at(&state)),
+        world.drive.clone(),
         world.history.clone(),
         // The command's environment names a recipient, so a launch from
         // no pane is taken (7, 193).
@@ -2549,6 +2550,7 @@ fn the_row_follows_the_line() {
             world.resolver.clone(),
             herdr,
             Arc::new(StateDir::at(&state)),
+            world.drive.clone(),
             world.history.clone(),
             Arc::new(RealHost::new(
                 &state,
@@ -3155,6 +3157,7 @@ fn unattended_by_the_hosts_watch_alone() {
         world.resolver.clone(),
         terminal,
         Arc::new(StateDir::at(server.scratch.path("state/flume"))),
+        world.drive.clone(),
         world.history.clone(),
         world.host.clone(),
         world.defaults.clone(),

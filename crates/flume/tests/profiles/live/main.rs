@@ -409,21 +409,35 @@ impl Live {
         StateDir::at(self.walk.home().join("state/flume"))
     }
 
+    /// The place's state as flume's store holds it, through `flume store`.
+    fn held(&self, place: &str) -> flume_seams::HeldState {
+        let document = self.walk.flume(&["store"]);
+        let digest = flume_core::location_digest(&PlaceId::new(place));
+        document["places"]
+            .as_array()
+            .expect("the store's places")
+            .iter()
+            .map(|stored| {
+                serde_json::from_value::<flume_seams::HeldState>(stored["state"].clone())
+                    .expect("a place's state")
+            })
+            .find(|held| held.place.location_digest == digest)
+            .unwrap_or_else(|| panic!("no held state of {place}"))
+    }
+
     /// The place's own folder in flume's store, where its agents' records
-    /// are.
+    /// are, by its id there.
     pub fn folder(&self, place: &str) -> String {
-        self.store().folder(&PlaceId::new(place))
+        let held = self.held(place);
+        self.store()
+            .folder(held.store_id().expect("the place's id"))
     }
 
     /// The start of the place's live agent, as flume holds it: its
     /// identity and secret among it, which the agent's environment carries
     /// to its hooks (30).
     pub fn live_start(&self, place: &str) -> StartHeld {
-        let held = self
-            .store()
-            .read(&PlaceId::new(place))
-            .unwrap_or_else(|| panic!("no held state of {place}"))
-            .state;
+        let held = self.held(place);
         held.stages
             .into_iter()
             .filter_map(|stage| stage.start)

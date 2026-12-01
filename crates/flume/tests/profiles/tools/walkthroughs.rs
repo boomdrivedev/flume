@@ -17,8 +17,7 @@
 //! (a-place-is-named-in-flumes-store-by-its-trace).
 
 use super::walk::*;
-use flume::profiles::store::state_dir::StateDir;
-use flume_seams::{PlaceId, Store};
+use flume_seams::PlaceId;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -1034,17 +1033,15 @@ fn a_person_reaches_a_fixs_agent_through_a_relay() {
 /// gives a screen first, types `relay-marker` written to its input, gives
 /// a screen holding it, and, its input closed, ends by its caller with
 /// exit 0, its last line the relayed answer naming code's first start;
-/// the place's held state stands at its version, and no file of flume's
-/// state holds what was typed (107, 221, 222).
+/// flume's store holds no event of the place the relay made, and no file
+/// of flume's state holds what was typed (107, 221, 222).
 fn relayed_through_the_binary(host: &Walk, place: &str) {
     use std::io::{BufRead, BufReader, Write};
     use std::process::Stdio;
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
     host.resident();
-    let store = StateDir::at(host.home().join("state/flume"));
-    let id = PlaceId::new(place);
-    let before = store.read(&id).expect("the place's held state").version;
+    let before = events_of(host, place);
 
     let mut relay = host
         .command(env!("CARGO_BIN_EXE_flume"), &host.repository.dir)
@@ -1102,9 +1099,9 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
     );
     assert!(exit.success(), "{exit:?}");
     assert_eq!(
-        store.read(&id).expect("the place's held state").version,
+        events_of(host, place),
         before,
-        "the relay wrote the held state"
+        "the relay committed an event of the place"
     );
     let state = host.home().join("state/flume");
     assert_eq!(
@@ -1124,108 +1121,108 @@ fn repository_id(host: &Walk) -> String {
     flume_core::repository_id(String::from_utf8_lossy(&common.stdout).trim())
 }
 
-/// flume's store as `flume store` gives it, and status's places read for
-/// the store, each place's facts but its times: once two readings of the
-/// store, one before status and one after, give the same places, so no
-/// settle of flume host's own fell between them.
-fn store_and_status(walk: &Walk) -> (Vec<flume_seams::PlaceFacts>, Vec<flume_seams::PlaceFacts>) {
-    use flume_core::drive::{agreeing, facts_of_status, held_places};
-    let store = |walk: &Walk| -> Vec<flume_seams::PlaceFacts> {
-        let document = walk.flume(&["store"]);
-        assert_eq!(document["store"], "flume_local", "{document}");
-        let places: Vec<flume_seams::PlaceFacts> =
-            serde_json::from_value(document["places"].clone()).expect("the store's places");
-        places.iter().map(agreeing).collect()
-    };
-    loop {
-        let before = store(walk);
-        let answer: flume_core::Answer =
-            serde_json::from_value(walk.flume(&["status"])).expect("status's answer");
-        let after = store(walk);
-        if before != after {
-            continue;
-        }
-        let flume_core::Answer::Status { places, .. } = answer else {
-            panic!("status answered otherwise: {answer:?}");
-        };
-        let status = held_places(places.iter().filter_map(facts_of_status).collect())
-            .into_values()
-            .map(|place| agreeing(&place))
-            .collect();
-        return (after, status);
-    }
+/// The events of the place at `place`, as `flume store` gives them: each
+/// its name and its JSON, in the order committed.
+fn events_of(walk: &Walk, place: &str) -> Vec<(String, Value)> {
+    let document = walk.flume(&["store"]);
+    assert_eq!(document["store"], "flume_local", "{document}");
+    let digest = flume_core::location_digest(&PlaceId::new(place));
+    let stored = document["places"]
+        .as_array()
+        .expect("the store's places")
+        .iter()
+        .find(|stored| stored["state"]["place"]["location"] == digest.as_str())
+        .unwrap_or_else(|| panic!("no place at {place} in the store: {document}"));
+    stored["events"]
+        .as_array()
+        .expect("the place's events")
+        .iter()
+        .map(|event| {
+            (
+                event["name"].as_str().unwrap_or_default().to_string(),
+                event["event"].clone(),
+            )
+        })
+        .collect()
 }
 
-/// Holds flume's store and status to give the same places with the same
-/// facts, `step` naming when.
-fn agree(walk: &Walk, step: &str) {
-    let (store, status) = store_and_status(walk);
-    assert_eq!(store, status, "the store and status {step}");
+/// Where the event `name` of `events` is first, whose JSON `holds` says
+/// it is the one sought.
+fn first(events: &[(String, Value)], name: &str, holds: impl Fn(&Value) -> bool) -> usize {
+    events
+        .iter()
+        .position(|(named, event)| named == name && holds(event))
+        .unwrap_or_else(|| {
+            panic!(
+                "no {name} sought among {:?}",
+                events.iter().map(|(name, _)| name).collect::<Vec<_>>()
+            )
+        })
 }
 
 #[test]
-fn a_fixs_store_agrees_with_status_as_it_lands() {
-    // The drive-stores spec's "Through a fix's life on a real host": after
-    // each step of a fix until it lands, `flume store --json` and `flume
-    // status --json` give the same places by their store_id with the same
-    // facts (a-place-is-named-in-flumes-store-by-its-trace).
+fn a_fixs_events_are_in_the_order_flume_made_them() {
+    // The drive-stores spec's "Through a fix's life on a real host": once
+    // a fix's submission landed, `flume store --json` gives its events in
+    // the order flume made them: its launch's request first, the make begun
+    // before the place made, each start begun before its agent started, the
+    // submission begun before it was taken, and the landing after it
+    // (each-place-is-a-state-machine-built-from-its-events).
     let walk = Walk::new("walk-store");
     let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
-    agree(&walk, "after the launch");
-    let id = walk.status(&place)["store_id"]
-        .as_str()
-        .expect("status gives the place's store_id")
-        .to_string();
-    let (store, _) = store_and_status(&walk);
-    assert_eq!(
-        store
-            .iter()
-            .map(|place| place.id.as_str())
-            .collect::<Vec<_>>(),
-        vec![id.as_str()],
-        "the store's places"
-    );
-
-    let midway = walk.signal("midway");
-    let started = walk.signal("started");
     let agent = walk.start_agent(
         &place,
         json!([
             { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
             { "bash": "git add -A && git commit --quiet -m 'fix the parser'" },
-            { "bash": format!("touch '{}'", started.display()) },
-            { "wait_for": midway },
         ]),
     );
-    while !started.exists() {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    walk.settle(&place);
-    agree(&walk, "once code started");
-
-    std::fs::write(&midway, "").expect("the stand-in let go");
     let ran = finish(agent);
     assert_eq!(ran.code, 0, "the stand-in: {}", ran.out);
     walk.settle(&place);
-    agree(&walk, "once code delivered and the place was submitted");
-
     until_landed(&walk, &place);
-    agree(&walk, "once it landed and was tidied");
-    let (store, _) = store_and_status(&walk);
-    let landed = store
-        .iter()
-        .find(|stored| stored.id == id)
-        .expect("the landed place kept for its ends");
-    assert_eq!(
-        (landed.phase.as_str(), landed.over.as_deref()),
-        ("tidied", Some("landed")),
-        "{landed:?}"
-    );
+    let events = events_of(&walk, &place);
+    let names: Vec<&str> = events.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names.first(), Some(&"v1.LaunchAsked"), "{names:?}");
+    fn begun(act: &'static str) -> impl Fn(&Value) -> bool {
+        move |event| event["effect"]["act"] == act
+    }
+    let make = first(&events, "v1.EffectBegun", begun("make"));
+    let made = first(&events, "v1.PlaceMade", |_| true);
     assert!(
-        landed
-            .ends
-            .iter()
-            .any(|end| end.key == "submission/1/landed"),
-        "{landed:?}"
+        make < made,
+        "the make begun before the place made: {names:?}"
+    );
+    let mut starts = 0;
+    for (at, (name, event)) in events.iter().enumerate() {
+        if name != "v1.AgentStarted" {
+            continue;
+        }
+        starts += 1;
+        let key = event["effect"].as_str().expect("the start's key");
+        let begun = first(&events, "v1.EffectBegun", |begun| {
+            begun["effect"]["key"] == key
+        });
+        assert!(
+            begun < at,
+            "the start {key} begun before its agent started: {names:?}"
+        );
+    }
+    assert!(starts > 0, "no agent started: {names:?}");
+    let submit = first(&events, "v1.EffectBegun", begun("submit"));
+    let submitted = first(&events, "v1.Submitted", |_| true);
+    assert!(
+        submit < submitted,
+        "the submission begun before it was taken: {names:?}"
+    );
+    let landed = events
+        .iter()
+        .rposition(|(name, event)| {
+            name == "v1.SubmissionDecided" && event.to_string().contains("landed")
+        })
+        .unwrap_or_else(|| panic!("no landing among {names:?}"));
+    assert!(
+        submitted < landed,
+        "the landing after the submission: {names:?}"
     );
 }
