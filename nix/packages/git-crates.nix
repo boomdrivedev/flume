@@ -7,32 +7,40 @@
 # `fetchgit { url; rev; sha256 = lib.fakeHash; }` and reading the hash nix
 # got.
 {
+  "weir-attach-0.0.0" = {
+    rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f";
+    hash = "sha256-C0pRTweqkw0TJ3XxqFKsbVB0wjZBjXr90Sn9Mx1uhQA=";
+  };
+  "weir-bounded-0.0.0" = {
+    rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f";
+    hash = "sha256-C0pRTweqkw0TJ3XxqFKsbVB0wjZBjXr90Sn9Mx1uhQA=";
+  };
   "weir-cadence-0.0.0" = {
-    rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785";
-    hash = "sha256-KcK3LDwTs8gd72uK4lVNNyQyoVjdDM0lErVNMDY75Vk=";
+    rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f";
+    hash = "sha256-C0pRTweqkw0TJ3XxqFKsbVB0wjZBjXr90Sn9Mx1uhQA=";
   };
   "weir-capture-0.0.0" = {
-    rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785";
-    hash = "sha256-KcK3LDwTs8gd72uK4lVNNyQyoVjdDM0lErVNMDY75Vk=";
+    rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f";
+    hash = "sha256-C0pRTweqkw0TJ3XxqFKsbVB0wjZBjXr90Sn9Mx1uhQA=";
   };
   "weir-delivery-0.0.0" = {
-    rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785";
-    hash = "sha256-KcK3LDwTs8gd72uK4lVNNyQyoVjdDM0lErVNMDY75Vk=";
+    rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f";
+    hash = "sha256-C0pRTweqkw0TJ3XxqFKsbVB0wjZBjXr90Sn9Mx1uhQA=";
   };
   "weir-engine-0.0.0" = {
-    rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785";
-    hash = "sha256-KcK3LDwTs8gd72uK4lVNNyQyoVjdDM0lErVNMDY75Vk=";
+    rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f";
+    hash = "sha256-C0pRTweqkw0TJ3XxqFKsbVB0wjZBjXr90Sn9Mx1uhQA=";
   };
   "weir-kinds-0.0.0" = {
-    rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785";
-    hash = "sha256-KcK3LDwTs8gd72uK4lVNNyQyoVjdDM0lErVNMDY75Vk=";
+    rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f";
+    hash = "sha256-C0pRTweqkw0TJ3XxqFKsbVB0wjZBjXr90Sn9Mx1uhQA=";
   };
   "weir-pack-0.0.0" = {
-    rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785";
-    hash = "sha256-KcK3LDwTs8gd72uK4lVNNyQyoVjdDM0lErVNMDY75Vk=";
+    rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f";
+    hash = "sha256-C0pRTweqkw0TJ3XxqFKsbVB0wjZBjXr90Sn9Mx1uhQA=";
   };
   "weir-policy-0.0.0" = {
-    rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785";
-    hash = "sha256-KcK3LDwTs8gd72uK4lVNNyQyoVjdDM0lErVNMDY75Vk=";
+    rev = "def4ff558d4193eea85baed6f56e7c475cbc2d3f";
+    hash = "sha256-C0pRTweqkw0TJ3XxqFKsbVB0wjZBjXr90Sn9Mx1uhQA=";
   };
 }
