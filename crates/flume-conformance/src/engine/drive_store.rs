@@ -413,7 +413,7 @@ fn answer(world: &World, id: &PlaceId) -> Outcome {
     let answered = world.engine.retry_answering(
         id,
         Retry::Stage("code".into()),
-        Some("local, as sluice names it".into()),
+        Some("local, as the merge queue names it".into()),
         false,
         &Answering {
             key: Some(asking_key()),
@@ -454,7 +454,7 @@ fn a_stop_short_asked_and_answered(_: &()) -> Outcome {
         .ok_or("the store holds no answer to the question")?;
     ensure_eq!(
         (answered.words.as_str(), answered.by.as_deref()),
-        ("local, as sluice names it", Some("design")),
+        ("local, as the merge queue names it", Some("design")),
         "the answer's words and who gave it"
     );
     Ok(())
