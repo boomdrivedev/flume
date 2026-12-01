@@ -10,7 +10,7 @@ pub mod place;
 pub(crate) mod print;
 pub mod relay;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use flume_core::{Answer, Answering, Engine, KindsLock, LockOf, Retry, WaitFor};
 use flume_seams::{read_span, AgentState, EndKey, HoldOn, Launch, PlaceId, Reading, StopKind};
 use std::collections::BTreeMap;
@@ -665,6 +665,21 @@ where
         ..
     } = &cli.command
     {
+        // "host attach takes the cloud's address and a code": `--new-key`
+        // and `--json` are its only options, so the global `--repository`,
+        // which an attach reads nothing by, is a usage error that sends
+        // nothing (flume-host-attach-takes-json-and-exits-0-1-or-2).
+        if cli.repository.is_some() {
+            let error = Cli::command().error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "the argument '--repository <DIR>' cannot be used with 'flume host attach'",
+            );
+            return Outcome {
+                text: error.render().to_string(),
+                usage: true,
+                code: u8::try_from(error.exit_code()).unwrap_or(2),
+            };
+        }
         return answered(&attach_host(cloud, code, *new_key), cli.json);
     }
     if let Command::Host { every, .. } = &cli.command {
@@ -1342,6 +1357,45 @@ mod tests {
             });
             assert_eq!(outcome.code, 2, "{words:?}: {}", outcome.text);
             assert!(outcome.usage, "{words:?}: {}", outcome.text);
+        }
+    }
+
+    #[test]
+    fn host_attach_with_a_repository() {
+        // `--new-key` and `--json` are the attach's only options: the
+        // global `--repository`, on either side of the subcommand, is a
+        // usage error, before the address is checked or the cloud called.
+        for words in [
+            [
+                "flume",
+                "--repository",
+                "/nonexistent",
+                "host",
+                "attach",
+                "--cloud",
+                "not-an-origin",
+                "ac-1",
+                "--json",
+            ]
+            .as_slice(),
+            [
+                "flume",
+                "host",
+                "attach",
+                "--repository",
+                "/nonexistent",
+                "--cloud",
+                "http://127.0.0.1:9",
+                "ac-1",
+            ]
+            .as_slice(),
+        ] {
+            let outcome = run(words.iter().copied(), &|_| None, &|| {
+                panic!("the core is built")
+            });
+            assert_eq!(outcome.code, 2, "{words:?}: {}", outcome.text);
+            assert!(outcome.usage, "{words:?}: {}", outcome.text);
+            assert!(outcome.text.contains("--repository"), "{}", outcome.text);
         }
     }
 
