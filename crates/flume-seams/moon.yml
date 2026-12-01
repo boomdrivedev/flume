@@ -5,7 +5,7 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 # layer.
 language: 'rust'
 layer: 'library'
-dependsOn: []
+dependsOn: [events]
 
 tasks:
   format:
@@ -15,11 +15,11 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p flume-seams --all-targets -- -D warnings'
-    inputs: ['/crates/flume-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/flume-seams/**/*', '/crates/flume-events/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   test:
     command: 'cargo test -p flume-seams'
-    inputs: ['/crates/flume-seams/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/flume-seams/**/*', '/crates/flume-events/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}

@@ -609,6 +609,7 @@ name = "flume-seams"
 version = "0.0.0"
 dependencies = [
  "chrono",
+ "flume-events",
  "serde",
  "serde_json",
  "time",
