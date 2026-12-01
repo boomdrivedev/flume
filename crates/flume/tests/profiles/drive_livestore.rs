@@ -367,7 +367,7 @@ fn a_places_life() -> Vec<Event> {
         begun("submit", json!({ "submit": 1 })),
         example("Submitted", json!({})),
         example("SubmissionDecided", json!({})),
-        begun("confirm", json!({ "submission": 1 })),
+        begun("confirm", json!({ "submission": "submit/1" })),
         example("OutcomeConfirmed", json!({})),
         begun("launch-fix", json!({ "number": 1, "name": "spring-1" })),
         example("FixLaunched", json!({})),
@@ -439,8 +439,15 @@ async fn the_tables_give_what_the_events_mean() {
             drive
                 .commit(std::slice::from_ref(event))
                 .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+            let tables = drive.place(PLACE).expect("the place's tables");
             assert_eq!(
-                drive.place(PLACE).expect("the place's tables"),
+                tables.is_some(),
+                n + 1 < each.len(),
+                "the place after {}",
+                event.name()
+            );
+            assert_eq!(
+                tables,
                 HeldState::of(&each[..=n]),
                 "the tables and the fold after {}",
                 event.name()
