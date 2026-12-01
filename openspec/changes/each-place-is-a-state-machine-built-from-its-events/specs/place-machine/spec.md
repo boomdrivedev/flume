@@ -1,0 +1,124 @@
+## Purpose
+
+Each place as a state machine whose state is built from its events in flume's store: requests committed before they act, guarded transitions, side effects that begin with an event and commit their outcome, and flume host's reaction to each change of a place.
+
+## ADDED Requirements
+
+### Requirement: A place's state is built from its events
+
+A place's state SHALL be what its events in flume's store give, in the order they were committed. flume SHALL read a place only from the tables that the store builds from its events, through flume host, and SHALL keep no document of a place's state (`each-place-is-a-state-machine-built-from-its-events`).
+
+#### Scenario: Read again from its events
+
+- **WHEN** a place is launched and its code stage starts over the fakes, and a core built afresh over the same fake drive store reads the place
+- **THEN** it reads the same state, and the fake store holds no document of the place
+
+### Requirement: A request is committed before anything acts on it
+
+Each request of a caller or an agent, such as a launch, an answer, a retry, a stop, a drop, a done, a message or a hold, SHALL be committed as one event before any side effect acts on it. Where the commit fails, the request SHALL be refused, naming the store's words, and nothing SHALL act on it (`an-act-is-done-only-after-its-event-is-committed`).
+
+#### Scenario: The launch's request first
+
+- **WHEN** a place is launched over the fakes
+- **THEN** the first event of the place is its launch's request, committed before the fake place makes the worktree
+
+#### Scenario: A refused commit
+
+- **WHEN** the fake drive store refuses its next commit and a caller retries a lost stage
+- **THEN** the retry is refused naming the refusal, the fake terminal opens nothing, and the place reads as before
+
+### Requirement: A request that no transition takes is refused
+
+A request that no transition of the place's state takes SHALL be refused, naming the place's state, and SHALL commit nothing. A request whose transition is already taken SHALL be answered as the first was, and SHALL commit nothing (`every-act-of-flume-is-safe-to-repeat`).
+
+#### Scenario: done of a place that lands
+
+- **WHEN** `done` is asked of a fix place over the fakes
+- **THEN** it is refused naming the place, and the fake drive store takes no event
+
+#### Scenario: A drop repeated
+
+- **WHEN** a place is dropped and the drop is asked again
+- **THEN** the second answers as the first did, and the fake drive store takes no event for it
+
+### Requirement: Each request carries an id and is committed once
+
+Each request SHALL carry an id that its command makes. A request whose id the place's events already hold SHALL be answered as the first was and SHALL commit nothing.
+
+#### Scenario: One retry asked twice
+
+- **WHEN** one retry is asked of the core twice under one id over the fakes
+- **THEN** one request event is committed, the fake terminal opens one agent, and the two answers are equal
+
+### Requirement: Each side effect begins with an event and commits its outcome
+
+Each side effect of a place, such as making its worktree, running its readiness, starting or ending an agent, handing words to an agent, submitting to the merge queue, launching a fix or tidying, SHALL begin with an event that names it and the place's lease. It SHALL commit its outcome as an event once it ends, and a failure as an outcome with its words.
+
+#### Scenario: A make that fails
+
+- **WHEN** the fake place refuses make because the location already exists
+- **THEN** the launch is refused naming the location, and the place's events are its request, the make begun and the make's failure, in that order
+
+#### Scenario: An agent started
+
+- **WHEN** a stage starts over the fakes
+- **THEN** the place's events hold the start begun with its identity, then the agent started, and the fake terminal opened one agent
+
+### Requirement: Each side effect runs once across restarts
+
+A side effect whose beginning is committed and whose outcome is not SHALL run again at flume host's next reaction to the place, after a restart too, and SHALL commit one outcome only. Each side effect SHALL be safe to repeat: run again, it SHALL take what its first run did (`each-leased-event-names-its-lease-and-each-act-runs-once`).
+
+#### Scenario: A restart while an agent starts
+
+- **WHEN** the fake terminal opened a start's agent and the core was rebuilt over the same fake drive store before the outcome was committed, and the core then reacts to the place
+- **THEN** it commits the agent started under the start's identity, and the fake terminal opens no second agent
+
+### Requirement: The machine reacts to each change of a place
+
+flume host SHALL react to each change of a place's tables, its own commits and those that reach the store from elsewhere, by running the place's machine. The reaction SHALL begin each side effect that the place's state calls for, and SHALL commit what it reads of the world. Each place SHALL react in one task of its own, one change at a time.
+
+#### Scenario: An outcome leads on
+
+- **WHEN** a fix's code stage delivers over the fakes and the core reacts to the place
+- **THEN** the reaction begins the place's submission, with no other ask
+
+#### Scenario: A change from elsewhere
+
+- **WHEN** a test commits an event of a place to the store of a running flume host from outside its acts
+- **THEN** flume host reacts to that place once, and to no other
+
+### Requirement: Two acts on one place are decided in turn
+
+flume host SHALL decide each request and each outcome of a place against every event of the place committed before it, one at a time. Two acts on one place SHALL leave it as one of them would, and SHALL never give a stage two agents (`flume-host-decides-each-places-events-in-turn`).
+
+#### Scenario: A stop and a retry at once
+
+- **WHEN** a stop and a retry of one place are asked of flume host at once
+- **THEN** the place ends as one of them alone would leave it, with at most one agent
+
+### Requirement: A place's materials stay on its host by their digest
+
+Content of a place that the store does not hold, such as a path on the host, a kind's text, a prompt or an agent's settings, SHALL be a material: a file in the place's own folder named by its SHA-256, written whole before the event that names it is committed, and never changed. An event SHALL name a material by its digest alone.
+
+#### Scenario: A launch's materials
+
+- **WHEN** a place is launched over the fakes
+- **THEN** its launch's request names a material by its digest, the place's folder holds that file, and no event of the place holds the location or the kind's prompts
+
+### Requirement: A place's events are in the order flume made them
+
+flume host SHALL commit a place's events in the order that it decides them and that their side effects end, and the store SHALL give a place's events in that order (`the-cloud-learns-flumes-status-from-flumes-store`).
+
+#### Scenario: Through a fix's life
+
+- **WHEN** the walkthrough `a_fixs_events_are_in_the_order_flume_made_them` asks `flume store --json` once a fix's submission landed
+- **THEN** the fix's events begin with its launch's request, then the make begun and the place made; each start begun comes before its agent started, the submission begun before the submission taken, and the landing last
+
+### Requirement: A tidied place leaves the tables once no end of it is pending
+
+flume host SHALL commit a tidied place's removal once no end of it is pending for any recipient. The store's tables SHALL then give the place no more, and the store's log SHALL keep each of its events (`flume-keeps-only-the-live-state-of-its-places`).
+
+#### Scenario: Tidied with an end pending
+
+- **WHEN** a place whose end waits on a recipient is tidied over the fakes, and the end is then delivered
+- **THEN** the store gives the place, tidied, until the end is delivered, then commits its removal and gives it no more, and its events stay in the fake drive store's log

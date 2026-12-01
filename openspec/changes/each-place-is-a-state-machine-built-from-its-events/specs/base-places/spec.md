@@ -1,0 +1,15 @@
+## MODIFIED Requirements
+
+### Requirement: Each forecast and each failure launches one fix at most
+
+A forecast whose head and base's revision are a fix's cause, or a failure whose submission is one, SHALL launch nothing more. A fix SHALL begin as an effect of its base place, by an event committed before the fix is launched. A reaction that finds a fix begun with no outcome SHALL launch it, and a launch refused because the fix's place now stands SHALL take that place as the fix (3, 17, 74, 75, 203).
+
+#### Scenario: Two settles at once
+
+- **WHEN** two settles of every place are asked of the core at once and each reads the same forecast conflict of `train/spring`
+- **THEN** one fix, `mend--spring-1`, is launched, and `train--spring` holds one fix (17, 75)
+
+#### Scenario: A launch that died between its writing and its making
+
+- **WHEN** fix 1 of `train--spring` began and the core was rebuilt before it launched, and a settle runs
+- **THEN** that settle launches `mend--spring-1`, and `train--spring` holds one fix (17, 74)
