@@ -43,6 +43,8 @@ weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929
 # build against: no crate of it is on crates.io, so each is taken by that
 # revision (the-shared-framework-is-livestore-and-effect).
 livestore-schema = { git = "https://github.com/livestorejs/livestore-contrib", rev = "a5346d4ac60f9046f39a10353dbe199e20703e39" }
+livestore = { git = "https://github.com/livestorejs/livestore-contrib", rev = "a5346d4ac60f9046f39a10353dbe199e20703e39" }
+livestore-sync = { git = "https://github.com/livestorejs/livestore-contrib", rev = "a5346d4ac60f9046f39a10353dbe199e20703e39" }
 # JSON Schema of draft 2020-12, at weir's version, with no feature that
 # resolves a `$ref` by fetching it: an event is checked with its version's
 # files alone.

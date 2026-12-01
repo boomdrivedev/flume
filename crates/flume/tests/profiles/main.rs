@@ -9,6 +9,7 @@ mod common;
 mod agent_claude;
 mod built_in;
 mod change_openspec;
+mod drive_livestore;
 mod hooks;
 mod hooks_claude;
 mod kinds_weir;
