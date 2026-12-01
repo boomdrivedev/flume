@@ -143,6 +143,27 @@ pub enum Answer {
         places: Vec<Listed>,
         streams: Vec<StreamListed>,
     },
+    /// The host attached to a cloud by an attach code: the host's id, its
+    /// account, the cloud's origin, each drive the cloud gave and the file
+    /// the attachment was written to; never the code
+    /// (flume-host-attach-takes-json-and-exits-0-1-or-2;
+    /// flume-host-attach-writes-only-host-toml).
+    Attached {
+        host: String,
+        account: String,
+        cloud: String,
+        drives: Vec<AttachedDrive>,
+        file: String,
+    },
+}
+
+/// A drive a host attached to serves: its id, and its name where the cloud
+/// gave one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachedDrive {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// A place's line in the list and its parts (200): `<kind>--<name>`, the
@@ -1833,4 +1854,37 @@ pub struct BranchKept {
     pub commits: Vec<Revision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attached_is_written_as_json_and_read_back() {
+        let answer = Answer::Attached {
+            host: "hst-1".into(),
+            account: "acct-1".into(),
+            cloud: "https://cloud.example".into(),
+            drives: vec![
+                AttachedDrive {
+                    id: "drv-1".into(),
+                    name: Some("atlas".into()),
+                },
+                AttachedDrive {
+                    id: "drv-2".into(),
+                    name: None,
+                },
+            ],
+            file: "/home/me/.config/flume/host.toml".into(),
+        };
+        let json = answer.to_json();
+        assert_eq!(
+            json,
+            r#"{"attached":{"host":"hst-1","account":"acct-1","cloud":"https://cloud.example","drives":[{"id":"drv-1","name":"atlas"},{"id":"drv-2"}],"file":"/home/me/.config/flume/host.toml"}}"#
+        );
+        let read: Answer = serde_json::from_str(&json).expect("the answer reads back");
+        assert_eq!(read, answer);
+        assert_eq!(answer.exit(), 0);
+    }
 }

@@ -3,12 +3,12 @@
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
 
 use std::path::PathBuf;
-use weir_schema::{check_schema, read_schema, Event};
+use weir_schema::{check_schema, read_schema, Event, Form};
 
 fn version_one() -> Vec<Event> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
     let tree = read_schema(&dir).unwrap_or_else(|error| panic!("the schema: {error}"));
-    let schema = check_schema(&tree).unwrap_or_else(|refusals| {
+    let schema = check_schema(&tree, Form::Store).unwrap_or_else(|refusals| {
         let lines: Vec<String> = refusals.iter().map(ToString::to_string).collect();
         panic!("weir refuses the schema:\n{}", lines.join("\n"))
     });
@@ -71,7 +71,11 @@ fn version_one_holds_each_event_with_its_permission() {
     assert_eq!(names, listed, "version 1's events");
     for (name, permission, fields) in expected {
         let event = named(name);
-        assert_eq!(event.permission, permission, "{name}'s permission");
+        assert_eq!(
+            event.permission.as_deref(),
+            Some(permission),
+            "{name}'s permission"
+        );
         assert_eq!(event.event_name(), format!("v1.{name}"));
         let required = required(event);
         for field in fields {

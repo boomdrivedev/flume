@@ -3,7 +3,7 @@
 //! (each-stores-events-have-one-schema-and-one-generator).
 
 use std::path::{Path, PathBuf};
-use weir_schema::{check, Outputs};
+use weir_schema::{check, Form, Outputs};
 
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -13,6 +13,7 @@ fn crate_dir() -> PathBuf {
 /// by its name, with how.
 fn differences(rust: &Path) -> Vec<String> {
     let outputs = Outputs {
+        form: Form::Store,
         rust: Some(rust),
         typescript: None,
     };
