@@ -73,8 +73,8 @@
 
 ## 8. The plugins
 
-- [ ] 8.1 The Claude Code plugin's hooks, run against the built binary, reach flume host through the commands they run, and go on where none answers. Check: `sluice exec <base> -- moon run plugin-claude:test`.
-- [ ] 8.2 The herdr plugin's scripts, run against stand-in herdr and flume under sh and dash, take a command's refusal where no flume host answers as they take any refusal. Check: `sluice exec <base> -- moon run plugin-herdr:test`.
+- [x] 8.1 The Claude Code plugin's hooks, run against the built binary, reach flume host through the commands they run, and go on where none answers. Check: `sluice exec <base> -- moon run plugin-claude:test`.
+- [x] 8.2 The herdr plugin's scripts, run against stand-in herdr and flume under sh and dash, take a command's refusal where no flume host answers as they take any refusal. Check: `sluice exec <base> -- moon run plugin-herdr:test`.
 
 ## 9. The walkthrough, the pages and the specs
 

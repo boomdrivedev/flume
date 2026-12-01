@@ -381,6 +381,17 @@ grep -qx 'tab focus t1' "$FAKE/herdr-calls" || fail "open did not focus the plac
 no_send
 pass
 
+fresh 'keys: a stop no flume host answers is said as any refusal is, and status read again (design 8)'
+status_of p1 2 working >"$FAKE/status.json"
+: >"$FAKE/no-host"
+printf 'sy\nq' | sh "$plugin/bin/places.sh" >"$t/out" 2>&1
+printf 'status --json\nstop /r/places/change--plan --force\nstatus --json\n' >"$t/want"
+cmp -s "$t/want" "$FAKE/flume-calls" || fail "flume was asked: $(cat "$FAKE/flume-calls")"
+grep -q "^refused: flume host answers on no socket at .*service manager runs flume host" "$t/out" ||
+  fail "the popup reads: $(cat "$t/out")"
+no_send
+pass
+
 fresh 'keys: q and Escape close at once, with no Enter'
 status_of p1 2 working >"$FAKE/status.json"
 printf 'qr' | sh "$plugin/bin/places.sh" >"$t/out" 2>&1 || fail "q did not close it cleanly"

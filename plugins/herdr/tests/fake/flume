@@ -3,8 +3,14 @@
 # status.json; settle shows, as flume's herdr profile does at a settle
 # that changes a place's clues, each pane's title, agent and row the test
 # wrote in shows, one tab-separated line each, through herdr's
-# report-metadata (139, C.5).
+# report-metadata (139, C.5). Where the test wrote no-host, every act
+# but status is refused as flume refuses a command no flume host answers,
+# exiting 1 (design 8).
 printf '%s\n' "$*" >>"$FAKE/flume-calls"
+if [ -f "$FAKE/no-host" ] && [ "$1" != status ]; then
+  echo "refused: flume host answers on no socket at /tmp/flume-501/host-0123456789.sock (No such file or directory); the host's service manager runs flume host"
+  exit 1
+fi
 case $1 in
 status)
   cat "$FAKE/status.json" 2>/dev/null || echo '{"status":{"host":{},"places":[]}}'
