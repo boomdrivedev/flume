@@ -9,9 +9,9 @@ Part B: the place (78 to 83), the kinds (84, 85), the change (86, 87,
 127), the agent (88 to 93, 115, 116, 121, 134, 135), the terminal (94
 to 98, 122, 136 to 139, 187), the merge queue (99, 101, 117, 125, 126,
 133), the store (102 to 104, 128), the window (188, 189) and the drive
-store (`each-tool-keeps-its-own-store-for-each-drive`). Each SHALL
-offer the operations its section names and no operation of the core's,
-and no interface SHALL name a tool (core.1, core.2).
+store. Each SHALL offer the operations its section names and no
+operation of the core's, and no interface SHALL name a tool (core.1,
+core.2).
 
 #### Scenario: Each seam's operations
 
@@ -27,7 +27,7 @@ and no interface SHALL name a tool (core.1, core.2).
 
 ### Requirement: The drive store's operations
 
-The drive store seam SHALL give its store's id, `<store>_<drive>`; SHALL give each place that its events make and that is not removed, in order of its id, or why it cannot be read; and SHALL commit a list of events in order, all or none, or say why not. It SHALL name no tool.
+The drive store seam (`each-tool-keeps-its-own-store-for-each-drive`) SHALL give its store's id, `<store>_<drive>`; SHALL give each place that its events make and that is not removed, in order of its id, or why it cannot be read; and SHALL commit a list of events in order, all or none, or say why not. It SHALL name no tool.
 
 #### Scenario: A commit read back
 
