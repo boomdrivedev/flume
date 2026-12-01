@@ -14,5 +14,10 @@ mod generated;
 pub use generated::v1;
 
 mod event;
+mod places;
 
 pub use event::Event;
+pub use places::{
+    AnswerFacts, EndFacts, LaunchFacts, LeaseFacts, PlaceFacts, Places, QuestionFacts, StageFacts,
+    MAKING, NOT_REACHED,
+};
