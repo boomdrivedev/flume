@@ -3338,3 +3338,56 @@ fn the_fake_kinds_reads_a_held_statechart() {
         .expect_err("an unreadable template read");
     assert!(words.contains("stage template"), "{words}");
 }
+
+/// A place's launch, valid by its schema.
+fn launched(place: &str) -> flume_seams::Event {
+    flume_seams::Event::read(
+        "v1.PlaceLaunched",
+        serde_json::json!({
+            "place": place, "lease": null, "name": "store-drives", "kind": "fix",
+            "version": 2, "identity": null, "repository": "madswan/atlas",
+            "branch": "fix/store-drives", "base": "main", "lands": true,
+            "stream": "default", "mark": null, "stages": ["code"], "launched_at": null
+        }),
+    )
+    .expect("a launch")
+}
+
+#[test]
+fn the_fake_drive_store_refuses_an_event_its_schema_refuses() {
+    use flume_seams::DriveStore;
+    let store = flume_fakes::FakeDriveStore::default();
+    let place = "0af7651916cd43dd8448eb211c80319c";
+    let stage = flume_seams::Event::read(
+        "v1.StageChanged",
+        serde_json::json!({
+            "place": "abc", "lease": null, "index": 0, "name": "code",
+            "state": "begun", "starts": 1, "since": null
+        }),
+    )
+    .expect("a stage's change, which its Rust type takes");
+    let refused = store
+        .commit(&[launched(place), stage])
+        .expect_err("the schema refuses the stage's place");
+    assert!(
+        refused.contains("v1.StageChanged") && refused.contains("/place"),
+        "{refused}"
+    );
+    assert_eq!(store.places(), Ok(vec![]), "neither event is taken");
+    assert_eq!(store.commits().len(), 1);
+    assert!(!store.commits()[0].1);
+
+    // A scripted refusal refuses the next commit alone, logged.
+    store.refuse_next("the disk is full");
+    assert_eq!(
+        store.commit(&[launched(place)]),
+        Err("the disk is full".to_string())
+    );
+    assert_eq!(store.commit(&[launched(place)]), Ok(()));
+    let places = store.places().expect("the places");
+    assert_eq!(places.len(), 1);
+    assert_eq!(places[0].id, place);
+    assert_eq!(store.log.count("commit"), 3);
+    assert_eq!(store.taken(), vec![vec![launched(place)]]);
+    assert_eq!(store.id(), "flume_local");
+}

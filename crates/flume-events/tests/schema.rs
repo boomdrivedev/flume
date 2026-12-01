@@ -79,3 +79,32 @@ fn version_one_holds_each_event_with_its_permission() {
         }
     }
 }
+
+#[test]
+fn each_file_of_the_schema_is_built_in() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema/v1");
+    let mut on_disk: Vec<(String, String)> = std::fs::read_dir(&dir)
+        .expect("version 1's folder")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .map(|file| {
+            let text = std::fs::read_to_string(dir.join(&file)).expect("the file");
+            (file, text)
+        })
+        .collect();
+    on_disk.sort();
+    let mut built_in: Vec<(String, String)> = flume_events::schema::FILES
+        .iter()
+        .map(|held| (held.file.to_string(), held.text.to_string()))
+        .collect();
+    built_in.sort();
+    assert_eq!(built_in, on_disk);
+    for name in flume_events::Event::NAMES {
+        assert!(flume_events::schema::event_schema(name).is_some(), "{name}");
+    }
+}

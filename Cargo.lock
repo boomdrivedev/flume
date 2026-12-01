@@ -599,7 +599,9 @@ dependencies = [
 name = "flume-fakes"
 version = "0.0.0"
 dependencies = [
+ "flume-events",
  "flume-seams",
+ "jsonschema 0.60.2",
  "serde_json",
  "weir-kinds",
 ]

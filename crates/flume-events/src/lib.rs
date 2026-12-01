@@ -15,6 +15,7 @@ pub use generated::v1;
 
 mod event;
 mod places;
+pub mod schema;
 
 pub use event::Event;
 pub use places::{
