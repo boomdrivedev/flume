@@ -228,3 +228,30 @@ fn the_schema_takes_each_range_and_refuses_beyond_it() {
         );
     }
 }
+
+#[test]
+fn the_capacity_is_closed() {
+    let mut host = full();
+    host["host"] = "deneb".into();
+    let mut labels = full();
+    labels["streams"][0]["labels"] = serde_json::json!(["fast"]);
+    let mut no_streams = full();
+    no_streams
+        .as_object_mut()
+        .expect("a capacity")
+        .remove("streams");
+    for (case, instance) in [
+        ("a field `host` beside the capacity's", host),
+        ("a field `labels` beside a stream's", labels),
+        ("a capacity that lacks `streams`", no_streams),
+    ] {
+        assert!(
+            !fails("Capacity", &instance).is_empty(),
+            "the schema takes {case}: {instance}"
+        );
+        assert!(
+            serde_json::from_value::<v1::Capacity>(instance).is_err(),
+            "v1.Capacity takes {case}"
+        );
+    }
+}
