@@ -382,6 +382,13 @@ pub struct Refusal {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceStatus {
     pub place: PlaceId,
+    /// The place's id in flume's store: its trace's id, or the first 32
+    /// hexadecimal digits of the SHA-256 of its document's id where its
+    /// document names no trace, so a reader joins a place of status to
+    /// the same place of the store
+    /// (a-place-is-named-in-flumes-store-by-its-trace).
+    #[serde(default)]
+    pub store_id: String,
     pub repository: String,
     /// The repository's address, `<owner>/<name>`, as the launch read it
     /// from its clone's origin, by which the host's configuration names

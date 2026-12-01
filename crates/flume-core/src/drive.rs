@@ -4,6 +4,7 @@
 //! place, the events that take the store's places to the held state's, and
 //! what status gives of a place read for the store.
 
+use crate::PlaceStatus;
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -386,6 +387,125 @@ fn facts_between(from: &PlaceFacts, to: &PlaceFacts) -> Vec<Event> {
         }
     }
     events
+}
+
+/// What status gives of a place, read for the store: the facts its
+/// answer gives of the place, by its `store_id`, so a reader of `flume
+/// status` and of the store can hold the two alike. Status gives no time
+/// for most of them, nor the kind's stages by name, so those stay empty
+/// here and out of [`agreeing`] (the-cloud-learns-flumes-status-from-flumes-store).
+pub fn facts_of_status(status: &PlaceStatus) -> PlaceFacts {
+    let launch = LaunchFacts {
+        name: status.name.clone(),
+        kind: status.kind.clone(),
+        version: i64::from(status.version),
+        identity: status.identity.clone(),
+        repository: status.address.clone(),
+        branch: status.branch.clone(),
+        base: status.base.clone(),
+        lands: status.lands,
+        stream: status.stream.name.clone(),
+        mark: status.mark.clone(),
+        stages: vec![],
+        launched_at: None,
+    };
+    let mut facts = PlaceFacts::launched(&status.store_id, None, launch);
+    (facts.phase, facts.over, facts.commit, facts.phase_at) = phase_facts(&status.phase);
+    facts.stages = status
+        .stages
+        .iter()
+        .map(|stage| StageFacts {
+            name: stage.name.clone(),
+            state: stage.state.word().to_string(),
+            starts: i64::from(stage.starts),
+            since: None,
+        })
+        .collect();
+    let mut questions: Vec<QuestionFacts> = status
+        .ends
+        .iter()
+        .filter_map(|end| stop_short_question(&end.end))
+        .collect();
+    if let Some(chart) = &status.statechart {
+        let answers: Vec<AnswerGiven> = chart
+            .answers
+            .iter()
+            .map(|answer| answer.given.clone())
+            .collect();
+        let applied = |given: &AnswerGiven| {
+            chart
+                .answers
+                .iter()
+                .any(|answer| answer.given.id == given.id && answer.applied)
+        };
+        questions.extend(decision_questions(&chart.decisions, &answers, &applied));
+    }
+    facts.questions = by_key(questions, |question| &question.key);
+    facts.ends = by_key(
+        status.ends.iter().map(|end| end_facts(&end.end)).collect(),
+        |end| &end.key,
+    );
+    facts
+}
+
+/// The facts of a place that status and the store hold alike: every fact
+/// but its times and its kind's stages by name, which status does not
+/// give (the-cloud-learns-flumes-status-from-flumes-store).
+pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
+    let mut facts = facts.clone();
+    facts.launch.stages.clear();
+    facts.launch.launched_at = None;
+    facts.phase_at = None;
+    for stage in &mut facts.stages {
+        stage.since = None;
+    }
+    for answer in facts
+        .questions
+        .iter_mut()
+        .filter_map(|question| question.answer.as_mut())
+    {
+        answer.at.clear();
+    }
+    for end in &mut facts.ends {
+        end.read_at.clear();
+    }
+    facts
+}
+
+impl crate::Engine {
+    /// Brings flume's store of a drive into line with the held state: every
+    /// place's held state read through the store seam, those of the
+    /// drive's store read for it, the store's places read, and the events
+    /// between them committed, one commit for each place, in order of its
+    /// id. It answers each commit it made, or the words of the first
+    /// refusal, the commits before it standing, so the next run commits
+    /// what this one did not
+    /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
+    pub fn keep_drive(&self, drive: &dyn DriveStore) -> Result<Vec<Vec<Event>>, String> {
+        let held = held_places(
+            self.store
+                .read_every()
+                .into_iter()
+                .filter(|read| store_id_of(drive_of(&read.state.place)) == drive.id())
+                .map(|read| facts_of_held(&read.state))
+                .collect(),
+        );
+        let store = drive
+            .places()
+            .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?;
+        let mut committed = vec![];
+        for events in events_between(&store, &held, self.host.now()) {
+            if let Err(why) = drive.commit(&events) {
+                let place = events.first().and_then(Event::place).unwrap_or_default();
+                return Err(format!(
+                    "flume's store {} refused the events of the place {place}: {why}",
+                    drive.id()
+                ));
+            }
+            committed.push(events);
+        }
+        Ok(committed)
+    }
 }
 
 #[cfg(test)]
