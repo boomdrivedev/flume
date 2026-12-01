@@ -10,9 +10,11 @@
 //! bare `change` runs flume's newest through construct, code and verify
 //! (S2, S35, S119, 162); a standing agent under herdr takes a fix's end
 //! (43, 132, C.5); a question for east's ops is answered once by its
-//! woken run (S93); a fix on a stream under Rex lands (190, S91); and a
+//! woken run (S93); a fix on a stream under Rex lands (190, S91); a
 //! person reaches a fix's agent under herdr through `flume relay` (107,
-//! 221, 222, C.5).
+//! 221, 222, C.5); and flume's store agrees with status at each step of a
+//! fix's life until it lands
+//! (the-cloud-learns-flumes-status-from-flumes-store).
 
 use super::walk::*;
 use flume::profiles::store::state_dir::StateDir;
@@ -1120,4 +1122,110 @@ fn repository_id(host: &Walk) -> String {
         .output()
         .expect("git runs");
     flume_core::repository_id(String::from_utf8_lossy(&common.stdout).trim())
+}
+
+/// flume's store as `flume store` gives it, and status's places read for
+/// the store, each place's facts but its times: once two readings of the
+/// store, one before status and one after, give the same places, so no
+/// settle of flume host's own fell between them.
+fn store_and_status(walk: &Walk) -> (Vec<flume_seams::PlaceFacts>, Vec<flume_seams::PlaceFacts>) {
+    use flume_core::drive::{agreeing, facts_of_status, held_places};
+    let store = |walk: &Walk| -> Vec<flume_seams::PlaceFacts> {
+        let document = walk.flume(&["store"]);
+        assert_eq!(document["store"], "flume_local", "{document}");
+        let places: Vec<flume_seams::PlaceFacts> =
+            serde_json::from_value(document["places"].clone()).expect("the store's places");
+        places.iter().map(agreeing).collect()
+    };
+    loop {
+        let before = store(walk);
+        let answer: flume_core::Answer =
+            serde_json::from_value(walk.flume(&["status"])).expect("status's answer");
+        let after = store(walk);
+        if before != after {
+            continue;
+        }
+        let flume_core::Answer::Status { places, .. } = answer else {
+            panic!("status answered otherwise: {answer:?}");
+        };
+        let status = held_places(places.iter().map(facts_of_status).collect())
+            .into_values()
+            .map(|place| agreeing(&place))
+            .collect();
+        return (after, status);
+    }
+}
+
+/// Holds flume's store and status to give the same places with the same
+/// facts, `step` naming when.
+fn agree(walk: &Walk, step: &str) {
+    let (store, status) = store_and_status(walk);
+    assert_eq!(store, status, "the store and status {step}");
+}
+
+#[test]
+fn a_fixs_store_agrees_with_status_as_it_lands() {
+    // The drive-stores spec's "Through a fix's life on a real host": after
+    // each step of a fix until it lands, `flume store --json` and `flume
+    // status --json` give the same places by their store_id with the same
+    // facts (the-cloud-learns-flumes-status-from-flumes-store).
+    let walk = Walk::new("walk-store");
+    let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
+    agree(&walk, "after the launch");
+    let id = walk.status(&place)["store_id"]
+        .as_str()
+        .expect("status gives the place's store_id")
+        .to_string();
+    let (store, _) = store_and_status(&walk);
+    assert_eq!(
+        store
+            .iter()
+            .map(|place| place.id.as_str())
+            .collect::<Vec<_>>(),
+        vec![id.as_str()],
+        "the store's places"
+    );
+
+    let midway = walk.signal("midway");
+    let started = walk.signal("started");
+    let agent = walk.start_agent(
+        &place,
+        json!([
+            { "write": { "path": "parser.rs", "text": "fn parse() {}\n" } },
+            { "bash": "git add -A && git commit --quiet -m 'fix the parser'" },
+            { "bash": format!("touch '{}'", started.display()) },
+            { "wait_for": midway },
+        ]),
+    );
+    while !started.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    walk.settle(&place);
+    agree(&walk, "once code started");
+
+    std::fs::write(&midway, "").expect("the stand-in let go");
+    let ran = finish(agent);
+    assert_eq!(ran.code, 0, "the stand-in: {}", ran.out);
+    walk.settle(&place);
+    agree(&walk, "once code delivered and the place was submitted");
+
+    until_landed(&walk, &place);
+    agree(&walk, "once it landed and was tidied");
+    let (store, _) = store_and_status(&walk);
+    let landed = store
+        .iter()
+        .find(|stored| stored.id == id)
+        .expect("the landed place kept for its ends");
+    assert_eq!(
+        (landed.phase.as_str(), landed.over.as_deref()),
+        ("tidied", Some("landed")),
+        "{landed:?}"
+    );
+    assert!(
+        landed
+            .ends
+            .iter()
+            .any(|end| end.key == "submission/1/landed"),
+        "{landed:?}"
+    );
 }
