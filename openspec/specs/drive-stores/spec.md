@@ -7,7 +7,7 @@ flume's store for each drive that its host serves: flume host leads it, brings i
 
 ### Requirement: A host that is not attached serves one drive, local
 
-On a host that is not attached, every place SHALL go to one drive, the host's own, with the id `local`, whose store is `flume_local`, as sluice's is `sluice_local` (`a-host-that-is-not-attached-serves-one-drive-named-local`, `a-store-syncs-only-through-boomdrive-cloud`). The store SHALL have no backend, and nothing of it SHALL leave the host.
+On a host that is not attached, every place SHALL go to one drive, the host's own, with the id `local`, whose store is `flume_local`, as sluice's is `sluice_local` (`a-host-that-is-not-attached-serves-one-drive-named-local`). The store SHALL have no backend, and nothing of it SHALL leave the host.
 
 #### Scenario: Every place in one store
 
@@ -25,7 +25,7 @@ flume host SHALL be the one process of flume's that opens the store, and every o
 
 ### Requirement: The store holds what the held state holds of each place
 
-After flume host brings it into line, the store SHALL hold, for each place of its drive, exactly the facts that the place's held state gives of it, and SHALL hold no place whose document is gone. A place's id SHALL be its trace's id, or for a document that names no trace, the first 32 hexadecimal digits of the SHA-256 of its document's id.
+After flume host brings it into line, the store SHALL hold, for each place of its drive, exactly the facts that the place's held state gives of it, and SHALL hold no place whose document is gone. A place's id SHALL be its trace's id alone, and the store SHALL hold nothing of a document that names no trace (`a-place-is-named-in-flumes-store-by-its-trace`).
 
 #### Scenario: A launch reaches the store
 
@@ -39,8 +39,8 @@ After flume host brings it into line, the store SHALL hold, for each place of it
 
 #### Scenario: A document from before traces
 
-- **WHEN** a tidied document that names no trace is read
-- **THEN** the store holds it under the first 32 hexadecimal digits of the SHA-256 of its document's id
+- **WHEN** the core's unit test `a_place_is_named_by_its_trace_alone` reads a place's facts for the store from a document that names no trace, as only a document from before traces does
+- **THEN** it gives none, so the store holds nothing of the document, and the same document with a trace gives the place under its trace's id, wherever the document is kept
 
 ### Requirement: Each change is the events of what differs
 
@@ -77,7 +77,7 @@ A stop-short that needs an answer, and a decision of a statechart place, SHALL e
 
 ### Requirement: Each end of a place is kept
 
-Each end that a place's held state records SHALL be in the store by its key, with its word, once (`a-places-end-reaches-the-cloud-as-an-event-in-flumes-store`).
+Each end that a place's held state records SHALL be in the store by its key, with its word, once (`flume-host-brings-flumes-store-into-line-with-the-held-state`).
 
 #### Scenario: A delivered stage and a landing
 
@@ -100,7 +100,7 @@ A place whose document moves to `<location>@<at>` when it is tidied SHALL stay o
 
 ### Requirement: flume host brings the store into line at each change it learns of
 
-flume host SHALL bring the store into line once its store is open at its start, after each watch's settle, at each event in flume's state folder and at each `store` ask, one at a time. A commit refused SHALL be said in one line of flume host's and tried again at the next.
+flume host SHALL bring the store into line once its store is open at its start, after each watch's settle, at each event in flume's state folder and at each `store` ask, one at a time. Each commit refused SHALL be said in a line of its own of flume host's, naming its place, and tried again at the next run.
 
 #### Scenario: A launch heard by flume host
 
@@ -125,3 +125,12 @@ For every place on the host, status and the store SHALL give the same place by i
 
 - **WHEN** the walkthrough `a_fixs_store_agrees_with_status_as_it_lands` asks `flume store --json` and `flume status --json` after each step of a fix until it lands
 - **THEN** after each step the two give the same places with the same facts
+
+### Requirement: One refused place holds back no other
+
+A run SHALL commit the events of each place on their own. Where the store refuses a place's commit, the run SHALL go on to the next place, and SHALL answer each refusal, naming its place (`flume-host-brings-flumes-store-into-line-with-the-held-state`).
+
+#### Scenario: A refused place before a good one
+
+- **WHEN** two places are launched over the fakes, and the fake drive store refuses the commit of the first in order of their ids
+- **THEN** the run answers the refusal, naming the first place, and commits the second, which the store then holds
