@@ -87,6 +87,8 @@ A task of the resident reads the capacity on tokio's blocking pool at each move 
 
 flume host compares only its own readings, to find a change. It sends nothing on a timer, and nothing for the cloud to compare: the person's rule for this work is "Each change goes once, from the one that owns it. flume host sends its capacity when it changes, and the whole of it after a reconnect. It never sends a copy for the cloud to compare."
 
+This design proposes to Boom its socket for each attachment, its ids, its capacity's streams, its pings, its backoff and its refusals as `flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once`.
+
 Alternatives:
 
 - An id that is the capacity's digest. A capacity that returns to an earlier one would carry an id that the cloud already applied, and the cloud would keep the newer capacity.
