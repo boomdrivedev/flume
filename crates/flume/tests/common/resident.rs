@@ -21,7 +21,8 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 /// hears, so a test settles by its own commands.
 pub const EVERY: &str = "1h";
 
-/// Whether a command's `words` ask status, which flume host answers.
+/// Whether a command's `words` ask status or flume's store, which flume
+/// host answers.
 pub fn asks_status(words: &[&str]) -> bool {
     let mut words = words.iter();
     while let Some(word) = words.next() {
@@ -30,7 +31,7 @@ pub fn asks_status(words: &[&str]) -> bool {
                 words.next();
             }
             word if word.starts_with('-') => {}
-            word => return word == "status",
+            word => return word == "status" || word == "store",
         }
     }
     false

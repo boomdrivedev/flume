@@ -366,6 +366,13 @@ enum Command {
         /// named.
         session: Option<String>,
     },
+    /// flume's store of the host's drive, as the host's `flume host`
+    /// leads it: the store's id and each place it holds, by its id in the
+    /// store, which status gives each place as `store_id`. flume host
+    /// brings the store into line before it answers; this command builds
+    /// no core and opens no store, and is refused where no flume host
+    /// answers (reads-go-through-the-resident).
+    Store,
     /// flume's status over MCP on standard input and output, one tool,
     /// `status`, settling nothing (57, 60).
     Mcp,
@@ -694,6 +701,35 @@ where
                 code,
             };
         }
+        Command::Store => {
+            let answered = crate::served::store().and_then(|document| {
+                if cli.json {
+                    return Ok(document);
+                }
+                serde_json::from_str::<serde_json::Value>(&document)
+                    .and_then(|value| serde_json::to_string_pretty(&value))
+                    .map_err(|error| format!("flume host's document is not JSON: {error}"))
+            });
+            return match answered {
+                Ok(text) => Outcome {
+                    text,
+                    usage: false,
+                    code: 0,
+                },
+                Err(reason) => {
+                    let answer = Answer::refused(reason);
+                    Outcome {
+                        text: if cli.json {
+                            answer.to_json()
+                        } else {
+                            print::person(&answer)
+                        },
+                        usage: false,
+                        code: answer.exit(),
+                    }
+                }
+            };
+        }
         Command::Mcp => {
             let stdin = std::io::stdin();
             let stdout = std::io::stdout();
@@ -954,6 +990,7 @@ fn act(
         Command::Hook { .. }
         | Command::Ack { .. }
         | Command::Mcp
+        | Command::Store
         | Command::Relay { .. }
         | Command::Host { .. } => {
             unreachable!("answered before the core's acts")
