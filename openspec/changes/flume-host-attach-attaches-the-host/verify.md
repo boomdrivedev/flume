@@ -1,7 +1,7 @@
 # Verify: flume-host-attach-attaches-the-host
 
 The verify stage's report on `change/flume-host-attach-attaches-the-host`
-at `405b2637`, cut from `main`.
+at `8fb9d7ba`, cut from `main`, with `main`'s `74bbefdd` merged in.
 
 **Outcome: archived.** The whole checks pass, OpenSpec's checks pass,
 and the work meets each requirement and scenario of the change's specs.
@@ -9,27 +9,27 @@ and the work meets each requirement and scenario of the change's specs.
 ## The whole checks
 
 `sluice exec main` ran once, on the branch as it stands. It exits 0:
-`passed: 33 tasks (23 replayed)`, and sluice recorded 10 results under
-their keys for `405b263`. The run covers every task of `check-fast` and
-`check-tools` that the branch's changes since `4f9c4bc` on `main`
-affect, which `.config/sluice.toml` requires of `main`. moon replayed
-the 23 tasks whose inputs did not change from their cache; the others
-ran: `flume:test`, `flume:tools`, `flume:format`, `flume:lint`,
-`conformance:test`, `plugin-claude:test`, `nix:typecheck`, `nix:test`,
-`root:changes`, `root:format` and `site:install`.
+`passed: 33 tasks (2 replayed)`, and sluice recorded 31 results under
+their keys for `8fb9d7b`. The run covers each task of `check-fast` and
+`check-tools` that the branch's changes affect, which
+`.config/sluice.toml` requires of `main`. sluice replayed `nix:format`
+and `nix:lint` from its records. It ran the other 31 tasks, and it ran
+again each task that moon gave from its cache with no result that sluice
+recorded.
 
 - `flume:tools`: `152 passed; 0 failed`.
 - `flume:test`: each of its suites passes, the library's
   `423 passed; 0 failed`. `tests/cloud.rs` gives `1 ignored`.
 - `core:test` `91 passed`, `seams:test` `139 passed`, `fakes:test`
-  `70 passed`, `plugin-herdr:test` `all 26 passed`, and `events:test`,
+  `70 passed` and `plugin-herdr:test` `all 26 passed`. `events:test`,
   `conformance:test`, `conformance:coverage`, `plugin-claude:test`,
-  `plugin-herdr:manifest`, the `nix` tasks, `site:install` and
-  `site:build` pass. Each crate's format and lint pass.
+  `plugin-herdr:manifest`, `nix:typecheck`, `nix:test`, `site:install`,
+  `site:build` and `root:versions` pass. Each crate's format and lint
+  pass.
 - `root:changes`:
   `changes: 1 open, each valid under openspec validate --strict and archiving to specs that are`
   valid.
-- `root:format`: `formatted 440 files (0 changed)`.
+- `root:format`: `formatted 441 files (0 changed)`.
 - `root:targets`: `check-targets: 7 tasks build a binary, each in a target folder of its own`.
 - `root:layers`: `check-layers: 52 tasks, each in one layer or saying why it is in none`.
 
@@ -52,12 +52,29 @@ These tests of the change passed in the run:
 ## OpenSpec
 
 - `openspec instructions apply --change flume-host-attach-attaches-the-host --json`
-  gives `state: all_done`, with 25 of 25 tasks complete.
+  gives `state: all_done`, with 26 of 26 tasks complete.
 - `openspec validate flume-host-attach-attaches-the-host --strict` gives
   `Change 'flume-host-attach-attaches-the-host' is valid`.
 - The change adds the capability `host-attachment` and modifies the
   requirement of `the-gate`, "Each task that builds a binary builds it
   in its own folder". `openspec archive` writes both.
+
+## The merge of main's 74bbefdd
+
+Task 1.5 holds. The merge `20207e8b` keeps weir's seven crates in
+`Cargo.toml`, `weir-attach`, `weir-bounded` and `weir-schema` among them,
+at `def4ff558d4193eea85baed6f56e7c475cbc2d3f` under this change's
+comment, and no line of `Cargo.toml`, `Cargo.lock` or
+`nix/packages/git-crates.nix` names main's earlier revision `1170d080`.
+`crates/flume/Cargo.toml` takes `nix` with its `hostname` feature beside
+main's `futures` and `getrandom`. `Cargo.lock` resolves `getrandom` at
+`0.2.17`, `0.3.4` and `0.4.3`, and flume's own entry names `getrandom
+0.3.4`. The merge changes no file of the attach: `crates/flume/src/host`,
+`crates/flume/tests/cloud.rs`, `crates/flume/tests/commands.rs`,
+`crates/flume/moon.yml` and the change's specs are as `405b2637` left
+them. The site's pages keep `flume host attach` and
+`$XDG_CONFIG_HOME/flume/accounts/<account>/host.toml` beside main's
+words on flume's store.
 
 ## The specs against the work
 
@@ -78,7 +95,7 @@ These tests of the change passed in the run:
 | An attach answers in the one form | `Answer::Attached` and `AttachedDrive`, with exit 0, and `print::person`. The scenarios: `attached_is_written_as_json_and_read_back`, `the_attached_answer_for_a_person` and `answers_with_no_part_of_the_code`. |
 | A refused attach writes nothing and says why | `call_words`. The scenarios: `refused_a_lapsed_code` and `refused_no_cloud_at_the_address`. |
 | An attach that the host does not keep says so | `unkept` and `unwritten`. The scenarios: `refused_attached_and_the_key_not_kept` and `refused_attached_and_the_file_not_written`. |
-| An attach is proven against a running cloud | `crates/flume/tests/cloud.rs` and the task `flume:cloud` (no layer, `cache: false`, `runInCI: false`, `target/cloud`), with a `KeyStore` in memory. `crates/flume/cloud.sh` is gone, and the grep of task 6.2 prints nothing. The code stage ran the proof by hand against boomdrive-cloud's main `260e7a2f`, and the commit of task 6.5, `ddd8b2dd`, keeps the `attached` answer that the proof printed. This stage did not run the proof again, and the gate does not run it. |
+| An attach is proven against a running cloud | `crates/flume/tests/cloud.rs` and the task `flume:cloud` (no layer, `cache: false`, `runInCI: false`, `target/cloud`), with a `KeyStore` in memory. `crates/flume/cloud.sh` is gone, and the grep of task 6.2 prints nothing on this branch. The code stage ran the proof by hand against boomdrive-cloud's main `260e7a2f`, and the commit of task 6.5, `ddd8b2dd`, keeps the `attached` answer that the proof printed. This stage did not run the proof again, since no cloud runs in the place, and the gate does not run it. |
 
 ### the-gate
 
