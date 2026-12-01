@@ -1,0 +1,89 @@
+# host-socket-schema Specification
+
+## Purpose
+The schema of flume host's socket: the public JSON Schema of the messages that flume host sends on its host's socket, one folder for each version in weir's form, each message with its one permission, and the Rust that weir's generator writes from it, held alike by a test.
+
+## Requirements
+
+### Requirement: The socket's schema is one folder in a store's form
+
+flume's repository SHALL hold the schema of flume host's socket at `crates/flume-host-socket/schema/`, one folder for each version, each message one file `<Name>.schema.json` named `v<N>.<Name>` with its one permission at its root, in the form that weir reads for a store's schema (`each-stores-schema-is-closed-json-schema-one-folder-per-version`, `a-stores-schema-holds-one-file-for-each-event-with-its-permission`). weir SHALL read it with no refusal.
+
+#### Scenario: weir reads the schema
+
+- **WHEN** the test `the_generated_rust_is_what_weir_writes` reads `crates/flume-host-socket/schema/` through `weir_schema` in a store's form
+- **THEN** weir refuses nothing, and reads version 1
+
+### Requirement: The socket's Rust is what weir's generator writes from its schema
+
+`crates/flume-host-socket/src/generated/` SHALL hold the Rust that `weir schema gen` writes from the socket's schema, byte for byte, at the revision of weir that flume's other weir crates take. A test SHALL fail, naming each file, where a file differs, is missing, or names no version (`each-stores-events-have-one-schema-and-one-generator`).
+
+#### Scenario: Alike
+
+- **WHEN** the test `the_generated_rust_is_what_weir_writes` runs `weir_schema::check` with the socket's schema and its Rust folder
+- **THEN** it finds no difference
+
+#### Scenario: A file changed by hand
+
+- **WHEN** one byte of a copy of `src/generated/v1.rs` differs from what weir writes
+- **THEN** the test names `v1.rs`, and no other file
+
+### Requirement: Version 1 holds the host's capacity alone
+
+Version 1 SHALL hold one message, `Capacity`, which SHALL name the permission `fw.host.report` and require the host's `running`, `bound` and `room`, and `streams`. Each stream SHALL require its `name`, `priority`, `running`, `bound` and `room`.
+
+#### Scenario: The capacity and its permission
+
+- **WHEN** the test `version_one_holds_the_capacity_alone` reads version 1 through `weir_schema`
+- **THEN** version 1 holds `v1.Capacity` and no other message, it names `fw.host.report`, it requires `running`, `bound`, `room` and `streams`, and each stream requires `name`, `priority`, `running`, `bound` and `room`
+
+### Requirement: A count, a bound, a room and a priority are integers in their ranges
+
+Agents running SHALL be an integer of 0 or more. A bound SHALL be an integer of 1 or more, or null for unbounded. A room, the agents that may still start, SHALL be an integer of 0 or more, or null for unbounded. A priority SHALL be an integer. Each SHALL hold so for the host and for each stream.
+
+#### Scenario: A full host
+
+- **WHEN** an instance of `Capacity` with a bound of 4, 4 running and a room of 0, whose one stream has the same, is checked against its JSON Schema
+- **THEN** the schema takes it
+
+#### Scenario: An unbounded host
+
+- **WHEN** an instance of `Capacity` whose bound and room are null, with a stream of priority -5 whose bound and room are null, is checked against its JSON Schema
+- **THEN** the schema takes it
+
+#### Scenario: A number out of its range
+
+- **WHEN** instances of `Capacity` that differ from a taken one in one value each, a bound of 0, a room of -1, a stream's running of -1, a stream's bound of 0, and a priority of 1.5, are checked against its JSON Schema
+- **THEN** the schema refuses each
+
+### Requirement: A capacity holds at most 16 streams, each named in 1 to 64 characters
+
+`streams` SHALL hold at most 16 streams. Each stream's name SHALL be 1 to 64 characters.
+
+#### Scenario: The most streams and the longest name
+
+- **WHEN** an instance of `Capacity` with 16 streams, one named in 64 characters, is checked against its JSON Schema
+- **THEN** the schema takes it
+
+#### Scenario: Too many streams or a name out of its length
+
+- **WHEN** an instance of `Capacity` with 17 streams, one with a stream named in 65 characters, and one with a stream named by the empty string are checked against its JSON Schema
+- **THEN** the schema refuses each
+
+### Requirement: A capacity holds no field its schema does not name
+
+`Capacity` and each of its streams SHALL be closed: a field that the schema does not name SHALL be refused, and so SHALL a capacity that lacks a field it requires.
+
+#### Scenario: A field beside the capacity's or a stream's
+
+- **WHEN** an instance of `Capacity` with a field `host` beside its own, one whose stream holds a field `labels`, and one that lacks `streams` are checked against its JSON Schema
+- **THEN** the schema refuses each
+
+### Requirement: Each example of the socket reads through its type and its schema
+
+Each message's file SHALL give at least one example. Each example SHALL pass its JSON Schema, and SHALL read through the message's generated Rust type and write back as the same JSON.
+
+#### Scenario: Each example
+
+- **WHEN** the test `each_example_reads_through_its_type_and_its_schema` runs over the socket's schema
+- **THEN** each message gives an example, each passes its JSON Schema, and each comes back from its Rust type as the same JSON
