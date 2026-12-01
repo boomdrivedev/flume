@@ -42,7 +42,7 @@ This design relies on these claims:
 
 A new crate `flume-host-socket` holds the schema at `crates/flume-host-socket/schema/`, its Rust at `src/generated/`, and its tests. That folder is the one a pin names. It holds the socket's versions alone, so weir reads it as one schema, and a version of the socket moves apart from a version of the store.
 
-The crate is the socket's, as `flume-events` is the store's. The later step's flume host takes it as a dependency. It names no tool and no cloud.
+The crate is the socket's, as `flume-events` is the store's. The later step's flume host takes it as a dependency. It names no tool and no cloud. This change proposes the decision to Boom as `flume-hosts-socket-schema-is-a-crate-of-its-own`.
 
 Alternatives:
 
