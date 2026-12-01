@@ -51,4 +51,4 @@
 
 ## 7. The flake
 
-- [ ] 7.1 `nix/packages/git-crates.nix` gives each git package that `Cargo.lock` now holds, the LiveStore crates and `weir-schema` among them, the revision `Cargo.lock` names and its hash, and moves weir's entries to `1170d080929c3fc2471d14c8b3a00ac59cceaf5f`. Check: `sluice exec <base> -- moon run nix:test`.
+- [x] 7.1 `nix/packages/git-crates.nix` gives each git package that `Cargo.lock` now holds, the LiveStore crates and `weir-schema` among them, the revision `Cargo.lock` names and its hash, and moves weir's entries to `1170d080929c3fc2471d14c8b3a00ac59cceaf5f`. Check: `sluice exec <base> -- moon run nix:test`.
