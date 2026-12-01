@@ -120,14 +120,15 @@
 //! command no prompt is typed into it, so a script of one run acts as a
 //! single prompt does (37, 38, 53, 54).
 //!
-//! Where it runs in a herdr pane, `HERDR_PANE_ID` and `HERDR_BIN_PATH` in
-//! its environment, it reports its state to herdr as herdr's reading of
-//! that release's screen gives it: `idle` once its session started and
-//! waits for its prompt, `working` from the moment it takes a prompt until
-//! the turn ends, and `idle` once it has, by `pane report-agent <pane>
-//! --source flume-stand-in --agent claude --state <state>` run with the
-//! pane's own `HERDR_*` left out and bounded at five seconds, in the
-//! states the pinned herdr, 0.9.5, names (core.29).
+//! Where it runs in a herdr pane, `HERDR_PANE_ID` in its environment, it
+//! shows its state as that release shows it to herdr, by its terminal's
+//! title on its standard output, which the pinned herdr, 0.9.5, reads once
+//! it finds the `claude` process in the pane: `✳ Claude Code` once its
+//! session started and waits for its prompt, a half circle, `◐ Claude
+//! Code`, from the moment it takes a prompt until the turn ends, and `✳
+//! Claude Code` once it has (core.29). It reports nothing by herdr's own
+//! commands, as that release reports nothing: herdr 0.9.5 can keep an
+//! agent reported just before its process exits in the pane for good.
 //!
 //! Where it runs in a Rex block, `REX_BLOCK` in its environment, it reports
 //! its state to Rex in place of herdr, as Claude Code 2.1.322 reports its
@@ -455,98 +456,50 @@ impl Drop for Typed {
     }
 }
 
-/// Where the stand-in reports its state: a herdr pane, or a Rex block, by
-/// OSC 7501 to its terminal.
+/// Where the stand-in shows its state: a herdr pane, by its terminal's
+/// title, or a Rex block, by OSC 7501 to its terminal.
 enum Reporter {
-    Herdr(Pane),
+    Herdr,
     Rex,
 }
 
 impl Reporter {
     /// The Rex block it runs in, where `REX_BLOCK` names one, else the
-    /// herdr pane; none outside both.
+    /// herdr pane, where `HERDR_PANE_ID` names one; none outside both.
     fn here() -> Option<Reporter> {
-        if std::env::var("REX_BLOCK").is_ok_and(|block| !block.is_empty()) {
+        let named = |name: &str| std::env::var(name).is_ok_and(|value| !value.is_empty());
+        if named("REX_BLOCK") {
             return Some(Reporter::Rex);
         }
-        Pane::here().map(Reporter::Herdr)
+        named("HERDR_PANE_ID").then_some(Reporter::Herdr)
     }
 
-    /// `state` reported, in herdr's words or Rex's.
+    /// `state` shown, `idle` or `working`: the title herdr reads the
+    /// release's state from, or the state reported to Rex.
     fn report(&self, state: &str) {
+        let mut out = std::io::stdout().lock();
         match self {
-            Reporter::Herdr(pane) => pane.report(state),
+            Reporter::Herdr => {
+                let mark = if state == "working" {
+                    '\u{25d0}'
+                } else {
+                    '\u{2733}'
+                };
+                let _ = write!(out, "\x1b]0;{mark} Claude Code\x07");
+            }
             Reporter::Rex => {
-                let mut out = std::io::stdout().lock();
                 let _ = write!(out, "\x1b]7501;state={state}:app=claude-code\x1b\\");
-                let _ = out.flush();
             }
         }
+        let _ = out.flush();
     }
 
-    /// The turn's end reported: herdr reads the release's screen idle, and
-    /// the release reports `done` to Rex, kept until the next turn.
+    /// The turn's end shown: the release's idle title to herdr, and
+    /// `done` reported to Rex, kept until the next turn.
     fn ended(&self) {
         match self {
-            Reporter::Herdr(pane) => pane.report("idle"),
+            Reporter::Herdr => self.report("idle"),
             Reporter::Rex => self.report("done"),
-        }
-    }
-}
-
-/// The herdr pane the stand-in runs in, by `HERDR_PANE_ID`, and the herdr
-/// that runs it, by `HERDR_BIN_PATH`; none outside a herdr pane.
-struct Pane {
-    id: String,
-    herdr: PathBuf,
-}
-
-impl Pane {
-    fn here() -> Option<Pane> {
-        let id = std::env::var("HERDR_PANE_ID")
-            .ok()
-            .filter(|id| !id.is_empty())?;
-        let herdr = std::env::var_os("HERDR_BIN_PATH").filter(|bin| !bin.is_empty())?;
-        Some(Pane {
-            id,
-            herdr: herdr.into(),
-        })
-    }
-
-    /// The state reported to herdr as its reading of the pinned release's
-    /// screen gives it, with the pane's own `HERDR_*` left out, bounded at
-    /// five seconds.
-    fn report(&self, state: &str) {
-        let spawned = Command::new(&self.herdr)
-            .args(["pane", "report-agent", &self.id])
-            .args(["--source", "flume-stand-in", "--agent", "claude"])
-            .args(["--state", state])
-            .env_remove("HERDR_PANE_ID")
-            .env_remove("HERDR_TAB_ID")
-            .env_remove("HERDR_WORKSPACE_ID")
-            .env_remove("HERDR_ENV")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        let Ok(mut child) = spawned else {
-            say(&format!("herdr could not be told {state}"));
-            return;
-        };
-        let began = Instant::now();
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => return,
-                Ok(None) if began.elapsed() < Duration::from_secs(5) => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    say(&format!("herdr was not told {state} within five seconds"));
-                    return;
-                }
-            }
         }
     }
 }
@@ -661,7 +614,7 @@ struct Session {
     /// message's.
     records: u32,
     /// The herdr pane or the Rex block it runs in, if any, to which it
-    /// reports its state.
+    /// shows its state.
     reporter: Option<Reporter>,
     /// The binary the plugin's module names, where the session takes its
     /// deliveries itself: its environment names the three [`DELIVERS`] and
@@ -917,8 +870,8 @@ impl Session {
         Some(words.to_string())
     }
 
-    /// The state reported to herdr or Rex where the stand-in runs in a
-    /// herdr pane or a Rex block.
+    /// The state shown to herdr or Rex where the stand-in runs in a herdr
+    /// pane or a Rex block.
     fn report(&self, state: &str) {
         if let Some(reporter) = &self.reporter {
             reporter.report(state);

@@ -12,12 +12,13 @@
 //! (design 8; C.4). It begins at the effort `--effort` passes, and, for a
 //! word outside the pinned Claude Code's five, warns as that release warns
 //! and begins at its default (197, C.4). In a pane of a herdr server of
-//! the test's own it takes each prompt as the pinned herdr's `agent
-//! prompt` types it, its session kept open between a script's two runs,
-//! and reports its state, herdr reading it working while a turn runs and
-//! idle once it ends; and each start reads its own script by its stage and
-//! number from the folder `STAND_IN_SCRIPTS` names, keeping its log beside
-//! it (design 10; 37, 38, 53, 54; core.29).
+//! the test's own, started by herdr's agent start, it takes each prompt as
+//! the pinned herdr's `agent prompt` types it, its session kept open
+//! between a script's two runs, and shows its state by its title, herdr
+//! reading it working while a turn runs and idle once it ends, and no
+//! agent in the pane once its session ended; and each start reads its own
+//! script by its stage and number from the folder `STAND_IN_SCRIPTS`
+//! names, keeping its log beside it (design 10; 37, 38, 53, 54; core.29).
 
 use super::walk::*;
 use flume::host::process::listed;
@@ -246,16 +247,37 @@ fn until_it(_state: &str, holds: impl Fn() -> bool) {
     }
 }
 
+/// Waits until `holds` holds, read again each tenth of a second, for at
+/// most the family's limit, `weir_bounded::TRY_FOR`: a long limit, which
+/// herdr and the stand-in reach when stuck rather than slow, so the test
+/// fails there, naming the state awaited and what `seen` gives, in place
+/// of waiting for ever (a-gate-test-asserts-no-real-time-bound).
+fn within_the_limit(state: &str, holds: impl Fn() -> bool, seen: impl Fn() -> String) {
+    let began = std::time::Instant::now();
+    while !holds() {
+        assert!(
+            began.elapsed() < weir_bounded::TRY_FOR,
+            "{state}: not within {} seconds; {}",
+            weir_bounded::TRY_FOR.as_secs(),
+            seen()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 #[test]
 fn the_stand_in_under_herdr_takes_its_later_prompt_and_reports_its_state() {
-    // Design 10; 37, 38, 53, 54; core.29: started in a herdr pane with no
-    // prompt, as a terminal that types the prompt starts it, the stand-in
-    // reports itself idle; the first prompt, typed as flume's herdr profile
-    // sends one, a newline within it, makes the first run's acts, herdr
-    // reading it working while the run waits; once the turn ends herdr
-    // reads it idle and its session stays open for the second run; the
-    // second prompt makes the second run's acts, and the session then
-    // ends, herdr listing no agent in the pane.
+    // Design 10; 37, 38, 53, 54; core.29: started in a herdr pane by
+    // herdr's agent start with no prompt, as flume's herdr profile starts
+    // it, the stand-in shows itself idle by its title, and herdr, which
+    // finds its process, reads it so; the first prompt, typed as flume's
+    // herdr profile sends one, a newline within it, makes the first run's
+    // acts, herdr reading it working while the run waits; once the turn
+    // ends herdr reads it idle and its session stays open for the second
+    // run; the second prompt makes the second run's acts, and the session
+    // then ends, herdr listing no agent in the pane. The stand-in reports
+    // nothing by herdr's commands, as the pinned Claude Code reports
+    // nothing, so no report of its last moment keeps it in the pane.
     let server = HerdrServer::start("stand-in-herdr");
     let work = server.scratch.path("work");
     let home = server.scratch.path("account");
@@ -279,53 +301,72 @@ fn the_stand_in_under_herdr_takes_its_later_prompt_and_reports_its_state() {
         .to_string(),
     )
     .expect("the script");
-    let out = server.scratch.path("out");
-    let launcher = server.scratch.path("launcher");
-    std::fs::write(
-        &launcher,
-        format!(
-            "#!/bin/sh\nexport CLAUDE_CONFIG_DIR='{}' STAND_IN_SCRIPT='{}'\nexec '{}' > '{}' 2>&1\n",
-            home.display(),
-            script.display(),
-            bin.join("claude").display(),
-            out.display()
-        ),
-    )
-    .expect("the launcher");
+    let log = server.scratch.path("log");
+    // The pane's shell reads no startup file, as flume's herdr profile
+    // gives it one, so the stand-in stays first on its `PATH` as `claude`.
+    let shell = bin.join("shell");
+    std::fs::write(&shell, "#!/bin/sh\nexec /bin/sh -i\n").expect("the pane's shell");
     std::fs::set_permissions(
-        &launcher,
+        &shell,
         <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
     )
-    .expect("the launcher made runnable");
-    let pane = server.pane_in(&work);
-    server.herdr(&["pane", "run", &pane, &launcher.to_string_lossy()]);
-    let printed = || std::fs::read_to_string(&out).unwrap_or_default();
+    .expect("the pane's shell made runnable");
+    let path = std::path::PathBuf::from(format!("{}:/usr/bin:/bin", bin.display()));
+    let pane = server.pane_in(
+        &work,
+        &[
+            ("SHELL", &shell),
+            ("PATH", &path),
+            ("CLAUDE_CONFIG_DIR", &home),
+            ("STAND_IN_SCRIPT", &script),
+            ("STAND_IN_LOG", &log),
+        ],
+    );
+    server.start_agent(&pane, "stand-in", "claude", weir_bounded::TRY_FOR);
+    let printed = || std::fs::read_to_string(&log).unwrap_or_default();
     let reads = |state: &str| {
         let read = server.pane(&pane);
         read["agent"] == "claude" && read["agent_status"] == state
     };
-    until_it("the stand-in up and idle", || reads("idle"));
+    let seen = || {
+        format!(
+            "herdr reads {}; the stand-in printed:\n{}",
+            server.pane(&pane),
+            printed()
+        )
+    };
+    within_the_limit("the stand-in up and idle", || reads("idle"), seen);
     assert!(!printed().contains("took the prompt"), "{}", printed());
 
     server.prompt(&pane, "the first\nprompt");
-    // The stand-in reports working before it makes the run's acts, so
-    // herdr can read it working before first.txt is written: wait for
+    // The stand-in shows itself working before it makes the run's acts,
+    // so herdr can read it working before first.txt is written: wait for
     // both, which hold together while the run waits on the signal.
-    until_it("the first run working, its first act made", || {
-        reads("working") && work.join("first.txt").is_file()
-    });
+    within_the_limit(
+        "the first run working, its first act made",
+        || reads("working") && work.join("first.txt").is_file(),
+        seen,
+    );
     std::fs::write(&midway, "").expect("the signal");
-    until_it("the first turn ended", || {
-        printed().contains("the turn ended") && reads("idle")
-    });
+    within_the_limit(
+        "the first turn ended",
+        || printed().contains("the turn ended") && reads("idle"),
+        seen,
+    );
     assert!(!printed().contains("session ended"), "{}", printed());
     assert!(!work.join("second.txt").exists(), "{}", printed());
 
     server.prompt(&pane, "the second");
-    until_it("the session ended", || printed().contains("session ended"));
-    until_it("herdr listing no agent in the pane", || {
-        server.pane(&pane)["agent"].is_null()
-    });
+    within_the_limit(
+        "the session ended",
+        || printed().contains("session ended"),
+        seen,
+    );
+    within_the_limit(
+        "herdr listing no agent in the pane",
+        || server.pane(&pane)["agent"].is_null(),
+        seen,
+    );
     assert!(work.join("second.txt").is_file(), "{}", printed());
     let records = transcript_under(&home);
     let turns: Vec<&Value> = records

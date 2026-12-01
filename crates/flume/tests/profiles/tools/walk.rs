@@ -1160,6 +1160,13 @@ pub const HERDR_BOUND: Duration = Duration::from_secs(10);
 /// words where it refuses, or the bound named where it does not answer
 /// within it, the call then killed.
 pub fn herdr_within(command: &mut Command) -> Result<Value, String> {
+    herdr_bounded(command, HERDR_BOUND)
+}
+
+/// What the pinned herdr's call `command` answers within `bound`, as
+/// [`herdr_within`] gives it: for a call that itself waits, as herdr's
+/// agent start waits for its agent to be ready.
+pub fn herdr_bounded(command: &mut Command, bound: Duration) -> Result<Value, String> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1181,7 +1188,7 @@ pub fn herdr_within(command: &mut Command) -> Result<Value, String> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if began.elapsed() < HERDR_BOUND => {
+            Ok(None) if began.elapsed() < bound => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             _ => {
@@ -1189,7 +1196,7 @@ pub fn herdr_within(command: &mut Command) -> Result<Value, String> {
                 let _ = child.wait();
                 return Err(format!(
                     "herdr did not answer within {} seconds",
-                    HERDR_BOUND.as_secs()
+                    bound.as_secs()
                 ));
             }
         }
@@ -1308,17 +1315,23 @@ impl HerdrServer {
 
     /// herdr's answer to `args` on this server, within the bound.
     pub fn try_herdr(&self, args: &[&str]) -> Result<Value, String> {
+        self.try_herdr_for(args, HERDR_BOUND)
+    }
+
+    /// herdr's answer to `args` on this server, within `bound`.
+    pub fn try_herdr_for(&self, args: &[&str], bound: Duration) -> Result<Value, String> {
         let mut command = Command::new(pinned_herdr());
         for (name, _) in std::env::vars_os() {
             if name.to_string_lossy().starts_with("HERDR_") {
                 command.env_remove(name);
             }
         }
-        herdr_within(
+        herdr_bounded(
             command
                 .args(args)
                 .env("HERDR_SOCKET_PATH", &self.socket)
                 .env("HOME", self.scratch.path("home")),
+            bound,
         )
     }
 
@@ -1328,20 +1341,70 @@ impl HerdrServer {
             .unwrap_or_else(|words| panic!("herdr {}: {words}", args.join(" ")))
     }
 
-    /// A pane of a new workspace in `cwd`: its id.
-    pub fn pane_in(&self, cwd: &Path) -> String {
-        let made = self.herdr(&[
-            "workspace",
-            "create",
-            "--label",
-            "stand-in",
-            "--cwd",
-            &cwd.to_string_lossy(),
-        ]);
+    /// A pane of a new workspace in `cwd`, each of `env` set on its shell:
+    /// its id.
+    pub fn pane_in(&self, cwd: &Path, env: &[(&str, &Path)]) -> String {
+        let cwd = cwd.to_string_lossy();
+        let set: Vec<String> = env
+            .iter()
+            .map(|(name, value)| format!("{name}={}", value.display()))
+            .collect();
+        let mut args = vec!["workspace", "create", "--label", "stand-in", "--cwd", &cwd];
+        for each in &set {
+            args.extend(["--env", each]);
+        }
+        let made = self.herdr(&args);
         made["root_pane"]["pane_id"]
             .as_str()
             .unwrap_or_else(|| panic!("no pane in {made}"))
             .to_string()
+    }
+
+    /// The agent of `kind` started in `pane` by herdr's agent start under
+    /// `name`, with no argument, as flume's herdr profile starts one: once
+    /// the pane's shell shows its prompt, asked again while herdr answers
+    /// that the shell cannot yet take the line, and done once herdr finds
+    /// the program and reads it ready (95, 107). Each of the two waits is
+    /// held to `limit`, herdr's own waits within it by [`HERDR_BOUND`].
+    pub fn start_agent(&self, pane: &str, name: &str, kind: &str, limit: Duration) {
+        let timeout = limit.saturating_sub(HERDR_BOUND).as_millis().to_string();
+        self.try_herdr_for(
+            &[
+                "pane",
+                "wait-output",
+                pane,
+                "--source",
+                "visible",
+                "--regex",
+                r"\S",
+                "--timeout",
+                &timeout,
+            ],
+            limit,
+        )
+        .unwrap_or_else(|words| panic!("the pane's shell showed no prompt: {words}"));
+        let deadline = Instant::now() + limit;
+        loop {
+            let args = [
+                "agent",
+                "start",
+                name,
+                "--kind",
+                kind,
+                "--pane",
+                pane,
+                "--timeout",
+                &timeout,
+            ];
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.try_herdr_for(&args, left) {
+                Ok(_) => return,
+                Err(words) if words.contains("agent_start_input_failed") => {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                Err(words) => panic!("herdr agent start {name}: {words}"),
+            }
+        }
     }
 
     /// The pane as herdr reads it.
