@@ -27,11 +27,13 @@ serde_json = "1"
 # weir's four crates, the kind format, the engine that ticks a statechart
 # kind, the delivery form and the pack that holds a store of deliveries to
 # it, taken at one revision of weir's main, the four moved together by a
-# chore when weir changes (core.4, core.22, core.42).
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
-weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
-weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
-weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
+# chore when weir changes (core.4, core.22, core.42). The revision is
+# weir's main that holds `weir-schema`, the generator and check of a
+# store's schema, which flume-events takes at the same revision.
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
+weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
+weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
+weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
 # flume host's tokio edge (record 0082): its runtime, its timers, the
 # socket of the merge queue's resident and the signals that stop it; its
 # tasks tracked and cancelled by tokio-util's TaskTracker and

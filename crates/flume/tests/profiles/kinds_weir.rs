@@ -2177,6 +2177,73 @@ fn package_refused(kinds_dir: &Path, name: &str, version: u32) -> String {
     }
 }
 
+/// A statechart kind `<name>` at `version`, its one stage `build` naming
+/// `deliverable` and the prompt `prompts/build.md` (175; weir 94).
+fn charting(name: &str, version: u32, deliverable: &str) -> String {
+    format!(
+        "[kinds.{name}]\nversion = {version}\ntitle = \"Chart\"\nbranch = \"{name}\"\nlands = true\n\n\
+         [kinds.{name}.regions.stages]\ninitial = \"build\"\n\n\
+         [kinds.{name}.regions.stages.states.build]\nmachine = \"stage\"\n\
+         params = {{ agents = [{{}}], join = \"all\", deliverables = [\"{deliverable}\"], prompt = \"prompts/build.md\" }}\n\
+         transitions = [{{ when = {{ final = \"passed\" }}, to = \"passed\" }}, {{ when = {{ final = \"stopped\" }}, to = \"passed\" }}]\n\n\
+         [kinds.{name}.regions.stages.states.passed]\nfinal = true\n"
+    )
+}
+
+#[test]
+fn a_statechart_kinds_package_is_read_with_its_statechart() {
+    // `a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself`:
+    // a package holds a kind in either format, so a package whose one kind
+    // is a statechart kind reads with its statechart and each state's
+    // stage, its prompt read from within the package.
+    let scratch = Scratch::new("packaged-statechart");
+    let kinds_dir = scratch.path("kinds/acme");
+    write_package(
+        &kinds_dir,
+        "chart@1",
+        &charting("chart", 1, "commits"),
+        &[("prompts/build.md", "Build. {{brief}}")],
+    );
+    let package = match Weir.read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
+        PackageRead::Read { package } => package,
+        PackageRead::CouldNotRead { reason } => panic!("chart@1 could not be read: {reason}"),
+    };
+    assert_eq!(
+        (package.kind.name.as_str(), package.kind.version),
+        ("chart", 1)
+    );
+    let chart = package.kind.statechart.expect("chart@1's statechart");
+    let build = &chart.stages["stages.build"];
+    assert_eq!(build.deliverables, vec![Deliverable::Commits]);
+    assert_eq!(build.prompt.as_deref(), Some("Build. {{brief}}"));
+}
+
+#[test]
+fn a_plan_deliverable_is_read_as_one_flume_cannot_read() {
+    // `each-deliverable-is-one-of-seven-forms-read-where-it-lives`: weir
+    // reads `plan`, a form flume does not yet read, so the profile gives
+    // it as unreadable, spelled as written, and the launch refuses it.
+    let scratch = Scratch::new("packaged-plan");
+    let kinds_dir = scratch.path("kinds/acme");
+    write_package(
+        &kinds_dir,
+        "chart@1",
+        &charting("chart", 1, "plan"),
+        &[("prompts/build.md", "Plan. {{brief}}")],
+    );
+    let package = match Weir.read_package("acme", &kinds_dir.to_string_lossy(), "chart", 1) {
+        PackageRead::Read { package } => package,
+        PackageRead::CouldNotRead { reason } => panic!("chart@1 could not be read: {reason}"),
+    };
+    let chart = package.kind.statechart.expect("chart@1's statechart");
+    assert_eq!(
+        chart.stages["stages.build"].deliverables,
+        vec![Deliverable::Unreadable {
+            spelled: "plan".into()
+        }]
+    );
+}
+
 #[test]
 fn a_packages_hash_wherever_it_lies() {
     // 156; weir 90: one package copied to two directories, one reached
