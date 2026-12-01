@@ -286,9 +286,13 @@ impl Engine {
     }
 
     /// Drives `base`'s queue one round, once per repository and base in
-    /// this command however many places wait on it (125). True when the
-    /// round ran, so the place is read again.
+    /// this command however many places wait on it, and never in a
+    /// reaction to a change (125). True when the round ran, so the place
+    /// is read again.
     fn step_base(&self, queue: &dyn MergeQueue, repository: &str, base: &str) -> bool {
+        if self.reacting.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
         let first = crate::lock(&self.stepped).insert((repository.to_string(), base.to_string()));
         if !first {
             return false;

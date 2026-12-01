@@ -395,6 +395,10 @@ fn s5_a_slow_start(_: &()) -> Outcome {
     }
     world.host.advance(30);
     world.engine().settle(Some(&id));
+    // The first sending not received within 60 seconds, the settle after
+    // them sends it once more; no settle waits on a receipt.
+    world.host.advance(60);
+    world.engine().settle(Some(&id));
     let prompt = world.prompt(&id, &code).ok_or("no prompt")?;
     ensure_eq!(
         world.terminal.sent_to(&code),
@@ -418,6 +422,8 @@ fn a_terminal_that_cannot_send(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let (_, carried) = world.terminal.opened(&code).ok_or("not opened")?;
     ensure!(carried, "the start did not carry the prompt");
+    // The carried sending not received within 60 seconds.
+    world.host.advance(60);
     world.engine.settle(Some(&id));
     ensure_eq!(
         world.stage_state(&id, "code"),

@@ -764,7 +764,7 @@ fn asking(cli: Cli, env: &Env<'_>) -> Outcome {
                 code: relay::ask(&acting).map_err(crate::served::Unanswered::NoHost)?,
             });
         }
-        let line = crate::served::act(&acting)?;
+        let line = crate::served::act(&acting, hook.then_some(crate::served::HOOK_WITHIN))?;
         Ok(answered(&line, cli.json))
     };
     match ask() {
@@ -898,15 +898,29 @@ pub fn lane_of(acting: &crate::served::Acting) -> Option<String> {
     })
 }
 
-/// Whether the act of `acting` is a read, or a wait on a place, that
-/// flume host runs beside every place's task (design 7).
+/// Whether the act of `acting` is a read, a wait on a place, or an
+/// agent's ack, which writes its record alone, that flume host runs beside
+/// every place's task, so no ack waits behind an effect
+/// (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`;
+/// design 7).
 pub fn reads_alone(acting: &crate::served::Acting) -> bool {
     serde_json::from_value::<Cli>(acting.act.clone()).is_ok_and(|cli| {
         matches!(
             cli.command,
-            Command::List { .. } | Command::Prompt { .. } | Command::Wait { .. }
+            Command::List { .. }
+                | Command::Prompt { .. }
+                | Command::Wait { .. }
+                | Command::Ack { .. }
         )
     })
+}
+
+/// Whether the act of `acting` is an agent's ack, after which its place's
+/// task reads the agent again: its start acknowledged, or its words
+/// received.
+pub fn wakes_its_place(acting: &crate::served::Acting) -> bool {
+    serde_json::from_value::<Cli>(acting.act.clone())
+        .is_ok_and(|cli| matches!(cli.command, Command::Ack { .. }))
 }
 
 /// The caller `acting` names: the folder its command ran in and the

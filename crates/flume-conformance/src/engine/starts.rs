@@ -577,6 +577,10 @@ fn s43_a_prompt_left_typed(_: &()) -> Outcome {
     world.terminal.set_state(&code, AgentState::Waiting);
     world.terminal.leaves_next_typed(&code);
     world.settle(&id);
+    // Not received within 60 seconds, the settle after them clears what
+    // is left typed and sends it once more.
+    world.host.advance(60);
+    world.settle(&id);
     let prompt = world.prompt(&id, &code).ok_or("no prompt")?;
     ensure_eq!(
         world.terminal.sent_to(&code),

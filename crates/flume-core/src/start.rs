@@ -1166,7 +1166,7 @@ impl Engine {
         }
         match opened {
             Opened::Opened { .. } => {
-                self.send_prompt(id);
+                self.deliver(id, None);
                 Start::Opened(identity)
             }
             Opened::Held { screen } => {

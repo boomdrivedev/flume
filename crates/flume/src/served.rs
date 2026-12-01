@@ -260,11 +260,25 @@ pub fn settle(settling: &Settling) -> Result<(), String> {
     socket().and_then(|socket| settle_at(&socket, settling))
 }
 
+/// How long a hook of flume's plugins waits for its act's answer: under
+/// the 20 seconds its plugin gives it, so the agent goes on, the hook
+/// saying so, where none came
+/// (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
+pub const HOOK_WITHIN: Duration = Duration::from_secs(15);
+
 /// Asks the flume host answering on `socket` the command's act `acting`,
-/// holding the connection until its answer stands however long the act
-/// takes: the answer's line, or why none came (design 8).
-pub fn act_at(socket: &Path, acting: &Acting) -> Result<Value, Unanswered> {
-    let (mut lines, _writer) = acted_at(socket, acting)?;
+/// holding the connection until its answer stands, however long the act
+/// takes or within `within`: the answer's line, or why none came
+/// (design 8).
+pub fn act_at(
+    socket: &Path,
+    acting: &Acting,
+    within: Option<Duration>,
+) -> Result<Value, Unanswered> {
+    let (mut lines, writer) = acted_at(socket, acting)?;
+    writer
+        .set_read_timeout(within)
+        .map_err(|error| Unanswered::Lost(format!("bounding the read: {error}")))?;
     let line = lines
         .next()
         .ok_or_else(|| Unanswered::Lost("it closed the connection".into()))?
@@ -282,10 +296,11 @@ pub fn act_at(socket: &Path, acting: &Acting) -> Result<Value, Unanswered> {
     Ok(answer)
 }
 
-/// The command's act `acting`, asked of this host's flume host.
-pub fn act(acting: &Acting) -> Result<Value, Unanswered> {
+/// The command's act `acting`, asked of this host's flume host, its
+/// answer read within `within` where it gives one.
+pub fn act(acting: &Acting, within: Option<Duration>) -> Result<Value, Unanswered> {
     let socket = socket().map_err(Unanswered::NoHost)?;
-    act_at(&socket, acting)
+    act_at(&socket, acting, within)
 }
 
 /// The connection to the flume host answering on `socket` once its
@@ -488,21 +503,30 @@ impl Stores for CoreReads {
 impl Acts for CoreReads {
     async fn act(&self, acting: Acting) -> Value {
         let placed = acting.clone();
-        let (lane, alone) = tokio::task::spawn_blocking(move || {
+        let (lane, alone, wakes) = tokio::task::spawn_blocking(move || {
             (
                 crate::commands::lane_of(&placed),
                 crate::commands::reads_alone(&placed),
+                crate::commands::wakes_its_place(&placed),
             )
         })
         .await
-        .unwrap_or((None, false));
+        .unwrap_or((None, false, false));
         let core = self.core.clone();
         let work: crate::resident::Work =
             Box::new(move || crate::commands::act_sent(&acting, &*core));
         match (lane, alone) {
-            (_, true) => tokio::task::spawn_blocking(work)
-                .await
-                .unwrap_or_else(|error| ended(&error)),
+            (lane, true) => {
+                let answer = tokio::task::spawn_blocking(work)
+                    .await
+                    .unwrap_or_else(|error| ended(&error));
+                // An agent's ack wakes its place's task, which reads what
+                // the agent acknowledged (design 7).
+                if let Some(lane) = lane.filter(|_| wakes) {
+                    self.lanes.changed(&lane);
+                }
+                answer
+            }
             (Some(lane), false) => self.lanes.on_place(lane, work).await,
             (None, false) => self.lanes.on_host(work).await,
         }
@@ -832,11 +856,11 @@ fn document_line(answer: &str) -> Value {
     json!({ "document": document })
 }
 
-/// Writes `line` and a newline to the client.
 /// How long flume host waits for a command to hang up after its answer
 /// before it sends the act's signals (216).
 const HUNG_UP_WITHIN: Duration = Duration::from_secs(1);
 
+/// Writes `line` and a newline to the client.
 async fn send(writer: &mut tokio::net::unix::OwnedWriteHalf, line: &Value) -> Result<(), String> {
     let mut bytes = line.to_string().into_bytes();
     bytes.push(b'\n');
@@ -1130,7 +1154,7 @@ mod tests {
     async fn an_act_is_answered_once_its_answer_stands() {
         let served = served("act");
         let socket = served.socket.clone();
-        let answer = tokio::task::spawn_blocking(move || act_at(&socket, &acting()))
+        let answer = tokio::task::spawn_blocking(move || act_at(&socket, &acting(), None))
             .await
             .unwrap();
         assert_eq!(
@@ -1156,7 +1180,7 @@ mod tests {
             writeln!(writer, "{}", json!({ "version": "0", "protocol": 1 })).unwrap();
             lines.next();
         });
-        let answer = act_at(&socket, &acting());
+        let answer = act_at(&socket, &acting(), None);
         server.join().unwrap();
         let Err(unanswered @ Unanswered::Lost(_)) = answer else {
             panic!("{answer:?}");

@@ -648,7 +648,7 @@ fn opened_and_sent_under_a_watch(_: &()) -> Outcome {
         at,
         "the time the launch and the retry waited"
     );
-    world.host.advance(30);
+    world.host.advance(60);
     world.engine().settle_every(30);
     ensure_eq!(
         world.terminal.sent_to(&second).len(),

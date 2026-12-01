@@ -409,10 +409,15 @@ impl Engine {
 
     /// The reaction to the place's state: a settle of the place, which
     /// commits what it reads of the world and begins and runs each side
-    /// effect the state calls for; the keys of the effects left open, which
-    /// [`Engine::run_effect`] runs again (design 4, 7).
+    /// effect the state calls for, and drives no merge queue a round, which
+    /// the watch's settles and a caller's do; the keys of the effects left
+    /// open, which [`Engine::run_effect`] runs (design 4, 7).
     pub fn react(&self, place: &PlaceId) -> Vec<String> {
+        self.reacting
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         self.settle_place(place);
+        self.reacting
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         self.open_effects(place)
     }
 

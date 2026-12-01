@@ -147,6 +147,9 @@ pub struct Engine {
     /// The repositories and bases whose queue this command drove a round
     /// of, each at most once (125).
     stepped: Mutex<BTreeSet<(String, String)>>,
+    /// Whether the engine runs a reaction to a change, which drives no
+    /// merge queue a round: the watch's settles and a caller's do (125).
+    reacting: std::sync::atomic::AtomicBool,
     /// The host's deliveries as this engine last read or wrote them, and
     /// what they owe, kept while their version stands (43; core.15).
     reading: Mutex<deliveries::Reading>,
@@ -254,6 +257,7 @@ impl Engine {
             defaults,
             telemetry: Arc::new(flume_seams::telemetry::Off),
             stepped: Mutex::default(),
+            reacting: std::sync::atomic::AtomicBool::new(false),
             reading: Mutex::default(),
             materials: Mutex::default(),
             written: Mutex::default(),

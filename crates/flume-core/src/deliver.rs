@@ -26,29 +26,18 @@
 
 use crate::start::Starts;
 use crate::uncarried::{carries, uncarried, ENDED_FIRST, NOT_BY_THE_LIMIT, NOT_RECEIVED};
-use crate::{Commit, Engine, POLL, QUIET_LIMIT, RECEIVED_WITHIN};
+use crate::{Commit, Engine, QUIET_LIMIT, RECEIVED_WITHIN};
 use flume_seams::*;
 
 impl Engine {
     /// Moves the prompt of the start of the stage at `at`, else of the
-    /// current start, on as far as its agent allows, reading each sending
-    /// back within 60 seconds: a session of a statechart kind's stage among
-    /// them; true when the stage's state changed (30, 175).
+    /// current start, on as far as its agent allows now: a session of a
+    /// statechart kind's stage among them. A sending's receipt is read by
+    /// the reaction after it, which the agent's ack wakes, and never waited
+    /// on, so no place's task waits on a hook
+    /// (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
+    /// True when the stage's state changed (30, 175).
     pub(crate) fn deliver(&self, id: &PlaceId, at: Option<usize>) -> bool {
-        self.deliver_reading(id, at, true)
-    }
-
-    /// Sends the current start's prompt where its agent allows it now,
-    /// and leaves its receipt to the settles that follow; true when the
-    /// stage's state changed (6, 38).
-    pub(crate) fn send_prompt(&self, id: &PlaceId) -> bool {
-        self.deliver_reading(id, None, false)
-    }
-
-    /// Moves the prompt of the start of the stage at `at`, else of the
-    /// current start, on, waiting on a sending's receipt only where
-    /// `read_back`.
-    fn deliver_reading(&self, id: &PlaceId, at: Option<usize>, read_back: bool) -> bool {
         let mut sent = false;
         let mut read_again = false;
         loop {
@@ -190,13 +179,8 @@ impl Engine {
             let dialog = self.read_dialog(id, &start);
             let now = self.host.now();
             if let Some(last) = prompt.sendings.last() {
-                let waited = now.saturating_sub(*last);
-                if waited < RECEIVED_WITHIN {
-                    if !read_back {
-                        return sent;
-                    }
-                    self.host.sleep(POLL.min(RECEIVED_WITHIN - waited));
-                    continue;
+                if now.saturating_sub(*last) < RECEIVED_WITHIN {
+                    return sent;
                 }
                 if prompt.carried || prompt.sendings.len() >= 2 {
                     if dialog {
