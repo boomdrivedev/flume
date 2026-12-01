@@ -1744,3 +1744,49 @@ fn a_callers_acts_reach_the_core_through_the_binary() {
         .unwrap_or_default();
     assert!(reason.contains("ends where a person ran it"), "{refused}");
 }
+
+#[test]
+fn host_attach_refuses_a_host_toml_a_person_wrote() {
+    // "host.toml lies in flume's configuration folder"; design 10: the
+    // binary finds host.toml under $XDG_CONFIG_HOME/flume, refuses one a
+    // person wrote, naming it, and sends nothing, so the listener at the
+    // cloud's port takes no connection and the file is left as it is.
+    let host = Host::new("attach-person");
+    let file = host.scratch.path("config/flume/host.toml");
+    let written = "# the host's own notes\nhost_id = \"mine\"\n";
+    std::fs::write(&file, written).expect("a person's host.toml");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port on the loopback");
+    listener
+        .set_nonblocking(true)
+        .expect("the listener does not block");
+    let port = listener.local_addr().expect("the listener's port").port();
+    let cloud = format!("http://127.0.0.1:{port}");
+    let ran = host.flume(
+        &host.scratch.root,
+        &[
+            "host",
+            "attach",
+            "--cloud",
+            &cloud,
+            "ac-7f3a9c41d2e8b605",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(ran.code, 1, "{}", ran.text);
+    let reason = ran
+        .answer()
+        .refusal()
+        .map(str::to_string)
+        .unwrap_or_else(|| panic!("a refusal: {}", ran.text));
+    assert!(
+        reason.contains(&file.display().to_string()),
+        "{reason} names {}",
+        file.display()
+    );
+    assert!(
+        matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+        "the listener took a connection"
+    );
+    assert_eq!(std::fs::read_to_string(&file).expect("host.toml"), written);
+}
