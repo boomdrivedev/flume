@@ -2,7 +2,7 @@
 
 ## 1. Rust and weir
 
-- [ ] 1.1 `.prototools` and `rust-toolchain.toml` name Rust `1.99.1`, the least release that builds LiveStore's Rust client, and the comment beside each pin says so (design 11). Check: `sluice exec <base> -- moon run root:toolchain`.
+- [x] 1.1 `.prototools` and `rust-toolchain.toml` name Rust `1.99.1`, the least release that builds LiveStore's Rust client, and the comment beside each pin says so (design 11). Check: `sluice exec <base> -- moon run root:toolchain`.
 - [ ] 1.2 Each lint that Rust 1.99.1 adds is fixed in the crate where it fires, and none is allowed away (design 11). Check: `devenv shell -- lint`.
 - [ ] 1.3 `Cargo.toml` takes `weir-kinds`, `weir-engine`, `weir-delivery` and `weir-pack` at `1170d080929c3fc2471d14c8b3a00ac59cceaf5f`, the comment above them naming the revision as weir's main that holds `weir-schema`, and the core, the fakes and the suite follow what moved in those crates (design 11). Check: `sluice exec <base> -- moon run conformance:test`.
 - [ ] 1.4 The kinds profile follows what moved in `weir-kinds` at that revision. Check: `devenv shell -- cargo test -p flume --test profiles kinds_weir`.
