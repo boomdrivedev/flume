@@ -16,7 +16,3 @@
 ## 3. The lists of crates
 
 - [x] 3.1 `README.md`'s row of `crates/`, `CLAUDE.md`'s lists of projects and of the crates whose tests `moon run <crate>:test` runs, and the table of crates in `site/src/content/docs/architecture/overview.md` each name `flume-host-socket` (`host-socket`): the schema of flume host's socket, one folder for each version in weir's form, and the Rust that weir writes from it. None names a cloud's product or its hosting (design 5). Check: `sluice exec <base> -- moon run site:build`.
-
-## 4. The stand-in's going under herdr
-
-- [ ] 4.1 `stand_in::the_stand_in_under_herdr_takes_its_later_prompt_and_reports_its_state` passes under the gate's load, as it did not in main's `flume:tools` for #194: once the stand-in's session ends, herdr lists no agent in its pane. The pinned herdr, 0.9.5, holds the pane's agent for good where the stand-in's report reaches herdr within the detector's tick that reads the stand-in's exit, and where the stand-in releases the pane before herdr has read its exit (`design/research/herdr-agent-exit-2026-12-01.md`; design 10; core.29; `a-gate-test-asserts-no-real-time-bound`). Check: `sluice exec main -- moon run flume:tools`.
