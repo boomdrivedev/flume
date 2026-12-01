@@ -15,4 +15,4 @@
 
 ## 3. The lists of crates
 
-- [ ] 3.1 `README.md`'s row of `crates/`, `CLAUDE.md`'s lists of projects and of the crates whose tests `moon run <crate>:test` runs, and the table of crates in `site/src/content/docs/architecture/overview.md` each name `flume-host-socket` (`host-socket`): the schema of flume host's socket, one folder for each version in weir's form, and the Rust that weir writes from it. None names a cloud's product or its hosting (design 5). Check: `sluice exec <base> -- moon run site:build`.
+- [x] 3.1 `README.md`'s row of `crates/`, `CLAUDE.md`'s lists of projects and of the crates whose tests `moon run <crate>:test` runs, and the table of crates in `site/src/content/docs/architecture/overview.md` each name `flume-host-socket` (`host-socket`): the schema of flume host's socket, one folder for each version in weir's form, and the Rust that weir writes from it. None names a cloud's product or its hosting (design 5). Check: `sluice exec <base> -- moon run site:build`.
