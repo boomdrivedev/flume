@@ -12,6 +12,13 @@
 //! again after each settle and at each event in flume's state folder
 //! (flume-host-serves-status-and-its-subscription-on-its-socket).
 //!
+//! It leads flume's store of the host's drive, `flume_local`
+//! (each-tool-keeps-its-own-store-for-each-drive): it opens the store at
+//! its start and brings it into line with the held state at once, after
+//! each settle, at each event in flume's state folder and at each `store`
+//! ask, one run at a time
+//! (flume-host-brings-flumes-store-into-line-with-the-held-state).
+//!
 //! The core stays synchronous behind this tokio edge: a settle is built
 //! and run on tokio's blocking pool, and the edge decides when to ask
 //! again. The edge names no merge queue (core.1): what it subscribes to is
@@ -24,7 +31,7 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{watch, Notify};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::{sleep, sleep_until, Instant};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -171,6 +178,163 @@ impl Settles for Watch {
     }
 }
 
+/// A `store` ask of flume host's socket: where to answer with the store's
+/// document, `{"store": <id>, "places": [...]}`, as its JSON, or the words
+/// saying why the store gives none.
+pub type StoreAsk = oneshot::Sender<Result<String, String>>;
+
+/// How flume host leads flume's store of its drive.
+pub trait Keeps: Send + Sync + 'static {
+    /// Opens the store where it is not open; the words saying why it
+    /// cannot be.
+    fn open(&self) -> impl Future<Output = Result<(), String>> + Send;
+    /// One run bringing the open store into line with the held state: how
+    /// many commits it made, or the words of the refusal that stopped it.
+    fn keep(&self) -> impl Future<Output = Result<usize, String>> + Send;
+    /// The open store's document, as a `store` ask's answer gives it.
+    fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
+    /// Closes the store, where it is open.
+    fn close(&self) -> impl Future<Output = ()> + Send;
+}
+
+/// Leads flume's store until `stop` is cancelled: a run at once, then one
+/// at each move of `changed`, which moves after each settle and at each
+/// event in flume's state folder, and one at each `store` ask, which it
+/// answers once that run is done. One run is in flight at a time, and
+/// every move heard while one runs makes one more run after it. A store
+/// that cannot be opened is said in one line and opened again at the next
+/// run; a refused commit is one line of its own, and the next run tries
+/// again (flume-host-brings-flumes-store-into-line-with-the-held-state).
+pub async fn lead<K: Keeps>(
+    keeps: &K,
+    mut changed: watch::Receiver<u64>,
+    mut asks: mpsc::UnboundedReceiver<StoreAsk>,
+    stop: CancellationToken,
+    say: Say,
+) {
+    let mut unopened: Option<String> = None;
+    let mut due = true;
+    loop {
+        if due {
+            due = false;
+            changed.borrow_and_update();
+            keep_once(keeps, &mut unopened, &say).await;
+        }
+        tokio::select! {
+            _ = stop.cancelled() => break,
+            moved = changed.changed() => {
+                if moved.is_err() {
+                    break;
+                }
+                due = true;
+            }
+            asked = asks.recv() => {
+                let Some(answer) = asked else { continue };
+                changed.borrow_and_update();
+                keep_once(keeps, &mut unopened, &say).await;
+                let document = match &unopened {
+                    Some(why) => Err(why.clone()),
+                    None => keeps.document().await,
+                };
+                let _ = answer.send(document);
+            }
+        }
+    }
+    keeps.close().await;
+}
+
+/// One run of [`lead`]: the store opened where it is not, then brought
+/// into line, each failure said once in one line.
+async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say) {
+    match keeps.open().await {
+        Ok(()) => *unopened = None,
+        Err(why) => {
+            if unopened.as_ref() != Some(&why) {
+                say(&format!(
+                    "flume's store is not open: {why}; opened again at the next change"
+                ));
+            }
+            *unopened = Some(why);
+            return;
+        }
+    }
+    if let Err(why) = keeps.keep().await {
+        say(&format!("{why}; tried again at the next change"));
+    }
+}
+
+/// flume host's lead of the store of the host's drive, `flume_local`, in
+/// flume's state folder: LiveStore's store, which this process alone
+/// opens, brought into line by the core built afresh for each run on
+/// tokio's blocking pool.
+pub struct DriveLead {
+    build: Build,
+    state: std::path::PathBuf,
+    drive: tokio::sync::Mutex<Option<Arc<crate::profiles::drive::livestore::LiveStoreDrive>>>,
+}
+
+impl DriveLead {
+    pub fn new(build: Build, state: std::path::PathBuf) -> DriveLead {
+        DriveLead {
+            build,
+            state,
+            drive: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    async fn opened(&self) -> Option<Arc<crate::profiles::drive::livestore::LiveStoreDrive>> {
+        self.drive.lock().await.clone()
+    }
+}
+
+impl Keeps for DriveLead {
+    async fn open(&self) -> Result<(), String> {
+        let mut drive = self.drive.lock().await;
+        if drive.is_none() {
+            let id = flume_core::drive::store_id_of(flume_core::drive::LOCAL_DRIVE);
+            let opened =
+                crate::profiles::drive::livestore::LiveStoreDrive::open(&self.state, &id).await?;
+            *drive = Some(Arc::new(opened));
+        }
+        Ok(())
+    }
+
+    async fn keep(&self) -> Result<usize, String> {
+        let drive = self.opened().await.ok_or("flume's store is not open")?;
+        let build = self.build.clone();
+        tokio::task::spawn_blocking(move || {
+            let core = build()?;
+            core.keep_drive(&*drive).map(|committed| committed.len())
+        })
+        .await
+        .map_err(|error| format!("the store's run ended: {error}"))?
+    }
+
+    async fn document(&self) -> Result<String, String> {
+        let drive = self.opened().await.ok_or("flume's store is not open")?;
+        tokio::task::spawn_blocking(move || {
+            use flume_seams::DriveStore as _;
+            let places = drive.places()?;
+            serde_json::to_string(&serde_json::json!({
+                "store": drive.id(),
+                "places": places,
+            }))
+            .map_err(|error| error.to_string())
+        })
+        .await
+        .map_err(|error| format!("the store's read ended: {error}"))?
+    }
+
+    async fn close(&self) {
+        let Some(drive) = self.drive.lock().await.take() else {
+            return;
+        };
+        if let Ok(drive) = Arc::try_unwrap(drive) {
+            drive.close().await;
+        }
+    }
+}
+
 /// The file a resident holds its lock on, in flume's state folder, so a
 /// host runs one `flume host` at once (one-resident-per-tool).
 pub const LOCK: &str = "host.lock";
@@ -231,9 +395,24 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             .map_err(|words| say(&format!("{words}; status is read again only after a settle")))
             .ok();
         let tasks = TaskTracker::new();
+        let (store_asks, asked) = mpsc::unbounded_channel();
+        {
+            let lead_state = state.clone();
+            let lead_build = build.clone();
+            let changes = changed.subscribe();
+            let stop = stop.clone();
+            let say = say.clone();
+            tasks.spawn(async move {
+                let keeps = DriveLead::new(lead_build, lead_state);
+                lead(&keeps, changes, asked, stop, say).await;
+            });
+        }
         tasks.spawn(crate::served::serve(
             listener,
-            Arc::new(crate::served::CoreReads::new(build.clone())),
+            Arc::new(crate::served::CoreReads::with_store(
+                build.clone(),
+                store_asks,
+            )),
             following,
             stop.clone(),
             say.clone(),
@@ -354,6 +533,128 @@ mod tests {
             run(&settles, queue, MINUTE, changed, run_stop, quiet()).await
         });
         (stop, handle)
+    }
+
+    /// A store that counts its runs, opens only once `opens` lets it, and
+    /// says each run's commit refused while `refuses` does.
+    #[derive(Default)]
+    struct Kept {
+        runs: Mutex<usize>,
+        opens: Mutex<bool>,
+        refuses: Mutex<bool>,
+        said: Mutex<Vec<String>>,
+    }
+
+    impl Keeps for Arc<Kept> {
+        async fn open(&self) -> Result<(), String> {
+            if *self.opens.lock().unwrap() {
+                Ok(())
+            } else {
+                Err("another leader holds its lock".into())
+            }
+        }
+
+        async fn keep(&self) -> Result<usize, String> {
+            *self.runs.lock().unwrap() += 1;
+            // A run takes a moment, so a settle can be heard meanwhile.
+            sleep(Duration::from_secs(5)).await;
+            if *self.refuses.lock().unwrap() {
+                Err("flume's store refused the commit".into())
+            } else {
+                Ok(1)
+            }
+        }
+
+        async fn document(&self) -> Result<String, String> {
+            Ok(format!(
+                r#"{{"store":"flume_local","runs":{}}}"#,
+                self.runs()
+            ))
+        }
+
+        async fn close(&self) {}
+    }
+
+    impl Kept {
+        fn runs(&self) -> usize {
+            *self.runs.lock().unwrap()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_brings_the_store_into_line_at_start_and_after_each_settle() {
+        let settles = Counted::new(&[]);
+        let kept = Arc::new(Kept::default());
+        *kept.opens.lock().unwrap() = true;
+        let stop = CancellationToken::new();
+        let (changed, changes) = watch::channel(0u64);
+        let (asks, asked) = mpsc::unbounded_channel();
+        let said = kept.clone();
+        let say: Say = Arc::new(move |words| said.said.lock().unwrap().push(words.to_string()));
+        let leading = {
+            let kept = kept.clone();
+            let stop = stop.clone();
+            let say = say.clone();
+            tokio::spawn(async move { lead(&kept, changes, asked, stop, say).await })
+        };
+        let running = {
+            let settles = settles.clone();
+            let stop = stop.clone();
+            tokio::spawn(async move {
+                run(&settles, Driven::default(), MINUTE, changed, stop, quiet()).await
+            })
+        };
+        sleep(Duration::from_secs(1)).await;
+        // The run at its start began; the settle at once was heard while
+        // it ran, which makes one run more once it is done.
+        assert_eq!((settles.count(), kept.runs()), (1, 1), "at once");
+        sleep(Duration::from_secs(10)).await;
+        assert_eq!(kept.runs(), 2, "one run after the settle heard meanwhile");
+        sleep(MINUTE).await;
+        assert_eq!(
+            (settles.count(), kept.runs()),
+            (2, 3),
+            "after the backstop's settle"
+        );
+        // A store ask runs once more, then answers.
+        let (answer, answered) = oneshot::channel();
+        asks.send(answer).unwrap();
+        let document = answered.await.unwrap().unwrap();
+        assert_eq!(kept.runs(), 4, "the run a store ask makes");
+        assert!(document.contains(r#""runs":4"#), "{document}");
+        // A refused commit is one line of its own, tried again at the next.
+        *kept.refuses.lock().unwrap() = true;
+        sleep(MINUTE).await;
+        assert_eq!(kept.runs(), 5);
+        assert!(
+            kept.said
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|line| line.contains("refused the commit") && line.contains("tried again")),
+            "{:?}",
+            kept.said.lock().unwrap()
+        );
+        // A store that cannot be opened is said once, and runs nothing.
+        *kept.opens.lock().unwrap() = false;
+        *kept.refuses.lock().unwrap() = false;
+        sleep(MINUTE * 2).await;
+        assert_eq!(kept.runs(), 5, "no run of a store that is not open");
+        let unopened = kept
+            .said
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains("not open"))
+            .count();
+        assert_eq!(unopened, 1, "the store not opened, said once");
+        let (answer, answered) = oneshot::channel();
+        asks.send(answer).unwrap();
+        let refused = answered.await.unwrap().unwrap_err();
+        assert!(refused.contains("another leader"), "{refused}");
+        stop.cancel();
+        running.await.unwrap();
+        leading.await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]
