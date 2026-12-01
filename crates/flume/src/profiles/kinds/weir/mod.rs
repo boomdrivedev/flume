@@ -1235,8 +1235,13 @@ fn map_deliverable(deliverable: &weir_kinds::Deliverable) -> Deliverable {
         weir_kinds::Deliverable::Committed(path) => {
             Deliverable::CommittedReport { path: path.clone() }
         }
-        // A plan is a deliverable flume does not run, which a launch
-        // refuses naming it, as it refuses any it cannot read (4, 24).
+        // weir-kinds reads `plan`
+        // (a-deliverable-is-one-of-seven-spellings-plan-among-them), and
+        // flume reads no plan where it lives yet, departing from
+        // each-deliverable-is-one-of-seven-forms-read-where-it-lives: a
+        // launch refuses a stage that delivers one, naming it, as it
+        // refuses any deliverable it cannot read, and as it refused the
+        // kind when weir-kinds refused `plan`.
         weir_kinds::Deliverable::Plan => Deliverable::Unreadable {
             spelled: deliverable.to_string(),
         },
