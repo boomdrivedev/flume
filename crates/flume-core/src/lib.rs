@@ -19,6 +19,7 @@ mod chart;
 mod clues;
 mod deliver;
 pub mod deliveries;
+pub mod drive;
 mod end;
 mod ends;
 mod fixes;
