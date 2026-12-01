@@ -5,10 +5,13 @@ sidebar:
   order: 3
 ---
 
-flume keeps the live state of each place it runs on the host, as plain
-files, and nothing in any repository's content. A place's state goes
-when the place is tidied. Each account's spent time and reading, and
-each intent's affinity, is a document of the host's own beside them.
+flume keeps the state of each place it runs on the host, and nothing in
+any repository's content. A place's state is its events in flume's
+store and the tables they build, with the place's own folder and its
+materials beside them; no document holds a place. A place's state goes
+once the place is tidied and no end of it is pending. Each account's
+spent time and reading, and each intent's affinity, is a document of
+the host's own beside them.
 Everything else a reader needs, a stage's deliverable, a change's
 tasks, a submission's outcome, flume reads where it lives each time it
 is asked, and keeps no copy between asks.
@@ -21,9 +24,8 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
   kinds-lock.lock                   held while flume kinds lock reads and writes a lock of kinds
   flume.log                         a timed line per display hint or notice that did not go through
   places/
-    <place>.json                    the place's held state, one document, with its version
-    <place>.lock                    held while the document is written
-    <place>/                        the place's own folder
+    <id>/                           the place's own folder, by its id in flume's store
+      materials/<sha256>            what the place's events name by its digest: its location, its kind, its brief, its settings, a start's prompt
       made.jsonl                    what a stage's run made, a JSON line each
       claude/<identity>/            the plugin's record of one agent's start
         own-settings.json           the agent's own settings as the layers resolved them, which --settings names
@@ -38,7 +40,6 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
         ended                       the session ended
       printed/<identity>            a mark: this start's command was printed once
       herdr/<digest>/               a start's pane shell, and the link putting its program first on PATH
-    <place>@<time>.json             a tidied place's document, kept while an end of it is pending
   accounts/<pool>/<account>.json    an account's spent time and its reading
   intents/<digest>.json             an intent's affinity
   watch.json                        the host's watch: when a caller's newest flume settle --every began and ended, the command running it, and its bound
@@ -50,24 +51,31 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     sessions/<digest>.json          a recipient's pane, found by its name
   stores/<store>/                   flume's store, which flume host alone opens: flume_local
     eventlog.db                     the store's events, kept by LiveStore's leader
-    state<hash>.db                  the tables the events make: places, stages, questions, ends, offers, leases and controls
+    state<hash>.db                  the tables the events make: places, stages, ends, effects, requests, events, changes, offers, leases and controls
     leader.lock                     held while flume host has the store open
     client-id                       the store's client, made at its first opening
 ```
 
-`stores/` holds flume's store, `flume_local`, its events in the order
-flume made them and the places they make. flume
-host brings it into line with each place's held state, which stays the
-one record flume reads, so a person and a test can hold `flume store`
-against `flume status`. The store has no sync backend, and nothing of
-it leaves the host.
+`stores/` holds flume's store, `flume_local`: each place's events in
+the order flume made them, and the tables they build, which are the
+place's state. A place's first event is its launch's request. Then come
+the requests of its callers and its agents, each side effect begun
+before it acts and its outcome after, and what flume read of the world.
+flume host alone opens the store, and every command asks flume host,
+so `flume store` gives each place with its state and its events. The
+store has no sync backend, and nothing of it leaves the host.
 
-`<place>` is the place's location with its leading `/` dropped and
-each `/` written `%`, one file name per place. Each act on a place
-takes `<place>.lock`, reads the document's version, and writes a new
-document over it only at that version. So two commands acting on one
-place at once leave it as one or the other would have. A tidy removes
-the document and the folder together, `made.jsonl` with it.
+`<id>` is the place's id in flume's store, its trace's 32 hexadecimal
+digits, as `flume status --json` gives it in `store_id`. flume host
+decides each act on a place in the place's own task, against every
+event of the place committed before it. So two commands acting on one
+place at once leave it as one or the other would have. A material is
+written whole before the event that names it is committed, readable by
+the host's user alone (mode `0600`), and never changed, and flume reads
+one only where its bytes give its digest. A tidied place stays in the
+store while an end of it is pending; once none is, the place leaves the
+store, and its folder goes with it, its materials and `made.jsonl`
+among them.
 
 `own-settings.json` is one JSON object, the agent's own settings for
 its program as the layers resolved them, each key as its layer or its
@@ -494,7 +502,7 @@ the stream has none of is left out. Each place, by repository, then by
 
 | Field | |
 |---|---|
-| `place`, `repository` | the place's location, which a tidied place's document gives with when it was tidied, and its repository |
+| `place`, `repository` | the place's location, which a tidied place's state gives with when it was tidied, and its repository |
 | `name` | `<kind>--<name>` |
 | `kind` | `<kind>@<version>` |
 | `stage` | the stage the place's line names, without a repeating stage's group; left out for a place that is not live |

@@ -61,6 +61,24 @@ repository, such as `fix--the-parser-reads-tabs`.
 Words that name no command or flag exit `2`, with the usage on standard
 error. `flume wait` has exits of its own.
 
+**flume host.** Every command but `flume host` and `flume kinds lock`
+asks the host's [`flume host`](#flume-host) on its socket, which runs
+the act in its core and answers. The command sends its act as it read
+its words, with an id of the request's own, the folder it runs in, and
+the variables it reads, such as an agent's identity and secret for
+`flume needs`. flume host runs it where the command ran, so a place
+named by `<kind>--<name>` is the repository's the command runs in.
+Where no flume host answers, a command is refused, naming the socket
+and the host's service manager, with the exit `flume status` gives:
+it commits nothing, makes no worktree, branch or store, and starts no
+process. A hook of flume's plugins, `flume hook`, `flume ack started`,
+`flume ack received` and `flume settle --on-quiet`, exits `0` instead,
+says on its error stream that flume host did not answer, and does
+nothing; flume host reads that agent where it lives at its next settle.
+Where the connection ends before the answer, the command says that it
+does not know whether flume host took the request, and that `flume
+status` gives the place.
+
 **Settling first.** Every command that acts, `launch`, `message`,
 `hold`, `retry`, `stop`, `finish`, `drop`, `done`, `hibernate`,
 `resume`, `priority`, `tidy`, `wait`, `inbox` and `wake`, settles the
@@ -284,8 +302,8 @@ stage. Then come the parts that hold:
   holding work`, `kept holding a lock` or `kept holding work and a
   lock`; `kept while its agent runs`; `kept while its session runs`,
   while a process runs its conversation; or `kept unread`. A place removed
-  whose branch and document are still to go reads `being tidied`, and a
-  tidied place's document kept for an end pending reads `tidied`. A
+  whose branch and whose place in flume's store are still to go reads `being tidied`, and a
+  tidied place kept in flume's store for an end pending reads `tidied`. A
   place that landed or was dropped shows these only under `--all`; a
   place its caller declared done shows them always.
 
@@ -681,7 +699,11 @@ running, one on a host. It keeps watch over the host: it settles the
 places where something is pending at once, at each change it hears in
 the merge queue, and at least every `<bound>`, a minute by default.
 
-It serves status on a socket of its own, `host-<key>.sock` in
+It refuses to run, naming its store's folder and serving no socket,
+where flume's store does not open, as when another process holds that
+folder.
+
+It serves status, and each command's act, on a socket of its own, `host-<key>.sock` in
 `/tmp/flume-<uid>`, or in `$FLUME_USER_SCRATCH` where set, the key the
 first 10 hex digits of the SHA-1 of flume's state folder. Each line is
 one JSON object. A client says `{"hello":"<client>/<version>"}` and
@@ -696,20 +718,28 @@ Either ask may name a `place` by its location, and ask each place's
 `line`. Status is read again after each settle, after each change heard
 in the merge queue, and after each change of flume's state folder.
 
-A client may instead ask `{"ask":"store"}`: flume host brings flume's
-store into line, answers one `{"document": {"store": …, "places": […]}}`
-line, and closes the connection. Where its store is not open, as when
-another process holds its folder, the answer is `{"error": <words>}`
-naming why, and status still answers.
+A client may instead ask `{"ask":"store"}`: flume host answers one
+`{"document": {"store": …, "places": […]}}` line, as `flume store`
+prints it, and closes the connection.
+
+Or it asks a command's act, `{"ask":"act","request":"<id>","folder":"<path>","env":{…},"act":<the command>}`:
+flume host runs the act in the place's task, where the command ran and
+with the variables it sent, answers one `{"document": …}` line once the
+act's answer stands, and closes the connection. A hook's answer is
+`{"printed": <words>, "code": <exit>}`, the words it prints. A relay's
+act holds the connection: each line the client sends is the person's
+input, each line flume host sends is one the relay gives, and the
+answer's `document` line comes last.
 
 flume host leads flume's store, `flume_local`, which holds each place
-of the host. flume host opens it at its start and brings it into line
-with each place's held state at once, after each settle, after each
-change of flume's state folder and at each `store` ask, one run at a
-time. A run commits the events of each place on its own. A commit the
-store refuses is one line on flume host's standard error, naming the
-place; the run goes on with the next place, and the next run tries
-again.
+of the host as its events and the tables they build. It keeps one task
+for each place, which takes the place's acts, each change of its tables
+and each outcome of its side effects one at a time, so it decides each
+of the place's events against every one before it. A side effect runs
+beside the task, so a stop is decided while a readiness runs, and its
+outcome comes back to the task. A change of a place's tables wakes its
+task, whoever committed it. An act of no one place, and each settle of
+the watch, runs while no place's task does.
 
 ## `flume store`
 
@@ -718,17 +748,18 @@ flume store [--json]
 ```
 
 flume's store, as flume host leads it: the store's id, `flume_local`,
-and each place it holds. flume host brings the store into line before
-it answers. With or without `--json`, it prints the document:
+and each place its tables hold, with its state and its events in the
+order committed. With or without `--json`, it prints the document:
 
 ```json
-{"store": "flume_local", "places": [{"id": "0af7…", "launch": {…}, "phase": "live", "stages": […], "questions": […], "ends": […]}]}
+{"store": "flume_local", "places": [{"id": "0af7…", "state": {"place": {…}, "phase": "live", "stages": […], "ends": […]}, "events": [{"name": "v1.LaunchAsked", "event": {…}}, …]}]}
 ```
 
 Each place's `id` is its id in the store, the `store_id` that
-`flume status` gives it: its trace's 32 hexadecimal digits. The command
-builds no core and opens no store. Where no flume host answers on its socket, it is
-refused, naming the socket and the host's service manager.
+`flume status` gives it: its trace's 32 hexadecimal digits. Its first
+event is its launch's request. The command builds no core and opens no
+store. Where no flume host answers on its socket, it is refused, naming
+the socket and the host's service manager.
 
 ## `flume wait`
 
