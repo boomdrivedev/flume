@@ -316,7 +316,7 @@ launched, keeps no `chart` and no `session`.
 |---|---|
 | `$XDG_CONFIG_HOME/flume/config.toml` | the host's configuration ([configuration](/flume/reference/configuration/#the-hosts-configuration)) |
 | `$XDG_CONFIG_HOME/flume/sources/<source>.toml` | a source of kinds the host declares, which flume reads and never writes ([the host's sources](/flume/reference/configuration/#the-hosts-sources)) |
-| `$XDG_CONFIG_HOME/flume/host.toml` | the host's attachment to a cloud, which `flume host attach` writes and each tool of the host reads; it holds no secret ([`flume host attach`](/flume/reference/commands/#flume-host-attach)) |
+| `$XDG_CONFIG_HOME/flume/accounts/<account>/host.toml` | the host's attachment to one account of a cloud, one for each account, which `flume host attach` writes and each tool of the host reads; it holds no secret ([`flume host attach`](/flume/reference/commands/#flume-host-attach)) |
 | `$XDG_CONFIG_HOME/flume/flume.lock` | the host's lock of kinds, written by `flume kinds lock --host` ([the locks of kinds](/flume/reference/configuration/#the-locks-of-kinds)) |
 | `$XDG_DATA_HOME/flume/kinds/<source>/` | where a program that fetches a source's packages may put them, each at `<name>@<version>/`; flume reads them and never writes them |
 | `$XDG_DATA_HOME/flume/plugins/claude/<version>-<digest>/` | the Claude Code plugin flume hands its agents, written once per version and binary |
