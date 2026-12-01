@@ -22,7 +22,7 @@ mod window;
 
 pub use agent::FakeAgent;
 pub use change::FakeChange;
-pub use drive::FakeDriveStore;
+pub use drive::{mirror_with, mirrored, FakeDriveStore};
 pub use git::{FakeGit, FakeHistory};
 pub use host::{source_file, FakeHost, HOST_LOCK, SOURCES};
 pub use kinds::{kind_identity, package_dir, packaged, FakeKinds};

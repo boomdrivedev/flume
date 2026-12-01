@@ -1790,7 +1790,8 @@ fn store_asks_flume_host() {
     // The command-line spec's "Asked through the resident": a place
     // launched on a scratch host whose flume host runs is in flume's store
     // `flume_local` under the store_id status gives it, the store brought
-    // into line before the answer (each-tool-keeps-its-own-store-for-each-drive).
+    // with its state and its events in the order committed, the first its
+    // launch's request (each-tool-keeps-its-own-store-for-each-drive).
     let host = Host::new("store-asked");
     let repository = repository("store-asked", None);
     let kinds = kinds_file(&host, false);
@@ -1816,7 +1817,14 @@ fn store_asks_flume_host() {
     let places = document["places"].as_array().expect("the store's places");
     assert_eq!(places.len(), 1, "{document}");
     assert_eq!(places[0]["id"], json!(store_id), "{document}");
-    assert_eq!(places[0]["launch"]["kind"], json!("fix"), "{document}");
+    assert_eq!(
+        places[0]["state"]["place"]["kind"]["name"],
+        json!("fix"),
+        "{document}"
+    );
+    let events = places[0]["events"].as_array().expect("the place's events");
+    assert_eq!(events[0]["name"], json!("v1.LaunchAsked"), "{document}");
+    assert_eq!(events[0]["event"]["place"], json!(store_id), "{document}");
     // Without --json, the same document.
     let person = host.flume(&repository.dir, &["store"], &[]);
     assert_eq!(person.code, 0, "{}", person.text);
@@ -1858,10 +1866,10 @@ fn store_with_no_flume_host_is_refused() {
 }
 
 #[test]
-fn a_store_ask_names_a_store_another_holds() {
-    // The command-line spec's "A store that is not open": flume host runs
-    // while another process holds its store's folder, so the store ask is
-    // refused naming the folder, and status still answers.
+fn flume_host_refuses_a_store_another_holds() {
+    // The command-line spec's "A store that is not open": flume host
+    // starts while another process holds its store's folder, so it is
+    // refused naming the folder, and serves no socket.
     use std::os::fd::AsRawFd as _;
     let host = Host::new("store-held");
     let folder = host.state().join("stores/flume_local");
@@ -1878,14 +1886,132 @@ fn a_store_ask_names_a_store_another_holds() {
         0,
         "the test takes the store's lock"
     );
-    let repository = repository("store-held", None);
-    let store = host.flume(&repository.dir, &["store", "--json"], &[]);
-    assert_ne!(store.code, 0, "{}", store.text);
-    let reason = store.answer().refusal().expect("a refusal").to_string();
-    assert!(reason.contains(&folder.display().to_string()), "{reason}");
-    let status = host.flume(&repository.dir, &["status", "--json"], &[]);
-    assert_eq!(status.code, 0, "{}", status.text);
+    let output = host
+        .command(
+            Path::new(env!("CARGO_BIN_EXE_flume")),
+            &host.scratch.root,
+            &[],
+        )
+        .args(["host", "--every", "1h"])
+        .output()
+        .expect("flume host runs");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_ne!(output.status.code(), Some(0), "{said}");
+    assert!(said.contains(&folder.display().to_string()), "{said}");
+    let sockets: Vec<_> = std::fs::read_dir(&host.user)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".sock"))
+        .map(|entry| entry.path())
+        .collect();
+    assert!(sockets.is_empty(), "flume host left a socket: {sockets:?}");
     drop(lock);
+}
+
+#[test]
+fn a_retry_through_flume_host() {
+    // The command-line spec's "A retry through the socket": the retry
+    // asked of flume host, its answer the core's, printed by the command,
+    // and its request in flume's store.
+    let host = Host::new("retry-asked");
+    let repository = repository("retry-asked", None);
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        &repository.dir,
+        &[
+            "launch", "--kind", "change", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "change--one");
+    // The construct stage's agent ends with nothing delivered: its stage
+    // is lost once flume host settles it.
+    host.end_agent(&place, "construct", 1);
+    let settled = host.flume(&repository.dir, &["settle", "change--one", "--json"], &[]);
+    assert_eq!(settled.code, 0, "{}", settled.text);
+    let retried = answered(
+        &host.flume(
+            &repository.dir,
+            &["retry", "change--one", "--stage", "construct", "--json"],
+            &[],
+        ),
+        0,
+    );
+    assert_eq!(retried["acted"]["act"], "retry", "{retried}");
+    assert_eq!(retried["acted"]["place"], place.as_str(), "{retried}");
+    let person = host.flume(&repository.dir, &["status", "change--one"], &[]);
+    assert_eq!(person.code, 0, "{}", person.text);
+    assert!(person.text.contains("change--one"), "{}", person.text);
+    let store = host.flume(&repository.dir, &["store", "--json"], &[]);
+    let names: Vec<String> = store.json()["places"][0]["events"]
+        .as_array()
+        .expect("the place's events")
+        .iter()
+        .map(|event| event["name"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(
+        names.iter().filter(|name| *name == "v1.RetryAsked").count(),
+        1,
+        "{names:?}"
+    );
+    let retry = names.iter().position(|name| name == "v1.RetryAsked");
+    let stop = names.iter().position(|name| name == "v1.StopAsked");
+    assert!(
+        stop < retry,
+        "the stop's request before the retry's: {names:?}"
+    );
+}
+
+#[test]
+fn a_launch_with_no_flume_host_is_refused() {
+    // The command-line spec's "A launch with no flume host": refused
+    // naming the socket and the service manager, with the exit status
+    // gives for the same refusal, no worktree, branch or store's folder
+    // made.
+    let host = Host::new("launch-alone");
+    std::fs::create_dir_all(host.state()).expect("flume's state folder");
+    let repository = repository("launch-alone", None);
+    let kinds = kinds_file(&host, false);
+    let alone = |words: &[&str]| {
+        let output = host
+            .command(Path::new(env!("CARGO_BIN_EXE_flume")), &repository.dir, &[])
+            .env("FLUME_RECIPIENT", CALLER)
+            .args(words)
+            .output()
+            .expect("flume runs");
+        Ran {
+            text: String::from_utf8_lossy(&output.stdout).into_owned(),
+            code: output.status.code().unwrap_or(-1),
+        }
+    };
+    let launch = alone(&[
+        "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+    ]);
+    let reason = launch.answer().refusal().expect("a refusal").to_string();
+    assert!(
+        reason.contains(".sock") && reason.contains("service manager"),
+        "{reason}"
+    );
+    let status = alone(&["status", "--json"]);
+    assert!(status.answer().refusal().is_some(), "{}", status.text);
+    assert_eq!(launch.code, status.code, "the exit status gives");
+    assert_ne!(launch.code, 0);
+    assert!(
+        !Path::new(&host.place_of(&repository, "fix--one")).exists(),
+        "a worktree was made"
+    );
+    let branches = git(&repository.dir, &["branch", "--list", "fix/*"]);
+    assert!(branches.trim().is_empty(), "a branch was made: {branches}");
+    assert!(
+        !host.state().join("stores").exists(),
+        "a store's folder was made"
+    );
 }
 
 /// Takes an exclusive lock on the open file `fd` without waiting.

@@ -497,3 +497,80 @@ async fn a_commit_tells_of_its_place() {
     drop(changes);
     close(drive).await;
 }
+
+/// A store of the profile's in a scratch folder of its own, gone with it.
+struct Mirror {
+    drive: Arc<LiveStoreDrive>,
+    _scratch: Scratch,
+}
+
+impl DriveStore for Mirror {
+    fn id(&self) -> &str {
+        self.drive.id()
+    }
+    fn commit(&self, events: &[Event]) -> Result<(), String> {
+        self.drive.commit(events)
+    }
+    fn place(&self, place: &str) -> Result<Option<HeldState>, String> {
+        self.drive.place(place)
+    }
+    fn places(&self) -> Result<Vec<HeldState>, String> {
+        self.drive.places()
+    }
+    fn at(&self, location: &str) -> Result<Option<String>, String> {
+        self.drive.at(location)
+    }
+    fn events(&self, place: &str) -> Result<Vec<Event>, String> {
+        self.drive.events(place)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_engines_scenarios_read_the_same_through_the_profile() {
+    // design 9: every event the engine commits in its scenarios of a
+    // place's machine, its held state and its tidies committed through the
+    // profile too, and each place it names read there as the fold reads it.
+    use flume_conformance::engine;
+    let runtime = Handle::current();
+    let tasks = TaskTracker::new();
+    let opening = tasks.clone();
+    let disagreed = blocking(move || {
+        flume_fakes::mirror_with(Some(Arc::new(move || {
+            let scratch = Scratch::new("drive-mirror");
+            let drive = runtime
+                .block_on(open(
+                    &scratch.path("state/flume"),
+                    &opening,
+                    CancellationToken::new(),
+                ))
+                .expect("the mirror opens");
+            Arc::new(Mirror {
+                drive,
+                _scratch: scratch,
+            }) as Arc<dyn DriveStore>
+        })));
+        for (area, scenarios) in [
+            ("place machine", engine::place_machine::scenarios()),
+            ("held state", engine::held_state::scenarios()),
+            ("tidying", engine::tidying::scenarios()),
+        ] {
+            pass_all(area, &scenarios, || ());
+        }
+        flume_fakes::mirror_with(None);
+        flume_fakes::mirrored()
+    })
+    .await;
+    assert!(
+        disagreed.is_empty(),
+        "{} disagreements:\n{}",
+        disagreed.len(),
+        disagreed
+            .iter()
+            .take(20)
+            .map(|line| line.chars().take(1500).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    tasks.close();
+    tasks.wait().await;
+}

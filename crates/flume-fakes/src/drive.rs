@@ -1,8 +1,34 @@
 use crate::{lock, Log};
 use flume_events::schema::check;
 use flume_seams::{DriveStore, Event, HeldState, Phase};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+/// What makes the store each fake drive store made on this thread mirrors
+/// its commits to.
+type Mirrors = Arc<dyn Fn() -> Arc<dyn DriveStore> + Send + Sync>;
+
+thread_local! {
+    static MIRRORS: RefCell<Option<Mirrors>> = const { RefCell::new(None) };
+    static MIRRORED: RefCell<Vec<String>> = const { RefCell::new(vec![]) };
+}
+
+/// Each fake drive store made on this thread from now mirrors each commit
+/// it takes to a store `make` gives it, and holds each place the commit
+/// names in that store equal to its own fold of the place; where `make`
+/// is none, none mirrors. A profile's test runs the engine's scenarios
+/// through it, so the profile's tables meet every event the engine makes
+/// (design 9).
+pub fn mirror_with(make: Option<Mirrors>) {
+    MIRRORS.with(|mirrors| *mirrors.borrow_mut() = make);
+}
+
+/// Each way a mirror disagreed with the fold on this thread since the
+/// last call: a commit it refused, or a place it gave otherwise.
+pub fn mirrored() -> Vec<String> {
+    MIRRORED.with(|mirrored| std::mem::take(&mut *mirrored.borrow_mut()))
+}
 
 /// The id of the store the fake is unless a test names another.
 const LOCAL: &str = "flume_local";
@@ -24,6 +50,8 @@ pub struct FakeDriveStore {
     before_commit: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     /// Acts run once, inside the next read of every place.
     during_places: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    /// The store each commit taken is mirrored to, where a test asked.
+    mirror: Option<Arc<dyn DriveStore>>,
     pub log: Log,
 }
 
@@ -88,8 +116,36 @@ impl FakeDriveStore {
             state: Mutex::default(),
             before_commit: Mutex::default(),
             during_places: Mutex::default(),
+            mirror: MIRRORS.with(|mirrors| mirrors.borrow().as_ref().map(|make| make())),
             log: Log::default(),
         }
+    }
+
+    /// The commit `events`, taken, made in the mirror too, and each place
+    /// it names held equal there to the fold.
+    fn mirror(&self, events: &[Event]) {
+        let Some(mirror) = &self.mirror else {
+            return;
+        };
+        let mut disagreed = vec![];
+        let names: Vec<&str> = events.iter().map(Event::name).collect();
+        match mirror.commit(events) {
+            Err(why) => disagreed.push(format!("the mirror refused {names:?}: {why}")),
+            Ok(()) => {
+                let places: BTreeSet<&str> = events.iter().filter_map(Event::place).collect();
+                for place in places {
+                    let folded = HeldState::of(&lock(&self.state).of(place));
+                    match mirror.place(place) {
+                        Ok(read) if read == folded => {}
+                        Ok(read) => disagreed.push(format!(
+                            "after {names:?} the mirror gives the place {place} as {read:?} and the fold as {folded:?}"
+                        )),
+                        Err(why) => disagreed.push(format!("the mirror's place {place}: {why}")),
+                    }
+                }
+            }
+        }
+        MIRRORED.with(|mirrored| mirrored.borrow_mut().extend(disagreed));
     }
 
     /// `act` runs once, inside the next read of every place, before the
@@ -206,6 +262,8 @@ impl DriveStore for FakeDriveStore {
             Some(words) => Err(words),
             None => {
                 state.events.extend(events.iter().cloned());
+                drop(state);
+                self.mirror(events);
                 Ok(())
             }
         }

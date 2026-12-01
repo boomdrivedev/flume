@@ -595,7 +595,7 @@ fn place_statements(event: &Event, log: Seq) -> Made {
                 .to_string();
             let phase = serde_json::json!({ "making": { "by": launched.by } });
             made.push(guarded(
-                r#"insert into "places" ("id", "location", "record", "phase", "readiness",
+                r#"insert or ignore into "places" ("id", "location", "record", "phase", "readiness",
                      "current", "submission", "failures", "priority", "shown", "role", "holds",
                      "waiting", "stall_after", "unwoken", "moves", "unsettled", "uncarried",
                      "terminals", "forecast", "fixes", "trace", "waits", "chart")
@@ -621,7 +621,7 @@ fn place_statements(event: &Event, log: Seq) -> Made {
             for (index, stage) in stages.iter().enumerate() {
                 let stage = flume_seams::StageHeld::not_reached(stage.as_str().unwrap_or_default());
                 made.push(guarded(
-                    r#"insert into "stages" ("place", "idx", "stage") select ?, ?, ? where 1"#,
+                    r#"insert or ignore into "stages" ("place", "idx", "stage") select ?, ?, ? where 1"#,
                     vec![text(&place), number(index as i64), json(&stage)?],
                 ));
             }
@@ -631,7 +631,7 @@ fn place_statements(event: &Event, log: Seq) -> Made {
     if name != "v1.PlaceRemoved" {
         if let Some(end) = &head.end {
             made.push(guarded(
-                r#"insert into "ends" ("place", "end_key", "seq", "end_held")
+                r#"insert or ignore into "ends" ("place", "end_key", "seq", "end_held")
                    select ?, ?, ?, ? where 1"#,
                 vec![
                     text(&place),
@@ -665,7 +665,7 @@ fn place_statements(event: &Event, log: Seq) -> Made {
                     .and_then(|key| key.as_str().map(str::to_string))
                     .unwrap_or_default();
                 made.push(guarded(
-                    r#"insert into "effects" ("place", "effect_key", "act", "begun")
+                    r#"insert or ignore into "effects" ("place", "effect_key", "act", "begun")
                        select ?, ?, ?, ? where 1"#,
                     vec![text(&place), text(&key), json(&act)?, number(at)],
                 ));
@@ -680,7 +680,7 @@ fn place_statements(event: &Event, log: Seq) -> Made {
         }
         if let Some(request) = &head.request {
             made.push(guarded(
-                r#"insert into "requests" ("place", "request", "event_name")
+                r#"insert or ignore into "requests" ("place", "request", "event_name")
                    select ?, ?, ? where 1"#,
                 vec![text(&place), text(request), text(name)],
             ));
@@ -757,7 +757,7 @@ fn parts_statements(
             };
             made.push(guarded(
                 &format!(
-                    r#"insert into "stages" ("place", "idx", "stage")
+                    r#"insert or ignore into "stages" ("place", "idx", "stage")
                        select ?, ?, {since}
                        where ? = (select count(*) from "stages" where "place" = ?)"#
                 ),
@@ -821,7 +821,7 @@ fn parts_statements(
         for (n, end) in ends.iter().enumerate() {
             let key = end.of.key();
             made.push(guarded(
-                r#"insert into "ends" ("place", "end_key", "seq", "end_held")
+                r#"insert or ignore into "ends" ("place", "end_key", "seq", "end_held")
                    select ?, ?, ?, ? where 1"#,
                 vec![
                     text(place),

@@ -574,3 +574,49 @@ fn with_no_flume_host_the_stop_leaves_no_process() {
     assert_eq!(decision(&ran), None, "the stop let through");
     assert!(!left, "the Stop hook left a process running");
 }
+
+#[test]
+fn a_start_hook_with_no_flume_host_exits_0() {
+    // command-line, "A start hook with no flume host": each hook of the
+    // plugin's that asks flume host goes on where none answers, exiting 0,
+    // its error stream naming flume host, and nothing made of flume's
+    // store.
+    let host = Host::new("hook-alone");
+    std::fs::create_dir_all(host.path("state/flume")).expect("flume's state folder");
+    let env = [
+        ("FLUME_AGENT", "flume:0a1b2c3d4e5f:fix--one:code:1"),
+        ("FLUME_SECRET", "a secret"),
+        ("FLUME_PLACE", "/nowhere/places/fix--one"),
+        ("FLUME_STAGE", "code"),
+    ];
+    for words in [
+        vec![
+            "ack",
+            "started",
+            "--session",
+            "a1b2",
+            "--transcript",
+            "/nowhere/a1b2.jsonl",
+            "--plugin-version",
+            "1",
+        ],
+        vec!["ack", "received", "--digest", "d1"],
+        vec!["hook", "session-start"],
+        vec!["settle", "--on-quiet", "/nowhere/places/fix--one"],
+    ] {
+        let output = host
+            .command(&env)
+            .args(&words)
+            .stdin(Stdio::null())
+            .output()
+            .expect("flume runs");
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{words:?}: {said}");
+        assert!(said.contains("flume host"), "{words:?}: {said}");
+        assert!(output.stdout.is_empty(), "{words:?} printed");
+    }
+    assert!(
+        !host.path("state/flume/stores").exists(),
+        "a store's folder was made"
+    );
+}
