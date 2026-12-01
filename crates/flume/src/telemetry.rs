@@ -188,7 +188,11 @@ static HELD: OnceLock<Arc<Held>> = OnceLock::new();
 pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
     HELD.get_or_init(|| {
         let env: Vec<(String, String)> = std::env::vars().collect();
-        Arc::new(Held::new(Chosen::choose(table, &host_name(), &env)))
+        Arc::new(Held::new(Chosen::choose(
+            table,
+            &crate::host::machine_name(),
+            &env,
+        )))
     })
     .clone()
 }
@@ -552,19 +556,6 @@ pub fn scrub(words: &str) -> String {
         rest = &rest[end..];
     }
     scrubbed
-}
-
-/// The host's own name, as the resource's `host.name` gives it.
-fn host_name() -> String {
-    let mut buffer = [0u8; 256];
-    // SAFETY: the buffer is writable for its whole length, and gethostname
-    // writes at most that many bytes.
-    let read = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-    if read != 0 {
-        return String::new();
-    }
-    let end = buffer.iter().position(|byte| *byte == 0).unwrap_or(0);
-    String::from_utf8_lossy(&buffer[..end]).into_owned()
 }
 
 /// Runs `future` on this thread to its end: the exporters' futures send
