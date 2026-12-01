@@ -49,6 +49,10 @@ in
     # held byte for byte to what it writes by flume-events' test
     # (each-stores-events-have-one-schema-and-one-generator).
     "crates/flume-events/src/generated/*"
+    # The Rust that weir's generator writes from the schema of flume host's
+    # socket, held byte for byte to what it writes by flume-host-socket's
+    # test (each-stores-events-have-one-schema-and-one-generator).
+    "crates/flume-host-socket/src/generated/*"
     # The files the flake's module renders, compared byte for byte by
     # nix:test (nix/tests/file.nix) and read whole by flume:test.
     "nix/tests/files/**"
