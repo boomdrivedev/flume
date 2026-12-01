@@ -192,4 +192,4 @@ CI, and SHALL end the Worker whether its tests pass or fail.
 #### Scenario: An attach to the local stage
 
 - **WHEN** `flume:cloud` runs with `FLUME_CLOUD_TREE` naming a checkout of the cloud's main
-- **THEN** the attach answers `attached` naming the drive that the member made, the Account that the member reads names the host, and the host's key is given a sync token for flume's store of that drive
+- **THEN** the attach answers `attached` naming the drive that the member made, the Account that the member reads names the host, and the host's key is given a sync token for the cloud's `test` store of that drive

@@ -157,7 +157,10 @@ fn an_attach_to_the_local_stage() {
         "the Account does not name the host {host}: {view}"
     );
 
-    let store_id = format!("flume_{drive}");
+    // The store of the drive that the cloud speaks, as the attachment
+    // crate's own proof asks: the cloud speaks flume's own store only once
+    // its schema is pinned (design 11).
+    let store_id = format!("test_{drive}");
     let words = words().expect("the words of host calls version 1");
     let token = sync_token(
         &words,

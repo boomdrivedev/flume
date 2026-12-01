@@ -301,7 +301,11 @@ attaches a scratch host through the module's function, with the real
 `Worker`, a store in memory and the machine `studio`, and prints the
 answer's JSON. It asserts that the answer is `attached` and names
 `atlas`, that `GET /api/account` as the member names the host, and that
-weir's `sync_token` gives the host's key a token for `flume_<drive>`.
+weir's `sync_token` gives the host's key a token for `test_<drive>`, as
+weir's own `attach:cloud` asks. That proves the host's key is given a
+sync token for a store of its drive. The cloud speaks the `test` store
+alone, and speaks flume's own store only once C3 pins its schema, a
+later change of wave 1, so the proof asks for the `test` store.
 
 `flume:cloud` runs the script, in no layer, never cached and never run in
 CI, with a comment above it that says why: it needs a checkout of a
