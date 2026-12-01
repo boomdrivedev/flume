@@ -2,21 +2,24 @@
 
 ## Purpose
 
-Attaches a host to a cloud by an attach code that the cloud's page
-shows: `flume host attach` checks the host, registers its key with the
-code, writes `host.toml` and exits, and the host's tools read the
-attachment from that one file (a-host-has-no-runner).
+Attaches a host to an account of a cloud by an attach code that the
+cloud's page shows: `flume host attach` checks the host, registers a key
+of the host's with the code, writes that account's `host.toml` and
+exits. A host is attached to each account it is given a code for, each
+through a `host.toml` and a key of its own, and the host's tools read
+each attachment from its file (a-host-has-no-runner;
+each-account-takes-its-work-from-the-control-plane-it-names).
 
 ## ADDED Requirements
 
 ### Requirement: host attach takes the cloud's address and a code
 
 `flume host attach --cloud <address> <code>` SHALL attach the host to the
-cloud at `<address>` by the attach code `<code>`, and SHALL take
-`--new-key` and `--json` as its only options. `flume host` with no
-subcommand SHALL run the host's resident as before. A missing address or
-code, an option the command does not take, or `--every` given with
-`attach`, SHALL be a usage error that exits 2 and sends nothing
+account of the attach code `<code>` at the cloud at `<address>`, and
+SHALL take `--new-key` and `--json` as its only options. `flume host`
+with no subcommand SHALL run the host's resident as before. A missing
+address or code, an option the command does not take, or `--every` given
+with `attach`, SHALL be a usage error that exits 2 and sends nothing
 (flume-host-attach-takes-json-and-exits-0-1-or-2).
 
 #### Scenario: No code
@@ -31,33 +34,26 @@ code, an option the command does not take, or `--every` given with
 
 ### Requirement: The host is checked before the code is sent
 
-Before it sends the code, the command SHALL check that the address is a
-cloud's origin; that `host.toml` is missing or was written by an attach,
-and reads where it is there; that the folder of `host.toml` is there or
-is made; that the host has a credential store, and the key kept or made
-reads back from it; and that the machine has a name. A failed check
-SHALL be refused, naming what failed, and the cloud SHALL take no call
-(an-enrollment-checks-the-host-before-it-sends-the-token).
+Before it sends the code, the command SHALL check, in order, the
+address, each account's `host.toml`, the folder of the accounts, the
+host's credential store and the machine's name. A failed check SHALL be
+refused, naming what failed; the cloud SHALL take no call, and no key
+SHALL be kept (an-enrollment-checks-the-host-before-it-sends-the-token).
 
 #### Scenario: A host.toml that a person wrote
 
-- **WHEN** `host.toml` holds text that does not begin with the attach's line, and an attach runs
+- **WHEN** an account's `host.toml` holds text that does not begin with the attach's line, and an attach runs
 - **THEN** it is refused naming the file, the cloud takes no call, and the file is unchanged
 
 #### Scenario: A host.toml of the attach's that does not read
 
-- **WHEN** `host.toml` begins with the attach's line and names no `host_id`, and an attach runs
+- **WHEN** an account's `host.toml` begins with the attach's line and names no `host_id`, and an attach runs
 - **THEN** it is refused naming the file and `host_id`, and the cloud takes no call
 
 #### Scenario: An address that is no origin
 
 - **WHEN** an attach runs with `--cloud not-an-origin`
 - **THEN** it is refused naming the address, the cloud takes no call, and no key is kept
-
-#### Scenario: A credential store that gives back no key
-
-- **WHEN** the host's credential store keeps a key without error and then gives back none, and an attach runs
-- **THEN** it is refused naming the store, and the cloud takes no call
 
 #### Scenario: No credential store
 
@@ -67,69 +63,132 @@ SHALL be refused, naming what failed, and the cloud SHALL take no call
 #### Scenario: A machine with no name
 
 - **WHEN** an attach runs where the machine's name is empty
-- **THEN** it is refused saying the machine has no name, and the cloud takes no call
+- **THEN** it is refused saying the machine has no name, the cloud takes no call, and no key is kept
 
-### Requirement: host.toml lies in flume's configuration folder
+### Requirement: Each account's host.toml lies in flume's configuration folder
 
-The command SHALL keep the host's attachment at
-`$XDG_CONFIG_HOME/flume/host.toml`, or at `$HOME/.config/flume/host.toml`
-where `XDG_CONFIG_HOME` names no absolute folder, as flume finds its
-configuration file, and SHALL name the host's key by that path.
+The command SHALL keep the host's attachment to each account at
+`$XDG_CONFIG_HOME/flume/accounts/<account>/host.toml`, or under
+`$HOME/.config/flume/accounts` where `XDG_CONFIG_HOME` names no absolute
+folder, the folder named by the account's id, and SHALL name each
+account's key by that file's path
+(a-hosts-attachment-lies-in-flumes-configuration-folder;
+a-hosts-key-is-kept-under-the-path-of-its-host-toml).
 
 #### Scenario: The command run as its own process
 
-- **WHEN** the built binary runs `flume host attach --cloud http://127.0.0.1:<port> <code> --json` as a process, with `XDG_CONFIG_HOME` naming a scratch folder whose `flume/host.toml` a person wrote, and a listener held at the port
-- **THEN** it prints a `refused` answer naming `<scratch folder>/flume/host.toml`, exits 1, the listener takes no connection, and the file is unchanged
+- **WHEN** the built binary runs `flume host attach --cloud http://127.0.0.1:<port> <code> --json` as a process, with `XDG_CONFIG_HOME` naming a scratch folder whose `flume/accounts/acct-1/host.toml` a person wrote, and a listener held at the port
+- **THEN** it prints a `refused` answer naming `<scratch folder>/flume/accounts/acct-1/host.toml`, exits 1, the listener takes no connection, and the file is unchanged
 
-### Requirement: The attach writes host.toml and nothing else
+### Requirement: An account's id names one folder
 
-Once the cloud attaches the host, the command SHALL write `host.toml`
-whole: the attach's line, the host's id, its account, the cloud's origin
-and each drive that the cloud gave. It SHALL keep each top-level key of a
-tool's own that the file it replaces held. It SHALL write no other file
-and start no process (flume-host-attach-writes-only-host-toml;
+An account's id that is one name of letters, digits, `-` and `_` SHALL
+name its folder under the accounts' folder. Any other id SHALL name no
+folder, and the attach SHALL be refused as a file that was not written.
+
+#### Scenario: An id that names no folder
+
+- **WHEN** the folder of an account is asked for the ids `..`, `a/b`, `a.b` or the empty id
+- **THEN** each is refused, and `acct_7-Z` names `accounts/acct_7-Z/host.toml`
+
+### Requirement: The attach writes the account's host.toml and nothing else
+
+Once the cloud attaches the host, the command SHALL write that account's
+`host.toml` whole: the attach's line, the host's id, its account, the
+cloud's origin and each drive that the cloud gave. It SHALL keep each
+top-level key of a tool's own that the account's earlier `host.toml`
+held, and SHALL copy no key from another account's file. It SHALL write
+no other file and start no process
+(flume-host-attach-writes-only-host-toml;
 a-hosts-attachment-is-host-toml-alone).
 
 #### Scenario: A first attach
 
-- **WHEN** an attach runs on a scratch host with no `host.toml`, and the cloud answers with the host, the account `acct-1` and the drive `atlas`
-- **THEN** `host.toml` begins with the attach's line and names the host's id, `acct-1`, the cloud's origin and `atlas`, and it is the one file under the scratch host's folders
+- **WHEN** an attach runs on a scratch host with no attachment, and the cloud answers with the host, the account `acct-1` and the drive `atlas`
+- **THEN** `accounts/acct-1/host.toml` begins with the attach's line and names the host's id, `acct-1`, the cloud's origin and `atlas`, it is the one file under the scratch host's folders, and the key that the cloud took is kept under its path
 
 #### Scenario: An attach again keeps a tool's key
 
-- **WHEN** `host.toml` was written by an attach and holds a top-level key of a tool's own, and an attach runs again
+- **WHEN** an account's `host.toml` was written by an attach and holds a top-level key of a tool's own, and an attach for that account runs again
 - **THEN** the new `host.toml` holds that key with its value as written
+
+### Requirement: The kept keys are sent first
+
+The command SHALL send the code with the key kept for each account of
+the cloud at the address, in the order of the accounts' ids. Where the
+cloud refuses a key as `another-account` or `taken`, it SHALL send the
+next key. It SHALL send no key kept for an account of another cloud.
+
+#### Scenario: A key of another cloud
+
+- **WHEN** a host attached to an account of another cloud attaches with a code of this cloud
+- **THEN** the cloud is called once, with a key made new, and never with the other cloud's key
+
+### Requirement: A host is attached to each account it is given a code for
+
+Where the cloud takes no kept key, the command SHALL send a key made
+new, and attach the host to the code's account beside each account that
+it is attached to. Each other account's `host.toml` and key SHALL stay
+as they were (each-account-takes-its-work-from-the-control-plane-it-names).
+
+#### Scenario: A second account
+
+- **WHEN** a host attached to `acct-1`, whose `host.toml` holds a tool's key, attaches with a code of `acct-2`
+- **THEN** the cloud is called with `acct-1`'s key and refuses it as `another-account`, then with a key made new, and the answer names `acct-2`, another host and `accounts/acct-2/host.toml`
+- **AND** `acct-1`'s `host.toml` and kept key are unchanged, `acct-2`'s key is kept under its own path, and `acct-2`'s `host.toml` holds no key of `acct-1`'s tools
 
 ### Requirement: The attach goes under the words of host calls version 1
 
 The command SHALL call the cloud under the words of host calls version 1,
 the statement's first word `boomdrive` and the header's scheme
 `BoomdriveHost`, as the cloud's calls name them, and with the machine's
-name (weir-attach-takes-the-calls-words-the-path-and-the-machine-from-its-caller).
+name, from `gethostname` (weir-attach-takes-the-calls-words-the-path-and-the-machine-from-its-caller).
 
 #### Scenario: The words and the machine
 
 - **WHEN** an attach runs on a machine named `studio`
 - **THEN** the cloud is called with the word `boomdrive`, the scheme `BoomdriveHost`, the machine `studio`, the address given and the code given
 
-### Requirement: The host's key is kept, or made new on the ask
+#### Scenario: The machine's name
 
-The command SHALL attach with the key that the host's credential store
-keeps under the name of `host.toml`'s path, and SHALL make and keep one
-where none is kept. With `--new-key` it SHALL make and keep a new key in
-place of the one kept. The key's private half SHALL leave the store only
-to sign (a-hosts-identity-is-a-key-pair-made-on-the-host;
-the-hosts-key-is-kept-only-in-the-hosts-credential-store).
+- **WHEN** the machine's name is read
+- **THEN** it is the name that `hostname` prints, whole
+
+### Requirement: An attach again stays the same host
+
+An attach for an account that the host is attached to SHALL send the key
+kept for it, so the host stays the same host. With `--new-key` the
+command SHALL send a key made new for the code's account, and the
+account SHALL then hold a new host (a-hosts-identity-is-a-key-pair-made-on-the-host;
+flume-host-attach-makes-a-new-key-only-on-the-persons-ask).
 
 #### Scenario: An attach again sends the kept key
 
-- **WHEN** a host attached once attaches again with a new code
-- **THEN** the cloud is called with the same key, and the answer names the same host
+- **WHEN** a host attached once attaches again with a new code of the same account
+- **THEN** the cloud is called once, with the same key, and the answer names the same host
 
 #### Scenario: A new key on the ask
 
 - **WHEN** a host attached once attaches again with `--new-key`
-- **THEN** the cloud is called with another key, and the answer names another host
+- **THEN** the cloud is called once, with another key, the answer names another host, and that key alone is kept
+
+### Requirement: A key made new is kept only once the cloud takes it
+
+A key made new SHALL be kept under the name of its account's
+`host.toml`, in place of any key kept there, only once the cloud takes
+it, so a refused attach leaves every key and `host.toml` as they were.
+Where the file cannot then be written, the key that it names SHALL be
+put back (the-hosts-key-is-kept-only-in-the-hosts-credential-store).
+
+#### Scenario: A new key refused
+
+- **WHEN** a host attached to `acct-1` attaches with `--new-key` and a code that has lapsed
+- **THEN** the answer is `refused`, and the key kept for `acct-1` and its `host.toml` are unchanged
+
+#### Scenario: A new key taken, and the file not written
+
+- **WHEN** a host attached to `acct-1` attaches with `--new-key`, the cloud takes the key, and the account's `host.toml` cannot be replaced
+- **THEN** the answer is `refused`, and the key kept for `acct-1` is the one its `host.toml` names
 
 ### Requirement: An attach answers in the one form
 
@@ -154,42 +213,48 @@ or a byte of the key's private half
 
 Where the cloud refuses the attach, or the call does not reach it, the
 command SHALL answer `refused` with the cloud's words, or with the words
-of what failed, exit 1, and write no file. Where the cloud refuses the
-key as another account's host's, the words SHALL name `--new-key`. Where
-the host is attached and `host.toml` cannot be written, the words SHALL
-say that the host is attached to its account and that the file was not
-written.
+of what failed in flume's own, naming the cloud as the cloud and no part
+of how it is served. It SHALL exit 1, write no file and keep no key.
 
 #### Scenario: A lapsed code
 
 - **WHEN** the cloud refuses the attach as `lapsed`
-- **THEN** the answer is `refused` with the cloud's words, the exit is 1, and no `host.toml` is written
-
-#### Scenario: Another account's key
-
-- **WHEN** the cloud refuses the attach as `another-account`
-- **THEN** the words name `--new-key`, the exit is 1, no `host.toml` is written, and the kept key is unchanged
+- **THEN** the answer is `refused` with the cloud's words, the exit is 1, no `host.toml` is written, and no key is kept
 
 #### Scenario: No cloud at the address
 
 - **WHEN** the call does not reach the cloud
-- **THEN** the answer is `refused` naming the cloud's origin, the exit is 1, and no `host.toml` is written
+- **THEN** the answer is `refused` naming the cloud's origin and saying that the call did not reach the cloud, the exit is 1, no `host.toml` is written, and no key is kept
+
+### Requirement: An attach that the host does not keep says so
+
+Where the cloud attached the host and its key is not kept, the words
+SHALL say that the host is attached to its account and that its key was
+not kept, and no `host.toml` SHALL be written. Where its `host.toml`
+cannot be written, the words SHALL say that the host is attached to its
+account and that the file was not written.
+
+#### Scenario: Attached, and the key not kept
+
+- **WHEN** the cloud attaches the host to `acct-1`, and the host's credential store keeps the key without error and then gives back none
+- **THEN** the answer is `refused`, its words say that the host is attached to `acct-1` and that its key was not kept, the exit is 1, and no `host.toml` is written
 
 #### Scenario: Attached, and the file not written
 
-- **WHEN** the cloud attaches the host to `acct-1`, and the folder of `host.toml` takes no file once the checks passed
-- **THEN** the answer is `refused`, its words say that the host is attached to `acct-1` and that the file was not written, and the exit is 1
+- **WHEN** the cloud attaches the host to `acct-1`, and the account's folder takes no file once the checks passed
+- **THEN** the answer is `refused`, its words say that the host is attached to `acct-1` and that its `host.toml` was not written, and the exit is 1
 
-### Requirement: An attach is proven against the cloud's local stage
+### Requirement: An attach is proven against a running cloud
 
-`flume:cloud` SHALL serve the cloud's Worker in its local stage from a
-checkout of the cloud that `FLUME_CLOUD_TREE` names, take a drive and an
-attach code as the stage's stand-in member, and attach a scratch host by
-them as the command attaches one, its key kept apart from the host's own
-keychain. The task SHALL be in no layer, never cached and never run in
-CI, and SHALL end the Worker whether its tests pass or fail.
+`flume:cloud` SHALL take the origin of a running cloud from
+`FLUME_CLOUD_ORIGIN`, which the person or the gate that runs it starts;
+take a drive and an attach code as the cloud's stand-in member; and
+attach a scratch host by them as the command attaches one, its key kept
+apart from the host's own keychain. No file of flume's SHALL name how
+the cloud is started or served. The task SHALL be in no layer, never
+cached and never run in CI.
 
-#### Scenario: An attach to the local stage
+#### Scenario: An attach to a running cloud
 
-- **WHEN** `flume:cloud` runs with `FLUME_CLOUD_TREE` naming a checkout of the cloud's main
+- **WHEN** `flume:cloud` runs with `FLUME_CLOUD_ORIGIN` naming the origin of a running cloud whose stand-in member signs in
 - **THEN** the attach answers `attached` naming the drive that the member made, the Account that the member reads names the host, and the host's key is given a sync token for the cloud's `test` store of that drive
