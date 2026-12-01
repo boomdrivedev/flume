@@ -61,7 +61,6 @@ pub fn accounts() -> Result<PathBuf, String> {
 /// refused.
 pub fn account_file(accounts: &Path, account: &str) -> Result<PathBuf, String> {
     let named = !account.is_empty()
-        && account.len() <= 128
         && account
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
@@ -1014,6 +1013,12 @@ mod tests {
         assert_eq!(
             account_file(accounts, "acct_7-Z").expect("a folder's name"),
             accounts.join("acct_7-Z").join("host.toml")
+        );
+        // An id of any length names its folder, as weir-attach's does.
+        let long = "a".repeat(129);
+        assert_eq!(
+            account_file(accounts, &long).expect("a folder's name"),
+            accounts.join(&long).join("host.toml")
         );
         for id in ["", "..", "a/b", "a.b", "a b"] {
             assert!(account_file(accounts, id).is_err(), "{id:?}");
