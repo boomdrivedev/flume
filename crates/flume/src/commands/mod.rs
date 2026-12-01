@@ -46,6 +46,32 @@ struct Cli {
     command: Command,
 }
 
+/// What `flume host` does other than keep watch.
+#[derive(Debug, Subcommand)]
+enum HostCommand {
+    /// Attach this host to a cloud by the attach code its page shows, and
+    /// exit (a-host-has-no-runner).
+    ///
+    /// The host is checked first, so that a refusal spends no code. The
+    /// host's key is the one its credential store keeps, or one made and
+    /// kept there. Once the cloud attaches the host, `host.toml` is
+    /// written beside flume's configuration, the one file the attach
+    /// writes, and nothing is started.
+    Attach {
+        /// The cloud's address, as its page shows it.
+        #[arg(long, value_name = "ADDRESS")]
+        cloud: String,
+        /// The attach code the cloud's page shows. It lapses in minutes,
+        /// and one attach spends it.
+        code: String,
+        /// Make the host a new key in place of the one its credential
+        /// store keeps, where the cloud asks for one. The host then leaves
+        /// the account its `host.toml` names.
+        #[arg(long)]
+        new_key: bool,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Make one place and start, hold or queue its first stage (2 to 8).
@@ -210,12 +236,16 @@ enum Command {
     /// over the host until stopped, settling the places where something
     /// is pending at once, at each change its subscription to the merge
     /// queue's resident hears, and every `--every` where it heard none
-    /// (208, 225; record 0082).
+    /// (208, 225; record 0082). `flume host attach` attaches the host to a
+    /// cloud instead (a-host-has-no-runner).
+    #[command(args_conflicts_with_subcommands = true)]
     Host {
         /// The watch's bound, as `<n>`, `<n>s`, `<n>m` or `<n>h`: the
         /// longest it goes between settles.
         #[arg(long, default_value = "60s")]
         every: String,
+        #[command(subcommand)]
+        attach: Option<HostCommand>,
     },
     /// From an agent flume started: its stage cannot deliver without an
     /// answer, or found work, its end going to the place's recipients, or
@@ -613,7 +643,19 @@ where
             };
         }
     };
-    if let Command::Host { every } = &cli.command {
+    if let Command::Host {
+        attach:
+            Some(HostCommand::Attach {
+                cloud,
+                code,
+                new_key,
+            }),
+        ..
+    } = &cli.command
+    {
+        return answered(&attach_host(cloud, code, *new_key), cli.json);
+    }
+    if let Command::Host { every, .. } = &cli.command {
         let hosted = read_span(every)
             .and_then(|bound| match bound {
                 0 => Err(format!(
@@ -713,16 +755,45 @@ where
         _ => {}
     }
     let answer = act(&cli, env, build).unwrap_or_else(Answer::refused);
-    let text = if cli.json {
+    answered(&answer, cli.json)
+}
+
+/// The answer printed for a person, or as its JSON with `--json`, and its
+/// exit (60, 61).
+fn answered(answer: &Answer, json: bool) -> Outcome {
+    let text = if json {
         answer.to_json()
     } else {
-        print::person(&answer)
+        print::person(answer)
     };
     Outcome {
         text,
         usage: false,
         code: answer.exit(),
     }
+}
+
+/// `flume host attach`: the host attached to the cloud at `cloud` by
+/// `code` through the cloud's own Worker, its key in the host's credential
+/// store and its attachment at `host.toml` beside flume's configuration,
+/// for the machine's own name; no core is built and no place read (design
+/// 1, 2, 5).
+fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
+    use crate::host::attach;
+    let path = match attach::host_toml() {
+        Ok(path) => path,
+        Err(reason) => return Answer::refused(reason),
+    };
+    let store = weir_attach::credential_store();
+    attach::attach(
+        cloud,
+        code,
+        new_key,
+        &path,
+        &crate::host::machine_name(),
+        &attach::CloudWorker,
+        store.as_deref().map_err(Clone::clone),
+    )
 }
 
 /// The core's answer to the command, or the refusal naming what kept it
@@ -1151,6 +1222,55 @@ mod tests {
             assert_eq!(outcome.code, 1, "{words:?}: {}", outcome.text);
             assert!(!outcome.usage, "{words:?}");
             assert!(outcome.text.starts_with("refused: "), "{}", outcome.text);
+        }
+    }
+
+    #[test]
+    fn host_attach_with_no_code() {
+        // "host attach takes the cloud's address and a code": a usage
+        // error, before any check or call.
+        let outcome = run(
+            ["flume", "host", "attach", "--cloud", "http://127.0.0.1:9"],
+            &|_| None,
+            &|| panic!("the core is built"),
+        );
+        assert_eq!(outcome.code, 2, "{}", outcome.text);
+        assert!(outcome.usage, "{}", outcome.text);
+    }
+
+    #[test]
+    fn host_attach_with_every() {
+        // A watch's bound given to the attach is a usage error, on either
+        // side of the subcommand.
+        for words in [
+            [
+                "flume",
+                "host",
+                "attach",
+                "--every",
+                "5s",
+                "--cloud",
+                "http://127.0.0.1:9",
+                "ac-1",
+            ]
+            .as_slice(),
+            [
+                "flume",
+                "host",
+                "--every",
+                "5s",
+                "attach",
+                "--cloud",
+                "http://127.0.0.1:9",
+                "ac-1",
+            ]
+            .as_slice(),
+        ] {
+            let outcome = run(words.iter().copied(), &|_| None, &|| {
+                panic!("the core is built")
+            });
+            assert_eq!(outcome.code, 2, "{words:?}: {}", outcome.text);
+            assert!(outcome.usage, "{words:?}: {}", outcome.text);
         }
     }
 
