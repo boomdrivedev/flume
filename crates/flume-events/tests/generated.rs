@@ -1,0 +1,54 @@
+//! The generated Rust is what weir's generator writes from the schema, held
+//! through weir's own check, so the gate needs no `weir` binary and no Node
+//! (each-stores-events-have-one-schema-and-one-generator).
+
+use std::path::{Path, PathBuf};
+use weir_schema::{check, Outputs};
+
+fn crate_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Each file of `rust` that differs from what weir writes from the schema,
+/// by its name, with how.
+fn differences(rust: &Path) -> Vec<String> {
+    let outputs = Outputs {
+        rust: Some(rust),
+        typescript: None,
+    };
+    check(&crate_dir().join("schema"), &outputs)
+        .unwrap_or_else(|failure| panic!("weir could not check the schema: {failure}"))
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// A scratch folder of this test's own under the target folder, emptied.
+fn scratch(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the scratch folder");
+    dir
+}
+
+#[test]
+fn the_generated_rust_is_what_weir_writes() {
+    let generated = crate_dir().join("src/generated");
+    assert_eq!(differences(&generated), Vec::<String>::new());
+
+    // A copy with one byte of v1.rs changed is named, by v1.rs alone.
+    let copy = scratch("generated-changed");
+    for name in ["mod.rs", "v1.rs"] {
+        std::fs::copy(generated.join(name), copy.join(name)).expect("a copy");
+    }
+    let mut bytes = std::fs::read(copy.join("v1.rs")).expect("v1.rs");
+    let last = bytes.len() - 1;
+    bytes[last] = if bytes[last] == b'\n' { b' ' } else { b'\n' };
+    std::fs::write(copy.join("v1.rs"), bytes).expect("v1.rs changed");
+    let named = differences(&copy);
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert!(
+        named[0].contains("v1.rs") && named[0].contains("differs"),
+        "{named:?}"
+    );
+}

@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A launch as planning gives it: its id, the lease's number and its expiry, the repository, the kind's identity, the place's name, the brief, the base, the stream, the priority, the intent and whether its submission is held.",
+  "x-permission": "fw.launch.offer",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "launch",
+    "lease",
+    "expires_at",
+    "repository",
+    "kind",
+    "name",
+    "brief",
+    "base",
+    "stream",
+    "priority",
+    "intent",
+    "hold_submission"
+  ],
+  "properties": {
+    "launch": {
+      "$ref": "shared.schema.json#/$defs/launch_id"
+    },
+    "lease": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "expires_at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "repository": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$"
+    },
+    "kind": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "brief": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 8000
+    },
+    "base": {
+      "type": ["string", "null"],
+      "maxLength": 300
+    },
+    "stream": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "priority": {
+      "type": "integer"
+    },
+    "intent": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "hold_submission": {
+      "type": "boolean"
+    }
+  },
+  "examples": [
+    {
+      "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+      "lease": 1,
+      "expires_at": "2026-11-30T10:00:00Z",
+      "repository": "madswan/atlas",
+      "kind": "flume/fix@2",
+      "name": "store-drives",
+      "brief": "Give each drive its store.",
+      "base": "main",
+      "stream": null,
+      "priority": 0,
+      "intent": null,
+      "hold_submission": false
+    }
+  ]
+}

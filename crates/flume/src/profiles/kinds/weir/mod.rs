@@ -452,11 +452,8 @@ impl Kinds for Weir {
         };
         let mut problems = vec![];
         let identity = map_identity(&package.identity, &mut problems);
-        let kind = map_kind(
-            &package.kind,
-            &|path: &str| in_package(&dir, path),
-            &mut problems,
-        );
+        let beside = |path: &str| in_package(&dir, path);
+        let kind = map_package_kind(&package.kind, &beside, &mut problems);
         if !problems.is_empty() {
             return refused_at(problems.join("; "));
         }
@@ -617,17 +614,14 @@ fn own_package(own: &Own) -> Result<Packaged, String> {
     let package = weir_kinds::read_package(files, &held).map_err(|refusal| refused(&refusal))?;
     let mut problems = vec![];
     let identity = map_identity(&package.identity, &mut problems);
-    let kind = map_kind(
-        &package.kind,
-        &|path: &str| {
-            own.prompts
-                .iter()
-                .find(|(at, _)| *at == path)
-                .map(|(at, text)| (at.to_string(), text.to_string()))
-                .ok_or_else(|| format!("{path} is not built in"))
-        },
-        &mut problems,
-    );
+    let beside = |path: &str| {
+        std::iter::once(&(KIND_TOML, own.declaration))
+            .chain(own.prompts)
+            .find(|(at, _)| *at == path)
+            .map(|(at, text)| (at.to_string(), text.to_string()))
+            .ok_or_else(|| format!("{path} is not built in"))
+    };
+    let kind = map_package_kind(&package.kind, &beside, &mut problems);
     if !problems.is_empty() {
         return Err(problems.join("; "));
     }
@@ -909,6 +903,29 @@ fn refused(refusal: &Refusal) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+/// The seam's kind of a package's one kind, of either format, as weir-kinds
+/// reads it (`a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself`):
+/// a simple kind as a declaration's is mapped, and a statechart kind with
+/// its table taken from the package's `kind.toml`, read by `beside` as a
+/// prompt is.
+fn map_package_kind(
+    kind: &weir_kinds::PackageKind,
+    beside: Reader,
+    problems: &mut Vec<String>,
+) -> Kind {
+    match kind {
+        weir_kinds::PackageKind::Simple(kind) => map_kind(kind, beside, problems),
+        weir_kinds::PackageKind::Statechart(kind) => {
+            let tables = beside(KIND_TOML)
+                .map_err(|reason| problems.push(format!("{KIND_TOML}: {reason}")))
+                .ok()
+                .and_then(|(_, text)| weir_kinds::toml::from_str::<Table>(&text).ok())
+                .unwrap_or_default();
+            map_statechart(kind, &tables, beside, problems)
+        }
+    }
 }
 
 /// The seam's kind of a kind weir-kinds read, every problem it finds
@@ -1215,6 +1232,11 @@ fn map_deliverable(deliverable: &weir_kinds::Deliverable) -> Deliverable {
         weir_kinds::Deliverable::Committed(path) => {
             Deliverable::CommittedReport { path: path.clone() }
         }
+        // A plan is a form flume does not yet read, so a kind whose stage
+        // names it is refused at its launch, naming the spelling (24).
+        weir_kinds::Deliverable::Plan => Deliverable::Unreadable {
+            spelled: deliverable.to_string(),
+        },
     }
 }
 

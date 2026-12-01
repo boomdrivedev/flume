@@ -4,6 +4,7 @@
 use crate::seams::{
     agent::{AgentHarness, CarryAccounts, Efforts, LiveSessions, Modes, OwnWay, WindowsFrom},
     change::ChangeHarness,
+    drive::DriveStoreHarness,
     history::HistoryHarness,
     kinds::{KindsHarness, SourceDir},
     merge_queue::MergeQueueHarness,
@@ -1222,6 +1223,34 @@ impl StoreHarness for FakeStoreHarness {
 
     fn record_made(&self, place: &PlaceId, line: &str) {
         self.store.record_made(place, line);
+    }
+}
+
+/// The fake drive store, opened again as a new fake holding the events
+/// the one before took.
+#[derive(Default)]
+pub struct FakeDriveStoreHarness {
+    pub store: std::sync::Mutex<Arc<FakeDriveStore>>,
+}
+
+impl DriveStoreHarness for FakeDriveStoreHarness {
+    fn seam(&self) -> Arc<dyn DriveStore> {
+        self.store.lock().expect("the fake drive store").clone()
+    }
+
+    fn refuse_commits(&self, refuse: bool) -> bool {
+        let store = self.store.lock().expect("the fake drive store").clone();
+        store.refuse_every(refuse.then_some("the scenario refuses commits"));
+        true
+    }
+
+    fn open_again(&self) {
+        let mut store = self.store.lock().expect("the fake drive store");
+        let again = Arc::new(FakeDriveStore::new(store.id()));
+        again
+            .commit(&store.events())
+            .expect("the events the store took are taken again");
+        *store = again;
     }
 }
 

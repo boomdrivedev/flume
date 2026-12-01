@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "flume took a launch's lease: the launch, the lease's number, the place, the host where `host.toml` names one, and when.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["launch", "lease", "place", "host", "at"],
+  "properties": {
+    "launch": {
+      "$ref": "shared.schema.json#/$defs/launch_id"
+    },
+    "lease": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "host": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    }
+  },
+  "examples": [
+    {
+      "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+      "lease": 1,
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "host": null,
+      "at": "2026-11-30T09:16:00Z"
+    }
+  ]
+}

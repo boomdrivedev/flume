@@ -4469,10 +4469,17 @@ fn where_a_kind_came_from() {
         ..repository
     };
     round_trips(launch.clone());
+    // The keys as a set: serde_json keeps a map's keys in the order they
+    // came where a crate of the build turns on its `preserve_order`, as
+    // LiveStore's does through `flume-events`.
     let json = serde_json::to_value(&launch).unwrap();
     assert_eq!(
-        json.as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["declaration_file", "identity", "source"],
+        json.as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<std::collections::BTreeSet<_>>(),
+        ["declaration_file", "identity", "source"].into(),
         "only the fields that apply"
     );
 }

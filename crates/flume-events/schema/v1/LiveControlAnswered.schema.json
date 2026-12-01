@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "flume's answer to a live control: done or not, its words, the host, and when.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "done", "words", "host", "at"],
+  "properties": {
+    "id": {
+      "$ref": "shared.schema.json#/$defs/launch_id"
+    },
+    "done": {
+      "type": "boolean"
+    },
+    "words": {
+      "type": ["string", "null"],
+      "maxLength": 8000
+    },
+    "host": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    }
+  },
+  "examples": [
+    {
+      "id": "ctl-0001",
+      "done": true,
+      "words": null,
+      "host": null,
+      "at": "2026-11-30T09:00:05Z"
+    },
+    {
+      "id": "ctl-0002",
+      "done": false,
+      "words": "no place of that id stands on this host",
+      "host": "deneb",
+      "at": "2026-11-30T09:01:05Z"
+    }
+  ]
+}

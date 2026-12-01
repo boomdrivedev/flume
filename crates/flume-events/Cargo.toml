@@ -1,0 +1,25 @@
+[package]
+name = "flume-events"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "flume's store's schema, closed JSON Schema in weir's form, one folder for each version; the Rust that weir's generator writes from it; and the events and the places they make."
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# The derive that weir's generated Rust gives each event, LiveStore's
+# `Event`, under its name `v<N>.<Name>`
+# (each-stores-events-have-one-schema-and-one-generator).
+livestore-schema.workspace = true
+
+[dev-dependencies]
+# weir's check, which holds the committed Rust to what weir's generator
+# writes from the schema, so the gate needs no `weir` binary and no Node.
+weir-schema.workspace = true
+# Holds each example of each event to its JSON Schema.
+jsonschema.workspace = true
+
+[lib]
+doctest = false

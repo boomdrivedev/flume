@@ -1,10 +1,11 @@
-# flume's crates: the seams, the core over them, the fakes, the
-# conformance suite and the binary. Each is a moon project of its own
+# flume's crates: the events of flume's store, the seams, the core over
+# them, the fakes, the conformance suite and the binary. Each is a moon project of its own
 # (core.21), and a profile's crate is added to `members` by the unit that
 # writes it.
 [workspace]
 resolver = "2"
 members = [
+  "crates/flume-events",
   "crates/flume-seams",
   "crates/flume-fakes",
   "crates/flume-conformance",
@@ -27,11 +28,27 @@ serde_json = "1"
 # weir's four crates, the kind format, the engine that ticks a statechart
 # kind, the delivery form and the pack that holds a store of deliveries to
 # it, taken at one revision of weir's main, the four moved together by a
-# chore when weir changes (core.4, core.22, core.42).
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
-weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
-weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
-weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "cc9d41fba5e47b25ed1dde90c380d3c9f56a1785" }
+# chore when weir changes (core.4, core.22, core.42). The revision is
+# weir's main that holds `weir-schema`, the generator and check of a
+# store's schema, which flume-events takes at the same revision.
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
+weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
+weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
+weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
+# weir's generator and check of a store's schema, at the revision of
+# weir's four crates: flume-events holds its committed Rust to what it
+# writes (each-stores-events-have-one-schema-and-one-generator).
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
+# LiveStore's Rust client, at livestore-contrib's revision that weir's tests
+# build against: no crate of it is on crates.io, so each is taken by that
+# revision (the-shared-framework-is-livestore-and-effect).
+livestore-schema = { git = "https://github.com/livestorejs/livestore-contrib", rev = "a5346d4ac60f9046f39a10353dbe199e20703e39" }
+livestore = { git = "https://github.com/livestorejs/livestore-contrib", rev = "a5346d4ac60f9046f39a10353dbe199e20703e39" }
+livestore-sync = { git = "https://github.com/livestorejs/livestore-contrib", rev = "a5346d4ac60f9046f39a10353dbe199e20703e39" }
+# JSON Schema of draft 2020-12, at weir's version, with no feature that
+# resolves a `$ref` by fetching it: an event is checked with its version's
+# files alone.
+jsonschema = { version = "0.60", default-features = false }
 # flume host's tokio edge (record 0082): its runtime, its timers, the
 # socket of the merge queue's resident and the signals that stop it; its
 # tasks tracked and cancelled by tokio-util's TaskTracker and

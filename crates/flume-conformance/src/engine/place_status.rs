@@ -1374,8 +1374,11 @@ fn a_line_in_status(_: &()) -> Outcome {
     let status = world.status(&id)?;
     let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
     let line = json["line"].as_object().ok_or("no line in the JSON form")?;
+    // The fields as a set: the JSON form keeps them in the order written.
+    let mut fields: Vec<&str> = line.keys().map(String::as_str).collect();
+    fields.sort_unstable();
     ensure_eq!(
-        line.keys().map(String::as_str).collect::<Vec<_>>(),
+        fields,
         vec!["full", "kind", "name", "run", "short", "stage", "state", "tasks"],
         "the line's fields"
     );

@@ -1,4 +1,4 @@
-//! Each of the eight seams' scenarios, and git's history's, run against
+//! Each of the nine seams' scenarios, and git's history's, run against
 //! its fake (One interface per seam).
 
 use flume_conformance::fake_harness::*;
@@ -408,5 +408,14 @@ fn the_fake_terminal_scripts_its_relay() {
             screen: "the agent's screen\nyes".into()
         },
         "the agent's own screen once the script is spent"
+    );
+}
+
+#[test]
+fn the_fake_drive_store_passes_the_drive_store_scenarios() {
+    pass_all(
+        "drive store",
+        &drive::scenarios(),
+        FakeDriveStoreHarness::default,
     );
 }

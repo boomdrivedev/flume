@@ -57,6 +57,11 @@ pub mod store {
     pub mod state_dir;
 }
 
+// ---- the drive store seam's profiles: a profile unit appends its module line below ----
+pub mod drive {
+    pub mod livestore;
+}
+
 // ---- the window seam's profiles: a profile unit appends its module line below ----
 pub mod window {
     pub mod ghostty;
