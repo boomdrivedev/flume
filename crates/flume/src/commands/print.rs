@@ -276,6 +276,25 @@ pub fn person(answer: &Answer) -> String {
             lines.push("streams".to_string());
             lines.extend(streams.iter().map(|stream| format!("  {}", stream.line)));
         }
+        Answer::Attached {
+            host,
+            account,
+            cloud,
+            drives,
+            file,
+        } => {
+            lines.push(format!("attached {host} to {account} at {cloud}"));
+            if drives.is_empty() {
+                lines.push("  no drive".to_string());
+            }
+            for drive in drives {
+                lines.push(match &drive.name {
+                    Some(name) => format!("  drive {name} ({})", drive.id),
+                    None => format!("  drive {}", drive.id),
+                });
+            }
+            lines.push(format!("wrote {file}"));
+        }
     }
     lines.join("\n")
 }
@@ -6359,6 +6378,33 @@ mod tests {
             )],
         };
         assert_eq!(person(&list), "no places\nstreams\n  default · no session");
+    }
+
+    #[test]
+    fn the_attached_answer_for_a_person() {
+        // design 7: the host, its account and the cloud's origin on one
+        // line, a line for each drive by its name and id, and the file.
+        let attached = Answer::Attached {
+            host: "hst-1".into(),
+            account: "acct-1".into(),
+            cloud: "https://cloud.example".into(),
+            drives: vec![
+                flume_core::AttachedDrive {
+                    id: "drv-1".into(),
+                    name: Some("atlas".into()),
+                },
+                flume_core::AttachedDrive {
+                    id: "drv-2".into(),
+                    name: None,
+                },
+            ],
+            file: "/home/me/.config/flume/host.toml".into(),
+        };
+        assert_eq!(
+            person(&attached),
+            "attached hst-1 to acct-1 at https://cloud.example\n  drive atlas (drv-1)\n  drive \
+             drv-2\nwrote /home/me/.config/flume/host.toml"
+        );
     }
 
     #[test]

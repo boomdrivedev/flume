@@ -7,8 +7,8 @@
 
 ## 2. The answer
 
-- [ ] 2.1 `flume_core::Answer` gains `Attached { host, account, cloud, drives, file }`, each drive `{ id, name }` with its name left out where the cloud gave none, written as `{"attached":{…}}` and read back equal, with `Answer::exit` 0 for it (design 7; "An attach answers in the one form"). The test `attached_is_written_as_json_and_read_back` in `crates/flume-core/src/answer.rs` holds a drive with a name and one without. Check: `devenv shell -- cargo test -p flume-core attached_is_written_as_json_and_read_back`.
-- [ ] 2.2 `print::person` gives an `Attached` answer as one line of the host, the account and the cloud's origin, one line for each drive by its name and id, and one line naming the file (design 7). The test `the_attached_answer_for_a_person` in `crates/flume/src/commands/print.rs` asserts each. Check: `devenv shell -- cargo test -p flume --lib the_attached_answer_for_a_person`.
+- [x] 2.1 `flume_core::Answer` gains `Attached { host, account, cloud, drives, file }`, each drive `{ id, name }` with its name left out where the cloud gave none, written as `{"attached":{…}}` and read back equal, with `Answer::exit` 0 for it (design 7; "An attach answers in the one form"). The test `attached_is_written_as_json_and_read_back` in `crates/flume-core/src/answer.rs` holds a drive with a name and one without. Check: `devenv shell -- cargo test -p flume-core attached_is_written_as_json_and_read_back`.
+- [x] 2.2 `print::person` gives an `Attached` answer as one line of the host, the account and the cloud's origin, one line for each drive by its name and id, and one line naming the file (design 7). The test `the_attached_answer_for_a_person` in `crates/flume/src/commands/print.rs` asserts each. Check: `devenv shell -- cargo test -p flume --lib the_attached_answer_for_a_person`.
 
 ## 3. The attach
 
