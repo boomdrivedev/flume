@@ -12,3 +12,7 @@
 mod generated;
 
 pub use generated::v1;
+
+mod event;
+
+pub use event::Event;
