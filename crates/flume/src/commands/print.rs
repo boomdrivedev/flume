@@ -6383,8 +6383,8 @@ mod tests {
 
     #[test]
     fn the_attached_answer_for_a_person() {
-        // design 7: the host, its account and the cloud's origin on one
-        // line, a line for each drive by its name and id, and the file.
+        // The host, its account and the cloud's origin on one line, a line
+        // for each drive by its name and id, and the file.
         let attached = Answer::Attached {
             host: "hst-1".into(),
             account: "acct-1".into(),
@@ -6399,12 +6399,12 @@ mod tests {
                     name: None,
                 },
             ],
-            file: "/home/me/.config/flume/host.toml".into(),
+            file: "/home/me/.config/flume/accounts/acct-1/host.toml".into(),
         };
         assert_eq!(
             person(&attached),
             "attached hst-1 to acct-1 at https://cloud.example\n  drive atlas (drv-1)\n  drive \
-             drv-2\nwrote /home/me/.config/flume/host.toml"
+             drv-2\nwrote /home/me/.config/flume/accounts/acct-1/host.toml"
         );
     }
 

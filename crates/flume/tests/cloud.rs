@@ -1,19 +1,18 @@
-//! An attach proven against the cloud's Worker, served in its local stage
-//! from a checkout of the cloud by `cloud.sh`, which `flume:cloud` runs
-//! (design 11 of the change flume-host-attach-attaches-the-host). Each
-//! test is ignored unless named, and reads the stage's origin from
-//! `FLUME_CLOUD_ORIGIN`. The stage's stand-in member makes a drive and
-//! takes an attach code through the Worker's own routes, and a scratch
-//! host attaches by them through the function `flume host attach` calls,
-//! with the cloud's own Worker and the host's key kept in a store in
+//! An attach proven against a running cloud, whose origin
+//! `FLUME_CLOUD_ORIGIN` names; the person or the gate that runs
+//! `flume:cloud` starts that cloud, and flume names nothing of how. Each
+//! test is ignored unless named. The cloud's stand-in member makes a drive
+//! and takes an attach code through the member's own routes, and a
+//! scratch host attaches by them through the function `flume host attach`
+//! calls, with the cloud itself and the host's key kept in a store in
 //! memory, so the run needs no credential and touches no keychain.
 
-use flume::host::attach::{attach, words, CloudWorker};
+use flume::host::attach::{attach, words, TheCloud};
 use flume_core::Answer;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 use weir_attach::{sync_token, HostKey, KeyError, KeyName, KeyStore};
 use weir_bounded::Halt;
@@ -35,27 +34,16 @@ impl KeyStore for Memory {
     }
 }
 
-/// The stage's origin, which `cloud.sh` sets.
+/// The running cloud's origin.
 fn origin() -> String {
-    std::env::var("FLUME_CLOUD_ORIGIN")
-        .unwrap_or_else(|_| panic!("FLUME_CLOUD_ORIGIN is not set: cloud.sh sets it"))
+    std::env::var("FLUME_CLOUD_ORIGIN").unwrap_or_else(|_| {
+        panic!("FLUME_CLOUD_ORIGIN is not set: it names the origin of a running cloud")
+    })
 }
 
 /// A random UUID of version 4, a message's id.
 fn uuid() -> String {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).expect("the operating system's random bytes");
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    )
+    uuid::Uuid::new_v4().to_string()
 }
 
 fn agent() -> ureq::Agent {
@@ -66,8 +54,8 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-/// A post of the stand-in member's page to the Worker's own route `path`,
-/// from the stage's origin, which must answer 201.
+/// A post of the stand-in member's page to the member's own route `path`,
+/// from the cloud's origin, which must answer 201.
 fn post_as_member(path: &str, body: Value) -> Value {
     let origin = origin();
     let mut response = agent()
@@ -85,8 +73,8 @@ fn post_as_member(path: &str, body: Value) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{path}'s JSON: {error}: {text}"))
 }
 
-/// A read of the stand-in member's page at the Worker's own route `path`,
-/// from the stage's origin, which must answer 200.
+/// A read of the stand-in member's page at the member's own route `path`,
+/// from the cloud's origin, which must answer 200.
 fn get_as_member(path: &str) -> Value {
     let origin = origin();
     let mut response = agent()
@@ -116,30 +104,34 @@ fn drive_and_code() -> (String, String) {
     (drive, code)
 }
 
-/// A scratch host's `host.toml`, under a configuration folder of its own.
-fn scratch_host_toml() -> PathBuf {
+/// A scratch host's folder of attachments, under a configuration folder of
+/// its own.
+fn scratch_accounts() -> PathBuf {
     let root = std::env::temp_dir().join(format!("flume-cloud-{}-{}", std::process::id(), uuid()));
     std::fs::create_dir_all(&root).expect("the scratch host");
-    root.join("config").join("flume").join("host.toml")
+    root.join("config").join("flume").join("accounts")
 }
 
 #[test]
-#[ignore = "needs the cloud's Worker in its local stage: cloud.sh runs it"]
-fn an_attach_to_the_local_stage() {
+#[ignore = "needs a running cloud, whose origin FLUME_CLOUD_ORIGIN names"]
+fn an_attach_to_a_running_cloud() {
     let (drive, code) = drive_and_code();
-    let path = scratch_host_toml();
+    let accounts = scratch_accounts();
     let store = Memory::default();
     let answer = attach(
         &origin(),
         &code,
         false,
-        &path,
+        &accounts,
         "studio",
-        &CloudWorker,
+        &TheCloud,
         Ok(&store),
     );
     println!("{}", answer.to_json());
-    let Answer::Attached { host, drives, .. } = &answer else {
+    let Answer::Attached {
+        host, drives, file, ..
+    } = &answer
+    else {
         panic!("not attached: {}", answer.to_json());
     };
     assert!(
@@ -159,12 +151,12 @@ fn an_attach_to_the_local_stage() {
 
     // The store of the drive that the cloud speaks, as the attachment
     // crate's own proof asks: the cloud speaks flume's own store only once
-    // its schema is pinned (design 11).
+    // its schema is pinned.
     let store_id = format!("test_{drive}");
     let words = words().expect("the words of host calls version 1");
     let token = sync_token(
         &words,
-        &path,
+        Path::new(file),
         &store,
         &store_id,
         None,

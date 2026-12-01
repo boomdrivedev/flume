@@ -186,20 +186,13 @@ pub fn recipient() -> Option<String> {
         .filter(|recipient| !recipient.is_empty())
 }
 
-/// The machine's own name, from `gethostname`, which telemetry gives as
-/// `host.name` and an attach gives the cloud as the machine's name; empty
-/// where the host gives none (design 5 of the change
-/// flume-host-attach-attaches-the-host).
+/// The machine's own name, from `gethostname` through nix, which telemetry
+/// gives as `host.name` and an attach gives the cloud as the machine's
+/// name; empty where the host gives none.
 pub fn machine_name() -> String {
-    let mut buffer = [0u8; 256];
-    // SAFETY: the buffer is writable for its whole length, and gethostname
-    // writes at most that many bytes.
-    let read = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-    if read != 0 {
-        return String::new();
-    }
-    let end = buffer.iter().position(|byte| *byte == 0).unwrap_or(0);
-    String::from_utf8_lossy(&buffer[..end]).into_owned()
+    nix::unistd::gethostname()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// A process's start, as the host gives it, which no other process with
@@ -431,5 +424,19 @@ impl Host for RealHost {
                 panic!("the room lock {} cannot be taken: {error}", path.display())
             });
         RoomGuard::new(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_machine_name_is_the_hosts_name() {
+        // The name `hostname` prints, whole, however long.
+        let printed = std::process::Command::new("hostname")
+            .output()
+            .expect("hostname runs");
+        let name = String::from_utf8_lossy(&printed.stdout).trim().to_string();
+        assert!(!name.is_empty());
+        assert_eq!(super::machine_name(), name);
     }
 }

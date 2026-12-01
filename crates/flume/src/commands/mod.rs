@@ -47,16 +47,21 @@ struct Cli {
 }
 
 /// What `flume host` does other than keep watch.
+// Each doc comment below is the command's help, which cites nothing
+// (flumes-pages-and-help-speak-to-any-hosts-operator); the attach is the
+// one of a-host-has-no-runner, and its rules are in host/attach.rs.
 #[derive(Debug, Subcommand)]
 enum HostCommand {
-    /// Attach this host to a cloud by the attach code its page shows, and
-    /// exit (a-host-has-no-runner).
+    /// Attach this host to an account of a cloud by the attach code that
+    /// its page shows, and exit.
     ///
-    /// The host is checked first, so that a refusal spends no code. The
-    /// host's key is the one its credential store keeps, or one made and
-    /// kept there. Once the cloud attaches the host, `host.toml` is
-    /// written beside flume's configuration, the one file the attach
-    /// writes, and nothing is started.
+    /// The host is checked first, so that a refusal spends no code. An
+    /// account that the host is attached to is sent the key kept for it,
+    /// and another account is sent a key of its own, kept once the cloud
+    /// takes it, so the host stays attached to each account. Once the
+    /// cloud attaches the host, that account's `host.toml` is written
+    /// under `accounts/<account>/` beside flume's configuration, the one
+    /// file the attach writes, and nothing is started.
     Attach {
         /// The cloud's address, as its page shows it.
         #[arg(long, value_name = "ADDRESS")]
@@ -64,9 +69,9 @@ enum HostCommand {
         /// The attach code the cloud's page shows. It lapses in minutes,
         /// and one attach spends it.
         code: String,
-        /// Make the host a new key in place of the one its credential
-        /// store keeps, where the cloud asks for one. The host then leaves
-        /// the account its `host.toml` names.
+        /// Send a new key in place of the one kept for the code's account.
+        /// Once the cloud takes it, the account holds a new host, and the
+        /// key is kept in place of the earlier one.
         #[arg(long)]
         new_key: bool,
     },
@@ -235,9 +240,9 @@ enum Command {
     /// The host's resident, run by the host's service manager: keep watch
     /// over the host until stopped, settling the places where something
     /// is pending at once, at each change its subscription to the merge
-    /// queue's resident hears, and every `--every` where it heard none
-    /// (208, 225; record 0082). `flume host attach` attaches the host to a
-    /// cloud instead (a-host-has-no-runner).
+    /// queue's resident hears, and every `--every` where it heard none.
+    /// `flume host attach` attaches the host to a cloud instead.
+    // The help cites nothing; the attach is a-host-has-no-runner's.
     #[command(args_conflicts_with_subcommands = true)]
     Host {
         /// The watch's bound, as `<n>`, `<n>s`, `<n>m` or `<n>h`: the
@@ -795,7 +800,7 @@ where
 }
 
 /// The answer printed for a person, or as its JSON with `--json`, and its
-/// exit (60, 61).
+/// exit.
 fn answered(answer: &Answer, json: bool) -> Outcome {
     let text = if json {
         answer.to_json()
@@ -809,15 +814,14 @@ fn answered(answer: &Answer, json: bool) -> Outcome {
     }
 }
 
-/// `flume host attach`: the host attached to the cloud at `cloud` by
-/// `code` through the cloud's own Worker, its key in the host's credential
-/// store and its attachment at `host.toml` beside flume's configuration,
-/// for the machine's own name; no core is built and no place read (design
-/// 1, 2, 5).
+/// `flume host attach`: the host attached to an account of the cloud at
+/// `cloud` by `code`, each key in the host's credential store and each
+/// account's attachment under flume's configuration folder, for the
+/// machine's own name; no core is built and no place read.
 fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
     use crate::host::attach;
-    let path = match attach::host_toml() {
-        Ok(path) => path,
+    let accounts = match attach::accounts() {
+        Ok(accounts) => accounts,
         Err(reason) => return Answer::refused(reason),
     };
     let store = weir_attach::credential_store();
@@ -825,9 +829,9 @@ fn attach_host(cloud: &str, code: &str, new_key: bool) -> Answer {
         cloud,
         code,
         new_key,
-        &path,
+        &accounts,
         &crate::host::machine_name(),
-        &attach::CloudWorker,
+        &attach::TheCloud,
         store.as_deref().map_err(Clone::clone),
     )
 }
@@ -1259,6 +1263,36 @@ mod tests {
             assert_eq!(outcome.code, 1, "{words:?}: {}", outcome.text);
             assert!(!outcome.usage, "{words:?}");
             assert!(outcome.text.starts_with("refused: "), "{}", outcome.text);
+        }
+    }
+
+    #[test]
+    fn host_help_cites_nothing() {
+        // The help is output for any host's operator: no clause's or
+        // record's number, and no claim's name.
+        use clap::CommandFactory;
+        let mut cli = Cli::command();
+        let host = cli.find_subcommand_mut("host").expect("flume host");
+        let mut helps = vec![host.render_long_help().to_string()];
+        let attach = host
+            .find_subcommand_mut("attach")
+            .expect("flume host attach");
+        helps.push(attach.render_long_help().to_string());
+        for help in helps {
+            for (at, _) in help.match_indices('(') {
+                let next = help[at + 1..].chars().next();
+                assert!(
+                    !next.is_some_and(|next| next.is_ascii_digit()),
+                    "a number at {at}: {help}"
+                );
+            }
+            assert!(!help.contains("record"), "{help}");
+            for word in help.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
+                assert!(
+                    word.trim_start_matches('-').matches('-').count() < 3,
+                    "a claim's name {word}: {help}"
+                );
+            }
         }
     }
 

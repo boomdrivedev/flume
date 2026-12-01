@@ -11,7 +11,7 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 # landing on a local bare remote, in the check-tools layer; and `live`, the walkthroughs with the
 # pinned Claude Code under herdr, in the check-live layer, run by hand
 # with a test account's token (`tests/profiles/live/`); and `cloud`, the
-# attach against the cloud's local stage, in no layer (`cloud.sh`).
+# attach against a running cloud, in no layer (`tests/cloud.rs`).
 # Each task that builds the binary builds it in a target folder of its
 # own: cargo writes `target/debug/flume` again at each build, one with
 # nothing to do among them, and a gate runs its tasks at once in one
@@ -56,13 +56,11 @@ tasks:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/live'}
     tags: [check-live]
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}
-  # The attach against the cloud's Worker, served in its local stage from
-  # the checkout of the cloud that FLUME_CLOUD_TREE names (cloud.sh;
-  # design 11 of the change flume-host-attach-attaches-the-host). In no
-  # layer, never cached and never run in CI: it needs a checkout of a
-  # private repository and serves a stage, so no gate can run it. It is
-  # run by hand in the devenv shell, outside the merge queue's runs.
+  # The attach against a running cloud, whose origin FLUME_CLOUD_ORIGIN
+  # names: the person or the gate that runs the task starts that cloud. In
+  # no layer, never cached and never run in CI: it runs only where a cloud
+  # is running.
   cloud:
-    command: 'sh crates/flume/cloud.sh'
+    command: 'cargo test -p flume --test cloud -- --ignored --nocapture'
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/cloud'}
     options: {runFromWorkspaceRoot: true, cache: false, runInCI: false}

@@ -1747,12 +1747,15 @@ fn a_callers_acts_reach_the_core_through_the_binary() {
 
 #[test]
 fn host_attach_refuses_a_host_toml_a_person_wrote() {
-    // "host.toml lies in flume's configuration folder"; design 10: the
-    // binary finds host.toml under $XDG_CONFIG_HOME/flume, refuses one a
-    // person wrote, naming it, and sends nothing, so the listener at the
-    // cloud's port takes no connection and the file is left as it is.
+    // "Each account's host.toml lies in flume's configuration folder":
+    // the binary finds each account's host.toml under
+    // $XDG_CONFIG_HOME/flume/accounts, refuses one a person wrote, naming
+    // it, and sends nothing, so the listener at the cloud's port takes no
+    // connection and the file is left as it is.
     let host = Host::new("attach-person");
-    let file = host.scratch.path("config/flume/host.toml");
+    let file = host.scratch.path("config/flume/accounts/acct-1/host.toml");
+    std::fs::create_dir_all(file.parent().expect("the account's folder"))
+        .expect("the account's folder");
     let written = "# the host's own notes\nhost_id = \"mine\"\n";
     std::fs::write(&file, written).expect("a person's host.toml");
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port on the loopback");

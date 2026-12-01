@@ -45,6 +45,9 @@ flume-events = { path = "../flume-events" }
 livestore.workspace = true
 livestore-sync.workspace = true
 livestore-schema.workspace = true
+# The machine's name, which an attach gives the cloud and telemetry gives as
+# `host.name`, through nix's own gethostname.
+nix = { version = "0.31", features = ["hostname"] }
 
 [features]
 # The profiles' tests against the tools the tree pins, the check-tools
@@ -80,12 +83,11 @@ tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 command-fds = "0.3.3"
 nix = { version = "0.31", features = ["fs"] }
-# The cloud proof's calls, as the cloud's local stage's stand-in member,
-# to the Worker's own routes, made as the attachment crate's own proof
-# makes them (tests/cloud.rs; design 11 of the change
-# flume-host-attach-attaches-the-host).
+# The cloud proof's calls, as a running cloud's stand-in member, to the
+# member's own routes, made as the attachment crate's own proof makes them
+# (tests/cloud.rs).
 ureq = { version = "3.5.2", default-features = false }
 # A message's id for each of those calls.
-getrandom = "0.3.4"
+uuid = { version = "1", features = ["v4"] }
 # The time the cloud proof asks a sync token at.
 time.workspace = true
