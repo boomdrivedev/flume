@@ -1,5 +1,6 @@
-//! The files of flume's store's schema, built in, so a reader holds an
-//! event to its version's JSON Schema with nothing read from disk.
+//! The files of flume's store's schema, built in, and the check that
+//! holds an event to its version's JSON Schema with nothing read from
+//! disk.
 
 /// One file of the schema: its version, its name in its version's folder,
 /// and its text.
@@ -59,4 +60,85 @@ pub fn shared(version: u32) -> Option<&'static SchemaFile> {
     FILES
         .iter()
         .find(|held| held.version == version && held.file == SHARED)
+}
+
+/// Gives a version's shared definitions for the references to them.
+struct Shared(serde_json::Value);
+
+impl jsonschema::Retrieve for Shared {
+    fn retrieve(
+        &self,
+        uri: &jsonschema::Uri<String>,
+    ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
+        if uri.path().as_str().ends_with(&format!("/{SHARED}")) {
+            Ok(self.0.clone())
+        } else {
+            Err(format!("{uri} is no file of the version").into())
+        }
+    }
+}
+
+/// The validator of the event named `name`, its formats checked; or why
+/// there is none.
+fn validator(name: &str) -> Result<jsonschema::Validator, String> {
+    let file = event_schema(name).ok_or_else(|| format!("{name} has no file in the schema"))?;
+    let schema: serde_json::Value = serde_json::from_str(file.text)
+        .map_err(|error| format!("{}'s schema: {error}", file.file))?;
+    let mut options = jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .should_validate_formats(true);
+    if let Some(shared) = shared(file.version) {
+        let shared: serde_json::Value = serde_json::from_str(shared.text)
+            .map_err(|error| format!("{}'s shared definitions: {error}", file.version))?;
+        options = options.with_retriever(Shared(shared));
+    }
+    options
+        .build(&schema)
+        .map_err(|error| format!("{name}'s schema: {error}"))
+}
+
+/// The validator of each event, by its name, built once.
+fn validators(
+) -> &'static std::collections::BTreeMap<&'static str, Result<jsonschema::Validator, String>> {
+    static BUILT: std::sync::OnceLock<
+        std::collections::BTreeMap<&'static str, Result<jsonschema::Validator, String>>,
+    > = std::sync::OnceLock::new();
+    BUILT.get_or_init(|| {
+        crate::Event::NAMES
+            .iter()
+            .map(|name| (*name, validator(name)))
+            .collect()
+    })
+}
+
+/// Holds `event` to its version's JSON Schema, as each end does before it
+/// reads it: why it fails, naming the event, its place where it has one,
+/// and the JSON Pointer of each place it fails at
+/// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+pub fn check(event: &crate::Event) -> Result<(), String> {
+    let name = event.name();
+    let validator = match validators().get(name) {
+        Some(Ok(validator)) => validator,
+        Some(Err(why)) => return Err(why.clone()),
+        None => return Err(format!("{name} has no file in the schema")),
+    };
+    let json = event.json();
+    let failures: Vec<String> = validator
+        .iter_errors(&json)
+        .map(|error| {
+            let at = error.instance_path().as_str().to_string();
+            format!("at {} {error}", if at.is_empty() { "/" } else { &at })
+        })
+        .collect();
+    if failures.is_empty() {
+        return Ok(());
+    }
+    let of = event
+        .place()
+        .map(|place| format!(" of the place {place}"))
+        .unwrap_or_default();
+    Err(format!(
+        "{name}{of} fails its schema: {}",
+        failures.join("; ")
+    ))
 }

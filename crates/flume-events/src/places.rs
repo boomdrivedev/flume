@@ -1,7 +1,7 @@
 //! What flume's store gives of each place, [`PlaceFacts`], and the fold
 //! that makes them from the store's events, [`Places::apply`]: the one
 //! meaning of the events in Rust
-//! (the-cloud-learns-flumes-status-from-flumes-store).
+//! (flume-host-brings-flumes-store-into-line-with-the-held-state).
 
 use crate::{v1, Event};
 use serde::{Deserialize, Serialize};

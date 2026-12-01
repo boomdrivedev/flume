@@ -13,9 +13,6 @@ flume-core = { path = "../flume-core" }
 serde_json.workspace = true
 weir-delivery.workspace = true
 weir-pack.workspace = true
-# The digest a document from before traces is named by in flume's store,
-# computed apart from the core's.
-sha2.workspace = true
 
 [lib]
 doctest = false

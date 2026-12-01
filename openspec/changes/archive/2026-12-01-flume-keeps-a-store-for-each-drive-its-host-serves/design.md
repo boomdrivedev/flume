@@ -6,11 +6,11 @@ See proposal.md for why. This section holds what shapes the approach.
 
 **flume today.** Each place is one document of held state, written whole by compare-and-set through the store seam, in `$XDG_STATE_HOME/flume/places/` (`a-place-document-is-written-whole-by-compare-and-set`, `flume-keeps-its-held-state-on-its-host-outside-every-repository`). Every flume process writes it: a command, a hook's settle, and flume host. Every write goes through three functions of the core: `Engine::create`, `Engine::update` and `Engine::remove_held` (`crates/flume-core/src/held.rs`). Telemetry already reads each write as the change between the state it read and the state it writes (`signals_between`). A tidied place whose ends wait on recipients keeps its document under a second id, `<location>@<at>`, with the same state, and status gives it beside the live places. flume host is the one resident (`one-resident-per-tool`). It holds the lock `host.lock`, runs the watch's settles, and serves status and a subscription to it on its socket. It reads status again after each settle and at each event in flume's state folder (`flume-host-serves-status-and-its-subscription-on-its-socket`, `residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`). Its core is synchronous behind a tokio edge (`a-residents-core-stays-synchronous-behind-a-tokio-edge`).
 
-**weir's generator (W1).** weir's main, at `1170d080929c3fc2471d14c8b3a00ac59cceaf5f`, holds `weir-schema` and `weir schema gen` and `weir schema check`. A store's schema is a folder of version folders. Each event is one file, `<Name>.schema.json`, with its permission in `x-permission`, and `shared.schema.json` holds the definitions that a version's events share. The Rust output is a folder that holds `mod.rs` and `v<N>.rs`. Each event is a serde struct that derives `livestore_schema::Event` under the name `v<N>.<Name>`, and each struct refuses a field that its schema does not name. The generated Rust needs `serde`, `serde_json` and `livestore-schema` in the crate that holds it. A tool holds its committed Rust to its schema with a test that calls `weir_schema::check`, so its gate needs no `weir` binary and no Node. The cloud writes its own TypeScript from its pinned copy (C3).
+**weir's generator.** weir's main, at `1170d080929c3fc2471d14c8b3a00ac59cceaf5f`, holds `weir-schema` and `weir schema gen` and `weir schema check`. A store's schema is a folder of version folders. Each event is one file, `<Name>.schema.json`, with its permission in `x-permission`, and `shared.schema.json` holds the definitions that a version's events share. The Rust output is a folder that holds `mod.rs` and `v<N>.rs`. Each event is a serde struct that derives `livestore_schema::Event` under the name `v<N>.<Name>`, and each struct refuses a field that its schema does not name. The generated Rust needs `serde`, `serde_json` and `livestore-schema` in the crate that holds it. A tool holds its committed Rust to its schema with a test that calls `weir_schema::check`, so its gate needs no `weir` binary and no Node. A reader in another language writes its own types from a pinned copy.
 
 **LiveStore's Rust client.** It is in livestore-contrib, at the revision `a5346d4ac60f9046f39a10353dbe199e20703e39` that weir's tests build against. It is edition 2024 and needs Rust 1.99. The crate `livestore` gives `create_store`, a `Store` whose `commit` and `query` are synchronous calls, and a leader built by `Leader::builder` with `Storage::Folder(<folder>)`. The folder holds `eventlog.db` and `state<hash>.db`, both SQLite through `rusqlite` with SQLite bundled. A store with no sync backend keeps its events on the host. `EventInput::raw(name, args)` commits an event by its name and its JSON. `create_store` runs on a tokio runtime, and the store's leader runs as tasks on it.
 
-**The cloud's permissions.** The cloud's definition holds `fw.read`, `fw.drive.create`, `fw.hosts.manage`, `fw.identity.admin`, `fw.map.edit` and `fw.rail.answer`. A host holds `fw.read` alone. C3 pins flume's schema and makes the cloud speak its version (`the-cloud-leads-each-stores-schema`).
+**The permissions.** Each event names, in `x-permission`, the one permission that its writer needs. flume names them, and a reader of the store grants each to whom it holds it for (decision 3).
 
 This design relies on these claims:
 
@@ -18,17 +18,16 @@ This design relies on these claims:
 - `each-stores-events-have-one-schema-and-one-generator` and `each-stores-schema-is-closed-json-schema-one-folder-per-version`: the schema is closed JSON Schema in flume's repository, one folder for each version, and weir's generator writes its Rust (decision 1).
 - `a-stores-schema-holds-one-file-for-each-event-with-its-permission`, which is proposed and which weir's generator holds the schema to: one file for each event, its permission at its root (decisions 1, 3).
 - `the-shared-framework-is-livestore-and-effect`: the store is a LiveStore store, on the host through LiveStore's Rust client. flume has no TypeScript, so it takes no Effect (decision 6).
-- `a-store-syncs-only-through-boomdrive-cloud` and `no-open-source-tool-needs-the-cloud`: the store has no backend, and flume works the same with no cloud (decision 7).
-- `a-host-that-is-not-attached-serves-one-drive-named-local`, which is proposed, by sluice's S1, for the whole system: a host that is not attached serves one drive, `local`, so flume's store is `flume_local` as sluice's is `sluice_local` (decision 7).
-- `a-persons-decision-is-kept-by-the-tool-that-asks`: a place's questions and the answers that flume took are flume's to keep (decision 2). The answer that a person signs on a device of theirs comes with the rail's answer in wave 2.
-- `the-cloud-learns-flumes-status-from-flumes-store` and `a-places-end-reaches-the-cloud-as-an-event-in-flumes-store`: the store holds what status gives of each place and each end of it, as events in the order flume made them (decisions 2, 8).
+- The store has no backend, and flume works the same with none (decision 7).
+- `a-host-that-is-not-attached-serves-one-drive-named-local`, which is proposed for the whole system: a host serves one drive, `local`, so flume's store is `flume_local` as sluice's is `sluice_local` (decision 7).
+- `a-persons-decision-is-kept-by-the-tool-that-asks`: a place's questions and the answers that flume took are flume's to keep (decision 2).
+- The store holds what status gives of each place and each end of it, as events in the order flume made them (decisions 2, 8).
 - `a-store-has-one-audience-and-a-share-is-a-drive-or-an-item` and `a-tools-store-holds-no-repository-content`: each event names one permission, and no event holds a path, a file of a repository or a terminal's bytes (decisions 2, 3, 4).
 - `a-tools-store-carries-only-the-fields-its-schema-names`: each object of the schema is closed (decision 2).
-- `one-host-at-a-time-holds-a-launchs-numbered-lease`, `each-leased-event-names-its-lease-and-each-act-runs-once`, `an-expired-offer-is-neither-launched-nor-acted-on` and `flume-runs-a-launch-as-planning-gave-it`: the offer and the lease carry the launch's id, the lease's number and its expiry, and each event of a place names its lease (decision 2). F4 takes leases.
-- `a-live-control-is-the-clouds-on-every-host`: a live control is an event in flume's store (decision 2). The changes of host pools act on it.
-- `an-act-is-done-only-after-its-event-is-committed`: it binds the acts that the cloud asks for. F1 has none of them, so it does not bind F1's local acts, which write held state first as they do today (decision 8).
+- `one-host-at-a-time-holds-a-launchs-numbered-lease`, `each-leased-event-names-its-lease-and-each-act-runs-once`, `an-expired-offer-is-neither-launched-nor-acted-on` and `flume-runs-a-launch-as-planning-gave-it`: the offer and the lease carry the launch's id, the lease's number and its expiry, and each event of a place names its lease (decision 2). A later change takes leases.
+- A live control is an event in flume's store (decision 2). A later change acts on it.
+- `an-act-is-done-only-after-its-event-is-committed`: it binds the acts that a reader of the store asks for. This change has none of them, so it does not bind this change's local acts, which write held state first as they do today (decision 8).
 - `hold-each-tools-sync-to-a-versioned-outbound-and-idempotent-contract`: each event names its version in its name, and LiveStore gives each event an id of its own (decision 6).
-- `each-tool-offers-only-schema-versions-the-cloud-speaks`: no release of flume offers a version to the cloud while the store has no backend. The check that holds what flume offers to the cloud's main comes with the change that first syncs flume's store (decision 7).
 - `a-residents-core-stays-synchronous-behind-a-tokio-edge`, `the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock` and `a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate`: flume host opens the store at its edge, and the core reaches it only through the seam's synchronous calls on the blocking pool (decisions 5, 8).
 - `one-resident-per-tool`, `flume-host-serves-status-and-its-subscription-on-its-socket`, `reads-go-through-the-resident`, `residents-speak-json-lines-over-a-unix-socket` and `residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`: flume host alone opens the store, `flume store` asks it on its socket, and it brings the store into line on each change it learns of and each minute (decisions 8, 9).
 - `a-place-document-is-written-whole-by-compare-and-set` and `flume-keeps-its-held-state-on-its-host-outside-every-repository`: the held state stays as it is and stays what flume reads (decision 8).
@@ -52,13 +51,13 @@ It proposes three decisions to Boom, each caused by `each-tool-keeps-its-own-sto
 
 **Non-Goals:**
 
-- Syncing. The store has no backend (W3, F3).
-- Reading `host.toml`, attaching a host and the host's key (W2, F2).
-- Acting on an offer, taking a lease, or acting on a live control (F4, host pools). F1 defines their events alone.
+- Syncing. The store has no backend.
+- Reading which drives a host serves, and the host's key.
+- Acting on an offer, taking a lease, or acting on a live control. This change defines their events alone.
 - Reading anything of flume's from the store. The held state stays the one source that flume reads.
-- Checking an event against its version as it is read (W3, C1).
-- A person's answer signed on a device of theirs, and the rail (wave 2).
-- TypeScript. The cloud writes its own from its pin (C3).
+- Checking an event against its version as it is read.
+- A person's answer signed on a device of theirs.
+- Types in another language. A reader writes its own from its pin.
 
 ## Decisions
 
@@ -83,7 +82,7 @@ crates/flume-events/
     examples.rs               each example of each event reads through its type and its schema
 ```
 
-The schema is public, as flume's repository is, and the cloud pins it by revision and path. The crate holds what defines the events: the schema, their Rust, and what they mean. `lib.rs` takes the generated folder as `#[rustfmt::skip] #[path = "generated/mod.rs"] mod generated;` and gives its versions as `flume_events::v1`. `Event` is flume's own enum of every event of every version, with its name (`T::NAME` of the generated struct) and its JSON, read back from a name and JSON. `Places` is the fold: the places, with their stages, questions and ends, that a list of events makes (decision 5).
+The schema is public, as flume's repository is, and a reader pins it by revision and path. The crate holds what defines the events: the schema, their Rust, and what they mean. `lib.rs` takes the generated folder as `#[rustfmt::skip] #[path = "generated/mod.rs"] mod generated;` and gives its versions as `flume_events::v1`. `Event` is flume's own enum of every event of every version, with its name (`T::NAME` of the generated struct) and its JSON, read back from a name and JSON. `Places` is the fold: the places, with their stages, questions and ends, that a list of events makes (decision 5).
 
 The generated Rust is written once by `weir schema gen crates/flume-events/schema --rust crates/flume-events/src/generated`, run from weir's main at the revision that `Cargo.toml` takes for weir's crates. `weir schema check` with the same arguments then passes. The test `the_generated_rust_is_what_weir_writes` calls `weir_schema::check` with the Rust output alone, and fails naming each file that differs. `weir-schema` is a dev-dependency at the same revision as weir's other crates, so the gate needs no `weir` binary and no Node. `treefmt.nix` excludes `crates/flume-events/src/generated/*` by name, since the test holds the generated bytes as weir writes them. Biome formats the schema's JSON, as it does each JSON file of the tree.
 
@@ -102,26 +101,26 @@ Every place event carries `place`, the place's id in the store (decision 4), and
 | `QuestionAsked` | flume host | `fw.host.report` | A question that waits on a person: a stop-short that needs an answer, by its end's key, or a decision of a statechart place, by its id `<region>#<n>`. Its stage, its words and whom it names. |
 | `QuestionAnswered` | flume host | `fw.host.report` | The answer that flume took for a question: its words, who gave it and when. |
 | `EndRecorded` | flume host | `fw.host.report` | An end of the place, by its key: of a stage, of a submission, a stall or the work's end, with its stage and start where it has them, its word, and when flume read it. |
-| `LaunchOffered` | planning | `fw.launch.offer` | A launch as planning gives it: its id, the lease's number and its expiry, the repository's `owner/name`, the kind's identity, the place's name, the brief, the base, the stream, the priority, the intent and whether its submission is held. |
-| `LeaseTaken` | flume host | `fw.host.report` | flume took a launch's lease: the launch, the number, the place, the host where `host.toml` names one, and when. |
-| `LiveControlAsked` | a member | `fw.hosts.manage` | A live control by its id: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream. |
+| `LaunchOffered` | a planner | `fw.launch.offer` | A launch as its planner gives it: its id, the lease's number and its expiry, the repository's `owner/name`, the kind's identity, the place's name, the brief, the base, the stream, the priority, the intent and whether its submission is held. |
+| `LeaseTaken` | flume host | `fw.host.report` | flume took a launch's lease: the launch, the number, the place, the host where the host is named, and when. |
+| `LiveControlAsked` | an operator | `fw.hosts.manage` | A live control by its id: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream. |
 | `LiveControlAnswered` | flume host | `fw.host.report` | flume's answer to a live control: done or not, its words, the host, and when. |
 
 `shared.schema.json` holds the place's id, a time, a launch's lease, a stage's state, why work is over, and a live control's act, a `oneOf` tagged by `act`. Each event gives `examples`, which the test `each_example_reads_through_its_type_and_its_schema` reads through the event's Rust type and holds to its JSON Schema with `jsonschema`. The event's file holds each limit of a value: the id's 32 hexadecimal digits, a time's `date-time` format, a lease's number of at least 1, and the length of words.
 
 The stage's state is status's word for it (`not-reached` to `hibernating`, as `StageState::word` gives it). The end's key is the key that callers name an end by (`EndKey`).
 
-F1 commits the seven events of a place and nothing of the other four. Their shapes are here so that the cloud pins one version 1 that F4, C4 and the host pools take.
+This change commits the seven events of a place and nothing of the other four. Their shapes are here so that a reader pins one version 1 that the later changes take.
 
 Alternatives: one event for each field that changes, which would make a launch tens of events. A whole place in one event at each change, which would carry every stage again for one stage's change, and would not say what changed.
 
-### 3. The permissions: what a host, planning and an operator hold
+### 3. The permissions: what a host, a planner and an operator hold
 
-An event that flume host commits about its own work needs `fw.host.report`, a new permission that the cloud's host set holds and no role carries. An offer needs `fw.launch.offer`, a new permission that only planning's principal holds. A live control needs `fw.hosts.manage`, which the operator and the owner already hold. So a member cannot write a place's facts, and a host cannot offer itself work.
+An event that flume host commits about its own work needs `fw.host.report`, which a host holds and no person does. An offer needs `fw.launch.offer`, which a planner alone holds. A live control needs `fw.hosts.manage`, which an operator holds. So a person cannot write a place's facts, and a host cannot offer itself work.
 
-C3 adds `fw.host.report` and `fw.launch.offer` to the cloud's definition, `fw.host.report` to its host set, and gives `fw.launch.offer` to planning's principal, as it makes the cloud speak version 1 (`the-cloud-leads-each-stores-schema`). Until C3 pins it, version 1 can change in flume at no cost, since nothing reads it.
+Until a reader pins version 1, it can change in flume at no cost, since nothing reads it.
 
-Alternatives: `fw.read` for what a host writes, as the cloud's test store does. Then any viewer could write a place's facts. One permission of flume's own for every event. Then whoever answers a live control could also write a place's facts.
+Alternatives: `fw.read` for what a host writes. Then any reader could write a place's facts. One permission for every event. Then whoever answers a live control could also write a place's facts.
 
 ### 4. A place's id in the store is its trace's id
 
@@ -169,15 +168,15 @@ flume host opens the store on its tokio runtime at its start. The profile holds 
 
 This is the one module of flume that names LiveStore's store. `flume-events` names `livestore-schema` for the derive that weir's generated Rust uses.
 
-### 7. A host that is not attached serves one drive, `local`
+### 7. A host serves one drive, `local`
 
-flume names the drive of a host that is not attached as sluice does, so the two tools agree with no call between them (`a-host-that-is-not-attached-serves-one-drive-named-local`). Such a host is one drive, its own, with the id `local` (`a-store-syncs-only-through-boomdrive-cloud`). flume's store for it is `flume_local`, as sluice's is `sluice_local`: the store's name, an underscore and the drive's id (`a-store-of-a-drive-is-named-by-its-store-and-its-drive`). A drive id of the cloud is a UUID, so `local` names no drive of the cloud.
+flume names a host's drive as sluice does, so the two tools agree with no call between them (`a-host-that-is-not-attached-serves-one-drive-named-local`). The host is one drive, its own, with the id `local`. flume's store for it is `flume_local`, as sluice's is `sluice_local`: the store's name, an underscore and the drive's id (`a-store-of-a-drive-is-named-by-its-store-and-its-drive`).
 
-One function of the core, `drive_of`, gives the drive of a place's repository. On a host that is not attached, it gives `local` for every repository. Once `host.toml` names the host's drives (W2, F2), `drive_of` is the one place of flume's that reads them, and W3 gives the one way that each tool opens its store, its id and its folder. A host that attaches keeps `flume_local` with what it holds, and the stores of its drives are stores of their own.
+One function of the core, `drive_of`, gives the drive of a place's repository. It gives `local` for every repository. Where a host serves more drives, `drive_of` is the one place of flume's that reads them, and the store of each is a store of its own beside `flume_local`.
 
-The store has no backend, and nothing of it leaves the host. No release of flume offers version 1 to the cloud, since nothing syncs (`each-tool-offers-only-schema-versions-the-cloud-speaks`).
+The store has no backend, and nothing of it leaves the host.
 
-Alternatives: a drive for each repository. A drive holds many repositories, and the page reads one store of flume's for a drive. The host's own id. A host that is not attached has no key, and so no id. Reading `host.toml` here. W2's crate is its one reader.
+Alternatives: a drive for each repository. A drive holds many repositories, and a reader reads one store of flume's for a drive. The host's own id, which a host with no key does not have.
 
 ### 8. flume host brings the store into line with the held state
 
@@ -224,8 +223,8 @@ flume host's socket takes `{"ask":"store"}`. flume host runs `keep_drive` once, 
 - [LiveStore's `Store` may not take calls from the blocking pool's threads.] → The profile then answers each call through one task of the edge that holds the store, and the seam stays synchronous.
 - [A change that a later change replaces before flume host reads it is not an event of its own.] → flume host reads at each event in its state folder, after each of its own settles and each minute, so the window is one read's time. Decision 8 says what each alternative would cost.
 - [The first start of flume host after this change commits every place on the host at once, the tidied ones kept for their ends among them.] → It is one commit for each place, a few events each, once.
-- [An id made from a document's id is unique on its host alone.] → Only a tidied document written before traces takes one, and the store is the host's own drive's until `host.toml` names drives. A trace's id is random, so two hosts' launches do not share one.
-- [The cloud does not yet speak `fw.host.report` and `fw.launch.offer`.] → Nothing syncs until W3 and F3, and C3 adds them before it pins version 1.
+- [An id made from a document's id is unique on its host alone.] → Only a tidied document written before traces takes one, and the store is the host's own drive's alone. A trace's id is random, so two hosts' launches do not share one.
+- [No reader of the store grants `fw.host.report` and `fw.launch.offer` yet.] → Nothing syncs, and a reader grants them before it pins version 1.
 - [A test on a current-thread runtime with a paused clock may find that LiveStore's leader waits on a timer.] → The store has no backend, so its leader has no sync to wait on. The profile's tests run on a runtime that the test builds for them.
 - [The bundled SQLite grows the binary and its build.] → It is LiveStore's own dependency, the one the framework needs.
 

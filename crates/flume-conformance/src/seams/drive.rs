@@ -1,9 +1,10 @@
 //! The drive store seam's scenarios
 //! (each-tool-keeps-its-own-store-for-each-drive): what a commit gives
-//! back through `places`, a commit refused whole, a place launched twice,
-//! a place removed, and the places read back after the store is opened
-//! again. A place's facts in the store are its held state's, so each
-//! scenario cites the clauses of a place's held state (102, 103).
+//! back through `places`, a commit refused whole, an event its schema
+//! refuses, a place launched twice, a place removed, and the places read
+//! back after the store is opened again. A place's facts in the store are
+//! its held state's, so each scenario cites the clauses of a place's held
+//! state.
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -74,6 +75,11 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             run: a_commit_refused_whole::<H>,
         },
         Scenario {
+            name: "drive store: an event its schema refuses refuses its commit whole, before the store takes it",
+            cites: &["102", "103"],
+            run: an_event_its_schema_refuses::<H>,
+        },
+        Scenario {
             name: "drive store: a place launched twice is one place with the second's facts",
             cites: &["102", "103"],
             run: a_place_launched_twice::<H>,
@@ -134,6 +140,39 @@ fn a_commit_refused_whole<H: DriveStoreHarness>(harness: &H) -> Outcome {
         places(&*harness.seam())?,
         vec![launched],
         "the places once the store takes commits again"
+    );
+    Ok(())
+}
+
+fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let launched = place(PLACE, None);
+    // A question's words past the 8000 characters its schema allows.
+    let asked = launched.asked_event(&QuestionFacts {
+        key: "code#1".into(),
+        stage: Some("code".into()),
+        words: Some("w".repeat(8001)),
+        addressee: None,
+        answer: None,
+    });
+    let refused = store
+        .commit(&[launched.launched_event(), asked])
+        .err()
+        .ok_or("a commit with words past their schema's limit was taken")?;
+    ensure!(
+        refused.contains("v1.QuestionAsked") && refused.contains("/words"),
+        "the refusal names not the event and where it fails: {refused}"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        Vec::<PlaceFacts>::new(),
+        "the places once the commit is refused"
+    );
+    store.commit(&[launched.launched_event()])?;
+    ensure_eq!(
+        places(&*store)?,
+        vec![launched],
+        "the places once a commit its schema takes is made"
     );
     Ok(())
 }

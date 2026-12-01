@@ -67,6 +67,12 @@ tokio = { version = "1", features = [
   "signal",
 ] }
 tokio-util = { version = "0.7", features = ["rt"] }
+# The streams of LiveStore's store, at the version LiveStore's Rust client
+# takes: the drive store's profile reads its sync states with it.
+futures = "0.3"
+# The host's source of random bytes, at the version the lock already
+# holds: a drive store's client id is made with it.
+getrandom = "0.3"
 # The key sluice names its host's socket by, the SHA-1 of its state
 # folder's path (record 0082).
 sha1 = "0.10"

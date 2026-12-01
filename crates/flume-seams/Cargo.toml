@@ -3,7 +3,7 @@ name = "flume-seams"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The nine seams of Part B of flume's statement, one trait each, the types they pass, and git's history and the host beside them (core.1, core.2)."
+description = "The nine seams of Part B of flume's statement, one trait each, the types they pass, and git's history and the host beside them (a-profile-implements-its-seams-interface-and-nothing-of-the-core)."
 
 [dependencies]
 chrono.workspace = true
