@@ -28,7 +28,7 @@ serde_json = "1"
 # weir's four crates, the kind format, the engine that ticks a statechart
 # kind, the delivery form and the pack that holds a store of deliveries to
 # it, taken at one revision of weir's main, the four moved together by a
-# chore when weir changes (core.4, core.22, core.42). The revision is
+# chore when weir changes. The revision is
 # weir's main that holds `weir-schema`, the generator and check of a
 # store's schema, which flume-events takes at the same revision.
 weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "1170d080929c3fc2471d14c8b3a00ac59cceaf5f" }
@@ -64,6 +64,12 @@ tokio = { version = "1", features = [
   "signal",
 ] }
 tokio-util = { version = "0.7", features = ["rt"] }
+# The streams of LiveStore's store, at the version LiveStore's Rust client
+# takes: the drive store's profile reads its sync states with it.
+futures = "0.3"
+# The host's source of random bytes, at the version the lock already
+# holds: a drive store's client id is made with it.
+getrandom = "0.3"
 # The key sluice names its host's socket by, the SHA-1 of its state
 # folder's path (record 0082).
 sha1 = "0.10"

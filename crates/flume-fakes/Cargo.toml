@@ -8,12 +8,9 @@ publish = false
 
 [dependencies]
 flume-seams = { path = "../flume-seams" }
-# The schema's files built in, which the fake drive store holds each event
-# to.
+# The check that holds each event the fake drive store is given to its
+# version's JSON Schema.
 flume-events = { path = "../flume-events" }
-# Holds each event the fake drive store is given to its version's JSON
-# Schema.
-jsonschema.workspace = true
 serde_json.workspace = true
 weir-kinds.workspace = true
 

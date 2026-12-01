@@ -12,7 +12,7 @@
 //! again after each settle and at each event in flume's state folder
 //! (flume-host-serves-status-and-its-subscription-on-its-socket).
 //!
-//! It leads flume's store of the host's drive, `flume_local`
+//! It leads flume's store, `flume_local`
 //! (each-tool-keeps-its-own-store-for-each-drive): it opens the store at
 //! its start and brings it into line with the held state at once, after
 //! each settle, at each event in flume's state folder and at each `store`
@@ -26,7 +26,7 @@
 
 use crate::commands::Build;
 use flume_core::Answer;
-use flume_seams::Seconds;
+use flume_seams::{DriveStore, Seconds};
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
@@ -189,8 +189,9 @@ pub trait Keeps: Send + Sync + 'static {
     /// cannot be.
     fn open(&self) -> impl Future<Output = Result<(), String>> + Send;
     /// One run bringing the open store into line with the held state: how
-    /// many commits it made, or the words of the refusal that stopped it.
-    fn keep(&self) -> impl Future<Output = Result<usize, String>> + Send;
+    /// many commits it made, or the words of each refusal, one for each
+    /// place the store refused and one where the run could not be made.
+    fn keep(&self) -> impl Future<Output = Result<usize, Vec<String>>> + Send;
     /// The open store's document, as a `store` ask's answer gives it.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
     /// Closes the store, where it is open.
@@ -203,7 +204,7 @@ pub trait Keeps: Send + Sync + 'static {
 /// answers once that run is done. One run is in flight at a time, and
 /// every move heard while one runs makes one more run after it. A store
 /// that cannot be opened is said in one line and opened again at the next
-/// run; a refused commit is one line of its own, and the next run tries
+/// run; each refused commit is one line of its own, and the next run tries
 /// again (flume-host-brings-flumes-store-into-line-with-the-held-state).
 pub async fn lead<K: Keeps>(
     keeps: &K,
@@ -258,31 +259,45 @@ async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say
             return;
         }
     }
-    if let Err(why) = keeps.keep().await {
-        say(&format!("{why}; tried again at the next change"));
+    if let Err(refusals) = keeps.keep().await {
+        for why in refusals {
+            say(&format!("{why}; tried again at the next change"));
+        }
     }
 }
 
-/// flume host's lead of the store of the host's drive, `flume_local`, in
-/// flume's state folder: LiveStore's store, which this process alone
-/// opens, brought into line by the core built afresh for each run on
-/// tokio's blocking pool.
+/// flume host's lead of flume's store, `flume_local`, in
+/// flume's state folder, which this process alone opens, its task on the
+/// resident's tracker under a child of the resident's token, brought into
+/// line by the core built afresh for each run on tokio's blocking pool
+/// (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
 pub struct DriveLead {
     build: Build,
     state: std::path::PathBuf,
-    drive: tokio::sync::Mutex<Option<Arc<crate::profiles::drive::livestore::LiveStoreDrive>>>,
+    tasks: TaskTracker,
+    stop: CancellationToken,
+    drive: tokio::sync::Mutex<Option<Arc<dyn DriveStore>>>,
 }
 
 impl DriveLead {
-    pub fn new(build: Build, state: std::path::PathBuf) -> DriveLead {
+    /// The lead, which opens its store with its task on `tasks`, ended
+    /// once `stop` is cancelled.
+    pub fn new(
+        build: Build,
+        state: std::path::PathBuf,
+        tasks: TaskTracker,
+        stop: CancellationToken,
+    ) -> DriveLead {
         DriveLead {
             build,
             state,
+            tasks,
+            stop,
             drive: tokio::sync::Mutex::new(None),
         }
     }
 
-    async fn opened(&self) -> Option<Arc<crate::profiles::drive::livestore::LiveStoreDrive>> {
+    async fn opened(&self) -> Option<Arc<dyn DriveStore>> {
         self.drive.lock().await.clone()
     }
 }
@@ -292,28 +307,40 @@ impl Keeps for DriveLead {
         let mut drive = self.drive.lock().await;
         if drive.is_none() {
             let id = flume_core::drive::store_id_of(flume_core::drive::LOCAL_DRIVE);
-            let opened =
-                crate::profiles::drive::livestore::LiveStoreDrive::open(&self.state, &id).await?;
-            *drive = Some(Arc::new(opened));
+            let opened = crate::profiles::drive_store(
+                &self.state,
+                &id,
+                &self.tasks,
+                self.stop.child_token(),
+            )
+            .await?;
+            *drive = Some(opened);
         }
         Ok(())
     }
 
-    async fn keep(&self) -> Result<usize, String> {
-        let drive = self.opened().await.ok_or("flume's store is not open")?;
+    async fn keep(&self) -> Result<usize, Vec<String>> {
+        let drive = self
+            .opened()
+            .await
+            .ok_or_else(|| vec!["flume's store is not open".to_string()])?;
         let build = self.build.clone();
         tokio::task::spawn_blocking(move || {
-            let core = build()?;
-            core.keep_drive(&*drive).map(|committed| committed.len())
+            let core = build().map_err(|why| vec![why])?;
+            let kept = core.keep_drive(&*drive).map_err(|why| vec![why])?;
+            if kept.refused.is_empty() {
+                Ok(kept.committed.len())
+            } else {
+                Err(kept.refused)
+            }
         })
         .await
-        .map_err(|error| format!("the store's run ended: {error}"))?
+        .map_err(|error| vec![format!("the store's run ended: {error}")])?
     }
 
     async fn document(&self) -> Result<String, String> {
         let drive = self.opened().await.ok_or("flume's store is not open")?;
         tokio::task::spawn_blocking(move || {
-            use flume_seams::DriveStore as _;
             let places = drive.places()?;
             serde_json::to_string(&serde_json::json!({
                 "store": drive.id(),
@@ -325,13 +352,10 @@ impl Keeps for DriveLead {
         .map_err(|error| format!("the store's read ended: {error}"))?
     }
 
+    /// Lets the store go: its task shuts it down, its events drained to
+    /// its leader, and the resident's tracker waits on that task.
     async fn close(&self) {
-        let Some(drive) = self.drive.lock().await.take() else {
-            return;
-        };
-        if let Ok(drive) = Arc::try_unwrap(drive) {
-            drive.close().await;
-        }
+        self.drive.lock().await.take();
     }
 }
 
@@ -397,13 +421,11 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         let tasks = TaskTracker::new();
         let (store_asks, asked) = mpsc::unbounded_channel();
         {
-            let lead_state = state.clone();
-            let lead_build = build.clone();
+            let keeps = DriveLead::new(build.clone(), state.clone(), tasks.clone(), stop.child_token());
             let changes = changed.subscribe();
             let stop = stop.clone();
             let say = say.clone();
             tasks.spawn(async move {
-                let keeps = DriveLead::new(lead_build, lead_state);
                 lead(&keeps, changes, asked, stop, say).await;
             });
         }
@@ -554,12 +576,15 @@ mod tests {
             }
         }
 
-        async fn keep(&self) -> Result<usize, String> {
+        async fn keep(&self) -> Result<usize, Vec<String>> {
             *self.runs.lock().unwrap() += 1;
             // A run takes a moment, so a settle can be heard meanwhile.
             sleep(Duration::from_secs(5)).await;
             if *self.refuses.lock().unwrap() {
-                Err("flume's store refused the commit".into())
+                Err(vec![
+                    "flume's store refused the events of the place one".into(),
+                    "flume's store refused the events of the place two".into(),
+                ])
             } else {
                 Ok(1)
             }
@@ -622,18 +647,24 @@ mod tests {
         let document = answered.await.unwrap().unwrap();
         assert_eq!(kept.runs(), 4, "the run a store ask makes");
         assert!(document.contains(r#""runs":4"#), "{document}");
-        // A refused commit is one line of its own, tried again at the next.
+        // Each refused commit is one line of its own, tried again at the
+        // next.
         *kept.refuses.lock().unwrap() = true;
         sleep(MINUTE).await;
         assert_eq!(kept.runs(), 5);
+        let refused: Vec<String> = kept
+            .said
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains("refused the events") && line.contains("tried again"))
+            .cloned()
+            .collect();
         assert!(
-            kept.said
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|line| line.contains("refused the commit") && line.contains("tried again")),
-            "{:?}",
-            kept.said.lock().unwrap()
+            refused.len() == 2
+                && refused[0].contains("place one")
+                && refused[1].contains("place two"),
+            "{refused:?}"
         );
         // A store that cannot be opened is said once, and runs nothing.
         *kept.opens.lock().unwrap() = false;

@@ -605,6 +605,8 @@ dependencies = [
  "flume-events",
  "flume-fakes",
  "flume-seams",
+ "futures",
+ "getrandom",
  "libc",
  "livestore",
  "livestore-schema",
@@ -633,7 +635,6 @@ dependencies = [
  "flume-fakes",
  "flume-seams",
  "serde_json",
- "sha2 0.10.9",
  "weir-delivery",
  "weir-pack",
 ]
@@ -672,7 +673,6 @@ version = "0.0.0"
 dependencies = [
  "flume-events",
  "flume-seams",
- "jsonschema 0.60.2",
  "serde_json",
  "weir-kinds",
 ]

@@ -43,6 +43,8 @@ flume-events = { path = "../flume-events" }
 livestore.workspace = true
 livestore-sync.workspace = true
 livestore-schema.workspace = true
+futures.workspace = true
+getrandom.workspace = true
 
 [features]
 # The profiles' tests against the tools the tree pins, the check-tools
@@ -74,7 +76,7 @@ required-features = ["live"]
 flume-conformance = { path = "../flume-conformance" }
 flume-fakes = { path = "../flume-fakes" }
 memchr = "2"
-tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["test-util"] }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 command-fds = "0.3.3"
 nix = { version = "0.31", features = ["fs"] }

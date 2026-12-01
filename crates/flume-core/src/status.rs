@@ -431,7 +431,7 @@ impl Engine {
         let group = current.and_then(|index| stages[index].group.clone());
         PlaceStatus {
             place: place.id.clone(),
-            store_id: crate::drive::store_id(&place.id, held.trace.as_ref()),
+            store_id: crate::drive::store_id(held.trace.as_ref()),
             repository: place.repository.clone(),
             address: place.address.clone(),
             kind: place.kind.name.clone(),

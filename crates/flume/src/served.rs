@@ -606,7 +606,7 @@ pub fn watch_state(
             // it into line, and change nothing status reads.
             let in_stores = roots
                 .iter()
-                .any(|root| path.starts_with(root.join(crate::profiles::drive::livestore::STORES)));
+                .any(|root| path.starts_with(root.join(crate::profiles::DRIVE_STORES)));
             name != "flume.log" && !name.ends_with(".lock") && !in_stores
         });
         if counts {

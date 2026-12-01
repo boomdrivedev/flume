@@ -1,32 +1,37 @@
 //! The drive store seam through LiveStore's Rust client
 //! (the-shared-framework-is-livestore-and-effect): a drive's store in a
 //! folder of the host's state directory, `stores/<store id>/`, its events
-//! kept by LiveStore's leader in that folder with no sync backend
-//! (a-store-syncs-only-through-boomdrive-cloud), its tables made from the
-//! events by flume's materializers, and one leader at a time, which holds
-//! the folder's `leader.lock`. This is the one module of flume that names
-//! LiveStore's store.
+//! kept by LiveStore's leader in that folder with no sync backend, its
+//! tables made from the events by flume's materializers, and one leader at
+//! a time, which holds the folder's `leader.lock`. This is the one module
+//! of flume that names LiveStore's store.
 //!
 //! LiveStore's store runs as tasks on the tokio runtime it is opened on.
 //! The seam's calls are synchronous, so each is answered by one task of
-//! that runtime which owns the store: a call sends its ask and waits on
-//! the answer, from any thread but one of that runtime's own
-//! (a-residents-core-stays-synchronous-behind-a-tokio-edge).
+//! that runtime which owns the store, tracked by the resident's tracker
+//! and ended by its token: a call sends its ask and waits on the answer,
+//! from a thread of the runtime's blocking pool or any thread outside the
+//! runtime, never from one of its own
+//! (a-residents-core-stays-synchronous-behind-a-tokio-edge,
+//! a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
 
 use flume_seams::{
     AnswerFacts, DriveStore, EndFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, QuestionFacts,
     StageFacts,
 };
+use futures::StreamExt as _;
 use livestore::adapter::InMemoryAdapter;
 use livestore::{create_store, Store, StoreOptions};
 use livestore_schema::{Column, MaterializeError, Schema, SqlStatement, SqlValue, Table};
 use livestore_sync::Storage;
 use serde_json::{Map, Value};
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 /// The folder under the host's state directory that holds each drive's
 /// store, one folder for each by its id.
@@ -54,21 +59,28 @@ enum Ask {
 
 /// A drive's store, open: its id, its folder, its client's id, and the
 /// task that owns LiveStore's store on the runtime it was opened on. The
-/// folder's lock is held until it is closed or dropped.
+/// task holds the folder's lock until the store is shut down: once it is
+/// closed, dropped, or its token is cancelled.
 pub struct LiveStoreDrive {
     id: String,
     folder: PathBuf,
     client_id: String,
     asks: mpsc::UnboundedSender<Ask>,
-    _lock: File,
 }
 
 impl LiveStoreDrive {
     /// Opens the store `store_id` in `<state>/stores/<store_id>/` on the
     /// current tokio runtime: its folder made, its lock taken, its client
-    /// id read or made, and LiveStore's store created over its folder with
-    /// no sync backend; or why not, naming the folder.
-    pub async fn open(state: &Path, store_id: &str) -> Result<LiveStoreDrive, String> {
+    /// id read or made, LiveStore's store created over its folder with no
+    /// sync backend, and the task that owns it started on `tasks`, which
+    /// shuts the store down once `stop` is cancelled; or why not, naming
+    /// the folder.
+    pub async fn open(
+        state: &Path,
+        store_id: &str,
+        tasks: &TaskTracker,
+        stop: CancellationToken,
+    ) -> Result<LiveStoreDrive, String> {
         let folder = state.join(STORES).join(store_id);
         let named = |why: String| format!("flume's store at {}: {why}", folder.display());
         std::fs::create_dir_all(&folder).map_err(|error| named(error.to_string()))?;
@@ -87,31 +99,13 @@ impl LiveStoreDrive {
         let store = create_store(StoreOptions::new(schema(), adapter, store_id))
             .await
             .map_err(|error| named(format!("LiveStore could not open it: {error}")))?;
-        let (asks, mut asked) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            while let Some(ask) = asked.recv().await {
-                match ask {
-                    Ask::Commit(events, answer) => {
-                        let _ = answer.send(commit(&store, &events).await);
-                    }
-                    Ask::Places(answer) => {
-                        let _ = answer.send(places(&store));
-                    }
-                    Ask::Close(closed) => {
-                        store.shutdown(None).await;
-                        let _ = closed.send(());
-                        return;
-                    }
-                }
-            }
-            store.shutdown(None).await;
-        });
+        let (asks, asked) = mpsc::unbounded_channel();
+        tasks.spawn(own(store, asked, stop, lock));
         Ok(LiveStoreDrive {
             id: store_id.to_string(),
             folder,
             client_id,
             asks,
-            _lock: lock,
         })
     }
 
@@ -158,26 +152,71 @@ impl DriveStore for LiveStoreDrive {
         self.ask(Ask::Places)
     }
 
+    /// Holds each event to its version's JSON Schema, then commits them:
+    /// an event that fails it refuses the commit whole, before the store
+    /// is asked
+    /// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
     fn commit(&self, events: &[Event]) -> Result<(), String> {
+        for event in events {
+            flume_events::schema::check(event)?;
+        }
         let events = events.to_vec();
         self.ask(|answer| Ask::Commit(events, answer))
     }
 }
 
+/// The task that owns `store`: it answers each ask in turn until the
+/// store is closed, every handle to it is dropped, or `stop` is
+/// cancelled, then shuts the store down and lets `lock` go.
+async fn own(
+    store: Store,
+    mut asked: mpsc::UnboundedReceiver<Ask>,
+    stop: CancellationToken,
+    lock: File,
+) {
+    loop {
+        let ask = tokio::select! {
+            _ = stop.cancelled() => break,
+            ask = asked.recv() => ask,
+        };
+        match ask {
+            Some(Ask::Commit(events, answer)) => {
+                let _ = answer.send(commit(&store, &events).await);
+            }
+            Some(Ask::Places(answer)) => {
+                let _ = answer.send(places(&store));
+            }
+            Some(Ask::Close(closed)) => {
+                store.shutdown(None).await;
+                drop(lock);
+                let _ = closed.send(());
+                return;
+            }
+            None => break,
+        }
+    }
+    store.shutdown(None).await;
+    drop(lock);
+}
+
 /// The lock at `path`, taken without waiting; or why not.
 fn take_lock(path: &Path) -> Result<File, String> {
-    use std::os::fd::AsRawFd;
     let file = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(path)
         .map_err(|error| format!("its lock {} could not be opened: {error}", path.display()))?;
-    // SAFETY: flock on a descriptor this process holds open.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err(format!("another leader holds its lock {}", path.display()));
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => {
+            Err(format!("another leader holds its lock {}", path.display()))
+        }
+        Err(TryLockError::Error(error)) => Err(format!(
+            "its lock {} could not be taken: {error}",
+            path.display()
+        )),
     }
-    Ok(file)
 }
 
 /// The client id kept at `path`, made there where it has none.
@@ -189,9 +228,7 @@ fn client_id(path: &Path) -> Result<String, String> {
         Err(error) => return Err(format!("its client id could not be read: {error}")),
     }
     let mut bytes = [0u8; 16];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut random| std::io::Read::read_exact(&mut random, &mut bytes))
-        .map_err(|error| format!("no client id could be made: {error}"))?;
+    getrandom::fill(&mut bytes).map_err(|error| format!("no client id could be made: {error}"))?;
     let made: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
     let beside = path.with_extension("new");
     std::fs::write(&beside, format!("{made}\n"))
@@ -200,26 +237,41 @@ fn client_id(path: &Path) -> Result<String, String> {
     Ok(made)
 }
 
-/// Commits `events` in one batch, all or none, and waits until the leader
-/// took them, so a commit answered is kept in the store's folder.
+/// Commits `events` in one batch, all or none, and waits on the store's
+/// sync states until the leader took them, so a commit answered is kept
+/// in the store's folder.
 async fn commit(store: &Store, events: &[Event]) -> Result<(), String> {
     let inputs: Vec<_> = events.iter().map(Event::input).collect();
+    let processor = store.sync_processor();
+    // Every state published from now: one shared queue, read from before
+    // the commit so the state that takes it is not missed.
+    let mut states = processor.sync_state_changes();
     store
         .commit(inputs)
         .map_err(|error| format!("LiveStore refused the commit: {error}"))?;
-    let taken = async {
-        while store.sync_status().pending_count > 0 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
+    // The leader took the commit once the head it confirmed reaches the
+    // session's head after it.
+    let head = processor.sync_state().local_head;
+    if processor.sync_state().upstream_head.compare(&head).is_ge() {
+        return Ok(());
+    }
+    let waited = tokio::time::timeout(TAKEN_WITHIN, async {
+        while let Some(state) = states.next().await {
+            if state.upstream_head.compare(&head).is_ge() {
+                return true;
+            }
         }
-    };
-    tokio::time::timeout(TAKEN_WITHIN, taken)
-        .await
-        .map_err(|_| {
-            format!(
-                "LiveStore's leader did not take the commit within {} seconds",
-                TAKEN_WITHIN.as_secs()
-            )
-        })
+        false
+    })
+    .await;
+    match waited {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("LiveStore's store shut down before its leader took the commit".into()),
+        Err(_) => Err(format!(
+            "LiveStore's leader did not take the commit within {} seconds",
+            TAKEN_WITHIN.as_secs()
+        )),
+    }
 }
 
 // ---- the store's tables, and what each event makes of them ----

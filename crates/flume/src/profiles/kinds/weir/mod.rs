@@ -1233,7 +1233,8 @@ fn map_deliverable(deliverable: &weir_kinds::Deliverable) -> Deliverable {
             Deliverable::CommittedReport { path: path.clone() }
         }
         // A plan is a form flume does not yet read, so a kind whose stage
-        // names it is refused at its launch, naming the spelling (24).
+        // names it is refused at its launch, naming the spelling
+        // (each-deliverable-is-one-of-seven-forms-read-where-it-lives).
         weir_kinds::Deliverable::Plan => Deliverable::Unreadable {
             spelled: deliverable.to_string(),
         },
