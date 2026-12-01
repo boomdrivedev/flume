@@ -119,3 +119,112 @@ fn each_example_reads_through_its_type_and_its_schema() {
     let names: Vec<&str> = held.iter().map(|(name, _)| *name).collect();
     assert_eq!(messages, names, "version 1's messages");
 }
+
+/// A full host: a bound of 4, 4 running and no room, its one stream the
+/// same.
+fn full() -> Value {
+    serde_json::json!({
+        "running": 4,
+        "bound": 4,
+        "room": 0,
+        "streams": [
+            { "name": "default", "priority": 0, "running": 4, "bound": 4, "room": 0 }
+        ]
+    })
+}
+
+/// An unbounded host, its one stream of priority -5 unbounded too.
+fn unbounded() -> Value {
+    serde_json::json!({
+        "running": 1,
+        "bound": null,
+        "room": null,
+        "streams": [
+            { "name": "default", "priority": -5, "running": 1, "bound": null, "room": null }
+        ]
+    })
+}
+
+/// A host of `count` streams, the first named in 64 characters.
+fn streams(count: usize) -> Value {
+    let streams: Vec<Value> = (0..count)
+        .map(|n| {
+            let name = if n == 0 {
+                "s".repeat(64)
+            } else {
+                format!("stream-{n}")
+            };
+            serde_json::json!({ "name": name, "priority": n, "running": 0, "bound": 1, "room": 1 })
+        })
+        .collect();
+    serde_json::json!({ "running": 0, "bound": 2, "room": 2, "streams": streams })
+}
+
+/// `instance` with the value at `pointer` replaced by `value`.
+fn with(instance: &Value, pointer: &str, value: Value) -> Value {
+    let mut changed = instance.clone();
+    *changed
+        .pointer_mut(pointer)
+        .unwrap_or_else(|| panic!("{instance} holds nothing at {pointer}")) = value;
+    changed
+}
+
+#[test]
+fn the_schema_takes_each_range_and_refuses_beyond_it() {
+    let sixteen = streams(16);
+    for (case, taken) in [
+        ("a full host", full()),
+        ("an unbounded host", unbounded()),
+        ("16 streams, one named in 64 characters", sixteen.clone()),
+    ] {
+        assert_eq!(fails("Capacity", &taken), Vec::<String>::new(), "{case}");
+        serde_json::from_value::<v1::Capacity>(taken.clone())
+            .unwrap_or_else(|error| panic!("v1.Capacity refuses {case}: {error}"));
+    }
+
+    let mut seventeen = sixteen.clone();
+    seventeen["streams"]
+        .as_array_mut()
+        .expect("the streams")
+        .push(sixteen["streams"][1].clone());
+    let refused = [
+        ("a bound of 0", with(&full(), "/bound", 0.into()), "/bound"),
+        ("a room of -1", with(&full(), "/room", (-1).into()), "/room"),
+        (
+            "a stream's running of -1",
+            with(&full(), "/streams/0/running", (-1).into()),
+            "/streams/0/running",
+        ),
+        (
+            "a stream's bound of 0",
+            with(&full(), "/streams/0/bound", 0.into()),
+            "/streams/0/bound",
+        ),
+        (
+            "a priority of 1.5",
+            with(&unbounded(), "/streams/0/priority", 1.5.into()),
+            "/streams/0/priority",
+        ),
+        ("17 streams", seventeen, "/streams"),
+        (
+            "a stream named in 65 characters",
+            with(&sixteen, "/streams/0/name", "s".repeat(65).into()),
+            "/streams/0/name",
+        ),
+        (
+            "a stream named by the empty string",
+            with(&full(), "/streams/0/name", "".into()),
+            "/streams/0/name",
+        ),
+    ];
+    for (case, instance, at) in refused {
+        let failed = fails("Capacity", &instance);
+        assert!(!failed.is_empty(), "the schema takes {case}: {instance}");
+        assert!(
+            failed
+                .iter()
+                .all(|failure| failure.ends_with(&format!(" at {at}"))),
+            "{case} fails elsewhere than {at}: {failed:?}"
+        );
+    }
+}
