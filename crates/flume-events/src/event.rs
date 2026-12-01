@@ -129,6 +129,7 @@ events! {
     PlaceGone(v1::PlaceGone),
     LaunchOffered(v1::LaunchOffered),
     LeaseTaken(v1::LeaseTaken),
+    LaunchDeclined(v1::LaunchDeclined),
     LiveControlAsked(v1::LiveControlAsked),
     LiveControlAnswered(v1::LiveControlAnswered),
 }
@@ -190,6 +191,7 @@ impl Event {
             Event::PlaceGone(event) => Some(&event.place),
             Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
+            | Event::LaunchDeclined(_)
             | Event::LiveControlAsked(_)
             | Event::LiveControlAnswered(_) => None,
         }

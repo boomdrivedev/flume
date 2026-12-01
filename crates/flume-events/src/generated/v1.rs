@@ -2827,6 +2827,41 @@ pub struct LaunchAsked {
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub waits: ::std::vec::Vec<WaitHeld>,
 }
+///A host declined an offer of a launch that it cannot take: the launch, the lease's number, the host by the id that `LeaseTaken` names, the first thing the host lacks, and when.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.LaunchDeclined")]
+#[serde(deny_unknown_fields)]
+pub struct LaunchDeclined {
+    pub at: Time,
+    ///The host that declined, by the id that `LeaseTaken` names.
+    pub host: ::std::string::String,
+    pub lacks: LaunchDeclinedLacks,
+    pub launch: LaunchId,
+    pub lease: i64,
+}
+///The first thing the host lacks to take the launch, with its name: the repository by `owner/name`, the kind at its version, or what the repository declares to make ready.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct LaunchDeclinedLacks {
+    pub name: ::std::string::String,
+    pub what: LaunchDeclinedLacksWhat,
+}
+///`LaunchDeclinedLacksWhat`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum LaunchDeclinedLacksWhat {
+    #[serde(rename = "repository")]
+    Repository,
+    #[serde(rename = "kind-version")]
+    KindVersion,
+    #[serde(rename = "readiness")]
+    Readiness,
+}
 ///A launch's id, as planning gives it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -6804,6 +6839,29 @@ impl ::livestore_schema::SchemaType for LabelHeld {
                 <::std::string::String as ::livestore_schema::SchemaType>::schema(),
             ),
             ("name", <::std::string::String as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for LaunchDeclinedLacks {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "name",
+                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "what",
+                <LaunchDeclinedLacksWhat as ::livestore_schema::SchemaType>::schema(),
+            ),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for LaunchDeclinedLacksWhat {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals([
+            "repository",
+            "kind-version",
+            "readiness",
         ])
     }
 }

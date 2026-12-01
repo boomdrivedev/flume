@@ -113,6 +113,10 @@ fn each_example_reads_through_its_type_and_its_schema() {
         ("HoldAsked", holds::<v1::HoldAsked>("HoldAsked")),
         ("HoldLapsed", holds::<v1::HoldLapsed>("HoldLapsed")),
         ("LaunchAsked", holds::<v1::LaunchAsked>("LaunchAsked")),
+        (
+            "LaunchDeclined",
+            holds::<v1::LaunchDeclined>("LaunchDeclined"),
+        ),
         ("LaunchOffered", holds::<v1::LaunchOffered>("LaunchOffered")),
         ("LeaseTaken", holds::<v1::LeaseTaken>("LeaseTaken")),
         (
@@ -190,6 +194,35 @@ fn the_schema_refuses_what_no_event_may_carry() {
         "at": "2026-11-30T09:00:00Z"
     });
     assert!(!fails("LiveControlAsked", &restart).is_empty());
+
+    // A host declines an offer naming the host by its id and the first
+    // thing it lacks, one of three, each with its name
+    // (a-launch-is-offered-only-to-hosts-that-can-take-it).
+    let mut declined = read("LaunchDeclined.schema.json")["examples"][0].clone();
+    for what in ["repository", "kind-version", "readiness"] {
+        declined["lacks"]["what"] = json!(what);
+        assert_eq!(
+            fails("LaunchDeclined", &declined),
+            Vec::<String>::new(),
+            "{what}"
+        );
+    }
+    declined["lacks"]["what"] = json!("room");
+    assert!(
+        !fails("LaunchDeclined", &declined).is_empty(),
+        "a lack of none of the three"
+    );
+    declined["lacks"] = json!({ "what": "readiness" });
+    assert!(
+        !fails("LaunchDeclined", &declined).is_empty(),
+        "a lack with no name"
+    );
+    declined["lacks"] = json!({ "what": "readiness", "name": "devenv" });
+    declined["host"] = json!(null);
+    assert!(
+        !fails("LaunchDeclined", &declined).is_empty(),
+        "a decline of no host"
+    );
 
     // A repository is named by its `owner/name`, or its id, never a
     // path (the `drive-store-schema` delta).

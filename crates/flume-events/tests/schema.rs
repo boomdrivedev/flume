@@ -132,6 +132,11 @@ fn version_one_holds_each_event_with_its_permission() {
             "fw.host.report",
             &["launch", "lease", "place"],
         ),
+        (
+            "LaunchDeclined",
+            "fw.host.report",
+            &["launch", "lease", "host", "lacks", "at"],
+        ),
         ("LiveControlAsked", "fw.hosts.manage", &["id", "control"]),
         ("LiveControlAnswered", "fw.host.report", &["id", "done"]),
     ]);

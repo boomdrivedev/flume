@@ -57,6 +57,7 @@ files! {
         "HoldAsked.schema.json",
         "HoldLapsed.schema.json",
         "LaunchAsked.schema.json",
+        "LaunchDeclined.schema.json",
         "LaunchOffered.schema.json",
         "LeaseTaken.schema.json",
         "LiveControlAnswered.schema.json",

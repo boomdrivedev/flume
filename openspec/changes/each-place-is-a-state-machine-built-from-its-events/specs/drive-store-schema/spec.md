@@ -22,3 +22,19 @@ No event of the schema SHALL carry a path on the host, a file of a repository, a
 
 - **WHEN** an instance of `LaunchAsked` names its material by 64 hexadecimal digits, and another names it by a path
 - **THEN** the schema takes the first and refuses the second
+
+## ADDED Requirements
+
+### Requirement: Version 1 holds a host's decline of a launch
+
+Version 1 SHALL hold `LaunchDeclined`, naming `fw.host.report`, beside `LaunchOffered` and `LeaseTaken`: the launch, the lease's number, the host by the id that `LeaseTaken` names, the first thing the host lacks, its repository, the kind's version or what the repository declares to make ready, each with its name, and when (`a-launch-is-offered-only-to-hosts-that-can-take-it`).
+
+#### Scenario: A decline and its permission
+
+- **WHEN** the test `version_one_holds_each_event_with_its_permission` reads version 1
+- **THEN** `LaunchDeclined` names `fw.host.report` and requires `launch`, `lease`, `host`, `lacks` and `at`
+
+#### Scenario: A decline names what its host lacks
+
+- **WHEN** instances of `LaunchDeclined` are checked against its JSON Schema, one for each of `repository`, `kind-version` and `readiness`, and others naming `room`, a lack with no name, and no host
+- **THEN** the three pass and the others fail

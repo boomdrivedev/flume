@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A host declined an offer of a launch that it cannot take: the launch, the lease's number, the host by the id that `LeaseTaken` names, the first thing the host lacks, and when.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["launch", "lease", "host", "lacks", "at"],
+  "properties": {
+    "launch": {
+      "$ref": "shared.schema.json#/$defs/launch_id"
+    },
+    "lease": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "host": {
+      "description": "The host that declined, by the id that `LeaseTaken` names.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "lacks": {
+      "description": "The first thing the host lacks to take the launch, with its name: the repository by `owner/name`, the kind at its version, or what the repository declares to make ready.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what", "name"],
+      "properties": {
+        "what": {
+          "type": "string",
+          "enum": ["repository", "kind-version", "readiness"]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      }
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    }
+  },
+  "examples": [
+    {
+      "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+      "lease": 1,
+      "host": "deneb",
+      "lacks": {
+        "what": "readiness",
+        "name": "devenv"
+      },
+      "at": "2026-11-30T09:16:00Z"
+    },
+    {
+      "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+      "lease": 2,
+      "host": "vega",
+      "lacks": {
+        "what": "kind-version",
+        "name": "fix@2"
+      },
+      "at": "2026-11-30T09:31:00Z"
+    }
+  ]
+}

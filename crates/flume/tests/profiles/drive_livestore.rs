@@ -425,6 +425,7 @@ async fn the_tables_give_what_the_events_mean() {
             ![
                 "v1.LaunchOffered",
                 "v1.LeaseTaken",
+                "v1.LaunchDeclined",
                 "v1.LiveControlAsked",
                 "v1.LiveControlAnswered",
             ]

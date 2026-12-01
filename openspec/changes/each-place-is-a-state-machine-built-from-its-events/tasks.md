@@ -8,6 +8,7 @@
 - [x] 1.4 The test `the_schema_refuses_what_no_event_may_carry` holds that `LaunchAsked` whose repository is `/Users/a/atlas` fails its JSON Schema and `madswan/atlas` passes, that a material named by 64 hexadecimal digits passes and one named by a path fails, and that `LiveControlAsked` with the act `restart` fails (the `drive-store-schema` delta). Check: `devenv shell -- cargo test -p flume-events --test examples the_schema_refuses_what_no_event_may_carry`.
 - [x] 1.5 Each example reads back from its name and its JSON, and the name `v1.PlaceLaunched` is refused, named. Check: `devenv shell -- cargo test -p flume-events each_event_reads_back_from_its_name_and_its_json`.
 - [x] 1.6 `PlaceFacts`, `Places` and the facts types beside them, `src/places.rs` and `tests/places.rs` are gone from `flume-events`, which gives the events and no fold (design 9). Check: `sluice exec <base> -- moon run events:test`.
+- [x] 1.7 `crates/flume-events/schema/v1/LaunchDeclined.schema.json` holds `LaunchDeclined` beside `LaunchOffered` and `LeaseTaken`, needing `fw.host.report`: the launch, the lease's number, the host by the id that `LeaseTaken` names, `lacks`, the first thing the host lacks as `repository`, `kind-version` or `readiness` with its name, and `at`, with examples; its generated Rust is what weir writes, `Event` reads it, and no code commits it (the `drive-store-schema` delta; `a-launch-is-offered-only-to-hosts-that-can-take-it`). Check: `devenv shell -- cargo test -p flume-events`.
 
 ## 2. A place's state from its events
 
