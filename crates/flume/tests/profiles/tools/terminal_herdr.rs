@@ -2850,8 +2850,13 @@ fn a_dialog_before_the_prompt_waits_on_a_person_with_its_words() {
     server.within("the stand-in did not take the answer", || {
         server.kept(&pane.id, "events") == vec!["answered".to_string()]
     });
+    // Begun, or stuck once its agent stood quiet past the stage's one
+    // second, which a reaction after the prompt's receipt may read first.
     let deadline = Instant::now() + Duration::from_secs(60);
-    while stage_state(&server, &world, &id, "code") != StageState::Begun {
+    while !matches!(
+        stage_state(&server, &world, &id, "code"),
+        StageState::Begun | StageState::Stuck
+    ) {
         assert!(
             Instant::now() < deadline,
             "the code stage did not begin: {:?}",
