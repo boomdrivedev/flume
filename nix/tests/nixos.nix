@@ -29,17 +29,23 @@ let
   # settings, then the sources step with `sources`, each source's name and
   # its file rendered from it, and nothing for any other user.
   link =
-    sources: evaluated:
+    file: sources: evaluated:
     builtins.unsafeDiscardStringContext ''
       if [ "$(id -un)" = alice ]; then
-        ${evaluated.pkgs.runtimeShell} ${../modules/activate.sh} link ${(evaluated.pkgs.writeText "flume-config.toml" (builtins.readFile ./files/empty.toml)).outPath} || true
+        ${evaluated.pkgs.runtimeShell} ${../modules/activate.sh} link ${(evaluated.pkgs.writeText "flume-config.toml" (builtins.readFile ./files/${file}.toml)).outPath} || true
         ${evaluated.pkgs.runtimeShell} ${../modules/activate.sh} sources${t.sourcesGiven evaluated.pkgs sources} || true
       fi
     '';
   runs =
-    sources: evaluated:
-    t.expect (lib.hasInfix (link sources evaluated) (activationOf evaluated)) "the user activation runs no ${builtins.toJSON (link sources evaluated)}: ${builtins.toJSON (activationOf evaluated)}";
-  links = runs [ ];
+    file: sources: evaluated:
+    t.expect (lib.hasInfix (link file sources evaluated) (activationOf evaluated))
+      "the user activation runs no ${
+        builtins.toJSON (link file sources evaluated)
+      }: ${builtins.toJSON (activationOf evaluated)}";
+  # The file says `[host] managed` where the module runs flume-host, and
+  # is empty where it installs no package.
+  links = runs "managed" [ ];
+  linksEmpty = runs "empty" [ ];
 
   # Every systemd unit NixOS declares, the system's and the users', by its
   # name.
@@ -74,7 +80,7 @@ in
 
   "Sources on NixOS" =
     t.expect (t.failures sourced == [ ]) "the system fails: ${toString (t.failures sourced)}"
-    ++ runs [
+    ++ runs "managed" [
       "acme"
       "tools"
     ] sourced;
@@ -85,7 +91,7 @@ in
     ++ t.expect (
       !lib.any (lib.hasInfix "flume") (units none)
     ) "a unit is declared for flume with no package: ${toString (units none)}"
-    ++ links none;
+    ++ linksEmpty none;
 
   "No such user on NixOS" =
     t.expect (t.failures noUser != [ ]) "the module evaluates for a user users.users does not declare"

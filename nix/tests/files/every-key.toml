@@ -13,6 +13,7 @@ effort = "high"
 [host]
 agents = 8
 ends_expire = "48h"
+managed = true
 multiplexer = "printed"
 pin = ["streams.work.agents"]
 pool = "work"

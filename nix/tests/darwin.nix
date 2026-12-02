@@ -34,17 +34,23 @@ let
   # the default settings, and then the sources step with `sources`, each
   # source's name and its file rendered from it.
   link =
-    sources: evaluated:
+    file: sources: evaluated:
     builtins.unsafeDiscardStringContext ''
       sudo --user=alice -- /usr/bin/env HOME=/Users/alice \
-        /bin/sh ${../modules/activate.sh} link ${(evaluated.pkgs.writeText "flume-config.toml" (builtins.readFile ./files/empty.toml)).outPath} || true
+        /bin/sh ${../modules/activate.sh} link ${(evaluated.pkgs.writeText "flume-config.toml" (builtins.readFile ./files/${file}.toml)).outPath} || true
       sudo --user=alice -- /usr/bin/env HOME=/Users/alice \
         /bin/sh ${../modules/activate.sh} sources${t.sourcesGiven evaluated.pkgs sources} || true
     '';
   runs =
-    sources: evaluated:
-    t.expect (lib.hasInfix (link sources evaluated) (activationOf evaluated)) "the post-activation runs no ${builtins.toJSON (link sources evaluated)}: ${builtins.toJSON (activationOf evaluated)}";
-  links = runs [ ];
+    file: sources: evaluated:
+    t.expect (lib.hasInfix (link file sources evaluated) (activationOf evaluated))
+      "the post-activation runs no ${
+        builtins.toJSON (link file sources evaluated)
+      }: ${builtins.toJSON (activationOf evaluated)}";
+  # The file says `[host] managed` where the module runs flume-host, and
+  # is empty where it installs no package.
+  links = runs "managed" [ ];
+  linksEmpty = runs "empty" [ ];
 
   # Every launchd job nix-darwin declares, by its name.
   jobs =
@@ -81,7 +87,7 @@ in
 
   "Sources on nix-darwin" =
     t.expect (t.failures sourced == [ ]) "the system fails: ${toString (t.failures sourced)}"
-    ++ runs [
+    ++ runs "managed" [
       "acme"
       "tools"
     ] sourced;
@@ -96,7 +102,7 @@ in
     ++ t.expect (
       ours none == [ ]
     ) "a launchd job of flume's is declared with no package: ${toString (ours none)}"
-    ++ links none;
+    ++ linksEmpty none;
 
   "No home for the primary user" =
     t.expect (t.failures noHome != [ ]) "the module evaluates for a primary user with no home"

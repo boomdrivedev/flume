@@ -13,6 +13,7 @@
   host = {
     agents = 8;
     ends_expire = "48h";
+    managed = true;
     multiplexer = "printed";
     pool = "work";
     terminal_app = "printed";

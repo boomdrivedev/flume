@@ -10,7 +10,8 @@
 # user's activation does nothing. Where it installs a package, it
 # declares the user unit `flume-host`, which runs that package's `flume
 # host`, flume's resident, in that user's own manager alone, started with
-# it and again whenever it ends (record 0082; core.13); a command reads
+# it and again whenever it ends (record 0082; core.13), and its file says
+# `[host] managed`, so a command starts none of its own; a command reads
 # the new files at once, and the resident at its next settle. A step that
 # fails says why and stops nothing else.
 { packages }:
@@ -58,6 +59,13 @@ in
     ];
 
     environment.systemPackages = lib.optional (cfg.package != null) cfg.package;
+
+    # The service manager keeps the flume host it runs, so a command that
+    # finds none refuses naming it and starts none
+    # (the-service-manager-starts-each-resident).
+    services.flume.settings = lib.mkIf (cfg.package != null) {
+      host.managed = lib.mkDefault true;
+    };
 
     # flume's resident (record 0082): one `flume host`, in the manager of
     # services.flume.user alone, kept running. A terminal's server one of

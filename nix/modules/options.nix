@@ -173,6 +173,7 @@ in
         host = unset (table {
           agents = unset positive "The agents of flume's places running at once on the host, every caller's and stream's together, a whole number from 1; no bound where unset (70).";
           ends_expire = unset span "How long an end stays pending for a recipient before status shows it expired, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1, at least a second; flume's `168h` where unset (43, C.7).";
+          managed = unset types.bool "Whether the host's service manager keeps flume host running, so a command that finds none refuses naming it and starts none; true by default where the module declares `flume-host`, and a bare install, where the first command starts flume host, where unset (the-service-manager-starts-each-resident).";
           multiplexer = unset types.str "The terminal profile the host binds; the printed command where unset (190).";
           pool = unset types.str "The host's own pool (144).";
           terminal_app = unset types.str "The window profile the host binds; the printed window where unset (188).";

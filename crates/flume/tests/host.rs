@@ -1407,9 +1407,18 @@ fn the_modules_files_read_whole() {
     }
     assert_eq!(
         read.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["empty.toml", "every-key.toml"]
+        ["empty.toml", "every-key.toml", "managed.toml"]
     );
     assert_eq!(read["empty.toml"], HostConfig::default());
+    // The file of a module that runs flume-host says that the service
+    // manager keeps it (the-service-manager-starts-each-resident).
+    for (name, managed) in [
+        ("empty.toml", false),
+        ("every-key.toml", true),
+        ("managed.toml", true),
+    ] {
+        assert_eq!(config::managed(&files.join(name)), managed, "{name}");
+    }
 
     // every-key.nix's settings, under the names the file gives each key.
     let config = &read["every-key.toml"];
