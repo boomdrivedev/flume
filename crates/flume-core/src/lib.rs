@@ -149,6 +149,12 @@ pub trait Elsewhere: Send + Sync {
         fix_of: Option<&flume_seams::FixOf>,
         checkouts: Option<&[flume_seams::CheckoutHeld]>,
     ) -> Result<flume_seams::HeldState, String>;
+
+    /// Runs `open`, the open of a start another place's act claimed, with
+    /// an engine of its own in the task of the place at `location`, after
+    /// the work before it there; it returns at once, so two places opening
+    /// each other's starts wait on neither.
+    fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>);
 }
 
 /// The engine, built over a resolver from profile names to seams, the

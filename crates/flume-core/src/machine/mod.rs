@@ -533,6 +533,12 @@ impl Engine {
             EffectAct::Start { identity, .. } => {
                 let index = state.index_of(&identity)?;
                 let start = state.stages[index].start.clone()?;
+                // A start a live process still opens is that process's to
+                // conclude; one whose opener is gone, as after a restart,
+                // is read here.
+                if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
+                    return None;
+                }
                 let opened =
                     self.read_agent(place, &start).state != flume_seams::AgentState::Stopped;
                 if opened {

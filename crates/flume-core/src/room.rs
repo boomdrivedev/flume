@@ -1051,8 +1051,24 @@ impl Engine {
             }
             claims
         };
+        // Each start opens in its own place's task where flume host runs
+        // one, so no other task decides its events
+        // (`flume-host-decides-each-places-events-in-turn`).
         for (place, claim) in claims {
-            self.open(&place, claim);
+            match &self.elsewhere {
+                Some(elsewhere) => {
+                    let location = place.0.clone();
+                    elsewhere.open_in(
+                        &location,
+                        Box::new(move |engine: &Engine| {
+                            engine.open(&place, claim);
+                        }),
+                    );
+                }
+                None => {
+                    self.open(&place, claim);
+                }
+            }
         }
     }
 

@@ -337,6 +337,24 @@ impl flume_core::Elsewhere for InTask {
             .recv()
             .unwrap_or_else(|_| Err(format!("the task of {location} ended before its make")))
     }
+
+    fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>) {
+        let (Some(core), Some(lanes)) = (
+            self.core.get().and_then(std::sync::Weak::upgrade),
+            self.lanes.get().and_then(std::sync::Weak::upgrade),
+        ) else {
+            return;
+        };
+        lanes.run_in(
+            location,
+            Box::new(move || {
+                if let Ok(engine) = core() {
+                    open(&engine);
+                }
+                Value::Null
+            }),
+        );
+    }
 }
 
 /// The core's machine, the core built afresh for each call.
@@ -466,6 +484,14 @@ impl Lanes {
         tokio::task::spawn_blocking(work)
             .await
             .unwrap_or_else(|_| stopped())
+    }
+
+    /// Runs `work` in the place's task, after the work before it there,
+    /// and returns at once.
+    pub fn run_in(&self, place: &str, work: Work) {
+        let (answer, _) = oneshot::channel();
+        let (inbox, _) = self.lane(place);
+        let _ = inbox.send(Inbox::Work(work, answer));
     }
 
     /// Runs `work`, another place's task's make of the place `place`, in

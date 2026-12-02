@@ -512,7 +512,9 @@ fn a_restart_while_an_agent_starts(_: &()) -> Outcome {
         "the start is no effect open: {open:?}"
     );
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened before");
-    // A core built afresh over the same drive store reacts to the place.
+    // flume host restarts, the process that opened the agent gone, and a
+    // core built afresh over the same drive store reacts to the place.
+    world.host.restart();
     world.drive_place(&id);
     ensure_eq!(
         names(&world, &id)
