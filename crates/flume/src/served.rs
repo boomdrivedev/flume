@@ -739,6 +739,12 @@ impl Acts for CoreReads {
         if let Some(bound) = round {
             return document_of(&crate::resident::round(&self.core, &self.lanes, bound).await);
         }
+        // A tidy of every place runs as a round too: each place's tidy in
+        // that place's task, its answer read once each tidy has ended.
+        if crate::commands::tidies_every_place(&acting) {
+            let answer = crate::resident::tidy_round(&self.core, &self.lanes).await;
+            return self.awaited(document_of(&answer)).await;
+        }
         let placed = acting.clone();
         let lanes_core = self.core.clone();
         let (lane, alone) = tokio::task::spawn_blocking(move || {

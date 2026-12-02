@@ -29,44 +29,77 @@ use flume_seams::*;
 impl Engine {
     /// Tidies the place, or every place on the host: each whose work is
     /// over is removed or kept naming why, and each whose work is not
-    /// over is named so.
+    /// over is named so. A tidy of every place is a round, as flume host
+    /// runs it: [`Engine::tidy_begun`] alone on the host, then
+    /// [`Engine::tidy_in_round`] for each of its places, each in that
+    /// place's task, then [`Engine::tidy_answered`] alone on the host.
     pub fn tidy(&self, place: Option<&PlaceId>) -> Answer {
-        let mut tidy = self.settle_attended();
-        let targets: Vec<PlaceId> = match place {
-            Some(id) => {
-                if self.held(id).is_none() && !tidy.removed.contains(id) {
-                    return Answer::refused(format!("no place {id} stands on this host"));
-                }
-                // A tidy of a place whose work is not over takes no
-                // transition, and commits nothing.
-                let over = self.held(id).is_some_and(|read| {
-                    matches!(
-                        read.phase,
-                        Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }
-                    )
-                });
-                if over {
-                    if let Err(why) = self.commit_request(id, Commit::of("v1.TidyAsked")) {
-                        return Answer::refused(why);
-                    }
-                }
-                vec![id.clone()]
+        let Some(id) = place else {
+            let (places, mut tidy) = self.tidy_begun();
+            for id in &places {
+                tidy.add(self.tidy_in_round(id));
             }
-            None => self
-                .read_every()
-                .into_iter()
-                .map(|read| read.place.id)
-                .collect(),
+            return self.tidy_answered(tidy);
         };
-        for id in &targets {
-            match self.held(id).map(|read| read.phase) {
-                Some(Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }) => {
-                    tidy.add(self.settle_place(id))
-                }
-                Some(_) => tidy.not_over.push(id.clone()),
-                None => {}
+        let mut tidy = self.settle_attended();
+        if self.held(id).is_none() && !tidy.removed.contains(id) {
+            return Answer::refused(format!("no place {id} stands on this host"));
+        }
+        // A tidy of a place whose work is not over takes no transition,
+        // and commits nothing.
+        let over = self.held(id).is_some_and(|read| {
+            matches!(
+                read.phase,
+                Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }
+            )
+        });
+        if over {
+            if let Err(why) = self.commit_request(id, Commit::of("v1.TidyAsked")) {
+                return Answer::refused(why);
             }
         }
+        tidy.add(self.tidy_in_round(id));
+        tidy.removed.retain(|removed| removed == id);
+        tidy.kept.retain(|kept| &kept.place == id);
+        tidy.branches_kept.retain(|kept| &kept.place == id);
+        tidy.tidying.retain(|tidying| &tidying.place == id);
+        tidy.terminal.retain(|terminal| &terminal.place == id);
+        self.tidy_answered(tidy)
+    }
+
+    /// Begins a tidy of every place on the host, alone on the host: the
+    /// places a caller attends settled, and each place on the host, which
+    /// the round tidies each in its own task; what the settles tidied.
+    pub fn tidy_begun(&self) -> (Vec<PlaceId>, Tidied) {
+        let tidy = self.settle_attended();
+        let places = self
+            .read_every()
+            .into_iter()
+            .map(|read| read.place.id)
+            .collect();
+        (places, tidy)
+    }
+
+    /// The place's part of a tidy, in its task: settled where its work is
+    /// over, so its tidy begins, and named where its work is not over.
+    pub fn tidy_in_round(&self, id: &PlaceId) -> Tidied {
+        match self.held(id).map(|read| read.phase) {
+            Some(Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }) => {
+                self.settle_place(id)
+            }
+            Some(_) => Tidied {
+                not_over: vec![id.clone()],
+                ..Tidied::default()
+            },
+            None => Tidied::default(),
+        }
+    }
+
+    /// Ends a tidy, alone on the host where it tidied every place: each
+    /// place kept named once, by its last reason; the tidy's report once
+    /// each tidy it began has ended, or its answer awaiting the first that
+    /// runs, which flume host reads once each has ended.
+    pub fn tidy_answered(&self, mut tidy: Tidied) -> Answer {
         let mut kept: Vec<KeptPlace> = vec![];
         for one in tidy.kept.into_iter().rev() {
             if !kept.iter().any(|other| other.place == one.place) {
@@ -74,13 +107,6 @@ impl Engine {
             }
         }
         tidy.kept = kept;
-        if let Some(id) = place {
-            tidy.removed.retain(|removed| removed == id);
-            tidy.kept.retain(|kept| &kept.place == id);
-            tidy.branches_kept.retain(|kept| &kept.place == id);
-            tidy.tidying.retain(|tidying| &tidying.place == id);
-            tidy.terminal.retain(|terminal| &terminal.place == id);
-        }
         // A tidy running beside its place's task gives the answer its
         // report once it has ended; flume host reads it then.
         match self.awaited_tidy(&tidy) {

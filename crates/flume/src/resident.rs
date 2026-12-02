@@ -254,6 +254,60 @@ pub async fn round(core: &Core, lanes: &Arc<Lanes>, bound: Option<Seconds>) -> A
     })
 }
 
+/// A tidy of every place, as flume host runs it: begun alone on the host,
+/// each place's part of it in that place's task, all at once, and ended
+/// alone on the host, which gives its report or its answer awaiting the
+/// tidies it began.
+pub async fn tidy_round(core: &Core, lanes: &Arc<Lanes>) -> Answer {
+    let begun = core.clone();
+    let begun = lanes
+        .on_host(Box::new(move || {
+            serde_json::to_value(begun().map(|core| core.tidy_begun())).unwrap_or(Value::Null)
+        }))
+        .await;
+    let (places, mut tidy) =
+        match serde_json::from_value::<Result<(Vec<PlaceId>, flume_core::Tidied), String>>(begun) {
+            Ok(Ok(begun)) => begun,
+            Ok(Err(words)) => return Answer::refused(words),
+            Err(error) => return Answer::refused(format!("the tidy's task ended: {error}")),
+        };
+    let mut tidies = tokio::task::JoinSet::new();
+    for id in places {
+        let (core, lanes) = (core.clone(), lanes.clone());
+        tidies.spawn(async move {
+            lanes
+                .on_place(
+                    id.0.clone(),
+                    Box::new(move || {
+                        let tidy = core().map(|core| core.tidy_in_round(&id));
+                        serde_json::to_value(tidy.unwrap_or_default()).unwrap_or(Value::Null)
+                    }),
+                )
+                .await
+        });
+    }
+    while let Some(tidied) = tidies.join_next().await {
+        if let Some(tidied) = tidied
+            .ok()
+            .and_then(|tidied| serde_json::from_value::<flume_core::Tidied>(tidied).ok())
+        {
+            tidy.add(tidied);
+        }
+    }
+    let ended = core.clone();
+    let answer = lanes
+        .on_host(Box::new(move || {
+            ended()
+                .map(|core| core.tidy_answered(tidy))
+                .unwrap_or_else(Answer::refused)
+                .to_value()
+        }))
+        .await;
+    serde_json::from_value(answer).unwrap_or_else(|error| {
+        Answer::refused(format!("the tidy's answer is not flume's: {error}"))
+    })
+}
+
 /// A place's work in its task: one act, settle or read of the place, run
 /// on the blocking pool, its answer's line given back.
 pub type Work = Box<dyn FnOnce() -> Value + Send>;
@@ -1405,6 +1459,144 @@ mod tests {
         stop.cancel();
         tasks.close();
         tasks.wait().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_tidy_of_every_place_tidies_each_in_its_own_task() {
+        // tidying: `flume tidy` naming no place begins alone on the host,
+        // then tidies each place in that place's task, never in one
+        // host-wide item. An item sent place two's task once the tidy
+        // waits to begin runs before two's tidy; each place kept at its
+        // tidy is removed once what kept it is mended.
+        use flume_conformance::engine::world::{launch, launched, World};
+        use flume_seams::{Deliverable, DriveStore as _, Holds};
+        let world = Arc::new(World::new());
+        let one = world
+            .begun("notes", Some(Deliverable::Commits), "one")
+            .expect("one begun");
+        launched(&world.engine.launch(&launch("notes", "two", Some("x")))).expect("two");
+        let two = World::id("notes", "two");
+        for id in [&one, &two] {
+            world.place.set_holds(
+                &id.0,
+                Holds {
+                    untracked: vec!["scratch.txt".into()],
+                    ..Holds::default()
+                },
+            );
+        }
+        world.engine.done(&one, true);
+        world.engine.done(&two, true);
+        world.engine.tidy(None);
+        for id in [&one, &two] {
+            world.place.set_holds(&id.0, Holds::default());
+        }
+        let tidies = {
+            let world = world.clone();
+            move |id: &PlaceId| {
+                let store = world.store_id(id);
+                world
+                    .drive
+                    .events(&store)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|event| event.json()["effect"]["act"] == "tidy")
+                    .count()
+            }
+        };
+        let before = tidies(&two);
+        let core: Core = {
+            let world = world.clone();
+            Arc::new(move || Ok(world.host_engine()))
+        };
+        let tasks = TaskTracker::new();
+        let stop = CancellationToken::new();
+        let lanes = Arc::new(Lanes::new(
+            Arc::new(CoreMachine(core.clone())),
+            tasks.clone(),
+            stop.child_token(),
+        ));
+        // The clock stands while a blocking call runs, so the test yields
+        // in place of sleeping.
+        let settle_down = || async {
+            for _ in 0..64 {
+                tokio::task::yield_now().await;
+            }
+        };
+        let ended = async {
+            // Place one's task holds an item, so the tidy's beginning,
+            // alone on the host, waits; place two's task is then sent an
+            // item, which waits behind the beginning.
+            let (holding_tx, holding_rx) = std::sync::mpsc::channel::<()>();
+            let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+            let held = tokio::spawn({
+                let lanes = lanes.clone();
+                let one = one.clone();
+                async move {
+                    lanes
+                        .on_place(
+                            one.0.clone(),
+                            Box::new(move || {
+                                let _ = holding_tx.send(());
+                                let _ = go_rx.recv();
+                                Value::Null
+                            }),
+                        )
+                        .await
+                }
+            });
+            while holding_rx.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+            let round = tokio::spawn({
+                let (core, lanes) = (core.clone(), lanes.clone());
+                async move { tidy_round(&core, &lanes).await }
+            });
+            settle_down().await;
+            let seen = tokio::spawn({
+                let (lanes, two, tidies) = (lanes.clone(), two.clone(), tidies.clone());
+                async move {
+                    lanes
+                        .on_place(
+                            two.0.clone(),
+                            Box::new(move || serde_json::json!(tidies(&two))),
+                        )
+                        .await
+                }
+            });
+            settle_down().await;
+            let _ = go_tx.send(());
+            (
+                held.await.expect("one's item"),
+                round.await.expect("the tidy"),
+                seen.await.expect("two's item"),
+            )
+        };
+        let (_, answer, seen) = tokio::time::timeout(Duration::from_secs(60), ended)
+            .await
+            .expect("one's item, the tidy and two's item each ended");
+        stop.cancel();
+        tasks.close();
+        tasks.wait().await;
+        assert!(answer.refusal().is_none(), "the tidy: {answer:?}");
+        assert_eq!(
+            seen,
+            serde_json::json!(before),
+            "two's tidies begun when its item ran"
+        );
+        assert_eq!(tidies(&two), before + 1, "two's tidies begun by the round");
+        // Each tidy the round began runs beside its place's task and ends.
+        for id in [&one, &two] {
+            world.drive_place(id);
+        }
+        assert!(
+            world.held(&one).is_none() && world.held(&two).is_none(),
+            "a place kept: {:?}",
+            [
+                world.held(&one).map(|held| held.phase),
+                world.held(&two).map(|held| held.phase)
+            ]
+        );
     }
 
     #[tokio::test(start_paused = true)]

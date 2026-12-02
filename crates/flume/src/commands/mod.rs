@@ -946,6 +946,13 @@ pub fn round_of(acting: &crate::served::Acting) -> Option<Option<flume_seams::Se
     }
 }
 
+/// Whether the act of `acting` is a tidy of every place, which flume host
+/// runs as a round: each place's tidy in that place's task.
+pub fn tidies_every_place(acting: &crate::served::Acting) -> bool {
+    serde_json::from_value::<Cli>(acting.act.clone())
+        .is_ok_and(|cli| matches!(cli.command, Command::Tidy { place: None }))
+}
+
 /// Whether the act of `acting`, which answered `answer`, changed what its
 /// place's settle reads, so its place's task reads the agent again: an ack,
 /// its start acknowledged or its words received, and a hook that says so.
