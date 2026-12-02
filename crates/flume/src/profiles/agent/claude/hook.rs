@@ -710,3 +710,83 @@ fn stop(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
     }
     String::new()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_started_ack_before_its_starts_outcome_is_asked_again_never_taken_unchecked() {
+        // A start's record names its variables once its outcome is
+        // concluded: a started ack that comes before is answered none, for
+        // flume host to ask again at the place's next commit, and reads no
+        // record on a timer; once concluded, the ack compares each variable
+        // the record names, so an agent missing them is not taken.
+        use flume_conformance::engine::world::World;
+        use flume_seams::EffectAct;
+        // The stage `code` of the fix `one`, its agent lost, on a world of
+        // the fakes, and flume host's core over it.
+        let world = std::sync::Arc::new(World::new());
+        let id =
+            flume_conformance::engine::settling::fix_begun(&world, "one").expect("the fix begun");
+        world
+            .terminal
+            .kill(&World::identity("fix", "one", "code", 1));
+        world.settle(&id);
+        let core = {
+            let world = world.clone();
+            move || Ok(world.host_engine())
+        };
+        let engine = core().expect("the core");
+        let answer = engine.ask(&flume_core::Asked {
+            id: format!("{:032x}", 1),
+            request: flume_core::Request::Retry {
+                place: id.clone(),
+                target: flume_core::Retry::Current,
+                words: None,
+                force: false,
+                answering: Default::default(),
+            },
+        });
+        assert!(
+            matches!(answer, flume_core::Answer::Awaiting { .. }),
+            "the retry's answer: {answer:?}"
+        );
+        let held = engine.held(&id).expect("the place");
+        let (key, identity) = held
+            .effects
+            .iter()
+            .find_map(|(key, open)| match &open.act {
+                EffectAct::Start { identity, .. } => Some((key.clone(), identity.clone())),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the stage's start begun: {:?}", held.effects));
+        let secret = held
+            .stages
+            .iter()
+            .filter_map(|stage| stage.start.as_ref())
+            .find(|start| start.identity == identity)
+            .map(|start| start.secret.value().0.clone())
+            .expect("the start's secret");
+        let start = Start::of(
+            [
+                (AGENT.to_string(), identity.to_string()),
+                (SECRET.to_string(), secret),
+            ]
+            .into(),
+            None,
+        );
+        let ack = || crate::profiles::ack_started_as(&start, "s-1", "/t", "startup", "1", &core);
+        assert_eq!(ack(), Ok(None), "the ack before the start's outcome");
+        let started = engine.run_effect(&id, &key).expect("the start ran");
+        engine.conclude(&id, started);
+        // The agent has none of the variables its start's record names, so
+        // the ack is not taken; telling its record so fails over the fakes'
+        // folders, which no disk holds.
+        let acked = ack();
+        assert!(
+            acked.is_err(),
+            "the ack of an agent with none of its start's variables: {acked:?}"
+        );
+    }
+}

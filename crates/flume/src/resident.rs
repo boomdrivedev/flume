@@ -1490,60 +1490,6 @@ mod tests {
         tasks.wait().await;
     }
 
-    #[test]
-    fn a_started_ack_before_its_starts_outcome_is_asked_again_never_taken_unchecked() {
-        // A start's record names its variables once its outcome is
-        // concluded: a started ack that comes before is answered none, for
-        // flume host to ask again at the place's next commit, and reads no
-        // record on a timer; once concluded, the ack compares each variable
-        // the record names, so an agent missing them is not taken.
-        use crate::profiles::agent::claude::{hook::Start, AGENT, SECRET};
-        use flume_seams::EffectAct;
-        let (_world, id, core) = lost_code();
-        let engine = core().expect("the core");
-        let answer = engine.ask(&request(1, &id, false));
-        assert!(
-            matches!(answer, Answer::Awaiting { .. }),
-            "the retry's answer: {answer:?}"
-        );
-        let held = engine.held(&id).expect("the place");
-        let (key, identity) = held
-            .effects
-            .iter()
-            .find_map(|(key, open)| match &open.act {
-                EffectAct::Start { identity, .. } => Some((key.clone(), identity.clone())),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("the stage's start begun: {:?}", held.effects));
-        let secret = held
-            .stages
-            .iter()
-            .filter_map(|stage| stage.start.as_ref())
-            .find(|start| start.identity == identity)
-            .map(|start| start.secret.value().0.clone())
-            .expect("the start's secret");
-        let start = Start::of(
-            [
-                (AGENT.to_string(), identity.to_string()),
-                (SECRET.to_string(), secret),
-            ]
-            .into(),
-            None,
-        );
-        let ack = || crate::profiles::ack_started_as(&start, "s-1", "/t", "startup", "1", &*core);
-        assert_eq!(ack(), Ok(None), "the ack before the start's outcome");
-        let started = engine.run_effect(&id, &key).expect("the start ran");
-        engine.conclude(&id, started);
-        // The agent has none of the variables its start's record names, so
-        // the ack is not taken; telling its record so fails over the fakes'
-        // folders, which no disk holds.
-        let acked = ack();
-        assert!(
-            acked.is_err(),
-            "the ack of an agent with none of its start's variables: {acked:?}"
-        );
-    }
-
     /// A machine whose every reaction commits, as one that never comes to
     /// rest: each reaction wakes the place's task again.
     struct Restless {

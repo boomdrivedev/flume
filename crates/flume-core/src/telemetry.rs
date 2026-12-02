@@ -1705,7 +1705,12 @@ pub(crate) mod tests {
             world.telemetry.events().is_empty(),
             "nothing sent of a refused commit"
         );
-        assert_eq!(engine.take_refusal().as_deref(), Some("the disk is full"));
+        // The store's words, naming the place whose commit it refused.
+        let refused = engine.take_refusal().unwrap_or_default();
+        assert!(
+            refused.starts_with("the disk is full") && refused.contains(&id.0),
+            "{refused}"
+        );
         engine.act_on(&id, hold);
         assert_eq!(
             world.telemetry.events(),

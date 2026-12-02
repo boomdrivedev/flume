@@ -3460,11 +3460,11 @@ fn the_fake_drive_store_refuses_a_told_places_commits() {
     let refused = store
         .commit(&[launched(second), make_begun(first)])
         .expect_err("a commit holding an event of the first is refused");
+    // The store's own words; the core names the place it refused.
     assert!(
         refused.contains("its folder cannot be written"),
         "{refused}"
     );
-    assert!(refused.contains(first), "{refused}");
     assert_eq!(store.events(second).expect("read"), vec![], "none taken");
     assert_eq!(store.events(first).expect("read"), vec![launched(first)]);
     store

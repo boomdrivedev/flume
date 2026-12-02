@@ -2,12 +2,12 @@
 //! place's kind names the kind its fixes run as, a forecast in conflict
 //! with its base itself, or a failed or conflicting submission of it,
 //! launches a place of that kind on its branch inside the settle that
-//! reads it, with no caller's word (1, I6). The fix is committed onto the
+//! reads it, with no caller's word. The fix is committed onto the
 //! base place before it is launched, by its number, name, place, cause
 //! and when, and its launch is a side effect beside the base place's task,
 //! so a settle that finds one written with no place standing for it
 //! launches it, and a launch run again that finds the fix's place standing
-//! takes that place as the fix once its make has ended (17, 74, 75). Each
+//! takes that place as the fix once its make has ended. Each
 //! forecast, by its head and base's revision, and each submission is acted
 //! on once; while a fix is live none is forecast or launched; every fix,
 //! a refused launch among them, counts toward its kind's bound, flume's
