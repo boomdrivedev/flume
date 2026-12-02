@@ -1218,14 +1218,29 @@ fn a_fixs_events_are_in_the_order_flume_made_them() {
         submit < submitted,
         "the submission begun before it was taken: {names:?}"
     );
-    let landed = events
+    // The landing, the work over by its landing, last of the events the
+    // scenario names: the request, the make, each start and the submission
+    // begun, the place made, each agent started and the submission taken.
+    let landed = first(&events, "v1.WorkOver", |event| event["over"] == "landed");
+    let named = |(name, event): &(String, Value)| match name.as_str() {
+        "v1.EffectBegun" => ["make", "start", "submit"]
+            .iter()
+            .any(|act| event["effect"]["act"] == *act),
+        name => [
+            "v1.LaunchAsked",
+            "v1.PlaceMade",
+            "v1.AgentStarted",
+            "v1.Submitted",
+        ]
+        .contains(&name),
+    };
+    let after: Vec<&str> = events[landed + 1..]
         .iter()
-        .rposition(|(name, event)| {
-            name == "v1.SubmissionDecided" && event.to_string().contains("landed")
-        })
-        .unwrap_or_else(|| panic!("no landing among {names:?}"));
+        .filter(|event| named(event))
+        .map(|(name, _)| name.as_str())
+        .collect();
     assert!(
-        submitted < landed,
-        "the landing after the submission: {names:?}"
+        submitted < landed && after.is_empty(),
+        "the landing last: {after:?} after it in {names:?}"
     );
 }

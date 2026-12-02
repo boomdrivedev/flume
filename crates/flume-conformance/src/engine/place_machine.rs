@@ -423,10 +423,15 @@ fn a_drop_repeated(_: &()) -> Outcome {
     ensure!(first.refusal().is_none(), "the drop was refused: {first:?}");
     let commits = world.drive.taken().len();
     let second = drop(10);
-    ensure_eq!(
-        second.refusal().is_none(),
-        first.refusal().is_none(),
-        "the second answer as the first"
+    // The second answers as the first did: the same act on the same
+    // place.
+    let acted = |answer: &flume_core::Answer| match answer {
+        flume_core::Answer::Acted { act, place, .. } => Some((*act, place.clone())),
+        _ => None,
+    };
+    ensure!(
+        acted(&first).is_some() && acted(&second) == acted(&first),
+        "the second answer as the first: {second:?} after {first:?}"
     );
     ensure_eq!(
         world.drive.taken().len(),
@@ -516,13 +521,23 @@ fn a_restart_while_an_agent_starts(_: &()) -> Outcome {
     // core built afresh over the same drive store reacts to the place.
     world.host.restart();
     world.drive_place(&id);
+    let started: Vec<Value> = world
+        .drive
+        .events(&world.store_id(&id))?
+        .iter()
+        .filter(|event| event.name() == "v1.AgentStarted")
+        .map(Event::json)
+        .collect();
+    ensure_eq!(started.len(), 1, "the agent started, committed once");
+    // Under the start's identity: its stage and its start's number.
+    let start = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("code holds no start")?;
     ensure_eq!(
-        names(&world, &id)
-            .iter()
-            .filter(|name| **name == "v1.AgentStarted")
-            .count(),
-        1,
-        "the agent started, committed once"
+        (&started[0]["stage"], &started[0]["start"]),
+        (&json!(start.identity.stage), &json!(start.identity.start)),
+        "the agent started under the start's identity"
     );
     ensure!(
         world.held(&id).ok_or("no place")?.effects.is_empty(),
@@ -740,7 +755,27 @@ fn ends_kept_once(_: &()) -> Outcome {
         .filter(|event| event.name() == "v1.EndRecorded")
         .filter_map(|event| event.json()["key"].as_str().map(str::to_string))
         .collect();
-    for key in ["stage/code/1/delivered", "submission/1/landed"] {
+    // Each key as status gives it: the delivered stage's and the landing's.
+    let keys: Vec<String> = world
+        .status(&id)?
+        .ends
+        .iter()
+        .filter(|end| {
+            matches!(
+                &end.end.of,
+                EndOf::Stage {
+                    state: StageState::Delivered,
+                    ..
+                } | EndOf::Submission {
+                    verdict: Verdict::Landed { .. },
+                    ..
+                }
+            )
+        })
+        .map(|end| end.key.to_string())
+        .collect();
+    ensure_eq!(keys.len(), 2, format!("the ends status gives: {keys:?}"));
+    for key in &keys {
         ensure_eq!(
             recorded.iter().filter(|recorded| *recorded == key).count(),
             1,
