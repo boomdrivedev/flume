@@ -26,6 +26,16 @@ const STEPS: usize = 64;
 /// version moved.
 const TRIES: usize = 8;
 
+/// A round of settles over the host: the places it settles, each in its
+/// own task, the places it reads for a wake alone, and the watch it keeps,
+/// where it is a watch's (design 7).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Round {
+    pub places: Vec<PlaceId>,
+    unread: Vec<PlaceId>,
+    watched: Option<Watched>,
+}
+
 impl Engine {
     /// Settles the place, or, naming none, every place on the host, a
     /// place with nothing pending among them, at a caller's or a person's
@@ -34,22 +44,14 @@ impl Engine {
     /// host is handed on, which goes at a settle of the watch's alone (63,
     /// 121, 220, 225).
     pub fn settle(&self, place: Option<&PlaceId>) -> Answer {
-        let places: Vec<PlaceId> = match place {
-            Some(id) => vec![id.clone()],
-            None => self
-                .read_every()
-                .into_iter()
-                .map(|read| read.place.id)
-                .collect(),
-        };
-        let mut tidy = Tidied::default();
-        for id in &places {
-            tidy.add(self.settle_place(id));
+        if let Some(id) = place {
+            let tidy = self.settle_place(id);
+            return Answer::Settled {
+                places: vec![id.clone()],
+                tidy,
+            };
         }
-        if place.is_none() {
-            self.settle_host();
-        }
-        Answer::Settled { places, tidy }
+        self.round(None)
     }
 
     /// Settles the places where something is pending as a caller's watch
@@ -58,16 +60,53 @@ impl Engine {
     /// compare-and-set; then the places where something is pending
     /// settled and the stages waiting for room started, and the host's
     /// reading handed on; and when the settle ended written last, only
-    /// where the watch held is still this settle's (220, 225; core.62). A caller keeps watch while its newest
-    /// such settle runs and until twice its bound after it ended, or after
-    /// it began where its command died with no end; the watch is renewed
-    /// by that settle alone and decides nothing of what it does (46, 119,
-    /// 120, 208; core.13, core.16).
+    /// where the watch held is still this settle's (220, 225; core.62). A
+    /// caller keeps watch while its newest such settle runs and until
+    /// twice its bound after it ended, or after it began where its command
+    /// died with no end; the watch is renewed by that settle alone and
+    /// decides nothing of what it does (46, 119, 120, 208; core.13,
+    /// core.16).
     pub fn settle_every(&self, bound: Seconds) -> Answer {
+        self.round(Some(bound))
+    }
+
+    /// A round of settles over the host, as [`Engine::round_begun`],
+    /// [`Engine::settle_in_round`] and [`Engine::round_ended`] make it,
+    /// in one thread: a watch's where `bound` gives its bound, else a
+    /// settle of every place.
+    fn round(&self, bound: Option<Seconds>) -> Answer {
+        let round = match self.round_begun(bound) {
+            Ok(round) => round,
+            Err(refused) => return *refused,
+        };
+        let mut tidy = Tidied::default();
+        for id in &round.places {
+            tidy.add(self.settle_in_round(id));
+        }
+        self.round_ended(&round, tidy)
+    }
+
+    /// Begins a round of settles over the host: a watch's, whose bound is
+    /// `bound`, its watch written first, over the places where something
+    /// is pending; else a settle of every place. The places it settles,
+    /// each in its own task, and what it does once for the host after
+    /// them; refused where the bound is 0 (design 7).
+    pub fn round_begun(&self, bound: Option<Seconds>) -> Result<Round, Box<Answer>> {
+        let Some(bound) = bound else {
+            return Ok(Round {
+                places: self
+                    .read_every()
+                    .into_iter()
+                    .map(|read| read.place.id)
+                    .collect(),
+                unread: vec![],
+                watched: None,
+            });
+        };
         if bound == 0 {
-            return Answer::refused(
+            return Err(Box::new(Answer::refused(
                 "a watch's bound is a positive duration, and 0 seconds is none",
-            );
+            )));
         }
         let watched = Watched {
             began: self.host.now(),
@@ -76,10 +115,56 @@ impl Engine {
             ended: None,
         };
         self.keep_watch(watched.clone());
-        let (places, tidy) = self.settle_pending();
+        let documents = self.read_every();
+        let owing = self.owing();
+        let now = self.host.now();
+        let (mut places, mut unread) = (vec![], vec![]);
+        for read in documents {
+            if pending(&read, &owing, now).is_some() {
+                places.push(read.place.id);
+            } else if waits_on_a_wake(&read, &owing) {
+                unread.push(read.place.id);
+            }
+        }
+        Ok(Round {
+            places,
+            unread,
+            watched: Some(watched),
+        })
+    }
+
+    /// The settle of the place `id` in a round, run in the place's own
+    /// task (design 7).
+    pub fn settle_in_round(&self, id: &PlaceId) -> Tidied {
+        self.settle_place(id)
+    }
+
+    /// Ends the round `round`, whose places' settles tidied `tidy`: what a
+    /// round does once for the host after its places, and, for a watch,
+    /// the stages waiting for room started first and then the wake step
+    /// of each place it did not read whose end stands pending for a role's
+    /// address nothing handed it to, the host's reading handed on and the
+    /// watch's end written (43, 132, 220, 225; core.28).
+    pub fn round_ended(&self, round: &Round, tidy: Tidied) -> Answer {
+        let Some(watched) = &round.watched else {
+            self.settle_host();
+            return Answer::Settled {
+                places: round.places.clone(),
+                tidy,
+            };
+        };
+        self.start_waiting();
+        self.let_go_of_the_gone();
+        self.settle_host();
+        for id in &round.unread {
+            self.wake_roles(id);
+        }
         self.read_host();
-        self.end_watch(&watched);
-        Answer::Settled { places, tidy }
+        self.end_watch(watched);
+        Answer::Settled {
+            places: round.places.clone(),
+            tidy,
+        }
     }
 
     /// The repositories a change in their merge queue can move a place

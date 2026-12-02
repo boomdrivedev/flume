@@ -173,23 +173,11 @@ impl Watch {
 
 impl Settles for Watch {
     async fn settle(&self) -> Result<BTreeSet<String>, String> {
+        let answer = round(&self.core, &self.lanes, Some(self.bound)).await;
         let core = self.core.clone();
-        let bound = self.bound;
-        let settled = self
-            .lanes
-            .on_host(Box::new(move || {
-                let settled = core().map(|core| {
-                    let answer = core.settle_every(bound);
-                    (answer.to_json(), core.followed())
-                });
-                serde_json::to_value(settled).unwrap_or(Value::Null)
-            }))
-            .await;
-        let (answer, followed) =
-            serde_json::from_value::<Result<(String, BTreeSet<String>), String>>(settled)
-                .map_err(|error| format!("the settle's task ended: {error}"))??;
-        let answer: Answer = serde_json::from_str(&answer)
-            .map_err(|error| format!("the settle's answer is not flume's: {error}"))?;
+        let followed = tokio::task::spawn_blocking(move || core().map(|core| core.followed()))
+            .await
+            .map_err(|error| format!("the settle's task ended: {error}"))??;
         match answer {
             Answer::Settled { places, .. } if !places.is_empty() => (self.say)(&format!(
                 "settled {} place(s) where something was pending",
@@ -200,6 +188,68 @@ impl Settles for Watch {
         }
         Ok(followed)
     }
+}
+
+/// A round of settles over the host, as flume host runs it: begun alone
+/// on the host, each place's settle in that place's task, all at once,
+/// sharing the round's steps of the merge queues, and ended alone on the
+/// host; a watch's where `bound` gives its bound, else a settle of every
+/// place (design 7).
+pub async fn round(core: &Core, lanes: &Arc<Lanes>, bound: Option<Seconds>) -> Answer {
+    let begun = core.clone();
+    let begun = lanes
+        .on_host(Box::new(move || {
+            let round = begun().map(|core| core.round_begun(bound));
+            serde_json::to_value(match round {
+                Ok(Ok(round)) => Ok(round),
+                Ok(Err(refused)) => Err(*refused),
+                Err(words) => Err(Answer::refused(words)),
+            })
+            .unwrap_or(Value::Null)
+        }))
+        .await;
+    let round = match serde_json::from_value::<Result<flume_core::Round, Answer>>(begun) {
+        Ok(Ok(round)) => round,
+        Ok(Err(refused)) => return refused,
+        Err(error) => return Answer::refused(format!("the round's task ended: {error}")),
+    };
+    let steps = flume_core::Steps::default();
+    let mut settles = tokio::task::JoinSet::new();
+    for id in round.places.clone() {
+        let (core, lanes, steps) = (core.clone(), lanes.clone(), steps.clone());
+        settles.spawn(async move {
+            lanes
+                .on_place(
+                    id.0.clone(),
+                    Box::new(move || {
+                        let tidy = core().map(|core| core.with_steps(steps).settle_in_round(&id));
+                        serde_json::to_value(tidy.unwrap_or_default()).unwrap_or(Value::Null)
+                    }),
+                )
+                .await
+        });
+    }
+    let mut tidy = flume_core::Tidied::default();
+    while let Some(settled) = settles.join_next().await {
+        if let Some(settled) = settled
+            .ok()
+            .and_then(|settled| serde_json::from_value::<flume_core::Tidied>(settled).ok())
+        {
+            tidy.add(settled);
+        }
+    }
+    let ended = core.clone();
+    let answer = lanes
+        .on_host(Box::new(move || {
+            let answer = ended()
+                .map(|core| core.round_ended(&round, tidy))
+                .unwrap_or_else(Answer::refused);
+            answer.to_value()
+        }))
+        .await;
+    serde_json::from_value(answer).unwrap_or_else(|error| {
+        Answer::refused(format!("the round's answer is not flume's: {error}"))
+    })
 }
 
 /// A place's work in its task: one act, settle or read of the place, run

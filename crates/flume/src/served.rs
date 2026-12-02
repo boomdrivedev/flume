@@ -557,6 +557,16 @@ fn document_of(answer: &Answer) -> Value {
 
 impl Acts for CoreReads {
     async fn act(&self, acting: Acting) -> Value {
+        // A settle of every place, or a caller's watch, runs as a round:
+        // each place's settle in that place's task (design 7).
+        let asked = acting.clone();
+        let round = tokio::task::spawn_blocking(move || crate::commands::round_of(&asked))
+            .await
+            .ok()
+            .flatten();
+        if let Some(bound) = round {
+            return document_of(&crate::resident::round(&self.core, &self.lanes, bound).await);
+        }
         let placed = acting.clone();
         let (lane, alone, wakes) = tokio::task::spawn_blocking(move || {
             (

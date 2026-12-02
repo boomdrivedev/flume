@@ -46,6 +46,7 @@ mod repository;
 mod room;
 mod settings;
 mod settle;
+pub use settle::Round;
 mod spent;
 mod standing;
 mod standing_role;
@@ -129,6 +130,10 @@ pub struct Defaults {
     pub send_backs: u32,
 }
 
+/// The repositories and bases whose queue a command, or a round of
+/// settles, drove a round of (125).
+pub type Steps = Arc<Mutex<BTreeSet<(String, String)>>>;
+
 /// The engine, built over a resolver from profile names to seams, the
 /// host's terminal and store, flume's store for the host's drive, git's
 /// history and the host, and the telemetry it hands its signals to, which
@@ -145,8 +150,9 @@ pub struct Engine {
     defaults: Defaults,
     telemetry: Arc<dyn Telemetry>,
     /// The repositories and bases whose queue this command drove a round
-    /// of, each at most once (125).
-    stepped: Mutex<BTreeSet<(String, String)>>,
+    /// of, each at most once, shared by the engines of one round of
+    /// settles (125).
+    stepped: Steps,
     /// Whether the engine runs a reaction to a change, which drives no
     /// merge queue a round: the watch's settles and a caller's do (125).
     reacting: std::sync::atomic::AtomicBool,
@@ -256,7 +262,7 @@ impl Engine {
             host,
             defaults,
             telemetry: Arc::new(flume_seams::telemetry::Off),
-            stepped: Mutex::default(),
+            stepped: Steps::default(),
             reacting: std::sync::atomic::AtomicBool::new(false),
             reading: Mutex::default(),
             materials: Mutex::default(),
@@ -276,6 +282,13 @@ impl Engine {
     /// 6).
     pub fn with_telemetry(self, telemetry: Arc<dyn Telemetry>) -> Engine {
         Engine { telemetry, ..self }
+    }
+
+    /// The engine driving each queue a round at most once with the other
+    /// engines `stepped` is shared with: the engines of one round of
+    /// settles, each place's in its own task (125; design 7).
+    pub fn with_steps(self, stepped: Steps) -> Engine {
+        Engine { stepped, ..self }
     }
 
     pub fn defaults(&self) -> &Defaults {

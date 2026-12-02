@@ -916,6 +916,27 @@ pub fn reads_alone(acting: &crate::served::Acting) -> bool {
     })
 }
 
+/// The round of settles over the host the act of `acting` asks, where it
+/// asks one: a caller's watch with its bound, `Some(Some(bound))`, or a
+/// settle of every place, `Some(None)`; none for any other act, or for a
+/// settle whose words its act refuses (design 7).
+pub fn round_of(acting: &crate::served::Acting) -> Option<Option<flume_seams::Seconds>> {
+    let cli = serde_json::from_value::<Cli>(acting.act.clone()).ok()?;
+    match &cli.command {
+        Command::Settle {
+            place: None,
+            every: None,
+            on_quiet: false,
+        } => Some(None),
+        Command::Settle {
+            place: None,
+            every: Some(every),
+            ..
+        } => read_span(every).ok().filter(|bound| *bound > 0).map(Some),
+        _ => None,
+    }
+}
+
 /// Whether the act of `acting` is an agent's hook or ack, after which its
 /// place's task reads the agent again: its start acknowledged, its words
 /// received, or its turn ended.
