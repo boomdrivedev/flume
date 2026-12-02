@@ -322,24 +322,29 @@ impl flume_core::Elsewhere for InTask {
             checkouts.map(<[_]>::to_vec),
         );
         let (made, taken) = std::sync::mpsc::channel();
-        lanes.made_in(
-            &location,
-            Box::new(move || {
-                let place = core().and_then(|core| {
-                    core.make_place_here(
-                        &launch,
-                        role.as_deref(),
-                        fix_of.as_ref(),
-                        checkouts.as_deref(),
-                    )
-                });
-                let _ = made.send(place);
-                Value::Null
-            }),
-        )?;
-        taken
-            .recv()
-            .unwrap_or_else(|_| Err(format!("the task of {location} ended before its make")))
+        // The make runs in the new place's task under a turn of its own, and
+        // this act holds none while it waits on it, so no writer queued
+        // between them makes either wait on the other.
+        without_turn(|| {
+            lanes.made_in(
+                &location,
+                Box::new(move || {
+                    let place = core().and_then(|core| {
+                        core.make_place_here(
+                            &launch,
+                            role.as_deref(),
+                            fix_of.as_ref(),
+                            checkouts.as_deref(),
+                        )
+                    });
+                    let _ = made.send(place);
+                    Value::Null
+                }),
+            )?;
+            taken
+                .recv()
+                .unwrap_or_else(|_| Err(format!("the task of {location} ended before its make")))
+        })
     }
 
     fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>) {
@@ -395,8 +400,8 @@ enum Inbox {
     Changed,
     /// The outcome of the effect `key`.
     Concluded(String, Outcome),
-    /// Another place's task's make of this place, run under the host's
-    /// turn that task holds.
+    /// Another place's task's make of this place, which that task waits
+    /// on, holding no turn meanwhile.
     Made(Work),
 }
 
@@ -483,9 +488,12 @@ impl Lanes {
     /// Runs `work` alone on the host, while no place's task runs, and
     /// gives its answer's line.
     pub async fn on_host(&self, work: Work) -> Value {
-        let _alone = self.host.write().await;
+        let alone = Turn::Alone {
+            _held: self.host.clone().write_owned().await,
+        };
         let _sent = Sent(self.tasks.clone());
-        tokio::task::spawn_blocking(work)
+        let host = self.host.clone();
+        tokio::task::spawn_blocking(move || holding(alone, host, work))
             .await
             .unwrap_or_else(|_| stopped())
     }
@@ -517,6 +525,61 @@ impl Lanes {
     }
 }
 
+/// The host's turn a blocking call of flume host holds: shared with the
+/// other places' tasks, or the host's alone.
+enum Turn {
+    Shared {
+        _held: tokio::sync::OwnedRwLockReadGuard<()>,
+    },
+    Alone {
+        _held: tokio::sync::OwnedRwLockWriteGuard<()>,
+    },
+}
+
+std::thread_local! {
+    /// The turn this blocking thread holds, with the lock it is of.
+    static TURN: std::cell::RefCell<Option<(Turn, Arc<RwLock<()>>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `work` on this blocking thread holding `turn` of `host`, let go of
+/// once it ends or panics.
+fn holding<T>(turn: Turn, host: Arc<RwLock<()>>, work: impl FnOnce() -> T) -> T {
+    /// Lets go of the thread's turn as it is dropped.
+    struct LetGo;
+    impl Drop for LetGo {
+        fn drop(&mut self) {
+            TURN.with(|held| held.borrow_mut().take());
+        }
+    }
+    TURN.with(|held| *held.borrow_mut() = Some((turn, host)));
+    let _let_go = LetGo;
+    work()
+}
+
+/// Runs `wait` with the turn this thread holds let go of, and takes the
+/// same turn again once it ends.
+fn without_turn<T>(wait: impl FnOnce() -> T) -> T {
+    let held = TURN.with(|held| held.borrow_mut().take());
+    let again = held.map(|(turn, host)| (matches!(turn, Turn::Alone { .. }), host));
+    let done = wait();
+    if let Some((alone, host)) = again {
+        // On the blocking pool, which waits on the lock as a task would.
+        let runtime = tokio::runtime::Handle::current();
+        let turn = if alone {
+            Turn::Alone {
+                _held: runtime.block_on(host.clone().write_owned()),
+            }
+        } else {
+            Turn::Shared {
+                _held: runtime.block_on(host.clone().read_owned()),
+            }
+        };
+        TURN.with(|held| *held.borrow_mut() = Some((turn, host)));
+    }
+    done
+}
+
 /// The answer's line of work flume host stopped before it ran.
 fn stopped() -> Value {
     serde_json::from_str(&Answer::refused("flume host stopped before the act ran").to_json())
@@ -539,47 +602,19 @@ async fn run_lane(
     stop: CancellationToken,
 ) {
     let running = Arc::new(std::sync::Mutex::new(BTreeSet::<String>::new()));
-    // The items taken while this task waited for the host's turn, run in
-    // order once it has it.
-    let mut waiting: std::collections::VecDeque<Inbox> = std::collections::VecDeque::new();
-    let mut open = true;
     loop {
-        let taken = match waiting.pop_front() {
-            Some(taken) => taken,
-            None => tokio::select! {
-                _ = stop.cancelled() => break,
-                taken = inbox.recv() => match taken {
-                    Some(taken) => taken,
-                    None => break,
-                },
+        let taken = tokio::select! {
+            _ = stop.cancelled() => break,
+            taken = inbox.recv() => match taken {
+                Some(taken) => taken,
+                None => break,
             },
         };
-        // Another task's make of this place runs under the host's turn
-        // that task holds; every other item takes its own. While this task
-        // waits for its turn, behind a writer that waits on the act holding
-        // the turn, a make that act waits on runs at once, so neither waits
-        // on the other.
-        let _turn = match &taken {
-            Inbox::Made(_) => None,
-            _ => {
-                let turn = host.read();
-                tokio::pin!(turn);
-                loop {
-                    tokio::select! {
-                        biased;
-                        guard = &mut turn => break Some(guard),
-                        _ = stop.cancelled() => return,
-                        next = inbox.recv(), if open => match next {
-                            Some(Inbox::Made(work)) => {
-                                let _sent = Sent(tasks.clone());
-                                let _ = tokio::task::spawn_blocking(work).await;
-                            }
-                            Some(other) => waiting.push_back(other),
-                            None => open = false,
-                        },
-                    }
-                }
-            }
+        // Each item takes the host's turn, which its blocking call holds and
+        // lets go of while it waits on another place's task.
+        let turn = tokio::select! {
+            _ = stop.cancelled() => break,
+            turn = host.clone().read_owned() => Turn::Shared { _held: turn },
         };
         // The signals the item's commits hand flume's telemetry are sent
         // once it ran, apart from the place's task, so no send holds the
@@ -591,10 +626,12 @@ async fn run_lane(
         let item = async {
             match taken {
                 Inbox::Made(work) => {
-                    let _ = tokio::task::spawn_blocking(work).await;
+                    let host = host.clone();
+                    let _ = tokio::task::spawn_blocking(move || holding(turn, host, work)).await;
                 }
                 Inbox::Work(work, answer) => {
-                    let line = tokio::task::spawn_blocking(work)
+                    let host = host.clone();
+                    let line = tokio::task::spawn_blocking(move || holding(turn, host, work))
                         .await
                         .unwrap_or_else(|_| stopped());
                     let _ = answer.send(line);
@@ -602,10 +639,12 @@ async fn run_lane(
                 Inbox::Changed => {
                     changed.store(false, std::sync::atomic::Ordering::SeqCst);
                     let reacting = machine.clone();
-                    let at = place.clone();
-                    let open = tokio::task::spawn_blocking(move || reacting.react(&at))
-                        .await
-                        .unwrap_or_default();
+                    let (at, host) = (place.clone(), host.clone());
+                    let open = tokio::task::spawn_blocking(move || {
+                        holding(turn, host, || reacting.react(&at))
+                    })
+                    .await
+                    .unwrap_or_default();
                     for key in open {
                         let fresh = running
                             .lock()
@@ -646,9 +685,11 @@ async fn run_lane(
                 }
                 Inbox::Concluded(key, outcome) => {
                     let concluding = machine.clone();
-                    let at = place.clone();
-                    let _ = tokio::task::spawn_blocking(move || concluding.conclude(&at, outcome))
-                        .await;
+                    let (at, host) = (place.clone(), host.clone());
+                    let _ = tokio::task::spawn_blocking(move || {
+                        holding(turn, host, || concluding.conclude(&at, outcome))
+                    })
+                    .await;
                     running
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1090,6 +1131,90 @@ mod tests {
                 "agents opened: {at_once}"
             );
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_act_waiting_on_another_places_make_holds_no_turn() {
+        // An act of place a waits on a make in place b's task while a
+        // round waits for the host alone and b's task has an item before
+        // the make: the act lets go of its turn while it waits, so the
+        // round, b's item, the make and the act each end.
+        let (_world, _id, core) = lost_code();
+        let tasks = TaskTracker::new();
+        let stop = CancellationToken::new();
+        let lanes = Arc::new(Lanes::new(
+            Arc::new(CoreMachine(core)),
+            tasks.clone(),
+            stop.child_token(),
+        ));
+        let (holding_tx, holding_rx) = std::sync::mpsc::channel::<()>();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let theirs = lanes.clone();
+        let asking = lanes.clone();
+        let act = async move {
+            asking
+                .on_place(
+                    "/a".into(),
+                    Box::new(move || {
+                        let _ = holding_tx.send(());
+                        let _ = go_rx.recv();
+                        let (made_tx, made_rx) = std::sync::mpsc::channel::<()>();
+                        // A bound on the wait, so a turn held across it fails
+                        // the test rather than hanging it.
+                        let mut made = false;
+                        without_turn(|| {
+                            let _ = theirs.made_in(
+                                "/b",
+                                Box::new(move || {
+                                    let _ = made_tx.send(());
+                                    Value::Null
+                                }),
+                            );
+                            made = made_rx.recv_timeout(Duration::from_secs(30)).is_ok();
+                        });
+                        serde_json::json!(if made { "acted" } else { "no make" })
+                    }),
+                )
+                .await
+        };
+        // The clock stands while a blocking call runs, so the test yields
+        // in place of sleeping.
+        let settle_down = || async {
+            for _ in 0..64 {
+                tokio::task::yield_now().await;
+            }
+        };
+        let ended = async {
+            let acted = tokio::spawn(act);
+            while holding_rx.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+            // A round waits for the host alone, and then b's task takes an
+            // item before the make, which waits behind the round.
+            let round = tokio::spawn({
+                let lanes = lanes.clone();
+                async move { lanes.on_host(Box::new(|| Value::Null)).await }
+            });
+            settle_down().await;
+            let before = tokio::spawn({
+                let lanes = lanes.clone();
+                async move { lanes.on_place("/b".into(), Box::new(|| Value::Null)).await }
+            });
+            settle_down().await;
+            let _ = go_tx.send(());
+            (
+                acted.await.expect("the act"),
+                round.await.expect("the round"),
+                before.await.expect("b's item"),
+            )
+        };
+        let (acted, _, _) = tokio::time::timeout(Duration::from_secs(60), ended)
+            .await
+            .expect("the act, the round and b's item each ended");
+        assert_eq!(acted, serde_json::json!("acted"));
+        stop.cancel();
+        tasks.close();
+        tasks.wait().await;
     }
 
     #[tokio::test(start_paused = true)]
