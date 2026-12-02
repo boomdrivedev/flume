@@ -1177,7 +1177,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_status_is_one_document_then_the_end() {
         let served = served("status");
         let mut lines = client(&served.socket, r#"{"ask":"status","line":true}"#).await;
@@ -1201,7 +1201,7 @@ mod tests {
         served.handle.await.unwrap();
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_client_reads_the_document() {
         let served = served("client");
         let socket = served.socket.clone();
@@ -1224,7 +1224,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_act_is_answered_once_its_answer_stands() {
         let served = served("act");
         let socket = served.socket.clone();
@@ -1275,7 +1275,7 @@ mod tests {
         assert!(words.contains("service manager runs flume host"), "{words}");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn an_ask_it_cannot_read_is_an_error() {
         let served = served("error");
         let mut lines = client(&served.socket, r#"{"ask":"tidy"}"#).await;
@@ -1396,7 +1396,7 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_client_asks_a_settle() {
         let served = served("settle-client");
         let socket = served.socket.clone();

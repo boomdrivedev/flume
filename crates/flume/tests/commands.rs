@@ -622,10 +622,11 @@ impl Host {
     /// `over` asked of the core over this host's state and flume's store,
     /// as its flume host builds it with the stand-ins, once that flume
     /// host has stopped, so the test leads the store meanwhile.
-    fn with_core<T>(&self, over: impl FnOnce(&flume_core::Engine) -> T) -> T {
+    fn with_core<T: Send>(&self, over: impl FnOnce(&flume_core::Engine) -> T + Send) -> T {
         self.resident.borrow_mut().take();
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
+            .start_paused(true)
             .build()
             .expect("a runtime for the store");
         let tasks = tokio_util::task::TaskTracker::new();
@@ -651,8 +652,15 @@ impl Host {
             drive,
         )
         .expect("the core over the same state");
-        let answer = over(&core);
-        drop(core);
+        // The core's work on its own thread, while this one drives the
+        // runtime the store's tasks run on.
+        let answer = std::thread::scope(|scope| {
+            let (done, answered) = tokio::sync::oneshot::channel();
+            scope.spawn(move || {
+                let _ = done.send(over(&core));
+            });
+            runtime.block_on(answered).expect("the core's work answers")
+        });
         stop.cancel();
         tasks.close();
         runtime.block_on(tasks.wait());
