@@ -4,17 +4,17 @@
 
 Each fake SHALL pass every scenario of its seam in the suite, the same
 scenarios a profile unit runs against its real tool, so a fake never
-admits what a profile may not (106).
+admits what a profile may not.
 
 #### Scenario: The fake place's guarantee
 
 - **WHEN** the place scenarios run against the fake place
-- **THEN** make refuses an existing branch and an existing location and touches neither, and every operation is all or nothing (83)
+- **THEN** make refuses an existing branch and an existing location and touches neither, and every operation is all or nothing
 
 #### Scenario: The fake store's compare-and-set
 
 - **WHEN** the store scenarios run against the fake store
-- **THEN** a host document's write at a version that has moved is refused, and a first write of a host document that stands is refused (103, 153)
+- **THEN** a host document's write at a version that has moved is refused, and a first write of a host document that stands is refused
 
 ### Requirement: The fake drive store holds each event to its schema
 

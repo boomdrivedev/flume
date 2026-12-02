@@ -92,6 +92,6 @@ lists the setting.
 asks it, and it decides each place's events in turn. A **settle** moves
 places on: it reads each stage's deliverable, starts the next stage,
 submits, reads the merge queue's outcome, delivers ends and tidies.
-Under herdr, flume's plugin runs `flume settle` whenever an agent
-changes state; without it, each command of flume's that acts settles
-first.
+flume host settles a place in its own task when the place's events
+change, at each round of its watch, and when a caller asks, as a
+terminal's plugin does whenever an agent changes state.

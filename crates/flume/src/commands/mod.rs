@@ -414,7 +414,8 @@ enum Command {
     /// and each place it holds by its id in the store, which status gives
     /// each place as `store_id`, with the place's state and its events in
     /// the order they were committed. This command builds no core and opens
-    /// no store, and is refused where no flume host answers.
+    /// no store; where no flume host answers, it starts one on a bare
+    /// install, and is refused where the service manager keeps flume host.
     Store,
     /// flume's status over MCP on standard input and output, one tool,
     /// `status`, settling nothing (57, 60).

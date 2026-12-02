@@ -10,7 +10,7 @@
 
 ### Requirement: Each place's own folder by its id in the store
 
-The store profile SHALL keep each place's own folder at `$XDG_STATE_HOME/flume/places/<id>/`, by the place's id in flume's store, readable by the host's user alone. It SHALL keep each material at `materials/<sha256>` in it, written beside and renamed over, refused where the bytes do not give the digest. It SHALL remove the folder at the place's tidy, and SHALL keep no document of a place's state (62, 128).
+The store profile SHALL keep each place's own folder at `$XDG_STATE_HOME/flume/places/<id>/`, by the place's id in flume's store, readable by the host's user alone. It SHALL keep each material at `materials/<sha256>` in it, written beside and renamed over, refused where the bytes do not give the digest. It SHALL remove the folder at the place's tidy, and SHALL keep no document of a place's state.
 
 #### Scenario: A material written and read
 

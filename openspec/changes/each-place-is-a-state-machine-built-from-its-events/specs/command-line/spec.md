@@ -2,22 +2,22 @@
 
 ### Requirement: Every command answers from the one core
 
-The binary SHALL offer `launch`, `status`, `list`, `prompt`, `message`, `hibernate`, `resume`, `stop`, `retry`, `finish`, `drop`, `done`, `tidy`, `settle`, `needs`, `priority` and `open`, each asking flume host, which answers from the one core over the host's profiles. Each SHALL print the answer for a person, or as its JSON with `--json`, and SHALL exit non-zero on a refusal. No command SHALL compute a stage's end, a status, a submission or a tidy of its own (56 to 61).
+The binary SHALL offer `launch`, `status`, `list`, `prompt`, `message`, `hibernate`, `resume`, `stop`, `retry`, `finish`, `drop`, `done`, `tidy`, `settle`, `needs`, `priority` and `open`, each asking flume host, which answers from the one core over the host's profiles. Each SHALL print the answer for a person, or as its JSON with `--json`, and SHALL exit non-zero on a refusal. No command SHALL compute a stage's end, a status, a submission or a tidy of its own.
 
 #### Scenario: The same answer through the command line and the core
 
 - **WHEN** `flume status <place> --json` runs over a scratch repository and the core is asked the same in a test over the same state
-- **THEN** the two answers are equal (S14, 60)
+- **THEN** the two answers are equal
 
 #### Scenario: A refusal
 
 - **WHEN** `flume done` names a fix place
-- **THEN** the JSON is a refusal naming the place and the exit is non-zero (S26, 61)
+- **THEN** the JSON is a refusal naming the place and the exit is non-zero
 
 #### Scenario: The list through the command line and the core
 
 - **WHEN** `flume list --json` runs over a scratch host and the core is asked the list in a test over the same state
-- **THEN** the two answers are equal (60, 200)
+- **THEN** the two answers are equal
 
 ### Requirement: store asks flume host for flume's store
 
