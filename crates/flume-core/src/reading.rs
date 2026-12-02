@@ -164,9 +164,9 @@ impl Engine {
             .collect()
     }
 
-    /// The lines a stage's end carries, every line written to
-    /// `made.jsonl` since its stage started: from where the stage's count
-    /// began, else from the start's own count; each as written (129, 140).
+    /// The lines a stage's end carries, every line written to `made.jsonl`
+    /// since its stage started: from where the stage's count began, else
+    /// from the start's own count; each as written.
     pub(crate) fn stage_made(&self, held: &HeldState, start: &StartHeld) -> Vec<Made> {
         let stage = held.stages.iter().find(|stage| {
             stage
@@ -368,7 +368,7 @@ impl Engine {
 
 /// How many lines of `made.jsonl` a stage's end passes over: where the
 /// stage's count began, else where the start's began, so the end carries
-/// every line since the stage started (129, 140).
+/// every line since the stage started.
 pub(crate) fn lines_from(stage: Option<&StageHeld>, start: &StartHeld) -> usize {
     stage
         .and_then(|stage| stage.counts.as_ref().map(|counts| counts.made_from))

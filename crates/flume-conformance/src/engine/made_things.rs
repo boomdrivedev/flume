@@ -371,8 +371,7 @@ fn after_the_tidy(_: &()) -> Outcome {
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place stands");
     // The tidied place keeps its own folder, the lines in it, while an end
-    // of it stands pending; once none does, the place and its folder go
-    // (62, 129; core.23).
+    // of it stands pending; once none does, the place and its folder go.
     world.confirm_all();
     world.engine().settle(None);
     ensure!(

@@ -1,5 +1,5 @@
 //! The machine, as units over the fakes: a request decided against every
-//! event of its place committed before it (design 4, 13).
+//! event of its place committed before it.
 
 use super::*;
 use crate::telemetry::tests::held;

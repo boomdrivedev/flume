@@ -1,8 +1,8 @@
-//! The store profile over the host's state directory (C.7; design 10):
-//! the store seam's scenarios against it over a scratch state directory,
-//! a place's own folder and its materials, a folder that goes with its
-//! place, S12 with the store the engine's beside flume's store, and a
-//! document of a place written before flume's store held places.
+//! The store profile over the host's state directory: the store seam's
+//! scenarios against it over a scratch state directory, a place's own
+//! folder and its materials, a folder that goes with its place, S12 with
+//! the store the engine's beside flume's store, and a document of a place
+//! written before flume's store held places.
 
 use crate::common::*;
 use flume::profiles::store::state_dir::StateDir;
@@ -68,7 +68,7 @@ const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 
 #[test]
 fn a_removed_place_leaves_nothing_in_the_state_directory() {
-    // design 10: the place's folder, its materials and its files go at its
+    // The place's folder, its materials and its files go at its
     // removal from flume's store, and the state folder keeps no document of
     // a place.
     let harness = Harness::new();
@@ -93,7 +93,7 @@ fn a_removed_place_leaves_nothing_in_the_state_directory() {
 
 #[test]
 fn a_material_is_its_bytes_named_by_their_digest_for_the_hosts_user_alone() {
-    // design 2, 10: written beside and renamed over, its folder and its
+    // Written beside and renamed over, its folder and its
     // file the host's user's alone, and read back only where its bytes give
     // its digest.
     use std::os::unix::fs::PermissionsExt;

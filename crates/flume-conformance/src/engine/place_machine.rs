@@ -1,8 +1,8 @@
 //! Each place as a state machine built from its events, over the fakes
 //! (each-place-is-a-state-machine-built-from-its-events): the world drives
 //! `ask`, `react`, `run_effect` and `conclude` in one thread as flume host
-//! drives them in tasks (design 4, 7, 13). Each scenario is the
-//! `place-machine`, `drive-stores` or `seam-fakes` delta's of its name.
+//! drives them in tasks. Each scenario is the `place-machine`,
+//! `drive-stores` or `seam-fakes` delta's of its name.
 
 use super::settling::{deliver_fix, fix_begun};
 use super::world::*;

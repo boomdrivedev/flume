@@ -6,7 +6,7 @@
 //! side effect answered once the world has run it as flume host would,
 //! whose change `plan` in `east` waits on construct's stop-short naming
 //! `ops`. The fakes keep construct's agent open for its answer, which the
-//! printed command cannot (41, 42, 49, 53, 61, 130, 198).
+//! printed command cannot.
 
 use flume::commands;
 use flume_conformance::engine::caller_acts::asks_ops;

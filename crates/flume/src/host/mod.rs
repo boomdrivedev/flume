@@ -185,7 +185,7 @@ pub fn recipient() -> Option<String> {
 }
 
 /// flume's own variables a command reads of its caller's environment: who
-/// the caller is and the agent it runs in (7, 41; design 8).
+/// the caller is and the agent it runs in.
 const OWN_VARIABLES: [&str; 5] = [
     RECIPIENT,
     "FLUME_AGENT",
@@ -195,8 +195,8 @@ const OWN_VARIABLES: [&str; 5] = [
 ];
 
 /// The variables a command reads of its caller's environment, which it
-/// sends flume host with its act: flume's own, and each terminal
-/// profile's naming the session it runs in (C.5; design 8).
+/// sends flume host with its act: flume's own, and each terminal profile's
+/// naming the session it runs in.
 pub fn caller_variables() -> Vec<&'static str> {
     OWN_VARIABLES
         .into_iter()
@@ -205,7 +205,7 @@ pub fn caller_variables() -> Vec<&'static str> {
 }
 
 /// The act a command sent flume host: the folder it ran in and the
-/// variables of [`caller_variables`] its environment set (design 8).
+/// variables of [`caller_variables`] its environment set.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Caller {
     pub folder: std::path::PathBuf,
@@ -217,9 +217,9 @@ std::thread_local! {
     static CALLER: std::cell::RefCell<Option<Caller>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Runs `act` as `caller`'s: each read of the caller's variables and of
-/// the folder it runs in reads `caller`'s, so flume host runs a command's
-/// act where the command ran (design 8).
+/// Runs `act` as `caller`'s: each read of the caller's variables and of the
+/// folder it runs in reads `caller`'s, so flume host runs a command's act
+/// where the command ran.
 pub fn as_caller<T>(caller: Caller, act: impl FnOnce() -> T) -> T {
     let before = CALLER.with(|held| held.replace(Some(caller)));
     let done = act();

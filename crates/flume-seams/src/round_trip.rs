@@ -1219,10 +1219,10 @@ fn a_held_state_with_a_caller_reads_without_it() {
 
 #[test]
 fn a_held_state_with_a_mode() {
-    // The launch gives code a table of programs, the kind gives every
-    // stage `edits`, and the start records the value passed and began in
-    // another (161, 162, 169): the settings in the place's materials, the
-    // start's record in its state.
+    // The launch gives code a table of programs, the kind gives every stage
+    // `edits`, and the start records the value passed and began in another:
+    // the settings in the place's materials, the start's record in its
+    // state.
     let state = held();
     round_trips(state.clone());
     round_trips(state.place.materials.value().clone());
@@ -1258,7 +1258,7 @@ fn a_held_state_with_a_mode() {
 fn a_held_state_with_an_effort() {
     // The launch gives verify the effort `max` and the kind gives every
     // stage `high`, each its program's own word as written, in the place's
-    // materials (32, 197).
+    // materials.
     let mut state = held();
     state.place.materials.edit(|materials| {
         materials.settings.insert(
@@ -2006,7 +2006,7 @@ fn a_held_state_with_a_session_and_a_label() {
     // A held state whose kind declares a label, whose launch's settings
     // name a session, and whose live start holds its session and label,
     // reads back unchanged, the kind and the launch's settings in its
-    // materials (107, 180).
+    // materials.
     let state = held();
     round_trips(state.clone());
     let materials = materials_json(&state);
@@ -2026,11 +2026,11 @@ fn a_held_state_with_a_session_and_a_label() {
 
 #[test]
 fn a_held_state_with_own_settings() {
-    // A held state whose launch gives own settings for two programs, one
-    // by a named file whose `env` its profile left out, and whose start
-    // took a key from the host's table for its stream, reads back
-    // unchanged, holding `env` by name alone, the settings and the start's
-    // own in materials (195).
+    // A held state whose launch gives own settings for two programs, one by
+    // a named file whose `env` its profile left out, and whose start took a
+    // key from the host's table for its stream, reads back unchanged,
+    // holding `env` by name alone, the settings and the start's own in
+    // materials.
     let state = held();
     round_trips(state.clone());
     let materials = materials_json(&state);
@@ -2071,8 +2071,7 @@ fn a_held_state_with_own_settings() {
 fn a_held_state_with_a_repositorys_settings_for_every_kind() {
     // A kinds read and a held state whose repository gave its agents'
     // attribution for every kind read back unchanged, the held state's in
-    // its materials; a kinds read written before reads with none (21, 32,
-    // 195, C.2).
+    // its materials; a kinds read written before reads with none.
     let read = KindsRead::Read {
         kinds: vec![kind()],
         settings: BTreeMap::from([("change".into(), kind_settings())]),
@@ -5759,7 +5758,7 @@ fn a_fix_of_its_base_place_with_its_recipients() {
 #[test]
 fn a_held_state_written_before_base_places_fixes() {
     // A held state with no fixes reads with no forecast, no fixes and no
-    // base place, and writes none back (21, 61).
+    // base place, and writes none back.
     let before = serde_json::to_value(held()).expect("held state as JSON");
     for field in ["forecast", "fixes"] {
         assert!(before.get(field).is_none(), "{field} written: {before}");
@@ -6243,7 +6242,7 @@ fn materials_and_their_digest_round_trip() {
     // A place's materials are written whole as their JSON, named by the
     // SHA-256 of those bytes, and read back from them; the place's state
     // holds their digest alone, and reads back with them named, not read,
-    // until their bytes fill them (design 1, 2).
+    // until their bytes fill them.
     let state = held();
     let materials = &state.place.materials;
     let bytes = materials.bytes();

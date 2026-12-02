@@ -238,8 +238,7 @@ impl Engine {
         };
         let id = PlaceId::new(format!("{}@{at}", held.place.materials.location));
         // The tidy's last step: the place tidied, its worktree and branch
-        // gone, kept in flume's tables while an end of it stands pending
-        // (62; design 3).
+        // gone, kept in flume's tables while an end of it stands pending.
         let stopped: Vec<usize> = held
             .stages
             .iter()

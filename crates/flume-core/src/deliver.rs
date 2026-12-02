@@ -36,7 +36,7 @@ impl Engine {
     /// the reaction after it, which the agent's ack wakes, and never waited
     /// on, so no place's task waits on a hook
     /// (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
-    /// True when the stage's state changed (30, 175).
+    /// True when the stage's state changed.
     pub(crate) fn deliver(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let mut sent = false;
         let mut read_again = false;

@@ -304,7 +304,7 @@ impl Engine {
                 .with("state", state)
                 // The stage's delivery, or its caller's finish, lets go of
                 // its count, so its next start counts afresh; any other end
-                // keeps it (25).
+                // keeps it.
                 .with(
                     "counts_cleared",
                     state != StageState::Repeating
@@ -385,10 +385,9 @@ fn delivered_state(held: &HeldState, index: usize, facts: &Facts) -> StageState 
 }
 
 /// The fact of a start's watch as `start` and `state` give it: since when
-/// its agent asks a person, its branch's last head and its move, since
-/// when it is quiet, whether it ran past its limit, and the stage's state
-/// where it changed; none where the place holds the watch so already
-/// (90, 118, 217).
+/// its agent asks a person, its branch's last head and its move, since when
+/// it is quiet, whether it ran past its limit, and the stage's state where
+/// it changed; none where the place holds the watch so already.
 fn watched(held: &HeldState, index: usize, start: &StartHeld, state: StageState) -> Vec<Commit> {
     let stage = &held.stages[index];
     let same = stage.start.as_ref().is_some_and(|was| {
@@ -412,7 +411,7 @@ fn watched(held: &HeldState, index: usize, start: &StartHeld, state: StageState)
 }
 
 /// The fact of a start's watch quiet since `since`, or not quiet, all else
-/// as the place holds it (44, 212).
+/// as the place holds it.
 pub(crate) fn quiet_since(held: &HeldState, index: usize, since: Option<Seconds>) -> Vec<Commit> {
     let Some(mut start) = held.stages[index].start.clone() else {
         return vec![];

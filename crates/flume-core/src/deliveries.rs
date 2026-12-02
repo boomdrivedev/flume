@@ -322,8 +322,7 @@ pub(crate) fn token(secret: &Secret) -> String {
 impl Engine {
     /// The place's state, holding the token its launch's request named:
     /// what its launch fixed is its request's alone, so no later act gives
-    /// it one; none where the place stands nowhere (43, C.7; weir 101;
-    /// design 3).
+    /// it one; none where the place stands nowhere.
     pub(crate) fn with_token(&self, id: &PlaceId) -> Option<HeldState> {
         self.held(id)
     }
@@ -332,12 +331,12 @@ impl Engine {
     /// `documents` that has a recipient and no record: under its key, its
     /// readers the end's recipients, its message the end's notice as the
     /// document stands but the way to confirm it, which each notice adds
-    /// for its recipient ([`crate::ends::notice_to`]), at the time the end was read, expiring the host's
-    /// span after it. An end with no recipient records none, and an end
-    /// whose key is held records nothing again, so recording again is the
-    /// same act (43; weir 100, 101, 104; core.17; design 3, 4). It commits
-    /// nothing of a place. flume's log names each delivery this write
-    /// recorded, its place, its readers and its expiry.
+    /// for its recipient ([`crate::ends::notice_to`]), at the time the end
+    /// was read, expiring the host's span after it. An end with no
+    /// recipient records none, and an end whose key is held records nothing
+    /// again, so recording again is the same act. It commits nothing of a
+    /// place. flume's log names each delivery this write recorded, its
+    /// place, its readers and its expiry.
     pub(crate) fn record_deliveries(&self, documents: &[HeldState]) {
         struct Wanted {
             place: PlaceId,

@@ -286,9 +286,8 @@ impl Engine {
     }
 
     /// Drives `base`'s queue one round, once per repository and base in
-    /// this command however many places wait on it, and never in a
-    /// reaction to a change (125). True when the round ran, so the place
-    /// is read again.
+    /// this command however many places wait on it, and never in a reaction
+    /// to a change. True when the round ran, so the place is read again.
     fn step_base(&self, queue: &dyn MergeQueue, repository: &str, base: &str) -> bool {
         if self.reacting.load(std::sync::atomic::Ordering::SeqCst) {
             return false;
@@ -332,7 +331,7 @@ impl Engine {
                 return (None, vec![]);
             }
             // The submit, an effect begun before the merge queue is called
-            // and concluded by its answer (48, 111; design 3, 5).
+            // and concluded by its answer.
             let begun = Commit::of("v1.EffectBegun")
                 .with(
                     "effect",
@@ -347,10 +346,9 @@ impl Engine {
         self.submit_to(id, &place)
     }
 
-    /// The submit begun of the place `id`, whose record is `place`, made
-    /// to its merge queue and its answer recorded; run again after a
-    /// restart, the merge queue's submit by name gives the submission
-    /// standing (48, 111; design 5).
+    /// The submit begun of the place `id`, whose record is `place`, made to
+    /// its merge queue and its answer recorded; run again after a restart,
+    /// the merge queue's submit by name gives the submission standing.
     pub(crate) fn submit_to(&self, id: &PlaceId, place: &PlaceRecord) -> bool {
         let place = place.clone();
         let Some(queue) = self.bound(&place).ok().and_then(|bound| bound.merge_queue) else {
@@ -566,7 +564,7 @@ impl Engine {
                 return (None, vec![]);
             }
             // A verdict on a held landing ends its wait, each arm below
-            // giving what the place waits on next (112, 113; core.58).
+            // giving what the place waits on next.
             let waiting = if held.submission.landing_refused {
                 None
             } else {
@@ -915,10 +913,10 @@ pub(crate) enum Round {
 /// The kind's fix round read from the place's state `held`: the stage
 /// [`fix_round_of`] reads, and every stage from it not reached again,
 /// counted as one going-back against the last stage's bound, flume's
-/// default where it sets none; past the bound, the words the place waits
-/// on its caller with, `cause` and the words (23, 112, 130, 131). The fix
-/// round lets go of its stage's count, so it counts only what is made
-/// after it, and leaves every later stage's as it stands (25).
+/// default where it sets none; past the bound, the words the place waits on
+/// its caller with, `cause` and the words. The fix round lets go of its
+/// stage's count, so it counts only what is made after it, and leaves every
+/// later stage's as it stands.
 fn fix_round(held: &HeldState, limit: u32, cause: &str, words: &str) -> Option<Round> {
     let allowed = held
         .place

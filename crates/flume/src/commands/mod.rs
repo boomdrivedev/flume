@@ -1,11 +1,10 @@
-//! flume's commands (section 9; design 16; command-line spec): each asks
-//! the host's flume host its one act on flume host's socket, which runs
-//! it in the core it leads, and prints its answer for a person or as its
-//! JSON with `--json`, exiting 1 on a refusal (60, 61; design 8). `flume
-//! host` is that resident, and `flume kinds lock`, which reads no place,
-//! runs in its own process. No command computes a stage's end, a status,
-//! a submission or a tidy of its own (core.14), and none names a tool
-//! (core.1).
+//! flume's commands (the command-line spec): each asks
+//! the host's flume host its one act on flume host's socket, which runs it
+//! in the core it leads, and prints its answer for a person or as its JSON
+//! with `--json`, exiting 1 on a refusal. `flume host` is that resident,
+//! and `flume kinds lock`, which reads no place, runs in its own process.
+//! No command computes a stage's end, a status, a submission or a tidy of
+//! its own, and none names a tool.
 
 pub mod launch;
 pub mod mcp;
@@ -616,15 +615,15 @@ pub fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// How flume host builds its core over flume's store, which it alone
-/// leads, afresh for each act, settle and read, so each reads the host's
-/// configuration as it stands (design 7).
+/// How flume host builds its core over flume's store, which it alone leads,
+/// afresh for each act, settle and read, so each reads the host's
+/// configuration as it stands.
 pub type Build =
     std::sync::Arc<dyn Fn(std::sync::Arc<dyn DriveStore>) -> Result<Engine, String> + Send + Sync>;
 
-/// The act the command `args` give sends flume host, as [`asking`]
-/// sends it, and whether it answers in JSON; or the outcome of words flume
-/// does not take, or of an act it cannot send (design 8).
+/// The act the command `args` give sends flume host, as [`asking`] sends
+/// it, and whether it answers in JSON; or the outcome of words flume does
+/// not take, or of an act it cannot send.
 pub fn acting<I, T>(args: I, env: &Env<'_>) -> Result<(crate::served::Acting, bool), Outcome>
 where
     I: IntoIterator<Item = T>,
@@ -638,9 +637,9 @@ where
 }
 
 /// Runs the command `args` give as flume's binary runs it: `flume host`
-/// leading flume's store with the core `build` gives over it, `flume
-/// kinds lock` in this process, and every other command asked of the
-/// host's flume host on its socket (design 8).
+/// leading flume's store with the core `build` gives over it, `flume kinds
+/// lock` in this process, and every other command asked of the host's flume
+/// host on its socket.
 pub fn run_built<I, T>(args: I, env: &Env<'_>, build: &Build) -> Outcome
 where
     I: IntoIterator<Item = T>,
@@ -679,8 +678,7 @@ where
     })
 }
 
-/// A request's id: 32 hexadecimal digits from the system's random source
-/// (design 8).
+/// A request's id: 32 hexadecimal digits from the system's random source.
 pub fn request_id() -> String {
     let mut bytes = [0u8; 16];
     let _ = getrandom::fill(&mut bytes);
@@ -701,8 +699,8 @@ fn printed(answer: &Answer, json: bool) -> Outcome {
     }
 }
 
-/// Whether the command is a hook of flume's plugins, which goes on where
-/// no flume host answers (design 8).
+/// Whether the command is a hook of flume's plugins, which goes on where no
+/// flume host answers.
 fn a_hook(command: &Command) -> bool {
     matches!(
         command,
@@ -711,10 +709,10 @@ fn a_hook(command: &Command) -> bool {
 }
 
 /// The command asked of the host's flume host: its act sent with the
-/// request's id, the folder it runs in and the variables it reads, and
-/// the answer printed; a refusal where none answers, naming the socket and
-/// the service manager, and a hook going on where none answers, saying so
-/// on its error stream (design 8).
+/// request's id, the folder it runs in and the variables it reads, and the
+/// answer printed; a refusal where none answers, naming the socket and the
+/// service manager, and a hook going on where none answers, saying so on
+/// its error stream.
 fn asking(cli: Cli, env: &Env<'_>) -> Outcome {
     let hook = a_hook(&cli.command);
     let ask = || -> Result<Outcome, crate::served::Unanswered> {
@@ -783,8 +781,8 @@ fn asking(cli: Cli, env: &Env<'_>) -> Outcome {
 
 /// The act the command sends flume host: the command as parsed, the
 /// request's id, the folder it runs in, the variables it reads, its whole
-/// environment and the program its parent runs where it is a hook, and
-/// what a hook reads on its standard input (design 8).
+/// environment and the program its parent runs where it is a hook, and what
+/// a hook reads on its standard input.
 fn acting_of(
     cli: &Cli,
     env: &Env<'_>,
@@ -852,7 +850,7 @@ pub fn answered(line: &Value, json: bool) -> Outcome {
 
 /// The place an act of `acting` is of, by its location, in which flume
 /// host's task for that place runs it: none for an act of no one place,
-/// which runs beside every place's (design 7).
+/// which runs beside every place's.
 pub fn lane_of(acting: &crate::served::Acting) -> Option<String> {
     let cli: Cli = serde_json::from_value(acting.act.clone()).ok()?;
     let caller = caller_of(acting);
@@ -898,11 +896,10 @@ pub fn lane_of(acting: &crate::served::Acting) -> Option<String> {
     })
 }
 
-/// Whether the act of `acting` is a read, a wait on a place, or an
-/// agent's ack, which writes its record alone, that flume host runs beside
-/// every place's task, so no ack waits behind an effect
-/// (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`;
-/// design 7).
+/// Whether the act of `acting` is a read, a wait on a place, or an agent's
+/// ack, which writes its record alone, that flume host runs beside every
+/// place's task, so no ack waits behind an effect
+/// (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
 pub fn reads_alone(acting: &crate::served::Acting) -> bool {
     serde_json::from_value::<Cli>(acting.act.clone()).is_ok_and(|cli| {
         matches!(
@@ -918,7 +915,7 @@ pub fn reads_alone(acting: &crate::served::Acting) -> bool {
 /// The round of settles over the host the act of `acting` asks, where it
 /// asks one: a caller's watch with its bound, `Some(Some(bound))`, or a
 /// settle of every place, `Some(None)`; none for any other act, or for a
-/// settle whose words its act refuses (design 7).
+/// settle whose words its act refuses.
 pub fn round_of(acting: &crate::served::Acting) -> Option<Option<flume_seams::Seconds>> {
     let cli = serde_json::from_value::<Cli>(acting.act.clone()).ok()?;
     match &cli.command {
@@ -960,8 +957,8 @@ fn caller_of(acting: &crate::served::Acting) -> crate::host::Caller {
 
 /// flume host's run of the act `acting` sent, in the core `build` gives:
 /// the command's act where the command ran, with the variables it sent,
-/// answered as one line, `{"document": <answer>}`, or a hook's own words
-/// as `{"printed": <words>, "code": <exit>}` (design 8).
+/// answered as one line, `{"document": <answer>}`, or a hook's own words as
+/// `{"printed": <words>, "code": <exit>}`.
 pub fn act_sent(
     acting: &crate::served::Acting,
     build: &dyn Fn() -> Result<Engine, String>,
@@ -1038,8 +1035,7 @@ pub fn relays(acting: &crate::served::Acting) -> bool {
 
 /// flume host's run of a relay's act `acting`, in the core `build` gives,
 /// where the command ran: each line of `input` the person's input, each
-/// line the relay gives sent to `output`, and the answer's line given
-/// back (221; design 8).
+/// line the relay gives sent to `output`, and the answer's line given back.
 pub fn relay_sent(
     acting: &crate::served::Acting,
     build: &dyn Fn() -> Result<Engine, String>,
@@ -1672,7 +1668,7 @@ mod tests {
     /// The outcome of `words` in the environment `env` as flume's binary
     /// gives it: `flume host` run in this process, and every other
     /// command's act run as flume host runs the act the command sends it,
-    /// over the core `build` gives (design 8).
+    /// over the core `build` gives.
     fn run<I, T>(words: I, env: &Env<'_>, build: &dyn Fn() -> Result<Engine, String>) -> Outcome
     where
         I: IntoIterator<Item = T>,

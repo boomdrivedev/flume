@@ -1,43 +1,40 @@
-//! Role addresses and the wake (3, 7, 132, 143, 193, S38, S99; design 1,
-//! 2; core.28). A role's address is `<stream>/<role>`, each part a word
-//! of letters, digits, `.`, `_` and `-`: the role a source of the host
-//! declares, in the roles file its declaration names, for a stream the
-//! host declares; any other recipient's name is a session's. What a
-//! source declares for an address is read as its roles file stands at
-//! each wake: a run, a standing agent, or the address carried to another
-//! host. A run is a place of its source's own kind, launched as the
-//! identity `<source>/<kind>` and resolved and locked as a launch's kind
-//! is, its version the locks', carrying no declaration of its own (154,
-//! 155; core.34); in its repository, on its base (the repository's
-//! default branch where it names none), named by its entry's `name`,
-//! else `<stream>-<role>`, so two streams' runs of one role are two
-//! places; in its address's stream, at its priority, serving its entry's
-//! intent, its agents given its entry's settings as a launch's; with its
-//! brief where it gives one, the address as its role and as its agents'
-//! session name, and no recipient of its own; so at most one run of an
-//! address stands at once (3). A settle that finds an end pending for an
-//! address with no run standing launches the run inside that settle, and
-//! `flume wake <address>` does the same for another tool's carrier; a
-//! wake of an address whose run is live or waiting makes nothing and says
-//! so, and a launch refused because another settle's run of the address
-//! now stands is that run, answered as waiting (75). An address no source
-//! declares, two declare, whose stream the host does not declare or whose
-//! entry is at fault is woken by nothing, and its wake's refusal and
-//! status say why. An address a source declares carried wakes nothing on
-//! this host, its ends kept pending for the tool that carries them. flume
-//! decides nothing of what a run does (69, 70, 72). An address a source
-//! gives a standing agent wakes no run, whatever its terminal finds and
-//! whatever run of an earlier entry stands: a settle passes over it,
+//! Role addresses and the wake. A role's address is `<stream>/<role>`, each
+//! part a word of letters, digits, `.`, `_` and `-`: the role a source of
+//! the host declares, in the roles file its declaration names, for a stream
+//! the host declares; any other recipient's name is a session's. What a
+//! source declares for an address is read as its roles file stands at each
+//! wake: a run, a standing agent, or the address carried to another host. A
+//! run is a place of its source's own kind, launched as the identity
+//! `<source>/<kind>` and resolved and locked as a launch's kind is, its
+//! version the locks', carrying no declaration of its own; in its
+//! repository, on its base (the repository's default branch where it names
+//! none), named by its entry's `name`, else `<stream>-<role>`, so two
+//! streams' runs of one role are two places; in its address's stream, at
+//! its priority, serving its entry's intent, its agents given its entry's
+//! settings as a launch's; with its brief where it gives one, the address
+//! as its role and as its agents' session name, and no recipient of its
+//! own; so at most one run of an address stands at once. A settle that
+//! finds an end pending for an address with no run standing launches the
+//! run inside that settle, and `flume wake <address>` does the same for
+//! another tool's carrier; a wake of an address whose run is live or
+//! waiting makes nothing and says so, and a launch refused because another
+//! settle's run of the address now stands is that run, answered as waiting.
+//! An address no source declares, two declare, whose stream the host does
+//! not declare or whose entry is at fault is woken by nothing, and its
+//! wake's refusal and status say why. An address a source declares carried
+//! wakes nothing on this host, its ends kept pending for the tool that
+//! carries them. flume decides nothing of what a run does. An address a
+//! source gives a standing agent wakes no run, whatever its terminal finds
+//! and whatever run of an earlier entry stands: a settle passes over it,
 //! recording nothing, its ends delivered into that agent, and a carrier's
 //! wake settles as any act does, launches nothing and answers that the
 //! agent holds it, with where it lives and its pending ends; which agent
 //! holds an address is its source's entry's at each delivery and each
-//! wake (132; core.13, core.28; record 0039's amendment). A role's run
-//! that stalls with its own stream's answerer standing behind it, so its
-//! stall reaches no one, is named under the host's addresses (130, 193).
-//! A run whose entry gives `repositories` is a standing role's, its
-//! checkouts read before anything is made and its place made of them, as
-//! `standing_role.rs` says (193; design 2, 5).
+//! wake. A role's run that
+//! stalls with its own stream's answerer standing behind it, so its stall
+//! reaches no one, is named under the host's addresses. A run whose entry
+//! gives `repositories` is a standing role's, its checkouts read before
+//! anything is made and its place made of them, as `standing_role.rs` says.
 
 use crate::message::{is_message_key, sent};
 use crate::standing::Standing;
@@ -162,9 +159,8 @@ impl Engine {
 
     /// The run of the address that stands, a tidied earlier run aside: the
     /// place serving it, read first; else a place of no role's of the
-    /// repository, kind and name its run would be made as,
-    /// the kind's name as the kinds seam reads the role's `kind` (154),
-    /// wherever it was made (3, 132, 193).
+    /// repository, kind and name its run would be made as, the kind's name
+    /// as the kinds seam reads the role's `kind`, wherever it was made.
     fn run_of(&self, address: &str, run: &RoleRun) -> Option<HeldState> {
         let standing: Vec<HeldState> = self
             .every_held()

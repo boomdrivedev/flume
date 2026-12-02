@@ -1,8 +1,7 @@
 //! A place's state, built from its events in flume's store: the launch's
-//! request before its make, a restart that reads each place again from
-//! its events, the trace and each wait as events, and acts decided in
-//! turn (73 to 77, 102, 103, 217;
-//! each-place-is-a-state-machine-built-from-its-events).
+//! request before its make, a restart that reads each place again from its
+//! events, the trace and each wait as events, and acts decided in turn
+//! (each-place-is-a-state-machine-built-from-its-events).
 
 use super::statecharts::{one, one_stage, ON_PASSED};
 use super::world::*;

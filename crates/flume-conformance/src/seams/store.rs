@@ -1,7 +1,7 @@
-//! The store seam's scenarios (B.7, 102 to 104): each place's own folder
-//! by its id in flume's store, what its stages write there and its
-//! materials, and the host's own documents. No scenario reads or writes
-//! a place's state, which flume's store holds (design 10).
+//! The store seam's scenarios: each place's own folder by its id in flume's
+//! store, what its stages write there and its materials, and the host's own
+//! documents. No scenario reads or writes a place's state, which flume's
+//! store holds.
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::deliveries::{self, HostDeliveries};

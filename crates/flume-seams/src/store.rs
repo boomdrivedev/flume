@@ -1,14 +1,14 @@
-//! The store seam's answers (102 to 104): each place's own folder, its
-//! materials, and the host's own documents (153). It keeps no document
-//! of a place's state, which flume's store holds as the place's events
-//! (each-place-is-a-state-machine-built-from-its-events; design 10).
+//! The store seam's answers: each place's own folder, its materials, and
+//! the host's own documents. It keeps no document of a place's state, which
+//! flume's store holds as the place's events
+//! (each-place-is-a-state-machine-built-from-its-events).
 
 use crate::{AccountMove, MoveOn, Seconds};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// write_host: done at a new version, or refused because the document's
-/// version moved, or because a first write found one already (103).
+/// version moved, or because a first write found one already.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Written {
@@ -16,14 +16,13 @@ pub enum Written {
     Moved,
 }
 
-/// The store seam (B.7), kept once for the host. The guarantee: it holds
-/// nothing in a repository's content, and every flume process on the
-/// host reaches the same store (104). Each place is named by its id in
-/// flume's store, its trace's (a-place-is-named-in-flumes-store-by-its-
-/// trace).
+/// The store seam, kept once for the host. The guarantee: it holds nothing
+/// in a repository's content, and every flume process on the host reaches
+/// the same store. Each place is named by its id in flume's store, its
+/// trace's (a-place-is-named-in-flumes-store-by-its- trace).
 pub trait Store: Send + Sync {
-    /// The place's own folder, for what its stages write for flume and
-    /// its materials (123; design 2).
+    /// The place's own folder, for what its stages write for flume and its
+    /// materials.
     fn folder(&self, place: &str) -> String;
 
     /// Every line of `made.jsonl` in the place's own folder, in order and
@@ -41,15 +40,15 @@ pub trait Store: Send + Sync {
     /// Writes `bytes` whole as a material of the place, named by their
     /// SHA-256, and gives that digest: written beside and renamed over,
     /// readable by the host's user alone, so writing it again changes
-    /// nothing; or why it could not be written (design 2).
+    /// nothing; or why it could not be written.
     fn write_material(&self, place: &str, bytes: &[u8]) -> Result<String, String>;
 
     /// The bytes of the place's material `digest`; none where the place
-    /// holds none, or its bytes do not give the digest (design 2).
+    /// holds none, or its bytes do not give the digest.
     fn material(&self, place: &str, digest: &str) -> Option<Vec<u8>>;
 
     /// Removes the place's own folder, its materials with it, once the
-    /// place leaves flume's store; or why it could not (62; design 10).
+    /// place leaves flume's store; or why it could not.
     fn remove(&self, place: &str) -> Result<(), String>;
 
     /// The host's own document under `key` and the version it was read

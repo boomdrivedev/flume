@@ -261,7 +261,7 @@ impl Engine {
             }
         }
         // The retry's request, committed before anything acts on it
-        // (an-act-is-done-only-after-its-event-is-committed; design 4).
+        // (an-act-is-done-only-after-its-event-is-committed).
         let asked = Commit::of("v1.RetryAsked")
             .with("stage", index.map(|index| held.stages[index].name.clone()))
             .with("words", &words);
@@ -370,7 +370,7 @@ impl Engine {
                 return Answer::refused(format!("the place {place}'s seams are not bound"));
             };
             // The readiness, an effect of the place begun before it runs
-            // and concluded by what it ran (design 5).
+            // and concluded by what it ran.
             let Some(ready) = self.begin(place, EffectAct::Ready, vec![]) else {
                 return Answer::refused(self.refusal_of(place));
             };
@@ -429,9 +429,8 @@ impl Engine {
                 }
             }
             // A statechart place's sessions stand side by side, and its run
-            // decides its submission (175, 176). A held landing's wait ends
-            // with it: the submission after the stages withdraws the held
-            // one (112; core.58).
+            // decides its submission. A held landing's wait ends with it:
+            // the submission after the stages withdraws the held one.
             if held.chart.is_none() {
                 facts.push(
                     Commit::of("v1.StagesUnreached")
@@ -1114,7 +1113,7 @@ pub(crate) struct Claimed<'a> {
 
 impl Claimed<'_> {
     /// Leaves the claim standing past the act: a hand begun on it lets it
-    /// go, or records the answer, as it concludes (42, 53).
+    /// go, or records the answer, as it concludes.
     pub(crate) fn stand(mut self) {
         self.stands = true;
     }
@@ -1295,7 +1294,7 @@ fn live_at(held: &HeldState, at: Option<usize>) -> Option<(usize, &StartHeld)> {
 }
 
 /// The request of a hold, by what it holds: a stage by its name, the
-/// submission, or the move the place waits on (47, 130).
+/// submission, or the move the place waits on.
 fn hold_asked(on: &HoldOn) -> Commit {
     match on {
         HoldOn::Stage { stage } => Commit::of("v1.HoldAsked")

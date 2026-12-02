@@ -1148,7 +1148,7 @@ impl Engine {
             }
         };
         // The start's outcome: its agent opened, or the terminal's refusal
-        // as its failure (design 3, 5).
+        // as its failure.
         if !matches!(opened, Opened::Refused { .. }) {
             if let Some(held) = self.held(id) {
                 if let Some(index) = held.index_of(&identity) {
@@ -1226,7 +1226,7 @@ impl Engine {
     }
 
     /// The key of the start under `identity` begun and not yet ended, where
-    /// one is (design 5).
+    /// one is.
     pub(crate) fn start_effect(&self, id: &PlaceId, identity: &Identity) -> Option<String> {
         self.held(id)?
             .effects
@@ -1259,9 +1259,9 @@ impl Engine {
         Ok(())
     }
 
-    /// Commits the facts `facts` gives of the start under `identity`,
-    /// from the place's state and its stage's index, where it is still
-    /// its stage's (43).
+    /// Commits the facts `facts` gives of the start under `identity`, from
+    /// the place's state and its stage's index, where it is still its
+    /// stage's.
     pub(crate) fn on_start(
         &self,
         id: &PlaceId,

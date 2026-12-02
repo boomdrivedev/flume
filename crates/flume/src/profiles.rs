@@ -49,8 +49,7 @@ pub mod terminal {
 
 /// The variables of a caller's environment the terminal profiles built in
 /// read, each naming the session the caller runs in, which a command sends
-/// flume host with its act (`code-outside-a-profile-names-no-tool`;
-/// design 8).
+/// flume host with its act (`code-outside-a-profile-names-no-tool`).
 pub fn caller_variables() -> impl Iterator<Item = &'static str> {
     terminal::herdr::CALLER
         .into_iter()
@@ -602,11 +601,11 @@ pub fn core(drive: Arc<dyn DriveStore>) -> Result<Engine, String> {
 }
 
 /// The core over `resolver`, the terminal `config` binds, built through
-/// `resolver` so the one it gives by that name is the core's own (190),
-/// the store in flume's state directory `state`, git's history, and the
-/// host with `config` and `recipient`, and the login environment
-/// `resolver` was given where it was given one, with flume's
-/// [`defaults`], over flume's store `drive` (design 16; design 6).
+/// `resolver` so the one it gives by that name is the core's own, the store
+/// in flume's state directory `state`, git's history, and the host with
+/// `config` and `recipient`, and the login environment `resolver` was given
+/// where it was given one, with flume's [`defaults`], over flume's store
+/// `drive`.
 pub fn core_over(
     state: &Path,
     config: HostConfig,
@@ -628,14 +627,13 @@ pub fn core_over(
     )
 }
 
-/// The core over any resolver, as [`core_over`] builds it over the
-/// profiles built in: the terminal `config` binds, the one `resolver`
-/// gives by that name where it gives one, so a start in the host's own
-/// terminal reaches the core's own (190), the store in `state`, git's
-/// history, and the host with `config`, `recipient` and exactly `login`
-/// for the host user's login environment where it is given one, over
-/// flume's store `drive` (design 16; design 6). A test binds a stand-in
-/// agent program through it.
+/// The core over any resolver, as [`core_over`] builds it over the profiles
+/// built in: the terminal `config` binds, the one `resolver` gives by that
+/// name where it gives one, so a start in the host's own terminal reaches
+/// the core's own, the store in `state`, git's history, and the host with
+/// `config`, `recipient` and exactly `login` for the host user's login
+/// environment where it is given one, over flume's store `drive`. A test
+/// binds a stand-in agent program through it.
 pub fn core_with(
     state: &Path,
     config: HostConfig,
@@ -678,10 +676,9 @@ fn core_built(
     ))
 }
 
-/// flume's store where this process does not lead it: it reads no place
-/// and refuses each commit, naming flume host, which alone leads it. A
-/// command that reads no place, `flume kinds lock`, runs its core over it
-/// (design 8).
+/// flume's store where this process does not lead it: it reads no place and
+/// refuses each commit, naming flume host, which alone leads it. A command
+/// that reads no place, `flume kinds lock`, runs its core over it.
 pub fn unled() -> Arc<dyn DriveStore> {
     Arc::new(drive::Unled(flume_core::drive::store_id_of(
         flume_core::drive::LOCAL_DRIVE,
@@ -730,8 +727,8 @@ pub async fn drive_store(
     Ok((Arc::new(opened), changes))
 }
 
-/// The ids of the places each commit to flume's store changed, whoever
-/// made it, one list for each commit (design 7).
+/// The ids of the places each commit to flume's store changed, whoever made
+/// it, one list for each commit.
 pub type Changes = tokio::sync::mpsc::UnboundedReceiver<Vec<String>>;
 
 /// Whether the hook for `event` reads its input on standard input: every
@@ -756,8 +753,7 @@ pub fn hook(event: &str, input: &str, build: &dyn Fn() -> Result<Engine, String>
 }
 
 /// What the agent program's hook for `event` answers to `input`, in the
-/// agent `start` names: flume host's run of a hook a command sent it
-/// (design 8).
+/// agent `start` names: flume host's run of a hook a command sent it.
 pub fn hook_as(
     event: &str,
     input: &str,
@@ -788,8 +784,8 @@ pub fn ack_started(
     )
 }
 
-/// The started ack of the agent `start` names, as [`ack_started`] takes
-/// it: flume host's run of an ack a command sent it (design 8).
+/// The started ack of the agent `start` names, as [`ack_started`] takes it:
+/// flume host's run of an ack a command sent it.
 pub fn ack_started_as(
     start: &agent::claude::hook::Start,
     session: &str,
@@ -828,8 +824,8 @@ pub fn ack_received(
     )
 }
 
-/// The received ack of the agent `start` names, as [`ack_received`]
-/// takes it: flume host's run of an ack a command sent it (design 8).
+/// The received ack of the agent `start` names, as [`ack_received`] takes
+/// it: flume host's run of an ack a command sent it.
 pub fn ack_received_as(
     start: &agent::claude::hook::Start,
     digest: &str,

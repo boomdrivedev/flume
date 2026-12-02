@@ -2,14 +2,13 @@
 //! Model Context Protocol on standard input and output, one JSON-RPC
 //! message a line, with six tools: `status`, which answers what `flume
 //! status --json` answers over the same state and settles nothing; and
-//! `message`, `launch`, `wake`, `hibernate` and `resume` (212, 213), each
-//! call turned into the command
-//! line's arguments and run through its parser and act, so every default,
-//! check and refusal is the command line's, its result the act's JSON and
-//! a refusal marked an error. A launch takes no file over MCP: its brief
-//! is text. The server runs in its caller's environment, so a launch from
-//! a role's run reports to its address (7, 132, 214). Each call asks flume
-//! host, as each command does (design 8).
+//! `message`, `launch`, `wake`, `hibernate` and `resume`, each call turned
+//! into the command line's arguments and run through its parser and act, so
+//! every default, check and refusal is the command line's, its result the
+//! act's JSON and a refusal marked an error. A launch takes no file over
+//! MCP: its brief is text. The server runs in its caller's environment, so
+//! a launch from a role's run reports to its address. Each call asks flume
+//! host, as each command does.
 
 use super::place;
 use flume_core::Answer;

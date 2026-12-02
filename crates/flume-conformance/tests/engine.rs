@@ -1,5 +1,5 @@
-//! The engine's scenarios over the fakes, one test for each area, so a
-//! task names the scenarios it changes (design 13).
+//! The engine's scenarios over the fakes, one test for each area, so a task
+//! names the scenarios it changes.
 
 use flume_conformance::engine::*;
 use flume_conformance::scenario::pass_all;

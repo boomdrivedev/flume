@@ -1028,13 +1028,13 @@ fn a_person_reaches_a_fixs_agent_through_a_relay() {
     relayed_through_the_binary(&host, &place);
 }
 
-/// The place's code agent, said started and echoing what is typed,
-/// relayed through the binary: `flume relay fix--one` run as a child
-/// gives a screen first, types `relay-marker` written to its input, gives
-/// a screen holding it, and, its input closed, ends by its caller with
-/// exit 0, its last line the relayed answer naming code's first start;
-/// flume's store holds no event of the place the relay made, and no file
-/// of flume's state holds what was typed (107, 221, 222).
+/// The place's code agent, said started and echoing what is typed, relayed
+/// through the binary: `flume relay fix--one` run as a child gives a screen
+/// first, types `relay-marker` written to its input, gives a screen holding
+/// it, and, its input closed, ends by its caller with exit 0, its last line
+/// the relayed answer naming code's first start; flume's store holds no
+/// event of the place the relay made, and no file of flume's state holds
+/// what was typed.
 fn relayed_through_the_binary(host: &Walk, place: &str) {
     use std::io::{BufRead, BufReader, Write};
     use std::process::Stdio;

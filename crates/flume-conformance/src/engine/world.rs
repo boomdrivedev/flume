@@ -192,7 +192,7 @@ impl World {
     }
 
     /// The place's state as a core reads it from flume's store, its
-    /// materials read (design 6).
+    /// materials read.
     pub fn held(&self, place: &PlaceId) -> Option<HeldState> {
         self.engine.held(place)
     }
@@ -204,7 +204,7 @@ impl World {
             .every_place()
             .into_iter()
             // A place whose make failed never stood: it is gone since no
-            // time, its request, its make and its failure kept (2, 76).
+            // time, its request, its make and its failure kept.
             .filter(|held| !matches!(held.phase, Phase::Gone { at: None, .. }))
             .map(|held| held.place.id)
             .collect()
@@ -217,7 +217,7 @@ impl World {
             .unwrap_or_default()
     }
 
-    /// The place's own folder, by its id in flume's store (123).
+    /// The place's own folder, by its id in flume's store.
     pub fn folder(&self, place: &PlaceId) -> String {
         self.store.folder(&self.store_id(place))
     }
@@ -227,21 +227,21 @@ impl World {
         self.store.holds_made(&self.store_id(place))
     }
 
-    /// How many events of the place flume's store holds: what moves
-    /// where anything of the place is committed (design 3).
+    /// How many events of the place flume's store holds: what moves where
+    /// anything of the place is committed.
     pub fn version(&self, place: &PlaceId) -> usize {
         self.drive.names(&self.store_id(place)).len()
     }
 
-    /// A line written to the place's `made.jsonl`, as a stage's run
-    /// records what it made (129).
+    /// A line written to the place's `made.jsonl`, as a stage's run records
+    /// what it made.
     pub fn record_made(&self, place: &PlaceId, line: &str) {
         self.store.record_made(&self.store_id(place), line);
     }
 
     /// Drives the place as flume host drives it, in one thread: its
     /// reaction, then each effect left open run again and its outcome
-    /// concluded, until no effect of the place is open (design 7, 13).
+    /// concluded, until no effect of the place is open.
     pub fn drive_place(&self, place: &PlaceId) {
         let engine = self.engine();
         for _ in 0..8 {
@@ -266,7 +266,7 @@ impl World {
 
     /// Commits `facts`, events of the place `place` with their own facts,
     /// to flume's store, each material they name written first, as a test
-    /// sets a place up by its events (seam-fakes; design 13).
+    /// sets a place up by its events (seam-fakes).
     pub fn commit_facts(&self, place: &PlaceId, facts: Vec<flume_core::Commit>) {
         let id = self.store_id(place);
         let now = self.host.now();
@@ -286,7 +286,7 @@ impl World {
     /// Stands the place `id` in `phase` by the events that put it there:
     /// made, its work over and kept, gone, or tidied with its ends pending;
     /// a place making is launched anew, its launch's request alone, as a
-    /// launch that has not made it leaves it (seam-fakes; design 13).
+    /// launch that has not made it leaves it (seam-fakes).
     pub fn set_phase(&self, id: &PlaceId, phase: Phase) {
         let over = |over: &Over| match over {
             Over::Landed { commit } => flume_core::Commit::of("x")
@@ -350,7 +350,7 @@ impl World {
 
     /// The place `id` launched anew at its location, by `by`: removed, and
     /// its launch's request committed again under a trace of its own, so
-    /// it stands making (seam-fakes; design 13).
+    /// it stands making (seam-fakes).
     pub fn relaunch(&self, id: &PlaceId, by: &str) {
         let old = self.store_id(id);
         let events = self.drive.events(&old).expect("the place's events");
@@ -384,7 +384,7 @@ impl World {
     /// name, branch, repository and location changed: each event of
     /// `from` committed again under the copy's id, its launch's request
     /// naming the copy's record, and each material written to the copy's
-    /// folder; the copy's id (seam-fakes; design 13).
+    /// folder; the copy's id (seam-fakes).
     pub fn copy_place(&self, from: &PlaceId, mut held: HeldState) -> PlaceId {
         held.place.location_digest =
             flume_core::location_digest(&PlaceId::new(held.place.materials.location.clone()));
@@ -891,7 +891,7 @@ impl World {
 /// the act's answer as flume host gives it over `engine`: the effect run
 /// and its outcome concluded until it ends, and after an answer's hand the
 /// place's reaction, in one thread, as flume host runs them beside the
-/// place's task and in it (design 7, 13).
+/// place's task and in it.
 pub fn answered_by(engine: &Engine, answer: Answer) -> Answer {
     let Answer::Awaiting {
         place, effect, act, ..
@@ -900,8 +900,8 @@ pub fn answered_by(engine: &Engine, answer: Answer) -> Answer {
         return answer;
     };
     // An answer's hand, once concluded, is followed by the place's
-    // reaction, which reads the agent's end where it ended once it took
-    // the answer (42, 96).
+    // reaction, which reads the agent's end where it ended once it took the
+    // answer.
     let answers = engine.held(place).is_some_and(|state| {
         matches!(
             state.effects.get(effect).map(|open| &open.act),

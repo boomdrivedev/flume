@@ -1,14 +1,13 @@
-//! `flume relay <place>` (221, 222): a place's live agent's terminal
-//! relayed for a caller that carries a person's screen and keys, in JSON
-//! lines both ways whatever `--json` says. Out, each line the core gives,
-//! `{"screen": …}`, `{"unread": …}` or `{"untyped": …}`, and last the
-//! core's answer as `--json` gives it; in, one input a line, `{"text": …}`
-//! or `{"keys": [ … ]}` by flume's key names, read on a thread of the
-//! command's own and ended with it (120; core.13). The input's close, or
-//! an output no longer read, is the caller's close. The command computes
-//! nothing of the relay itself: the core relays (core.14), in flume host,
-//! which the command asks the relay on its socket and to which it carries
-//! each line both ways (design 8).
+//! `flume relay <place>`: a place's live agent's terminal relayed for a
+//! caller that carries a person's screen and keys, in JSON lines both ways
+//! whatever `--json` says. Out, each line the core gives, `{"screen": …}`,
+//! `{"unread": …}` or `{"untyped": …}`, and last the core's answer as
+//! `--json` gives it; in, one input a line, `{"text": …}` or `{"keys": [ …
+//! ]}` by flume's key names, read on a thread of the command's own and
+//! ended with it. The input's close, or an output no longer read, is the
+//! caller's close. The command computes nothing of the relay itself: the
+//! core relays, in flume host, which the command asks the relay on its
+//! socket and to which it carries each line both ways.
 
 use super::place;
 use flume_core::{Answer, Engine, RelayLine, RelayLink, RelayNext};
@@ -76,9 +75,9 @@ pub(super) fn relayed(
 }
 
 /// The relay the act `acting` asks, through the host's flume host: each
-/// line of this process's input sent it, each line it gives written to
-/// the output, and its answer written last; the exit the answer gives, or
-/// why no flume host answered (design 8).
+/// line of this process's input sent it, each line it gives written to the
+/// output, and its answer written last; the exit the answer gives, or why
+/// no flume host answered.
 pub fn ask(acting: &crate::served::Acting) -> Result<u8, String> {
     let (lines, mut writer) = crate::served::socket()
         .map_err(crate::served::Unanswered::NoHost)
@@ -130,8 +129,8 @@ fn read_lines(input: impl Read + Send + 'static) -> Receiver<String> {
     lines
 }
 
-/// The command's side of a relay: the input's lines as they come, and
-/// each line the core gives handed on as it is given (221).
+/// The command's side of a relay: the input's lines as they come, and each
+/// line the core gives handed on as it is given.
 struct CommandLink<G: FnMut(&RelayLine) -> bool> {
     lines: Receiver<String>,
     give: G,

@@ -953,7 +953,7 @@ impl Engine {
             self.pool_runs(&held.place.stream.name, &stage.name, program.as_deref())?;
         }
         // The launch's request, committed before anything acts on it
-        // (an-act-is-done-only-after-its-event-is-committed; design 4).
+        // (an-act-is-done-only-after-its-event-is-committed).
         self.ask_launch(&held)?;
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
             return self.open_base_place(&held, queue.as_ref());
@@ -962,7 +962,7 @@ impl Engine {
             return self.open_standing_role(&held, place_seam.as_ref());
         }
         // The make, an effect of the place begun before it is made and
-        // concluded by its outcome or its failure (17, 76; design 4, 5).
+        // concluded by its outcome or its failure.
         let make = self
             .begin(&id, EffectAct::Make, vec![])
             .ok_or_else(|| self.refusal_of(&id))?;
@@ -1013,7 +1013,7 @@ impl Engine {
     /// `PlaceMade`; or, where the seam refused, the failure committed in
     /// its words and the place gone, and those words. Run again after a
     /// restart, the seam's make finds the worktree on its branch at the
-    /// location and takes it as made (2, 17, 76; design 5).
+    /// location and takes it as made.
     pub(crate) fn make_effect(&self, id: &PlaceId, key: &str) -> Result<(), String> {
         let Some(held) = self.held(id) else {
             return Err(format!("no place {id} stands on this host"));
@@ -1045,7 +1045,7 @@ impl Engine {
             }
         };
         if let Some(reason) = refused {
-            // The place never stood: gone since no time (2, 76).
+            // The place never stood: gone since no time.
             self.fail(
                 id,
                 key,

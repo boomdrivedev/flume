@@ -116,9 +116,9 @@ pub enum Answer {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
     },
-    /// An act whose answer stands once the side effect `effect` it began
-    /// on the place ends, as [`crate::Engine::awaited`] reads it: flume
-    /// host answers the command then, so no command prints it (design 7).
+    /// An act whose answer stands once the side effect `effect` it began on
+    /// the place ends, as [`crate::Engine::awaited`] reads it: flume host
+    /// answers the command then, so no command prints it.
     Awaiting {
         place: PlaceId,
         effect: String,
@@ -399,7 +399,7 @@ impl Answer {
     }
 
     /// The answer's JSON, each material of a place it gives shown as its
-    /// value (design 2).
+    /// value.
     pub fn to_json(&self) -> String {
         flume_seams::shown(|| serde_json::to_string(self)).expect("an answer is always written")
     }
@@ -809,7 +809,7 @@ impl EndStatus {
         let mut shown = end.clone();
         shown.deliveries = end.handovers(place, owing);
         // An end whose delivery is not recorded yet reads as its record
-        // would: owed to each recipient, confirmed by none (43).
+        // would: owed to each recipient, confirmed by none.
         let (owed, confirmed, expires_at) = match end.delivery(place, owing) {
             Some(delivery) => (
                 delivery.owed.clone(),

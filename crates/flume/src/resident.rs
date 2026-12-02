@@ -1,34 +1,33 @@
-//! `flume host`, the host's resident (record 0082; core.13): the one
-//! process of flume's that runs between its commands, started by the
-//! host's service manager. It keeps watch over the host: each of its
-//! settles is a watch's settle of the places where something is pending,
-//! which writes the host's watch, so flume runs attended while it runs
-//! (119, 208, 225; core.62). It learns of a change in a merge queue from
-//! the one subscription it holds to the merge queue's own resident, which
-//! follows the repositories of the places a change there can move, and
-//! settles on each change it hears; where it heard none for a minute, its
-//! bound, it settles once as a backstop. It serves status, and a
-//! subscription to status, on its own socket ([`crate::served`]), read
+//! `flume host`, the host's resident: the one process of flume's that runs
+//! between its commands, started by the host's service manager. It keeps
+//! watch over the host: each of its settles is a watch's settle of the
+//! places where something is pending, which writes the host's watch, so
+//! flume runs attended while it runs. It learns of a change in a merge
+//! queue from the one subscription it holds to the merge queue's own
+//! resident, which follows the repositories of the places a change there
+//! can move, and settles on each change it hears; where it heard none for a
+//! minute, its bound, it settles once as a backstop. It serves status, and
+//! a subscription to status, on its own socket ([`crate::served`]), read
 //! again after each settle and at each event in flume's state folder
 //! (flume-host-serves-status-and-its-subscription-on-its-socket).
 //!
 //! It leads flume's store, `flume_local`
 //! (each-tool-keeps-its-own-store-for-each-drive): it opens the store at
 //! its start, and refuses to run, naming the store's folder, where it does
-//! not open. It keeps one task for each place, with an inbox and a child
-//! of its root token, which runs each act of the place a command asks, each
+//! not open. It keeps one task for each place, with an inbox and a child of
+//! its root token, which runs each act of the place a command asks, each
 //! change of the place's tables the store's subscription names and each
 //! outcome of the place's side effects, one at a time on the blocking pool;
 //! each effect a reaction leaves open runs as a child task on its tracker,
-//! its outcome sent back to the place's inbox (design 7;
-//! flume-host-decides-each-places-events-in-turn). An act of no one place,
+//! its outcome sent back to the place's inbox
+//! (flume-host-decides-each-places-events-in-turn). An act of no one place,
 //! and the watch's settle, run alone on the host, while no place's task
 //! runs.
 //!
-//! The core stays synchronous behind this tokio edge: a settle is built
-//! and run on tokio's blocking pool, and the edge decides when to ask
-//! again. The edge names no merge queue (core.1): what it subscribes to is
-//! the profile's, through [`Subscribes`].
+//! The core stays synchronous behind this tokio edge: a settle is built and
+//! run on tokio's blocking pool, and the edge decides when to ask again.
+//! The edge names no merge queue: what it subscribes to is the profile's,
+//! through [`Subscribes`].
 
 use crate::commands::Build;
 use flume_core::{Answer, Engine, Outcome};
@@ -152,7 +151,7 @@ pub type Core = Arc<dyn Fn() -> Result<Engine, String> + Send + Sync>;
 
 /// The settles of the host's own core: each runs a watch's settle with
 /// `bound` alone on the host, on tokio's blocking pool, then reads the
-/// repositories to follow (208, 225; core.45).
+/// repositories to follow.
 pub struct Watch {
     core: Core,
     lanes: Arc<Lanes>,
@@ -190,11 +189,10 @@ impl Settles for Watch {
     }
 }
 
-/// A round of settles over the host, as flume host runs it: begun alone
-/// on the host, each place's settle in that place's task, all at once,
-/// sharing the round's steps of the merge queues, and ended alone on the
-/// host; a watch's where `bound` gives its bound, else a settle of every
-/// place (design 7).
+/// A round of settles over the host, as flume host runs it: begun alone on
+/// the host, each place's settle in that place's task, all at once, sharing
+/// the round's steps of the merge queues, and ended alone on the host; a
+/// watch's where `bound` gives its bound, else a settle of every place.
 pub async fn round(core: &Core, lanes: &Arc<Lanes>, bound: Option<Seconds>) -> Answer {
     let begun = core.clone();
     let begun = lanes
@@ -257,7 +255,7 @@ pub async fn round(core: &Core, lanes: &Arc<Lanes>, bound: Option<Seconds>) -> A
 pub type Work = Box<dyn FnOnce() -> Value + Send>;
 
 /// How a place's task reacts to the place's changes and runs its side
-/// effects, each call on the blocking pool (design 4, 7).
+/// effects, each call on the blocking pool.
 pub trait Machine: Send + Sync + 'static {
     /// The place in flume's store under `id`, by its location; none where
     /// the store holds none.
@@ -318,8 +316,8 @@ struct Lane {
 
 /// flume host's tasks, one for each place by its location, each with an
 /// inbox and a child of the root token, on the resident's tracker; and the
-/// lock by which an act of no one place runs alone on the host (design 7;
-/// a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
+/// lock by which an act of no one place runs alone on the host
+/// (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
 pub struct Lanes {
     machine: Arc<dyn Machine>,
     lanes: std::sync::Mutex<BTreeMap<String, Lane>>,
@@ -442,7 +440,7 @@ async fn run_lane(
         let _turn = host.read().await;
         // The signals the item's commits hand flume's telemetry are sent
         // once it ran, apart from the place's task, so no send holds the
-        // place up (216).
+        // place up.
         let _sent = Sent(tasks.clone());
         match taken {
             Inbox::Work(work, answer) => {
@@ -510,7 +508,7 @@ async fn run_lane(
 }
 
 /// Sends, as it is dropped, what flume's telemetry holds, on the blocking
-/// pool and tracked, so the sends end before flume host does (216).
+/// pool and tracked, so the sends end before flume host does.
 struct Sent(TaskTracker);
 
 impl Drop for Sent {
@@ -521,10 +519,10 @@ impl Drop for Sent {
     }
 }
 
-/// Tells each place's task of each change the store's subscription
-/// names, whoever committed it, the place found by its id in the store;
-/// and moves `moved` at each, so the subscriptions to status read again,
-/// until `stop` is cancelled (design 7).
+/// Tells each place's task of each change the store's subscription names,
+/// whoever committed it, the place found by its id in the store; and moves
+/// `moved` at each, so the subscriptions to status read again, until `stop`
+/// is cancelled.
 pub async fn follow(
     mut changes: crate::profiles::Changes,
     lanes: Arc<Lanes>,

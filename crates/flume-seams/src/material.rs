@@ -1,9 +1,9 @@
 //! A place's materials: content of a place that flume's store does not
-//! hold, such as a path on the host, a kind's text, a prompt or an
-//! agent's settings. Each is a file in the place's own folder, named by
-//! the SHA-256 of its bytes, written whole before the event that names it
-//! is committed, and never changed; an event names it by its digest alone
-//! (a-tools-store-holds-no-repository-content,
+//! hold, such as a path on the host, a kind's text, a prompt or an agent's
+//! settings. Each is a file in the place's own folder, named by the SHA-256
+//! of its bytes, written whole before the event that names it is committed,
+//! and never changed; an event names it by its digest alone
+//! (a-tools-store-holds-no-repository-content;
 //! a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
 
 use crate::{Binding, FixKind, Kind, KindFrom, KindSettings, Settings};
@@ -179,10 +179,10 @@ thread_local! {
     static SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Runs `write` with each material written as its value, as an answer
-/// shows a place to its caller: an event names a material by its digest
-/// alone, and an answer gives what it holds (design 2).
-/// Whether what is written now is shown, as an answer shows it.
+/// Runs `write` with each material written as its value, as an answer shows
+/// a place to its caller: an event names a material by its digest alone,
+/// and an answer gives what it holds. Whether what is written now is shown,
+/// as an answer shows it.
 pub fn is_shown() -> bool {
     SHOWN.with(std::cell::Cell::get)
 }
@@ -204,10 +204,9 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Runs `write`, and gives beside what it gives the digest and the bytes
-/// of each material read that it wrote by its digest, so an event's
-/// writer writes each material that the event names before it commits
-/// the event (design 2).
+/// Runs `write`, and gives beside what it gives the digest and the bytes of
+/// each material read that it wrote by its digest, so an event's writer
+/// writes each material that the event names before it commits the event.
 pub fn named_with<R>(write: impl FnOnce() -> R) -> (R, Named) {
     let was = NAMED.with(|named| named.replace(Some(vec![])));
     let written = write();
@@ -260,7 +259,7 @@ impl<'de, T: Default + Serialize + DeserializeOwned> Deserialize<'de> for Materi
 
 /// A material as the core reads and writes it, whatever its value's type:
 /// its digest, whether it was read, its bytes, and its value filled from
-/// bytes (design 2).
+/// bytes.
 pub trait MaterialSlot {
     fn slot_digest(&self) -> &str;
     fn slot_read(&self) -> bool;
@@ -290,8 +289,8 @@ impl<T: Serialize + DeserializeOwned> MaterialSlot for Material<T> {
 /// material named by the place's record: the repository's folder, the
 /// place's location, the kind with its stages' prompts and where it came
 /// from, the binding, the brief, the launch's settings by stage and for
-/// every stage, the repository's settings for the kind and for every
-/// kind, and the kind a base place's fixes run as (design 1, 2; 8, 21).
+/// every stage, the repository's settings for the kind and for every kind,
+/// and the kind a base place's fixes run as.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Materials {
     pub repository: String,

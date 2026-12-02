@@ -131,15 +131,15 @@ pub struct Defaults {
     pub send_backs: u32,
 }
 
-/// The repositories and bases whose queue a command, or a round of
-/// settles, drove a round of (125).
+/// The repositories and bases whose queue a command, or a round of settles,
+/// drove a round of.
 pub type Steps = Arc<Mutex<BTreeSet<(String, String)>>>;
 
 /// The engine, built over a resolver from profile names to seams, the
 /// host's terminal and store, flume's store for the host's drive, git's
 /// history and the host, and the telemetry it hands its signals to, which
-/// sends nothing where it is given none (design 2, 3, 10; 216). It reads
-/// each place from flume's store and commits each act's events there
+/// sends nothing where it is given none. It reads each place from flume's
+/// store and commits each act's events there
 /// (each-place-is-a-state-machine-built-from-its-events).
 pub struct Engine {
     resolver: Arc<dyn Resolver>,
@@ -152,33 +152,31 @@ pub struct Engine {
     telemetry: Arc<dyn Telemetry>,
     /// The repositories and bases whose queue this command drove a round
     /// of, each at most once, shared by the engines of one round of
-    /// settles (125).
+    /// settles.
     stepped: Steps,
     /// Whether the engine runs a reaction to a change, which drives no
-    /// merge queue a round: the watch's settles and a caller's do (125).
+    /// merge queue a round: the watch's settles and a caller's do.
     reacting: std::sync::atomic::AtomicBool,
     /// The host's deliveries as this engine last read or wrote them, and
     /// what they owe, kept while their version stands (43; core.15).
     reading: Mutex<deliveries::Reading>,
-    /// Each material read or written, by its digest, kept while the
-    /// engine runs, since a material never changes (design 1).
+    /// Each material read or written, by its digest, kept while the engine
+    /// runs, since a material never changes.
     materials: Mutex<BTreeMap<String, Vec<u8>>>,
     /// Each material written, by its place's id in the store and its
     /// digest: a material is written once to each place's folder.
     written: Mutex<BTreeSet<(String, String)>>,
-    /// The id of the request being asked, where a command asked one
-    /// (design 4, 8).
+    /// The id of the request being asked, where a command asked one.
     asking: Mutex<Option<String>>,
     /// The event of the request being asked, by its place's id in flume's
     /// store, until its act's first commit of that place carries it, so a
-    /// request its act refuses before it commits commits nothing
-    /// (design 4).
+    /// request its act refuses before it commits commits nothing.
     pending: Mutex<Option<(String, Commit)>>,
     /// The store's words refusing the commit that carried the asked
-    /// request, after which its act commits nothing more (design 4).
+    /// request, after which its act commits nothing more.
     halted: Mutex<Option<String>>,
     /// The store's words refusing the last commit, until an act answers
-    /// with them (design 4).
+    /// with them.
     refusal: Mutex<Option<String>>,
 }
 
@@ -284,7 +282,7 @@ impl Engine {
     }
 
     /// flume's store for the host's drive, which the engine reads each
-    /// place from and commits each act's events to (design 6).
+    /// place from and commits each act's events to.
     pub fn drive(&self) -> &Arc<dyn DriveStore> {
         &self.drive
     }
@@ -297,7 +295,7 @@ impl Engine {
 
     /// The engine driving each queue a round at most once with the other
     /// engines `stepped` is shared with: the engines of one round of
-    /// settles, each place's in its own task (125; design 7).
+    /// settles, each place's in its own task.
     pub fn with_steps(self, stepped: Steps) -> Engine {
         Engine { stepped, ..self }
     }
@@ -428,7 +426,7 @@ mod tests {
     /// Sets `held` up in flume's store, as a test commits events to set a
     /// place up: its materials written, its launch's request and the
     /// reading that gives the rest of its state, its trace named from its
-    /// location where it names none (seam-fakes; design 13).
+    /// location where it names none (seam-fakes).
     pub(crate) fn set_up(drive: &dyn flume_seams::DriveStore, store: &dyn Store, held: &HeldState) {
         let mut held = held.clone();
         if held.place.materials.location != held.place.id.0 {

@@ -21,9 +21,8 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 /// hears, so a test settles by its own commands.
 pub const EVERY: &str = "1h";
 
-/// Whether a command's `words` ask the host's flume host: every command
-/// but `flume host` itself and `flume kinds lock`, which reads no place
-/// (design 8).
+/// Whether a command's `words` ask the host's flume host: every command but
+/// `flume host` itself and `flume kinds lock`, which reads no place.
 pub fn asks_status(words: &[&str]) -> bool {
     let mut words = words.iter();
     while let Some(word) = words.next() {

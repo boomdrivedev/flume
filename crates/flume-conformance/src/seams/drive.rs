@@ -1,11 +1,11 @@
 //! The drive store seam's scenarios
-//! (each-tool-keeps-its-own-store-for-each-drive,
+//! (each-tool-keeps-its-own-store-for-each-drive;
 //! each-place-is-a-state-machine-built-from-its-events): a commit read
 //! back, a commit refused whole, a place launched twice, a place removed
-//! with its events kept, a side effect open, a place's events in order,
-//! an event its schema refuses, and the store read back after it is
-//! opened again. Each place's state is the one fold of its events, so
-//! each scenario cites the clauses of a place's held state.
+//! with its events kept, a side effect open, a place's events in order, an
+//! event its schema refuses, and the store read back after it is opened
+//! again. Each place's state is the one fold of its events, so each
+//! scenario cites the clauses of a place's held state.
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;

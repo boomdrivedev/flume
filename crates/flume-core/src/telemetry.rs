@@ -274,9 +274,9 @@ fn word_of(why: Waits) -> String {
         .unwrap_or_default()
 }
 
-/// What a write's signals are made with besides its two states: the
-/// write's time, and the conversation a start's agent runs as the agent
-/// seam reads it (217, 218).
+/// What a write's signals are made with besides its two states: the write's
+/// time, and the conversation a start's agent runs as the agent seam reads
+/// it.
 pub(crate) struct Tracing<'a> {
     pub now: Seconds,
     pub conversation: &'a dyn Fn(&StartHeld) -> Option<String>,
@@ -421,8 +421,7 @@ pub(crate) fn signals_between(
         }
     }
 
-    // The waits the place's events opened and ended, each by its span
-    // (217; design 7).
+    // The waits the place's events opened and ended, each by its span.
     let was_waits = was.map(|was| was.waits.as_slice()).unwrap_or_default();
     let outcome = outcome_of(next);
     for wait in was_waits {
@@ -477,7 +476,7 @@ pub(crate) fn signals_between(
 }
 
 /// The trace's id and its place's span a launch names, from `id`, from
-/// `now` (217; design 2).
+/// `now`.
 pub(crate) fn new_trace(now: Seconds, id: &mut dyn FnMut(usize) -> String) -> TraceHeld {
     TraceHeld {
         trace: id(TRACE_DIGITS),
@@ -487,8 +486,8 @@ pub(crate) fn new_trace(now: Seconds, id: &mut dyn FnMut(usize) -> String) -> Tr
     }
 }
 
-/// Whether the place's work is over and its trace not yet ended, which
-/// its events then end (217).
+/// Whether the place's work is over and its trace not yet ended, which its
+/// events then end.
 pub(crate) fn trace_ends(held: &HeldState) -> bool {
     place_over(&held.phase)
         && held
@@ -554,13 +553,13 @@ fn outcome_of(held: &HeldState) -> Option<&'static str> {
 }
 
 /// Whether a hold stands over `wait`'s move: a hold on its stage, the
-/// submission's over the merge queue's, and a hold on its caller's move
-/// or the stage its caller's move is on hold for (130, 217).
-/// The events of the waits `held` reads at `now`, from that one state:
-/// each open wait it no longer reads ended, each it reads that is not open
-/// opened under a new span from `id`, with whether a hold holds it and
-/// whether the place stalled on it, and each open wait that a hold has
-/// since held, or a stall stalled, marked so (217; design 7).
+/// submission's over the merge queue's, and a hold on its caller's move or
+/// the stage its caller's move is on hold for. The events of the waits
+/// `held` reads at `now`, from that one state: each open wait it no longer
+/// reads ended, each it reads that is not open opened under a new span from
+/// `id`, with whether a hold holds it and whether the place stalled on it,
+/// and each open wait that a hold has since held, or a stall stalled,
+/// marked so.
 pub(crate) fn wait_facts(
     held: &HeldState,
     now: Seconds,
@@ -942,9 +941,9 @@ pub(crate) mod tests {
 
     /// The signals of one write from `was` to `next` at `now`, the
     /// conversation `s-<n>` for start `n`; `next` as it is written, with
-    /// what its events name: the launch's trace, each start's span from
-    /// its beginning, the waits it reads opened, marked and ended, and its
-    /// trace ended once its work is over (217; design 4, 7).
+    /// what its events name: the launch's trace, each start's span from its
+    /// beginning, the waits it reads opened, marked and ended, and its
+    /// trace ended once its work is over.
     fn write(
         was: Option<&HeldState>,
         next: &mut HeldState,
@@ -1608,7 +1607,7 @@ pub(crate) mod tests {
         // The place's launch's request names its trace, its place's span
         // and the launch's time, before its stage starts; the start's span
         // is named as its start begins, and its record goes under it in the
-        // place's trace (217; core.16).
+        // place's trace.
         use flume_seams::DriveStore as _;
         let world = World::new();
         let launched_at = world.host.now();
@@ -1661,7 +1660,7 @@ pub(crate) mod tests {
     #[test]
     fn a_commit_refused_sends_nothing() {
         // A commit the store refuses sends no signal; the next that lands
-        // sends its signals once (217; core.17).
+        // sends its signals once.
         let world = World::new();
         let id = world.launch("one");
         world.telemetry.clear();

@@ -113,7 +113,7 @@ impl Engine {
         let place = &held.place;
         let id = &place.id;
         // The open, an effect of the place begun before the merge queue is
-        // asked, and concluded by its outcome or its failure (design 5).
+        // asked, and concluded by its outcome or its failure.
         let key = self
             .begin(
                 id,
@@ -207,7 +207,7 @@ impl Engine {
                 ));
             }
             // The fix, an effect of its base place begun before it is
-            // launched (203; design 3).
+            // launched.
             let (number, planned) = match &found {
                 Some(found) => plan(held, found, limit, now, &place_of).facts(),
                 None => (None, vec![]),

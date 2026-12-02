@@ -2724,8 +2724,8 @@ fn a_place_written_before_the_token(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
     let id = fix_for_ops(&world, "before")?;
-    // The token is its launch's request's, as each launch names one, and
-    // no later act gives the place another (design 3).
+    // The token is its launch's request's, as each launch names one, and no
+    // later act gives the place another.
     let launched = world
         .drive
         .events(&world.store_id(&id))?

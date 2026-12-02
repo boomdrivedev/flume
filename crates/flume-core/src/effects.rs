@@ -1,7 +1,6 @@
 //! Side effects a place's act runs at once, each begun with its event and
 //! ended with its outcome, so a restart finds one begun with no outcome and
-//! runs it again (`an-act-is-done-only-after-its-event-is-committed`;
-//! design 3, 5).
+//! runs it again (`an-act-is-done-only-after-its-event-is-committed`).
 
 use crate::machine::Outcome;
 use crate::start::Starts as _;
@@ -10,9 +9,9 @@ use flume_seams::*;
 
 impl Engine {
     /// Runs `run`, the side effect `act` of the place, at once: begun with
-    /// its event, run, and its outcome concluded against the place's
-    /// state; the words of its failure where it failed, or of the store
-    /// refusing its beginning (design 3, 5).
+    /// its event, run, and its outcome concluded against the place's state;
+    /// the words of its failure where it failed, or of the store refusing
+    /// its beginning.
     pub(crate) fn effect(
         &self,
         place: &PlaceId,
@@ -51,7 +50,7 @@ impl Engine {
 
     /// Closes the agent of `start` through its terminal as the side effect
     /// `close`: begun, then closed, then `AgentClosed` naming it; or the
-    /// effect failed in the terminal's words, which it gives (31, 51).
+    /// effect failed in the terminal's words, which it gives.
     pub(crate) fn close_agent(&self, place: &PlaceId, start: &StartHeld) -> Result<(), String> {
         let read = self
             .held(place)
@@ -68,7 +67,7 @@ impl Engine {
 
     /// Runs the close `key` of the agent of `start`, committing nothing:
     /// the terminal's close, which takes an agent it reads gone as closed;
-    /// `AgentClosed`, or the terminal's words refusing it (31; design 5).
+    /// `AgentClosed`, or the terminal's words refusing it.
     pub(crate) fn run_close(&self, place: &PlaceId, key: &str, start: &StartHeld) -> Outcome {
         if let Closed::Refused { reason } = self.agent_on(start).close() {
             return Outcome::failed(key, reason);

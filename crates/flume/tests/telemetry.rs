@@ -263,9 +263,9 @@ impl Host {
         self.resident_with(&[]);
     }
 
-    /// The host's resident with `env` in its own environment, started
-    /// where none runs yet: flume host is the one process that sends, so
-    /// OpenTelemetry's variables are read in its environment (216).
+    /// The host's resident with `env` in its own environment, started where
+    /// none runs yet: flume host is the one process that sends, so
+    /// OpenTelemetry's variables are read in its environment.
     fn resident_with(&self, env: &[(&str, &str)]) {
         if self.resident.borrow().is_none() {
             let mut command = self.command(env);
@@ -384,8 +384,8 @@ impl Host {
     }
 }
 
-/// Waits until `done` holds of the paths `collector` received, or the
-/// three seconds within which flume sends each signal pass (216).
+/// Waits until `done` holds of the paths `collector` received, or the three
+/// seconds within which flume sends each signal pass.
 fn until(collector: &Collector, done: impl Fn(&[String]) -> bool) {
     let bound = Instant::now() + Duration::from_secs(3);
     while !done(&collector.paths()) && Instant::now() < bound {
@@ -512,9 +512,8 @@ fn a_callers_collector_is_never_flumes() {
 
 #[test]
 fn otels_variables_turn_signals_off_and_never_on() {
-    // The telemetry spec's "OpenTelemetry's variables turn signals off"
-    // and "A variable never turns a signal on", the variables flume
-    // host's own (216).
+    // The telemetry spec's "OpenTelemetry's variables turn signals off" and
+    // "A variable never turns a signal on", the variables flume host's own.
     let host = Host::new("telemetry-off");
     let collector = Collector::new(Answers::Takes);
     host.sending_to(&collector, "");

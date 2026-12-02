@@ -33,19 +33,19 @@ impl Engine {
 
     /// An agent's stop-short, with its identity, its start's secret, its
     /// words and whether it needs an answer or found work: the stage ends
-    /// short with the words whole, the kind and a repetition's task group
-    /// (142), and no next stage starts, except that found work from the
-    /// kind's last stage starts its fix round once the agent is quiet,
-    /// where the fix round is a stage before it; found work from any other
-    /// stage, and from a last stage that is its kind's own fix round, is
-    /// taken as needing an answer (41, 42, 131). One that needs an answer,
-    /// found work so taken among it, keeps its agent open for the answer
-    /// until now and the start's `keep_open`, where the terminal its start
-    /// opened in hands a running agent words, and records that time on the
-    /// end; none is kept open otherwise (53, 95, 198, C.5). A stop-short
-    /// from an agent kept open, its stage still ended short, first has the
-    /// hand that handed it an answer record that answer, where one stands
-    /// open, and is refused at once where none does (42, 53).
+    /// short with the words whole, the kind and a repetition's task group,
+    /// and no next stage starts, except that found work from the kind's
+    /// last stage starts its fix round once the agent is quiet, where the
+    /// fix round is a stage before it; found work from any other stage, and
+    /// from a last stage that is its kind's own fix round, is taken as
+    /// needing an answer. One that needs an answer, found work so taken
+    /// among it, keeps its agent open for the answer until now and the
+    /// start's `keep_open`, where the terminal its start opened in hands a
+    /// running agent words, and records that time on the end; none is kept
+    /// open otherwise. A stop-short from an agent kept open, its stage
+    /// still ended short, first has the hand that handed it an answer
+    /// record that answer, where one stands open, and is refused at once
+    /// where none does.
     pub fn needs(&self, identity: &str, secret: &str, words: &str, kind: StopKind) -> Answer {
         self.needs_to(identity, secret, words, kind, None)
     }
@@ -140,7 +140,7 @@ impl Engine {
             );
         // The agent's request, committed before anything acts on it, its
         // stage ended short with its words, the lines it made, its group
-        // and until when it is kept open (design 4).
+        // and until when it is kept open.
         let made: flume_seams::Material<Vec<Made>> = made.into();
         let said = Commit::of("v1.NeedsSaid")
             .of_start(&held, index)

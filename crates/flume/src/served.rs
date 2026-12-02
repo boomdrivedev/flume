@@ -4,13 +4,12 @@
 //! every other surface asks it through.
 //!
 //! The socket is `host-<key>.sock` in the user's own directory, `/tmp`
-//! resolved and `flume-<uid>`, or `$FLUME_USER_SCRATCH` where set, the
-//! key the first 10 hex digits of the SHA-1 of flume's resolved state
-//! folder, as the merge queue's resident names its own. Each line is one
-//! JSON object.
-//! The client says `{"hello":"<client>/<version>"}`; flume host answers
-//! `{"version", "protocol", "pid", "since"}`. The client then asks one
-//! thing: `{"ask":"status"}`, answered by one `{"document": <answer>}`
+//! resolved and `flume-<uid>`, or `$FLUME_USER_SCRATCH` where set, the key
+//! the first 10 hex digits of the SHA-1 of flume's resolved state folder,
+//! as the merge queue's resident names its own. Each line is one JSON
+//! object. The client says `{"hello":"<client>/<version>"}`; flume host
+//! answers `{"version", "protocol", "pid", "since"}`. The client then asks
+//! one thing: `{"ask":"status"}`, answered by one `{"document": <answer>}`
 //! line, the answer as `flume --json status` prints it, after which flume
 //! host closes the connection; or `{"ask":"subscribe"}`, answered by a
 //! `document` line at once and another each time the answer differs from
@@ -20,23 +19,23 @@
 //! places under the answer's `repositories`. Or the client asks
 //! `{"ask":"settle","place":<location>}`, with `"on_quiet":true` where the
 //! agent's own quiet asks it, answered by one `{"taken":true}` line, after
-//! which flume host closes the connection and settles the place itself:
-//! a settle a hook asks for is a request to flume host, so a terminal
-//! that closes the agent's pane ends only the client (121;
-//! nothing-detached; one-resident-per-tool). A line flume
-//! host cannot read gets `{"error": <words>}`, and the connection closes.
-//! Or the client asks `{"ask":"store"}`: flume host answers one
-//! `{"document": {"store": <id>, "places": [...]}}` line, each place its
-//! id, its state and its events in the order committed, and closes the
-//! connection (each-tool-keeps-its-own-store-for-each-drive). Or the
-//! client asks `{"ask":"act","request":<id>,"folder":<path>,"env":{...},
-//! "act":<the command>}`: flume host runs the command's act in the
-//! place's task, where the command ran and with the variables it read,
-//! answers one `{"document": <answer>}` line once the act's answer stands,
-//! or a hook's own words as `{"printed": <words>, "code": <exit>}`, and
-//! closes the connection; a relay's act holds the connection, each line
-//! of the client's its input and each line of flume host's one the relay
-//! gives, the answer's `document` line last (design 8).
+//! which flume host closes the connection and settles the place itself: a
+//! settle a hook asks for is a request to flume host, so a terminal that
+//! closes the agent's pane ends only the client (nothing-detached;
+//! one-resident-per-tool). A line flume host cannot read gets `{"error":
+//! <words>}`, and the connection closes. Or the client asks
+//! `{"ask":"store"}`: flume host answers one `{"document": {"store": <id>,
+//! "places": [...]}}` line, each place its id, its state and its events in
+//! the order committed, and closes the connection
+//! (each-tool-keeps-its-own-store-for-each-drive). Or the client asks
+//! `{"ask":"act","request":<id>,"folder":<path>,"env":{...}, "act":<the
+//! command>}`: flume host runs the command's act in the place's task, where
+//! the command ran and with the variables it read, answers one
+//! `{"document": <answer>}` line once the act's answer stands, or a hook's
+//! own words as `{"printed": <words>, "code": <exit>}`, and closes the
+//! connection; a relay's act holds the connection, each line of the
+//! client's its input and each line of flume host's one the relay gives,
+//! the answer's `document` line last.
 
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
@@ -79,15 +78,15 @@ pub enum Ask {
     Settle(Settling),
     /// flume's store, its one document, then the connection closes.
     Store,
-    /// A command's act, run in the place's task, its answer once it
-    /// stands, then the connection closes (design 8).
+    /// A command's act, run in the place's task, its answer once it stands,
+    /// then the connection closes.
     Act(Acting),
 }
 
 /// A command's act as it sends it flume host: the command as parsed, the
 /// request's id, 32 hexadecimal digits, the folder it ran in and the
-/// variables it reads; a hook's whole environment, the program its
-/// parent runs and what it read on its standard input (design 8).
+/// variables it reads; a hook's whole environment, the program its parent
+/// runs and what it read on its standard input.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Acting {
     pub request: String,
@@ -103,7 +102,7 @@ pub struct Acting {
 
 /// Why a command's act came back with no answer: no flume host answered,
 /// its connection ended before the answer, or the command refused itself
-/// before asking (design 8).
+/// before asking.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unanswered {
     NoHost(String),
@@ -268,8 +267,7 @@ pub const HOOK_WITHIN: Duration = Duration::from_secs(15);
 
 /// Asks the flume host answering on `socket` the command's act `acting`,
 /// holding the connection until its answer stands, however long the act
-/// takes or within `within`: the answer's line, or why none came
-/// (design 8).
+/// takes or within `within`: the answer's line, or why none came.
 pub fn act_at(
     socket: &Path,
     acting: &Acting,
@@ -303,9 +301,9 @@ pub fn act(acting: &Acting, within: Option<Duration>) -> Result<Value, Unanswere
     act_at(&socket, acting, within)
 }
 
-/// The connection to the flume host answering on `socket` once its
-/// hello is read and the act `acting` is asked, its lines and its writer,
-/// with no bound on the read, for an act that holds it (design 8).
+/// The connection to the flume host answering on `socket` once its hello is
+/// read and the act `acting` is asked, its lines and its writer, with no
+/// bound on the read, for an act that holds it.
 pub fn acted_at(
     socket: &Path,
     acting: &Acting,
@@ -435,7 +433,7 @@ pub trait Stores: Send + Sync + 'static {
     fn store(&self) -> impl Future<Output = Result<String, String>> + Send;
 }
 
-/// How flume host runs a command's act (design 7, 8).
+/// How flume host runs a command's act.
 pub trait Acts: Send + Sync + 'static {
     /// The act's answer line, once it stands: run in the task of the place
     /// it is of, beside every place's where it reads alone, and alone on
@@ -451,11 +449,10 @@ pub trait Acts: Send + Sync + 'static {
     ) -> impl Future<Output = Value> + Send;
 }
 
-/// The reads, settles and acts of the host's own core, over flume's
-/// store, which flume host alone leads: each builds the core afresh on
-/// tokio's blocking pool (a-residents-core-stays-synchronous-behind-a-
-/// tokio-edge), and each settle and act of a place runs in that place's
-/// task (design 7).
+/// The reads, settles and acts of the host's own core, over flume's store,
+/// which flume host alone leads: each builds the core afresh on tokio's
+/// blocking pool (a-residents-core-stays-synchronous-behind-a- tokio-edge),
+/// and each settle and act of a place runs in that place's task.
 pub struct CoreReads {
     core: crate::resident::Core,
     lanes: Arc<crate::resident::Lanes>,
@@ -504,8 +501,7 @@ impl CoreReads {
     /// The answer `answer`, or, where it awaits a side effect the act
     /// began, the act's answer once that effect has ended, read from
     /// flume's store every half second outside every place's task, and
-    /// refused once the effect's own bound has passed with it still open
-    /// (design 7).
+    /// refused once the effect's own bound has passed with it still open.
     async fn awaited(&self, answer: Value) -> Value {
         let Some(awaiting) = answer
             .get("document")
@@ -558,7 +554,7 @@ fn document_of(answer: &Answer) -> Value {
 impl Acts for CoreReads {
     async fn act(&self, acting: Acting) -> Value {
         // A settle of every place, or a caller's watch, runs as a round:
-        // each place's settle in that place's task (design 7).
+        // each place's settle in that place's task.
         let asked = acting.clone();
         let round = tokio::task::spawn_blocking(move || crate::commands::round_of(&asked))
             .await
@@ -586,7 +582,7 @@ impl Acts for CoreReads {
                     .await
                     .unwrap_or_else(|error| ended(&error));
                 // An agent's ack wakes its place's task, which reads what
-                // the agent acknowledged (design 7).
+                // the agent acknowledged.
                 if let Some(lane) = lane.filter(|_| wakes) {
                     self.lanes.changed(&lane);
                 }
@@ -595,7 +591,7 @@ impl Acts for CoreReads {
             (Some(lane), false) => {
                 let answer = self.lanes.on_place(lane.clone(), work).await;
                 // An agent's hook wakes its place's task after it, which
-                // reads what the agent did (design 7).
+                // reads what the agent did.
                 if wakes {
                     self.lanes.changed(&lane);
                 }
@@ -851,8 +847,7 @@ async fn connection<R: Reads + Settles + Stores + Acts>(
             let answer = reads.act(acting).await;
             let sent = send(&mut writer, &answer).await;
             // The act's signals go once the command has its answer: once it
-            // hangs up, or within a second of its answer where it does not
-            // (216).
+            // hangs up, or within a second of its answer where it does not.
             drop(writer);
             let _ = timeout(HUNG_UP_WITHIN, async {
                 while let Ok(Some(_)) = lines.next_line().await {}
@@ -931,7 +926,7 @@ fn document_line(answer: &str) -> Value {
 }
 
 /// How long flume host waits for a command to hang up after its answer
-/// before it sends the act's signals (216).
+/// before it sends the act's signals.
 const HUNG_UP_WITHIN: Duration = Duration::from_secs(1);
 
 /// Writes `line` and a newline to the client.
@@ -1241,7 +1236,7 @@ mod tests {
 
     #[test]
     fn a_connection_closed_before_the_answer_says_so() {
-        // command-line, design 8: flume host took the ask and the
+        // command-line: flume host took the ask and the
         // connection ended before its answer.
         use std::io::{BufRead, Write};
         let socket = scratch("closed").join("host.sock");

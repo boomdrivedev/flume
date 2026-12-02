@@ -2,8 +2,7 @@
 //! stop-short its agent is kept open for: a side effect begun in the
 //! place's task, run beside it, and concluded in it, so no place's task
 //! waits on an agent's hook
-//! (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`;
-//! design 5, 7).
+//! (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
 
 use crate::acts::hold_lifted;
 use crate::machine::Outcome;
@@ -80,13 +79,12 @@ impl Hand {
 impl Engine {
     /// Begins handing `words` to the agent of `start`, within `bound`, ten
     /// minutes where none is given, given by `by`; where `answer` names
-    /// one, as the answer to the stop-short whose end's key it names. It
-    /// is refused, with nothing typed, while the agent asks a person or is
-    /// not live. Its beginning marks the start handing, so no settle
-    /// hibernates the agent while it stands, and offers the words where
-    /// the agent's profile takes them; the effect's key, which
-    /// [`Engine::awaited`] answers once it ends, and when the effect's own
-    /// bound passes (37, 38, 53, 54, 212, 215; design 5).
+    /// one, as the answer to the stop-short whose end's key it names. It is
+    /// refused, with nothing typed, while the agent asks a person or is not
+    /// live. Its beginning marks the start handing, so no settle hibernates
+    /// the agent while it stands, and offers the words where the agent's
+    /// profile takes them; the effect's key, which [`Engine::awaited`]
+    /// answers once it ends, and when the effect's own bound passes.
     pub(crate) fn begin_hand(
         &self,
         place: &PlaceId,
@@ -168,12 +166,11 @@ impl Engine {
 
     /// Runs the hand `hand`, the effect `key`, beside the place's task,
     /// committing nothing: once the agent waits and asks nothing, within
-    /// the bound, the words are sent through the terminal and read
-    /// received within 60 seconds of each sending, or sent once more;
-    /// where the profile takes them, the take is awaited, and read received
-    /// within 60 seconds of it, or put back untaken once for one more take.
-    /// Run again after a restart, it reads the words received before it
-    /// sends them (38, 53, 54, 215; design 5).
+    /// the bound, the words are sent through the terminal and read received
+    /// within 60 seconds of each sending, or sent once more; where the
+    /// profile takes them, the take is awaited, and read received within 60
+    /// seconds of it, or put back untaken once for one more take. Run again
+    /// after a restart, it reads the words received before it sends them.
     pub(crate) fn run_hand(&self, place: &PlaceId, key: &str, hand: &Hand) -> Outcome {
         let not_live = |identity: &dyn std::fmt::Display| {
             Outcome::failed(
@@ -261,8 +258,8 @@ impl Engine {
     /// place's state read until its message is taken, then the words read
     /// received within 60 seconds of the take; a take not received the
     /// first time put back untaken, which leaves the effect open for one
-    /// more take, and refused the second; refused with nothing typed
-    /// where the bound passes untaken (38, 215).
+    /// more take, and refused the second; refused with nothing typed where
+    /// the bound passes untaken.
     fn run_take(
         &self,
         place: &PlaceId,
@@ -343,14 +340,14 @@ impl Engine {
 
     /// Concludes the hand `hand`, the effect `key`, with `outcome`, decided
     /// against the place's state in one commit: a take put back untaken
-    /// while its message stands taken, the effect left open; words
-    /// received with the start's handing mark cleared, the offered message
-    /// off the start, and an answer recorded on the stop-short it answers,
-    /// its start's answers counted, the stage carried on and each hold on
-    /// it ended; a failure with the mark cleared, the message taken back
-    /// and the answer's claim let go. A bound passed untaken while the
-    /// message stands taken concludes nothing, so its effect runs again and
-    /// reads it taken. True where it committed (38, 42, 53 to 55, 198).
+    /// while its message stands taken, the effect left open; words received
+    /// with the start's handing mark cleared, the offered message off the
+    /// start, and an answer recorded on the stop-short it answers, its
+    /// start's answers counted, the stage carried on and each hold on it
+    /// ended; a failure with the mark cleared, the message taken back and
+    /// the answer's claim let go. A bound passed untaken while the message
+    /// stands taken concludes nothing, so its effect runs again and reads
+    /// it taken. True where it committed.
     pub(crate) fn conclude_hand(
         &self,
         place: &PlaceId,
@@ -440,8 +437,7 @@ impl Engine {
 
     /// The answer of the act `act`, whose words the effect `effect` hands
     /// the place's agent, once that effect has ended: refused in its
-    /// failure's words, or the place's status; none while it runs
-    /// (design 4, 7).
+    /// failure's words, or the place's status; none while it runs.
     pub fn awaited(&self, place: &PlaceId, effect: &str, act: Act) -> Option<Answer> {
         let Some(read) = self.held(place) else {
             return Some(Answer::refused(format!(
@@ -475,7 +471,7 @@ impl Engine {
     /// answering its last stop-short stands open, the agent took that
     /// answer: the hand is concluded as received now, its answer recorded,
     /// before the stop-short is taken, so no stop-short waits on the act
-    /// that handed the answer (42, 53).
+    /// that handed the answer.
     pub(crate) fn conclude_answering(&self, place: &PlaceId, identity: &Identity) {
         let Some(read) = self.held(place) else {
             return;
@@ -503,9 +499,8 @@ impl Engine {
 }
 
 /// The facts of `answer` handed as `handed`, recorded on the stop-short
-/// `hand` answers: none where the place moved on, its stage no longer
-/// ended short under the hand's start, or the stop-short holds an answer
-/// (42, 75, 96, 198; design 4).
+/// `hand` answers: none where the place moved on, its stage no longer ended
+/// short under the hand's start, or the stop-short holds an answer.
 fn answer_facts(
     held: &HeldState,
     hand: &Hand,
@@ -516,8 +511,8 @@ fn answer_facts(
         .stages
         .iter()
         .position(|stage| stage.name == hand.stage)?;
-    // A simple kind's place has moved on once another stage is its
-    // current one; a statechart kind's sessions stand side by side (175).
+    // A simple kind's place has moved on once another stage is its current
+    // one; a statechart kind's sessions stand side by side.
     let moved_on = !held.place.materials.kind.is_statechart() && held.current != Some(index);
     if held.phase != Phase::Live || moved_on {
         return None;
@@ -526,10 +521,10 @@ fn answer_facts(
     if stage.state != StageState::EndedShort {
         return None;
     }
-    // A settle that read the agent let go since, its session ended, as
-    // the settle its own quiet starts reads it once it delivers on the
-    // answer and ends, ended it after it took the answer: the stage
-    // carries on under its start (42, 96).
+    // A settle that read the agent let go since, its session ended, as the
+    // settle its own quiet starts reads it once it delivers on the answer
+    // and ends, ended it after it took the answer: the stage carries on
+    // under its start.
     let ended = stage.end.as_ref().is_some_and(|end| {
         end.closed
             .is_some_and(|closed| matches!(closed.by, ClosedBy::AgentEnded) && !closed.left_in_pane)

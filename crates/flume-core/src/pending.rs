@@ -180,9 +180,9 @@ fn kept_open_unclosed(held: &HeldState) -> bool {
 }
 
 /// Whether a time the place waits on has come at `now`, as the settle's
-/// reading of the stall reads it: the move it waits on its caller for,
-/// read at the clock, stalled, or a hold on that move lapsed. Nothing is
-/// written and no answerer is asked (130, 193).
+/// reading of the stall reads it: the move it waits on its caller for, read
+/// at the clock, stalled, or a hold on that move lapsed. Nothing is written
+/// and no answerer is asked.
 fn time_come(held: &HeldState, now: Seconds) -> bool {
     stall_facts(held, now, None, &|_| None)
         .iter()

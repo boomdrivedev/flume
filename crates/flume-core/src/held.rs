@@ -1,11 +1,12 @@
 //! A place's state, read from flume's store as its events give it, its
 //! materials read from its own folder, and each act's decision committed
-//! as the place's events (each-place-is-a-state-machine-built-from-its-
-//! events; design 1, 4, 6). An act reads the place, decides, and commits
-//! the event of its decision with each part of the place it sets; flume
-//! host decides one place's acts in turn, so no act decides against a
-//! state another act has moved (flume-host-decides-each-places-events-in-
-//! turn).
+//! as the place's events
+//! (`each-place-is-a-state-machine-built-from-its-events`). An act reads
+//! the place, decides, and commits the events of its decision, each
+//! holding only its own facts (`each-event-of-a-place-holds-its-own-facts`);
+//! flume host decides one place's acts in turn, so no act decides against
+//! a state another act has moved
+//! (`flume-host-decides-each-places-events-in-turn`).
 
 use crate::base::base_place;
 use crate::status::waiting_on;
@@ -18,8 +19,7 @@ use flume_seams::{
 use serde_json::{json, Map, Value};
 
 /// The event an act commits: its name, its own fields, and the bytes of
-/// each material its fields name by digest, written before it is
-/// committed (design 2, 3).
+/// each material its fields name by digest, written before it is committed.
 #[derive(Clone, Debug)]
 pub struct Commit {
     name: &'static str,
@@ -104,22 +104,21 @@ impl Commit {
     }
 
     /// Whether the event is a request of a caller or an agent, which
-    /// carries the request's id (design 3).
+    /// carries the request's id.
     fn is_request(&self) -> bool {
         self.name.ends_with("Asked") || self.name == "v1.AnswerGiven" || self.name == "v1.NeedsSaid"
     }
 }
 
 /// The digest of a place's location, by which flume finds the place live
-/// there (design 2).
+/// there.
 pub fn location_digest(place: &PlaceId) -> String {
     digest_of(place.0.as_bytes())
 }
 
 impl Engine {
     /// A place's state as its events give it, its materials read, by its
-    /// location; none where flume's store holds no place there (design
-    /// 6).
+    /// location; none where flume's store holds no place there.
     pub fn held(&self, place: &PlaceId) -> Option<HeldState> {
         let id = self.store_id_at(place)?;
         let mut held = self.drive.place(&id).ok()??;
@@ -132,9 +131,9 @@ impl Engine {
         Some(held)
     }
 
-    /// The id in flume's store of the place `place` names: the place at
-    /// its location, one not tidied before one tidied; or, for a tidied
-    /// place named `<location>@<at>`, the one tidied there then (43, 62).
+    /// The id in flume's store of the place `place` names: the place at its
+    /// location, one not tidied before one tidied; or, for a tidied place
+    /// named `<location>@<at>`, the one tidied there then.
     pub(crate) fn store_id_at(&self, place: &PlaceId) -> Option<String> {
         if let Some((location, at)) = tidied_name(place) {
             return self
@@ -160,7 +159,7 @@ impl Engine {
 
     /// Every place flume's store holds and has not removed, each with its
     /// materials read, in order of its id; a tidied one named
-    /// `<location>@<at>` (43, 62; design 6).
+    /// `<location>@<at>`.
     pub(crate) fn read_every(&self) -> Vec<HeldState> {
         let mut every = self.drive.places().unwrap_or_default();
         for held in &mut every {
@@ -173,18 +172,17 @@ impl Engine {
 
     /// Every place flume's store holds and has not removed, as
     /// [`Engine::read_every`] reads them: what `flume store` and the list
-    /// read (design 6, 9).
+    /// read.
     pub fn every_place(&self) -> Vec<HeldState> {
         self.read_every()
     }
 
-    /// Reads each material `held` names from its place's own folder, by
-    /// its digest, kept in memory once read, since a material never
-    /// changes; the place by its location once its launch's materials
-    /// are read (design 1, 2).
-    /// The place flume's store holds under `id`, as a command names it:
-    /// by its location, a tidied place by `<location>@<at>`; none where
-    /// the store holds none or its materials cannot be read (design 7).
+    /// Reads each material `held` names from its place's own folder, by its
+    /// digest, kept in memory once read, since a material never changes;
+    /// the place by its location once its launch's materials are read. The
+    /// place flume's store holds under `id`, as a command names it: by its
+    /// location, a tidied place by `<location>@<at>`; none where the store
+    /// holds none or its materials cannot be read.
     pub fn place_of_store_id(&self, id: &str) -> Option<PlaceId> {
         let mut held = self.drive.place(id).ok()??;
         self.hydrate(&mut held);
@@ -218,7 +216,7 @@ impl Engine {
     /// Writes each material of `named`, by its digest and bytes, into the
     /// own folder of the place `id` in flume's store, before an event that
     /// names it is committed; once each, kept in memory once written; or
-    /// why not (design 2).
+    /// why not.
     pub(crate) fn write_named(&self, id: &str, named: &[(String, Vec<u8>)]) -> Result<(), String> {
         for (digest, bytes) in named {
             let key = (id.to_string(), digest.clone());
@@ -234,20 +232,20 @@ impl Engine {
         Ok(())
     }
 
-    /// The place's own folder, by its id in flume's store; the folder of
-    /// no place where none stands at its location (123; design 10).
+    /// The place's own folder, by its id in flume's store; the folder of no
+    /// place where none stands at its location.
     pub fn folder(&self, place: &PlaceId) -> String {
         let id = self.store_id_at(place).unwrap_or_default();
         self.store.folder(&id)
     }
 
-    /// Every line of `made.jsonl` in the place's own folder (128, 129).
+    /// Every line of `made.jsonl` in the place's own folder.
     pub(crate) fn made_of(&self, place: &PlaceId) -> Vec<String> {
         let id = self.store_id_at(place).unwrap_or_default();
         self.store.made(&id)
     }
 
-    /// Writes `text` whole at `path` in the place's own folder (196).
+    /// Writes `text` whole at `path` in the place's own folder.
     pub(crate) fn write_file_at(
         &self,
         place: &PlaceId,
@@ -260,22 +258,21 @@ impl Engine {
         self.store.write_file(&id, path, text)
     }
 
-    /// The own folder of the place `held` (123; design 10).
+    /// The own folder of the place `held`.
     pub(crate) fn folder_of(&self, held: &HeldState) -> String {
         self.store.folder(held.store_id().unwrap_or_default())
     }
 
-    /// The request's id the act being asked carries, where a command
-    /// asked it (design 4, 8).
+    /// The request's id the act being asked carries, where a command asked
+    /// it.
     pub(crate) fn asked_id(&self) -> Option<String> {
         crate::lock(&self.asking).clone()
     }
 
-    /// A new place's launch, its request committed before anything acts
-    /// on it: its trace, its place's span and the launch's time named, its
+    /// A new place's launch, its request committed before anything acts on
+    /// it: its trace, its place's span and the launch's time named, its
     /// materials written, and its `LaunchAsked` committed; or why not, a
-    /// place standing at its location or the store refusing the commit
-    /// (17, 75, 103, 217; design 3, 4).
+    /// place standing at its location or the store refusing the commit.
     pub fn ask_launch(&self, state: &HeldState) -> Result<(), String> {
         if self
             .held(&state.place.id)
@@ -316,10 +313,10 @@ impl Engine {
     }
 
     /// Commits the request `commit` of a caller or an agent of the place,
-    /// before anything acts on it, with its id: the id of the command's ask,
-    /// or one of the place's own where none was asked; or why not, the
+    /// before anything acts on it, with its id: the id of the command's
+    /// ask, or one of the place's own where none was asked; or why not, the
     /// place standing nowhere or the store refusing it, in the store's
-    /// words (an-act-is-done-only-after-its-event-is-committed; design 4).
+    /// words (an-act-is-done-only-after-its-event-is-committed).
     pub(crate) fn commit_request(&self, place: &PlaceId, commit: Commit) -> Result<(), String> {
         let read = self
             .held(place)
@@ -339,7 +336,7 @@ impl Engine {
     }
 
     /// Keeps `event`, the asked request's of the place `id`, for the act's
-    /// first commit of that place (design 4).
+    /// first commit of that place.
     pub(crate) fn pend(&self, id: &str, event: Commit) {
         *crate::lock(&self.pending) = Some((id.to_string(), event));
     }
@@ -362,7 +359,7 @@ impl Engine {
     }
 
     /// Runs `settle` with the asked request's event set aside, so no
-    /// settle's commit carries it (design 4).
+    /// settle's commit carries it.
     pub(crate) fn aside<T>(&self, settle: impl FnOnce() -> T) -> T {
         let parked = crate::lock(&self.pending).take();
         let done = settle();
@@ -370,11 +367,11 @@ impl Engine {
         done
     }
 
-    /// Reads the place, lets `decide` give its answer and the events of
-    /// the act from what it reads, each holding its own facts, and commits
-    /// them as [`Engine::commit_facts`] does; the answer, or none where
-    /// the place has no state or the store refused the commit, which
-    /// [`Engine::take_refusal`] then gives (design 4).
+    /// Reads the place, lets `decide` give its answer and the events of the
+    /// act from what it reads, each holding its own facts, and commits them
+    /// as [`Engine::commit_facts`] does; the answer, or none where the
+    /// place has no state or the store refused the commit, which
+    /// [`Engine::take_refusal`] then gives.
     pub(crate) fn act_on<T>(
         &self,
         place: &PlaceId,
@@ -390,12 +387,12 @@ impl Engine {
 
     /// Commits `facts`, the events of an act on the place read as `read`,
     /// in one commit, with what the place's state then calls for after
-    /// them: each end it shows that it has not recorded, the move it
-    /// waits on its caller for, and each wait it reads opened or ended
+    /// them: each end it shows that it has not recorded, the move it waits
+    /// on its caller for, and each wait it reads opened or ended
     /// (`flume_core::reactions`). Each request carries its id, each side
     /// effect begun its key, and each material a fact names is written
     /// first. The place as the events leave it; or the store's words
-    /// refusing the commit (design 3, 4, 6).
+    /// refusing the commit.
     pub(crate) fn commit_facts(
         &self,
         read: &HeldState,
@@ -416,7 +413,7 @@ impl Engine {
         };
         let committed = self.commit_carried(read, &id, facts, now);
         // A refused commit that carried the asked request refuses the
-        // request: nothing more of its act is committed (design 4).
+        // request: nothing more of its act is committed.
         if let (Err(why), true) = (&committed, carries) {
             *crate::lock(&self.halted) = Some(why.clone());
         }
@@ -506,8 +503,7 @@ impl Engine {
 
     /// What the place's state `next` calls for, read from it alone at
     /// `now`: each end it shows that its ends do not hold, and the move it
-    /// waits on its caller for where that differs from the one it holds
-    /// (43, 56, 130; design 4).
+    /// waits on its caller for where that differs from the one it holds.
     pub(crate) fn reactions(&self, next: &HeldState, now: Seconds) -> Vec<Commit> {
         let mut facts = vec![];
         for end in ends_due(next, now) {
@@ -540,7 +536,7 @@ impl Engine {
     /// Begins the side effect `act` of the place: `EffectBegun` committed
     /// with the effect's key and `facts` beside it, the facts of the
     /// beginning; the key, or none where the place has no state or the
-    /// store refused the commit (design 3, 5).
+    /// store refused the commit.
     pub(crate) fn begin(
         &self,
         place: &PlaceId,
@@ -571,7 +567,7 @@ impl Engine {
 
     /// Commits `outcome`, the outcome of the effect `key`, naming the
     /// effect, with `facts` beside it; nothing where the effect is not
-    /// open, so an outcome is committed once (design 5).
+    /// open, so an outcome is committed once.
     pub(crate) fn end_effect(
         &self,
         place: &PlaceId,
@@ -590,7 +586,7 @@ impl Engine {
     }
 
     /// Commits the failure of the effect `key` in `words`, with `facts`
-    /// beside it (design 3, 5).
+    /// beside it.
     pub(crate) fn fail(
         &self,
         place: &PlaceId,
@@ -607,14 +603,14 @@ impl Engine {
     }
 
     /// Keeps `why`, the store's words refusing a commit, for the act to
-    /// answer with, and gives them (design 4).
+    /// answer with, and gives them.
     fn refused(&self, why: &str) -> String {
         *crate::lock(&self.refusal) = Some(why.to_string());
         why.to_string()
     }
 
     /// The store's words refusing the last commit, once, where it refused
-    /// one (design 4).
+    /// one.
     pub fn take_refusal(&self) -> Option<String> {
         crate::lock(&self.refusal).take()
     }
@@ -663,10 +659,10 @@ impl Engine {
     }
 
     /// Removes the place from flume's tables, its events kept, and its own
-    /// folder with its materials (62, 103; design 9, 10).
+    /// folder with its materials.
     pub fn remove_place(&self, place: &PlaceId) -> bool {
         // The place at the name, or the one tidied there: a tidy removes
-        // the place it tidied (62).
+        // the place it tidied.
         let id = self
             .store_id_at(place)
             .or_else(|| self.drive.at(&location_digest(place)).ok().flatten());
@@ -690,9 +686,9 @@ impl Engine {
     }
 }
 
-/// The place as the core names it: by its location, and a tidied one by
-/// its location and when it was tidied, `<location>@<at>`, kept apart
-/// from a place live there since (43, 62).
+/// The place as the core names it: by its location, and a tidied one by its
+/// location and when it was tidied, `<location>@<at>`, kept apart from a
+/// place live there since.
 pub(crate) fn place_id_of(held: &HeldState) -> PlaceId {
     match &held.phase {
         Phase::Tidied { at, .. } => PlaceId::new(format!("{}@{at}", held.place.materials.location)),
@@ -717,14 +713,14 @@ fn launched_by(held: &HeldState) -> String {
 
 /// A request's id where no command gave one: the SHA-256 of the place's id
 /// and how many events it holds, 32 hexadecimal digits, so the same place
-/// at the same point gives the same id (design 4).
+/// at the same point gives the same id.
 pub(crate) fn request_id(place: &str, count: usize) -> String {
     digest_of(format!("{place}/{count}").as_bytes())[..32].to_string()
 }
 
 /// Each end the place's state `next` shows at `now` that its ends do not
 /// hold, as [`ends_read`] records them: read from that one state, so a
-/// repeat reads none (43, 52, 74, 114, 133).
+/// repeat reads none.
 pub(crate) fn ends_due(next: &HeldState, now: Seconds) -> Vec<EndHeld> {
     if matches!(
         next.phase,

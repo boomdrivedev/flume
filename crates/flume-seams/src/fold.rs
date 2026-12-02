@@ -1,8 +1,8 @@
 //! A place's state built from its events: [`HeldState::of`], the fold of a
 //! place's events from none, and [`HeldState::apply`], the one meaning of
-//! each event in Rust (each-place-is-a-state-machine-built-from-its-events;
-//! design 1). The fold reads no clock and no seam: every time it sets is
-//! its event's own `at`.
+//! each event in Rust
+//! (each-place-is-a-state-machine-built-from-its-events). The fold reads no
+//! clock and no seam: every time it sets is its event's own `at`.
 //!
 //! Each event of a place holds its own facts alone, and [`crate::meaning`]
 //! gives, by its name, the steps it takes on the place's state. A request
@@ -36,8 +36,8 @@ pub fn seconds_at(at: &str) -> Option<Seconds> {
 }
 
 /// The event `name` of the place whose id in flume's store is `place`, at
-/// `at`, under no lease, with its own facts `fields`; or why its JSON is
-/// no such event (design 3).
+/// `at`, under no lease, with its own facts `fields`; or why its JSON is no
+/// such event.
 pub fn place_event(
     name: &str,
     place: &str,
@@ -107,7 +107,7 @@ fn outcome(name: &str) -> bool {
 impl HeldState {
     /// Each material the place's state names, in turn: its launch's, its
     /// checkouts', each start's and each end's, its sessions', its fixes'
-    /// and its statechart's template (design 2).
+    /// and its statechart's template.
     pub fn each_material(&mut self, visit: &mut dyn FnMut(&mut dyn MaterialSlot)) {
         fn end(end: &mut StageEnd, visit: &mut dyn FnMut(&mut dyn MaterialSlot)) {
             if let Some(report) = &mut end.report {
@@ -174,7 +174,7 @@ impl HeldState {
 
 impl HeldState {
     /// The state a place's events give, in order, from none: none where
-    /// they hold no launch's request, or the place was removed (design 1).
+    /// they hold no launch's request, or the place was removed.
     pub fn of<'a>(events: impl IntoIterator<Item = &'a Event>) -> Option<HeldState> {
         let mut state = None;
         let mut launched = false;
@@ -202,10 +202,10 @@ impl HeldState {
         }
     }
 
-    /// The state a launch's request makes: the place making, by the
-    /// command named, with its record, its priority, its bound on a stall
-    /// and its role, each stage of its kind not reached, then each part
-    /// the request sets (design 1).
+    /// The state a launch's request makes: the place making, by the command
+    /// named, with its record, its priority, its bound on a stall and its
+    /// role, each stage of its kind not reached, then each part the request
+    /// sets.
     pub fn launched(event: &Event) -> Option<HeldState> {
         let Event::LaunchAsked(_) = event else {
             return None;
@@ -255,13 +255,13 @@ impl HeldState {
     }
 
     /// Applies `event`, one event of this place after its launch, as the
-    /// one meaning of it (design 1, 3, 5): a second launch's request, a
-    /// request whose id the place holds, a side effect begun whose key is
-    /// open and an outcome whose key is not change nothing; a request is
-    /// kept by its id, an effect opened by its `EffectBegun` and closed by
-    /// its outcome, an end recorded by its key, and each part the event
-    /// names set whole. An event of another place, an offer, a lease or a
-    /// live control changes nothing.
+    /// one meaning of it: a second launch's request, a request whose id the
+    /// place holds, a side effect begun whose key is open and an outcome
+    /// whose key is not change nothing; a request is kept by its id, an
+    /// effect opened by its `EffectBegun` and closed by its outcome, an end
+    /// recorded by its key, and each part the event names set whole. An
+    /// event of another place, an offer, a lease or a live control changes
+    /// nothing.
     pub fn apply(&mut self, event: &Event) {
         let name = event.name();
         if matches!(event, Event::LaunchAsked(_) | Event::PlaceRemoved(_))
@@ -312,7 +312,7 @@ impl HeldState {
 
     /// Whether the fold reads `event` whole: its head and its parts as
     /// flume's types read them; or why not, so an event whose meaning the
-    /// fold would miss is never committed (design 1).
+    /// fold would miss is never committed.
     pub fn reads(event: &Event) -> Result<(), String> {
         if event.place().is_none() {
             return Ok(());
@@ -336,7 +336,7 @@ impl HeldState {
         Ok(())
     }
 
-    /// Whether the place holds the request `id`, committed once (design 4).
+    /// Whether the place holds the request `id`, committed once.
     pub fn holds_request(&self, id: &str) -> bool {
         self.requests.contains_key(id)
     }

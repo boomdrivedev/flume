@@ -67,12 +67,12 @@ impl Engine {
     /// once finds the claim and is refused with nothing typed; the hand
     /// then begins, and its conclusion, once the agent read it received,
     /// records it on the stop-short's end with `act`, when it was sent and
-    /// received, and who gave it and the key it named as `answering`
-    /// names them, raises its start's count of answers, carries the stage
-    /// on under the same start and ends each hold on the stage. Refused
-    /// with the hand's words, the claim let go and nothing recorded, where
-    /// the agent does not take it, or where it was let go otherwise before
-    /// the conclusion (42, 47 to 50, 53 to 55, 96, 198; core.11).
+    /// received, and who gave it and the key it named as `answering` names
+    /// them, raises its start's count of answers, carries the stage on
+    /// under the same start and ends each hold on the stage. Refused with
+    /// the hand's words, the claim let go and nothing recorded, where the
+    /// agent does not take it, or where it was let go otherwise before the
+    /// conclusion.
     pub(crate) fn answer(
         &self,
         id: &PlaceId,

@@ -1,8 +1,7 @@
 //! The drive store seam: flume's store for a drive that its host serves,
 //! its events, and each place's state as its events give it
-//! (each-tool-keeps-its-own-store-for-each-drive,
-//! each-place-is-a-state-machine-built-from-its-events). It names no
-//! tool.
+//! (each-tool-keeps-its-own-store-for-each-drive;
+//! each-place-is-a-state-machine-built-from-its-events). It names no tool.
 
 use crate::HeldState;
 

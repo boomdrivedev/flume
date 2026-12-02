@@ -457,7 +457,7 @@ fn a_places_life() -> Vec<Event> {
 
 #[tokio::test(start_paused = true)]
 async fn the_tables_give_what_the_events_mean() {
-    // design 9: each event committed through the profile, and the place's
+    // Each event committed through the profile, and the place's
     // state its tables give held equal to the fold's of the events so far.
     let scratch = Scratch::new("drive-tables");
     let state = scratch.path("state/flume");
@@ -517,7 +517,7 @@ async fn the_tables_give_what_the_events_mean() {
 
 #[tokio::test(start_paused = true)]
 async fn a_commit_tells_of_its_place() {
-    // design 7: each commit's places, once for each commit, whoever made
+    // Each commit's places, once for each commit, whoever made
     // it; a place no commit touched named in none.
     let scratch = Scratch::new("drive-changes");
     let state = scratch.path("state/flume");
@@ -578,7 +578,7 @@ impl DriveStore for Mirror {
 
 #[tokio::test(start_paused = true)]
 async fn the_engines_scenarios_read_the_same_through_the_profile() {
-    // design 9: every event the engine commits in its scenarios of a
+    // Every event the engine commits in its scenarios of a
     // place's machine, its held state and its tidies committed through the
     // profile too, and each place it names read there as the fold reads it.
     use flume_conformance::engine;

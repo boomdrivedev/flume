@@ -177,8 +177,8 @@ impl Engine {
                 }
                 _ => {}
             }
-            // The tidy, an effect of the place begun before its first
-            // step, each step finding what is already gone (62; design 5).
+            // The tidy, an effect of the place begun before its first step,
+            // each step finding what is already gone.
             let Some(key) = self.tidy_effect(id) else {
                 return false;
             };
@@ -256,7 +256,7 @@ impl Engine {
         };
         // A place whose ends stand pending is tidied and kept in flume's
         // tables, removed only once none stands pending, so no pending end
-        // is left with no place to read it from (43, 62; weir I9).
+        // is left with no place to read it from.
         let kept = match read
             .as_ref()
             .map(|read| self.keep_for_ends(read, &over, &key))
@@ -269,11 +269,11 @@ impl Engine {
             None => None,
         };
         // A place tidied with an end pending is kept in flume's tables
-        // until none is; any other is removed now (43, 62).
+        // until none is; any other is removed now.
         let removed = kept.is_some() || self.remove_place(id);
         if removed {
-            // The tidy that keeps no place lets go of its ends'
-            // deliveries, every one delivered (62; weir 107).
+            // The tidy that keeps no place lets go of its ends' deliveries,
+            // every one delivered.
             if let (None, Some(read)) = (kept, &read) {
                 self.let_go_of(read);
             }
@@ -332,8 +332,7 @@ impl Engine {
         }
     }
 
-    /// The key of the place's tidy, begun now where none is open (62;
-    /// design 5).
+    /// The key of the place's tidy, begun now where none is open.
     fn tidy_effect(&self, id: &PlaceId) -> Option<String> {
         let held = self.held(id)?;
         let open = held

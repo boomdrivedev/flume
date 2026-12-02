@@ -5,12 +5,11 @@ use std::sync::Mutex;
 
 type Interleaved = Box<dyn FnOnce() + Send>;
 
-/// The store seam: each place's own folder by its id in flume's store,
-/// the files written into it and its materials, and the host's own
-/// documents in memory beside them, each written by compare-and-set, with
-/// hooks that run another act just before the next write of a host's
-/// document, as two commands acting at once do. It keeps no document of a
-/// place's state (design 10).
+/// The store seam: each place's own folder by its id in flume's store, the
+/// files written into it and its materials, and the host's own documents in
+/// memory beside them, each written by compare-and-set, with hooks that run
+/// another act just before the next write of a host's document, as two
+/// commands acting at once do. It keeps no document of a place's state.
 pub struct FakeStore {
     state: Mutex<StoreState>,
     /// Acts run once, just before the next write of a host's document is
@@ -31,7 +30,7 @@ struct StoreState {
     /// The files written into each place's folder, by path, each with its
     /// text and its mode, which go with the folder (196).
     files: BTreeMap<String, BTreeMap<String, (String, u32)>>,
-    /// Each place's materials, by their digest (design 2).
+    /// Each place's materials, by their digest.
     materials: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
     /// The host's own documents, by key (153).
     host: BTreeMap<HostKey, HostVersioned>,
@@ -119,10 +118,10 @@ impl FakeStore {
 }
 
 impl FakeStore {
-    /// Every document the store holds as it stands, past the log, each
-    /// as its text: the host's documents written as JSON, each line of
-    /// what a place made, each file written into a place's folder and each
-    /// material, for a scenario that reads what was kept (56, 221).
+    /// Every document the store holds as it stands, past the log, each as
+    /// its text: the host's documents written as JSON, each line of what a
+    /// place made, each file written into a place's folder and each
+    /// material, for a scenario that reads what was kept.
     pub fn every_text(&self) -> Vec<String> {
         let state = lock(&self.state);
         let mut texts: Vec<String> = vec![];

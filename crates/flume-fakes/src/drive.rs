@@ -16,10 +16,9 @@ thread_local! {
 
 /// Each fake drive store made on this thread from now mirrors each commit
 /// it takes to a store `make` gives it, and holds each place the commit
-/// names in that store equal to its own fold of the place; where `make`
-/// is none, none mirrors. A profile's test runs the engine's scenarios
-/// through it, so the profile's tables meet every event the engine makes
-/// (design 9).
+/// names in that store equal to its own fold of the place; where `make` is
+/// none, none mirrors. A profile's test runs the engine's scenarios through
+/// it, so the profile's tables meet every event the engine makes.
 pub fn mirror_with(make: Option<Mirrors>) {
     MIRRORS.with(|mirrors| *mirrors.borrow_mut() = make);
 }
@@ -33,14 +32,13 @@ pub fn mirrored() -> Vec<String> {
 /// The id of the store the fake is unless a test names another.
 const LOCAL: &str = "flume_local";
 
-/// The drive store seam: its events kept in order in memory, each place
-/// the one fold of its events, `HeldState::of`, each commit logged with
-/// the names of its events, and each event held to its version's JSON
-/// Schema by flume-events' check before a commit is taken. A test commits
-/// events to set a place up, scripts the next commit's refusal or every
-/// commit of a place's, makes the store unreadable, and reads back every
-/// commit, those refused among them
-/// (each-tool-keeps-its-own-store-for-each-drive,
+/// The drive store seam: its events kept in order in memory, each place the
+/// one fold of its events, `HeldState::of`, each commit logged with the
+/// names of its events, and each event held to its version's JSON Schema by
+/// flume-events' check before a commit is taken. A test commits events to
+/// set a place up, scripts the next commit's refusal or every commit of a
+/// place's, makes the store unreadable, and reads back every commit, those
+/// refused among them (each-tool-keeps-its-own-store-for-each-drive;
 /// each-place-is-a-state-machine-built-from-its-events).
 pub struct FakeDriveStore {
     id: String,

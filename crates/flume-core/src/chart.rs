@@ -243,9 +243,8 @@ impl Engine {
                 return (vec![], vec![]);
             }
             let turned = over && !chart.over;
-            // Submitted once no session of it is live (111); a role's run is
-            // done at its run's end, with no caller's word (114, 132;
-            // core.28).
+            // Submitted once no session of it is live; a role's run is done
+            // at its run's end, with no caller's word.
             let due = turned && held.place.materials.kind.lands;
             let done = turned && !due && held.role.is_some();
             let mut words = chart.words.clone();

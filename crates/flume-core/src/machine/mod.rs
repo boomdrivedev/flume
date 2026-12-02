@@ -1,11 +1,11 @@
 //! Each place as a state machine built from its events
-//! (each-place-is-a-state-machine-built-from-its-events; design 4): a
-//! request of a caller or an agent decided against the place's state,
-//! refused where no transition takes it and committed before anything
-//! acts on it; the reaction to the place's state, which commits what it
-//! reads of the world and begins each side effect the state calls for; a
-//! side effect run again where flume stopped before its outcome; and the
-//! answer of a request once its state stands.
+//! (each-place-is-a-state-machine-built-from-its-events): a request of a
+//! caller or an agent decided against the place's state, refused where no
+//! transition takes it and committed before anything acts on it; the
+//! reaction to the place's state, which commits what it reads of the world
+//! and begins each side effect the state calls for; a side effect run again
+//! where flume stopped before its outcome; and the answer of a request once
+//! its state stands.
 //!
 //! The machine's decisions are synchronous and read no seam: [`decide`]
 //! is the guard of a request against the place's state. The engine's step
@@ -26,7 +26,7 @@ use serde_json::Value;
 
 pub use flume_seams::Effect;
 
-/// A request of a caller or an agent, as its command asks it (design 4).
+/// A request of a caller or an agent, as its command asks it.
 #[derive(Clone, Debug)]
 pub enum Request {
     Launch(Box<Launch>),
@@ -95,7 +95,7 @@ pub enum Request {
 }
 
 /// A request with the id its command made, 32 hexadecimal digits from the
-/// system's random source (design 4, 8).
+/// system's random source.
 #[derive(Clone, Debug)]
 pub struct Asked {
     pub id: String,
@@ -103,7 +103,7 @@ pub struct Asked {
 }
 
 /// Why a request is refused: the words naming the place's state, and no
-/// event committed (design 4).
+/// event committed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused(pub String);
 
@@ -145,7 +145,7 @@ impl Request {
         }
     }
 
-    /// The name of the request's event and its own fields (design 3).
+    /// The name of the request's event and its own fields.
     fn event(&self, state: &HeldState) -> Option<Commit> {
         let stage = |index: Option<usize>| {
             index
@@ -211,7 +211,7 @@ pub enum Decided {
 /// already taken, so it answers as the first did; refused, naming the
 /// place's state, where no transition takes it; and otherwise its event,
 /// committed before anything acts on it
-/// (every-act-of-flume-is-safe-to-repeat; design 4).
+/// (every-act-of-flume-is-safe-to-repeat).
 pub fn decide(state: &HeldState, asked: &Asked) -> Result<Decided, Refused> {
     if state.holds_request(&asked.id) {
         return Ok(Decided::Taken);
@@ -274,10 +274,9 @@ pub fn decide(state: &HeldState, asked: &Asked) -> Result<Decided, Refused> {
     })
 }
 
-/// A side effect run once more, or run where its beginning stands: its
-/// key, and its outcome's event with its own facts, its failure's words
-/// where it failed; or a step of it, which leaves it open to run again
-/// (design 5).
+/// A side effect run once more, or run where its beginning stands: its key,
+/// and its outcome's event with its own facts, its failure's words where it
+/// failed; or a step of it, which leaves it open to run again.
 pub struct Outcome {
     pub key: String,
     pub commit: Commit,
@@ -365,8 +364,8 @@ impl Engine {
     /// Asks the request `asked` of the core: decided against its place's
     /// events, committed before anything acts on it, then acted on; a
     /// request whose id the place holds, or whose transition is taken,
-    /// answers as the first did with no event; a refused commit refuses
-    /// it, naming the store's words (design 4, 8).
+    /// answers as the first did with no event; a refused commit refuses it,
+    /// naming the store's words.
     pub fn ask(&self, asked: &Asked) -> Answer {
         if let Some(place) = asked.request.place() {
             let tidied = || {
@@ -478,7 +477,7 @@ impl Engine {
     }
 
     /// The answer of a request as its place's state stands now: what its
-    /// act answers once taken (design 4).
+    /// act answers once taken.
     pub fn answer_of(&self, request: &Request) -> Answer {
         match request.place() {
             Some(place) => match self.held(place) {
@@ -500,7 +499,7 @@ impl Engine {
     /// commits what it reads of the world and begins and runs each side
     /// effect the state calls for, and drives no merge queue a round, which
     /// the watch's settles and a caller's do; the keys of the effects left
-    /// open, which [`Engine::run_effect`] runs (design 4, 7).
+    /// open, which [`Engine::run_effect`] runs.
     pub fn react(&self, place: &PlaceId) -> Vec<String> {
         self.reacting
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -522,7 +521,7 @@ impl Engine {
     /// its worktree, a start whose agent the terminal holds under its
     /// identity, a submission the merge queue holds; its outcome, which
     /// [`Engine::conclude`] commits, or none where the effect is not open
-    /// (every-act-of-flume-is-safe-to-repeat; design 5).
+    /// (every-act-of-flume-is-safe-to-repeat).
     pub fn run_effect(&self, place: &PlaceId, key: &str) -> Option<Outcome> {
         let state = self.held(place)?;
         let OpenEffect { act, .. } = state.effects.get(key)?.clone();
@@ -646,9 +645,9 @@ impl Engine {
         })
     }
 
-    /// Commits the outcome of an effect, decided against the place's
-    /// state: nothing where the effect is not open, so an outcome is
-    /// committed once (design 4, 5).
+    /// Commits the outcome of an effect, decided against the place's state:
+    /// nothing where the effect is not open, so an outcome is committed
+    /// once.
     pub fn conclude(&self, place: &PlaceId, outcome: Outcome) -> bool {
         let act = self
             .held(place)
@@ -663,8 +662,7 @@ impl Engine {
     }
 }
 
-/// The answer of `request` once its state stands, as the engine reads it
-/// (design 4).
+/// The answer of `request` once its state stands, as the engine reads it.
 pub fn answer(engine: &Engine, request: &Request) -> Answer {
     engine.answer_of(request)
 }

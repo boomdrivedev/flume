@@ -147,9 +147,9 @@ impl LiveStoreDrive {
 }
 
 impl LiveStoreDrive {
-    /// The ids of the places each commit changed, whoever made it: one
-    /// list for each commit, the places whose tables it changed, in order
-    /// of their ids (design 7).
+    /// The ids of the places each commit changed, whoever made it: one list
+    /// for each commit, the places whose tables it changed, in order of
+    /// their ids.
     pub fn changes(&self) -> mpsc::UnboundedReceiver<Vec<String>> {
         let (changed, changes) = mpsc::unbounded_channel();
         let _ = self.asks.send(Ask::Subscribe(changed));
@@ -315,18 +315,18 @@ async fn commit(store: &Store, events: &[Event]) -> Result<(), String> {
 
 // ---- the store's tables, and what each event makes of them ----
 //
-// A place's whole state is in its tables, each part an event sets whole
-// one JSON column of its row: `places` its record and every part of it
-// but its stages, its ends, its side effects open and its requests, each
-// in a table of its own by the place and its key; `events` each of its
-// events in the order committed; `changes` a counter for each place, which
-// a commit of any of its events moves (design 9). Each materializer is a
-// pure function of its event, and gives each part as the fold gives it
-// (`HeldState::apply`): a launch's request makes the place once, a request
-// whose id the place holds, a side effect begun whose key is open and an
-// outcome whose key is not change nothing, a stage that enters a state
-// stands in it since the event, and a place's removal deletes its rows from
-// every table but `events`.
+// A place's whole state is in its tables, each part an event sets whole one
+// JSON column of its row: `places` its record and every part of it but its
+// stages, its ends, its side effects open and its requests, each in a table
+// of its own by the place and its key; `events` each of its events in the
+// order committed; `changes` a counter for each place, which a commit of
+// any of its events moves. Each materializer is a pure function of its
+// event, and gives each part as the fold gives it (`HeldState::apply`): a
+// launch's request makes the place once, a request whose id the place
+// holds, a side effect begun whose key is open and an outcome whose key is
+// not change nothing, a stage that enters a state stands in it since the
+// event, and a place's removal deletes its rows from every table but
+// `events`.
 
 fn places_table() -> Table {
     let json = |name: &str| Column::text(name);
@@ -507,7 +507,7 @@ fn invalid(error: impl std::fmt::Display) -> MaterializeError {
 }
 
 /// Whether the event `name` is a side effect's outcome, which names its
-/// effect's key (design 3).
+/// effect's key.
 fn outcome(name: &str) -> bool {
     matches!(
         name,
@@ -536,8 +536,8 @@ struct Seq {
     client: i64,
 }
 
-/// The statements the place event `event`, committed as `log`, makes of
-/// the tables: a pure function of the event (design 9).
+/// The statements the place event `event`, committed as `log`, makes of the
+/// tables: a pure function of the event.
 fn place_statements(event: &Event, log: Seq) -> Made {
     let name = event.name();
     let args = event.json();
@@ -739,7 +739,7 @@ fn plain(value: &Value) -> SqlValue {
 /// The statements that take each step of `ops`, an event's meaning, on
 /// the tables of the place `place`, under `guard`, `at` the event's time
 /// and `log` where it stands in the order committed: the same steps the
-/// fold takes (`flume_seams::Op`, design 9).
+/// fold takes (`flume_seams::Op`).
 fn ops_statements(
     ops: &[Op],
     place: &str,
@@ -1000,7 +1000,7 @@ macro_rules! place_events {
 
 /// The schema of flume's store as LiveStore keeps it: the generated event
 /// of each version, its tables, and the materializer of each event, each
-/// giving what the fold gives for it (design 9).
+/// giving what the fold gives for it.
 pub fn schema() -> Arc<Schema> {
     use flume_events::v1;
     let builder = Schema::builder()
@@ -1342,7 +1342,7 @@ fn events(store: &Store, id: &str) -> Result<Vec<Event>, String> {
 }
 
 /// Tells `changed` the ids of the places each commit changed, by the
-/// store's subscription to each place's change counter (design 7).
+/// store's subscription to each place's change counter.
 fn watch(store: &Store, changed: mpsc::UnboundedSender<Vec<String>>) {
     let mut stream = store.subscribe_stream(
         &changes_table(),

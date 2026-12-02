@@ -369,7 +369,7 @@ mod tests {
 
     #[test]
     fn no_value_is_read_or_checked() {
-        // design 7: the credential check is the core's, after the reserved
+        // The credential check is the core's, after the reserved
         // keys are out; the reader takes every value as written.
         let token = format!("ghp_{}", "a1B2c3D4e5F6g7H8i9J0");
         let read = programs(

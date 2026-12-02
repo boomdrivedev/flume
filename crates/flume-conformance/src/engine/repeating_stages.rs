@@ -483,7 +483,7 @@ fn notes_never_read(_: &()) -> Outcome {
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     // The tidied place goes, its folder with it, once no end of it stands
-    // pending (43, 62).
+    // pending.
     world.confirm_all();
     world.engine().settle(None);
     ensure!(

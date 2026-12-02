@@ -1,6 +1,6 @@
 //! The fold of a place's events, as units: each event's meaning by its
 //! name, from its own facts, each event held to its JSON Schema as the
-//! store holds it (design 1, 3, 5).
+//! store holds it.
 
 use crate::round_trip::held;
 use crate::*;
@@ -161,7 +161,7 @@ fn on_code(more: Value) -> Value {
 fn the_fold_makes_a_place_from_its_launch() {
     // The launch's request makes the place making, by the command named,
     // with its record, its priority, its bound, its trace and its holds,
-    // each stage not reached (design 1).
+    // each stage not reached.
     let asked = HeldState::of(&[launch()]).expect("a place");
     assert_eq!(
         asked.phase,

@@ -88,7 +88,7 @@ impl PromptPart {
 /// how many times it was sent and when it was received (38).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Prompt {
-    /// Its text, a material (design 2).
+    /// Its text, a material.
     pub text: crate::Material<String>,
     /// The start carried it in the agent's command (38).
     pub carried: bool,

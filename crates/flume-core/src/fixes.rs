@@ -193,8 +193,7 @@ pub fn cause_words(cause: &FixCause) -> &'static str {
     }
 }
 
-/// What a base place's state `held` calls for of the fix `found`
-/// launches (23, 130, 203; core.17).
+/// What a base place's state `held` calls for of the fix `found` launches.
 pub(crate) enum FixPlan {
     /// Nothing: a fix of the same cause was launched, or one is live,
     /// which leaves the base place waiting on it.
@@ -207,11 +206,11 @@ pub(crate) enum FixPlan {
 }
 
 /// The fix `found` launches, read from the base place's state `held`:
-/// nothing where a fix of the same cause was launched, or one is live;
-/// past the kind's bound, `limit` where it gives none, the words the base
-/// place waits on its caller with; and otherwise the fix, its number the
-/// next from 1, named `<name>-<n>`, at the place `place_of` gives that
-/// name, with its cause and `now` (23, 130, 203; core.17).
+/// nothing where a fix of the same cause was launched, or one is live; past
+/// the kind's bound, `limit` where it gives none, the words the base place
+/// waits on its caller with; and otherwise the fix, its number the next
+/// from 1, named `<name>-<n>`, at the place `place_of` gives that name,
+/// with its cause and `now`.
 pub(crate) fn plan(
     held: &HeldState,
     found: &Found,
@@ -292,7 +291,7 @@ impl Engine {
             .into_iter()
             .find(|held| {
                 // A place whose make failed is gone since no time: it never
-                // stood (2, 76).
+                // stood.
                 !matches!(
                     held.phase,
                     Phase::Tidied { .. } | Phase::Gone { at: None, .. }
@@ -367,7 +366,7 @@ impl Engine {
             .map(|(key, _)| key.clone());
         let launched = self.make_place(&launch, None, Some(&fix_of), None);
         // A launch refused because the fix's place now stands takes that
-        // place as the fix (203; design 5).
+        // place as the fix.
         let reason = match launched {
             Ok(_) => None,
             Err(_) if self.fix_standing(base, number).is_some() => None,
@@ -465,7 +464,7 @@ impl Engine {
 }
 
 /// The `EffectBegun` of the base place's fix `fix`: its act `launch-fix`,
-/// its number and its name, and the fix written live (203; design 3).
+/// its number and its name, and the fix written live.
 pub(crate) fn fix_begun(fix: &BaseFix) -> Commit {
     Commit::of("v1.EffectBegun")
         .with(

@@ -139,7 +139,7 @@ fn stands(claim: &DeliveryClaim, owing: &Owing) -> bool {
 }
 
 /// What `documents` hold back from a recipient's batch: each end's notice
-/// claimed on its place (43, 75).
+/// claimed on its place.
 fn held_back(documents: &[HeldState]) -> HeldBack {
     let mut held_back = HeldBack::new();
     for held in documents {

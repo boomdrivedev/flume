@@ -188,13 +188,12 @@ std::thread_local! {
 }
 
 /// Each act's telemetry whose answer is not yet written, by its request's
-/// id, sent once it is (216).
+/// id, sent once it is.
 static AWAITING: Mutex<Vec<(String, Arc<Held>)>> = Mutex::new(Vec::new());
 
 /// Runs a caller's act under its request `request` in flume host, its
 /// signals held apart, chosen as flume host's own from `table` and its own
-/// environment, and kept to send once the act's answer is written (216;
-/// design 8).
+/// environment, and kept to send once the act's answer is written.
 pub fn for_act<T>(request: &str, table: Option<&TelemetryTable>, act: impl FnOnce() -> T) -> T {
     /// Gives the thread back the telemetry it had, as the act ends or
     /// panics.
@@ -213,8 +212,8 @@ pub fn for_act<T>(request: &str, table: Option<&TelemetryTable>, act: impl FnOnc
     done
 }
 
-/// Sends what the act under `request` held, once its answer is written,
-/// and then what flume host held while any act's answer waited (216).
+/// Sends what the act under `request` held, once its answer is written, and
+/// then what flume host held while any act's answer waited.
 pub fn answered(request: &str) {
     let theirs: Vec<Arc<Held>> = {
         let mut awaiting = lock(&AWAITING);
@@ -237,7 +236,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// The command's telemetry, chosen at its first asking from `table` and
 /// this process's environment as it stands then, and the same at every
 /// later asking; a caller's act's own where this thread runs one in flume
-/// host (216; design 4).
+/// host.
 pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
     if let Some(act) = ACT.with(|act| act.borrow().clone()) {
         return act;
@@ -260,7 +259,7 @@ pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
 /// silent and nothing kept (216; core.13).
 pub fn finish() {
     // No signal goes while an act's answer is not yet written; the last
-    // answer written sends what waited (216).
+    // answer written sends what waited.
     if !lock(&AWAITING).is_empty() {
         return;
     }

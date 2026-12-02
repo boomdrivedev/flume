@@ -26,9 +26,9 @@ const STEPS: usize = 64;
 /// version moved.
 const TRIES: usize = 8;
 
-/// A round of settles over the host: the places it settles, each in its
-/// own task, the places it reads for a wake alone, and the watch it keeps,
-/// where it is a watch's (design 7).
+/// A round of settles over the host: the places it settles, each in its own
+/// task, the places it reads for a wake alone, and the watch it keeps,
+/// where it is a watch's.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Round {
     pub places: Vec<PlaceId>,
@@ -57,15 +57,13 @@ impl Engine {
     /// Settles the places where something is pending as a caller's watch
     /// over the host, whose bound is `bound`: the host's watch written
     /// first, when this settle began, its bound and this command, by
-    /// compare-and-set; then the places where something is pending
-    /// settled and the stages waiting for room started, and the host's
-    /// reading handed on; and when the settle ended written last, only
-    /// where the watch held is still this settle's (220, 225; core.62). A
-    /// caller keeps watch while its newest such settle runs and until
-    /// twice its bound after it ended, or after it began where its command
-    /// died with no end; the watch is renewed by that settle alone and
-    /// decides nothing of what it does (46, 119, 120, 208; core.13,
-    /// core.16).
+    /// compare-and-set; then the places where something is pending settled
+    /// and the stages waiting for room started, and the host's reading
+    /// handed on; and when the settle ended written last, only where the
+    /// watch held is still this settle's. A caller keeps watch while its
+    /// newest such settle runs and until twice its bound after it ended, or
+    /// after it began where its command died with no end; the watch is
+    /// renewed by that settle alone and decides nothing of what it does.
     pub fn settle_every(&self, bound: Seconds) -> Answer {
         self.round(Some(bound))
     }
@@ -87,10 +85,10 @@ impl Engine {
     }
 
     /// Begins a round of settles over the host: a watch's, whose bound is
-    /// `bound`, its watch written first, over the places where something
-    /// is pending; else a settle of every place. The places it settles,
-    /// each in its own task, and what it does once for the host after
-    /// them; refused where the bound is 0 (design 7).
+    /// `bound`, its watch written first, over the places where something is
+    /// pending; else a settle of every place. The places it settles, each
+    /// in its own task, and what it does once for the host after them;
+    /// refused where the bound is 0.
     pub fn round_begun(&self, bound: Option<Seconds>) -> Result<Round, Box<Answer>> {
         let Some(bound) = bound else {
             return Ok(Round {
@@ -134,17 +132,17 @@ impl Engine {
     }
 
     /// The settle of the place `id` in a round, run in the place's own
-    /// task (design 7).
+    /// task.
     pub fn settle_in_round(&self, id: &PlaceId) -> Tidied {
         self.settle_place(id)
     }
 
     /// Ends the round `round`, whose places' settles tidied `tidy`: what a
-    /// round does once for the host after its places, and, for a watch,
-    /// the stages waiting for room started first and then the wake step
-    /// of each place it did not read whose end stands pending for a role's
-    /// address nothing handed it to, the host's reading handed on and the
-    /// watch's end written (43, 132, 220, 225; core.28).
+    /// round does once for the host after its places, and, for a watch, the
+    /// stages waiting for room started first and then the wake step of each
+    /// place it did not read whose end stands pending for a role's address
+    /// nothing handed it to, the host's reading handed on and the watch's
+    /// end written.
     pub fn round_ended(&self, round: &Round, tidy: Tidied) -> Answer {
         let Some(watched) = &round.watched else {
             self.settle_host();

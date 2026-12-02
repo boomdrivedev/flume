@@ -1,22 +1,20 @@
-//! The store profile over the host's state directory (C.7; design 10).
-//! A place's state is its events in flume's store, and this profile keeps
-//! no document of a place: it keeps each place's own folder,
-//! `$XDG_STATE_HOME/flume/places/<id>/` by the place's id in flume's
-//! store, readable by the host's user alone (128). Its materials lie in
-//! `materials/<sha256>`, each written beside and renamed over and read
-//! back only where its bytes give its digest (design 2); the lines of
-//! `made.jsonl` a stage's run wrote lie there too (129). The folder goes
-//! with the place's removal from flume's store (62). The host's own
-//! documents lie beside the places, an account's spent time at
-//! `accounts/<pool>/<account>.json`, an intent's affinity at
-//! `intents/<digest>.json`, the host's watch at `watch.json` and the
-//! host's deliveries, weir's records as its JSON spells them, at
-//! `deliveries.json`, each written whole the same way under its own lock,
-//! readable by the host's user alone (43, 153, 208, C.7; weir 112). A
-//! file an agent's command lists is written into the place's folder
-//! whole, beside and renamed over, readable by the host's user alone, and
-//! goes with the folder (196). Nothing is written
-//! into a repository (104, core.16).
+//! The store profile over the host's state directory. A place's state is
+//! its events in flume's store, and this profile keeps no document of a
+//! place: it keeps each place's own folder,
+//! `$XDG_STATE_HOME/flume/places/<id>/` by the place's id in flume's store,
+//! readable by the host's user alone. Its materials lie in
+//! `materials/<sha256>`, each written beside and renamed over and read back
+//! only where its bytes give its digest; the lines of `made.jsonl` a
+//! stage's run wrote lie there too. The folder goes with the place's
+//! removal from flume's store. The host's own documents lie beside the
+//! places, an account's spent time at `accounts/<pool>/<account>.json`, an
+//! intent's affinity at `intents/<digest>.json`, the host's watch at
+//! `watch.json` and the host's deliveries, weir's records as its JSON
+//! spells them, at `deliveries.json`, each written whole the same way under
+//! its own lock, readable by the host's user alone. A file an agent's
+//! command lists is written into the place's folder whole, beside and
+//! renamed over, readable by the host's user alone, and goes with the
+//! folder. Nothing is written into a repository.
 
 use flume_seams::{
     digest_of, is_digest, HostDocument, HostKey, HostVersioned, Store, Written, MADE,
@@ -57,7 +55,7 @@ impl StateDir {
     }
 
     /// The place's own folder made where it stands not, readable by the
-    /// host's user alone (128).
+    /// host's user alone.
     fn made_folder(&self, place: &str) -> std::io::Result<PathBuf> {
         let folder = self.folder_path(place);
         fs::DirBuilder::new()
@@ -118,7 +116,7 @@ impl StateDir {
             return Written::Moved;
         };
         // A launch's settings hold their environment's values, so the
-        // document is the host's user's alone (32).
+        // document is the host's user's alone.
         if written_whole(directory, &format!("{name}.json"), text.as_bytes()).is_err() {
             return Written::Moved;
         }
@@ -127,12 +125,12 @@ impl StateDir {
     }
 }
 
-/// The folder of a place's materials, inside its own folder (design 2).
+/// The folder of a place's materials, inside its own folder.
 const MATERIALS: &str = "materials";
 
-/// `bytes` written whole as `name` in `directory`: beside, readable by
-/// the host's user alone, and renamed over, so writing it again is the
-/// same act (196; design 2).
+/// `bytes` written whole as `name` in `directory`: beside, readable by the
+/// host's user alone, and renamed over, so writing it again is the same
+/// act.
 fn written_whole(directory: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
     let mut temporary = temporary_in(directory, name)?;
     temporary.write_all(bytes)?;
