@@ -206,7 +206,7 @@ fn key(folder: &Path) -> String {
 }
 
 /// The words a client gives where no flume host answers on `socket`.
-fn unanswered(socket: &Path, error: impl std::fmt::Display) -> String {
+pub(crate) fn unanswered(socket: &Path, error: impl std::fmt::Display) -> String {
     format!(
         "flume host answers on no socket at {} ({error}); the host's service manager runs flume host",
         socket.display()
@@ -217,11 +217,22 @@ fn unanswered(socket: &Path, error: impl std::fmt::Display) -> String {
 /// answer's JSON as `flume --json status` prints it, or the words saying
 /// why none came. It builds no core and starts no process.
 pub fn status_at(socket: &Path, asked: &Asked) -> Result<String, String> {
-    let answer = ask_at(socket, &Ask::Status(asked.clone()))?;
+    status_on(connected_at(socket)?, asked)
+}
+
+/// [`status_at`] over the connection `stream`.
+fn status_on(stream: std::os::unix::net::UnixStream, asked: &Asked) -> Result<String, String> {
+    let answer = ask_on(stream, &Ask::Status(asked.clone()))?;
     answer
         .get("document")
         .map(Value::to_string)
         .ok_or_else(|| format!("flume host gave no document: {answer}"))
+}
+
+/// A connection to the flume host answering on `socket`, or the words
+/// saying why none answers.
+fn connected_at(socket: &Path) -> Result<std::os::unix::net::UnixStream, String> {
+    std::os::unix::net::UnixStream::connect(socket).map_err(|error| unanswered(socket, error))
 }
 
 /// Asks the flume host answering on `socket` for flume's store: its
@@ -229,16 +240,22 @@ pub fn status_at(socket: &Path, asked: &Asked) -> Result<String, String> {
 /// none came. It builds no core and opens no store
 /// (reads-go-through-the-resident).
 pub fn store_at(socket: &Path) -> Result<String, String> {
-    let answer = ask_at(socket, &Ask::Store)?;
+    store_on(connected_at(socket)?)
+}
+
+/// [`store_at`] over the connection `stream`.
+fn store_on(stream: std::os::unix::net::UnixStream) -> Result<String, String> {
+    let answer = ask_on(stream, &Ask::Store)?;
     answer
         .get("document")
         .map(Value::to_string)
         .ok_or_else(|| format!("flume host gave no document: {answer}"))
 }
 
-/// flume's store, from this host's flume host.
+/// flume's store, from this host's flume host, started on a bare install
+/// where none answers (the-service-manager-starts-each-resident).
 pub fn store() -> Result<String, String> {
-    socket().and_then(|socket| store_at(&socket))
+    crate::reach::connect(crate::reach::Starts::OnABareInstall).and_then(store_on)
 }
 
 /// Asks the flume host answering on `socket` to settle the place
@@ -246,7 +263,12 @@ pub fn store() -> Result<String, String> {
 /// waits for no settle, builds no core and starts no process
 /// (nothing-detached).
 pub fn settle_at(socket: &Path, settling: &Settling) -> Result<(), String> {
-    let answer = ask_at(socket, &Ask::Settle(settling.clone()))?;
+    settle_on(connected_at(socket)?, settling)
+}
+
+/// [`settle_at`] over the connection `stream`.
+fn settle_on(stream: std::os::unix::net::UnixStream, settling: &Settling) -> Result<(), String> {
+    let answer = ask_on(stream, &Ask::Settle(settling.clone()))?;
     match answer.get("taken") {
         Some(Value::Bool(true)) => Ok(()),
         _ => Err(format!("flume host did not take the settle: {answer}")),
@@ -254,9 +276,11 @@ pub fn settle_at(socket: &Path, settling: &Settling) -> Result<(), String> {
 }
 
 /// Asks this host's flume host to settle the place `settling` names; the
-/// words saying why it did not take the ask.
+/// words saying why it did not take the ask. An agent's quiet asks it, so
+/// it starts no flume host where none answers.
 pub fn settle(settling: &Settling) -> Result<(), String> {
-    socket().and_then(|socket| settle_at(&socket, settling))
+    crate::reach::connect(crate::reach::Starts::Never)
+        .and_then(|stream| settle_on(stream, settling))
 }
 
 /// How long a hook of flume's plugins waits for its act's answer: under
@@ -273,7 +297,17 @@ pub fn act_at(
     acting: &Acting,
     within: Option<Duration>,
 ) -> Result<Value, Unanswered> {
-    let (mut lines, writer) = acted_at(socket, acting)?;
+    let stream = connected_at(socket).map_err(Unanswered::NoHost)?;
+    act_on(stream, acting, within)
+}
+
+/// [`act_at`] over the connection `stream`.
+fn act_on(
+    stream: std::os::unix::net::UnixStream,
+    acting: &Acting,
+    within: Option<Duration>,
+) -> Result<Value, Unanswered> {
+    let (mut lines, writer) = acted_on(stream, acting)?;
     writer
         .set_read_timeout(within)
         .map_err(|error| Unanswered::Lost(format!("bounding the read: {error}")))?;
@@ -295,17 +329,38 @@ pub fn act_at(
 }
 
 /// The command's act `acting`, asked of this host's flume host, its
-/// answer read within `within` where it gives one.
-pub fn act(acting: &Acting, within: Option<Duration>) -> Result<Value, Unanswered> {
-    let socket = socket().map_err(Unanswered::NoHost)?;
-    act_at(&socket, acting, within)
+/// answer read within `within` where it gives one; flume host started
+/// where none answers as `starts` allows.
+pub fn act(
+    acting: &Acting,
+    within: Option<Duration>,
+    starts: crate::reach::Starts,
+) -> Result<Value, Unanswered> {
+    let stream = crate::reach::connect(starts).map_err(Unanswered::NoHost)?;
+    act_on(stream, acting, within)
 }
 
-/// The connection to the flume host answering on `socket` once its hello is
-/// read and the act `acting` is asked, its lines and its writer, with no
-/// bound on the read, for an act that holds it.
-pub fn acted_at(
-    socket: &Path,
+/// The connection to this host's flume host, started where none answers as
+/// `starts` allows, once its hello is read and the act `acting` is asked,
+/// its lines and its writer, with no bound on the read, for an act that
+/// holds it.
+pub fn acted(
+    acting: &Acting,
+    starts: crate::reach::Starts,
+) -> Result<
+    (
+        std::io::Lines<std::io::BufReader<std::os::unix::net::UnixStream>>,
+        std::os::unix::net::UnixStream,
+    ),
+    Unanswered,
+> {
+    let stream = crate::reach::connect(starts).map_err(Unanswered::NoHost)?;
+    acted_on(stream, acting)
+}
+
+/// [`acted`] over the connection `stream`.
+fn acted_on(
+    stream: std::os::unix::net::UnixStream,
     acting: &Acting,
 ) -> Result<
     (
@@ -315,8 +370,6 @@ pub fn acted_at(
     Unanswered,
 > {
     use std::io::{BufRead, Write};
-    let stream = std::os::unix::net::UnixStream::connect(socket)
-        .map_err(|error| Unanswered::NoHost(unanswered(socket, error)))?;
     let mut writer = stream
         .try_clone()
         .map_err(|error| Unanswered::NoHost(format!("asking flume host: {error}")))?;
@@ -354,13 +407,11 @@ pub fn acted_at(
     Ok((lines, writer))
 }
 
-/// Says the hello to the flume host answering on `socket`, asks `ask`,
-/// and gives the first line of its answer; the words saying why none came,
-/// or its refusal.
-fn ask_at(socket: &Path, ask: &Ask) -> Result<Value, String> {
+/// Says the hello to the flume host on the connection `stream`, asks
+/// `ask`, and gives the first line of its answer; the words saying why
+/// none came, or its refusal.
+fn ask_on(stream: std::os::unix::net::UnixStream, ask: &Ask) -> Result<Value, String> {
     use std::io::{BufRead, Write};
-    let stream =
-        std::os::unix::net::UnixStream::connect(socket).map_err(|e| unanswered(socket, e))?;
     stream
         .set_read_timeout(Some(WITHIN))
         .and_then(|()| stream.set_write_timeout(Some(WITHIN)))
@@ -396,10 +447,12 @@ fn ask_at(socket: &Path, ask: &Ask) -> Result<Value, String> {
     Ok(answer)
 }
 
-/// The status `asked` names, from this host's flume host: its answer, or
-/// the refusal naming why none came.
+/// The status `asked` names, from this host's flume host, started on a
+/// bare install where none answers: its answer, or the refusal naming why
+/// none came.
 pub fn status(asked: &Asked) -> Answer {
-    let read = socket().and_then(|socket| status_at(&socket, asked));
+    let read = crate::reach::connect(crate::reach::Starts::OnABareInstall)
+        .and_then(|stream| status_on(stream, asked));
     match read.and_then(|json| {
         serde_json::from_str::<Answer>(&json)
             .map_err(|error| format!("flume host's answer, {json}, is not flume's: {error}"))

@@ -440,6 +440,11 @@ fn stand_in_flume() {
     std::process::exit(i32::from(outcome.code));
 }
 
+/// The managed layer each scratch host starts with: its flume host is the
+/// test's, run as a host's service manager runs it, so a command that finds
+/// none starts none (the-service-manager-starts-each-resident).
+const MANAGED: &str = "[host]\nmanaged = true\n";
+
 /// One host's scratch: flume's state, its configuration, a home, and
 /// its resident once a command asks status, run as the stand-in flume
 /// (flume-host-serves-status-and-its-subscription-on-its-socket).
@@ -472,11 +477,50 @@ impl Host {
         for dir in ["state", "config/flume", "home"] {
             std::fs::create_dir_all(scratch.path(dir)).expect("the host's directory");
         }
+        std::fs::write(scratch.path("config/flume/config.toml"), MANAGED)
+            .expect("the configuration");
         Host {
             scratch,
             user: common::resident::user_scratch(),
             resident: std::cell::RefCell::new(None),
         }
+    }
+
+    /// A scratch host on a bare install: its settings say nothing of
+    /// `managed`, so the first command that finds no flume host starts one.
+    fn bare(label: &str) -> Host {
+        let host = Host::new(label);
+        std::fs::remove_file(host.scratch.path("config/flume/config.toml"))
+            .expect("the configuration taken away");
+        host
+    }
+
+    /// flume's own binary run with `words` in the scratch's root, starting
+    /// no resident of the test's first.
+    fn alone(&self, words: &[&str]) -> Ran {
+        let output = self
+            .command(
+                Path::new(env!("CARGO_BIN_EXE_flume")),
+                &self.scratch.root,
+                &[],
+            )
+            .args(words)
+            .output()
+            .expect("flume runs");
+        Ran {
+            text: String::from_utf8_lossy(&output.stdout).into_owned(),
+            code: output.status.code().unwrap_or(-1),
+        }
+    }
+
+    /// The socket flume host answers on for this host, where one is there.
+    fn socket(&self) -> Option<PathBuf> {
+        std::fs::read_dir(&self.user)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|ext| ext == "sock"))
     }
 
     /// The host's resident, started where none runs yet, with `env` over
@@ -526,10 +570,13 @@ impl Host {
         git_worktree::location(repository, place, Some(&self.data())).expect("the place's location")
     }
 
-    /// Writes the host's configuration.
+    /// Writes the host's configuration, its flume host the test's.
     fn configure(&self, text: &str) {
-        std::fs::write(self.scratch.path("config/flume/config.toml"), text)
-            .expect("the configuration");
+        std::fs::write(
+            self.scratch.path("config/flume/config.toml"),
+            format!("{MANAGED}\n{text}"),
+        )
+        .expect("the configuration");
     }
 
     /// Writes the host's local layer, `config.local.toml` (C.7).
@@ -619,8 +666,8 @@ impl Host {
         StateDir::at(self.state()).folder(&id)
     }
 
-    /// `over` asked of the core over this host's state and flume's store,
-    /// as its flume host builds it with the stand-ins, once that flume
+    /// `over` asked of the core over this host's state, its configuration
+    /// and flume's store, as its flume host builds it with the stand-ins, once that flume
     /// host has stopped, so the test leads the store meanwhile.
     fn with_core<T: Send>(&self, over: impl FnOnce(&flume_core::Engine) -> T + Send) -> T {
         self.resident.borrow_mut().take();
@@ -641,9 +688,14 @@ impl Host {
             ))
             .expect("flume's store opens");
         let home = self.home().to_string_lossy().into_owned();
+        let config = HostConfig::read_layers(
+            &self.scratch.path("config/flume/config.toml"),
+            &self.scratch.path("config/flume/config.local.toml"),
+        )
+        .expect("the host's configuration");
         let core = core_with(
             &self.state(),
-            HostConfig::default(),
+            config,
             flume::host::recipient(),
             Arc::new(StandIn(
                 BuiltIn::with_login(&[("HOME", &home)]).over(&self.state()),
@@ -2055,10 +2107,11 @@ fn a_retry_through_flume_host() {
 
 #[test]
 fn a_launch_with_no_flume_host_is_refused() {
-    // The command-line spec's "A launch with no flume host": refused
-    // naming the socket and the service manager, with the exit status
-    // gives for the same refusal, no worktree, branch or store's folder
-    // made.
+    // The command-line spec's "A launch where the service manager keeps
+    // flume host": the host's settings say `[host] managed = true`, so it
+    // is refused naming the socket and the service manager, with the exit
+    // status gives for the same refusal, no worktree, branch or store's
+    // folder made, and no flume host started.
     let host = Host::new("launch-alone");
     std::fs::create_dir_all(host.state()).expect("flume's state folder");
     let repository = repository("launch-alone", None);
@@ -2096,6 +2149,192 @@ fn a_launch_with_no_flume_host_is_refused() {
     assert!(
         !host.state().join("stores").exists(),
         "a store's folder was made"
+    );
+    assert!(
+        !host.state().join("host.log").exists() && host.socket().is_none(),
+        "a flume host was started"
+    );
+}
+
+/// The flume host a command started on a scratch host, by the pid its
+/// hello names, ended with a SIGTERM at its drop and waited for, so the
+/// test leaks no process (nothing-detached).
+struct Started(i32);
+
+impl Started {
+    /// The flume host answering on `host`'s socket.
+    fn of(host: &Host) -> Started {
+        Started(Started::pid(host))
+    }
+
+    /// The pid that the flume host answering on `host`'s socket names in
+    /// its hello.
+    fn pid(host: &Host) -> i32 {
+        use std::io::BufRead;
+        let socket = host.socket().expect("flume host's socket");
+        let mut stream =
+            std::os::unix::net::UnixStream::connect(&socket).expect("flume host answers");
+        writeln!(stream, "{}", json!({ "hello": "test/0" })).expect("the hello");
+        let mut line = String::new();
+        std::io::BufReader::new(&stream)
+            .read_line(&mut line)
+            .expect("flume host's hello");
+        let hello: Value = serde_json::from_str(&line).expect("the hello's JSON");
+        i32::try_from(hello["pid"].as_u64().expect("the hello's pid")).expect("a pid")
+    }
+
+    /// Whether its process still runs.
+    fn runs(&self) -> bool {
+        // SAFETY: a signal of 0 to a pid only asks whether it runs.
+        unsafe { nix::libc::kill(self.0, 0) == 0 }
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        // SAFETY: a signal to the flume host the test's command started.
+        unsafe {
+            nix::libc::kill(self.0, nix::libc::SIGTERM);
+        }
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while self.runs() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if self.runs() {
+            // SAFETY: as above.
+            unsafe {
+                nix::libc::kill(self.0, nix::libc::SIGKILL);
+            }
+            if !std::thread::panicking() {
+                panic!(
+                    "the flume host a command started did not end within a minute of its SIGTERM"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_first_command_on_a_bare_install_starts_flume_host() {
+    // The command-line spec's "The first command on a bare install": the
+    // host's settings say nothing of `managed`, so `flume status` starts
+    // flume host and is answered by it, and the next command by the same
+    // flume host (the-service-manager-starts-each-resident).
+    let host = Host::bare("bare-first");
+    let first = host.alone(&["status", "--json"]);
+    let started = host.socket().map(|_| Started::of(&host));
+    assert_eq!(first.code, 0, "{}", first.text);
+    assert!(first.answer().refusal().is_none(), "{}", first.text);
+    let started = started.expect("flume host answers");
+    assert!(
+        host.state().join("host.log").is_file(),
+        "flume host's log is not in flume's state folder"
+    );
+    let second = host.alone(&["status", "--json"]);
+    assert_eq!(second.code, 0, "{}", second.text);
+    assert_eq!(
+        Started::pid(&host),
+        started.0,
+        "another flume host answered the next command"
+    );
+    assert!(
+        !host.state().join("host.log.1").exists(),
+        "a second flume host was started"
+    );
+}
+
+#[test]
+fn two_commands_at_once_on_a_bare_install_start_one_flume_host() {
+    // The command-line spec's "Two commands at once on a bare install":
+    // they take the start lock in turn, so the second finds the first's
+    // flume host answering and starts none.
+    let host = Host::bare("bare-two");
+    let asked = || {
+        host.command(
+            Path::new(env!("CARGO_BIN_EXE_flume")),
+            &host.scratch.root,
+            &[],
+        )
+        .args(["status", "--json"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("flume runs")
+    };
+    let (one, two) = (asked(), asked());
+    let one = one.wait_with_output().expect("the first command ends");
+    let two = two.wait_with_output().expect("the second command ends");
+    let started = host.socket().map(|_| Started::of(&host));
+    for output in [&one, &two] {
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+    assert!(started.is_some(), "no flume host answers");
+    assert!(
+        !host.state().join("host.log.1").exists(),
+        "two flume hosts were started"
+    );
+}
+
+#[test]
+fn a_flume_host_that_ends_at_its_start_refuses_its_command() {
+    // The command-line spec's "A flume host that ends at its start":
+    // another process holds the store's folder, so the flume host a
+    // command starts on a bare install ends at its start, and the command
+    // is refused naming flume host's log and what it said.
+    use std::os::fd::AsRawFd as _;
+    let host = Host::bare("bare-ends");
+    let folder = host.state().join("stores/flume_local");
+    std::fs::create_dir_all(&folder).expect("the store's folder");
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(folder.join("leader.lock"))
+        .expect("the store's lock");
+    // SAFETY: flock on a descriptor this test holds open.
+    assert_eq!(
+        unsafe { libc_flock(lock.as_raw_fd()) },
+        0,
+        "the test takes the store's lock"
+    );
+    let ran = host.alone(&["status", "--json"]);
+    let reason = ran.answer().refusal().expect("a refusal").to_string();
+    let log = host.state().join("host.log");
+    assert!(
+        reason.contains(&log.display().to_string())
+            && reason.contains("ended at its start")
+            && reason.contains(&folder.display().to_string()),
+        "{reason}"
+    );
+    assert_ne!(ran.code, 0);
+    assert!(host.socket().is_none(), "flume host left a socket");
+    drop(lock);
+}
+
+#[test]
+fn managed_is_read_alone_beside_a_table_flume_refuses() {
+    // The host-configuration spec's "Managed beside a table flume
+    // refuses": the managed layer says `[host] managed = true` beside a
+    // `[roles]` table, so a command that finds no flume host reads that
+    // the service manager keeps it, is refused naming it, and starts none.
+    let host = Host::new("managed-alone");
+    host.configure("[roles]\nplanner = \"x\"\n");
+    std::fs::create_dir_all(host.state()).expect("flume's state folder");
+    let ran = host.alone(&["status", "--json"]);
+    let reason = ran.answer().refusal().expect("a refusal").to_string();
+    assert!(
+        reason.contains(".sock")
+            && reason.contains("service manager")
+            && reason.contains("[host] managed"),
+        "{reason}"
+    );
+    assert!(
+        !host.state().join("host.log").exists() && host.socket().is_none(),
+        "a flume host was started"
     );
 }
 

@@ -62,7 +62,7 @@ pub struct RealHost {
 /// The variables of the host user's own a login shell starts from, all
 /// else cleared, so nothing of the calling command's session reaches the
 /// login environment (29).
-const LOGIN_NAMES: [&str; 6] = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG"];
+pub(crate) const LOGIN_NAMES: [&str; 6] = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG"];
 
 /// The variable a caller names a launch's default recipient in (7).
 pub const RECIPIENT: &str = "FLUME_RECIPIENT";

@@ -10,7 +10,12 @@
 //! end pending for a recipient is expired, `<n>`, `<n>s`, `<n>m` or
 //! `<n>h` as `keep_open` is, at least a second (43, C.7); a file or a
 //! word left out is no bound, the printed command, a terminal view, the
-//! printed window and a week. Its `[telemetry]`, the managed layer's
+//! printed window and a week. Its `[host] managed`, the managed layer's
+//! alone, says that the host's service manager keeps flume host running,
+//! so a command that finds none refuses naming it and starts none;
+//! unset, or `false`, the host is a bare install, where the first command
+//! starts flume host (the-service-manager-starts-each-resident). Its
+//! `[telemetry]`, the managed layer's
 //! alone, says whether flume sends telemetry and to which collector on
 //! the host's loopback, in the words C.7 gives it (216, C.7). Its
 //! `[kinds.<kind>.agents]` and `[repos."<repository>".kinds.<kind>.agents]`
@@ -93,6 +98,10 @@ use flume_seams::{
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use toml::{Table, Value};
+
+/// The key of `[host]` that says the host's service manager keeps flume
+/// host running (the-service-manager-starts-each-resident).
+pub const MANAGED: &str = "managed";
 
 /// The profile a stream and the host naming none get, for its
 /// multiplexer the printed command and for its terminal app the printed
@@ -505,6 +514,9 @@ impl HostConfig {
                 .map_err(|_| "[host] terminal_app is not a name".to_string())?;
             config.pool = text_of(host, "pool", "host")?;
             config.ends_expire = ends_expire_of(host)?;
+            if host.get(MANAGED).is_some_and(|managed| !managed.is_bool()) {
+                return Err(format!("[host] {MANAGED} is not true or false"));
+            }
         }
         if let Some(telemetry) = table.get("telemetry") {
             config.telemetry = Some(telemetry_of(telemetry)?);
@@ -1839,13 +1851,19 @@ fn host_directory() -> PathBuf {
 /// An XDG directory: the variable `name` where it names an absolute
 /// path, otherwise `$HOME/<under>`.
 fn xdg(name: &str, under: &str) -> Result<PathBuf, String> {
-    if let Some(dir) = std::env::var_os(name)
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-    {
+    xdg_in(&|name| std::env::var_os(name), name, under)
+}
+
+/// [`xdg`] in the environment whose variables `var` reads.
+fn xdg_in(
+    var: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    name: &str,
+    under: &str,
+) -> Result<PathBuf, String> {
+    if let Some(dir) = var(name).map(PathBuf::from).filter(|dir| dir.is_absolute()) {
         return Ok(dir);
     }
-    std::env::var_os("HOME")
+    var("HOME")
         .map(|home| PathBuf::from(home).join(under))
         .ok_or_else(|| format!("neither ${name} nor $HOME is set"))
 }
@@ -1855,6 +1873,11 @@ pub fn flume_state() -> Result<PathBuf, String> {
     xdg("XDG_STATE_HOME", ".local/state").map(|dir| dir.join("flume"))
 }
 
+/// [`flume_state`] in the environment whose variables `var` reads.
+pub fn flume_state_in(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Result<PathBuf, String> {
+    xdg_in(var, "XDG_STATE_HOME", ".local/state").map(|dir| dir.join("flume"))
+}
+
 /// flume's own data on the host, `$XDG_DATA_HOME/flume` (C.7).
 pub fn flume_data() -> Result<PathBuf, String> {
     xdg("XDG_DATA_HOME", ".local/share").map(|dir| dir.join("flume"))
@@ -1862,7 +1885,27 @@ pub fn flume_data() -> Result<PathBuf, String> {
 
 /// The host's configuration file, `$XDG_CONFIG_HOME/flume/config.toml`.
 pub fn config_file() -> Result<PathBuf, String> {
-    xdg("XDG_CONFIG_HOME", ".config").map(|dir| dir.join("flume").join("config.toml"))
+    config_file_in(&|name| std::env::var_os(name))
+}
+
+/// [`config_file`] in the environment whose variables `var` reads.
+pub fn config_file_in(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Result<PathBuf, String> {
+    xdg_in(var, "XDG_CONFIG_HOME", ".config").map(|dir| dir.join("flume").join("config.toml"))
+}
+
+/// `[host] managed` of the managed layer at `file`, read alone, every other
+/// table passed over: whether the host's service manager keeps flume host
+/// running, so a command that finds none starts none and is refused naming
+/// the service manager (the-service-manager-starts-each-resident;
+/// each-command-of-flume-asks-flume-host). False where the file is not
+/// there, cannot be read, is no TOML or says no `true` there: the flume
+/// host a command then starts refuses the file in its own words.
+pub fn managed(file: &Path) -> bool {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|text| text.parse::<Table>().ok())
+        .and_then(|table| table.get("host")?.get(MANAGED)?.as_bool())
+        .unwrap_or(false)
 }
 
 /// The host's local layer, `$XDG_CONFIG_HOME/flume/config.local.toml`
@@ -2062,6 +2105,41 @@ mod tests {
                 HostConfig::parse(&format!("[host]\nends_expire = {written}\n")).unwrap_err();
             assert!(refused.contains("host.ends_expire"), "{written}: {refused}");
         }
+    }
+
+    #[test]
+    fn a_managed_that_is_not_true_or_false_is_refused() {
+        // The host-configuration spec's "A managed that is not true or
+        // false" (the-service-manager-starts-each-resident).
+        for written in ["\"yes\"", "1"] {
+            let refused = HostConfig::parse(&format!("[host]\nmanaged = {written}\n")).unwrap_err();
+            assert!(refused.contains("[host] managed"), "{written}: {refused}");
+        }
+        assert!(HostConfig::parse("[host]\nmanaged = true\n").is_ok());
+        assert!(HostConfig::parse("[host]\nmanaged = false\n").is_ok());
+    }
+
+    #[test]
+    fn managed_is_read_alone_and_unset_where_the_file_does_not_read() {
+        // The host-configuration spec's "A command reads `[host] managed`
+        // alone": every other table passed over, and unset where the file
+        // is not there or is no TOML.
+        let dir = std::env::temp_dir().join(format!("flume-managed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("the test's scratch");
+        let file = dir.join("config.toml");
+        assert!(!managed(&file));
+        std::fs::write(
+            &file,
+            "[host]\nmanaged = true\n\n[roles]\nplanner = \"x\"\n",
+        )
+        .unwrap();
+        assert!(managed(&file));
+        std::fs::write(&file, "[host\nmanaged = true\n").unwrap();
+        assert!(!managed(&file));
+        std::fs::write(&file, "[host]\nmanaged = \"yes\"\n").unwrap();
+        assert!(!managed(&file));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -79,9 +79,7 @@ pub(super) fn relayed(
 /// output, and its answer written last; the exit the answer gives, or why
 /// no flume host answered.
 pub fn ask(acting: &crate::served::Acting) -> Result<u8, String> {
-    let (lines, mut writer) = crate::served::socket()
-        .map_err(crate::served::Unanswered::NoHost)
-        .and_then(|socket| crate::served::acted_at(&socket, acting))
+    let (lines, mut writer) = crate::served::acted(acting, crate::reach::Starts::OnABareInstall)
         .map_err(|unanswered| unanswered.words())?;
     std::thread::spawn(move || {
         for line in BufReader::new(std::io::stdin()).lines() {

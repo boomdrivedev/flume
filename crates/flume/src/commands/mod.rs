@@ -708,11 +708,13 @@ fn a_hook(command: &Command) -> bool {
     )
 }
 
-/// The command asked of the host's flume host: its act sent with the
-/// request's id, the folder it runs in and the variables it reads, and the
-/// answer printed; a refusal where none answers, naming the socket and the
-/// service manager, and a hook going on where none answers, saying so on
-/// its error stream.
+/// The command asked of the host's flume host, started on a bare install
+/// where none answers (the-service-manager-starts-each-resident): its act
+/// sent with the request's id, the folder it runs in and the variables it
+/// reads, and the answer printed; a refusal where none answers and the
+/// host's settings say the service manager keeps flume host, naming the
+/// socket and the service manager, and a hook, which starts none, going on
+/// where none answers, saying so on its error stream.
 fn asking(cli: Cli, env: &Env<'_>) -> Outcome {
     let hook = a_hook(&cli.command);
     let ask = || -> Result<Outcome, crate::served::Unanswered> {
@@ -762,7 +764,12 @@ fn asking(cli: Cli, env: &Env<'_>) -> Outcome {
                 code: relay::ask(&acting).map_err(crate::served::Unanswered::NoHost)?,
             });
         }
-        let line = crate::served::act(&acting, hook.then_some(crate::served::HOOK_WITHIN))?;
+        let starts = if hook {
+            crate::reach::Starts::Never
+        } else {
+            crate::reach::Starts::OnABareInstall
+        };
+        let line = crate::served::act(&acting, hook.then_some(crate::served::HOOK_WITHIN), starts)?;
         Ok(answered(&line, cli.json))
     };
     match ask() {
