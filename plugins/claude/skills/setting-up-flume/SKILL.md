@@ -18,8 +18,8 @@ flume status --binding --json
 ```
 
 It reads and changes nothing: it fetches nothing and launches nothing.
-flume host answers it, so the host's service manager must run
-`flume host`. Read `status.repositories[0]`:
+flume host answers it: the host's service manager runs `flume host`,
+and on a bare install the command starts it. Read `status.repositories[0]`:
 
 | field | what it says |
 |---|---|

@@ -69,13 +69,20 @@ its words, with an id of the request's own, the folder it runs in, and
 the variables it reads, such as an agent's identity and secret for
 `flume needs`. flume host runs it where the command ran, so a place
 named by `<kind>--<name>` is the repository's the command runs in.
-Where no flume host answers, a command is refused, naming the socket
-and the host's service manager, with the exit `flume status` gives:
-it commits nothing, makes no worktree, branch or store, and starts no
-process. A hook of flume's plugins, `flume hook`, `flume ack started`,
-`flume ack received` and `flume settle --on-quiet`, exits `0` instead,
-says on its error stream that flume host did not answer, and does
-nothing; flume host reads that agent where it lives at its next settle.
+Where no flume host answers, a command reads
+[`[host] managed`](/flume/reference/configuration/#host). Where it is
+`true`, the host's service manager keeps flume host, and the command is
+refused, naming the socket and the service manager, with the exit
+`flume status` gives: it commits nothing, makes no worktree, branch or
+store, and starts no process. Otherwise the host is a bare install: the
+command starts `flume host`, its output in `host.log` in flume's state
+folder, waits at most 30 seconds for it, and asks it. Two commands at
+once start one flume host. Where flume host ends at its start, or does
+not answer in time, the command is refused, naming that log. A hook of
+flume's plugins, `flume hook`, `flume ack started`,
+`flume ack received` and `flume settle --on-quiet`, starts no flume
+host and exits `0` instead, says on its error stream that flume host
+did not answer, and does nothing; flume host reads that agent where it lives at its next settle.
 Where the connection ends before the answer, the command says that it
 does not know whether flume host took the request, and that `flume
 status` gives the place.
@@ -696,7 +703,8 @@ flume host [--every <bound>]
 ```
 
 flume's resident, which the host's service manager runs and keeps
-running, one on a host. It keeps watch over the host: it settles the
+running, one on a host; on a bare install, the first command that finds
+none starts it. It keeps watch over the host: it settles the
 places where something is pending at once, at each change it hears in
 the merge queue, and at least every `<bound>`, a minute by default.
 
@@ -817,8 +825,10 @@ order committed. With or without `--json`, it prints the document:
 Each place's `id` is its id in the store, the `store_id` that
 `flume status` gives it: its trace's 32 hexadecimal digits. Its first
 event is its launch's request. The command builds no core and opens no
-store. Where no flume host answers on its socket, it is refused, naming
-the socket and the host's service manager.
+store. Where no flume host answers on its socket, it starts one on a
+bare install, and is refused, naming the socket and the host's service
+manager, where [`[host] managed`](/flume/reference/configuration/#host)
+is `true`.
 
 ## `flume wait`
 

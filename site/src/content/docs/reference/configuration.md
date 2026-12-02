@@ -104,6 +104,7 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `terminal_app` | `"ghostty"`, `"terminal"`, `"printed"` | The program that opens a stream's window where the stream names none: Ghostty, Terminal.app on macOS, or none, `flume open` printing the line to run. `"printed"` where none is given. Any other name refuses each stream's `flume open` that takes it, naming the window profiles there are; every other command runs. |
 | `pool` | a pool's name | The pool of a place whose stream names none. With none, such a place's agents run under no account. |
 | `ends_expire` | a string, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1 | How long an end may stay pending for a recipient before status shows it expired: a week, `"168h"`, where none is given. An expired end is never dropped; it stays pending, shown expired with its recipient and whether anything was ever confirmed under that name, until the recipient confirms it ([flume confirm](/flume/reference/commands/#flume-confirm)). Each end's delivery takes the span as it stands when the end's delivery is recorded. `"0"` and any other form refuse the configuration, naming `host.ends_expire`. |
+| `managed` | `true`, `false` | Whether the host's service manager keeps `flume host` running. Where it is `true`, a command that finds no flume host is refused, naming the service manager, and starts none. `false` where none is given: a bare install, where the first command that finds none starts flume host. flume's own nix modules set it where they run `flume-host`. The managed layer's alone. |
 | `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does. A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
 
 ### `[streams.<stream>]`
@@ -476,6 +477,8 @@ flume refuses the file, naming the key, for:
   programs among them, naming the table and the key;
 - a `[host] ends_expire` that is not such a string, or is `"0"`, naming
   `host.ends_expire`;
+- a `[host] managed` that is not `true` or `false`, naming `[host]
+  managed`;
 - a `[telemetry]` whose `send` is `true` with no `collector`, a
   `collector` that is not `http://`, a host of the loopback and a port,
   a key `[telemetry]` does not read, a value its key does not take, or
