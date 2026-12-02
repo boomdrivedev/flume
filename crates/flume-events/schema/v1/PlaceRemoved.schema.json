@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The place left flume's tables, no end of it pending; its events stay.",
+  "description": "The place left flume's tables, no end of it pending, its own folder removed: the outcome of its removal. Its events stay.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
@@ -14,13 +14,18 @@
     },
     "at": {
       "$ref": "shared.schema.json#/$defs/time"
+    },
+    "effect": {
+      "$ref": "shared.schema.json#/$defs/effect_key",
+      "description": "The removal whose outcome this is: the place's own folder removed, and what its make made where its launch was undone."
     }
   },
   "examples": [
     {
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
-      "at": "2026-11-30T09:55:00Z"
+      "at": "2026-11-30T09:55:00Z",
+      "effect": "remove/31"
     }
   ]
 }

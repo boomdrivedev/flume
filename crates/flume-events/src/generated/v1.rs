@@ -1026,6 +1026,12 @@ pub enum Effect {
     },
     #[serde(rename = "trust")]
     Trust { key: EffectKey, stage: ::std::string::String, start: i64 },
+    #[serde(rename = "remove")]
+    Remove {
+        key: EffectKey,
+        ///Whether the place's launch is undone: what its make made is removed before its own folder.
+        undo: bool,
+    },
     #[serde(rename = "open-branch")]
     OpenBranch { branch: ::std::string::String, key: EffectKey },
     #[serde(rename = "close-branch")]
@@ -2285,7 +2291,7 @@ pub enum PlaceRecordDeclared {
     #[serde(rename = "host")]
     Host,
 }
-///The place left flume's tables, no end of it pending; its events stay.
+///The place left flume's tables, no end of it pending, its own folder removed: the outcome of its removal. Its events stay.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2297,6 +2303,9 @@ pub enum PlaceRecordDeclared {
 #[serde(deny_unknown_fields)]
 pub struct PlaceRemoved {
     pub at: Time,
+    ///The removal whose outcome this is: the place's own folder removed, and what its make made where its launch was undone.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub effect: ::std::option::Option<EffectKey>,
     pub lease: Lease,
     pub place: PlaceId,
 }
@@ -4691,6 +4700,11 @@ impl ::livestore_schema::SchemaType for Effect {
                     <::std::string::String as ::livestore_schema::SchemaType>::schema(),
                 ),
                 ("start", <i64 as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("act", ::livestore_schema::value_schema::literal("remove")),
+                ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
+                ("undo", <bool as ::livestore_schema::SchemaType>::schema()),
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("open-branch")),

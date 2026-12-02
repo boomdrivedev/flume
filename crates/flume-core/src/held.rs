@@ -11,7 +11,7 @@
 use crate::base::base_place;
 use crate::status::waiting_on;
 use crate::telemetry::{signals_between, Tracing};
-use crate::Engine;
+use crate::{Engine, Outcome};
 use flume_seams::{
     digest_of, place_event, Act, EffectAct, EndHeld, EndOf, HeldState, Over, Phase, PlaceId,
     Seconds, Signal, StageState, StartHeld, StopShortWaited, Verdict, Waiting, WaitingOn, Waits,
@@ -681,19 +681,115 @@ impl Engine {
         }
     }
 
-    /// Removes the place from flume's tables, its events kept, and its own
-    /// folder with its materials.
+    /// Begins the place's removal from flume's tables, its events kept, and
+    /// of its own folder with its materials, which runs beside its task;
+    /// true where it stands begun, or where no place stands at the name.
     pub fn remove_place(&self, place: &PlaceId) -> bool {
+        self.remove(place, false)
+    }
+
+    /// Begins the place's removal, of what its make made first where
+    /// `undo` says its launch is undone; true where it stands begun, or
+    /// where no place stands at the name.
+    pub(crate) fn remove(&self, place: &PlaceId, undo: bool) -> bool {
         // The place at the name, or the one tidied there: a tidy removes
-        // the place it tidied.
+        // the place it tidied, which its own name, `<location>@<at>`, reads.
         let id = self
             .store_id_at(place)
             .or_else(|| self.drive.at(&location_digest(place)).ok().flatten());
         let Some(id) = id else {
             return true;
         };
-        let removed = place_event("v1.PlaceRemoved", &id, self.host.now(), Map::new());
-        let Ok(removed) = removed else {
+        let Some(named) = self.place_of_store_id(&id) else {
+            return false;
+        };
+        if self.held(&named).is_some_and(|held| {
+            held.effects
+                .values()
+                .any(|open| matches!(open.act, EffectAct::Remove { .. }))
+        }) {
+            return true;
+        }
+        self.effect(&named, EffectAct::Remove { undo }).is_ok()
+    }
+
+    /// Runs the removal `key` of the place `held` beside its task,
+    /// committing nothing: where `undo` says its launch is undone, a
+    /// standing role's checkouts made so far and what stands at its
+    /// location removed by the place seam, with no teardown and no branch,
+    /// or another place's worktree and branch; then its own folder in
+    /// flume's store. Each is removed again, finding nothing, where a
+    /// restart runs it again (2, 76, 193, 206).
+    pub(crate) fn run_remove(&self, held: &HeldState, key: &str, undo: bool) -> Outcome {
+        let place = &held.place;
+        if undo && !base_place(&place.materials.kind) {
+            let bound = match self.bound(place) {
+                Ok(bound) => bound,
+                Err(why) => return Outcome::failed(key, why),
+            };
+            if place.standing_role() {
+                let checkouts = crate::standing_role::checkouts(place);
+                if let flume_seams::Removed::Refused { step, words } = bound
+                    .place
+                    .remove_checkouts(&place.materials.location, &checkouts)
+                {
+                    return Outcome::failed(
+                        key,
+                        format!(
+                            "the checkouts of {}, whose launch died, were kept at {step}: {words}",
+                            place.id
+                        ),
+                    );
+                }
+            } else {
+                let at = place.place_ref();
+                if let flume_seams::PlaceRead::Live { .. } = bound.place.read(&at) {
+                    if let flume_seams::Removed::Refused { step, words } = bound.place.remove(&at) {
+                        return Outcome::failed(
+                            key,
+                            format!(
+                                "the worktree of {}, whose launch died, was kept at {step}: {words}",
+                                place.id
+                            ),
+                        );
+                    }
+                }
+                bound
+                    .place
+                    .remove_branch(&place.materials.repository, &place.branch, &place.base);
+            }
+        }
+        if let Some(id) = held.store_id() {
+            if let Err(why) = self.store.remove(id) {
+                self.log(&format!("the folder of {} was kept: {why}", place.id));
+            }
+        }
+        Outcome::of(key, Commit::of("v1.PlaceRemoved"))
+    }
+
+    /// Concludes the removal `outcome` of the place: `PlaceRemoved`,
+    /// naming it, committed alone, nothing of the place read after it, and
+    /// every record of its ends' deliveries let go of; or its failure
+    /// committed and logged, the place left as it stood (43, 62; weir 107).
+    pub(crate) fn conclude_removal(&self, place: &PlaceId, outcome: Outcome) -> bool {
+        let Some(before) = self.held(place) else {
+            return false;
+        };
+        if !before.effects.contains_key(&outcome.key) {
+            return false;
+        }
+        let key = outcome.key.clone();
+        if let Some(words) = outcome.failure() {
+            self.log(&format!("{place} was not removed: {words}"));
+            let (commit, facts) = outcome.into_parts();
+            return self.end_effect(place, &key, commit, facts).is_some();
+        }
+        let Some(id) = before.store_id() else {
+            return false;
+        };
+        let mut fields = Map::new();
+        fields.insert("effect".into(), json!(key));
+        let Ok(removed) = place_event("v1.PlaceRemoved", id, self.host.now(), fields) else {
             return false;
         };
         if self
@@ -704,7 +800,7 @@ impl Engine {
         {
             return false;
         }
-        let _ = self.store.remove(&id);
+        self.let_go_of(&before);
         true
     }
 }

@@ -684,6 +684,7 @@ impl Engine {
             }
             EffectAct::Prompt { stage, start, .. } => self.run_prompt(&state, key, &stage, start),
             EffectAct::Trust { stage, start } => self.run_trust(&state, key, &stage, start),
+            EffectAct::Remove { undo } => self.run_remove(&state, key, undo),
             EffectAct::Confirm { submission } => {
                 match self
                     .bound(&state.place)
@@ -753,6 +754,9 @@ impl Engine {
         if let Some(hand) = act.as_ref().and_then(crate::hand::Hand::of) {
             let key = outcome.key.clone();
             return self.conclude_hand(place, &key, &hand, outcome);
+        }
+        if let Some(EffectAct::Remove { .. }) = act {
+            return self.conclude_removal(place, outcome);
         }
         let key = outcome.key.clone();
         // A readiness an act began beside the task goes on, where it

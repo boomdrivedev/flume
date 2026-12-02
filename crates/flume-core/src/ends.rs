@@ -214,11 +214,7 @@ impl Engine {
         };
         let pending = read.pending_for(&self.owing());
         if pending.is_empty() {
-            let removed = self.remove_place(id);
-            if removed {
-                self.let_go_of(&read);
-            }
-            return removed;
+            return self.remove_place(id);
         }
         self.act_on(id, |held| match &held.phase {
             Phase::Tidied { pending_for, .. } if *pending_for != pending => (

@@ -925,6 +925,23 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["act", "undo", "key"],
+          "properties": {
+            "act": {
+              "const": "remove"
+            },
+            "undo": {
+              "type": "boolean",
+              "description": "Whether the place's launch is undone: what its make made is removed before its own folder."
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["act", "branch", "key"],
           "properties": {
             "act": {

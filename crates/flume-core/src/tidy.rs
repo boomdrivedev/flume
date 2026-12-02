@@ -442,9 +442,7 @@ impl Engine {
             Err(why) => self.log(&format!("the place {id} was not removed: {why}")),
             Ok(Some(_)) => {}
             Ok(None) => {
-                if self.remove_place(id) {
-                    self.let_go_of(&read);
-                }
+                self.remove_place(id);
             }
         }
     }

@@ -106,6 +106,7 @@ pub fn is_outcome(name: &str) -> bool {
             | "v1.BranchOpened"
             | "v1.BranchClosed"
             | "v1.TidyEnded"
+            | "v1.PlaceRemoved"
             | "v1.EffectFailed"
             | "v1.AgentNotOpened"
             | "v1.FixRefused"

@@ -215,6 +215,9 @@ pub enum EffectAct {
     CloseBranch { branch: String },
     /// Tidy the place.
     Tidy,
+    /// Remove the place: what its make made first, where `undo` says its
+    /// launch is undone, then its own folder; its outcome `PlaceRemoved`.
+    Remove { undo: bool },
 }
 
 /// Why a close of an agent began, as a reason only: a caller's stop,
@@ -272,6 +275,7 @@ impl EffectAct {
             EffectAct::OpenBranch { .. } => "open-branch",
             EffectAct::CloseBranch { .. } => "close-branch",
             EffectAct::Tidy => "tidy",
+            EffectAct::Remove { .. } => "remove",
         }
     }
 }

@@ -651,13 +651,7 @@ impl Engine {
             }
             let removed = places
                 .iter()
-                .filter(|held| {
-                    let removed = self.remove_place(&held.place.id);
-                    if removed {
-                        self.let_go_of(held);
-                    }
-                    removed
-                })
+                .filter(|held| self.remove_place(&held.place.id))
                 .map(|held| held.place.id.clone())
                 .collect();
             return Answer::Acted {

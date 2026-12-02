@@ -498,11 +498,25 @@ impl Engine {
             return false;
         };
         let held = read;
+        // A place whose removal is begun takes no step: its removal runs on.
+        if held
+            .effects
+            .values()
+            .any(|effect| matches!(effect.act, EffectAct::Remove { .. }))
+        {
+            return false;
+        }
         match &held.phase {
             // A make, a branch's open or an undo's close begun runs again,
             // in the place's reaction, after a restart; only a launch whose
             // command died before any began is undone.
             Phase::Making { .. } if making(&held) => return false,
+            Phase::Making { .. }
+                if self.reacting.load(std::sync::atomic::Ordering::SeqCst)
+                    && self.removal_failed(&held) =>
+            {
+                return false
+            }
             Phase::Making { by } => return !self.host.alive(by) && self.undo(&held),
             // A place its last tidy kept, or left gone where the store
             // refused its last step, is tidied again by a round of settles,
@@ -659,26 +673,14 @@ impl Engine {
     /// made it, and nothing asked of the place seam; a standing role's
     /// checkouts made so far, and what stands at its location, removed by
     /// the place seam with no teardown, and no branch (2, 76, 193, 206).
+    /// Each removal runs beside the place's task, begun with its event and
+    /// ended with `PlaceRemoved`.
     fn undo(&self, held: &HeldState) -> bool {
         let place = &held.place;
-        let Ok(bound) = self.bound(place) else {
-            return false;
-        };
-        if place.standing_role() {
-            let checkouts = crate::standing_role::checkouts(place);
-            if let Removed::Refused { step, words } = bound
-                .place
-                .remove_checkouts(&place.materials.location, &checkouts)
-            {
-                self.log(&format!(
-                    "the checkouts of {}, whose wake died, were kept at {step}: {words}",
-                    place.id
-                ));
+        if crate::base::base_place(&place.materials.kind) && !place.standing_role() {
+            let Ok(bound) = self.bound(place) else {
                 return false;
-            }
-            return self.remove_place(&place.id);
-        }
-        if crate::base::base_place(&place.materials.kind) {
+            };
             if bound.merge_queue.is_some() {
                 let act = EffectAct::CloseBranch {
                     branch: place.branch.clone(),
@@ -702,16 +704,20 @@ impl Engine {
             }
             return self.remove_place(&place.id);
         }
-        let at = place.place_ref();
-        if let PlaceRead::Live { .. } = bound.place.read(&at) {
-            if let Removed::Refused { .. } = bound.place.remove(&at) {
-                return false;
-            }
-        }
-        bound
-            .place
-            .remove_branch(&place.materials.repository, &place.branch, &place.base);
-        self.remove_place(&place.id)
+        self.remove(&place.id, true)
+    }
+
+    /// Whether the place's last event is the failure of its removal, which
+    /// a round of settles begins again and the reaction to that failure
+    /// does not, so a removal that keeps failing is not begun again at
+    /// once.
+    fn removal_failed(&self, held: &HeldState) -> bool {
+        held.store_id()
+            .and_then(|id| self.drive.events(id).ok())
+            .and_then(|events| events.last().cloned())
+            .is_some_and(|event| {
+                matches!(&event, Event::EffectFailed(failed) if failed.effect.starts_with("remove/"))
+            })
     }
 }
 

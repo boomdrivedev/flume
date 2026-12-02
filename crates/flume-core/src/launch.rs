@@ -676,8 +676,8 @@ impl Engine {
 
     /// The place `id`, `store` its id in flume's store, once its make has
     /// ended, as another place's act takes it: its state where it was
-    /// made, the make's failure's words where it failed, the place gone or
-    /// removed; none while its make runs.
+    /// made, the make's failure's words where it failed, the place gone,
+    /// removed or its removal begun; none while its make runs.
     pub fn make_ended(&self, id: &PlaceId, store: &str) -> Option<Result<HeldState, String>> {
         let failed = || {
             self.first_failure_of(store, crate::effects::First::Make)
@@ -694,6 +694,15 @@ impl Engine {
             .any(|open| matches!(open.act, EffectAct::Make | EffectAct::OpenBranch { .. }))
         {
             return None;
+        }
+        if held
+            .effects
+            .values()
+            .any(|open| matches!(open.act, EffectAct::Remove { .. }))
+        {
+            return Some(Err(failed().unwrap_or_else(|| {
+                format!("the place {id} was removed while it was made")
+            })));
         }
         if let Phase::Gone { .. } = held.phase {
             let words = failed().unwrap_or_else(|| format!("the place {id} was not made"));

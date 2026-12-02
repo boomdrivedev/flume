@@ -309,6 +309,7 @@ fn places_of_two_repositories(_: &()) -> Outcome {
     copied(&world, &one, "/a", "two")?;
     copied(&world, &one, "/a", "one")?;
     world.engine.remove_place(&one);
+    world.drive_place(&one);
     let store = world.engine.every_place();
     let (places, _) = list(&world)?;
     ensure_eq!(

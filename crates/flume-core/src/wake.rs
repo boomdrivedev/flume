@@ -108,6 +108,9 @@ impl Engine {
             Err(why) => return Err(format!("{address} wakes nothing: {why}")),
         };
         if let Some(held) = self.run_of(address, &run) {
+            if let Some(why) = self.being_removed(&held, address) {
+                return Err(why);
+            }
             // A run whose stage hibernates is resumed by a batch pending
             // at its address, and nothing is launched (213, 214).
             let held = match self.resume_by_delivery(address) {
@@ -151,10 +154,33 @@ impl Engine {
         match self.make_place(&launch, Some(address), None, checkouts.as_deref()) {
             Ok(held) => Ok((Woke::Launched, held)),
             Err(reason) => match self.run_of(address, &run) {
-                Some(held) => Ok((standing(&held), held)),
+                Some(held) => match self.being_removed(&held, address) {
+                    Some(why) => Err(why),
+                    None => Ok((standing(&held), held)),
+                },
                 None => Err(format!("the run of {address} was not launched: {reason}")),
             },
         }
+    }
+
+    /// Why the run `held` of `address` is not woken, where its removal is
+    /// begun: why its make failed, where it did. A run being removed is
+    /// woken again once it is gone.
+    fn being_removed(&self, held: &HeldState, address: &str) -> Option<String> {
+        if !held
+            .effects
+            .values()
+            .any(|open| matches!(open.act, EffectAct::Remove { .. }))
+        {
+            return None;
+        }
+        let store = held.store_id().unwrap_or_default();
+        Some(
+            self.first_failure_of(store, crate::effects::First::Make)
+                .unwrap_or_else(|| {
+                    format!("the run {} of {address} is being removed", held.place.id)
+                }),
+        )
     }
 
     /// The run of the address that stands, a tidied earlier run aside: the

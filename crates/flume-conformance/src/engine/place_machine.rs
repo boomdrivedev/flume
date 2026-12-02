@@ -111,6 +111,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_restart_while_a_prompt_is_sent,
         },
         Scenario {
+            name: "place machine: an undo's removal open at a restart runs again, finds the worktree gone, and commits the place removed once",
+            cites: &["2", "74", "76", "77"],
+            run: a_restart_while_a_launch_is_undone,
+        },
+        Scenario {
+            name: "place machine: an undo whose removal is refused keeps the place, the reaction to that failure begins it no more, and a round of settles begins it again",
+            cites: &["2", "74", "76"],
+            run: a_refused_undo_waits_for_a_round,
+        },
+        Scenario {
             name: "place machine: a trust answer open at a restart runs again, types nothing where the question shows no more, and commits the answer once",
             cites: &["34", "35", "74", "77"],
             run: a_restart_while_trust_is_answered,
@@ -1512,6 +1522,72 @@ fn a_restart_while_a_prompt_is_sent(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The place `id`'s launching command, read as making it, gone.
+fn launch_died(world: &World, id: &PlaceId) {
+    world.set_phase(
+        id,
+        Phase::Making {
+            by: world.host.another_command(),
+        },
+    );
+    if let Some(Phase::Making { by }) = world.held(id).map(|held| held.phase) {
+        world.host.end_command(&by);
+    }
+}
+
+fn a_restart_while_a_launch_is_undone(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    launch_died(&world, &id);
+    let store = world.store_id(&id);
+    // flume stops after the worktree, the branch and the folder were
+    // removed and before the removal was committed.
+    world
+        .drive
+        .refuse_next_named("v1.PlaceRemoved", "flume host stopped");
+    world.engine().settle(None);
+    let key = open_effect(&world, &id, |act| {
+        matches!(act, EffectAct::Remove { undo: true })
+    })?;
+    ensure!(
+        !world.place.exists(&id.0),
+        "the worktree after the first run"
+    );
+    run_again_once(&world, &id, &store, &key, "v1.PlaceRemoved")?;
+    ensure!(world.held(&id).is_none(), "the undone place stands");
+    ensure_eq!(world.store.log.count("remove"), 2, "the folder's removals");
+    Ok(())
+}
+
+fn a_refused_undo_waits_for_a_round(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world
+        .place
+        .fail_teardown(&id.0, "remove", "the worktree is busy");
+    launch_died(&world, &id);
+    world.engine().settle(None);
+    ensure!(world.held(&id).is_some(), "the place its refused undo left");
+    ensure_eq!(
+        world.place.log.count("remove"),
+        1,
+        "the worktree's removals"
+    );
+    world.place.mend_teardown(&id.0);
+    world.engine().settle(None);
+    ensure!(
+        world.held(&id).is_none(),
+        "the place once its undo ran again"
+    );
+    ensure!(
+        !world.place.exists(&id.0),
+        "the worktree once its undo ran again"
+    );
+    Ok(())
+}
+
 fn a_restart_while_trust_is_answered(_: &()) -> Outcome {
     let world = World::new();
     let code = World::identity("fix", "one", "code", 1);
@@ -1695,7 +1771,12 @@ fn a_restart_while_a_branch_closes(_: &()) -> Outcome {
     let begun = names.iter().filter(|n| **n == "v1.EffectBegun").count();
     let ended = names
         .iter()
-        .filter(|n| matches!(**n, "v1.BranchClosed" | "v1.EffectFailed"))
+        .filter(|n| {
+            matches!(
+                **n,
+                "v1.BranchClosed" | "v1.PlaceRemoved" | "v1.EffectFailed"
+            )
+        })
         .count();
     ensure_eq!(ended, begun, format!("each effect begun ended: {names:?}"));
     Ok(())
