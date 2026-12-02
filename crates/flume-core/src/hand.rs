@@ -538,7 +538,7 @@ impl Engine {
             })
             .unwrap_or(0);
         let after = &events[since..];
-        if let Some(refused) = refusal_in(after, effect, act, read.as_ref()) {
+        if let Some(refused) = refusal_in(place, after, effect, act, read.as_ref()) {
             return Some(Answer::refused(refused));
         }
         Some(match act {
@@ -685,6 +685,7 @@ pub(crate) fn chained(act: &EffectAct) -> bool {
 /// a start the terminal did not open, or a stage's start refused naming
 /// the part of its prompt or the setting at fault.
 fn refusal_in(
+    place: &PlaceId,
     after: &[flume_seams::Event],
     effect: &str,
     act: Act,
@@ -719,7 +720,10 @@ fn refusal_in(
                             );
                         return Some(format!("the agent {agent} did not end: {words}"));
                     }
-                    "make" | "open-branch" | "start" => return Some(words),
+                    // A make's words name no path; its refusal names the
+                    // place it did not make.
+                    "make" => return Some(not_made(place, &words)),
+                    "open-branch" | "start" => return Some(words),
                     _ if own => return Some(words),
                     _ => {}
                 }
@@ -742,6 +746,12 @@ fn refusal_in(
         }
     }
     None
+}
+
+/// The refusal of a launch whose make failed in `words`, naming the place
+/// `place` it did not make, by its location.
+pub(crate) fn not_made(place: &PlaceId, words: &str) -> String {
+    format!("the place {place} was not made: {words}")
 }
 
 /// The report of the tidy of the place `place` from the events `after` of

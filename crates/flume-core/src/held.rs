@@ -628,10 +628,33 @@ impl Engine {
         if !read.effects.contains_key(key) {
             return None;
         }
+        let outcome = self.unpathed(&read, outcome);
         let mut ended = vec![outcome.with("effect", key)];
         ended.extend(facts);
         self.commit_facts(&read, ended).ok()?;
         Some(())
+    }
+
+    /// `outcome` as its event holds it: a failure's words naming the place
+    /// by its name and its own folder as such, never by a path on the
+    /// host, whether flume or a seam wrote them (`a-tools-store-holds-no-repository-content`).
+    fn unpathed(&self, read: &HeldState, outcome: Commit) -> Commit {
+        if outcome.name() != "v1.EffectFailed" {
+            return outcome;
+        }
+        let Some(words) = outcome.field("words").and_then(Value::as_str) else {
+            return outcome;
+        };
+        let folder = self.folder_of(read);
+        let mut words = words.to_string();
+        if !folder.is_empty() {
+            words = words.replace(&folder, "the place's own folder");
+        }
+        let location = &read.place.materials.location;
+        if !location.is_empty() {
+            words = words.replace(location.as_str(), &read.place.short());
+        }
+        Commit::of("v1.EffectFailed").with("words", words)
     }
 
     /// Keeps `why`, the store's words refusing a commit, for the act to

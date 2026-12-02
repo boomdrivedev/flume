@@ -1170,7 +1170,7 @@ impl Engine {
             MakeOutcome::BranchExists => {
                 Some(format!("the branch {} already exists", place.branch))
             }
-            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
+            MakeOutcome::LocationExists => Some("something already stands at its location".into()),
             MakeOutcome::Refused { reason } => {
                 Some(format!("the place could not be made: {reason}"))
             }

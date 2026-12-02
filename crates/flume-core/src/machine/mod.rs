@@ -591,7 +591,12 @@ impl Engine {
                 .store_id()
                 .and_then(|id| self.first_failure_of(id, crate::effects::First::Make))
             {
-                Some(words) => Answer::refused(words),
+                Some(words) => {
+                    let place = self
+                        .launch_location(launch)
+                        .map_or_else(|_| state.place.id.clone(), PlaceId::new);
+                    Answer::refused(crate::hand::not_made(&place, &words))
+                }
                 None => match self.held(&state.place.id) {
                     Some(_) => self.launched(&state.place.id),
                     None => {

@@ -608,8 +608,9 @@ fn a_make_that_fails(_: &()) -> Outcome {
         "the refusal names not the location: {reason}"
     );
     let gone = world.launched_at(&id).ok_or("the store gives no place")?;
+    let names = world.drive.names(&gone);
     ensure_eq!(
-        world.drive.names(&gone)[..5].to_vec(),
+        names.clone(),
         vec![
             "v1.LaunchAsked",
             "v1.EffectBegun",
@@ -617,8 +618,18 @@ fn a_make_that_fails(_: &()) -> Outcome {
             "v1.PlaceGone",
             "v1.TraceEnded"
         ],
-        "the place's events"
+        "the place's events: {names:?}"
     );
+    // No event holds the place's location, the make's failure among them.
+    for event in world.drive.events(&gone)? {
+        let mut held = vec![];
+        texts(&event.json(), &mut held);
+        ensure!(
+            !held.iter().any(|text| text.contains(&id.0)),
+            "{} holds the location: {held:?}",
+            event.name()
+        );
+    }
     Ok(())
 }
 
