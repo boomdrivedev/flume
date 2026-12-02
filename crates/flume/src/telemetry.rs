@@ -193,7 +193,10 @@ static AWAITING: Mutex<Vec<(String, Arc<Held>)>> = Mutex::new(Vec::new());
 
 /// Runs a caller's act under its request `request` in flume host, its
 /// signals held apart, chosen as flume host's own from `table` and its own
-/// environment, and kept to send once the act's answer is written.
+/// environment, and kept to send once the act's answer is written. The act
+/// awaits its answer from the moment it begins, so no signal flume host
+/// holds goes while it runs: neither the reaction its commit wakes nor the
+/// effects that reaction begins send before the command has its answer.
 pub fn for_act<T>(request: &str, table: Option<&TelemetryTable>, act: impl FnOnce() -> T) -> T {
     /// Gives the thread back the telemetry it had, as the act ends or
     /// panics.
@@ -205,10 +208,10 @@ pub fn for_act<T>(request: &str, table: Option<&TelemetryTable>, act: impl FnOnc
         }
     }
     let held = Arc::new(Held::new(self::held(table).chosen.clone()));
-    let back = Back(ACT.with(|act| act.replace(Some(held.clone()))));
+    lock(&AWAITING).push((request.to_string(), held.clone()));
+    let back = Back(ACT.with(|act| act.replace(Some(held))));
     let done = act();
     drop(back);
-    lock(&AWAITING).push((request.to_string(), held));
     done
 }
 
