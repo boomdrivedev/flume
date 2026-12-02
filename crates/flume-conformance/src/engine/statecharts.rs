@@ -1263,12 +1263,17 @@ fn a_hold_on_a_stages_path(_: &()) -> Outcome {
         reason.contains("main.nowhere") && reason.contains("main.work"),
         "the refusal names not the hold and the stages: {reason}"
     );
-    let answer = world.answered(world.engine.retry(
-        &id,
-        Retry::Stage("main.work".into()),
-        None,
-        false,
-    ));
+    // Asked of the core as a command asks it, through its decision.
+    let answer = world.answered(world.engine.ask(&flume_core::Asked {
+        id: format!("{:032x}", 1),
+        request: flume_core::Request::Retry {
+            place: id.clone(),
+            target: Retry::Stage("main.work".into()),
+            words: None,
+            force: false,
+            answering: Default::default(),
+        },
+    }));
     ensure!(
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"

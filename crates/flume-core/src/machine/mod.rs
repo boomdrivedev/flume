@@ -19,8 +19,7 @@ use crate::start::Starts as _;
 use crate::{lock, Answer, Commit, Engine};
 use flume_seams::Handed;
 use flume_seams::{
-    Act, EffectAct, HeldState, HoldOn, Launch, OpenEffect, Over, Phase, PlaceId, Seconds,
-    StageState, StopKind,
+    Act, EffectAct, HeldState, HoldOn, Launch, OpenEffect, Over, Phase, PlaceId, Seconds, StopKind,
 };
 use serde_json::Value;
 
@@ -255,20 +254,26 @@ pub fn decide(state: &HeldState, asked: &Asked) -> Result<Decided, Refused> {
                 state.place.id
             )))
         }
+        // A statechart kind's stage is named by its path too, as the act
+        // takes it.
         Request::Retry {
             target: Retry::Stage(name),
             ..
-        } if !state.stages.iter().any(|stage| &stage.name == name) => {
+        } if !state.stages.iter().any(|stage| &stage.name == name)
+            && !crate::chart::is_chart_stage(state, name) =>
+        {
             return Err(Refused(format!(
                 "the place {} has no stage {name}",
                 state.place.id
             )))
         }
+        // A stop takes a live agent, a hibernating stage, and an agent kept
+        // open that hibernated while it waited on its answer, as the act
+        // takes them.
         Request::Stop { .. }
-            if !state.stages.iter().any(|stage| {
-                stage.start.as_ref().is_some_and(|start| start.live)
-                    || stage.state == StageState::Hibernating
-            }) =>
+            if state.live_start().is_none()
+                && crate::hibernate::hibernating(state).is_none()
+                && crate::hibernate::hibernated_waiting(state).is_none() =>
         {
             return Err(Refused(format!(
                 "the place {} has no live agent",

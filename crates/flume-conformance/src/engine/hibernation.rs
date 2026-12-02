@@ -85,6 +85,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_code_stage_kept_open_its_hour,
         },
         Scenario {
+            name: "hibernation: a stop asked of the core where code's agent kept open hibernated while it waited on its answer is taken, its request committed, code's close read stopped and code still waiting on its answer",
+            cites: &["42", "51", "212"],
+            run: a_stop_of_an_agent_that_hibernated_waiting_on_its_answer,
+        },
+        Scenario {
             name: "hibernation: Let go otherwise first: the same code agent's account spent within its hour lets it go by its account spent, not hibernated",
             cites: &["146", "198", "212"],
             run: let_go_otherwise_first,
@@ -734,6 +739,40 @@ fn a_code_stage_kept_open_its_hour(_: &()) -> Outcome {
             Some((then, HibernatedBy::KeptOpen))
         ),
         "code's state, whether its start is live, and its hibernation"
+    );
+    waits_on_its_answer(&world, &id, "code", at)
+}
+
+fn a_stop_of_an_agent_that_hibernated_waiting_on_its_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, at) = patch_asking(&world, "one")?;
+    world.host.advance(KEEP_OPEN);
+    world.settle(&id);
+    let events = world.version(&id);
+    // Asked of the core as a command asks it, through its decision.
+    let stopped = world.engine.ask(&flume_core::Asked {
+        id: format!("{:032x}", 7),
+        request: flume_core::Request::Stop {
+            place: id.clone(),
+            force: false,
+        },
+    });
+    ensure!(
+        stopped.refusal().is_none(),
+        "the stop was refused: {stopped:?}"
+    );
+    ensure!(
+        world.version(&id) > events,
+        "the stop committed nothing of the place"
+    );
+    let code = stage_of(&world, &id, "code")?;
+    ensure_eq!(
+        code.end
+            .as_ref()
+            .and_then(|end| end.closed)
+            .map(|closed| closed.by),
+        Some(ClosedBy::Stopped),
+        "code's close once stopped"
     );
     waits_on_its_answer(&world, &id, "code", at)
 }
