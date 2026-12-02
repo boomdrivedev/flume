@@ -49,22 +49,36 @@ impl Engine {
     pub fn launch(&self, launch: &Launch) -> Answer {
         self.settle_attended();
         match self.make_place_here(launch, None, None, None) {
-            // Its readiness begun beside its task, the launch is answered
-            // once that readiness is concluded and its first stage started.
-            Ok(held) => match ready_awaited(&held) {
-                Some(effect) => Answer::Awaiting {
-                    place: held.place.id.clone(),
-                    effect,
-                    act: Act::Launch,
-                    until: self.host.now() + crate::READY_BOUND,
-                    trace: held.store_id().map(String::from),
-                    tidy: None,
-                },
-                None => Answer::Launched {
-                    place: self.place_status(&held),
-                },
-            },
+            Ok(held) => self.launched_as(&held),
             Err(reason) => Answer::refused(reason),
+        }
+    }
+
+    /// The answer of the launch of the place `place`, as its state stands
+    /// now; a refusal where no place stands there.
+    pub(crate) fn launched(&self, place: &PlaceId) -> Answer {
+        match self.held(place) {
+            Some(held) => self.launched_as(&held),
+            None => Answer::refused(format!("no place {place} stands on this host")),
+        }
+    }
+
+    /// The answer of a launch whose place is `held`: its readiness begun
+    /// beside its task, awaited until that readiness is concluded and its
+    /// first stage started; otherwise the place's status.
+    fn launched_as(&self, held: &HeldState) -> Answer {
+        match ready_awaited(held) {
+            Some(effect) => Answer::Awaiting {
+                place: held.place.id.clone(),
+                effect,
+                act: Act::Launch,
+                until: self.host.now() + crate::READY_BOUND,
+                trace: held.store_id().map(String::from),
+                tidy: None,
+            },
+            None => Answer::Launched {
+                place: self.place_status(held),
+            },
         }
     }
 

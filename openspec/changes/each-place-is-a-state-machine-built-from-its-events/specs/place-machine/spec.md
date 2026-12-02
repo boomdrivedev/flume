@@ -60,6 +60,16 @@ Each request SHALL carry an id that its command makes. A request whose id the pl
 - **WHEN** one retry is asked of the core twice under one id over the fakes
 - **THEN** one request event is committed, the fake terminal opens one agent, and the two answers are equal
 
+#### Scenario: One launch asked twice
+
+- **WHEN** one launch is asked of the core twice under one id over the fakes, and a launch whose make the fake place refuses is asked twice under another
+- **THEN** the first launch commits one request, the fake place makes one place and the two answers are equal; the second launch's two refusals are equal, and its place's events are the same after the second
+
+#### Scenario: One stop-short asked twice
+
+- **WHEN** an agent's stop-short is asked of the core twice under one id over the fakes
+- **THEN** one stop-short is committed, the place's events are the same after the second, and the two answers are equal
+
 ### Requirement: Each side effect begins with an event and commits its outcome
 
 Each side effect of a place, such as making its worktree, running its readiness, starting or ending an agent, handing words to an agent, submitting to the merge queue, launching a fix or tidying, SHALL begin with an event that names it and the place's lease. It SHALL commit its outcome as an event once it ends, and a failure as an outcome with its words.

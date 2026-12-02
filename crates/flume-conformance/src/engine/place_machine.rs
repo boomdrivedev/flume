@@ -61,6 +61,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: one_retry_asked_twice,
         },
         Scenario {
+            name: "place machine: one launch asked twice under one id commits one request, makes one place, and answers alike; one whose make failed is refused alike, committing nothing",
+            cites: &["2", "49", "75"],
+            run: one_launch_asked_twice,
+        },
+        Scenario {
+            name: "place machine: one stop-short asked twice under one id commits one stop-short and answers alike",
+            cites: &["41", "49", "75"],
+            run: one_stop_short_asked_twice,
+        },
+        Scenario {
             name: "place machine: an agent started, its start begun with its identity before its agent started, one agent opened",
             cites: &["33", "35", "48"],
             run: an_agent_started,
@@ -873,6 +883,95 @@ fn one_retry_asked_twice(_: &()) -> Outcome {
         "the retry's requests committed"
     );
     ensure_eq!(world.terminal.log.count("open"), opens + 1, "agents opened");
+    Ok(())
+}
+
+fn one_launch_asked_twice(_: &()) -> Outcome {
+    let world = World::new();
+    let ask = asked(
+        12,
+        Request::Launch(Box::new(launch("fix", "one", Some("x")))),
+    );
+    let first = world.engine.ask(&ask);
+    launched(&first)?;
+    let id = World::id("fix", "one");
+    let before = names(&world, &id);
+    let (makes, opens) = (
+        world.place.log.count("make"),
+        world.terminal.log.count("open"),
+    );
+    let second = world.engine().ask(&ask);
+    ensure_eq!(second, first, "the two answers");
+    ensure_eq!(names(&world, &id), before, "the place's events");
+    ensure_eq!(
+        before
+            .iter()
+            .filter(|name| **name == "v1.LaunchAsked")
+            .count(),
+        1,
+        "the launch's requests committed"
+    );
+    ensure_eq!(world.place.log.count("make"), makes, "the makes");
+    ensure_eq!(world.terminal.log.count("open"), opens, "agents opened");
+    // A launch whose make failed, asked again, is refused in the same
+    // words, committing nothing.
+    let other = World::id("fix", "two");
+    world.place.occupy(&other.0);
+    let ask = asked(
+        13,
+        Request::Launch(Box::new(launch("fix", "two", Some("x")))),
+    );
+    let first = refused(&world.engine.ask(&ask))?;
+    let gone = world
+        .engine
+        .every_place()
+        .into_iter()
+        .find(|held| held.place.id == other)
+        .ok_or("the store gives no place")?;
+    let store = gone.store_id().ok_or("no trace")?.to_string();
+    let before = world.drive.names(&store);
+    let second = refused(&world.engine().ask(&ask))?;
+    ensure_eq!(second, first, "the two refusals");
+    ensure_eq!(world.drive.names(&store), before, "the gone place's events");
+    Ok(())
+}
+
+fn one_stop_short_asked_twice(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let who = World::identity("fix", "one", "code", 1);
+    let secret = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .ok_or("no start")?
+        .secret
+        .value()
+        .0
+        .clone();
+    let ask = asked(
+        14,
+        Request::Needs {
+            identity: who.to_string(),
+            secret,
+            words: "Which store keeps the rules?".into(),
+            kind: StopKind::NeedsAnswer,
+            to: None,
+        },
+    );
+    let first = world.engine.ask(&ask);
+    ensure!(first.refusal().is_none(), "the stop-short: {first:?}");
+    let before = names(&world, &id);
+    let second = world.engine().ask(&ask);
+    ensure_eq!(second, first, "the two answers");
+    ensure_eq!(names(&world, &id), before, "the place's events");
+    ensure_eq!(
+        before
+            .iter()
+            .filter(|name| **name == "v1.NeedsSaid")
+            .count(),
+        1,
+        "the stop-shorts committed"
+    );
     Ok(())
 }
 

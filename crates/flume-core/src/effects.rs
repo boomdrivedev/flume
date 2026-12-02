@@ -148,6 +148,18 @@ impl Engine {
             })
     }
 
+    /// The words the first effect of the act `act` the place `id` in
+    /// flume's store began failed in, where it failed: a launch's make
+    /// among them, which leaves its place gone.
+    pub(crate) fn first_failure_of(&self, id: &str, act: &str) -> Option<String> {
+        let events = self.drive.events(id).unwrap_or_default();
+        let begun = events.iter().find(|event| {
+            event.name() == "v1.EffectBegun" && event.json()["effect"]["act"] == act
+        })?;
+        let key = begun.json()["effect"]["key"].as_str()?.to_string();
+        self.failure_in(id, &key)
+    }
+
     /// Confirms to the merge queue `queue` the outcome `submission` names,
     /// once flume acted on it, as the side effect `confirm`
     /// (`flume-confirms-an-outcome-only-once-it-acted-on-it`).

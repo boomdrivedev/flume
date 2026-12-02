@@ -457,30 +457,40 @@ impl Engine {
     /// answers as the first did with no event; a refused commit refuses it,
     /// naming the store's words.
     pub fn ask(&self, asked: &Asked) -> Answer {
-        if let Some(place) = asked.request.place() {
-            let tidied = || {
-                let tidied = self.tidied_of(place).pop()?;
-                self.held(&tidied)
-            };
-            if let Some(state) = self.held(place).or_else(tidied) {
-                let readings = Readings {
-                    now: self.host.now(),
-                    on_branch: self.on_branch_count(&state),
-                    ..Readings::default()
+        // A launch and a stop-short name no place before their acts resolve
+        // one: asked again, the place whose events hold the request's id is
+        // the one they were asked of.
+        let state = match asked.request.place() {
+            Some(place) => {
+                let tidied = || {
+                    let tidied = self.tidied_of(place).pop()?;
+                    self.held(&tidied)
                 };
-                match decide(&state, asked, &readings) {
-                    Err(Refused(why)) => return Answer::refused(why),
-                    Ok(Decided::Taken) => return self.answer_of(&asked.request),
-                    // Its event is carried by the act's first commit of the
-                    // place, so a request the act refuses before it commits
-                    // commits nothing.
-                    Ok(Decided::Commit(event)) => {
-                        if let Some(id) = state.store_id() {
-                            self.pend(id, event);
-                        }
+                self.held(place).or_else(tidied)
+            }
+            None if matches!(asked.request, Request::Launch(_) | Request::Needs { .. }) => {
+                self.holding(&asked.id)
+            }
+            None => None,
+        };
+        if let Some(state) = state {
+            let readings = Readings {
+                now: self.host.now(),
+                on_branch: self.on_branch_count(&state),
+                ..Readings::default()
+            };
+            match decide(&state, asked, &readings) {
+                Err(Refused(why)) => return Answer::refused(why),
+                Ok(Decided::Taken) => return self.answer_again(&asked.request, &state),
+                // Its event is carried by the act's first commit of the
+                // place, so a request the act refuses before it commits
+                // commits nothing.
+                Ok(Decided::Commit(event)) => {
+                    if let Some(id) = state.store_id() {
+                        self.pend(id, event);
                     }
-                    Ok(Decided::Act) => {}
                 }
+                Ok(Decided::Act) => {}
             }
         }
         *lock(&self.asking) = Some(asked.id.clone());
@@ -568,6 +578,24 @@ impl Engine {
                 kind,
                 to,
             } => self.needs_to(identity, secret, words, *kind, to.as_deref()),
+        }
+    }
+
+    /// The answer of a request asked again of the place `state`, whose
+    /// events hold its id or whose transition is taken: what its act
+    /// answered, the place as it stands now.
+    fn answer_again(&self, request: &Request, state: &HeldState) -> Answer {
+        match request {
+            // A launch whose make failed was refused in its failure's words.
+            Request::Launch(_) => match state
+                .store_id()
+                .and_then(|id| self.first_failure_of(id, "make"))
+            {
+                Some(words) => Answer::refused(words),
+                None => self.launched(&state.place.id),
+            },
+            Request::Needs { .. } => self.acted(Act::Needs, &state.place.id),
+            _ => self.answer_of(request),
         }
     }
 
@@ -733,8 +761,7 @@ impl Engine {
         };
         let tidied = act.as_ref() == Some(&EffectAct::Tidy);
         // A start whose agent opened is sent its prompt at once where it
-        // said it started and waits, its receipt read by the settles after
-        // it (6, 37, 38, 46).
+        // said it started and waits, its receipt read by the settles after.
         let opened_agent = matches!(act, Some(EffectAct::Start { .. }))
             && outcome.commit.name() == "v1.AgentStarted"
             && outcome.commit.field("opened") == Some(&serde_json::Value::Bool(true));

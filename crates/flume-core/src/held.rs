@@ -170,6 +170,21 @@ impl Engine {
         every
     }
 
+    /// The place whose events hold the request `id`, a tidied one among
+    /// them, its materials read: the place a launch or a stop-short asked
+    /// again under its id was asked of; none where no place holds it.
+    pub(crate) fn holding(&self, id: &str) -> Option<HeldState> {
+        let mut held = self
+            .drive
+            .places()
+            .ok()?
+            .into_iter()
+            .find(|held| held.holds_request(id))?;
+        self.hydrate(&mut held);
+        held.place.id = place_id_of(&held);
+        Some(held)
+    }
+
     /// Every place flume's store holds and has not removed, as
     /// [`Engine::read_every`] reads them: what `flume store` and the list
     /// read.
