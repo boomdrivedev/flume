@@ -153,7 +153,11 @@ async fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     })
     .await;
     tasks.close();
-    tasks.wait().await;
+    // On the paused clock, a store some handle still holds open fails the
+    // test at once, never hangs it.
+    tokio::time::timeout(std::time::Duration::from_secs(600), tasks.wait())
+        .await
+        .expect("each store closed and its task ended");
 }
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -285,7 +289,11 @@ async fn the_stores_task_ends_with_its_token_and_lets_its_lock_go() {
     // waited on, while a handle to the store is still held.
     root.cancel();
     tasks.close();
-    tasks.wait().await;
+    // On the paused clock, a store some handle still holds open fails the
+    // test at once, never hangs it.
+    tokio::time::timeout(std::time::Duration::from_secs(600), tasks.wait())
+        .await
+        .expect("each store closed and its task ended");
     let closed = asked(&drive, |drive| drive.places()).await;
     assert!(
         closed.as_ref().is_err_and(|why| why.contains("closed")),
@@ -351,13 +359,31 @@ fn a_places_life() -> Vec<Event> {
         start,
         ended("AgentStarted", "start"),
     ];
+    for name in ["AgentDialog", "AgentReady", "PromptReceived"] {
+        life.push(example(name, json!({})));
+    }
+    // Each outcome after the effect it ends, so its meaning is taken.
+    life.extend([
+        begun(
+            "prompt",
+            json!({ "stage": "code", "start": 1, "sending": 0 }),
+        ),
+        ended("PromptSent", "prompt"),
+        begun("trust", json!({ "stage": "code", "start": 1 })),
+        ended("TrustAnswered", "trust"),
+        begun(
+            "batch",
+            json!({
+                "recipient": "ops",
+                "session": "s-ops",
+                "claimed": 1764496000,
+                "keys": ["fix--one/t/stage/code/1/delivered"],
+                "by": "flume",
+            }),
+        ),
+        ended("BatchHanded", "batch"),
+    ]);
     for name in [
-        "AgentDialog",
-        "AgentReady",
-        "PromptReceived",
-        "PromptSent",
-        "TrustAnswered",
-        "BatchHanded",
         "AgentAsking",
         "HeadMoved",
         "AgentQuiet",
@@ -480,7 +506,8 @@ fn a_places_life() -> Vec<Event> {
         ended("TidyEnded", "tidy"),
         example("PlaceTidied", json!({})),
         example("TidiedPending", json!({})),
-        example("PlaceRemoved", json!({})),
+        begun("remove", json!({ "undo": false })),
+        ended("PlaceRemoved", "remove"),
     ]);
     life
 }
@@ -642,6 +669,7 @@ async fn the_engines_scenarios_read_the_same_through_the_profile() {
             ("place machine", engine::place_machine::scenarios()),
             ("held state", engine::held_state::scenarios()),
             ("tidying", engine::tidying::scenarios()),
+            ("batch", engine::batches::scenarios()),
         ] {
             pass_all(area, &scenarios, || ());
         }
@@ -661,7 +689,11 @@ async fn the_engines_scenarios_read_the_same_through_the_profile() {
             .join("\n")
     );
     tasks.close();
-    tasks.wait().await;
+    // On the paused clock, a store some handle still holds open fails the
+    // test at once, never hangs it.
+    tokio::time::timeout(std::time::Duration::from_secs(600), tasks.wait())
+        .await
+        .expect("each store closed and its task ended");
 }
 
 /// flume host's machine over the core, holding each place it reacted to.
@@ -811,7 +843,11 @@ async fn a_restart_runs_each_open_effect_again() {
     );
     closing.cancel();
     tasks.close();
-    tasks.wait().await;
+    // On the paused clock, a store some handle still holds open fails the
+    // test at once, never hangs it.
+    tokio::time::timeout(std::time::Duration::from_secs(600), tasks.wait())
+        .await
+        .expect("each store closed and its task ended");
 }
 
 #[tokio::test(start_paused = true)]
@@ -956,5 +992,9 @@ async fn a_change_from_elsewhere_wakes_its_place_once() {
     );
     stop.cancel();
     tasks.close();
-    tasks.wait().await;
+    // On the paused clock, a store some handle still holds open fails the
+    // test at once, never hangs it.
+    tokio::time::timeout(std::time::Duration::from_secs(600), tasks.wait())
+        .await
+        .expect("each store closed and its task ended");
 }

@@ -151,7 +151,13 @@ impl Ghostty {
             .stderr(Stdio::null());
         std::os::unix::process::CommandExt::process_group(&mut ghostty, 0);
         match ghostty.spawn() {
-            Ok(_) => WindowShown::Opened,
+            // The window is the person's, and outlives this command; it is
+            // reaped once it ends, so it never stays a zombie of flume's
+            // (a-leaked-child-fails-its-test).
+            Ok(mut window) => {
+                std::thread::spawn(move || window.wait());
+                WindowShown::Opened
+            }
             Err(error) => WindowShown::Refused {
                 reason: format!("{program} could not be started: {error}"),
             },

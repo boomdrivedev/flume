@@ -1292,38 +1292,59 @@ fn a_wait_under_a_watch(_: &()) -> Outcome {
 
 /// The end-delivery spec's "Attended under any terminal": no caller
 /// keeps watch, and a wait settles nothing; its reading answers once
-/// flume host's settle of the place records the end.
+/// flume host's settle of the place records the end, a place under the
+/// host's terminal, `fake`, and one under a stream's, `other`, alike.
 fn a_wait_attended(_: &()) -> Outcome {
-    let world = World::new();
-    world.queue.plan_submits(vec![Plan::Hold]);
-    let id = fix_for_ops(&world, "one")?;
-    deliver_fix(&world, &id);
-    let wait = || {
-        world
-            .engine()
-            .wait(&id, &WaitFor::Stage("code".into()), "ops", Some(20), true)
-    };
-    let first = wait();
-    ensure!(
-        waited(&first)?.is_none(),
-        "the wait answered before flume host settled the place: {first:?}"
-    );
-    ensure_eq!(world.queue.log.count("submit"), 0, "the wait submitted");
-    world.settle(&id);
-    let answer = wait();
-    let (end, delivered) = waited(&answer)?.ok_or("still waiting")?;
-    ensure!(
-        delivered
-            && matches!(
-                end.end.of,
-                EndOf::Stage {
-                    state: StageState::Delivered,
-                    ..
-                }
-            ),
-        "the wait: {answer:?}"
-    );
-    ensure_eq!(world.queue.log.count("submit"), 1, "the place submitted");
+    for stream in [None, Some("trial")] {
+        let world = World::new();
+        if stream.is_some() {
+            let _other = world.other_terminal("other");
+            world.host.set_host_display(Some("fake"), None, None);
+            world.host.set_display("trial", Some("other"), None, None);
+        }
+        world.queue.plan_submits(vec![Plan::Hold]);
+        let mut launching = launch("fix", "one", Some("mend it"));
+        launching.recipients = vec!["ops".into()];
+        launching.stream = stream.map(str::to_string);
+        launched(&world.engine.launch(&launching))?;
+        let id = World::id("fix", "one");
+        world.settle(&id);
+        deliver_fix(&world, &id);
+        let wait = || {
+            world
+                .engine()
+                .wait(&id, &WaitFor::Stage("code".into()), "ops", Some(20), true)
+        };
+        let first = wait();
+        ensure!(
+            waited(&first)?.is_none(),
+            "the wait under {stream:?} answered before flume host settled the place: {first:?}"
+        );
+        ensure_eq!(
+            world.queue.log.count("submit"),
+            0,
+            format!("the wait under {stream:?} submitted")
+        );
+        world.settle(&id);
+        let answer = wait();
+        let (end, delivered) = waited(&answer)?.ok_or("still waiting")?;
+        ensure!(
+            delivered
+                && matches!(
+                    end.end.of,
+                    EndOf::Stage {
+                        state: StageState::Delivered,
+                        ..
+                    }
+                ),
+            "the wait under {stream:?}: {answer:?}"
+        );
+        ensure_eq!(
+            world.queue.log.count("submit"),
+            1,
+            format!("the place under {stream:?} submitted")
+        );
+    }
     Ok(())
 }
 

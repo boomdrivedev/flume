@@ -2082,8 +2082,8 @@ fn a_fixs_launch_run_again_takes_its_place(_: &()) -> Outcome {
     };
     ensure_eq!(makes(), 1, "the fix's makes before the restart");
     // flume host restarts, and the place's reaction runs the fix's launch
-    // again: refused since its place stands, it takes that place as the
-    // fix.
+    // again: it finds the fix's place standing, launches nothing, and takes
+    // that place as the fix once its make has ended.
     world.host.restart();
     world.drive_place(&spring);
     let launched: Vec<&str> = world
@@ -2099,6 +2099,17 @@ fn a_fixs_launch_run_again_takes_its_place(_: &()) -> Outcome {
         "the fix's launch's outcome"
     );
     ensure_eq!(makes(), 1, "the fix's makes once its launch ran again");
+    let fix_store = world.store_id(&mend_fix(1));
+    ensure_eq!(
+        world
+            .drive
+            .events(&fix_store)?
+            .iter()
+            .filter(|event| event.name() == "v1.LaunchAsked")
+            .count(),
+        1,
+        "the fix's place's launches"
+    );
     let held = world.held(&spring).ok_or("no base place")?;
     ensure_eq!(held.fixes.len(), 1, "the fixes the base place holds");
     ensure_eq!(held.fixes[0].ended, FixEnded::Live, "the fix's end");

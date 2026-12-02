@@ -1019,6 +1019,9 @@ impl Herdr {
         let deadline = Instant::now() + self.bound;
         loop {
             if let Some(socket) = self.running(name)? {
+                // The server runs on as the session's, and is reaped once
+                // it ends, so it never stays a zombie of flume's.
+                std::thread::spawn(move || child.wait());
                 return Ok(socket);
             }
             if let Ok(Some(_)) = child.try_wait() {
@@ -1036,6 +1039,14 @@ impl Herdr {
                 return Err(format!("herdr refused the session {name}: {words}"));
             }
             if Instant::now() >= deadline {
+                // Ended with its group, and reaped, so nothing it started
+                // runs on.
+                if let Ok(group) = libc::pid_t::try_from(child.id()) {
+                    // SAFETY: a signal sent to the process group the child
+                    // leads, which this command made for it.
+                    unsafe { libc::kill(-group, libc::SIGKILL) };
+                }
+                let _ = child.wait();
                 return Err(format!(
                     "herdr's session {name} did not start within {} seconds",
                     self.bound.as_secs()

@@ -11,6 +11,28 @@ fn round_trips<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T) {
     assert_eq!(back, value, "{json}");
 }
 
+/// The held state `state` written with its materials and read back, each
+/// material filled from the bytes written for it as a place's folder holds
+/// them: what it reads, shown whole, as written.
+fn held_round_trips(state: &HeldState) -> HeldState {
+    let (json, named) = crate::named_with(|| serde_json::to_string(state));
+    let json = json.expect("written");
+    let bytes: BTreeMap<String, Vec<u8>> = named.into_iter().collect();
+    let mut back: HeldState = serde_json::from_str(&json).expect("read back");
+    back.each_material(&mut |slot| {
+        if !slot.slot_read() {
+            let written = bytes
+                .get(slot.slot_digest())
+                .unwrap_or_else(|| panic!("no bytes written for {}", slot.slot_digest()));
+            slot.slot_fill(written).expect("a material read back");
+        }
+    });
+    let shown =
+        |state: &HeldState| crate::shown(|| serde_json::to_value(state)).expect("shown as JSON");
+    assert_eq!(shown(&back), shown(state), "{json}");
+    back
+}
+
 fn settings() -> Settings {
     Settings {
         program: Some("agent".into()),
@@ -1849,8 +1871,7 @@ fn a_held_state_with_own_settings() {
     // key from the host's table for its stream, reads back unchanged,
     // holding `env` by name alone, the settings and the start's own in
     // materials.
-    let state = held();
-    round_trips(state.clone());
+    let state = held_round_trips(&held());
     let materials = materials_json(&state);
     let agent = &materials["settings"]["code"]["programs"]["agent"];
     assert_eq!(
@@ -5349,8 +5370,16 @@ fn base_with_fixes() -> HeldState {
 
 #[test]
 fn a_base_place_with_its_fix_kind_forecast_and_fixes() {
-    let held = base_with_fixes();
-    round_trips(held.clone());
+    let written = base_with_fixes();
+    let held = held_round_trips(&written);
+    assert!(
+        held.place.materials.fixes_as.is_some(),
+        "the fix kind read back"
+    );
+    assert_eq!(
+        held.place.materials.fixes_as, written.place.materials.fixes_as,
+        "the fix kind read back as written"
+    );
     let json = serde_json::to_value(&held).expect("held state as JSON");
     assert_eq!(json["fixes"][0]["ended"], "landed", "{json}");
     assert_eq!(json["fixes"][0]["commit"], "abc123", "{json}");

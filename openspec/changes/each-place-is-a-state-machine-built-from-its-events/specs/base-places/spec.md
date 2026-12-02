@@ -17,4 +17,4 @@ A forecast whose head and base's revision are a fix's cause, or a failure whose 
 #### Scenario: A fix's launch run again
 
 - **WHEN** fix 1 of `train--spring` made `mend--spring-1` and flume host restarted before its launch's outcome was committed, and the base place's reaction runs the launch again
-- **THEN** the launch is refused since `mend--spring-1` stands and takes it as the fix: its outcome `FixLaunched` is committed once, the place is made once, and `train--spring` holds one fix with no effect open
+- **THEN** the launch finds `mend--spring-1` standing, launches nothing again and takes it as the fix once its make has ended: its outcome `FixLaunched` is committed once, the place is asked and made once, and `train--spring` holds one fix with no effect open

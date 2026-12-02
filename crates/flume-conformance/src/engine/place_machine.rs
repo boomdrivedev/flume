@@ -1446,7 +1446,13 @@ fn a_restart_while_a_make_runs(_: &()) -> Outcome {
     let id = World::id("fix", "one");
     let key = open_effect(&world, &id, |act| *act == EffectAct::Make)?;
     let store = world.store_id(&id);
+    let makes = world.place.log.count("make");
     run_again_once(&world, &id, &store, &key, "v1.PlaceMade")?;
+    ensure_eq!(
+        world.place.log.count("make"),
+        makes + 1,
+        "the place seam's makes once the make ran again"
+    );
     ensure_eq!(
         world.held(&id).map(|held| held.phase),
         Some(Phase::Live),
@@ -1866,7 +1872,13 @@ fn a_restart_while_a_tidy_runs(_: &()) -> Outcome {
         .refuse_next_named("v1.TidyEnded", "flume host stopped");
     world.engine.drop_place(&id, true);
     let key = open_effect(&world, &id, |act| *act == EffectAct::Tidy)?;
+    let removes = world.place.log.count("remove");
     run_again_once(&world, &id, &store, &key, "v1.TidyEnded")?;
+    ensure_eq!(
+        world.place.log.count("remove"),
+        removes + 1,
+        "the place seam's removals once the tidy ran again"
+    );
     ensure!(!world.place.exists(&id.0), "the worktree stands");
     Ok(())
 }

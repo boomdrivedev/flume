@@ -1116,7 +1116,7 @@ fn a_stop_short_before_its_prompt_was_read_received(_: &()) -> Outcome {
     );
     let took: Arc<Mutex<Vec<String>>> = Arc::default();
     let secret = secret(&world, &id, 0)?;
-    super::batches::take_at_each_sleep(
+    let _taking = super::batches::take_at_each_sleep(
         world.host.clone(),
         Arc::new(world.host_engine()),
         (id.clone(), who.clone(), secret),

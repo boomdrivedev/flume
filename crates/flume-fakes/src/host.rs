@@ -198,6 +198,11 @@ impl FakeHost {
         lock(&self.asleep).push(Box::new(then));
     }
 
+    /// Forgets each act left for the next sleep, and what it holds.
+    pub fn forget_sleeps(&self) {
+        lock(&self.asleep).clear();
+    }
+
     /// A file written at the clock's now.
     pub fn write_file(&self, path: &str) {
         let mut state = lock(&self.state);

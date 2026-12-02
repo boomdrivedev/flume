@@ -851,10 +851,31 @@ fn waiting_on(world: &World, id: &PlaceId) -> Vec<MessageHeld> {
         .unwrap_or_default()
 }
 
-/// A take at each of the host's sleeps from now, as a deliver part asks
-/// at each turn's end and idle tick, each words it took kept in `took`
-/// and, where `submits`, submitted by the agent's program (215).
+/// The takes `take_at_each_sleep` left for the host's next sleep, forgotten
+/// as this is dropped: each holds an engine, which holds the host.
+pub(super) struct TakesAtSleep(Arc<FakeHost>);
+
+impl Drop for TakesAtSleep {
+    fn drop(&mut self) {
+        self.0.forget_sleeps();
+    }
+}
+
+/// The deliver part's take by the agent `taker` names, at each of the
+/// host's sleeps, its words pushed to `took` and, where `submits` is
+/// given, submitted to the fake agent; until the guard it gives is dropped.
 pub(super) fn take_at_each_sleep(
+    host: Arc<FakeHost>,
+    engine: Arc<Engine>,
+    taker: (PlaceId, Identity, String),
+    took: Arc<Mutex<Vec<String>>>,
+    submits: Option<Arc<FakeAgent>>,
+) -> TakesAtSleep {
+    take_at_next_sleep(host.clone(), engine, taker, took, submits);
+    TakesAtSleep(host)
+}
+
+fn take_at_next_sleep(
     host: Arc<FakeHost>,
     engine: Arc<Engine>,
     taker: (PlaceId, Identity, String),
@@ -873,7 +894,7 @@ pub(super) fn take_at_each_sleep(
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .push(words);
         }
-        take_at_each_sleep(next, engine, taker, took, submits);
+        take_at_next_sleep(next, engine, taker, took, submits);
     });
 }
 
@@ -979,7 +1000,7 @@ fn a_message_taken_and_not_received(_: &()) -> Outcome {
     let world = World::new();
     let (id, work, secret) = begun_delivering(&world)?;
     let took: Arc<Mutex<Vec<String>>> = Arc::default();
-    take_at_each_sleep(
+    let _taking = take_at_each_sleep(
         world.host.clone(),
         Arc::new(world.host_engine()),
         (id.clone(), work.clone(), secret),
