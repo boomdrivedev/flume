@@ -82,8 +82,7 @@ impl Engine {
         }
     }
 
-    /// The wake both the settle and a carrier call, outside any place's
-    /// task, over the roles the
+    /// The wake both the settle and a carrier call, over the roles the
     /// sources declare as `roles` read them: the address's run that
     /// stands, or its run launched, or why none was (132, 193; design 2).
     pub(crate) fn wake_address(
@@ -152,9 +151,9 @@ impl Engine {
             settings: run.agents.stages.clone(),
             ..Launch::default()
         };
-        // A wake runs outside any place's task, so it waits on the run's
-        // make in the run's task and takes the run once its make ended.
-        match self.make_place_ended(&launch, Some(address), None, checkouts.as_deref()) {
+        // The run's make runs in the run's own task; the wake takes the run
+        // once its make began, and reads its end without waiting on it.
+        match self.make_place(&launch, Some(address), None, checkouts.as_deref()) {
             Ok(held) => Ok((Woke::Launched, held)),
             Err(reason) => match self.run_of(address, &run) {
                 Some(held) => match self.being_removed(&held, address) {
@@ -275,19 +274,41 @@ impl Engine {
             ) {
                 continue;
             }
-            // A settle runs in its place's task, which waits on no other
-            // place's make: the wake runs in a task of its own, which waits
-            // on the run's make in the run's task, and sends why it was not
-            // woken back to this place's task.
-            let origin = id.clone();
-            self.in_its_task(&wake_task(&address), move |engine| {
-                let roles = engine.host.roles();
-                let why = engine.wake_address(&address, &roles).err();
-                let at = origin.clone();
-                engine.in_its_task(&origin, move |engine| {
-                    engine.record_unwoken(&at, &address, why);
-                });
-            });
+            match self.wake_address(&address, &roles) {
+                Err(why) => self.record_unwoken(id, &address, Some(why)),
+                // A run whose make began is not woken where its make fails:
+                // its end is read in this place's task as the run's events
+                // are committed, and no task waits on it.
+                Ok((Woke::Launched, run)) => self.unwoken_once_made(id, &address, &run),
+                Ok(_) => self.record_unwoken(id, &address, None),
+            }
+        }
+    }
+
+    /// Records on the place `id` whether its end's address `address` was
+    /// woken by the run `run`, whose make began: not woken, naming the
+    /// failure, where the make failed; woken where it made the run. While
+    /// the make runs, the edge runs this again in the place's task at the
+    /// run's next commit, a minute on at most.
+    fn unwoken_once_made(&self, id: &PlaceId, address: &str, run: &HeldState) {
+        let store = run.store_id().unwrap_or_default().to_string();
+        let made = run.place.id.clone();
+        let seen = self.commits_of(&made);
+        match self.make_ended(&made, &store) {
+            Some(ended) => self.record_unwoken(id, address, ended.err()),
+            None => {
+                let (origin, address, run) = (id.clone(), address.to_string(), run.clone());
+                self.after_commit(
+                    &made,
+                    seen,
+                    crate::After::Run(
+                        id.0.clone(),
+                        Box::new(move |engine: &Engine| {
+                            engine.unwoken_once_made(&origin, &address, &run);
+                        }),
+                    ),
+                );
+            }
         }
     }
 
@@ -553,10 +574,4 @@ fn standing(held: &HeldState) -> Woke {
     } else {
         Woke::Waiting
     }
-}
-
-/// The task a settle's wake of the role's address `address` runs in, one
-/// of its own, so the settling place's task waits on no make.
-pub(crate) fn wake_task(address: &str) -> PlaceId {
-    PlaceId::new(format!("the wake of {address}"))
 }

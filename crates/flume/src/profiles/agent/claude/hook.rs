@@ -252,18 +252,31 @@ pub fn compare_mode(recorded: &StartRecord, began: Option<&str>) -> Option<ModeB
 /// it is not taken: the agent's record says what differed, a variable by
 /// name alone, and flume host is asked to settle the place, which ends
 /// the agent once quiet and starts its stage afresh (35, 90, 121, 135,
-/// 161).
+/// 161). The record names the start's variables once its outcome
+/// `AgentStarted` is concluded: an ack that comes before is answered none
+/// at once, and flume host asks it again at its place's next commit; a
+/// record that names no variable once concluded is refused, so the check
+/// never passes with nothing compared.
 pub fn ack_started(
     start: &Start,
     started: &Started,
     build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     let (Some(agent), Some(secret)) = (&start.agent, &start.secret) else {
         return Err(format!(
             "this agent was not started by flume: {AGENT} or {SECRET} is not set"
         ));
     };
-    let (folder, recorded) = resolved_record(agent, secret, build)?;
+    let core = build()?;
+    if core.start_running(agent) {
+        return Ok(None);
+    }
+    let (folder, recorded) = core.start_record(agent, secret)?;
+    if recorded.env.is_empty() {
+        return Err(format!(
+            "{agent}'s start recorded no variable it resolved, so the start check has nothing to compare"
+        ));
+    }
     let record = Record::named(&folder, agent);
     let unsettled = compare(
         &recorded,
@@ -290,33 +303,11 @@ pub fn ack_started(
         .ack_started(&started)
         .and_then(|()| record.clear_asking())
         .map_err(|error| format!("{}: {error}", record.dir().display()))?;
-    Ok(format!("{agent} started in session {}", started.session_id))
+    Ok(Some(format!(
+        "{agent} started in session {}",
+        started.session_id
+    )))
 }
-
-/// The start's record as its run gave it: the start's run beside its
-/// place's task resolves the agent's environment and its outcome writes
-/// the start check's digests into the record, which names no variable
-/// before then. An ack that comes before that outcome is concluded reads
-/// the record again until it names one, for at most `RECORD_WITHIN`, and
-/// then takes it as it stands.
-fn resolved_record(
-    agent: &str,
-    secret: &str,
-    build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<(String, StartRecord), String> {
-    let until = std::time::Instant::now() + RECORD_WITHIN;
-    loop {
-        let (folder, recorded) = build()?.start_record(agent, secret)?;
-        if !recorded.env.is_empty() || std::time::Instant::now() >= until {
-            return Ok((folder, recorded));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-}
-
-/// How long a started ack waits for its start's run to write the record,
-/// within the 15 seconds a hook waits for its answer.
-const RECORD_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Why a received ack was not taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -456,6 +447,9 @@ fn guard_reason(act: &str) -> String {
 pub struct Hooked {
     pub printed: String,
     pub wakes: bool,
+    /// Whether flume host asks the hook again at its place's next commit:
+    /// a started ack that came before its start's outcome.
+    pub again: bool,
 }
 
 impl Hooked {
@@ -464,6 +458,7 @@ impl Hooked {
         Hooked {
             printed: printed.into(),
             wakes,
+            again: false,
         }
     }
 }
@@ -515,8 +510,11 @@ pub fn hook(
                 plugin_version: start.plugin_version(),
                 from: 0,
             };
-            let _ = ack_started(start, &started, build);
-            Hooked::of("", true)
+            let again = matches!(ack_started(start, &started, build), Ok(None));
+            Hooked {
+                again,
+                ..Hooked::of("", true)
+            }
         }
         "user-prompt-submit" if !subagent => {
             let acked = ack_received(

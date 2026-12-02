@@ -785,7 +785,7 @@ pub fn ack_started(
     source: &str,
     plugin_version: &str,
     build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     ack_started_as(
         &agent::claude::hook::Start::of_process(),
         session,
@@ -797,7 +797,9 @@ pub fn ack_started(
 }
 
 /// The started ack of the agent `start` names, as [`ack_started`] takes it:
-/// flume host's run of an ack a command sent it.
+/// flume host's run of an ack a command sent it; none where its start's
+/// outcome is not yet concluded, which flume host asks again at its place's
+/// next commit.
 pub fn ack_started_as(
     start: &agent::claude::hook::Start,
     session: &str,
@@ -805,7 +807,7 @@ pub fn ack_started_as(
     source: &str,
     plugin_version: &str,
     build: &dyn Fn() -> Result<Engine, String>,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     agent::claude::hook::ack_started(
         start,
         &agent::claude::record::Started {

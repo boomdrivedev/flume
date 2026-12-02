@@ -778,13 +778,36 @@ impl Acts for CoreReads {
             let (core, begun) = (self.core.clone(), begun.clone());
             Arc::new(move || core().map(|engine| engine.with_begun(begun.clone())))
         };
-        let work: crate::resident::Work =
-            Box::new(move || crate::commands::act_sent(&acting, &*core));
+        let work = move || -> crate::resident::Work {
+            let (acting, core) = (acting.clone(), core.clone());
+            Box::new(move || crate::commands::act_sent(&acting, &*core))
+        };
         let answer = match (lane.clone(), alone) {
             (lane, true) => {
-                let answer = tokio::task::spawn_blocking(work)
-                    .await
-                    .unwrap_or_else(|error| ended(&error));
+                // An agent's started ack that came before its start's
+                // outcome is asked again at its place's next commit, a
+                // minute on at most, within the bound a hook waits.
+                let mut commits = lane.as_deref().map(|lane| self.lanes.commits_of(lane));
+                let until = Instant::now() + HOOK_WITHIN;
+                let answer = loop {
+                    if let Some(commits) = commits.as_mut() {
+                        commits.borrow_and_update();
+                    }
+                    let answer = tokio::task::spawn_blocking(work())
+                        .await
+                        .unwrap_or_else(|error| ended(&error));
+                    let again = answer.get("again") == Some(&json!(true));
+                    match commits.as_mut() {
+                        Some(commits) if again && Instant::now() < until => {
+                            let _ = tokio::time::timeout_at(
+                                until,
+                                crate::resident::next_commit(commits),
+                            )
+                            .await;
+                        }
+                        _ => break answer,
+                    }
+                };
                 // An agent's ack, or a hook that changed what its place's
                 // settle reads, wakes its place's task, which reads it.
                 if let Some(lane) = lane.filter(|_| wakes(&answer)) {
@@ -793,7 +816,7 @@ impl Acts for CoreReads {
                 answer
             }
             (Some(lane), false) => {
-                let answer = self.lanes.on_place(lane.clone(), work).await;
+                let answer = self.lanes.on_place(lane.clone(), work()).await;
                 // A hook that changed what its place's settle reads wakes
                 // its place's task after it, which reads what the agent did.
                 if wakes(&answer) {
@@ -801,7 +824,7 @@ impl Acts for CoreReads {
                 }
                 answer
             }
-            (None, false) => self.lanes.on_host(work).await,
+            (None, false) => self.lanes.on_host(work()).await,
         };
         // The command is answered once each side effect its act began has
         // ended, each run beside the place's task.

@@ -170,6 +170,17 @@ impl Engine {
     /// the live current start `identity` names is to run under, given only
     /// with that start's secret, so the agent program compares its own
     /// start with it before it says it started (128, 135, 161).
+    /// Whether the start of the agent `identity` still runs beside its
+    /// place's task, its outcome `AgentStarted` not yet concluded, so its
+    /// record names none of the variables its run resolves.
+    pub fn start_running(&self, identity: &str) -> bool {
+        self.current_start(identity).is_some_and(|(held, _)| {
+            held.effects.values().any(|open| {
+                matches!(&open.act, EffectAct::Start { identity: at, .. } if at.to_string() == identity)
+            })
+        })
+    }
+
     pub fn start_record(
         &self,
         identity: &str,

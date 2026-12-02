@@ -1005,9 +1005,11 @@ impl flume_core::Elsewhere for OtherTasks {
         Err("no place is made in another task here".into())
     }
 
-    fn make_ended(&self, _: &HeldState) -> Result<HeldState, String> {
-        Err("no place is made in another task here".into())
+    fn commits(&self, _: &str) -> u64 {
+        0
     }
+
+    fn after_commit(&self, _: &str, _: u64, _: flume_core::After) {}
 
     fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>) {
         self.sent

@@ -409,41 +409,44 @@ impl flume_core::Elsewhere for InTask {
         })
     }
 
-    fn make_ended(&self, made: &flume_seams::HeldState) -> Result<flume_seams::HeldState, String> {
+    fn commits(&self, location: &str) -> u64 {
+        self.lanes
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+            .map_or(0, |lanes| lanes.commit_count(location))
+    }
+
+    fn after_commit(&self, location: &str, seen: u64, then: flume_core::After) {
         let (Some(core), Some(lanes)) = (
             self.core.get().and_then(std::sync::Weak::upgrade),
             self.lanes.get().and_then(std::sync::Weak::upgrade),
         ) else {
-            return Err("flume host is stopping".into());
+            return;
         };
-        let location = made.place.id.0.clone();
-        let id = made.place.id.clone();
-        let store = made.store_id().unwrap_or_default().to_string();
-        let mut commits = lanes.commits_of(&location);
-        // The make runs beside the place's task; the act takes the place
-        // once its make has ended, made or refused in its failure's words,
-        // read in that task as each event of the place is committed, and
-        // each minute as a backstop. The act holds no turn meanwhile.
-        without_turn(|| loop {
-            commits.borrow_and_update();
-            let (read, ended) = std::sync::mpsc::channel();
-            let (reading, at, store) = (core.clone(), id.clone(), store.clone());
-            lanes.made_in(
-                &location,
-                Box::new(move || {
-                    let _ = read.send(reading().ok().and_then(|core| core.make_ended(&at, &store)));
-                    Value::Null
-                }),
-            )?;
-            match ended.recv() {
-                Ok(Some(ended)) => return ended,
-                Ok(None) => {}
-                Err(_) => return Err(format!("the task of {location} ended before its make")),
+        // The wait is the edge's, a task of flume host's tracker, ended with
+        // flume host: no core call and no thread of the blocking pool waits.
+        let mut commits = lanes.commits_of(location);
+        let (stop, tasks) = (lanes.stop.clone(), lanes.tasks.clone());
+        tasks.spawn(async move {
+            if *commits.borrow_and_update() == seen {
+                tokio::select! {
+                    _ = stop.cancelled() => return,
+                    () = next_commit(&mut commits) => {}
+                }
             }
-            // On the blocking pool, which waits on tokio's timer and the
-            // place's events as a task would.
-            tokio::runtime::Handle::current().block_on(next_commit(&mut commits));
-        })
+            match then {
+                flume_core::After::React(place) => lanes.changed(&place),
+                flume_core::After::Run(place, work) => lanes.run_in(
+                    &place,
+                    Box::new(move || {
+                        if let Ok(engine) = core() {
+                            work(&engine);
+                        }
+                        Value::Null
+                    }),
+                ),
+            }
+        });
     }
 
     fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>) {
@@ -567,6 +570,18 @@ impl Lanes {
             .subscribe()
     }
 
+    /// How many commits of the place at `place` the store's subscription
+    /// has told of since flume host started.
+    pub fn commit_count(&self, place: &str) -> u64 {
+        *self
+            .commits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(place.to_string())
+            .or_insert_with(|| watch::channel(0).0)
+            .borrow()
+    }
+
     /// Moves as each event of any place is committed.
     pub fn every_commit(&self) -> watch::Receiver<u64> {
         self.every.subscribe()
@@ -581,12 +596,10 @@ impl Lanes {
             .commits
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(moved) = commits.get(place) {
-            moved.send_modify(|count| *count = count.wrapping_add(1));
-            if moved.receiver_count() == 0 {
-                commits.remove(place);
-            }
-        }
+        commits
+            .entry(place.to_string())
+            .or_insert_with(|| watch::channel(0).0)
+            .send_modify(|count| *count = count.wrapping_add(1));
         self.every
             .send_modify(|count| *count = count.wrapping_add(1));
     }
@@ -755,7 +768,10 @@ async fn run_lane(
     tasks: TaskTracker,
     stop: CancellationToken,
 ) {
-    let running = Arc::new(std::sync::Mutex::new(BTreeSet::<String>::new()));
+    // Each effect running beside the task, by its key, and whether a
+    // reaction since its run began asks it to run again where it gives no
+    // outcome, as where it waited on another place's commit.
+    let running = Arc::new(std::sync::Mutex::new(BTreeMap::<String, bool>::new()));
     loop {
         let taken = tokio::select! {
             _ = stop.cancelled() => break,
@@ -800,12 +816,15 @@ async fn run_lane(
                     .await
                     .unwrap_or_default();
                     for key in open {
-                        let fresh = running
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .insert(key.clone());
-                        if !fresh {
-                            continue;
+                        {
+                            let mut running = running
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            if let Some(again) = running.get_mut(&key) {
+                                *again = true;
+                                continue;
+                            }
+                            running.insert(key.clone(), false);
                         }
                         let (machine, at, me, running) =
                             (machine.clone(), place.clone(), me.clone(), running.clone());
@@ -815,23 +834,29 @@ async fn run_lane(
                         // (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
                         let token = stop.child_token();
                         tasks.spawn(async move {
-                            let ran_key = key.clone();
-                            let ran = tokio::task::spawn_blocking(move || {
-                                machine.run_effect(&at, &ran_key)
-                            });
-                            let outcome = tokio::select! {
-                                _ = token.cancelled() => return,
-                                ran = ran => ran.ok().flatten(),
-                            };
-                            match outcome {
-                                Some(outcome) => {
+                            loop {
+                                let (machine, at, ran_key) =
+                                    (machine.clone(), at.clone(), key.clone());
+                                let ran = tokio::task::spawn_blocking(move || {
+                                    machine.run_effect(&at, &ran_key)
+                                });
+                                let outcome = tokio::select! {
+                                    _ = token.cancelled() => return,
+                                    ran = ran => ran.ok().flatten(),
+                                };
+                                if let Some(outcome) = outcome {
                                     let _ = me.send(Inbox::Concluded(key, Box::new(outcome)));
+                                    return;
                                 }
-                                None => {
-                                    running
-                                        .lock()
-                                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                        .remove(&key);
+                                let mut running = running
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                match running.get_mut(&key) {
+                                    Some(again) if *again => *again = false,
+                                    _ => {
+                                        running.remove(&key);
+                                        return;
+                                    }
                                 }
                             }
                         });
@@ -1292,9 +1317,12 @@ mod tests {
         world.git.set_branch(REPOSITORY, "mend/spring-1", &main);
         world.commit("main", &["README.md"]);
         forecast_conflict(&world, &[]).expect("the conflict forecast");
+        // The core as flume host builds it: each engine making another place
+        // in that place's task, and the tasks running that core.
+        let in_task = InTask::new();
         let core: Core = {
-            let world = world.clone();
-            Arc::new(move || Ok(world.host_engine()))
+            let (world, in_task) = (world.clone(), in_task.clone());
+            Arc::new(move || Ok(world.host_engine().with_elsewhere(in_task.clone())))
         };
         let tasks = TaskTracker::new();
         let stop = CancellationToken::new();
@@ -1304,8 +1332,7 @@ mod tests {
             tasks.clone(),
             stop.child_token(),
         ));
-        let core = in_lanes(&core, &lanes);
-        let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
+        in_task.bind(&core, &lanes);
         // The store's subscription: each place whose events changed wakes
         // its task, as flume host follows it.
         let (told, changes) = tokio::sync::mpsc::unbounded_channel();
@@ -1333,9 +1360,17 @@ mod tests {
             .await;
         // The fix's launch, its make and its conclusions run beside the
         // tasks; the base place holds the fix refused once they end.
+        // Refused in its make's words, the fix's branch standing, and not
+        // for want of a task to make it in.
         let refused = |world: &World| {
             world.held(&spring).is_some_and(|held| {
-                matches!(held.fixes.as_slice(), [fix] if matches!(fix.ended, FixEnded::Refused { .. }))
+                matches!(
+                    held.fixes.as_slice(),
+                    [fix] if matches!(
+                        &fix.ended,
+                        FixEnded::Refused { reason } if reason.contains("mend/spring-1")
+                    )
+                )
             })
         };
         // Read again at each commit of the base place, on the paused clock,
@@ -1432,6 +1467,60 @@ mod tests {
         stop.cancel();
         tasks.close();
         tasks.wait().await;
+    }
+
+    #[test]
+    fn a_started_ack_before_its_starts_outcome_is_asked_again_never_taken_unchecked() {
+        // A start's record names its variables once its outcome is
+        // concluded: a started ack that comes before is answered none, for
+        // flume host to ask again at the place's next commit, and reads no
+        // record on a timer; once concluded, the ack compares each variable
+        // the record names, so an agent missing them is not taken.
+        use crate::profiles::agent::claude::{hook::Start, AGENT, SECRET};
+        use flume_seams::EffectAct;
+        let (_world, id, core) = lost_code();
+        let engine = core().expect("the core");
+        let answer = engine.ask(&request(1, &id, false));
+        assert!(
+            matches!(answer, Answer::Awaiting { .. }),
+            "the retry's answer: {answer:?}"
+        );
+        let held = engine.held(&id).expect("the place");
+        let (key, identity) = held
+            .effects
+            .iter()
+            .find_map(|(key, open)| match &open.act {
+                EffectAct::Start { identity, .. } => Some((key.clone(), identity.clone())),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the stage's start begun: {:?}", held.effects));
+        let secret = held
+            .stages
+            .iter()
+            .filter_map(|stage| stage.start.as_ref())
+            .find(|start| start.identity == identity)
+            .map(|start| start.secret.value().0.clone())
+            .expect("the start's secret");
+        let start = Start::of(
+            [
+                (AGENT.to_string(), identity.to_string()),
+                (SECRET.to_string(), secret),
+            ]
+            .into(),
+            None,
+        );
+        let ack = || crate::profiles::ack_started_as(&start, "s-1", "/t", "startup", "1", &*core);
+        assert_eq!(ack(), Ok(None), "the ack before the start's outcome");
+        let started = engine.run_effect(&id, &key).expect("the start ran");
+        engine.conclude(&id, started);
+        // The agent has none of the variables its start's record names, so
+        // the ack is not taken; telling its record so fails over the fakes'
+        // folders, which no disk holds.
+        let acked = ack();
+        assert!(
+            acked.is_err(),
+            "the ack of an agent with none of its start's variables: {acked:?}"
+        );
     }
 
     #[tokio::test(start_paused = true)]

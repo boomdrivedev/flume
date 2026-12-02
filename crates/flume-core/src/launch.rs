@@ -674,21 +674,22 @@ impl Engine {
         }
     }
 
-    /// [`Engine::make_place`]'s place once its make has ended, made or
-    /// refused in the make's failure's words, for an act that waits on
-    /// the make outside any place's task: a fix's launch beside its base
-    /// place's task, or a command asked on the host.
-    pub(crate) fn make_place_ended(
-        &self,
-        launch: &Launch,
-        role: Option<&str>,
-        fix_of: Option<&FixOf>,
-        checkouts: Option<&[CheckoutHeld]>,
-    ) -> Result<HeldState, String> {
-        let made = self.make_place(launch, role, fix_of, checkouts)?;
+    /// How many commits of the place `place` the edge has heard of: read
+    /// before a read of the place that [`Engine::after_commit`] waits on.
+    pub(crate) fn commits_of(&self, place: &PlaceId) -> u64 {
+        self.elsewhere
+            .as_ref()
+            .map_or(0, |elsewhere| elsewhere.commits(&place.0))
+    }
+
+    /// Has the edge do `then` once the place `place` has a commit after
+    /// `seen`, or a minute on; an engine with no `elsewhere` logs it.
+    pub(crate) fn after_commit(&self, place: &PlaceId, seen: u64, then: crate::After) {
         match &self.elsewhere {
-            Some(elsewhere) => elsewhere.make_ended(&made),
-            None => Ok(made),
+            Some(elsewhere) => elsewhere.after_commit(&place.0, seen, then),
+            None => self.log(&format!(
+                "no task of flume host waits on the place {place}, so nothing follows its commits"
+            )),
         }
     }
 

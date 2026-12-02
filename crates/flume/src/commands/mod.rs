@@ -1019,7 +1019,12 @@ fn act_as_caller(
                     &start(),
                     build,
                 );
-                json!({ "printed": hooked.printed, "code": 0, "wakes": hooked.wakes })
+                json!({
+                    "printed": hooked.printed,
+                    "code": 0,
+                    "wakes": hooked.wakes,
+                    "again": hooked.again,
+                })
             }
             Command::Ack { ack } => {
                 let acked = match ack {
@@ -1038,10 +1043,18 @@ fn act_as_caller(
                     ),
                     Ack::Received { digest, mode } => {
                         crate::profiles::ack_received_as(&start(), digest, mode.as_deref(), build)
+                            .map(Some)
                     }
                 };
                 match acked {
-                    Ok(text) => json!({ "printed": text, "code": 0 }),
+                    Ok(Some(text)) => json!({ "printed": text, "code": 0 }),
+                    // Asked again at the place's next commit; refused where
+                    // flume host asks it no more.
+                    Ok(None) => json!({
+                        "printed": format!("refused: {}", NOT_CONCLUDED),
+                        "code": 1,
+                        "again": true,
+                    }),
                     Err(reason) => json!({ "printed": format!("refused: {reason}"), "code": 1 }),
                 }
             }
@@ -1049,6 +1062,11 @@ fn act_as_caller(
         }
     })
 }
+
+/// Why a started ack is not taken while its start's outcome is not yet
+/// concluded.
+const NOT_CONCLUDED: &str =
+    "the agent's start has not ended, so its record names no variable to compare";
 
 /// Whether the act `acting` is a relay's, which holds its connection.
 pub fn relays(acting: &crate::served::Acting) -> bool {
@@ -1182,6 +1200,7 @@ fn outcome_of(
                     plugin_version,
                 } => {
                     crate::profiles::ack_started(session, transcript, source, plugin_version, build)
+                        .and_then(|acked| acked.ok_or_else(|| NOT_CONCLUDED.to_string()))
                 }
                 Ack::Received { digest, mode } => {
                     crate::profiles::ack_received(digest, mode.as_deref(), build)

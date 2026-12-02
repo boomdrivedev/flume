@@ -155,6 +155,8 @@ type Work = Box<dyn FnOnce(&Engine) + Send>;
 #[derive(Default)]
 pub struct Tasks {
     sent: Mutex<VecDeque<(String, Work)>>,
+    /// What waits on a place's next change, by the place's location.
+    waiting: Mutex<Vec<(String, flume_core::After)>>,
     host: OnceLock<Weak<Host>>,
 }
 
@@ -178,39 +180,20 @@ impl flume_core::Elsewhere for Tasks {
             .make_place_here(launch, role, fix_of, checkouts)
     }
 
-    /// The place `made` once its make has ended, as flume host's `InTask`
-    /// waits on it: the make run beside the place's task and concluded
-    /// there, and the place taken made, or refused in its failure's words.
-    fn make_ended(&self, made: &HeldState) -> Result<HeldState, String> {
-        let host = self
-            .host
-            .get()
-            .and_then(Weak::upgrade)
-            .ok_or("the world's flume host is gone")?;
-        let engine = host.engine();
-        let id = made.place.id.clone();
-        let store = made.store_id().unwrap_or_default().to_string();
-        for _ in 0..4 {
-            if let Some(ended) = engine.make_ended(&id, &store) {
-                return ended;
-            }
-            let making = engine.held(&id).and_then(|held| {
-                held.effects
-                    .iter()
-                    .find(|(_, open)| {
-                        matches!(open.act, EffectAct::Make | EffectAct::OpenBranch { .. })
-                    })
-                    .map(|(key, _)| key.clone())
-            });
-            if let Some(key) = making {
-                if let Some(outcome) = engine.run_effect(&id, &key) {
-                    engine.conclude(&id, outcome);
-                }
-            }
-        }
-        engine
-            .make_ended(&id, &store)
-            .unwrap_or_else(|| Err(format!("the make of {id} never ended")))
+    /// The world counts no commit: one host drives every item in turn, so
+    /// none comes between a read and the wait after it.
+    fn commits(&self, _: &str) -> u64 {
+        0
+    }
+
+    /// Does `then` once the place at `location` changes, as flume host's
+    /// `InTask` does at its next commit: kept until the world's host takes
+    /// a change of the place.
+    fn after_commit(&self, location: &str, _: u64, then: flume_core::After) {
+        self.waiting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((location.to_string(), then));
     }
 
     fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>) {
@@ -306,6 +289,44 @@ impl Host {
         self.rest();
     }
 
+    /// Does what waits on a change of `place`: its reaction, or work sent
+    /// to a place's task.
+    fn after_change(&self, place: &PlaceId) {
+        let waits: Vec<flume_core::After> = {
+            let mut waiting = self
+                .tasks
+                .waiting
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let (now, later) = std::mem::take(&mut *waiting)
+                .into_iter()
+                .partition(|(location, _)| *location == place.0);
+            *waiting = later;
+            now.into_iter().map(|(_, then)| then).collect()
+        };
+        for then in waits {
+            match then {
+                flume_core::After::React(location) => {
+                    let place = PlaceId::new(&location);
+                    let keys = self.engine().react(&place);
+                    let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+                    for key in keys {
+                        let entry = (place.clone(), key);
+                        if !open.contains(&entry) {
+                            open.push_back(entry);
+                        }
+                    }
+                }
+                flume_core::After::Run(location, work) => self
+                    .tasks
+                    .sent
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push_back((location, work)),
+            }
+        }
+    }
+
     /// Takes the next item, where one is left.
     fn item(&self) -> bool {
         let sent = self
@@ -342,6 +363,7 @@ impl Host {
                 let Some(place) = engine.place_of_store_id(&id) else {
                     continue;
                 };
+                self.after_change(&place);
                 let keys = engine.react(&place);
                 let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
                 for key in keys {

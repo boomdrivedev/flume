@@ -350,16 +350,27 @@ impl Engine {
     /// names for fixes, on its branch, in the fix's own task, its brief what
     /// the base place holds of its cause; `FixLaunched`, also where a launch
     /// refused because the fix's place now stands takes that place as the
-    /// fix; otherwise `FixRefused` with the launch's words, counting toward
-    /// the bound, the base place waiting on its caller with them.
-    pub(crate) fn run_launch_fix(&self, held: &HeldState, key: &str, number: u32) -> Outcome {
+    /// fix; otherwise `FixRefused` with the launch's or its make's words,
+    /// counting toward the bound, the base place waiting on its caller with
+    /// them. The fix's make runs in its own task, and its end is read, never
+    /// waited on: while it runs, none, the edge reacting the base place
+    /// again at the fix's next commit, which runs this again and reads it.
+    pub(crate) fn run_launch_fix(
+        &self,
+        held: &HeldState,
+        key: &str,
+        number: u32,
+    ) -> Option<Outcome> {
         let place = &held.place;
         let base = &place.id;
         let (Some(fixes_as), Some(fix)) = (
             &place.materials.fixes_as,
             held.fixes.iter().find(|fix| fix.number == number),
         ) else {
-            return Outcome::failed(key, format!("the base place {base} holds no fix {number}"));
+            return Some(Outcome::failed(
+                key,
+                format!("the base place {base} holds no fix {number}"),
+            ));
         };
         let found = Found::again(held, &fix.cause);
         let launch = Launch {
@@ -386,29 +397,56 @@ impl Engine {
             number,
             cause: fix.cause.clone(),
         };
-        let launched = self.make_place_ended(&launch, None, Some(&fix_of), None);
-        // A launch refused because the fix's place now stands takes that
-        // place as the fix.
-        let reason = match launched {
-            Ok(_) => None,
-            Err(_) if self.fix_standing(base, number).is_some() => None,
-            Err(reason) => Some(reason),
+        // The fix's place, where a run of this launch made it before: its
+        // make is not made again.
+        let location = self.launch_location(&launch).ok();
+        let at = location.as_deref().map(PlaceId::new);
+        let seen = at.as_ref().map_or(0, |at| self.commits_of(at));
+        let made = at.as_ref().and_then(|at| self.held(at)).filter(|made| {
+            made.place
+                .fix_of
+                .as_ref()
+                .is_some_and(|of| *of.place == *base && of.number == number)
+        });
+        let made = match made {
+            Some(made) => Ok(made),
+            None => self.make_place(&launch, None, Some(&fix_of), None),
+        };
+        let ended = match made {
+            Ok(made) => {
+                let store = made.store_id().unwrap_or_default().to_string();
+                self.make_ended(&made.place.id, &store)
+            }
+            Err(reason) => Some(Err(reason)),
+        };
+        let reason = match ended {
+            None => {
+                if let Some(at) = &at {
+                    self.after_commit(at, seen, crate::After::React(base.0.clone()));
+                }
+                return None;
+            }
+            Some(Ok(_)) => None,
+            // A launch refused because the fix's place now stands takes
+            // that place as the fix.
+            Some(Err(_)) if self.fix_standing(base, number).is_some() => None,
+            Some(Err(reason)) => Some(reason),
         };
         let Some(reason) = reason else {
-            return Outcome::of(key, Commit::of("v1.FixLaunched"));
+            return Some(Outcome::of(key, Commit::of("v1.FixLaunched")));
         };
         let identity = fixes_as.identity.spelled.clone();
         let waiting = format!(
             "The fix {number}, {identity}, was not launched: {reason}. {}",
             found.said
         );
-        Outcome::of(
+        Some(Outcome::of(
             key,
             Commit::of("v1.FixRefused")
                 .with("number", number)
                 .with("reason", &reason)
                 .with("waiting", waiting),
-        )
+        ))
     }
 
     /// A fix written live onto the base place `id` whose place does not

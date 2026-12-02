@@ -656,14 +656,15 @@ impl Engine {
     /// through its seam, taking what its first run did: a make that finds
     /// its worktree, a start whose agent the terminal holds under its
     /// identity, a submission the merge queue holds; its outcome, which
-    /// [`Engine::conclude`] commits, or none where the effect is not open
-    /// (every-act-of-flume-is-safe-to-repeat).
+    /// [`Engine::conclude`] commits, or none where the effect is not open,
+    /// or where it waits on another place's commit, which the edge reacts
+    /// the place again at (every-act-of-flume-is-safe-to-repeat).
     pub fn run_effect(&self, place: &PlaceId, key: &str) -> Option<Outcome> {
         let state = self.held(place)?;
         let OpenEffect { act, .. } = state.effects.get(key)?.clone();
         Some(match act {
             EffectAct::Tidy => self.run_tidy(&state, key),
-            EffectAct::LaunchFix { number, .. } => self.run_launch_fix(&state, key, number),
+            EffectAct::LaunchFix { number, .. } => return self.run_launch_fix(&state, key, number),
             EffectAct::Submit { .. } => self.run_submit(&state, key),
             EffectAct::Make => self.run_make(&state, key),
             EffectAct::Start { identity, .. } => {

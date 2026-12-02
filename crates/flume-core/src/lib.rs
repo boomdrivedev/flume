@@ -155,11 +155,16 @@ pub trait Elsewhere: Send + Sync {
         checkouts: Option<&[flume_seams::CheckoutHeld]>,
     ) -> Result<flume_seams::HeldState, String>;
 
-    /// The place `made`, whose make another place's act began, once that
-    /// make has ended, as [`Engine::make_ended`] reads it in the place's
-    /// task each time the place's events change: made, or refused in the
-    /// make's failure's words.
-    fn make_ended(&self, made: &flume_seams::HeldState) -> Result<flume_seams::HeldState, String>;
+    /// How many commits of the place at `location` its edge has heard of,
+    /// read before a read of the place that [`Elsewhere::after_commit`]
+    /// waits on, so no commit between the two is missed.
+    fn commits(&self, location: &str) -> u64;
+
+    /// Does `then` once the place at `location` has a commit after the
+    /// count `seen`, or a minute has passed with none, as a backstop
+    /// (`residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`):
+    /// the edge's wait, so no core call waits on another place.
+    fn after_commit(&self, location: &str, seen: u64, then: After);
 
     /// Runs `open`, the open of a start another place's act claimed, with
     /// an engine of its own in the task of the place at `location`, after
@@ -239,6 +244,17 @@ impl Begun {
     pub(crate) fn add(&self, place: &flume_seams::PlaceId, key: &str) {
         lock(&self.0).push((place.clone(), key.to_string()));
     }
+}
+
+/// What the edge does once a place it watches has a commit:
+/// [`Elsewhere::after_commit`].
+pub enum After {
+    /// The reaction of the place at this location, which runs each of its
+    /// open effects again.
+    React(String),
+    /// This work, with an engine of its own, in the task of the place at
+    /// this location.
+    Run(String, Box<dyn FnOnce(&Engine) + Send>),
 }
 
 /// The engines' shared reading of the host's deliveries, kept while their
