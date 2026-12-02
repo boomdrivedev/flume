@@ -15,7 +15,7 @@ flume host SHALL be the one process of flume's that opens the store and commits 
 
 #### Scenario: No flume host
 
-- **WHEN** `flume store` is asked where nothing answers on flume host's socket
+- **WHEN** `flume store` is asked where nothing answers on flume host's socket, and the host's settings say that the service manager keeps flume host
 - **THEN** it is refused, naming the socket, and no store's folder is made
 
 ### Requirement: A place's questions and their answers are kept

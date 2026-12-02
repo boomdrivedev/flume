@@ -10,7 +10,7 @@ flume's store landed, but flume's acts still write a document of held state for 
 - Each place is a state machine in flume's own Rust code: its states, transitions that a guard allows, and side effects, as xstate has them, with no xstate and no new framework.
 - A request, such as a launch, an answer, a retry or a stop, is committed as an event before anything acts on it. A request that no transition takes is refused, and commits nothing. Where the commit fails, nothing acts.
 - The machine reacts to its state. A side effect, such as making the worktree, starting an agent or submitting to the merge queue, begins with an event, runs once, and commits its outcome as an event. A failure is an outcome too.
-- **BREAKING** flume host alone commits to the store and runs every act. Each command of flume that reads or acts on a place asks flume host on its socket. Where no flume host answers, the command refuses and does nothing.
+- **BREAKING** flume host alone commits to the store and runs every act. Each command of flume that reads or acts on a place asks flume host on its socket. Where no flume host answers, the command starts it on a bare install, then asks it; where the host's settings say the service manager keeps flume host, the command refuses and does nothing.
 - **BREAKING** version 1 of flume's store's schema holds a place's requests, its effects and their outcomes, and what flume reads of the world. The seven place events that the compare step made go. No reader pins version 1 yet.
 - Content that the store must not hold, such as a path on the host, a kind's prompts or an agent's settings, is a place's material: a file in the place's own folder, named in its event by its digest and never changed.
 - **BREAKING** the held-state documents go: the store seam keeps the host's own documents and each place's folder, and no document of a place. The compare step (`keep_drive`, `events_between`, `facts_of_held`, `facts_of_status`) and its tests go.
@@ -32,7 +32,9 @@ flume's store landed, but flume's acts still write a document of held state for 
 - `store-profile`: the profile keeps no document of a place, only its own folder and the host's documents.
 - `seam-contracts`: the store seam keeps the host's documents and each place's folder with its materials. The drive store seam commits events, reads a place's state and its events, and names a place's state.
 - `seam-fakes`: the fake drive store folds its events into a place's state, and the fake store keeps no document of a place.
-- `command-line`: each command that reads or acts on a place asks flume host and refuses where none answers. `flume store` gives each place's events.
+- `command-line`: each command that reads or acts on a place asks flume host. Where none answers, it starts flume host on a bare install, and refuses where the service manager keeps flume host. `flume store` gives each place's events.
+- `host-configuration`: the managed layer's `[host] managed` says that the host's service manager keeps flume host.
+- `host-module`: where flume's module runs `flume-host`, its file says `[host] managed`.
 - `statechart-kinds`: a settle commits the engine's tick as an event, and moves no region itself.
 - `caller-acts`: an answer's claim is an event, committed in turn.
 - `base-places`: a fix is an effect of its base place that begins with an event.
