@@ -55,6 +55,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_batch_sent_beside_its_task,
         },
         Scenario {
+            name: "batch: a message to east/ops, whose run's agent waits, hands the run its batch beside the run's task, begun with its event in the run's place and ended with BatchHanded, the message handed once",
+            cites: &["43", "75", "214"],
+            run: a_message_to_a_run_sent_beside_its_task,
+        },
+        Scenario {
             name: "batch: a batch's send open at a restart runs again, types nothing more, commits its outcome once, and leaves its claim sending, so later batches hold its end out",
             cites: &["43", "74", "75", "77"],
             run: a_restart_while_a_batch_is_sent,
@@ -415,6 +420,37 @@ fn a_batch_sent_beside_its_task(_: &()) -> Outcome {
     );
     ensure_eq!(handovers(&world, &key).len(), 1, "the hand-overs");
     ensure_eq!(claims(&world)?, vec![], "the claims left");
+    Ok(())
+}
+
+fn a_message_to_a_run_sent_beside_its_task(_: &()) -> Outcome {
+    let world = World::new();
+    let ops = "east/ops";
+    configure_at(
+        &world,
+        ops,
+        "Read what is pending for you.",
+        planner_run(None, None),
+    );
+    ensure!(world.engine.wake(ops).refusal().is_none(), "the wake");
+    let run = World::id("turn", "east-ops");
+    world.settle(&run);
+    let agent = World::identity("turn", "east-ops", "plan", 1);
+    world.terminal.set_state(&agent, AgentState::Waiting);
+    let key = message_key(&world.engine.message_address(
+        ops,
+        "the nightly job failed",
+        None,
+        &from(Some("operator")),
+    ))?;
+    let store = world.store_id(&run);
+    let send = batch_begun(&world, &store, ops)?;
+    ensure_eq!(
+        ended(&world, &store, &send)?,
+        vec!["v1.BatchHanded"],
+        "the send's outcome"
+    );
+    ensure_eq!(handovers(&world, &key).len(), 1, "the message's hand-overs");
     Ok(())
 }
 

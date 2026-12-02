@@ -357,11 +357,14 @@ impl Engine {
     /// resumes that stage by its delivery in place of a send (43, 75, 213,
     /// 214; core.11).
     ///
-    /// A batch a place's settle hands is sent beside that place's task:
-    /// begun with its event once it is claimed, and ended with
-    /// `BatchHanded`, whose conclusion records it handed or lets its claim
-    /// go; one the host's own settle hands, in no place's task, is sent at
-    /// once.
+    /// A batch is sent beside a place's task: begun with its event once it
+    /// is claimed, and ended with `BatchHanded`, whose conclusion records
+    /// it handed or lets its claim go. One a place's settle hands is that
+    /// place's; one the host's own settle or a message to an address hands
+    /// is the place's whose end comes first in it, or the recipient's run's
+    /// where it holds messages alone, and is handed in that place's task.
+    /// A batch of messages alone to a recipient with no run is of no place,
+    /// and is sent at once.
     fn hand_batch(
         &self,
         recipient: &str,
@@ -376,8 +379,19 @@ impl Engine {
             }
         };
         let now = self.host.now();
-        if batch(&self.owing_of(&whole), &whole.claims, recipient).is_empty() {
+        let pending = batch(&self.owing_of(&whole), &whole.claims, recipient);
+        if pending.is_empty() {
             return;
+        }
+        if place.is_none() {
+            if let Some(owner) = self.batch_owner(recipient, &pending) {
+                let recipient = recipient.to_string();
+                let at = owner.clone();
+                self.in_its_task(&owner, move |engine| {
+                    engine.hand_batch(&recipient, &mut None, Some(&at));
+                });
+                return;
+            }
         }
         if self.takes_itself(recipient) {
             return;
@@ -451,6 +465,30 @@ impl Engine {
                 .join(", ")
         ));
         self.release(recipient, now, &items);
+    }
+
+    /// The place a batch of `items` for `recipient` is a side effect of,
+    /// where no place's settle hands it: the place whose end comes first
+    /// in it, by the token its delivery's key names, or, where it holds
+    /// messages alone, the recipient's run; none where neither stands.
+    fn batch_owner(&self, recipient: &str, items: &[Item]) -> Option<PlaceId> {
+        let every = self.read_every();
+        items
+            .iter()
+            .filter(|item| !is_message_key(&item.key))
+            .find_map(|item| {
+                let token = item.key.split('/').nth(1)?;
+                every
+                    .iter()
+                    .find(|held| held.place.token.as_deref() == Some(token))
+            })
+            .or_else(|| {
+                every.iter().find(|held| {
+                    held.role.as_deref() == Some(recipient)
+                        && !matches!(held.phase, Phase::Tidied { .. })
+                })
+            })
+            .map(|held| held.place.id.clone())
     }
 
     /// Runs the send `key` of `recipient`'s batch claimed at `claimed`
