@@ -227,9 +227,26 @@ impl Host {
         &self,
         agent: &Agent,
         event: &str,
-        mut input: Value,
+        input: Value,
         env: &[(String, String)],
     ) -> String {
+        self.hooked_in(agent, event, input, env).printed
+    }
+
+    /// The hook for `event` asked of `agent` with `input`, and whether it
+    /// wakes the agent's place.
+    pub fn hooked(&self, agent: &Agent, event: &str, input: Value) -> hook::Hooked {
+        self.hooked_in(agent, event, input, &agent.env())
+    }
+
+    /// [`Host::hook_in`]'s hook, and whether it wakes the agent's place.
+    pub fn hooked_in(
+        &self,
+        agent: &Agent,
+        event: &str,
+        mut input: Value,
+        env: &[(String, String)],
+    ) -> hook::Hooked {
         let common = json!({
             "session_id": "4e3c05c8-51c4-4449-8577-4f7038e394bf",
             "transcript_path": agent.transcript,
@@ -243,7 +260,13 @@ impl Host {
                 .entry(key)
                 .or_insert(value.clone());
         }
-        self.hook_given(event, &input.to_string(), env)
+        let env: BTreeMap<String, String> = env.iter().cloned().collect();
+        hook::hook(
+            event,
+            &input.to_string(),
+            &Start::of(env, Some(self.path("bin/claude"))),
+            &|| Ok(self.engine()),
+        )
     }
 
     /// The hook for `event` asked with `input` as written, in `env`.
@@ -255,6 +278,7 @@ impl Host {
             &Start::of(env, Some(self.path("bin/claude"))),
             &|| Ok(self.engine()),
         )
+        .printed
     }
 
     /// Every file under the state directory and its text.
@@ -483,6 +507,41 @@ fn a_dismissed_question_clears_its_mark() {
         json!({ "tool_name": "ExitPlanMode", "tool_input": {"plan": "p"}, "tool_response": {}, "tool_use_id": "toolu_plan" }),
     );
     assert_eq!(host.agent_status(&agent.place)["asking"], "no");
+}
+
+#[test]
+fn a_hook_wakes_its_place_only_where_it_changed_what_a_settle_reads() {
+    // An ack and a mark that the agent asks a person wake the place; a
+    // tool's use wakes it only where it clears that mark, so a tool call
+    // settles nothing.
+    let host = Host::new("wakes");
+    let agent = host.launch("fix");
+    let started = host.hooked(&agent, "session-start", json!({ "source": "startup" }));
+    assert!(started.wakes, "the started ack");
+    let read = json!({ "tool_name": "Read", "tool_input": {}, "tool_response": {}, "tool_use_id": "toolu_read" });
+    assert!(
+        !host.hooked(&agent, "post-tool-use", read.clone()).wakes,
+        "a tool's use with no mark"
+    );
+    let asked = host.hooked(
+        &agent,
+        "pre-tool-use",
+        json!({ "tool_name": "AskUserQuestion", "tool_input": {"questions": []}, "tool_use_id": "toolu_ask" }),
+    );
+    assert!(asked.wakes, "the mark that the agent asks a person");
+    assert!(
+        !host.hooked(&agent, "post-tool-use", read).wakes,
+        "another call's use, which clears no mark"
+    );
+    let answered = host.hooked(
+        &agent,
+        "post-tool-use",
+        json!({ "tool_name": "AskUserQuestion", "tool_input": {"questions": []}, "tool_response": {}, "tool_use_id": "toolu_ask" }),
+    );
+    assert!(
+        answered.wakes,
+        "the question's own use, which clears its mark"
+    );
 }
 
 #[test]
@@ -1551,6 +1610,7 @@ fn a_sessions_start_is_given_what_waits_on_it() {
             &Start::default(),
             &|| Ok(world.engine()),
         )
+        .printed
     };
     let context = |out: String| -> Option<String> {
         decision(&out).map(|output| {
@@ -1618,7 +1678,8 @@ fn a_sessions_start_is_given_what_waits_on_it() {
     assert_eq!(
         hook::hook("session-start", "{}", &Start::default(), &|| Err(
             "the host's configuration cannot be read".into()
-        ),),
+        ),)
+        .printed,
         ""
     );
 }
@@ -1676,6 +1737,7 @@ fn deliver_hook(
         start,
         &|| Ok(world.engine()),
     )
+    .printed
 }
 
 /// Whether the message waiting on the place's first start was taken.

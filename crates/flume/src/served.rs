@@ -675,18 +675,19 @@ impl Acts for CoreReads {
         }
         let placed = acting.clone();
         let lanes_core = self.core.clone();
-        let (lane, alone, wakes) = tokio::task::spawn_blocking(move || {
+        let (lane, alone) = tokio::task::spawn_blocking(move || {
             // The place's name resolved by flume's store, so its act runs
             // in the task its reactions run in.
             let held = |place: &PlaceId| lanes_core().is_ok_and(|core| core.held(place).is_some());
             (
                 crate::commands::lane_of(&placed, &held),
                 crate::commands::reads_alone(&placed),
-                crate::commands::wakes_its_place(&placed),
             )
         })
         .await
-        .unwrap_or((None, false, false));
+        .unwrap_or((None, false));
+        let acted = acting.clone();
+        let wakes = move |answer: &Value| crate::commands::wakes_its_place(&acted, answer);
         let core = self.core.clone();
         let work: crate::resident::Work =
             Box::new(move || crate::commands::act_sent(&acting, &*core));
@@ -695,18 +696,18 @@ impl Acts for CoreReads {
                 let answer = tokio::task::spawn_blocking(work)
                     .await
                     .unwrap_or_else(|error| ended(&error));
-                // An agent's ack wakes its place's task, which reads what
-                // the agent acknowledged.
-                if let Some(lane) = lane.filter(|_| wakes) {
+                // An agent's ack, or a hook that changed what its place's
+                // settle reads, wakes its place's task, which reads it.
+                if let Some(lane) = lane.filter(|_| wakes(&answer)) {
                     self.lanes.changed(&lane);
                 }
                 answer
             }
             (Some(lane), false) => {
                 let answer = self.lanes.on_place(lane.clone(), work).await;
-                // An agent's hook wakes its place's task after it, which
-                // reads what the agent did.
-                if wakes {
+                // A hook that changed what its place's settle reads wakes
+                // its place's task after it, which reads what the agent did.
+                if wakes(&answer) {
                     self.lanes.changed(&lane);
                 }
                 answer

@@ -946,12 +946,15 @@ pub fn round_of(acting: &crate::served::Acting) -> Option<Option<flume_seams::Se
     }
 }
 
-/// Whether the act of `acting` is an agent's hook or ack, after which its
-/// place's task reads the agent again: its start acknowledged, its words
-/// received, or its turn ended.
-pub fn wakes_its_place(acting: &crate::served::Acting) -> bool {
-    serde_json::from_value::<Cli>(acting.act.clone())
-        .is_ok_and(|cli| matches!(cli.command, Command::Ack { .. } | Command::Hook { .. }))
+/// Whether the act of `acting`, which answered `answer`, changed what its
+/// place's settle reads, so its place's task reads the agent again: an ack,
+/// its start acknowledged or its words received, and a hook that says so.
+pub fn wakes_its_place(acting: &crate::served::Acting, answer: &Value) -> bool {
+    serde_json::from_value::<Cli>(acting.act.clone()).is_ok_and(|cli| match cli.command {
+        Command::Ack { .. } => true,
+        Command::Hook { .. } => answer.get("wakes").and_then(Value::as_bool) == Some(true),
+        _ => false,
+    })
 }
 
 /// The caller `acting` names: the folder its command ran in and the
@@ -1002,15 +1005,15 @@ fn act_as_caller(
         let env = |name: &str| acting.env.get(name).cloned();
         let start = || crate::profiles::hook_start(acting.env.clone(), acting.ran.clone());
         match &cli.command {
-            Command::Hook { event } => json!({
-                "printed": crate::profiles::hook_as(
+            Command::Hook { event } => {
+                let hooked = crate::profiles::hook_as(
                     event,
                     acting.input.as_deref().unwrap_or_default(),
                     &start(),
                     build,
-                ),
-                "code": 0,
-            }),
+                );
+                json!({ "printed": hooked.printed, "code": 0, "wakes": hooked.wakes })
+            }
             Command::Ack { ack } => {
                 let acked = match ack {
                     Ack::Started {

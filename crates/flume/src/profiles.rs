@@ -761,6 +761,7 @@ pub fn hook(event: &str, input: &str, build: &dyn Fn() -> Result<Engine, String>
         &agent::claude::hook::Start::of_process(),
         build,
     )
+    .printed
 }
 
 /// What the agent program's hook for `event` answers to `input`, in the
@@ -770,7 +771,7 @@ pub fn hook_as(
     input: &str,
     start: &agent::claude::hook::Start,
     build: &dyn Fn() -> Result<Engine, String>,
-) -> String {
+) -> agent::claude::hook::Hooked {
     agent::claude::hook::hook(event, input, start, build)
 }
 

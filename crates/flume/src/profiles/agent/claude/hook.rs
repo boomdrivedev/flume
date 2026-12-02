@@ -424,32 +424,56 @@ fn guard_reason(act: &str) -> String {
     )
 }
 
+/// What a hook answers: the JSON Claude Code reads, or nothing, and
+/// whether it changed what a settle of its place reads, so flume host
+/// wakes the place's task after it only then.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hooked {
+    pub printed: String,
+    pub wakes: bool,
+}
+
+impl Hooked {
+    /// `printed`, waking the place's task where `wakes`.
+    fn of(printed: impl Into<String>, wakes: bool) -> Hooked {
+        Hooked {
+            printed: printed.into(),
+            wakes,
+        }
+    }
+}
+
 /// What the hook for `event` does with `input`, in the start `start`
 /// names: the JSON Claude Code reads, or nothing. Outside an agent flume
 /// started it does nothing, but SessionStart, which gives the session
-/// what waits on it ([`caller_session_start`]); it never fails.
+/// what waits on it ([`caller_session_start`]); it never fails. It says
+/// whether it changed what a settle of its place reads: an ack, a mark that
+/// the agent asks a person or that mark cleared, a refusal, a failed turn
+/// and the session's end do, and a tool's use that clears no mark does not.
 pub fn hook(
     event: &str,
     input: &str,
     start: &Start,
     build: &dyn Fn() -> Result<Engine, String>,
-) -> String {
+) -> Hooked {
     if event == status_line::EVENT {
-        return status_line::line(start.place.as_deref(), start.agent.as_deref(), build);
+        let line = status_line::line(start.place.as_deref(), start.agent.as_deref(), build);
+        return Hooked::of(line, false);
     }
+    // The deliver part's take commits its place's events itself.
     if event == DELIVER {
-        return deliver(start, build);
+        return Hooked::of(deliver(start, build), false);
     }
     if event == windows::EVENT {
         if let (Some(agent), Some(secret)) = (&start.agent, &start.secret) {
             windows::hook(input, agent, secret, now(), build);
         }
-        return String::new();
+        return Hooked::default();
     }
     if start.agent.is_none() || start.secret.is_none() {
         return match event {
-            "session-start" => caller_session_start(input, build),
-            _ => String::new(),
+            "session-start" => Hooked::of(caller_session_start(input, build), false),
+            _ => Hooked::default(),
         };
     }
     let input: Value = serde_json::from_str(input).unwrap_or(Value::Null);
@@ -467,7 +491,7 @@ pub fn hook(
                 from: 0,
             };
             let _ = ack_started(start, &started, build);
-            String::new()
+            Hooked::of("", true)
         }
         "user-prompt-submit" if !subagent => {
             let acked = ack_received(
@@ -481,42 +505,46 @@ pub fn hook(
             match acked {
                 // The prompt is held back, so the agent takes no turn in
                 // a mode its start did not ask (161).
-                Err(Unacked::Mode(words)) => {
-                    json!({ "decision": "block", "reason": words }).to_string()
-                }
-                _ => String::new(),
+                Err(Unacked::Mode(words)) => Hooked::of(
+                    json!({ "decision": "block", "reason": words }).to_string(),
+                    true,
+                ),
+                _ => Hooked::of("", true),
             }
         }
         "pre-tool-use" => match input["tool_name"].as_str() {
             Some("Bash") => {
                 let line = input["tool_input"]["command"].as_str().unwrap_or_default();
                 let Some(act) = guard::refused(line) else {
-                    return String::new();
+                    return Hooked::default();
                 };
                 if let Ok(record) = start.record(build) {
                     let _ = record.refuse(&format!("{act}: {}", collapsed(line)));
                 }
-                json!({
+                let denied = json!({
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "deny",
                         "permissionDecisionReason": guard_reason(&act),
                     }
-                })
-                .to_string()
+                });
+                Hooked::of(denied.to_string(), true)
             }
             Some(tool @ ("AskUserQuestion" | "ExitPlanMode")) => {
                 mark(start, build, &input, tool, true);
-                String::new()
+                Hooked::of("", true)
             }
-            _ => String::new(),
+            _ => Hooked::default(),
         },
         "permission-request" => {
             let tool = text("tool_name");
             mark(start, build, &input, &tool, false);
-            String::new()
+            Hooked::of("", true)
         }
+        // A tool's use wakes its place only where it answers the mark that
+        // its agent asks a person, which it clears.
         "post-tool-use" => {
+            let mut cleared = false;
             if let Ok(record) = start.record(build) {
                 if let Some(mark) = record.asking() {
                     let answers = match &mark.tool_use_id {
@@ -527,13 +555,15 @@ pub fn hook(
                         }
                     };
                     if answers {
-                        let _ = record.clear_asking();
+                        cleared = record.clear_asking().is_ok();
                     }
                 }
             }
-            String::new()
+            Hooked::of("", cleared)
         }
-        "stop" => stop(start, build),
+        // The stop asks flume host to settle the place once its agent is
+        // quiet, which wakes it then.
+        "stop" => Hooked::of(stop(start, build), false),
         "stop-failure" => {
             if let Ok(record) = start.record(build) {
                 let error = text("error");
@@ -553,15 +583,15 @@ pub fn hook(
                 };
                 let _ = record.set_last_words(&words);
             }
-            String::new()
+            Hooked::of("", true)
         }
         "session-end" => {
             if let Ok(record) = start.record(build) {
                 let _ = record.mark_ended(&text("reason"));
             }
-            String::new()
+            Hooked::of("", true)
         }
-        _ => String::new(),
+        _ => Hooked::default(),
     }
 }
 
