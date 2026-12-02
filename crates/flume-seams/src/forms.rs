@@ -4,7 +4,8 @@
 //! object whose field `is` names what it is, beside the facts it holds,
 //! as weir's closed schemas write a union; flume's answers write each with
 //! its name as the key of an object around its facts
-//! (`each-stores-schema-is-closed-json-schema-one-folder-per-version`).
+//! (`each-stores-schema-is-closed-json-schema-one-folder-per-version`,
+//! `version-one-writes-flumes-own-enums-by-their-name-in-is`).
 //! An event's writer gives each in version 1's form, and its meaning reads
 //! each back in flume's, so the answers keep their form.
 

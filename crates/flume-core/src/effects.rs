@@ -62,7 +62,7 @@ impl Engine {
     /// started, or a statechart place's first tick, and a retry's stage
     /// started; none where the place's work is over, or a stop, a hold or
     /// another start reached the stage since the act began it. Gives the
-    /// retry's answer.
+    /// retry's answer (`a-readiness-runs-beside-its-places-task`).
     pub(crate) fn ready_then(&self, place: &PlaceId, then: &ReadyThen) -> Option<Answer> {
         let held = self.held(place)?;
         if held.phase != Phase::Live {

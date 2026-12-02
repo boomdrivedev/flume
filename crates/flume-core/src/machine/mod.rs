@@ -503,7 +503,7 @@ impl Engine {
     /// place's task, since each commits as it runs; the keys of the effects
     /// left open, which [`Engine::run_effect`] runs beside the task and
     /// [`Engine::conclude`] commits in it
-    /// (`flume-host-decides-each-places-events-in-turn`).
+    /// (`a-side-effect-that-commits-as-it-runs-runs-again-in-its-places-task`).
     pub fn react(&self, place: &PlaceId) -> Vec<String> {
         self.reacting
             .store(true, std::sync::atomic::Ordering::SeqCst);
