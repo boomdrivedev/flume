@@ -67,7 +67,7 @@ impl Engine {
         }
         let identity = &start.identity;
         // What the terminal shows of a start never begun, read before its
-        // close ends it, so the step after the close reads it (35).
+        // close ends it, so the step after the close reads it.
         if again {
             let mut end = self.read_out(&held, start, true);
             end.unsettled = Some(Box::new(unsettled));
@@ -88,7 +88,7 @@ impl Engine {
     /// settings, its agent closed or read stopped: where the stage's start
     /// before it began so too, never begun with the end read before its
     /// close; else the stage started afresh, as [`Engine::read_unsettled`]
-    /// says (31, 35, 112, 161).
+    /// says.
     pub(crate) fn unsettled_closed(&self, id: &PlaceId, index: usize, start: &StartHeld) {
         let identity = &start.identity;
         let Some(held) = self.held(id) else {

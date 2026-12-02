@@ -110,7 +110,7 @@ impl Engine {
 
     /// The session under `identity` left by its statechart's tick, its
     /// agent closed or read stopped: gone, its stage stopped where it had
-    /// not ended (31, 175).
+    /// not ended.
     pub(crate) fn session_closed(&self, id: &PlaceId, identity: &Identity) {
         self.on_start(id, identity, |held, index| {
             let state = held.stages[index].state;

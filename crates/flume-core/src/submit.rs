@@ -661,7 +661,7 @@ impl Engine {
 
     /// Found work from the stage at `at`, its agent closed or gone: the
     /// kind's fix round started with the findings as its words, or the
-    /// place waiting on its caller where the fix round is spent (131).
+    /// place waiting on its caller where the fix round is spent.
     /// True when it changed something.
     pub(crate) fn sent_back(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(held) = self.held(id) else {

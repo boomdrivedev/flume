@@ -383,7 +383,7 @@ impl Engine {
     /// branch, the place reads gone, leaves its intent, its batches are
     /// handed on, and it is removed from flume's tables, every delivery of
     /// its ends let go of, or kept there tidied while an end of it stands
-    /// pending (43, 62).
+    /// pending.
     pub(crate) fn tidy_ended(&self, id: &PlaceId, removed: bool) {
         if !removed {
             return;

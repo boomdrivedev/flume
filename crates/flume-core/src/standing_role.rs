@@ -202,8 +202,7 @@ impl Engine {
     /// cleared; or not moved, its revision kept, with when, the tip where
     /// it was read and the words, and the start goes on: `CheckoutsMoved`,
     /// which the start's conclusion commits, none for any other place. A
-    /// move over a change in the checkout is never forced (9, 126, 193,
-    /// 213; core.5, core.13, core.18).
+    /// move over a change in the checkout is never forced.
     pub(crate) fn checkouts_moved(&self, place: &PlaceRecord) -> Option<Commit> {
         if !place.standing_role() {
             return None;

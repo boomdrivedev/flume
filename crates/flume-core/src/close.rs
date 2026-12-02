@@ -151,7 +151,7 @@ impl Engine {
     /// The start under `identity` ended at its caller's stop, drop, done or
     /// retry, its agent closed or read stopped: a start still coming up
     /// never begun with what was read of it before its close, any other
-    /// gone, its stage stopped where it had not ended (31, 35, 51).
+    /// gone, its stage stopped where it had not ended.
     pub(crate) fn ended_by_caller(&self, place: &PlaceId, identity: &Identity) {
         self.on_start(place, identity, |held, index| {
             let stage = &held.stages[index];
@@ -181,7 +181,7 @@ impl Engine {
         match serves {
             CloseFor::Stop => {
                 // An agent kept open whose close read hibernated, not yet
-                // ended: its caller's stop is the cause now (51, 212).
+                // ended: its caller's stop is the cause now.
                 self.stop_hibernated(place);
             }
             CloseFor::Drop | CloseFor::Done => {

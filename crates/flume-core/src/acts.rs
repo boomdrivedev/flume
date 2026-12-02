@@ -84,7 +84,7 @@ impl Engine {
     /// Ends the place's live agent for the caller's request `serves`, one
     /// that is not quiet only when forced; a stage it ran that had not
     /// ended reads stopped, and one still starting is reported never begun
-    /// with what the terminal showed of it (31, 35, 51).
+    /// with what the terminal showed of it.
     fn end_agent(
         &self,
         id: &PlaceId,
@@ -96,7 +96,7 @@ impl Engine {
 
     /// Ends the live agent of the stage at `at` of a statechart place, a
     /// session's, as [`Engine::end_agent`] ends the place's; a simple
-    /// kind's place's agent, whatever `at` names (31, 175). The key of the
+    /// kind's place's agent, whatever `at` names. The key of the
     /// close begun, whose conclusion takes the request's next step; none
     /// where no agent needed closing, and the caller takes the step.
     fn end_agent_at(
@@ -124,7 +124,7 @@ impl Engine {
             ));
         }
         // What the terminal shows of a start still coming up, read before
-        // its close ends it, so the step after the close reads it (35).
+        // its close ends it, so the step after the close reads it.
         if read.stages[index].state == StageState::Starting {
             let end = self.read_out(&read, &start, true);
             self.on_start(id, &identity, |held, index| {
@@ -341,8 +341,7 @@ impl Engine {
     /// it names the submission, or its stage started with its words after
     /// the question its stop-short asked, its readiness run first beside
     /// the place's task where it waits on it, carrying the conversation of
-    /// the start `lost` where one was lost; the retry's answer (42, 49,
-    /// 12, 175).
+    /// the start `lost` where one was lost; the retry's answer.
     pub(crate) fn retried(
         &self,
         place: &PlaceId,

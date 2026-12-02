@@ -68,7 +68,7 @@ pub(crate) enum Start {
     /// The start is claimed and its open begun beside the place's task, by
     /// the key of its effect, whose outcome says what it came to: opened,
     /// held at a question its program asks before it starts, never begun,
-    /// or not opened (34, 35).
+    /// or not opened.
     Begun(Identity, String),
     /// The host has no room, or stages waiting rank ahead of it (70).
     WaitingForRoom,
@@ -1038,8 +1038,7 @@ impl Engine {
 
     /// Hands the open of a claimed start's agent to the engine's effects,
     /// out of the room lock, which run it beside the place's task and
-    /// conclude it there: `Begun` with the start's effect's key (6, 37, 38,
-    /// 46).
+    /// conclude it there: `Begun` with the start's effect's key.
     pub(crate) fn open(&self, id: &PlaceId, claim: Claim) -> Start {
         match self.start_effect(id, &claim.identity) {
             Some(key) => {
@@ -1055,7 +1054,7 @@ impl Engine {
     /// it opens in by its name, its account's environment read again
     /// against the login environment, its settings, prompt, secret and own
     /// settings as its materials hold them, its mode, the session it
-    /// resumes and the one it opens in; or why not (29, 144, 190, 196).
+    /// resumes and the one it opens in; or why not.
     fn claim_again(&self, held: &HeldState, index: usize) -> Result<Claim, String> {
         let place = &held.place;
         let start = held.stages[index]
@@ -1103,14 +1102,13 @@ impl Engine {
 
     /// Runs the start `key` of the agent under `identity` beside the
     /// place's task, committing nothing: a standing role's checkouts first
-    /// moved to their bases' tips (193, 213); the command and the
+    /// moved to their bases' tips; the command and the
     /// environment resolved again from the start's choices, its files
     /// written through the store, and its agent opened in its terminal; an
     /// agent the terminal holds under its identity taken as started, as
     /// after a restart. Its outcome: `AgentStarted`, with the question its
     /// program holds it at, or what the terminal showed of a program that
-    /// did not come up; or `AgentNotOpened` with why, freeing its room (34,
-    /// 35, 70).
+    /// did not come up; or `AgentNotOpened` with why, freeing its room.
     pub(crate) fn run_start(&self, held: &HeldState, key: &str, identity: &Identity) -> Outcome {
         let id = &held.place.id;
         let Some((index, start)) = held

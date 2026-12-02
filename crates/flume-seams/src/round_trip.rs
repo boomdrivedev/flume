@@ -4494,8 +4494,7 @@ fn a_submission_and_its_outcomes() {
 fn a_held_submission_and_its_outcome() {
     // A submission whose landing the forge refused, its outcome, the
     // place's wait on it and a held state waiting on it read back
-    // unchanged, and the held submission is not one a round moves (99,
-    // 112, 133; core.58).
+    // unchanged, and the held submission is not one a round moves.
     let state = SubmissionState::Held {
         words: "push declined: the push holds what looks like a secret".into(),
     };
@@ -5543,8 +5542,7 @@ fn a_delivery_record_weir_refuses_is_refused() {
 #[test]
 fn a_token_and_a_session_starts_hand_over_round_trip() {
     // The seam-contracts spec's round trips: a place's record with a token,
-    // and a hand-over by a session's start, each read back as written (43,
-    // 75, C.7; C.4).
+    // and a hand-over by a session's start, each read back as written.
     let mut state = held();
     state.place.token = Some("0a1b2c3d".into());
     state.ends = vec![ends().remove(0)];

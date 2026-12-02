@@ -492,7 +492,7 @@ impl Engine {
     /// Ends the agent of the start `due` holds, whose hibernation is
     /// claimed, where `close` says it still runs, for the hibernation, and
     /// records the start not live; a close the terminal refuses is a failed
-    /// end, and lets go of the claim (31, 212). True where the start is
+    /// end, and lets go of the claim. True where the start is
     /// recorded hibernated or its close begun.
     fn end_hibernated(&self, id: &PlaceId, due: &Due, close: bool) -> Result<bool, String> {
         if close {
@@ -526,7 +526,7 @@ impl Engine {
     /// The agent under `identity` of the stage at `index`, whose
     /// hibernation is claimed, closed or read stopped: its start recorded
     /// not live and hibernated, a stage ended short recording when its
-    /// close ended it; true when this write took it (31, 212).
+    /// close ended it; true when this write took it.
     pub(crate) fn hibernation_closed(
         &self,
         id: &PlaceId,

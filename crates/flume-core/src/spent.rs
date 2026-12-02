@@ -132,8 +132,7 @@ impl Engine {
 
     /// The start `start` read spent, its agent closed or read stopped: the
     /// stage started again with [`StartReason::Spent`]'s words, its wait
-    /// naming `start` so the next start may carry its conversation (42,
-    /// 146, 179).
+    /// naming `start` so the next start may carry its conversation.
     pub(crate) fn spent_closed(&self, id: &PlaceId, start: &StartHeld) {
         let identity = &start.identity;
         let Some(index) = self

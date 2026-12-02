@@ -269,7 +269,7 @@ impl Engine {
 
     /// The agent of the stage at `index`, ended short and let go, closed:
     /// its start no longer live, and its close recording when; true when
-    /// this write took it (31, 77).
+    /// this write took it.
     pub(crate) fn let_go_closed(&self, id: &PlaceId, index: usize) -> bool {
         let Some(held) = self.held(id) else {
             return false;

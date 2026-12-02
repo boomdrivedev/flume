@@ -263,7 +263,7 @@ impl Engine {
 
     /// The agent of a lost stage that is no agent of the stage's, a
     /// session the terminal brought back with no word that it started
-    /// among them, ended once quiet (77, 31); true when it was ended or
+    /// among them, ended once quiet; true when it was ended or
     /// its close begun.
     fn end_foreign(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
         if reading.state != AgentState::Stopped {
@@ -279,8 +279,7 @@ impl Engine {
     }
 
     /// The stage whose start `start` delivered, its agent closed: ended as
-    /// its delivery reads now, its deliverable at the branch's head (25,
-    /// 40, 43).
+    /// its delivery reads now, its deliverable at the branch's head.
     pub(crate) fn delivered_closed(&self, id: &PlaceId, start: &StartHeld) {
         let Some(held) = self.held(id) else {
             return;

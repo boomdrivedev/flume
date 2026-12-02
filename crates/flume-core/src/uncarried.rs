@@ -135,7 +135,7 @@ impl Engine {
     /// The carried start `start` of the stage at `index` read as not begun,
     /// its agent closed or read stopped: the stage started afresh after
     /// it, carrying nothing, with the words its cause gives, the reading's
-    /// words as its record holds them (31, 35, 112, 146, 179).
+    /// words as its record holds them.
     pub(crate) fn uncarried_closed(&self, id: &PlaceId, index: usize, start: &StartHeld) {
         let identity = &start.identity;
         let Some(words) = self
