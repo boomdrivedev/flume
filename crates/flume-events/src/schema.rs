@@ -94,6 +94,7 @@ files! {
         "PlaceRemoved.schema.json",
         "PlaceStalled.schema.json",
         "PlaceTidied.schema.json",
+        "TidyEnded.schema.json",
         "PriorityAsked.schema.json",
         "PromptReceived.schema.json",
         "PromptSent.schema.json",

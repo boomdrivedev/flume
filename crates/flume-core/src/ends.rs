@@ -16,7 +16,6 @@
 //! stands pending, and it goes once every end is delivered or its caller
 //! drops it.
 
-use crate::answer::and_list;
 use crate::prompt::group_name;
 use crate::{Commit, Engine};
 use flume_seams::*;
@@ -180,7 +179,6 @@ impl Engine {
         &self,
         held: &HeldState,
         over: &Over,
-        tidy: &str,
     ) -> Result<Option<PlaceId>, String> {
         let pending = held.pending_for(&self.owing());
         let at = match &held.phase {
@@ -202,16 +200,7 @@ impl Engine {
             .with("tidied_at", at)
             .with("pending_for", &pending)
             .with("stopped", stopped);
-        self.end_effect(&held.place.id, tidy, tidied, vec![])
-            .ok_or_else(|| {
-                self.take_refusal().unwrap_or_else(|| {
-                    format!(
-                        "the place {} could not be tidied for its ends pending for {}",
-                        held.place.id,
-                        and_list(&pending)
-                    )
-                })
-            })?;
+        self.commit_facts(held, vec![tidied])?;
         Ok((!pending.is_empty()).then_some(id))
     }
 

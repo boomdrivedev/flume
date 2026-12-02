@@ -604,8 +604,17 @@ fn the_fold_gives_a_submission_its_ends_and_their_deliveries() {
         json!({}),
     ));
     events.push(outcome(
-        "v1.PlaceTidied",
+        "v1.TidyEnded",
         "tidy/9",
+        LAUNCHED + 31,
+        json!({
+            "removed": true,
+            "branches_kept": [],
+            "terminals_tidied": [],
+        }),
+    ));
+    events.push(event(
+        "v1.PlaceTidied",
         LAUNCHED + 31,
         json!({
             "over": "landed",

@@ -205,6 +205,7 @@ fn each_example_reads_through_its_type_and_its_schema() {
         ("PlaceRemoved", holds::<v1::PlaceRemoved>("PlaceRemoved")),
         ("PlaceStalled", holds::<v1::PlaceStalled>("PlaceStalled")),
         ("PlaceTidied", holds::<v1::PlaceTidied>("PlaceTidied")),
+        ("TidyEnded", holds::<v1::TidyEnded>("TidyEnded")),
         ("PriorityAsked", holds::<v1::PriorityAsked>("PriorityAsked")),
         (
             "PromptReceived",

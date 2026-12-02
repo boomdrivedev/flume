@@ -345,8 +345,12 @@ impl World {
                         "effect",
                         serde_json::json!({"act": "tidy", "key": "tidy/900"}),
                     ),
-                    with_over("v1.PlaceTidied", over)
+                    flume_core::Commit::of("v1.TidyEnded")
                         .with("effect", "tidy/900")
+                        .with("removed", true)
+                        .with("branches_kept", Vec::<String>::new())
+                        .with("terminals_tidied", Vec::<String>::new()),
+                    with_over("v1.PlaceTidied", over)
                         .with("tidied_at", at)
                         .with("pending_for", pending_for)
                         .with("stopped", stopped),

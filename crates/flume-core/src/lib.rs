@@ -16,6 +16,7 @@ pub mod atoms;
 mod base;
 mod batch;
 mod chart;
+mod close;
 mod clues;
 mod deliver;
 pub mod deliveries;

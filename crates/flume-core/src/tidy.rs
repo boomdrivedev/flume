@@ -21,8 +21,9 @@
 //! 65, 193; core.18).
 
 use crate::base::base_place;
+use crate::machine::Outcome;
 use crate::start::Starts;
-use crate::{Answer, BranchKept, Commit, Engine, KeptPlace, TerminalTidied, Tidied};
+use crate::{Answer, BranchKept, Commit, Engine, KeptPlace, TerminalTidied, Tidied, Tidying};
 use flume_seams::*;
 
 impl Engine {
@@ -77,18 +78,40 @@ impl Engine {
             tidy.removed.retain(|removed| removed == id);
             tidy.kept.retain(|kept| &kept.place == id);
             tidy.branches_kept.retain(|kept| &kept.place == id);
+            tidy.tidying.retain(|tidying| &tidying.place == id);
+            tidy.terminal.retain(|terminal| &terminal.place == id);
         }
-        Answer::Tidied { tidy }
+        // A tidy running beside its place's task gives the answer its
+        // report once it has ended; flume host reads it then.
+        match self.awaited_tidy(&tidy) {
+            Some(answer) => answer,
+            None => {
+                let first = tidy.tidying[0].clone();
+                Answer::Awaiting {
+                    place: first.place,
+                    effect: first.effect,
+                    act: Act::Tidy,
+                    until: self.host.now() + crate::READY_BOUND,
+                    trace: first.trace,
+                    tidy: Some(tidy),
+                }
+            }
+        }
     }
 
-    /// Tidies the place if its work is over; true when it changed
+    /// Tidies the place if its work is over: its agent closed first for
+    /// the tidy, where it is live and quiet, and kept while it is live and
+    /// not; then its tidy begun and handed to the engine's effects, which
+    /// run it beside the place's task, its conclusion ending it there. A
+    /// tidy that runs is the place's tidy, and no second is begun; a place
+    /// is tidied only once no other side effect of it is open, so none is
+    /// left with no outcome. Each tidy that has ended adds its report to
+    /// `tidied`, and each that runs is named there; true when it changed
     /// something.
     pub(crate) fn tidy_place(&self, id: &PlaceId, tidied: &mut Tidied) -> bool {
-        let Some(read) = self.held(id) else {
+        let Some(held) = self.held(id) else {
             return false;
         };
-        let held = read;
-        let place = &held.place;
         let over = match &held.phase {
             Phase::Over { over, .. } | Phase::Gone { over, .. } => over.clone(),
             _ => {
@@ -96,14 +119,22 @@ impl Engine {
                 return false;
             }
         };
-        // A place is tidied only once no other side effect of it is open,
-        // so none is left with no outcome: each runs again first, in the
-        // place's reaction.
-        if held
-            .effects
-            .values()
-            .any(|effect| effect.act != EffectAct::Tidy)
-        {
+        let trace = held.store_id().map(String::from);
+        let running = held.effects.iter().find(|(_, effect)| {
+            effect.act == EffectAct::Tidy
+                || matches!(
+                    &effect.act,
+                    EffectAct::Close {
+                        serves: CloseFor::Tidy,
+                        ..
+                    }
+                )
+        });
+        if let Some((key, _)) = running {
+            self.tidy_awaited(id, key, trace, tidied);
+            return false;
+        }
+        if !held.effects.is_empty() {
             return false;
         }
         // A base place's fix writes how it ended onto its base place before
@@ -111,8 +142,107 @@ impl Engine {
         if !self.fix_ended(&held, &over) {
             return false;
         }
-        let Ok(bound) = self.bound(place) else {
+        if let (Phase::Over { .. }, Some((_, start))) = (&held.phase, held.live_start()) {
+            let identity = start.identity.clone();
+            let reading = self.read_agent(id, start);
+            if reading.state != AgentState::Stopped {
+                if !reading.quiet() {
+                    return self.keep(
+                        id,
+                        Kept::AgentLive {
+                            identity: identity.to_string(),
+                        },
+                        tidied,
+                    );
+                }
+                return match self.close_for(id, start, CloseFor::Tidy) {
+                    Ok(key) => self.tidy_awaited(id, &key, trace, tidied),
+                    Err(_) => {
+                        tidied.kept.push(KeptPlace {
+                            place: id.clone(),
+                            why: Kept::AgentLive {
+                                identity: identity.to_string(),
+                            },
+                        });
+                        false
+                    }
+                };
+            }
+            self.on_start(id, &identity, |held, index| {
+                vec![Commit::of("v1.AgentGone").of_start(held, index)]
+            });
+        }
+        let Some(key) = self.begin(id, EffectAct::Tidy, vec![]) else {
             return false;
+        };
+        self.dispatch(id, &key);
+        self.tidy_awaited(id, &key, trace, tidied)
+    }
+
+    /// Adds to `tidied` the report of the place's tidy that the effect `key`
+    /// began, the place's id in flume's store `trace`, where it has ended,
+    /// or names it as running; true unless the tidy ended keeping the
+    /// place.
+    fn tidy_awaited(
+        &self,
+        id: &PlaceId,
+        key: &str,
+        trace: Option<String>,
+        tidied: &mut Tidied,
+    ) -> bool {
+        match self.awaited_in(id, key, Act::Tidy, trace.as_deref()) {
+            // A tidy changed something where the place left the tables or
+            // reads tidied; one that kept it, or whose last step was
+            // refused, waits for the next settle.
+            Some(Answer::Tidied { tidy }) => {
+                tidied.add(tidy);
+                self.held(id)
+                    .is_none_or(|held| matches!(held.phase, Phase::Tidied { .. }))
+            }
+            Some(_) => false,
+            None => {
+                let named = tidied
+                    .tidying
+                    .iter()
+                    .any(|tidying| &tidying.place == id && tidying.effect == key);
+                if !named {
+                    tidied.tidying.push(Tidying {
+                        place: id.clone(),
+                        effect: key.to_string(),
+                        trace,
+                    });
+                }
+                !named
+            }
+        }
+    }
+
+    /// Runs the tidy `key` of the place `held`, beside its task, committing
+    /// nothing: `TidyEnded`, its report. The place is kept, naming why,
+    /// while the merge queue cannot be read, an agent of it is live, a
+    /// process runs its last conversation's session, its checkouts or its
+    /// worktree hold anything or cannot be read, or its teardown fails.
+    /// Otherwise its worktree goes through the place seam, or a standing
+    /// role's checkouts, its branch through remove-branch's judgement or,
+    /// for a base place, the merge queue's close, and each terminal its
+    /// agents opened in tidies what it made for it; each step finds what
+    /// is already gone.
+    pub(crate) fn run_tidy(&self, held: &HeldState, key: &str) -> Outcome {
+        let place = &held.place;
+        let id = &place.id;
+        let kept = |why: Kept| {
+            Outcome::of(
+                key,
+                Commit::of("v1.TidyEnded")
+                    .with("removed", false)
+                    .with("kept", &why)
+                    .with("branches_kept", Vec::<serde_json::Value>::new())
+                    .with("terminals_tidied", Vec::<serde_json::Value>::new()),
+            )
+        };
+        let bound = match self.bound(place) {
+            Ok(bound) => bound,
+            Err(why) => return Outcome::failed(key, why),
         };
         let at = place.place_ref();
         let base = base_place(&place.materials.kind);
@@ -122,52 +252,25 @@ impl Engine {
                     &place.base,
                     queue.read_submission(&place.materials.repository, &place.branch),
                 ) {
-                    return self.keep(id, Kept::Unreadable { reason }, tidied);
+                    return kept(Kept::Unreadable { reason });
                 }
             }
             if let Some((_, start)) = held.live_start() {
-                let identity = start.identity.clone();
-                let reading = self.read_agent(id, start);
-                if reading.state != AgentState::Stopped {
-                    if !reading.quiet() {
-                        return self.keep(
-                            id,
-                            Kept::AgentLive {
-                                identity: identity.to_string(),
-                            },
-                            tidied,
-                        );
-                    }
-                    if let Err(reason) = self.close_agent(id, start) {
-                        self.failed_end(id, &identity, &reason);
-                        return self.keep(
-                            id,
-                            Kept::AgentLive {
-                                identity: identity.to_string(),
-                            },
-                            tidied,
-                        );
-                    }
-                }
-                self.on_start(id, &identity, |held, index| {
-                    vec![Commit::of("v1.AgentGone").of_start(held, index)]
+                return kept(Kept::AgentLive {
+                    identity: start.identity.to_string(),
                 });
             }
             // A place whose kind holds a conversation is kept while a
             // process runs its last conversation start's session, or flume
             // cannot read whether one does: a person may be at it, in a
             // pane flume did not make among them (64, 207; core.18).
-            if let Some(start) = last_conversation(&held) {
+            if let Some(start) = last_conversation(held) {
                 let queue = self.queue();
                 if let Some(read) = self.live_session(id, &start.program, &start.identity, &queue) {
-                    return self.keep(
-                        id,
-                        Kept::SessionRuns {
-                            processes: read.processes,
-                            unread: read.unread,
-                        },
-                        tidied,
-                    );
+                    return kept(Kept::SessionRuns {
+                        processes: read.processes,
+                        unread: read.unread,
+                    });
                 }
             }
             // A standing role's place is tidied by its checkouts, each read
@@ -175,7 +278,7 @@ impl Engine {
             // 193; core.18).
             if place.standing_role() {
                 if let Some(why) = checkouts_held(place, bound.place.as_ref()) {
-                    return self.keep(id, why, tidied);
+                    return kept(why);
                 }
             }
             // A place read gone, its worktree gone to its repository, is
@@ -188,24 +291,15 @@ impl Engine {
             };
             match read {
                 Some(PlaceRead::CouldNotRead { reason }) => {
-                    return self.keep(id, Kept::Unreadable { reason }, tidied)
+                    return kept(Kept::Unreadable { reason })
                 }
                 Some(PlaceRead::Live { holds, .. }) if holds.any() => {
-                    return self.keep(
-                        id,
-                        Kept::Holds {
-                            holds: holds.into(),
-                        },
-                        tidied,
-                    )
+                    return kept(Kept::Holds {
+                        holds: holds.into(),
+                    })
                 }
                 _ => {}
             }
-            // The tidy, an effect of the place begun before its first step,
-            // each step finding what is already gone.
-            let Some(key) = self.tidy_effect(id) else {
-                return false;
-            };
             let removed = if place.standing_role() {
                 bound.place.remove_checkouts(
                     &place.materials.location,
@@ -217,23 +311,8 @@ impl Engine {
                 Removed::Removed
             };
             if let Removed::Refused { step, words } = removed {
-                self.fail(id, &key, &words, vec![]);
-                return self.keep(id, Kept::Teardown { step, words }, tidied);
+                return kept(Kept::Teardown { step, words });
             }
-            let now = self.host.now();
-            self.act_on(id, |_| {
-                (
-                    (),
-                    vec![Commit::of("v1.PlaceGone")
-                        .with_over(&over)
-                        .with("gone_at", now)],
-                )
-            });
-        }
-        // A place read gone takes its first step at its branch, so its tidy
-        // begins here, before that step.
-        if self.tidy_effect(id).is_none() {
-            return false;
         }
         // A standing role's place has no branch: none is removed or kept
         // for it (193; core.5).
@@ -258,90 +337,95 @@ impl Engine {
                     .remove_branch(&place.materials.repository, &place.branch, &place.base)
             }
         };
-        match removed {
-            BranchRemoved::Kept { commits } => tidied.branches_kept.push(BranchKept {
-                place: id.clone(),
-                branch: place.branch.clone(),
-                commits,
-                reason: None,
-            }),
-            BranchRemoved::Refused { reason } => tidied.branches_kept.push(BranchKept {
-                place: id.clone(),
-                branch: place.branch.clone(),
-                commits: vec![],
-                reason: Some(reason),
-            }),
-            BranchRemoved::Removed | BranchRemoved::Gone => {}
-        }
+        let branch = |commits: Vec<Revision>, reason: Option<String>| {
+            serde_json::json!({
+                "branch": place.branch,
+                "commits": commits,
+                "reason": reason,
+            })
+        };
+        let branches_kept = match removed {
+            BranchRemoved::Kept { commits } => vec![branch(commits, None)],
+            BranchRemoved::Refused { reason } => vec![branch(vec![], Some(reason))],
+            BranchRemoved::Removed | BranchRemoved::Gone => vec![],
+        };
         // Each terminal its agents opened in tidies what it made for the
         // place, whatever the configuration names by now (137, 190).
-        let (terminals, unreached) = self.tidy_terminals(&held);
-        let answers: Vec<(Option<String>, TerminalTidy)> = terminals
+        let (terminals, unreached) = self.tidy_terminals(held);
+        let terminals_tidied: Vec<serde_json::Value> = terminals
             .iter()
             .map(|(profile, terminal)| (profile.clone(), terminal.tidy(&at)))
+            .filter(|(_, tidy)| !tidy.closed.is_empty() || !tidy.kept.is_empty())
+            .map(|(profile, tidy)| {
+                serde_json::json!({
+                    "profile": profile,
+                    "closed": tidy.closed,
+                    "kept": tidy.kept,
+                })
+            })
             .collect();
         for reason in unreached {
             self.log(&format!(
                 "the place {id} was not tidied in a terminal: {reason}"
             ));
         }
-        self.intent_left(&place.intent, id);
+        Outcome::of(
+            key,
+            Commit::of("v1.TidyEnded")
+                .with("removed", true)
+                .with("branches_kept", branches_kept)
+                .with("terminals_tidied", terminals_tidied),
+        )
+    }
+
+    /// What follows the place's tidy once `TidyEnded` is committed, read
+    /// from the place's state: where the tidy removed its worktree and
+    /// branch, the place reads gone, leaves its intent, its batches are
+    /// handed on, and it is removed from flume's tables, every delivery of
+    /// its ends let go of, or kept there tidied while an end of it stands
+    /// pending (43, 62).
+    pub(crate) fn tidy_ended(&self, id: &PlaceId, removed: bool) {
+        if !removed {
+            return;
+        }
+        let Some(held) = self.held(id) else {
+            return;
+        };
+        let over = match &held.phase {
+            Phase::Over { over, .. } | Phase::Gone { over, .. } => over.clone(),
+            _ => return,
+        };
+        // Its worktree and branch gone, the place reads gone until its
+        // last step, so a step refused finds it gone at the next settle.
+        if let Phase::Over { .. } = held.phase {
+            let now = self.host.now();
+            self.act_on(id, |_| {
+                (
+                    (),
+                    vec![Commit::of("v1.PlaceGone")
+                        .with_over(&over)
+                        .with("gone_at", now)],
+                )
+            });
+        }
+        self.intent_left(&held.place.intent, id);
         self.hand_batches(Some(id));
-        let read = self.held(id);
-        let Some(key) = self.tidy_effect(id) else {
-            return false;
+        let Some(read) = self.held(id) else {
+            return;
         };
-        // A place whose ends stand pending is tidied and kept in flume's
-        // tables, removed only once none stands pending, so no pending end
-        // is left with no place to read it from.
-        let kept = match read
-            .as_ref()
-            .map(|read| self.keep_for_ends(read, &over, &key))
-        {
-            Some(Err(why)) => {
-                self.log(&format!("the place {id} was not removed: {why}"));
-                return false;
-            }
-            Some(Ok(kept)) => kept,
-            None => None,
-        };
-        // A place tidied with an end pending is kept in flume's tables
-        // until none is; any other is removed now.
-        let removed = kept.is_some() || self.remove_place(id);
-        if removed {
-            // The tidy that keeps no place lets go of its ends' deliveries,
-            // every one delivered.
-            if let (None, Some(read)) = (kept, &read) {
-                self.let_go_of(read);
-            }
-            tidied.removed.push(id.clone());
-            for (profile, terminal) in answers {
-                if !terminal.closed.is_empty() || !terminal.kept.is_empty() {
-                    tidied.terminal.push(TerminalTidied {
-                        place: id.clone(),
-                        profile,
-                        closed: terminal.closed,
-                        kept: terminal.kept,
-                    });
+        match self.keep_for_ends(&read, &over) {
+            Err(why) => self.log(&format!("the place {id} was not removed: {why}")),
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                if self.remove_place(id) {
+                    self.let_go_of(&read);
                 }
             }
         }
-        true
-    }
-
-    /// The key of the place's tidy, begun now where none is open.
-    fn tidy_effect(&self, id: &PlaceId) -> Option<String> {
-        let held = self.held(id)?;
-        let open = held
-            .effects
-            .iter()
-            .find(|(_, effect)| effect.act == EffectAct::Tidy)
-            .map(|(key, _)| key.clone());
-        open.or_else(|| self.begin(id, EffectAct::Tidy, vec![]))
     }
 
     /// Keeps a place whose work is over, naming why (64 to 66, 68, 207).
-    fn keep(&self, id: &PlaceId, why: Kept, tidied: &mut Tidied) -> bool {
+    pub(crate) fn keep(&self, id: &PlaceId, why: Kept, tidied: &mut Tidied) -> bool {
         self.act_on(id, |held| match held.phase {
             Phase::Over { .. } => ((), vec![Commit::of("v1.PlaceKept").with("kept", &why)]),
             _ => ((), vec![]),
@@ -352,6 +436,47 @@ impl Engine {
         });
         false
     }
+}
+
+/// The report of the tidy of the place `place` that the `TidyEnded` fact
+/// `ended` gives: the place removed, or kept and why; its branch kept; what
+/// each terminal closed and kept of what it made for it.
+pub(crate) fn report_of(place: &PlaceId, ended: &serde_json::Value) -> Tidied {
+    let mut tidied = Tidied::default();
+    if ended["removed"] == true {
+        tidied.removed.push(place.clone());
+    }
+    if let Some(why) = ended
+        .get("kept")
+        .filter(|kept| !kept.is_null())
+        .and_then(|kept| {
+            let mut kept = serde_json::json!({ "kept": kept });
+            flume_seams::forms::event_to_held("v1.TidyEnded", &mut kept);
+            serde_json::from_value::<Kept>(kept["kept"].clone()).ok()
+        })
+    {
+        tidied.kept.push(KeptPlace {
+            place: place.clone(),
+            why,
+        });
+    }
+    for kept in ended["branches_kept"].as_array().into_iter().flatten() {
+        tidied.branches_kept.push(BranchKept {
+            place: place.clone(),
+            branch: kept["branch"].as_str().unwrap_or_default().to_string(),
+            commits: serde_json::from_value(kept["commits"].clone()).unwrap_or_default(),
+            reason: kept["reason"].as_str().map(String::from),
+        });
+    }
+    for terminal in ended["terminals_tidied"].as_array().into_iter().flatten() {
+        tidied.terminal.push(TerminalTidied {
+            place: place.clone(),
+            profile: terminal["profile"].as_str().map(String::from),
+            closed: serde_json::from_value(terminal["closed"].clone()).unwrap_or_default(),
+            kept: serde_json::from_value(terminal["kept"].clone()).unwrap_or_default(),
+        });
+    }
+    tidied
 }
 
 /// The last start of the place's last stage declared a conversation that

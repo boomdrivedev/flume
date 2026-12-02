@@ -117,6 +117,8 @@ impl Engine {
                     effect,
                     act,
                     until,
+                    trace: None,
+                    tidy: None,
                 }
             }
             Err(reason) => Answer::refused(reason),
@@ -262,11 +264,20 @@ impl Engine {
         if !reading.quiet() {
             return false;
         }
-        if let Err(reason) = self.close_agent(id, start) {
-            self.failed_end(id, &start.identity, &reason);
+        self.close_for(id, start, CloseFor::LetGo).is_ok()
+    }
+
+    /// The agent of the stage at `index`, ended short and let go, closed:
+    /// its start no longer live, and its close recording when; true when
+    /// this write took it (31, 77).
+    pub(crate) fn let_go_closed(&self, id: &PlaceId, index: usize) -> bool {
+        let Some(held) = self.held(id) else {
             return false;
+        };
+        match Kept::at(&held, Some(index)) {
+            Some(kept) => self.ended_let_go(id, &kept, true),
+            None => false,
         }
-        self.ended_let_go(id, &kept, true)
     }
 
     /// The agent `kept` holds let go, ended now: its start no longer live

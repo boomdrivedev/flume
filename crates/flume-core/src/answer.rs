@@ -125,6 +125,14 @@ pub enum Answer {
         act: Act,
         /// When the effect's own bound passes, by the host's clock.
         until: Seconds,
+        /// The place's id in flume's store, so its answer is read from its
+        /// events once a tidy removed it from the tables.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trace: Option<String>,
+        /// A tidy of every place: its report so far, and each tidy still
+        /// running, whose reports [`crate::Engine::awaited_tidy`] adds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tidy: Option<Tidied>,
     },
     /// The deliver part's take: the words its agent takes as one prompt,
     /// none where nothing waits for it (215).
@@ -1818,6 +1826,20 @@ pub struct Tidied {
     /// removed, by the terminal (137, 138, 190).
     #[serde(default)]
     pub terminal: Vec<TerminalTidied>,
+    /// Each tidy still running beside its place's task, whose report the
+    /// answer waits on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tidying: Vec<Tidying>,
+}
+
+/// A tidy running beside its place's task: the place, the effect its
+/// report waits on, and the place's id in flume's store.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tidying {
+    pub place: PlaceId,
+    pub effect: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<String>,
 }
 
 impl Tidied {
@@ -1827,6 +1849,7 @@ impl Tidied {
         self.branches_kept.extend(other.branches_kept);
         self.not_over.extend(other.not_over);
         self.terminal.extend(other.terminal);
+        self.tidying.extend(other.tidying);
     }
 }
 

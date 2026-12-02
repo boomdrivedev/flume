@@ -605,12 +605,11 @@ impl Engine {
     }
 
     /// The reaction to the place's state: a settle of the place, which
-    /// commits what it reads of the world and begins and runs each side
-    /// effect the state calls for, and drives no merge queue a round, which
-    /// the watch's settles and a caller's do; then each open make, fix's
-    /// launch, tidy and submit run again, as after a restart, here in the
-    /// place's task, since each commits as it runs; the keys of the effects
-    /// left open, which [`Engine::run_effect`] runs beside the task and
+    /// commits what it reads of the world and begins each side effect the
+    /// state calls for, and drives no merge queue a round, which the
+    /// watch's settles and a caller's do; the keys of the effects open,
+    /// each begun now or left open by a restart, which
+    /// [`Engine::run_effect`] runs beside the task, committing nothing, and
     /// [`Engine::conclude`] commits in it
     /// (`a-side-effect-that-commits-as-it-runs-runs-again-in-its-places-task`).
     pub fn react(&self, place: &PlaceId) -> Vec<String> {
@@ -619,30 +618,10 @@ impl Engine {
         self.settle_place(place);
         self.reacting
             .store(false, std::sync::atomic::Ordering::SeqCst);
-        self.run_in_task(place);
         let Some(state) = self.held(place) else {
             return vec![];
         };
-        state
-            .effects
-            .iter()
-            .filter(|(_, open)| !runs_in_task(&open.act))
-            .map(|(key, _)| key.clone())
-            .collect()
-    }
-
-    /// Runs again each open effect of the place that commits as it runs:
-    /// a fix's launch, a tidy and a submit.
-    fn run_in_task(&self, place: &PlaceId) {
-        let Some(state) = self.held(place) else {
-            return;
-        };
-        for open in state.effects.values() {
-            if open.act == EffectAct::Tidy {
-                let mut tidied = crate::Tidied::default();
-                self.tidy_place(place, &mut tidied);
-            }
-        }
+        state.effects.keys().cloned().collect()
     }
 
     /// Runs the open effect `key` of the place again, after a restart,
@@ -655,9 +634,7 @@ impl Engine {
         let state = self.held(place)?;
         let OpenEffect { act, .. } = state.effects.get(key)?.clone();
         Some(match act {
-            // Each commits as it runs, so the reaction runs it again in
-            // the place's task.
-            EffectAct::Tidy => return None,
+            EffectAct::Tidy => self.run_tidy(&state, key),
             EffectAct::LaunchFix { number, .. } => self.run_launch_fix(&state, key, number),
             EffectAct::Submit { .. } => self.run_submit(&state, key),
             EffectAct::Make => self.run_make(&state, key),
@@ -729,7 +706,7 @@ impl Engine {
                     .ready(&state.place.place_ref(), &state.place.base_revision);
                 Outcome::of(key, self.readiness_ran(&state, &readiness, then.as_ref()).0)
             }
-            EffectAct::Close { stage, start } => {
+            EffectAct::Close { stage, start, .. } => {
                 let started = state
                     .stages
                     .iter()
@@ -737,7 +714,7 @@ impl Engine {
                     .and_then(|held| held.start.clone())
                     .filter(|held| held.n == start);
                 match started {
-                    Some(started) => self.run_close(place, key, &started),
+                    Some(started) => self.run_close(key, &started),
                     None => Outcome::failed(
                         key,
                         format!("the stage {stage} of {place} holds no start {start}"),
@@ -765,6 +742,17 @@ impl Engine {
         // passed, with what follows it, here in the place's task.
         let opened = matches!(act, Some(EffectAct::OpenBranch { .. }));
         let made = matches!(act, Some(EffectAct::Make));
+        let closed = match &act {
+            Some(EffectAct::Close {
+                stage,
+                start,
+                serves,
+            }) => Some((stage.clone(), *start, serves.clone())),
+            _ => None,
+        };
+        let tidied = act.as_ref() == Some(&EffectAct::Tidy);
+        let removed = outcome.commit.field("removed") == Some(&serde_json::Value::Bool(true));
+        let failure = outcome.failure();
         let then = match act {
             Some(EffectAct::Ready { then: Some(then) }) => Some(then),
             _ => None,
@@ -811,14 +799,21 @@ impl Engine {
         if let (true, true, Some(then)) = (ended, goes_on, then) {
             self.ready_then(place, &then);
         }
+        // A close goes on with the step for the request it served, or for
+        // its failure, read from the place's state.
+        if let (true, Some((stage, start, serves))) = (ended, closed) {
+            match &failure {
+                Some(words) => self.close_failed(place, &stage, start, &serves, words),
+                None => self.after_close(place, &stage, start, &serves),
+            }
+        }
+        // A tidy goes on, where it removed the place's worktree and branch,
+        // with the place's removal from the tables.
+        if ended && tidied && failure.is_none() {
+            self.tidy_ended(place, removed);
+        }
         ended
     }
-}
-
-/// Whether the effect `act` commits as it runs, so its reaction runs it
-/// again in the place's task: a make, a fix's launch, a tidy and a submit.
-fn runs_in_task(act: &EffectAct) -> bool {
-    matches!(act, EffectAct::Tidy)
 }
 
 /// The answer of `request` once its state stands, as the engine reads it.

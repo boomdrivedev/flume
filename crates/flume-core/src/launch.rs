@@ -57,6 +57,8 @@ impl Engine {
                     effect,
                     act: Act::Launch,
                     until: self.host.now() + crate::READY_BOUND,
+                    trace: held.store_id().map(String::from),
+                    tidy: None,
                 },
                 None => Answer::Launched {
                     place: self.place_status(&held),

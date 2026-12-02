@@ -83,6 +83,26 @@ impl Engine {
         }
         match self.hibernate_start(place, &due, HibernatedBy::Caller, force) {
             Ok(_) => {
+                // A close running beside the place's task gives the answer
+                // once it has ended; its conclusion's reaction settles the
+                // place.
+                let closing = self.held(place).and_then(|held| {
+                    held.effects
+                        .iter()
+                        .find(|(_, open)| {
+                            matches!(
+                                open.act,
+                                EffectAct::Close {
+                                    serves: CloseFor::Hibernation,
+                                    ..
+                                }
+                            )
+                        })
+                        .map(|(key, _)| key.clone())
+                });
+                if let Some(key) = closing {
+                    return self.awaiting(place, &key, Act::Hibernate);
+                }
                 self.settle_place(place);
                 self.acted(Act::Hibernate, place)
             }
@@ -471,59 +491,74 @@ impl Engine {
     }
 
     /// Ends the agent of the start `due` holds, whose hibernation is
-    /// claimed, where `close` says it still runs, and records the start
-    /// not live; a close the terminal refuses is a failed end, and lets
-    /// go of the claim (31, 212).
+    /// claimed, where `close` says it still runs, for the hibernation, and
+    /// records the start not live; a close the terminal refuses is a failed
+    /// end, and lets go of the claim (31, 212). True where the start is
+    /// recorded hibernated or its close begun.
     fn end_hibernated(&self, id: &PlaceId, due: &Due, close: bool) -> Result<bool, String> {
-        let identity = &due.start.identity;
         if close {
-            if let Err(reason) = self.close_agent(id, &due.start) {
-                self.failed_end(id, identity, &reason);
-                self.act_on(id, |held| match current_start(held, due.index, identity) {
-                    Some(start) if start.live => {
-                        let closed_cleared =
-                            held.stages[due.index].end.as_ref().is_some_and(|end| {
-                                end.closed
-                                    .is_some_and(|closed| closed.by == ClosedBy::Hibernated)
-                            });
-                        (
-                            (),
-                            vec![Commit::of("v1.HibernationRefused")
-                                .of_start(held, due.index)
-                                .with("closed_cleared", closed_cleared)],
-                        )
-                    }
-                    _ => ((), vec![]),
-                });
-                return Err(format!("the agent {identity} did not end: {reason}"));
-            }
+            return self
+                .close_for(id, &due.start, CloseFor::Hibernation)
+                .map(|_| true);
         }
-        let now = self.host.now();
-        Ok(self
-            .act_on(id, |held| {
-                let Some(start) = current_start(held, due.index, identity) else {
-                    return (false, vec![]);
-                };
-                if !start.live || start.hibernated.is_none() {
-                    return (false, vec![]);
-                }
-                let stage = &held.stages[due.index];
-                let ended_short = stage.state == StageState::EndedShort;
-                let ended_at = stage
-                    .end
-                    .as_ref()
-                    .and_then(|end| end.closed)
-                    .map(|closed| closed.ended_at.unwrap_or(now))
-                    .filter(|_| ended_short);
+        Ok(self.hibernation_closed(id, due.index, &due.start.identity))
+    }
+
+    /// The close of the agent under `identity` of the stage at `index`,
+    /// whose hibernation is claimed, refused: the claim let go.
+    pub(crate) fn hibernation_refused(&self, id: &PlaceId, index: usize, identity: &Identity) {
+        self.act_on(id, |held| match current_start(held, index, identity) {
+            Some(start) if start.live => {
+                let closed_cleared = held.stages[index].end.as_ref().is_some_and(|end| {
+                    end.closed
+                        .is_some_and(|closed| closed.by == ClosedBy::Hibernated)
+                });
                 (
-                    true,
-                    vec![Commit::of("v1.AgentHibernated")
-                        .of_start(held, due.index)
-                        .with("ended_short", ended_short)
-                        .with_some("ended_at", ended_at)],
+                    (),
+                    vec![Commit::of("v1.HibernationRefused")
+                        .of_start(held, index)
+                        .with("closed_cleared", closed_cleared)],
                 )
-            })
-            .unwrap_or(false))
+            }
+            _ => ((), vec![]),
+        });
+    }
+
+    /// The agent under `identity` of the stage at `index`, whose
+    /// hibernation is claimed, closed or read stopped: its start recorded
+    /// not live and hibernated, a stage ended short recording when its
+    /// close ended it; true when this write took it (31, 212).
+    pub(crate) fn hibernation_closed(
+        &self,
+        id: &PlaceId,
+        index: usize,
+        identity: &Identity,
+    ) -> bool {
+        let now = self.host.now();
+        self.act_on(id, |held| {
+            let Some(start) = current_start(held, index, identity) else {
+                return (false, vec![]);
+            };
+            if !start.live || start.hibernated.is_none() {
+                return (false, vec![]);
+            }
+            let stage = &held.stages[index];
+            let ended_short = stage.state == StageState::EndedShort;
+            let ended_at = stage
+                .end
+                .as_ref()
+                .and_then(|end| end.closed)
+                .map(|closed| closed.ended_at.unwrap_or(now))
+                .filter(|_| ended_short);
+            (
+                true,
+                vec![Commit::of("v1.AgentHibernated")
+                    .of_start(held, index)
+                    .with("ended_short", ended_short)
+                    .with_some("ended_at", ended_at)],
+            )
+        })
+        .unwrap_or(false)
     }
 
     /// A settle's step for a start whose hibernation was claimed and whose

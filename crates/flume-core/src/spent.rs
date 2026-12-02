@@ -105,7 +105,6 @@ impl Engine {
     pub(crate) fn read_spent(
         &self,
         id: &PlaceId,
-        index: usize,
         start: &StartHeld,
         reading: &AgentReading,
         delivered: impl FnOnce() -> bool,
@@ -124,13 +123,25 @@ impl Engine {
         if !reading.quiet() || delivered() {
             return false;
         }
-        let identity = &start.identity;
         if reading.state != AgentState::Stopped {
-            if let Err(reason) = self.close_agent(id, start) {
-                self.failed_end(id, identity, &reason);
-                return false;
-            }
+            return self.close_for(id, start, CloseFor::Spent).is_ok();
         }
+        self.spent_closed(id, start);
+        true
+    }
+
+    /// The start `start` read spent, its agent closed or read stopped: the
+    /// stage started again with [`StartReason::Spent`]'s words, its wait
+    /// naming `start` so the next start may carry its conversation (42,
+    /// 146, 179).
+    pub(crate) fn spent_closed(&self, id: &PlaceId, start: &StartHeld) {
+        let identity = &start.identity;
+        let Some(index) = self
+            .held(id)
+            .and_then(|held| crate::start::Starts::index_of(&held, identity))
+        else {
+            return;
+        };
         let words = self.held(id).map_or_else(
             || StartReason::Spent.words(),
             |read| StartReason::Spent.after(&read, start),
@@ -157,6 +168,5 @@ impl Engine {
             });
         }
         self.start_stage(id, index, Some(words));
-        true
     }
 }

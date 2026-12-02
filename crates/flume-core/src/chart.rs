@@ -93,17 +93,21 @@ impl Engine {
                 .unwrap_or(false);
         };
         let reading = self.read_agent(id, &start);
-        let closes = reading.state != AgentState::Stopped;
-        if closes {
+        if reading.state != AgentState::Stopped {
             if !reading.quiet() {
                 return false;
             }
-            if let Err(reason) = self.close_agent(id, &start) {
-                self.failed_end(id, &start.identity, &reason);
-                return false;
-            }
+            return self.close_for(id, &start, CloseFor::Session).is_ok();
         }
-        self.on_start(id, &start.identity, |held, index| {
+        self.session_closed(id, &start.identity);
+        true
+    }
+
+    /// The session under `identity` left by its statechart's tick, its
+    /// agent closed or read stopped: gone, its stage stopped where it had
+    /// not ended (31, 175).
+    pub(crate) fn session_closed(&self, id: &PlaceId, identity: &Identity) {
+        self.on_start(id, identity, |held, index| {
             let state = held.stages[index].state;
             let mut facts = vec![Commit::of("v1.AgentGone").of_start(held, index)];
             if state == StageState::Starting || state.running() {
@@ -111,7 +115,6 @@ impl Engine {
             }
             facts
         });
-        true
     }
 
     /// The statechart's one tick: its held text and the stage template's

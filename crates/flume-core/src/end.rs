@@ -62,7 +62,7 @@ impl Engine {
             }
         }
         if !foreign
-            && self.read_spent(id, index, &start, &reading, || {
+            && self.read_spent(id, &start, &reading, || {
                 !declared.conversation && self.facts(&held, &bound, Some(index)).delivered
             })
         {
@@ -93,12 +93,7 @@ impl Engine {
         }
         let facts = self.facts(&held, &bound, Some(index));
         if facts.delivered && reading.quiet() {
-            if let Err(reason) = self.close_agent(id, &start) {
-                self.failed_end(id, &identity, &reason);
-                return false;
-            }
-            let state = delivered_state(&held, index, &facts);
-            return self.ended(id, &identity, state, facts.head, facts.report);
+            return self.close_for(id, &start, CloseFor::Delivered).is_ok();
         }
         let now = self.host.now();
         let limit = declared.quiet_limit.unwrap_or(QUIET_LIMIT);
@@ -264,22 +259,37 @@ impl Engine {
 
     /// The agent of a lost stage that is no agent of the stage's, a
     /// session the terminal brought back with no word that it started
-    /// among them, ended once quiet (77, 31); true when it was ended.
+    /// among them, ended once quiet (77, 31); true when it was ended or
+    /// its close begun.
     fn end_foreign(&self, id: &PlaceId, start: &StartHeld, reading: &AgentReading) -> bool {
-        let identity = &start.identity;
         if reading.state != AgentState::Stopped {
             if !reading.quiet() {
                 return false;
             }
-            if let Err(reason) = self.close_agent(id, start) {
-                self.failed_end(id, identity, &reason);
-                return false;
-            }
+            return self.close_for(id, start, CloseFor::Foreign).is_ok();
         }
-        self.on_start(id, identity, |held, index| {
+        self.on_start(id, &start.identity, |held, index| {
             vec![Commit::of("v1.AgentGone").of_start(held, index)]
         });
         true
+    }
+
+    /// The stage whose start `start` delivered, its agent closed: ended as
+    /// its delivery reads now, its deliverable at the branch's head (25,
+    /// 40, 43).
+    pub(crate) fn delivered_closed(&self, id: &PlaceId, start: &StartHeld) {
+        let Some(held) = self.held(id) else {
+            return;
+        };
+        let Some(index) = held.index_of(&start.identity) else {
+            return;
+        };
+        let Ok(bound) = self.bound(&held.place) else {
+            return;
+        };
+        let facts = self.facts(&held, &bound, Some(index));
+        let state = delivered_state(&held, index, &facts);
+        self.ended(id, &start.identity, state, facts.head, facts.report);
     }
 
     /// The agent a conversation's lost stage left in its pane, one the

@@ -148,8 +148,13 @@ pub enum EffectAct {
         effort: Option<String>,
         settings: Material<Settings>,
     },
-    /// End a start's agent.
-    Close { stage: String, start: u32 },
+    /// End a start's agent, for the request it serves.
+    Close {
+        stage: String,
+        start: u32,
+        #[serde(rename = "for")]
+        serves: CloseFor,
+    },
     /// Hand `words` to a start's agent, given at `at` and handed by
     /// `until`, by the profile's take where `offered`; an answer to the
     /// stop-short whose end's key `end` names, recorded as `answer` once
@@ -179,6 +184,43 @@ pub enum EffectAct {
     CloseBranch { branch: String },
     /// Tidy the place.
     Tidy,
+}
+
+/// The request a close of an agent serves, which its conclusion reads to
+/// take the next step: a caller's stop, drop, done, finish or retry, a
+/// tidy, a delivered end, a hibernation, a let-go, a spent account, an
+/// uncarried or unsettled start, a statechart session ended, a foreign
+/// agent ended or a send-back. A retry's names the retry's own facts: the
+/// stage it names, none for the submission, its words, who gave them, the
+/// key they name and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "kebab-case")]
+pub enum CloseFor {
+    Stop,
+    Drop,
+    Done,
+    Finish,
+    Retry {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<EndKey>,
+        at: Seconds,
+    },
+    Tidy,
+    Delivered,
+    Hibernation,
+    LetGo,
+    Spent,
+    Uncarried,
+    Unsettled,
+    Session,
+    Foreign,
+    SendBack,
 }
 
 /// What follows a readiness an act began beside the place's task, once it
@@ -735,6 +777,9 @@ pub enum Act {
     /// A caller's launch of a place, which an answer awaits while the
     /// place's readiness runs beside its task.
     Launch,
+    /// A caller's tidy of a place, or of every place, which an answer
+    /// awaits while a tidy runs beside its place's task.
+    Tidy,
 }
 
 /// Why a place waits on its caller (56, 130).

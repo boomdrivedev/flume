@@ -641,20 +641,58 @@ impl CoreReads {
             effect,
             act,
             until,
+            trace,
+            tidy,
         }) = serde_json::from_value::<Answer>(json!({ "awaiting": awaiting }))
         else {
             return answer;
         };
+        // A tidy of every place waits on each tidy it names running, read
+        // from flume's store, which each tidy's conclusion commits whole.
+        if let Some(tidy) = tidy {
+            loop {
+                let core = self.core.clone();
+                let report = tidy.clone();
+                let read = tokio::task::spawn_blocking(move || match core() {
+                    Ok(core) => json!({
+                        "awaited": core.awaited_tidy(&report).map(|answer| answer.to_value()),
+                        "now": core.now(),
+                    }),
+                    Err(words) => document_of(&Answer::refused(words)),
+                })
+                .await
+                .unwrap_or_else(|error| {
+                    document_of(&Answer::refused(format!("the tidy's read ended: {error}")))
+                });
+                let (Some(awaited), Some(now)) =
+                    (read.get("awaited"), read.get("now").and_then(Value::as_u64))
+                else {
+                    return read;
+                };
+                match awaited {
+                    Value::Null if now <= until => {}
+                    Value::Null => {
+                        return document_of(&Answer::refused(format!(
+                            "the tidy {effect} of {place} did not end within its bound"
+                        )))
+                    }
+                    answered => return json!({ "document": answered }),
+                }
+                sleep(AWAITED_EVERY).await;
+            }
+        }
         loop {
             let core = self.core.clone();
-            let (at, key) = (place.clone(), effect.clone());
+            let (at, key, trace) = (place.clone(), effect.clone(), trace.clone());
             let read = self
                 .lanes
                 .on_place(
                     place.0.clone(),
                     Box::new(move || match core() {
                         Ok(core) => json!({
-                            "awaited": core.awaited(&at, &key, act).map(|answer| answer.to_value()),
+                            "awaited": core
+                                .awaited_in(&at, &key, act, trace.as_deref())
+                                .map(|answer| answer.to_value()),
                             "now": core.now(),
                         }),
                         Err(words) => document_of(&Answer::refused(words)),

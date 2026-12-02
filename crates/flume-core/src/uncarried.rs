@@ -107,30 +107,43 @@ impl Engine {
     ) -> bool {
         let now = self.host.now();
         let _ = now;
-        let Some(words) = self.act_on(id, |held| {
-            if let Some(read) = uncarried(held, start) {
-                return (read.to_string(), vec![]);
+        let recorded = self.act_on(id, |held| {
+            if uncarried(held, start).is_some() {
+                return ((), vec![]);
             }
             (
-                words.to_string(),
+                (),
                 vec![Commit::of("v1.StartUncarried")
                     .of_start(held, index)
                     .with("words", words)],
             )
-        }) else {
+        });
+        if recorded.is_none() {
             return false;
-        };
+        }
         let reading = self.read_agent(id, start);
         if !reading.quiet() {
             return false;
         }
-        let identity = &start.identity;
         if reading.state != AgentState::Stopped {
-            if let Err(reason) = self.close_agent(id, start) {
-                self.failed_end(id, identity, &reason);
-                return false;
-            }
+            return self.close_for(id, start, CloseFor::Uncarried).is_ok();
         }
+        self.uncarried_closed(id, index, start);
+        true
+    }
+
+    /// The carried start `start` of the stage at `index` read as not begun,
+    /// its agent closed or read stopped: the stage started afresh after
+    /// it, carrying nothing, with the words its cause gives, the reading's
+    /// words as its record holds them (31, 35, 112, 146, 179).
+    pub(crate) fn uncarried_closed(&self, id: &PlaceId, index: usize, start: &StartHeld) {
+        let identity = &start.identity;
+        let Some(words) = self
+            .held(id)
+            .and_then(|held| uncarried(&held, start).map(str::to_string))
+        else {
+            return;
+        };
         let again = words_after(start);
         let carry = after_uncarried(start, words);
         {
@@ -149,6 +162,5 @@ impl Engine {
             });
         }
         self.start_stage(id, index, again);
-        true
     }
 }

@@ -5336,6 +5336,7 @@ mod tests {
         // is named once with its words; a place's with its commits.
         let place = PlaceId::new("/d/places/1/train--spring");
         let tidy = Tidied {
+            tidying: vec![],
             removed: vec![place.clone()],
             kept: vec![],
             branches_kept: vec![
@@ -5372,6 +5373,7 @@ mod tests {
         // place says so beneath its heading.
         let place = PlaceId::new("/d/places/1/research--one");
         let tidy = Tidied {
+            tidying: vec![],
             removed: vec![],
             kept: vec![
                 flume_core::KeptPlace {

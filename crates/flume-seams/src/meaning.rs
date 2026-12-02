@@ -41,6 +41,16 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             &["over", "kept"],
             held_form("v1.PlaceKept", "kept", &e.kept),
         )],
+        // A tidy that kept the place keeps it as `PlaceKept` does; one that
+        // removed it leaves its phase to the facts its conclusion commits.
+        E::TidyEnded(e) => match &e.kept {
+            Some(kept) => vec![Op::set(
+                Part::Place("phase"),
+                &["over", "kept"],
+                held_form("v1.TidyEnded", "kept", kept),
+            )],
+            None => vec![],
+        },
         E::PlaceTidied(e) => {
             let mut ops = vec![place(
                 "phase",
@@ -168,8 +178,8 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             }
             ops
         }
-        // The close is the effect's outcome alone: the act that closed the
-        // agent ends its start with its own facts.
+        // The close is the effect's outcome alone: its conclusion ends its
+        // start with the facts of the request it served.
         E::AgentClosed(_) => vec![],
         E::StageStopped(e) => {
             let mut ops = stage_state(e.index, "stopped");

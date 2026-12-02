@@ -527,7 +527,7 @@ fn outcome(name: &str) -> bool {
             | "v1.CluesShown"
             | "v1.BranchOpened"
             | "v1.BranchClosed"
-            | "v1.PlaceTidied"
+            | "v1.TidyEnded"
             | "v1.EffectFailed"
             | "v1.AgentNotOpened"
             | "v1.FixRefused"
@@ -1052,6 +1052,7 @@ pub fn schema() -> Arc<Schema> {
         BranchOpened,
         BranchClosed,
         PlaceTidied,
+        TidyEnded,
         PlaceRemoved,
         EffectFailed,
         PromptReceived,

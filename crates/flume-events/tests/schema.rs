@@ -69,7 +69,7 @@ fn version_one_holds_each_event_with_its_permission() {
         "OutcomeConfirmed",
         "FixLaunched",
         "BranchClosed",
-        "PlaceTidied",
+        "TidyEnded",
         "EffectFailed",
     ];
     let outcomes_where_begun = [
@@ -85,6 +85,7 @@ fn version_one_holds_each_event_with_its_permission() {
     ];
     // The facts of an act or a reading, each its own.
     let facts = [
+        "PlaceTidied",
         "PromptReceived",
         "EndRecorded",
         "SubmissionDecided",

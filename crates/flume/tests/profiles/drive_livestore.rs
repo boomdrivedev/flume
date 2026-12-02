@@ -412,7 +412,10 @@ fn a_places_life() -> Vec<Event> {
         life.push(example(name, json!({})));
     }
     life.extend([
-        begun("close", json!({ "stage": "code", "start": 1 })),
+        begun(
+            "close",
+            json!({ "stage": "code", "start": 1, "for": { "is": "delivered" } }),
+        ),
         ended("AgentClosed", "close"),
         begun(
             "hand",
@@ -458,7 +461,10 @@ fn a_places_life() -> Vec<Event> {
         ended("BranchClosed", "close-branch"),
         begun("show", json!({})),
         ended("CluesShown", "show"),
-        begun("close", json!({ "stage": "code", "start": 1 })),
+        begun(
+            "close",
+            json!({ "stage": "code", "start": 1, "for": { "is": "stop" } }),
+        ),
         ended("EffectFailed", "close"),
         example("DoneAsked", json!({})),
         example("DropAsked", json!({})),
@@ -468,7 +474,8 @@ fn a_places_life() -> Vec<Event> {
         example("TraceEnded", json!({})),
         example("TidyAsked", json!({})),
         begun("tidy", json!({})),
-        ended("PlaceTidied", "tidy"),
+        ended("TidyEnded", "tidy"),
+        example("PlaceTidied", json!({})),
         example("TidiedPending", json!({})),
         example("PlaceRemoved", json!({})),
     ]);

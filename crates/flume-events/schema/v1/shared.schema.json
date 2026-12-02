@@ -101,7 +101,8 @@
         "decide",
         "hibernate",
         "resume",
-        "launch"
+        "launch",
+        "tidy"
       ],
       "description": "A caller's act on a place."
     },
@@ -748,7 +749,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["act", "stage", "start", "key"],
+          "required": ["act", "stage", "start", "for", "key"],
           "properties": {
             "act": {
               "const": "close"
@@ -760,6 +761,9 @@
             "start": {
               "type": "integer",
               "minimum": 0
+            },
+            "for": {
+              "$ref": "#/$defs/close_for"
             },
             "key": {
               "$ref": "#/$defs/effect_key"
@@ -1886,6 +1890,52 @@
         },
         "words": {
           "$ref": "#/$defs/words"
+        }
+      }
+    },
+    "close_for": {
+      "description": "The request a close of an agent serves, which its conclusion reads to take the next step. A retry's names the retry's own facts: the stage it names, none for the submission, its words, who gave them, the key they name and when.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["is"],
+      "properties": {
+        "is": {
+          "type": "string",
+          "enum": [
+            "stop",
+            "drop",
+            "done",
+            "finish",
+            "retry",
+            "tidy",
+            "delivered",
+            "hibernation",
+            "let-go",
+            "spent",
+            "uncarried",
+            "unsettled",
+            "session",
+            "foreign",
+            "send-back"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "words": {
+          "$ref": "#/$defs/words"
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "at": {
+          "$ref": "#/$defs/seconds"
         }
       }
     },

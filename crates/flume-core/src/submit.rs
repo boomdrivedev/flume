@@ -650,15 +650,26 @@ impl Engine {
                 if !reading.quiet() {
                     return false;
                 }
-                if let Err(reason) = self.close_agent(id, &start) {
-                    self.failed_end(id, &start.identity, &reason);
-                    return false;
-                }
+                return self.close_for(id, &start, CloseFor::SendBack).is_ok();
             }
             self.on_start(id, &start.identity, |held, index| {
                 vec![Commit::of("v1.AgentGone").of_start(held, index)]
             });
         }
+        self.sent_back(id, at)
+    }
+
+    /// Found work from the stage at `at`, its agent closed or gone: the
+    /// kind's fix round started with the findings as its words, or the
+    /// place waiting on its caller where the fix round is spent (131).
+    /// True when it changed something.
+    pub(crate) fn sent_back(&self, id: &PlaceId, at: Option<usize>) -> bool {
+        let Some(held) = self.held(id) else {
+            return false;
+        };
+        let Some(index) = at.or(held.current) else {
+            return false;
+        };
         let limit = self.defaults.send_backs;
         let back = self.act_on(id, |held| {
             if held.live_start().is_some() || at.or(held.current) != Some(index) {

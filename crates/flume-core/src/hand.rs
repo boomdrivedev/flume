@@ -435,36 +435,136 @@ impl Engine {
         self.host.now()
     }
 
-    /// The answer of the act `act` that began the effect `effect`, a hand of
-    /// words to the place's agent or a readiness beside its task, once that
-    /// effect has ended and what followed it ran: refused in its failure's
-    /// words, a launch's place, or the place's status; none while it runs.
+    /// The answer of the act `act` on the place that began the side effect
+    /// `key`: the answer at once where it and each effect its conclusions
+    /// began have ended, else `Awaiting` them, which flume host reads in the
+    /// place's task until they have.
+    pub(crate) fn awaiting(&self, place: &PlaceId, key: &str, act: Act) -> Answer {
+        let trace = self
+            .held(place)
+            .and_then(|held| held.store_id().map(String::from));
+        self.awaiting_traced(place, key, act, trace)
+    }
+
+    /// The answer of the act `act` as [`Engine::awaiting`] gives it, the
+    /// place's id in flume's store `trace` read before the act, since a
+    /// tidy the act began may have removed it from the tables.
+    pub(crate) fn awaiting_traced(
+        &self,
+        place: &PlaceId,
+        key: &str,
+        act: Act,
+        trace: Option<String>,
+    ) -> Answer {
+        self.awaited_in(place, key, act, trace.as_deref())
+            .unwrap_or_else(|| Answer::Awaiting {
+                place: place.clone(),
+                effect: key.to_string(),
+                act,
+                until: self.host.now() + crate::READY_BOUND,
+                trace,
+                tidy: None,
+            })
+    }
+
+    /// The answer of a tidy whose report so far is `tidy`, once each tidy it
+    /// names running has ended: the report with each one's added; none
+    /// while one runs.
+    pub fn awaited_tidy(&self, tidy: &crate::Tidied) -> Option<Answer> {
+        let mut report = tidy.clone();
+        report.tidying.clear();
+        for running in &tidy.tidying {
+            match self.awaited_in(
+                &running.place,
+                &running.effect,
+                Act::Tidy,
+                running.trace.as_deref(),
+            )? {
+                Answer::Tidied { tidy } => report.add(tidy),
+                refused => {
+                    if let Some(reason) = refused.refusal() {
+                        self.log(&format!(
+                            "the tidy of the place {} ended: {reason}",
+                            running.place
+                        ));
+                    }
+                }
+            }
+        }
+        Some(Answer::Tidied { tidy: report })
+    }
+
+    /// The answer of the act `act` that began the effect `effect`, as
+    /// [`Engine::awaited_in`] reads it with the place standing in the
+    /// tables.
     pub fn awaited(&self, place: &PlaceId, effect: &str, act: Act) -> Option<Answer> {
-        let Some(read) = self.held(place) else {
+        self.awaited_in(place, effect, act, None)
+    }
+
+    /// The answer of the act `act` that began the effect `effect` on the
+    /// place, whose id in flume's store is `trace` where it is known, once
+    /// that effect and each effect its conclusions began, a make, a
+    /// branch's open, a readiness, a start, a close or a tidy, has ended:
+    /// read from the outcomes committed since its beginning. Refused in the
+    /// words of a close or another such effect that failed, and for a
+    /// retry or a resume of a start not opened or refused; a launch's
+    /// place, a drop's, a done's or a tidy's report, or the place's
+    /// status. None while one runs.
+    pub fn awaited_in(
+        &self,
+        place: &PlaceId,
+        effect: &str,
+        act: Act,
+        trace: Option<&str>,
+    ) -> Option<Answer> {
+        let read = self.held(place);
+        if let Some(read) = &read {
+            let runs = read
+                .effects
+                .iter()
+                .any(|(key, open)| key == effect || chained(&open.act));
+            if runs {
+                return None;
+            }
+        }
+        let trace = trace.map(String::from).or_else(|| {
+            read.as_ref()
+                .and_then(|read| read.store_id().map(String::from))
+        });
+        let Some(trace) = trace else {
             return Some(Answer::refused(format!(
                 "no place {place} stands on this host"
             )));
         };
-        if read.effects.contains_key(effect) {
-            return None;
+        let events = self.drive.events(&trace).unwrap_or_default();
+        let since = events
+            .iter()
+            .position(|event| {
+                event.name() == "v1.EffectBegun" && event.json()["effect"]["key"] == effect
+            })
+            .unwrap_or(0);
+        let after = &events[since..];
+        if let Some(refused) = refusal_in(after, effect, act, read.as_ref()) {
+            return Some(Answer::refused(refused));
         }
-        // A launch is answered once each effect of it has ended: its make,
-        // then its readiness, which the make's conclusion began.
-        if act == Act::Launch
-            && read
-                .effects
-                .values()
-                .any(|open| crate::launch::launching(&open.act))
-        {
-            return None;
-        }
-        let failed = self.failure_of(place, effect);
-        Some(match failed {
-            Some(words) => Answer::refused(words),
-            None if act == Act::Launch => Answer::Launched {
-                place: self.place_status(&read),
+        Some(match act {
+            Act::Launch => match &read {
+                Some(read) => Answer::Launched {
+                    place: self.place_status(read),
+                },
+                None => Answer::refused(format!("no place {place} stands on this host")),
             },
-            None => self.acted(act, place),
+            Act::Drop | Act::Done => Answer::Acted {
+                act,
+                place: place.clone(),
+                status: read.as_ref().map(|read| self.place_status(read)),
+                tidy: Some(tidy_report(place, after, read.as_ref())),
+            },
+            Act::Tidy => Answer::Tidied {
+                tidy: tidy_report(place, after, read.as_ref()),
+            },
+            _ if read.is_none() => Answer::refused(format!("no place {place} stands on this host")),
+            _ => self.acted(act, place),
         })
     }
 
@@ -561,4 +661,130 @@ fn answer_facts(
         facts.push(hold_lifted(&on));
     }
     Some(facts)
+}
+
+/// Whether an act's answer waits on the effect `act` its conclusions began:
+/// a make, a branch's open, a readiness, a start, a close or a tidy.
+pub(crate) fn chained(act: &EffectAct) -> bool {
+    matches!(
+        act,
+        EffectAct::Make
+            | EffectAct::OpenBranch { .. }
+            | EffectAct::Ready { .. }
+            | EffectAct::Start { .. }
+            | EffectAct::Close { .. }
+            | EffectAct::Tidy
+    )
+}
+
+/// The words refusing the act `act` from the events `after` of its place,
+/// committed since it began the effect `effect`: the failure of that
+/// effect, or of a make, a branch's open, a start or a close its
+/// conclusions began, a close's naming its agent; for a retry or a resume,
+/// a start the terminal did not open, or a stage's start refused naming
+/// the part of its prompt or the setting at fault.
+fn refusal_in(
+    after: &[flume_seams::Event],
+    effect: &str,
+    act: Act,
+    read: Option<&HeldState>,
+) -> Option<String> {
+    let begun = |key: &serde_json::Value| {
+        after
+            .iter()
+            .find(|event| event.name() == "v1.EffectBegun" && event.json()["effect"]["key"] == *key)
+            .map(|event| event.json()["effect"].clone())
+    };
+    let starts = matches!(act, Act::Retry | Act::Resume);
+    for event in after {
+        let json = event.json();
+        match event.name() {
+            "v1.EffectFailed" => {
+                let words = json["words"].as_str().unwrap_or_default().to_string();
+                let Some(begun) = begun(&json["effect"]) else {
+                    continue;
+                };
+                let own = json["effect"] == effect;
+                match begun["act"].as_str().unwrap_or_default() {
+                    "close" => {
+                        let stage = begun["stage"].as_str().unwrap_or_default();
+                        let agent = read
+                            .and_then(|read| read.stages.iter().find(|held| held.name == stage))
+                            .and_then(|held| held.start.as_ref())
+                            .filter(|start| begun["start"] == start.n)
+                            .map_or_else(
+                                || format!("of the stage {stage}"),
+                                |start| start.identity.to_string(),
+                            );
+                        return Some(format!("the agent {agent} did not end: {words}"));
+                    }
+                    "make" | "open-branch" | "start" => return Some(words),
+                    _ if own => return Some(words),
+                    _ => {}
+                }
+            }
+            "v1.AgentNotOpened" if starts => {
+                return Some(json["failure"].as_str().unwrap_or_default().to_string());
+            }
+            "v1.StartRefused" if starts => {
+                let stage = json["stage"].as_str().unwrap_or_default();
+                if let Some(part) = json["part"].as_str() {
+                    return Some(format!(
+                        "the stage {stage}'s prompt asks for {part}, which has nothing to fill it"
+                    ));
+                }
+                if let Some(setting) = json["setting"].as_str() {
+                    return Some(setting.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The report of the tidy of the place `place` from the events `after` of
+/// it: what its last `TidyEnded` says it removed and kept, each branch kept
+/// and each terminal tidied; why its tidy keeps it as its state reads, its
+/// materials read, where the place stands kept.
+fn tidy_report(
+    place: &PlaceId,
+    after: &[flume_seams::Event],
+    read: Option<&HeldState>,
+) -> crate::Tidied {
+    let mut tidied = crate::Tidied::default();
+    if let Some(ended) = after
+        .iter()
+        .rev()
+        .find(|event| event.name() == "v1.TidyEnded")
+    {
+        tidied.add(crate::tidy::report_of(place, &ended.json()));
+    }
+    if let Some(Phase::Over {
+        kept: Some(why), ..
+    }) = read.map(|read| &read.phase)
+    {
+        tidied.removed.retain(|removed| removed != place);
+        tidied.kept = vec![crate::KeptPlace {
+            place: place.clone(),
+            why: why.clone(),
+        }];
+    }
+    tidied
+}
+
+impl Engine {
+    /// The report of the place's last tidy, read from its events in flume's
+    /// store by its id `trace`, as [`tidy_report`] gives it.
+    pub(crate) fn tidy_report_in(
+        &self,
+        place: &PlaceId,
+        trace: Option<&str>,
+        read: Option<&HeldState>,
+    ) -> crate::Tidied {
+        let events = trace
+            .map(|trace| self.drive.events(trace).unwrap_or_default())
+            .unwrap_or_default();
+        tidy_report(place, &events, read)
+    }
 }

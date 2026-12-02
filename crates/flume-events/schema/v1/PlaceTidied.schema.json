@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The place's tidy ended: its worktree and branch are gone or kept, its agents no longer run, and it stays tidied while an end of it is pending for a recipient.",
+  "description": "The place is tidied once its tidy ended: its worktree and branch are gone or kept, its agents no longer run, and it stays tidied while an end of it is pending for a recipient.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "effect", "over", "tidied_at", "pending_for", "stopped"],
+  "required": ["place", "lease", "at", "over", "tidied_at", "pending_for", "stopped"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -14,9 +14,6 @@
     },
     "at": {
       "$ref": "shared.schema.json#/$defs/time"
-    },
-    "effect": {
-      "$ref": "shared.schema.json#/$defs/effect_key"
     },
     "over": {
       "type": "string",
@@ -54,7 +51,6 @@
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
       "at": "2026-11-30T09:40:00Z",
-      "effect": "tidy/9",
       "over": "landed",
       "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
       "tidied_at": 1764496000,

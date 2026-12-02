@@ -116,7 +116,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_restart_while_a_branch_closes,
         },
         Scenario {
-            name: "place machine: a tidy open at a restart runs again in the place's reaction, each step finding what is gone, and commits the place tidied once",
+            name: "place machine: a tidy open at a restart runs again beside the place's task, each step finding what is gone, and commits its end once",
             cites: &["62", "74", "77"],
             run: a_restart_while_a_tidy_runs,
         },
@@ -1075,14 +1075,14 @@ fn a_restart_while_a_tidy_runs(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_begun(&world, "one")?;
     let store = world.store_id(&id);
-    // flume stops after the tidy's steps and before the place tidied was
+    // flume stops after the tidy's steps and before its end was
     // committed.
     world
         .drive
-        .refuse_next_named("v1.PlaceTidied", "flume host stopped");
+        .refuse_next_named("v1.TidyEnded", "flume host stopped");
     world.engine.drop_place(&id, true);
     let key = open_effect(&world, &id, |act| *act == EffectAct::Tidy)?;
-    run_again_once(&world, &id, &store, &key, "v1.PlaceTidied")?;
+    run_again_once(&world, &id, &store, &key, "v1.TidyEnded")?;
     ensure!(!world.place.exists(&id.0), "the worktree stands");
     Ok(())
 }

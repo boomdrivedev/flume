@@ -97,6 +97,8 @@ pub enum Act {
     Resume,
     #[serde(rename = "launch")]
     Launch,
+    #[serde(rename = "tidy")]
+    Tidy,
 }
 ///A start's agent took an answer: its count of answers grows, and, kept open, it works again on its stage.
 #[derive(
@@ -143,7 +145,7 @@ pub struct AgentAsking {
     ///The start's number.
     pub start: i64,
 }
-///A start's agent was closed through its terminal, as the side effect `effect`.
+///A start's agent was closed through its terminal, as the side effect `effect`, whose beginning names the stage, the start and the request the close serves.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -156,14 +158,8 @@ pub struct AgentAsking {
 pub struct AgentClosed {
     pub at: Time,
     pub effect: EffectKey,
-    ///The stage, by its index.
-    pub index: i64,
     pub lease: Lease,
     pub place: PlaceId,
-    ///The stage's name.
-    pub stage: ::std::string::String,
-    ///The start's number.
-    pub start: i64,
 }
 ///What a start's agent shows a person while it starts, or with no `dialog` that it shows none.
 #[derive(
@@ -787,6 +783,56 @@ pub struct CheckoutsMoved {
     pub moves: ::std::vec::Vec<CheckoutMove>,
     pub place: PlaceId,
 }
+///The request a close of an agent serves, which its conclusion reads to take the next step. A retry's names the retry's own facts: the stage it names, none for the submission, its words, who gave them, the key they name and when.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct CloseFor {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub at: ::std::option::Option<Seconds>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub by: ::std::option::Option<::std::string::String>,
+    pub is: CloseForIs,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub key: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub stage: ::std::option::Option<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub words: ::std::option::Option<Words>,
+}
+///`CloseForIs`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum CloseForIs {
+    #[serde(rename = "stop")]
+    Stop,
+    #[serde(rename = "drop")]
+    Drop,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "finish")]
+    Finish,
+    #[serde(rename = "retry")]
+    Retry,
+    #[serde(rename = "tidy")]
+    Tidy,
+    #[serde(rename = "delivered")]
+    Delivered,
+    #[serde(rename = "hibernation")]
+    Hibernation,
+    #[serde(rename = "let-go")]
+    LetGo,
+    #[serde(rename = "spent")]
+    Spent,
+    #[serde(rename = "uncarried")]
+    Uncarried,
+    #[serde(rename = "unsettled")]
+    Unsettled,
+    #[serde(rename = "session")]
+    Session,
+    #[serde(rename = "foreign")]
+    Foreign,
+    #[serde(rename = "send-back")]
+    SendBack,
+}
 ///flume showed the place's clues for the end of a key.
 #[derive(
     ::livestore_schema::Event,
@@ -950,7 +996,13 @@ pub enum Effect {
         stage: ::std::string::String,
     },
     #[serde(rename = "close")]
-    Close { key: EffectKey, stage: ::std::string::String, start: i64 },
+    Close {
+        #[serde(rename = "for")]
+        for_: CloseFor,
+        key: EffectKey,
+        stage: ::std::string::String,
+        start: i64,
+    },
     #[serde(rename = "hand")]
     Hand {
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -2262,7 +2314,7 @@ pub struct PlaceStalled {
     pub lease: Lease,
     pub place: PlaceId,
 }
-///The place's tidy ended: its worktree and branch are gone or kept, its agents no longer run, and it stays tidied while an end of it is pending for a recipient.
+///The place is tidied once its tidy ended: its worktree and branch are gone or kept, its agents no longer run, and it stays tidied while an end of it is pending for a recipient.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2277,7 +2329,6 @@ pub struct PlaceTidied {
     ///The commit a landing made, for work over landed.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub commit: ::std::option::Option<Revision>,
-    pub effect: EffectKey,
     pub lease: Lease,
     ///Why the place's work is over.
     pub over: PlaceTidiedOver,
@@ -3526,6 +3577,48 @@ pub struct TidyAsked {
     pub place: PlaceId,
     pub request: RequestId,
 }
+///The place's tidy, the side effect `effect`, ended: its worktree, its branch and what its terminals made for it removed, or the place kept and why; each branch kept, with the commits its base lacks or the merge queue's words; and what each terminal closed and kept.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.TidyEnded")]
+#[serde(deny_unknown_fields)]
+pub struct TidyEnded {
+    pub at: Time,
+    ///Each branch the tidy kept, named once.
+    pub branches_kept: ::std::vec::Vec<TidyEndedBranchesKeptItem>,
+    pub effect: EffectKey,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub kept: ::std::option::Option<Kept>,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///Whether the tidy removed the place's worktree and branch, as it does where nothing keeps the place.
+    pub removed: bool,
+    ///What each terminal closed and kept of what it made for the place, by the terminal's profile.
+    pub terminals_tidied: ::std::vec::Vec<TidyEndedTerminalsTidiedItem>,
+}
+///`TidyEndedBranchesKeptItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct TidyEndedBranchesKeptItem {
+    pub branch: ::std::string::String,
+    pub commits: ::std::vec::Vec<Revision>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reason: ::std::option::Option<Words>,
+}
+///`TidyEndedTerminalsTidiedItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct TidyEndedTerminalsTidiedItem {
+    pub closed: ::std::vec::Vec<::std::string::String>,
+    pub kept: ::std::vec::Vec<::std::string::String>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub profile: ::std::option::Option<::std::string::String>,
+}
 ///A moment, in RFC 3339 in UTC.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -3956,6 +4049,7 @@ impl ::livestore_schema::SchemaType for Act {
             "hibernate",
             "resume",
             "launch",
+            "tidy",
         ])
     }
 }
@@ -4277,6 +4371,64 @@ impl ::livestore_schema::SchemaType for CheckoutMove {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for CloseFor {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "at",
+                <::std::option::Option<
+                    Seconds,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "by",
+                <::std::option::Option<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            ("is", <CloseForIs as ::livestore_schema::SchemaType>::schema()),
+            (
+                "key",
+                <::std::option::Option<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "stage",
+                <::std::option::Option<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "words",
+                <::std::option::Option<
+                    Words,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for CloseForIs {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals([
+            "stop",
+            "drop",
+            "done",
+            "finish",
+            "retry",
+            "tidy",
+            "delivered",
+            "hibernation",
+            "let-go",
+            "spent",
+            "uncarried",
+            "unsettled",
+            "session",
+            "foreign",
+            "send-back",
+        ])
+    }
+}
 impl ::livestore_schema::SchemaType for ControlAct {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::union([
@@ -4448,6 +4600,7 @@ impl ::livestore_schema::SchemaType for Effect {
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("close")),
+                ("for", <CloseFor as ::livestore_schema::SchemaType>::schema()),
                 ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
                 (
                     "stage",
@@ -6197,6 +6350,50 @@ impl ::livestore_schema::SchemaType for StreamHeld {
                 <::std::string::String as ::livestore_schema::SchemaType>::schema(),
             ),
             ("name", <::std::string::String as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for TidyEndedBranchesKeptItem {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "branch",
+                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "commits",
+                <::std::vec::Vec<Revision> as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "reason",
+                <::std::option::Option<
+                    Words,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for TidyEndedTerminalsTidiedItem {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "closed",
+                <::std::vec::Vec<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "kept",
+                <::std::vec::Vec<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "profile",
+                <::std::option::Option<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
         ])
     }
 }

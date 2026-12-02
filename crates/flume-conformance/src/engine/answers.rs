@@ -1052,6 +1052,7 @@ fn tidied() -> Tidied {
             closed: vec!["the tab fix--one".into()],
             kept: vec!["the workspace r main, held by the pane w1:p3".into()],
         }],
+        tidying: vec![],
     }
 }
 
