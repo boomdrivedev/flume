@@ -104,6 +104,11 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             if let Some(own) = &e.own {
                 ops.push(start(e.index, &["own"], own));
             }
+            // The digests of the environment the start's run resolved, which
+            // the start check compares with the agent's own.
+            if !e.env.is_empty() {
+                ops.push(start(e.index, &["start_record", "env"], &e.env));
+            }
             if e.opened {
                 if let Some(carried) = e.carried {
                     ops.push(start(e.index, &["prompt", "carried"], carried));

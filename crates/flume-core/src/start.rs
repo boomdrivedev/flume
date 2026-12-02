@@ -537,25 +537,32 @@ impl Engine {
             ),
             Err(_) => (Choice::NoPool, None),
         };
-        let env = match &chosen {
-            Choice::Chose { account, .. } => self.account_env(account, stage_name),
-            _ => Ok(BTreeMap::new()),
-        };
-        let resolution = match (&chosen, env.as_ref()) {
-            (Choice::Undeclared(reason) | Choice::NoAccount(reason), _) | (_, Err(reason)) => {
-                Err(reason.clone())
+        // The act resolves no environment for its agent: the start's run
+        // resolves it, once, gives it to the agent, and its outcome holds
+        // the start check's digests. A carry alone reads the chosen
+        // account's environment, to ask its profile whether that account
+        // reaches the conversation, and keeps none of it; a lost
+        // conversation's start under no pool asks the profile of the login
+        // environment's, an empty one; a spent agent always ran under an
+        // account (146, 179).
+        let carried_env = match (&after, &chosen) {
+            (Some(after), Choice::Chose { account, .. }) if after.carry => {
+                Some(self.account_env(account, stage_name))
             }
+            _ => None,
+        };
+        let resolution = match (&chosen, &carried_env) {
+            (Choice::Undeclared(reason) | Choice::NoAccount(reason), _)
+            | (_, Some(Err(reason))) => Err(reason.clone()),
             _ => resolution,
         };
-        let env = env.unwrap_or_default();
-        // A lost conversation's start under no pool asks the profile of
-        // the login environment's, an empty one; a spent agent always ran
-        // under an account (146, 179).
-        let carry = match (&after, &chosen, &resolution) {
-            (Some(after), Choice::Chose { .. }, Ok((resolution, _, _))) if after.carry => {
-                Some(resolution.agent.carry(&self.folder(id), &after.start, &env))
+        let carry = match (&after, &chosen, &resolution, &carried_env) {
+            (Some(after), Choice::Chose { .. }, Ok((resolution, _, _)), Some(Ok(env)))
+                if after.carry =>
+            {
+                Some(resolution.agent.carry(&self.folder(id), &after.start, env))
             }
-            (Some(after), Choice::NoPool, Ok((resolution, _, _)))
+            (Some(after), Choice::NoPool, Ok((resolution, _, _)), _)
                 if after.carry && (lost || hibernated) =>
             {
                 Some(
@@ -851,22 +858,14 @@ impl Engine {
                 .program
                 .clone()
                 .unwrap_or_default();
-            let withheld = self
-                .agent(&program)
-                .map(|agent| agent.withheld())
-                .unwrap_or_default();
+            // The record names no variable until the start's run resolves
+            // the environment: its outcome holds their digests.
             let start_record = StartRecord {
+                program: program.clone(),
+                account: account.as_ref().map(|account| account.name.clone()),
+                env: BTreeMap::new(),
                 mode: resolution.mode.clone(),
                 session: resume.clone(),
-                ..start_record(
-                    &program,
-                    account.as_ref(),
-                    &env,
-                    &withheld,
-                    &identity,
-                    &held.place.materials.location,
-                    &secret,
-                )
             };
             // A resume takes over its start's number, its head and lines,
             // its group and its answers, and appends itself to its resumes
@@ -1009,7 +1008,7 @@ impl Engine {
                     text,
                     place: held.place.place_ref(),
                     settings: resolution.resolved.settings.clone(),
-                    env: env.clone(),
+                    env: BTreeMap::new(),
                     agent: resolution.agent.clone(),
                     session: held.role.clone(),
                     terminal: terminal.clone(),
@@ -1052,26 +1051,32 @@ impl Engine {
     /// against the login environment, its settings, prompt, secret and own
     /// settings as its materials hold them, its mode, the session it
     /// resumes and the one it opens in; or why not.
-    fn claim_again(&self, held: &HeldState, index: usize) -> Result<Claim, String> {
+    fn claim_again(&self, held: &HeldState, index: usize) -> Result<Claim, Unclaimed> {
         let place = &held.place;
-        let start = held.stages[index]
-            .start
-            .clone()
-            .ok_or_else(|| format!("the stage {} holds no start", held.stages[index].name))?;
-        let agent = self
-            .agent(&start.program)
-            .ok_or_else(|| format!("no agent profile answers for the program {}", start.program))?;
-        let terminal = self.terminal_of(&start)?;
+        let start = held.stages[index].start.clone().ok_or_else(|| {
+            Unclaimed::Other(format!(
+                "the stage {} holds no start",
+                held.stages[index].name
+            ))
+        })?;
+        let agent = self.agent(&start.program).ok_or_else(|| {
+            Unclaimed::Other(format!(
+                "no agent profile answers for the program {}",
+                start.program
+            ))
+        })?;
+        let terminal = self.terminal_of(&start).map_err(Unclaimed::Other)?;
         let env = match &start.account {
             Some(account) => {
                 let queue = self.queue();
                 let room = queue.account(&account.pool, &account.name).ok_or_else(|| {
-                    format!(
+                    Unclaimed::Other(format!(
                         "the account {} is no account of the pool {} now",
                         account.name, account.pool
-                    )
+                    ))
                 })?;
-                self.account_env(&room.account, &held.stages[index].name)?
+                self.account_env(&room.account, &held.stages[index].name)
+                    .map_err(Unclaimed::Unresolved)?
             }
             None => BTreeMap::new(),
         };
@@ -1122,12 +1127,14 @@ impl Engine {
             AgentState::Working | AgentState::Waiting | AgentState::Asking
         );
         if running {
-            return Outcome::of(
-                key,
-                Commit::of("v1.AgentStarted")
-                    .of_start(held, index)
-                    .with("opened", false),
-            );
+            let started = Commit::of("v1.AgentStarted")
+                .of_start(held, index)
+                .with("opened", false);
+            let started = match self.claim_again(held, index) {
+                Ok(claim) => started.with("env", digests(held, &start, &claim)),
+                Err(_) => started,
+            };
+            return Outcome::of(key, started);
         }
         let moved = self.checkouts_moved(&held.place);
         let not_opened = |failure: String| {
@@ -1159,8 +1166,33 @@ impl Engine {
             own,
         } = match self.claim_again(held, index) {
             Ok(claim) => claim,
-            Err(failure) => return not_opened(format!("{identity} was not opened: {failure}")),
+            // An account whose environment names a variable the login
+            // environment lacks refuses the stage naming it, until a
+            // retry (27, 32).
+            Err(Unclaimed::Unresolved(reason)) => {
+                return not_opened(format!("{identity} was not opened: {reason}")).with_fact(
+                    Commit::of("v1.StartRefused")
+                        .of_stage(held, index)
+                        .with("setting", &reason)
+                        .with("current", true),
+                )
+            }
+            Err(Unclaimed::Other(failure)) => {
+                return not_opened(format!("{identity} was not opened: {failure}"))
+            }
         };
+        // The start check's digests of the environment resolved here, the
+        // one resolution its agent is given.
+        let resolved = start_record(
+            &start.program,
+            start.account.as_ref(),
+            &env,
+            &agent.withheld(),
+            &identity,
+            &held.place.materials.location,
+            &secret,
+        )
+        .env;
         let folder = self.folder(id);
         let mut command = agent.command(
             &folder,
@@ -1203,7 +1235,8 @@ impl Engine {
         });
         let started = Commit::of("v1.AgentStarted")
             .of_start(held, index)
-            .with_some("own", own);
+            .with_some("own", own)
+            .with("env", resolved);
         let outcome = match opened {
             Opened::Refused { reason } => {
                 return not_opened(format!("the terminal did not open {identity}: {reason}"))
@@ -1380,4 +1413,28 @@ pub(crate) fn room_read(held: &HeldState, index: usize, read: &LiveRead) -> Vec<
         .of_stage(held, index)
         .with("live", &read.processes)
         .with_some("live_unread", read.unread.as_ref())]
+}
+
+/// The start check's digests, keyed by its secret, of each variable `claim`
+/// resolved for the start `start` of the place `held`: the one resolution
+/// its agent is given.
+fn digests(held: &HeldState, start: &StartHeld, claim: &Claim) -> BTreeMap<String, String> {
+    start_record(
+        &start.program,
+        start.account.as_ref(),
+        &claim.env,
+        &claim.agent.withheld(),
+        &claim.identity,
+        &held.place.materials.location,
+        &claim.secret,
+    )
+    .env
+}
+
+/// Why a start's claim could not be made again in its run: its account's
+/// environment names a variable the login environment lacks, which
+/// refuses the stage, or another reason, which leaves it never begun.
+enum Unclaimed {
+    Unresolved(String),
+    Other(String),
 }

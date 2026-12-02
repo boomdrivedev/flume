@@ -755,7 +755,9 @@ fn a_later_start_refused_until_a_retry(_: &()) -> Outcome {
         false,
     ));
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
-    let verify = opened(&world, &World::identity("change", "plan", "verify", 1))?;
+    // The environment is resolved in each start's run, so the two starts
+    // refused there were begun: the third opens.
+    let verify = opened(&world, &World::identity("change", "plan", "verify", 3))?;
     ensure_eq!(verify.env.get("X").map(String::as_str), Some("set"), "X");
     ensure_eq!(
         world.status(&id)?.stages[2].refused_setting,

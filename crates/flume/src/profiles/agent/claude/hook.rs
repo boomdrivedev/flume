@@ -263,7 +263,7 @@ pub fn ack_started(
             "this agent was not started by flume: {AGENT} or {SECRET} is not set"
         ));
     };
-    let (folder, recorded) = build()?.start_record(agent, secret)?;
+    let (folder, recorded) = resolved_record(agent, secret, build)?;
     let record = Record::named(&folder, agent);
     let unsettled = compare(
         &recorded,
@@ -292,6 +292,31 @@ pub fn ack_started(
         .map_err(|error| format!("{}: {error}", record.dir().display()))?;
     Ok(format!("{agent} started in session {}", started.session_id))
 }
+
+/// The start's record as its run gave it: the start's run beside its
+/// place's task resolves the agent's environment and its outcome writes
+/// the start check's digests into the record, which names no variable
+/// before then. An ack that comes before that outcome is concluded reads
+/// the record again until it names one, for at most `RECORD_WITHIN`, and
+/// then takes it as it stands.
+fn resolved_record(
+    agent: &str,
+    secret: &str,
+    build: &dyn Fn() -> Result<Engine, String>,
+) -> Result<(String, StartRecord), String> {
+    let until = std::time::Instant::now() + RECORD_WITHIN;
+    loop {
+        let (folder, recorded) = build()?.start_record(agent, secret)?;
+        if !recorded.env.is_empty() || std::time::Instant::now() >= until {
+            return Ok((folder, recorded));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// How long a started ack waits for its start's run to write the record,
+/// within the 15 seconds a hook waits for its answer.
+const RECORD_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Why a received ack was not taken.
 #[derive(Clone, Debug, PartialEq, Eq)]

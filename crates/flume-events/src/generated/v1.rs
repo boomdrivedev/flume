@@ -390,7 +390,7 @@ pub struct AgentReady {
     ///The start's number.
     pub start: i64,
 }
-///A start's agent was opened in its terminal and is no longer opening: the own files it was passed, and, where it came up, whether it carried its conversation and what it printed.
+///A start's agent was opened in its terminal and is no longer opening: the own files it was passed, the start check's digest of each variable its run resolved, and, where it came up, whether it carried its conversation and what it printed.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -407,6 +407,9 @@ pub struct AgentStarted {
     ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub effect: ::std::option::Option<EffectKey>,
+    ///The start check's digest, keyed by the start's secret, of each variable the start's run resolved for its agent, by the variable's name: never a value.
+    #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
+    pub env: ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
     ///The stage, by its index.
     pub index: i64,
     pub lease: Lease,

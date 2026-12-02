@@ -19,6 +19,7 @@ use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::variable_digest;
 use flume_seams::*;
+use std::collections::BTreeMap;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -26,6 +27,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "start integrity: a start's record names each variable of its account and flume's own with a digest keyed by its secret, and its token's value is in no held state, answer or log",
             cites: &["161", "32", "56"],
             run: the_record_holds_no_value,
+        },
+        Scenario {
+            name: "start integrity: a start's environment is resolved once, in its run: its beginning's record names no variable, and where the login environment changes between its beginning and its run, its record holds the digests of the environment its agent was given",
+            cites: &["161", "29", "144"],
+            run: the_environment_resolved_once,
         },
         Scenario {
             name: "start integrity: a start's record names its mode as its profile passes it, and a start whose settings give no mode names none",
@@ -246,6 +252,70 @@ fn the_record_holds_no_value(_: &()) -> Outcome {
             .iter()
             .any(|line| line.contains(TOKEN)),
         "the token's value is in the host's log"
+    );
+    Ok(())
+}
+
+fn the_environment_resolved_once(_: &()) -> Outcome {
+    let world = World::new();
+    work_pool(&world, &[("X", "$LOGIN_X")]);
+    world.host.set_login("LOGIN_X", Some("before"));
+    // flume host's engine launches the fix, each effect run beside its
+    // task and concluded, until its code start is begun.
+    let engine = world.host_engine();
+    let mut given = launch("fix", "one", Some("x"));
+    given.recipients = vec!["ops".into()];
+    launched(&engine.launch(&given)).ok();
+    let id = World::id("fix", "one");
+    let mut begun = None;
+    for _ in 0..12 {
+        let held = world.held(&id).ok_or("no place")?;
+        if let Some((key, _)) = held
+            .effects
+            .iter()
+            .find(|(_, open)| matches!(open.act, EffectAct::Start { .. }))
+        {
+            begun = Some(key.clone());
+            break;
+        }
+        let Some(key) = held.effects.keys().next().cloned() else {
+            engine.react(&id);
+            continue;
+        };
+        let outcome = engine
+            .run_effect(&id, &key)
+            .ok_or("an effect gave no outcome")?;
+        engine.conclude(&id, outcome);
+    }
+    let begun = begun.ok_or("the code start never began")?;
+    let start = code_start(&world, &id)?;
+    ensure_eq!(
+        start.start_record.env,
+        BTreeMap::new(),
+        "the variables the start's beginning names"
+    );
+    // The login environment changes before the start's run.
+    world.host.set_login("LOGIN_X", Some("after"));
+    let outcome = engine
+        .run_effect(&id, &begun)
+        .ok_or("the start gave no outcome")?;
+    engine.conclude(&id, outcome);
+    let command = super::agent_settings::opened(&world, &start.identity)?;
+    ensure_eq!(
+        command.env.get("X").map(String::as_str),
+        Some("after"),
+        "the agent's X"
+    );
+    let record = code_start(&world, &id)?.start_record;
+    ensure_eq!(
+        record.env.get("X"),
+        Some(&variable_digest(&start.secret, "X", "after")),
+        "the record's digest of X"
+    );
+    ensure!(
+        record.env.contains_key("FLUME_AGENT"),
+        "the record names not flume's own: {:?}",
+        record.env.keys().collect::<Vec<_>>()
     );
     Ok(())
 }

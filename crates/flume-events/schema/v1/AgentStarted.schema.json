@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A start's agent was opened in its terminal and is no longer opening: the own files it was passed, and, where it came up, whether it carried its conversation and what it printed.",
+  "description": "A start's agent was opened in its terminal and is no longer opening: the own files it was passed, the start check's digest of each variable its run resolved, and, where it came up, whether it carried its conversation and what it printed.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
@@ -46,6 +46,14 @@
     },
     "opened": {
       "type": "boolean"
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 100
+      },
+      "description": "The start check's digest, keyed by the start's secret, of each variable the start's run resolved for its agent, by the variable's name: never a value."
     }
   },
   "examples": [
