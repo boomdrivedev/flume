@@ -222,12 +222,12 @@ fn s18_a_done_round(_: &()) -> Outcome {
         Some(conclusion.clone()),
         "the report delivered"
     );
-    let answer = world.engine.retry(
+    let answer = world.answered(world.engine.retry(
         &id,
         Retry::Current,
         Some("try the second layout".into()),
         false,
-    );
+    ));
     ensure!(
         answer.refusal().is_none(),
         "the go-on was refused: {answer:?}"

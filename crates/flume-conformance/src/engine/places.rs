@@ -135,9 +135,12 @@ fn no_branch_moved_but_its_own(_: &()) -> Outcome {
         "the place's branch, as its agent left it"
     );
     ensure_eq!(world.queue.log.count("submit"), 0, "submissions while held");
-    let answer = world
-        .engine
-        .retry(&id, flume_core::Retry::Submission, None, false);
+    let answer = world.answered(world.engine.retry(
+        &id,
+        flume_core::Retry::Submission,
+        None,
+        false,
+    ));
     ensure!(
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"
@@ -170,7 +173,7 @@ fn no_question_answered(_: &()) -> Outcome {
         world.host.advance(60);
         world.engine().settle(None);
     }
-    let _ = world.engine.message(&id, "yes, go ahead", Some(30));
+    let _ = world.answered(world.engine.message(&id, "yes, go ahead", Some(30)));
     ensure!(
         world.terminal.sent_to(&code).is_empty(),
         "flume typed into a question: {:?}",

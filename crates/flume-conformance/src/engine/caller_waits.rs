@@ -271,9 +271,11 @@ fn a_hold_for_a_cards_answer(_: &()) -> Outcome {
     );
     ensure_eq!(waiting.words.as_deref(), Some(words), "the move's words");
     ensure_eq!(waiting.since, Some(delivered_at), "since when");
-    let retried = world
-        .engine
-        .retry(&id, Retry::Stage("code".into()), None, false);
+    let retried = world.answered(
+        world
+            .engine
+            .retry(&id, Retry::Stage("code".into()), None, false),
+    );
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     world.settle(&id);
     ensure!(
@@ -309,7 +311,7 @@ fn a_hold_on_the_submission(_: &()) -> Outcome {
         (Act::Retry, None, Waits::OnHold, Some(words.to_string())),
         "the move"
     );
-    let retried = world.engine.retry(&id, Retry::Submission, None, false);
+    let retried = world.answered(world.engine.retry(&id, Retry::Submission, None, false));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     ensure!(
@@ -362,7 +364,7 @@ fn s64_a_fix_of_its_bases_failed_checks(_: &()) -> Outcome {
         (Act::Retry, None, Waits::OnHold),
         "the move the place waits on"
     );
-    let retried = world.engine.retry(&id, Retry::Submission, None, false);
+    let retried = world.answered(world.engine.retry(&id, Retry::Submission, None, false));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     world.settle(&id);
@@ -452,9 +454,11 @@ fn a_hold_on_a_running_repeating_stage(_: &()) -> Outcome {
         Some((3, 3, Some("3".to_string()))),
         "the group the held stage would take"
     );
-    let retried = world
-        .engine
-        .retry(&id, Retry::Stage("code".into()), None, false);
+    let retried = world.answered(
+        world
+            .engine
+            .retry(&id, Retry::Stage("code".into()), None, false),
+    );
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure!(
         world
@@ -540,9 +544,12 @@ fn a_hold_on_a_stage_waiting_for_room(_: &()) -> Outcome {
         "two's code once the host has room"
     );
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
-    let retried = world
-        .engine
-        .retry(&two, Retry::Stage("code".into()), None, false);
+    let retried = world.answered(world.engine.retry(
+        &two,
+        Retry::Stage("code".into()),
+        None,
+        false,
+    ));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure!(
         world
@@ -1153,12 +1160,12 @@ fn the_move_made(_: &()) -> Outcome {
             .engine
             .hold(&id, HoldOn::Waiting, "east-planner has it", Some(60 * 60)),
     )?;
-    let retried = world.engine.retry(
+    let retried = world.answered(world.engine.retry(
         &id,
         Retry::Stage("construct".into()),
         Some("The first design.".into()),
         false,
-    );
+    ));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     let status = world.status(&id)?;
     ensure_eq!(waiting_hold(&status), None, "the hold once the retry ran");

@@ -1099,7 +1099,7 @@ fn a_session_asks_and_is_answered(_: &()) -> Outcome {
         state: StageState::EndedShort,
         answered: 0,
     };
-    let answer = world.engine.message_answering(
+    let answer = world.answered(world.engine.message_answering(
         &id,
         "The fast one.",
         None,
@@ -1107,7 +1107,7 @@ fn a_session_asks_and_is_answered(_: &()) -> Outcome {
             key: Some(key),
             by: Some("ops".into()),
         },
-    );
+    ));
     ensure!(
         answer.refusal().is_none(),
         "the answer was refused: {answer:?}"
@@ -1164,9 +1164,12 @@ fn a_lost_session_retried(_: &()) -> Outcome {
         Some("working".to_string()),
         "the stage"
     );
-    let answer = world
-        .engine
-        .retry(&id, Retry::Stage("main.work#1/1".into()), None, false);
+    let answer = world.answered(world.engine.retry(
+        &id,
+        Retry::Stage("main.work#1/1".into()),
+        None,
+        false,
+    ));
     ensure!(
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"
@@ -1249,9 +1252,12 @@ fn a_hold_on_a_stages_path(_: &()) -> Outcome {
         reason.contains("main.nowhere") && reason.contains("main.work"),
         "the refusal names not the hold and the stages: {reason}"
     );
-    let answer = world
-        .engine
-        .retry(&id, Retry::Stage("main.work".into()), None, false);
+    let answer = world.answered(world.engine.retry(
+        &id,
+        Retry::Stage("main.work".into()),
+        None,
+        false,
+    ));
     ensure!(
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"
@@ -1425,7 +1431,7 @@ fn a_failure_nothing_takes(_: &()) -> Outcome {
         "the wait gives not the merge queue's words: {:?}",
         waiting.words
     );
-    let answer = world.engine.retry(&id, Retry::Submission, None, false);
+    let answer = world.answered(world.engine.retry(&id, Retry::Submission, None, false));
     ensure!(
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"
@@ -1628,9 +1634,12 @@ fn sessions_waiting_on_readiness(_: &()) -> Outcome {
     world
         .place
         .set_readiness(REPOSITORY, &[("toolchain", true, "installed")]);
-    let answer = world
-        .engine
-        .retry(&id, Retry::Stage("main.work#1/1".into()), None, false);
+    let answer = world.answered(world.engine.retry(
+        &id,
+        Retry::Stage("main.work#1/1".into()),
+        None,
+        false,
+    ));
     ensure!(
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"

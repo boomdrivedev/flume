@@ -14,7 +14,7 @@ use flume::host::System;
 use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::printed::Printed;
 use flume::profiles::window::terminal::TerminalApp;
-use flume_conformance::engine::world::{launch, launched, World};
+use flume_conformance::engine::world::{answered_by, launch, launched, World};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::terminal::{self, TerminalHarness};
 use flume_core::{Answer, Engine, StandingFound, StreamListed};
@@ -528,7 +528,8 @@ fn a_message_under_the_printed_command_is_refused_with_nothing_typed() {
     world.agent.set_started(&code, Reading::Yes);
     launched(&printed(&world, &scratch).launch(&launch("fix", "one", Some("x"))))
         .expect("the launch");
-    let told = printed(&world, &scratch).message(&id, "go on", Some(30));
+    let engine = printed(&world, &scratch);
+    let told = answered_by(&engine, engine.message(&id, "go on", Some(30)));
     assert!(
         told.refusal().is_some(),
         "a message under the printed command was taken: {told:?}"

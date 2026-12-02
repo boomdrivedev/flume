@@ -572,9 +572,11 @@ fn on_a_submitted_base_places_branch(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring(&world)?;
     world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
-    world
-        .engine()
-        .retry(&spring, flume_core::Retry::Submission, None, false);
+    world.answered(
+        world
+            .engine()
+            .retry(&spring, flume_core::Retry::Submission, None, false),
+    );
     ensure_eq!(
         world.queue.log.count("submit"),
         1,
@@ -629,10 +631,11 @@ fn notice_waiting(name: &str, what: &str, key: &str) -> String {
 
 /// A retry of the base place's submission, or its refusal's reason.
 fn retry_submission(world: &World, place: &PlaceId) -> Result<(), String> {
-    match world
-        .engine()
-        .retry(place, flume_core::Retry::Submission, None, false)
-    {
+    match world.answered(
+        world
+            .engine()
+            .retry(place, flume_core::Retry::Submission, None, false),
+    ) {
         flume_core::Answer::Acted { .. } => Ok(()),
         other => Err(format!("the retry answered {other:?}")),
     }
@@ -777,10 +780,12 @@ fn s111_a_retry_and_a_launch_refused(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring(&world)?;
     change_working(&world, "one", "train/spring")?;
-    let reason = match world
-        .engine()
-        .retry(&spring, flume_core::Retry::Submission, None, false)
-    {
+    let reason = match world.answered(world.engine().retry(
+        &spring,
+        flume_core::Retry::Submission,
+        None,
+        false,
+    )) {
         answer @ flume_core::Answer::Refused { .. } => refused(&answer)?,
         other => return Err(format!("the retry answered {other:?}")),
     };

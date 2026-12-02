@@ -500,6 +500,61 @@ impl Stores for CoreReads {
     }
 }
 
+impl CoreReads {
+    /// The answer `answer`, or, where it awaits a side effect the act
+    /// began, the act's answer once that effect has ended, read from
+    /// flume's store every half second outside every place's task, and
+    /// refused once the effect's own bound has passed with it still open
+    /// (design 7).
+    async fn awaited(&self, answer: Value) -> Value {
+        let Some(awaiting) = answer
+            .get("document")
+            .and_then(|document| document.get("awaiting"))
+            .cloned()
+        else {
+            return answer;
+        };
+        let Ok(Answer::Awaiting {
+            place,
+            effect,
+            act,
+            until,
+        }) = serde_json::from_value::<Answer>(json!({ "awaiting": awaiting }))
+        else {
+            return answer;
+        };
+        loop {
+            let core = self.core.clone();
+            let (place, key) = (place.clone(), effect.clone());
+            let read = tokio::task::spawn_blocking(move || {
+                let core = core()?;
+                Ok::<_, String>((core.awaited(&place, &key, act), core.now()))
+            })
+            .await;
+            match read {
+                Ok(Ok((Some(answered), _))) => return document_of(&answered),
+                Ok(Ok((None, now))) if now <= until => {}
+                Ok(Ok((None, _))) => {
+                    return document_of(&Answer::refused(format!(
+                        "the act's side effect {effect} did not end within its bound"
+                    )))
+                }
+                Ok(Err(words)) => return document_of(&Answer::refused(words)),
+                Err(error) => return ended(&error),
+            }
+            sleep(AWAITED_EVERY).await;
+        }
+    }
+}
+
+/// How often flume host reads whether an awaited side effect has ended.
+const AWAITED_EVERY: Duration = Duration::from_millis(500);
+
+/// The `document` line of `answer`.
+fn document_of(answer: &Answer) -> Value {
+    json!({ "document": answer.to_value() })
+}
+
 impl Acts for CoreReads {
     async fn act(&self, acting: Acting) -> Value {
         let placed = acting.clone();
@@ -515,7 +570,7 @@ impl Acts for CoreReads {
         let core = self.core.clone();
         let work: crate::resident::Work =
             Box::new(move || crate::commands::act_sent(&acting, &*core));
-        match (lane, alone) {
+        let answer = match (lane, alone) {
             (lane, true) => {
                 let answer = tokio::task::spawn_blocking(work)
                     .await
@@ -529,7 +584,8 @@ impl Acts for CoreReads {
             }
             (Some(lane), false) => self.lanes.on_place(lane, work).await,
             (None, false) => self.lanes.on_host(work).await,
-        }
+        };
+        self.awaited(answer).await
     }
 
     async fn relay(

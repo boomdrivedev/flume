@@ -1053,7 +1053,7 @@ fn released_in_conflict(world: &World, findings: u32) -> Result<PlaceId, String>
         false,
     )]);
     world.queue.moves_on_its_own();
-    let retried = world.engine.retry(&id, Retry::Submission, None, false);
+    let retried = world.answered(world.engine.retry(&id, Retry::Submission, None, false));
     ensure!(retried.refusal().is_none(), "the retry was refused");
     world
         .queue
@@ -1393,12 +1393,12 @@ const FIX_FINDINGS: &str = "The landing is read from another host's queue, outsi
 const FIX_ANSWER: &str = "Read it from this host's queue alone; the other host's is not ours.";
 
 fn retried_with_the_answer(world: &World, id: &PlaceId) -> Outcome {
-    let retried = world.engine.retry(
+    let retried = world.answered(world.engine.retry(
         id,
         Retry::Stage("code".into()),
         Some(FIX_ANSWER.into()),
         false,
-    );
+    ));
     ensure!(
         retried.refusal().is_none(),
         "the retry was refused: {retried:?}"

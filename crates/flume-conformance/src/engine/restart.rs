@@ -68,7 +68,7 @@ fn s12_the_host_restarts(_: &()) -> Outcome {
         1,
         "agents opened before a retry"
     );
-    let answer = world.engine().retry(&id, Retry::Current, None, false);
+    let answer = world.answered(world.engine().retry(&id, Retry::Current, None, false));
     ensure!(
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"

@@ -558,7 +558,7 @@ fn a_stop_short_asked_and_answered(_: &()) -> Outcome {
         None,
         "the question's answer at first"
     );
-    let retried = world.engine.retry_answering(
+    let retried = world.answered(world.engine.retry_answering(
         &id,
         Retry::Current,
         Some("Both".into()),
@@ -567,7 +567,7 @@ fn a_stop_short_asked_and_answered(_: &()) -> Outcome {
             key: None,
             by: Some("ops".into()),
         },
-    );
+    ));
     ensure!(
         retried.refusal().is_none(),
         "the answer was refused: {retried:?}"
@@ -670,14 +670,14 @@ fn a_refused_place_before_a_good_one(_: &()) -> Outcome {
         &world.store_id(&first),
         Some("its folder cannot be written"),
     );
-    let refused_answer = world.engine.retry(&first, Retry::Current, None, false);
+    let refused_answer = world.answered(world.engine.retry(&first, Retry::Current, None, false));
     let reason = refused(&refused_answer)?;
     ensure!(
         reason.contains(&world.store_id(&first)),
         "the refusal names not the first place: {reason}"
     );
     let opens = world.terminal.log.count("open");
-    let retried = world.engine.retry(&second, Retry::Current, None, false);
+    let retried = world.answered(world.engine.retry(&second, Retry::Current, None, false));
     ensure!(
         retried.refusal().is_none(),
         "the second's retry: {retried:?}"

@@ -17,6 +17,7 @@
 use crate::acts::{Answering, Retry};
 use crate::start::Starts as _;
 use crate::{lock, Answer, Commit, Engine};
+use flume_seams::Handed;
 use flume_seams::{
     Act, EffectAct, HeldState, HoldOn, Launch, OpenEffect, Over, Phase, PlaceId, Seconds,
     StageState, StopKind,
@@ -266,29 +267,77 @@ pub fn decide(state: &HeldState, asked: &Asked) -> Result<Decided, Refused> {
 
 /// A side effect run once more, or run where its beginning stands: its
 /// key, and its outcome's event with its own facts, its failure's words
-/// where it failed (design 5).
+/// where it failed; or a step of it, which leaves it open to run again
+/// (design 5).
 pub struct Outcome {
     pub key: String,
     pub commit: Commit,
+    /// A failure that stands only while the words its effect offered
+    /// stand untaken.
+    pub only_untaken: bool,
+    /// When the words its effect handed were sent, and read received.
+    received: Option<Handed>,
 }
 
 impl Outcome {
     /// The effect `key` ended with `commit`.
-    fn of(key: &str, commit: Commit) -> Outcome {
+    pub(crate) fn of(key: &str, commit: Commit) -> Outcome {
         Outcome {
             key: key.to_string(),
             commit,
+            only_untaken: false,
+            received: None,
         }
     }
 
     /// The effect `key` failed in `words`.
-    fn failed(key: &str, words: String) -> Outcome {
+    pub(crate) fn failed(key: &str, words: String) -> Outcome {
         Outcome::of(key, Commit::of("v1.EffectFailed").with("words", words))
+    }
+
+    /// The effect `key` handed its words, sent at `sent_at` and read
+    /// received at `received_at`.
+    pub(crate) fn handed(key: &str, sent_at: Seconds, received_at: Seconds) -> Outcome {
+        Outcome {
+            received: Some(Handed {
+                sent_at,
+                received_at,
+            }),
+            ..Outcome::of(
+                key,
+                Commit::of("v1.WordsHanded")
+                    .with("sent_at", sent_at)
+                    .with("received_at", received_at),
+            )
+        }
+    }
+
+    /// A step of the effect `key`, `commit`, after which it stays open.
+    pub(crate) fn step(key: &str, commit: Commit) -> Outcome {
+        Outcome::of(key, commit)
+    }
+
+    /// The failure, standing only while its offered words stand untaken.
+    pub(crate) fn only_untaken(self) -> Outcome {
+        Outcome {
+            only_untaken: true,
+            ..self
+        }
     }
 
     /// The name of the outcome's event.
     pub fn name(&self) -> &'static str {
         self.commit.name()
+    }
+
+    /// When its words were sent and read received, where it handed them.
+    pub(crate) fn received(&self) -> Option<Handed> {
+        self.received
+    }
+
+    /// Its event.
+    pub(crate) fn into_commit(self) -> Commit {
+        self.commit
     }
 }
 
@@ -470,6 +519,10 @@ impl Engine {
                 self.tidy_place(place, &mut tidied);
                 return None;
             }
+            EffectAct::Hand { .. } => {
+                let hand = crate::hand::Hand::of(&act)?;
+                self.run_hand(place, key, &hand)
+            }
             other => Outcome::failed(
                 key,
                 format!(
@@ -484,8 +537,16 @@ impl Engine {
     /// state: nothing where the effect is not open, so an outcome is
     /// committed once (design 4, 5).
     pub fn conclude(&self, place: &PlaceId, outcome: Outcome) -> bool {
-        let Outcome { key, commit } = outcome;
-        self.end_effect(place, &key, commit, vec![]).is_some()
+        let act = self
+            .held(place)
+            .and_then(|state| state.effects.get(&outcome.key).map(|open| open.act.clone()));
+        if let Some(hand) = act.as_ref().and_then(crate::hand::Hand::of) {
+            let key = outcome.key.clone();
+            return self.conclude_hand(place, &key, &hand, outcome);
+        }
+        let key = outcome.key.clone();
+        self.end_effect(place, &key, outcome.into_commit(), vec![])
+            .is_some()
     }
 }
 

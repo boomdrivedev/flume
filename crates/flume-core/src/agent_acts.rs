@@ -12,14 +12,8 @@
 use crate::prompt::{addressed, group_text, listed_names};
 use crate::reading::find_group;
 use crate::start::Starts;
-use crate::{Act, Answer, Commit, Engine, KEEP_OPEN, POLL};
+use crate::{Act, Answer, Commit, Engine, KEEP_OPEN};
 use flume_seams::*;
-
-/// How long a stop-short its agent makes in its session after taking an
-/// answer waits for the act that handed it the answer to record it: that
-/// act reads the answer received every [`POLL`] seconds and records it at
-/// once (42, 53; design 4).
-pub const ANSWER_RECORDED_WITHIN: Seconds = 2 * POLL;
 
 impl Engine {
     /// The place and stage index whose live current start `identity`
@@ -49,10 +43,9 @@ impl Engine {
     /// until now and the start's `keep_open`, where the terminal its start
     /// opened in hands a running agent words, and records that time on the
     /// end; none is kept open otherwise (53, 95, 198, C.5). A stop-short
-    /// from an agent kept open, its stage still ended short, first waits
-    /// for the act that handed it an answer to record it, as
-    /// [`Engine::once_answered`] reads it, and is refused where none does
-    /// (42, 53).
+    /// from an agent kept open, its stage still ended short, first has the
+    /// hand that handed it an answer record that answer, where one stands
+    /// open, and is refused at once where none does (42, 53).
     pub fn needs(&self, identity: &str, secret: &str, words: &str, kind: StopKind) -> Answer {
         self.needs_to(identity, secret, words, kind, None)
     }
@@ -85,7 +78,15 @@ impl Engine {
         {
             return Answer::refused(format!("the secret is not {identity}'s start's"));
         }
-        let Some((held, index)) = self.once_answered(identity, held, index) else {
+        // An answer its agent took while kept open is recorded first, by
+        // the hand that stands open for it, so the stop-short reads it.
+        let start_identity = held.stages[index]
+            .start
+            .as_ref()
+            .map(|start| start.identity.clone())
+            .expect("a live start");
+        self.conclude_answering(&held.place.id, &start_identity);
+        let Some((held, index)) = self.current_start(identity) else {
             return Answer::refused(format!(
                 "no live agent of a place's current stage is {identity}"
             ));
@@ -154,33 +155,6 @@ impl Engine {
             return Answer::refused(why);
         }
         self.acted(Act::Needs, &id)
-    }
-
-    /// The place and stage index of the live current start `identity`
-    /// names, `held` and `index` as first read, once an answer its agent
-    /// took in its session is recorded: while its stage still reads ended
-    /// short and its agent kept open, the agent stops short again only on
-    /// words handed to it, which the act that handed them records within
-    /// [`POLL`] seconds of reading them received, so the place is read
-    /// again each second, for up to [`ANSWER_RECORDED_WITHIN`], until its
-    /// stage runs again or its agent is no longer kept open; none where the
-    /// start is no longer the place's live current one (42, 53; design 4).
-    fn once_answered(
-        &self,
-        identity: &str,
-        held: HeldState,
-        index: usize,
-    ) -> Option<(HeldState, usize)> {
-        let began = self.host.now();
-        let (mut held, mut index) = (held, index);
-        while held.stages[index].state == StageState::EndedShort
-            && self.kept_open(&held).is_some()
-            && self.host.now().saturating_sub(began) < ANSWER_RECORDED_WITHIN
-        {
-            self.host.sleep(1);
-            (held, index) = self.current_start(identity)?;
-        }
-        Some((held, index))
     }
 
     /// Whether the terminal the start opened its agent in hands a running

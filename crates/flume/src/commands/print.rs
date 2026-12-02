@@ -190,6 +190,9 @@ pub fn person(answer: &Answer) -> String {
             });
             lines.extend(place_lines(place));
         }
+        Answer::Awaiting { place, effect, .. } => {
+            lines.push(format!("{place}: {effect} has not ended"));
+        }
         Answer::Taken { words } => {
             if let Some(words) = words {
                 lines.push(words.clone());

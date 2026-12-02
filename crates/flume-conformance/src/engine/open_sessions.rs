@@ -17,7 +17,7 @@ use super::repeating_stages::{branch, code_begun, GROUPS};
 use super::settling::{change_at_verify, construct_begun, fix_begun};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Act, Retry, WaitFor, Waits, ANSWER_RECORDED_WITHIN, KEEP_OPEN, POLL};
+use flume_core::{Act, Retry, WaitFor, Waits, KEEP_OPEN, POLL};
 use flume_fakes::Plan;
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
@@ -1077,12 +1077,12 @@ fn a_retrys_answer(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = asking(&world, "one")?;
     let at = world.host.now();
-    taken(&world.engine.retry(
+    taken(&world.answered(world.engine.retry(
         &id,
         Retry::Stage("code".into()),
         Some("notes.md".into()),
         false,
-    ))?;
+    )))?;
     answered_in_session(&world, &id, &code("one", 1), Act::Retry, at)
 }
 
@@ -1123,12 +1123,12 @@ fn a_stop_short_before_its_prompt_was_read_received(_: &()) -> Outcome {
         took.clone(),
         Some(world.agent.clone()),
     );
-    taken(&world.engine.retry(
+    taken(&world.answered(world.engine.retry(
         &id,
         Retry::Stage("code".into()),
         Some("notes.md".into()),
         false,
-    ))?;
+    )))?;
     ensure_eq!(
         took.lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1148,7 +1148,7 @@ fn a_messages_answer(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = asking(&world, "one")?;
     let at = world.host.now();
-    taken(&world.engine.message(&id, "notes.md", None))?;
+    taken(&world.answered(world.engine.message(&id, "notes.md", None)))?;
     answered_in_session(&world, &id, &code("one", 1), Act::Message, at)
 }
 
@@ -1189,7 +1189,7 @@ fn an_answer_taken_before_its_session_ended(_: &()) -> Outcome {
         });
     });
     let at = world.host.now();
-    taken(&world.engine.message(&id, "notes.md", None))?;
+    taken(&world.answered(world.engine.message(&id, "notes.md", None)))?;
     ensure_eq!(
         read.lock().map_err(|_| "the settle's reading")?.clone(),
         Some((
@@ -1258,12 +1258,12 @@ fn a_repeating_stages_answer(_: &()) -> Outcome {
     );
     stops_short(&world, &id, 1, &third, QUESTION, StopKind::NeedsAnswer)?;
     world.settle(&id);
-    taken(&world.engine.retry(
+    taken(&world.answered(world.engine.retry(
         &id,
         Retry::Stage("code".into()),
         Some("notes.md".into()),
         false,
-    ))?;
+    )))?;
     ensure_eq!(
         world.terminal.sent_to(&third).last().cloned(),
         Some(asked("notes.md")),
@@ -1289,14 +1289,16 @@ fn an_answer_the_agent_does_not_take(_: &()) -> Outcome {
     world.agent.set_asking(&who, Reading::Yes);
     world.terminal.set_state(&who, AgentState::Asking);
     refused(
-        &world
-            .engine
-            .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        ),
     )?;
     world.agent.set_asking(&who, Reading::No);
     world.terminal.set_state(&who, AgentState::Working);
     let told = world.host.now();
-    refused(&world.engine.message(&id, "notes.md", Some(60)))?;
+    refused(&world.answered(world.engine.message(&id, "notes.md", Some(60))))?;
     ensure!(
         world.host.now() - told >= 60,
         "the message gave up before its bound"
@@ -1324,9 +1326,11 @@ fn an_answer_after_the_time_passed(_: &()) -> Outcome {
     let (id, _) = asking(&world, "one")?;
     world.host.advance(KEEP_OPEN);
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        ),
     )?;
     let first = code("one", 1);
     ensure_eq!(
@@ -1347,7 +1351,7 @@ fn an_answer_after_the_time_passed(_: &()) -> Outcome {
 fn a_retry_with_no_words_while_kept_open(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = asking(&world, "one")?;
-    taken(&world.engine.retry(&id, Retry::Current, None, false))?;
+    taken(&world.answered(world.engine.retry(&id, Retry::Current, None, false)))?;
     let first = code("one", 1);
     ensure_eq!(
         closed(&world),
@@ -1370,7 +1374,7 @@ fn a_message_once_the_agent_is_let_go(_: &()) -> Outcome {
     world.host.advance(KEEP_OPEN);
     world.settle(&id);
     let sendings = world.terminal.log.count("send");
-    let reason = refused(&world.engine.message(&id, "notes.md", None))?;
+    let reason = refused(&world.answered(world.engine.message(&id, "notes.md", None)))?;
     ensure!(
         reason.contains(&format!("flume retry {id} --words")),
         "the refusal names not the retry: {reason}"
@@ -1400,7 +1404,7 @@ fn a_second_stop_short_with_no_answer_handed(_: &()) -> Outcome {
     );
     ensure_eq!(
         world.host.now() - before,
-        ANSWER_RECORDED_WITHIN,
+        0,
         "how long the stop-short waited for an answer to be recorded"
     );
     ensure_eq!(
@@ -1416,12 +1420,12 @@ fn a_late_answer(_: &()) -> Outcome {
     let (id, _) = asking(&world, "one")?;
     world.host.advance(KEEP_OPEN);
     world.settle(&id);
-    taken(&world.engine.retry(
+    taken(&world.answered(world.engine.retry(
         &id,
         Retry::Stage("code".into()),
         Some("notes.md".into()),
         false,
-    ))?;
+    )))?;
     let second = code("one", 2);
     let prompt = world
         .prompt(&id, &second)
@@ -1528,9 +1532,11 @@ fn a_second_stop_short_in_one_session(_: &()) -> Outcome {
     world.terminal.add_session("ops", AgentState::Waiting);
     let (id, _) = asking_for(&world, "one", &["ops"])?;
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        ),
     )?;
     world.host.advance(5 * 60);
     let who = code("one", 1);
@@ -1587,9 +1593,11 @@ fn limits_after_an_answer(_: &()) -> Outcome {
     world.terminal.set_state(&who, AgentState::Waiting);
     world.settle(&id);
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        ),
     )?;
     let past = |world: &World| -> Result<bool, String> {
         Ok(world.held(&id).ok_or("no held state")?.stages[0]
@@ -1628,9 +1636,11 @@ fn spent_after_an_answer(_: &()) -> Outcome {
     stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
     world.settle(&id);
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        ),
     )?;
     stops_at_limit(&world, "one", 1, Some(world.host.now() + 5 * 3600));
     world.settle(&id);
@@ -1685,9 +1695,11 @@ fn unsettled_after_a_retry(_: &()) -> Outcome {
         },
     );
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        ),
     )?;
     world.settle(&id);
     world.settle(&id);
@@ -1766,9 +1778,11 @@ fn waiting_again_after_an_answer(_: &()) -> Outcome {
         "the first wait's end and whether it delivered it"
     );
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        ),
     )?;
     let again = world.engine().wait(&id, &code_stage, "ops", Some(60), true);
     ensure!(

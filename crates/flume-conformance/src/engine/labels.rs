@@ -673,9 +673,11 @@ fn the_configuration_mended(_: &()) -> Outcome {
         "the refusal names not the label"
     );
     shared(&world, "work", Some(5), &[("operation", 2, 2)]);
-    let retried = world
-        .engine
-        .retry(&id, Retry::Stage("code".into()), None, false);
+    let retried = world.answered(
+        world
+            .engine
+            .retry(&id, Retry::Stage("code".into()), None, false),
+    );
     ensure!(
         matches!(retried, Answer::Acted { .. }),
         "the retry answered {retried:?}"

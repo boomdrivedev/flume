@@ -370,7 +370,7 @@ fn never_begun_then_started(_: &()) -> Outcome {
     // A person answers what held the agent, and it says it started, with
     // no settle since: the retry reads it so itself.
     world.agent.set_started(&code, Reading::Yes);
-    let reason = refused(&world.engine().retry(&id, Retry::Current, None, true))?;
+    let reason = refused(&world.answered(world.engine().retry(&id, Retry::Current, None, true)))?;
     ensure!(
         reason.contains(&code.to_string()) && reason.contains("flume stop"),
         "the refusal names not the agent and its stop: {reason}"
@@ -611,7 +611,7 @@ fn blocked_without_a_mark(_: &()) -> Outcome {
     let agent = agent_status(&world, &id)?;
     ensure_eq!(agent.state, AgentState::Unknown, "the agent's state");
     ensure_eq!(agent.asking, Reading::No, "the agent's mark");
-    let told = world.engine().message(&id, "go on", Some(30));
+    let told = world.answered(world.engine().message(&id, "go on", Some(30)));
     ensure!(
         told.refusal().is_some(),
         "a message into a dialog was taken"

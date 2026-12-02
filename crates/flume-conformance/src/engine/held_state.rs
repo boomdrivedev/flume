@@ -343,9 +343,11 @@ fn a_wait_opened_and_ended(_: &()) -> Outcome {
         1,
         "the events opening the wait"
     );
-    let retried = world
-        .engine
-        .retry(&id, flume_core::Retry::Current, None, false);
+    let retried = world.answered(
+        world
+            .engine
+            .retry(&id, flume_core::Retry::Current, None, false),
+    );
     ensure!(
         retried.refusal().is_none(),
         "the retry was refused: {retried:?}"

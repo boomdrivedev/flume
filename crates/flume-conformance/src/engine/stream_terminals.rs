@@ -268,7 +268,10 @@ fn a_multiplexer_changed_while_a_change_runs(_: &()) -> Outcome {
     world.host.set_display("trial", Some("fake"), None, None);
     other.log.clear();
     world.terminal.log.clear();
-    if let Some(reason) = world.engine().message(&id, "keep it short", None).refusal() {
+    if let Some(reason) = world
+        .answered(world.engine().message(&id, "keep it short", None))
+        .refusal()
+    {
         return Err(format!("the message was refused: {reason}"));
     }
     ensure_eq!(
@@ -710,9 +713,12 @@ fn a_stage_retried_in_another_terminal(_: &()) -> Outcome {
         "the first start's stage"
     );
     world.host.set_display("trial", Some("fake"), None, None);
-    let retried = world
-        .engine()
-        .retry(&id, flume_core::Retry::Current, None, false);
+    let retried = world.answered(world.engine().retry(
+        &id,
+        flume_core::Retry::Current,
+        None,
+        false,
+    ));
     ensure!(
         retried.refusal().is_none(),
         "the retry was refused: {retried:?}"

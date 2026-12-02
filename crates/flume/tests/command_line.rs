@@ -1,7 +1,9 @@
 //! A caller's hold and keyed answers through the command line over the
 //! fakes (command-line spec, "needs --to, hold --waiting, retry --answers
 //! and message --answers"): each command's words parsed as flume's binary
-//! parses them and asked of one core built over the conformance world,
+//! parses them into the act it sends flume host, run as flume host runs it
+//! over one core built over the conformance world, an act that awaits a
+//! side effect answered once the world has run it as flume host would,
 //! whose change `plan` in `east` waits on construct's stop-short naming
 //! `ops`. The fakes keep construct's agent open for its answer, which the
 //! printed command cannot (41, 42, 49, 53, 61, 130, 198).
@@ -27,16 +29,38 @@ fn run(world: &World, words: &[&str]) -> (String, u8) {
 /// What flume printed for `words` in the environment `env`, asked of a
 /// core built over `world`, and its exit status.
 fn run_in(world: &World, env: &[(&str, &str)], words: &[&str]) -> (String, u8) {
-    let outcome = commands::run(
-        std::iter::once("flume").chain(words.iter().copied()),
+    let outcome = asked(
+        world,
+        std::iter::once("flume".to_string()).chain(words.iter().map(|word| word.to_string())),
         &|name| {
             env.iter()
                 .find(|(given, _)| *given == name)
                 .map(|(_, value)| value.to_string())
         },
-        &|| Ok(world.engine()),
     );
     (outcome.text, outcome.code)
+}
+
+/// The outcome of the command `argv` in the environment `env`: the act
+/// the binary sends flume host, run as flume host runs it over a core
+/// built over `world`, and an answer that awaits a side effect given once
+/// the world ran that effect as flume host would.
+fn asked(
+    world: &World,
+    argv: impl Iterator<Item = String>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> commands::Outcome {
+    let (acting, json) = match commands::acting(argv, env) {
+        Ok(acting) => acting,
+        Err(outcome) => return outcome,
+    };
+    let mut line = commands::act_sent(&acting, &|| Ok(world.engine()));
+    if let Some(document) = line.get("document").cloned() {
+        if let Ok(answer @ Answer::Awaiting { .. }) = serde_json::from_value::<Answer>(document) {
+            line = serde_json::json!({ "document": world.answered(answer).to_value() });
+        }
+    }
+    commands::answered(&line, json)
 }
 
 /// The answer `words` printed as its JSON, exiting 0.
@@ -845,7 +869,7 @@ fn mcp(world: &World, env: &[(&str, &str)], requests: &[Value]) -> Vec<Value> {
     commands::mcp::serve(
         input.as_bytes(),
         &mut output,
-        &|argv| commands::run(argv, &env, &|| Ok(world.engine())),
+        &|argv| asked(world, argv.into_iter(), &env),
         None,
     );
     String::from_utf8(output)

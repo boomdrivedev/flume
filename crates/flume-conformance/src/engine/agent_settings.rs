@@ -739,17 +739,21 @@ fn a_later_start_refused_until_a_retry(_: &()) -> Outcome {
         refusal.contains("NOT_SET") && refusal.contains("work-1"),
         "the refusal: {refusal}"
     );
-    let retried = refused(
-        &world
-            .engine()
-            .retry(&id, Retry::Stage("verify".into()), None, false),
-    );
+    let retried = refused(&world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("verify".into()),
+        None,
+        false,
+    )));
     ensure!(retried.is_ok(), "a retry with nothing mended was taken");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
     world.host.set_login("NOT_SET", Some("set"));
-    let answer = world
-        .engine()
-        .retry(&id, Retry::Stage("verify".into()), None, false);
+    let answer = world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("verify".into()),
+        None,
+        false,
+    ));
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     let verify = opened(&world, &World::identity("change", "plan", "verify", 1))?;
     ensure_eq!(verify.env.get("X").map(String::as_str), Some("set"), "X");

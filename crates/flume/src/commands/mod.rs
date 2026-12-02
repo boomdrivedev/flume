@@ -623,18 +623,19 @@ pub fn process_env(name: &str) -> Option<String> {
 pub type Build =
     std::sync::Arc<dyn Fn(std::sync::Arc<dyn DriveStore>) -> Result<Engine, String> + Send + Sync>;
 
-/// Runs the command `args` give in this process, the core built by
-/// `build` once it is needed, as flume host runs each command's act
-/// (design 8): `flume host` building the profiles' own core.
-pub fn run<I, T>(args: I, env: &Env<'_>, build: &dyn Fn() -> Result<Engine, String>) -> Outcome
+/// The act the command `args` give sends flume host, as [`asking`]
+/// sends it, and whether it answers in JSON; or the outcome of words flume
+/// does not take, or of an act it cannot send (design 8).
+pub fn acting<I, T>(args: I, env: &Env<'_>) -> Result<(crate::served::Acting, bool), Outcome>
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    match parsed(args) {
-        Ok(cli) => outcome_of(cli, env, build, &request_id(), None),
-        Err(outcome) => outcome,
-    }
+    let cli = parsed(args)?;
+    let hook = a_hook(&cli.command);
+    acting_of(&cli, env, hook)
+        .map(|acting| (acting, cli.json))
+        .map_err(|unanswered| printed(&Answer::refused(unanswered.words()), cli.json))
 }
 
 /// Runs the command `args` give as flume's binary runs it: `flume host`
@@ -825,7 +826,7 @@ fn acting_of(
 
 /// What flume host's answer line prints: an act's answer for a person or
 /// as its JSON, or a hook's own words.
-fn answered(line: &Value, json: bool) -> Outcome {
+pub fn answered(line: &Value, json: bool) -> Outcome {
     if let Some(text) = line.get("printed") {
         return Outcome {
             text: text.as_str().unwrap_or_default().to_string(),
@@ -1192,21 +1193,6 @@ fn outcome_of(
                     code: 0,
                 },
                 Err(reason) => printed(&Answer::refused(reason), cli.json),
-            };
-        }
-        Command::Mcp => {
-            let stdin = std::io::stdin();
-            let stdout = std::io::stdout();
-            mcp::serve(
-                stdin.lock(),
-                stdout.lock(),
-                &|argv| run(argv, env, build),
-                cli.repository.as_deref(),
-            );
-            return Outcome {
-                text: String::new(),
-                usage: false,
-                code: 0,
             };
         }
         _ => {}
@@ -1664,6 +1650,28 @@ pub fn quiet(core: &Engine, place: &PlaceId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The outcome of `words` in the environment `env` as flume's binary
+    /// gives it: `flume host` run in this process, and every other
+    /// command's act run as flume host runs the act the command sends it,
+    /// over the core `build` gives (design 8).
+    fn run<I, T>(words: I, env: &Env<'_>, build: &dyn Fn() -> Result<Engine, String>) -> Outcome
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        let cli = match parsed(words) {
+            Ok(cli) => cli,
+            Err(outcome) => return outcome,
+        };
+        if let Command::Host { .. } = &cli.command {
+            return outcome_of(cli, env, build, &request_id(), None);
+        }
+        match acting_of(&cli, env, a_hook(&cli.command)) {
+            Ok(acting) => answered(&act_sent(&acting, build), cli.json),
+            Err(unanswered) => printed(&Answer::refused(unanswered.words()), cli.json),
+        }
+    }
 
     #[test]
     fn words_that_are_no_command_are_for_the_error_stream() {

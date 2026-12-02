@@ -425,9 +425,12 @@ fn a_refusal_at_a_later_start(_: &()) -> Outcome {
     world
         .host
         .set_settings(None, "change", KindSettings::default());
-    let answer = world
-        .engine()
-        .retry(&id, Retry::Stage("code".into()), None, false);
+    let answer = world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("code".into()),
+        None,
+        false,
+    ));
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     ensure_eq!(
         effort_passed(&world, &World::identity("change", "plan", "code", 1))?,

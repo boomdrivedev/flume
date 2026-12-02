@@ -246,12 +246,12 @@ fn a_line_an_earlier_start_wrote(_: &()) -> Outcome {
         "code once its agent asked"
     );
     world.host.advance(flume_core::KEEP_OPEN);
-    let retried = world.engine.retry(
+    let retried = world.answered(world.engine.retry(
         &id,
         Retry::Stage("code".into()),
         Some("Take it down once it lands.".into()),
         false,
-    );
+    ));
     ensure!(
         retried.refusal().is_none(),
         "the retry was refused: {retried:?}"

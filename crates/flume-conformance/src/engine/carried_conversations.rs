@@ -451,9 +451,12 @@ fn a_retry_carries_nothing(_: &()) -> Outcome {
         Some(StageState::WaitingForRoom),
         "the stage before the retry"
     );
-    let answer = world
-        .engine()
-        .retry(&id, Retry::Current, Some("try it this way".into()), false);
+    let answer = world.answered(world.engine().retry(
+        &id,
+        Retry::Current,
+        Some("try it this way".into()),
+        false,
+    ));
     if let Some(reason) = answer.refusal() {
         return Err(format!("the retry was refused: {reason}"));
     }
@@ -1076,12 +1079,12 @@ pub fn retry_talk(
     words: Option<&str>,
     force: bool,
 ) -> Result<flume_core::PlaceStatus, String> {
-    match world.engine().retry(
+    match world.answered(world.engine().retry(
         id,
         Retry::Stage("talk".into()),
         words.map(str::to_string),
         force,
-    ) {
+    )) {
         flume_core::Answer::Acted {
             status: Some(status),
             ..
@@ -1494,12 +1497,12 @@ fn s116_a_lost_code_stages_retry_carries_nothing(_: &()) -> Outcome {
             .contains(&format!("close {first}")),
         "the agent brought back bare in code's pane was not ended once quiet"
     );
-    let answer = world.engine().retry(
+    let answer = world.answered(world.engine().retry(
         &id,
         Retry::Current,
         Some("start from the test".into()),
         false,
-    );
+    ));
     if let Some(reason) = answer.refusal() {
         return Err(format!("the retry was refused: {reason}"));
     }

@@ -801,7 +801,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["act", "stage", "start", "end", "key"],
+          "required": ["act", "stage", "start", "end", "words", "at", "until", "offered", "key"],
           "properties": {
             "act": {
               "const": "hand"
@@ -817,6 +817,21 @@
             "end": {
               "type": ["string", "null"],
               "maxLength": 400
+            },
+            "words": {
+              "$ref": "#/$defs/words"
+            },
+            "at": {
+              "$ref": "#/$defs/seconds"
+            },
+            "until": {
+              "$ref": "#/$defs/seconds"
+            },
+            "offered": {
+              "type": "boolean"
+            },
+            "answer": {
+              "$ref": "#/$defs/answer_held"
             },
             "key": {
               "$ref": "#/$defs/effect_key"

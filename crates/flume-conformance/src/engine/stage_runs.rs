@@ -291,12 +291,12 @@ fn s32_words_missing_then_given(_: &()) -> Outcome {
         "the part"
     );
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
-    let answer = world.engine.retry(
+    let answer = world.answered(world.engine.retry(
         &id,
         Retry::Stage("review".into()),
         Some("check the error paths".into()),
         false,
-    );
+    ));
     ensure!(
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"
@@ -651,7 +651,7 @@ fn s17_stuck(_: &()) -> Outcome {
         "the agent status names"
     );
     ensure_eq!(closes(&world.terminal.log), 0, "agents ended");
-    let told = world.engine.message(&id, "the last task is the docs", None);
+    let told = world.answered(world.engine.message(&id, "the last task is the docs", None));
     ensure!(
         told.refusal().is_none(),
         "the message was refused: {told:?}"
@@ -900,9 +900,12 @@ fn asks(world: &World, id: &PlaceId, at: &Identity, index: usize, words: &str) -
 /// is no longer kept open, so a fresh agent takes them (49, 198).
 fn retried(world: &World, id: &PlaceId, stage: &str, words: &str) -> Outcome {
     world.host.advance(flume_core::KEEP_OPEN);
-    let retried = world
-        .engine
-        .retry(id, Retry::Stage(stage.into()), Some(words.into()), false);
+    let retried = world.answered(world.engine.retry(
+        id,
+        Retry::Stage(stage.into()),
+        Some(words.into()),
+        false,
+    ));
     ensure!(
         retried.refusal().is_none(),
         "the retry was refused: {retried:?}"
@@ -980,12 +983,12 @@ fn a_delivered_stages_retry_starts_afresh(_: &()) -> Outcome {
         None,
         "construct's count once it delivered"
     );
-    let retried = world.engine.retry(
+    let retried = world.answered(world.engine.retry(
         &id,
         Retry::Stage("construct".into()),
         Some("Weigh the log beside the queue.".into()),
         false,
-    );
+    ));
     ensure!(
         retried.refusal().is_none(),
         "the retry was refused: {retried:?}"
@@ -1055,7 +1058,7 @@ fn a_fix_round_counts_only_what_follows(_: &()) -> Outcome {
         "test-x fails on the base too; the fix stands. Submit it again?",
     )?;
     let opened = world.terminal.log.count("open");
-    let retried = world.engine.retry(&id, Retry::Submission, None, false);
+    let retried = world.answered(world.engine.retry(&id, Retry::Submission, None, false));
     ensure!(
         retried.refusal().is_none(),
         "the retry of the submission was refused: {retried:?}"
@@ -1342,8 +1345,7 @@ fn another_starts_secret(_: &()) -> Outcome {
     world.settle(&id);
     ensure!(
         world
-            .engine
-            .retry(&id, Retry::Current, None, false)
+            .answered(world.engine.retry(&id, Retry::Current, None, false))
             .refusal()
             .is_none(),
         "the retry was refused"

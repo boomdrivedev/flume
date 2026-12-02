@@ -1204,9 +1204,12 @@ fn a_tables_other_key(_: &()) -> Outcome {
         "the research place's agent on personal"
     );
     named(&world, "work", "research", Some("work-design"), &[], &[]);
-    let retried = world
-        .engine
-        .retry(&research, Retry::Stage("explore".into()), None, false);
+    let retried = world.answered(world.engine.retry(
+        &research,
+        Retry::Stage("explore".into()),
+        None,
+        false,
+    ));
     ensure!(
         matches!(retried, flume_core::Answer::Acted { .. }),
         "the retry answered {retried:?}"

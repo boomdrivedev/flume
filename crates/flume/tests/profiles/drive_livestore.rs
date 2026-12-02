@@ -397,7 +397,15 @@ fn a_places_life() -> Vec<Event> {
         ended("AgentClosed", "close"),
         begun(
             "hand",
-            json!({ "stage": "code", "start": 1, "end": "stage/code/1/delivered" }),
+            json!({
+                "stage": "code",
+                "start": 1,
+                "end": null,
+                "words": "go on",
+                "at": 1764496000,
+                "until": 1764496600,
+                "offered": false,
+            }),
         ),
         ended("WordsHanded", "hand"),
         example("RetryAsked", json!({})),

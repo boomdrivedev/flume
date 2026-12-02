@@ -469,12 +469,12 @@ fn a_message_while_the_run_waits_on_its_answer(_: &()) -> Outcome {
         "something typed while the run waits on its answer"
     );
     ensure_eq!(handovers(&world, &key), vec![], "the message's hand-overs");
-    let retried = world.engine.retry(
+    let retried = world.answered(world.engine.retry(
         &run,
         Retry::Stage("plan".into()),
         Some("the main queue".into()),
         false,
-    );
+    ));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure_eq!(
         world.stage_state(&run, "plan"),
@@ -589,7 +589,7 @@ fn a_start_that_never_began(_: &()) -> Outcome {
     );
     ensure_eq!(claims(&world)?, vec![], "the claims once it never began");
     ensure_eq!(handovers(&world, &end), vec![], "the end's hand-overs");
-    let retried = world.engine.retry(&run, Retry::Current, None, true);
+    let retried = world.answered(world.engine.retry(&run, Retry::Current, None, true));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure!(
         prompt_of(&world, &run, 2).contains(&item),
@@ -776,7 +776,7 @@ fn a_message_taken_by_the_deliver_part(_: &()) -> Outcome {
             agent.submits(&who, &words);
         }
     });
-    let answer = world.engine.message(&id, "use the second", None);
+    let answer = world.answered(world.engine.message(&id, "use the second", None));
     ensure!(answer.refusal().is_none(), "the message: {answer:?}");
     let (waiting, sent) = seen
         .lock()
@@ -816,7 +816,7 @@ fn a_message_the_deliver_part_never_takes(_: &()) -> Outcome {
     let (id, work, secret) = begun_delivering(&world)?;
     world.terminal.set_state(&work, AgentState::Working);
     let at = world.host.now();
-    let answer = world.engine.message(&id, "later", Some(60));
+    let answer = world.answered(world.engine.message(&id, "later", Some(60)));
     let reason = answer.refusal().ok_or("the message was taken")?;
     ensure!(
         reason.contains("within the bound") && reason.contains("nothing was typed"),
@@ -855,7 +855,7 @@ fn a_message_taken_and_not_received(_: &()) -> Outcome {
         took.clone(),
         None,
     );
-    let answer = world.engine.message(&id, "use the second", None);
+    let answer = world.answered(world.engine.message(&id, "use the second", None));
     let reason = answer.refusal().ok_or("the message was taken")?;
     ensure!(
         reason.contains("did not receive the words"),

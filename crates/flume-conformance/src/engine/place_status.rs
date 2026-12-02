@@ -1049,9 +1049,11 @@ fn two_answers_in_one_session(_: &()) -> Outcome {
     let (id, _) = asking(&world, "one")?;
     let first = world.host.now();
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Current, Some("notes.md".into()), false),
+        ),
     )?;
     world.host.advance(5 * 60);
     let again = "And its text?";
@@ -1066,7 +1068,7 @@ fn two_answers_in_one_session(_: &()) -> Outcome {
     world.settle(&id);
     world.host.advance(60);
     let second = world.host.now();
-    taken(&world.engine.message(&id, "the first line", None))?;
+    taken(&world.answered(world.engine.message(&id, "the first line", None)))?;
     let handed = |at| {
         Some(Handed {
             sent_at: at,
@@ -1585,9 +1587,12 @@ fn a_stage_that_moved(_: &()) -> Outcome {
         "code once its agent ended"
     );
     world.host.advance(30);
-    let answer = world
-        .engine()
-        .retry(&id, Retry::Stage("code".into()), None, false);
+    let answer = world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("code".into()),
+        None,
+        false,
+    ));
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     let status = world.status(&id)?;
     ensure_eq!(
@@ -3384,7 +3389,7 @@ fn a_hibernating_conversations_status(_: &()) -> Outcome {
 fn a_resumed_stages_status(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = super::hibernation::hibernated_talk(&world, "one")?;
-    taken(&world.engine().message(&id, "where were we?", None))?;
+    taken(&world.answered(world.engine().message(&id, "where were we?", None)))?;
     let status = world.status(&id)?;
     let talk = stage_status(&status, "talk")?;
     ensure_eq!(talk.resumes.len(), 1, "talk's resumes");
@@ -3420,7 +3425,7 @@ fn a_resume_not_carried_in_status(_: &()) -> Outcome {
         flume_fakes::FakeAgent::LOGIN,
         Carry::No { why: gone.into() },
     );
-    taken(&world.engine().message(&id, "carry on", None))?;
+    taken(&world.answered(world.engine().message(&id, "carry on", None)))?;
     let status = world.status(&id)?;
     let talk = stage_status(&status, "talk")?;
     let agent = status.agent.clone().ok_or("status gives no agent")?;

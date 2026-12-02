@@ -61,17 +61,18 @@ impl Engine {
     }
 
     /// Hands `words`, the answer to the question the agent `kept` holds
-    /// open stopped short with, to its session as a message is handed, within
-    /// `bound`, the question then the answer; once received, in one write,
+    /// open stopped short with, to its session as a message is handed,
+    /// within `bound`, the question then the answer. The answer is claimed
+    /// on its stop-short before anything is typed, so a second answer at
+    /// once finds the claim and is refused with nothing typed; the hand
+    /// then begins, and its conclusion, once the agent read it received,
     /// records it on the stop-short's end with `act`, when it was sent and
-    /// received, and who gave it and the key it named as `answering` names
-    /// them, raises its start's count of answers, carries the stage
-    /// on begun under the same start, its quiet and its limit read afresh,
-    /// and ends each hold on the stage, then settles the place, which reads
-    /// the agent's end where a settle read its session ended once it took
-    /// the answer. Refused with the message's words, nothing recorded, where
+    /// received, and who gave it and the key it named as `answering`
+    /// names them, raises its start's count of answers, carries the stage
+    /// on under the same start and ends each hold on the stage. Refused
+    /// with the hand's words, the claim let go and nothing recorded, where
     /// the agent does not take it, or where it was let go otherwise before
-    /// the write (42, 47 to 50, 53 to 55, 96, 198; core.11).
+    /// the conclusion (42, 47 to 50, 53 to 55, 96, 198; core.11).
     pub(crate) fn answer(
         &self,
         id: &PlaceId,
@@ -83,95 +84,43 @@ impl Engine {
     ) -> Answer {
         let at = self.host.now();
         let question = kept.end.words.clone().unwrap_or_default();
-        // The answer claimed on its stop-short before anything is typed, so
-        // a second answer at once finds the claim and is refused with
-        // nothing typed; let go when this returns where the answer was not
-        // recorded, as where the agent did not take it (42, 53, 75).
         let key = EndKey::Stage {
             stage: kept.stage.clone(),
             start: kept.start.n,
             state: StageState::EndedShort,
             answered: kept.start.answered,
         };
-        let _claimed = match self.claim_answer(id, &key, answering, bound.unwrap_or(MESSAGE_BOUND))
-        {
+        let claimed = match self.claim_answer(id, &key, answering, bound.unwrap_or(MESSAGE_BOUND)) {
             Ok(claimed) => claimed,
             Err(reason) => return Answer::refused(reason),
         };
-        let handed = match self.hand(
+        let answer = AnswerHeld {
+            words: words.to_string(),
+            act,
+            at,
+            session: None,
+            by: answering.by.clone(),
+            key: answering.key.clone(),
+        };
+        match self.begin_hand(
             id,
             &kept.start,
             &asked(&question, words),
             bound,
             answering.by.as_deref(),
+            Some((key.to_string(), answer)),
         ) {
-            Ok(handed) => handed,
-            Err(reason) => return Answer::refused(reason),
-        };
-        let recorded = self
-            .act_on(id, |held| {
-                let Some(end) = kept.end_in(held) else {
-                    return (false, vec![]);
-                };
-                // The agent took the answer while it was kept open. A settle
-                // that read it let go since, its session ended, as the
-                // settle its own quiet starts reads it once it delivers on
-                // the answer and ends, ended it after it took the answer:
-                // the stage carries on under its start, live again, and the
-                // settle that follows reads its end as any running stage's
-                // (42, 96; design 4).
-                let ended = end.closed.is_some_and(|closed| {
-                    matches!(closed.by, ClosedBy::AgentEnded) && !closed.left_in_pane
-                });
-                let stage = &held.stages[kept.index];
-                let name = stage.name.clone();
-                let Some(start) = stage.start.as_ref().filter(|start| start.live || ended) else {
-                    return (false, vec![]);
-                };
-                let (n, answered) = (start.n, start.answered);
-                let Some(end) = held.ends.iter().rev().find(|end| {
-                    end.answer.is_none()
-                        && matches!(
-                            &end.of,
-                            EndOf::Stage { stage, start, state: StageState::EndedShort, answered: count, .. }
-                                if *stage == name && *start == n && *count == answered
-                        )
-                }) else {
-                    return (false, vec![]);
-                };
-                let mut facts = vec![
-                    Commit::of("v1.AnswerTaken")
-                        .with("key", end.of.end_key().to_string())
-                        .with(
-                            "answer",
-                            AnswerHeld {
-                                words: words.to_string(),
-                                act,
-                                at,
-                                session: Some(handed),
-                                by: answering.by.clone(),
-                                key: answering.key.clone(),
-                            },
-                        ),
-                    Commit::of("v1.AgentAnswered")
-                        .of_start(held, kept.index)
-                        .with("kept_open", true),
-                ];
-                let on = HoldOn::Stage { stage: name };
-                if held.holds.iter().any(|hold| hold.on == on) {
-                    facts.push(crate::acts::hold_lifted(&on));
+            Ok((effect, until)) => {
+                claimed.stand();
+                Answer::Awaiting {
+                    place: id.clone(),
+                    effect,
+                    act,
+                    until,
                 }
-                (true, facts)
-            })
-            .unwrap_or(false);
-        if !recorded {
-            return Answer::refused(format!(
-                "the stage {} of {id} moved on before its answer was recorded",
-                kept.stage
-            ));
+            }
+            Err(reason) => Answer::refused(reason),
         }
-        self.settle_place(id);
-        self.acted(act, id)
     }
 
     /// The settle's step for a stage ended short needing an answer whose

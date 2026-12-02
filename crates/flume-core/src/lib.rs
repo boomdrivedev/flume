@@ -24,6 +24,7 @@ mod end;
 mod ends;
 mod fixes;
 mod glob;
+mod hand;
 mod held;
 mod hibernate;
 mod kinds_lock;
@@ -62,7 +63,6 @@ mod wake;
 
 pub use accounts::{FRESH, NONE_REPORTED, NO_WINDOWS, THRESHOLD};
 pub use acts::{Answering, Retry};
-pub use agent_acts::ANSWER_RECORDED_WITHIN;
 pub use answer::*;
 pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
 pub use fixes::cause_words;

@@ -319,12 +319,12 @@ fn s129(world: &World) -> Result<S129, String> {
     world.settle(&id);
     world.host.advance(40 * 60);
     let retried = world.host.now();
-    let answer = world.engine.retry(
+    let answer = world.answered(world.engine.retry(
         &id,
         Retry::Stage("code".into()),
         Some(format!("go by the {PHRASE}, as {PATH} says")),
         false,
-    );
+    ));
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     world.settle(&id);
     ensure_eq!(start_of(world, &id, 0)?.n, 2, "the retry's start");
@@ -621,9 +621,11 @@ fn a_wait_that_stalls(_: &()) -> Outcome {
         .ok_or("no wait on the caller")?;
     ensure_eq!(&stalls[0].0, &wait.span, "the stall under its wait");
     ensure!(wait.stalled, "the wait names no stall");
-    let answer = world
-        .engine
-        .retry(&id, Retry::Stage("code".into()), None, true);
+    let answer = world.answered(
+        world
+            .engine
+            .retry(&id, Retry::Stage("code".into()), None, true),
+    );
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     let caller = spans_named(&world, "wait on caller");
     ensure_eq!(caller.len(), 1, "the caller's waits");

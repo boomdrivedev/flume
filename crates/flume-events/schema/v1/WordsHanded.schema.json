@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Words were handed to a start's agent kept open.",
+  "description": "Words were handed to a start's agent: when they were last sent or taken, and when the agent's own record read them received.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "effect"],
+  "required": ["place", "lease", "at", "effect", "sent_at", "received_at"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -17,6 +17,12 @@
     },
     "effect": {
       "$ref": "shared.schema.json#/$defs/effect_key"
+    },
+    "sent_at": {
+      "$ref": "shared.schema.json#/$defs/seconds"
+    },
+    "received_at": {
+      "$ref": "shared.schema.json#/$defs/seconds"
     }
   },
   "examples": [
@@ -24,7 +30,9 @@
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
       "at": "2026-11-30T09:47:00Z",
-      "effect": "hand/1"
+      "effect": "hand/1",
+      "sent_at": 1764496000,
+      "received_at": 1764496004
     }
   ]
 }

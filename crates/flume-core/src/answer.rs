@@ -116,6 +116,16 @@ pub enum Answer {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
     },
+    /// An act whose answer stands once the side effect `effect` it began
+    /// on the place ends, as [`crate::Engine::awaited`] reads it: flume
+    /// host answers the command then, so no command prints it (design 7).
+    Awaiting {
+        place: PlaceId,
+        effect: String,
+        act: Act,
+        /// When the effect's own bound passes, by the host's clock.
+        until: Seconds,
+    },
     /// The deliver part's take: the words its agent takes as one prompt,
     /// none where nothing waits for it (215).
     Taken {

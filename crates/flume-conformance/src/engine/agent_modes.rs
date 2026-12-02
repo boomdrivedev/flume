@@ -667,9 +667,12 @@ fn a_later_start_refused(_: &()) -> Outcome {
     world
         .host
         .set_settings(None, "change", KindSettings::default());
-    let answer = world
-        .engine()
-        .retry(&id, Retry::Stage("verify".into()), None, false);
+    let answer = world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("verify".into()),
+        None,
+        false,
+    ));
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     ensure_eq!(
         passed(&world, &World::identity("change", "plan", "verify", 1))?,

@@ -1033,11 +1033,17 @@ pub enum Effect {
     Close { key: EffectKey, stage: ::std::string::String, start: i64 },
     #[serde(rename = "hand")]
     Hand {
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        answer: ::std::option::Option<AnswerHeld>,
+        at: Seconds,
         #[serde(deserialize_with = "::std::option::Option::deserialize")]
         end: ::std::option::Option<::std::string::String>,
         key: EffectKey,
+        offered: bool,
         stage: ::std::string::String,
         start: i64,
+        until: Seconds,
+        words: Words,
     },
     #[serde(rename = "submit")]
     Submit { key: EffectKey, submit: i64 },
@@ -3924,7 +3930,7 @@ impl ::std::convert::From<::std::string::String> for Words {
         Self(value)
     }
 }
-///Words were handed to a start's agent kept open.
+///Words were handed to a start's agent: when they were last sent or taken, and when the agent's own record read them received.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3939,6 +3945,8 @@ pub struct WordsHanded {
     pub effect: EffectKey,
     pub lease: Lease,
     pub place: PlaceId,
+    pub received_at: Seconds,
+    pub sent_at: Seconds,
 }
 ///The place's work is over: landed, dropped or done.
 #[derive(
@@ -4614,17 +4622,27 @@ impl ::livestore_schema::SchemaType for Effect {
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("hand")),
                 (
+                    "answer",
+                    <::std::option::Option<
+                        AnswerHeld,
+                    > as ::livestore_schema::SchemaType>::schema(),
+                ),
+                ("at", <Seconds as ::livestore_schema::SchemaType>::schema()),
+                (
                     "end",
                     <::std::option::Option<
                         ::std::string::String,
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
                 ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
+                ("offered", <bool as ::livestore_schema::SchemaType>::schema()),
                 (
                     "stage",
                     <::std::string::String as ::livestore_schema::SchemaType>::schema(),
                 ),
                 ("start", <i64 as ::livestore_schema::SchemaType>::schema()),
+                ("until", <Seconds as ::livestore_schema::SchemaType>::schema()),
+                ("words", <Words as ::livestore_schema::SchemaType>::schema()),
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("submit")),

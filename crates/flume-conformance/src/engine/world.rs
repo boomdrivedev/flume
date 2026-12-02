@@ -2,7 +2,7 @@
 //! the engine built over them.
 
 use crate::fake_harness::flumes_own;
-use flume_core::{Defaults, Engine};
+use flume_core::{Answer, Defaults, Engine};
 use flume_fakes::*;
 use flume_seams::*;
 use std::sync::Arc;
@@ -255,6 +255,13 @@ impl World {
                 }
             }
         }
+    }
+
+    /// The answer `answer`, or, where it awaits a side effect its act
+    /// began, the act's answer as flume host gives it, run over the
+    /// world's engine as [`answered_by`] runs it.
+    pub fn answered(&self, answer: Answer) -> Answer {
+        answered_by(&self.engine(), answer)
     }
 
     /// Commits `facts`, events of the place `place` with their own facts,
@@ -878,4 +885,45 @@ impl World {
             other => Err(format!("the stage did not begin: {other:?}")),
         }
     }
+}
+
+/// The answer `answer`, or, where it awaits a side effect its act began,
+/// the act's answer as flume host gives it over `engine`: the effect run
+/// and its outcome concluded until it ends, and after an answer's hand the
+/// place's reaction, in one thread, as flume host runs them beside the
+/// place's task and in it (design 7, 13).
+pub fn answered_by(engine: &Engine, answer: Answer) -> Answer {
+    let Answer::Awaiting {
+        place, effect, act, ..
+    } = &answer
+    else {
+        return answer;
+    };
+    // An answer's hand, once concluded, is followed by the place's
+    // reaction, which reads the agent's end where it ended once it took
+    // the answer (42, 96).
+    let answers = engine.held(place).is_some_and(|state| {
+        matches!(
+            state.effects.get(effect).map(|open| &open.act),
+            Some(flume_seams::EffectAct::Hand {
+                answer: Some(_),
+                ..
+            })
+        )
+    });
+    for _ in 0..4 {
+        if engine.awaited(place, effect, *act).is_some() {
+            break;
+        }
+        match engine.run_effect(place, effect) {
+            Some(outcome) => {
+                engine.conclude(place, outcome);
+            }
+            None => break,
+        }
+    }
+    if answers {
+        engine.react(place);
+    }
+    engine.awaited(place, effect, *act).unwrap_or(answer)
 }

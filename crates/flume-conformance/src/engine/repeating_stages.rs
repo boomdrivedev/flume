@@ -726,12 +726,12 @@ fn a_retry_after_a_stop_short(_: &()) -> Outcome {
     // than answering its session (51, 198).
     let stopped = world.engine.stop(&id, false);
     ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
-    let retried = world.engine.retry(
+    let retried = world.answered(world.engine.retry(
         &id,
         flume_core::Retry::Stage("code".into()),
         Some("the one in design 3".into()),
         false,
-    );
+    ));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     let third = code_start(&world, &id)?;
     ensure_eq!(
@@ -830,12 +830,12 @@ fn asks_and_is_answered(world: &World, id: &PlaceId, words: &str, answer: &str) 
         "code once its agent asked"
     );
     world.host.advance(flume_core::KEEP_OPEN);
-    let retried = world.engine.retry(
+    let retried = world.answered(world.engine.retry(
         id,
         flume_core::Retry::Stage("code".into()),
         Some(answer.into()),
         false,
-    );
+    ));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     Ok(())
 }

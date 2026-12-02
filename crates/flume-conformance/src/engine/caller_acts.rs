@@ -212,12 +212,12 @@ fn s4_retried_with_words(_: &()) -> Outcome {
     world.host.advance(KEEP_OPEN);
     world.settle(&id);
     let words = "The design agent says: the queue.";
-    taken(&world.engine.retry(
+    taken(&world.answered(world.engine.retry(
         &id,
         Retry::Stage("construct".into()),
         Some(words.into()),
         false,
-    ))?;
+    )))?;
     ensure_eq!(
         world.terminal.log.of("close"),
         vec![format!("close {first}")],
@@ -253,7 +253,7 @@ fn s20_a_working_agent_stopped(_: &()) -> Outcome {
         "the stage after a settle"
     );
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
-    taken(&world.engine.retry(&id, Retry::Current, None, false))?;
+    taken(&world.answered(world.engine.retry(&id, Retry::Current, None, false)))?;
     ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
     Ok(())
 }
@@ -264,7 +264,8 @@ fn a_retry_of_a_begun_stage(_: &()) -> Outcome {
     let work = World::identity("build", "one", "work", 1);
     for (state, force) in [(AgentState::Waiting, false), (AgentState::Working, true)] {
         world.terminal.set_state(&work, state);
-        let reason = refused(&world.engine.retry(&id, Retry::Current, None, force))?;
+        let reason =
+            refused(&world.answered(world.engine.retry(&id, Retry::Current, None, force)))?;
         ensure!(
             reason.contains(&work.to_string()) && reason.contains(&format!("flume stop {id}")),
             "the refusal names not the agent and its stop: {reason}"
@@ -278,7 +279,7 @@ fn a_retry_of_a_begun_stage(_: &()) -> Outcome {
     );
     world.terminal.set_state(&work, AgentState::Waiting);
     taken(&world.engine.stop(&id, false))?;
-    taken(&world.engine.retry(&id, Retry::Current, None, false))?;
+    taken(&world.answered(world.engine.retry(&id, Retry::Current, None, false)))?;
     ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
     Ok(())
 }
@@ -307,11 +308,12 @@ fn s21_a_retry_of_a_landed_place(_: &()) -> Outcome {
         ),
         "the place did not land"
     );
-    let reason = refused(
-        &world
-            .engine
-            .retry(&id, Retry::Stage("code".into()), None, false),
-    )?;
+    let reason = refused(&world.answered(world.engine.retry(
+        &id,
+        Retry::Stage("code".into()),
+        None,
+        false,
+    )))?;
     ensure!(
         reason.contains(&id.0),
         "the refusal names not the place: {reason}"
@@ -378,7 +380,7 @@ fn s6_a_message_into_a_question_then_into_work(_: &()) -> Outcome {
     let id = world.begun("build", Some(Deliverable::Commits), "one")?;
     let work = World::identity("build", "one", "work", 1);
     world.agent.set_asking(&work, Reading::Yes);
-    refused(&world.engine.message(&id, "use the second", None))?;
+    refused(&world.answered(world.engine.message(&id, "use the second", None)))?;
     ensure!(
         world
             .terminal
@@ -396,7 +398,7 @@ fn s6_a_message_into_a_question_then_into_work(_: &()) -> Outcome {
     // wait on a person (90, 217), before the tell, which changes no stage.
     world.settle(&id);
     let before = world.held(&id).ok_or("no place")?.stages;
-    taken(&world.engine.message(&id, "use the second", None))?;
+    taken(&world.answered(world.engine.message(&id, "use the second", None)))?;
     ensure_eq!(
         world.terminal.sent_to(&work).last().cloned(),
         Some("use the second".to_string()),
@@ -416,12 +418,12 @@ fn a_message_past_its_bound(_: &()) -> Outcome {
     let work = World::identity("build", "one", "work", 1);
     world.terminal.set_state(&work, AgentState::Working);
     let at = world.host.now();
-    refused(&world.engine.message(&id, "later", None))?;
+    refused(&world.answered(world.engine.message(&id, "later", None)))?;
     ensure!(
         world.host.now() - at >= 600,
         "the message gave up before ten minutes"
     );
-    refused(&world.engine.message(&id, "sooner", Some(60)))?;
+    refused(&world.answered(world.engine.message(&id, "sooner", Some(60))))?;
     ensure!(
         world
             .terminal
@@ -435,7 +437,7 @@ fn a_message_past_its_bound(_: &()) -> Outcome {
     none.terminal
         .kill(&World::identity("build", "two", "work", 1));
     none.settle(&other);
-    refused(&none.engine.message(&other, "anyone?", None))?;
+    refused(&none.answered(none.engine.message(&other, "anyone?", None)))?;
     Ok(())
 }
 
@@ -453,7 +455,7 @@ fn s7_the_held_submission_released(_: &()) -> Outcome {
         0,
         "a held submission was made"
     );
-    taken(&world.engine.retry(&id, Retry::Submission, None, false))?;
+    taken(&world.answered(world.engine.retry(&id, Retry::Submission, None, false)))?;
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
     Ok(())
@@ -543,9 +545,11 @@ fn a_retry_after_readiness_failed(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("change", "plan", Some("x"))))?;
     let id = World::id("change", "plan");
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Stage("construct".into()), None, false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Stage("construct".into()), None, false),
+        ),
     )?;
     ensure_eq!(world.place.log.count("ready"), 2, "readiness runs");
     ensure_eq!(
@@ -557,9 +561,11 @@ fn a_retry_after_readiness_failed(_: &()) -> Outcome {
         .place
         .set_readiness(REPOSITORY, &[("toolchain", true, "installed")]);
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Stage("construct".into()), None, false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Stage("construct".into()), None, false),
+        ),
     )?;
     ensure_eq!(world.place.log.count("ready"), 3, "readiness runs");
     ensure!(
@@ -570,9 +576,11 @@ fn a_retry_after_readiness_failed(_: &()) -> Outcome {
     );
     taken(&world.engine.stop(&id, false))?;
     taken(
-        &world
-            .engine
-            .retry(&id, Retry::Stage("construct".into()), None, false),
+        &world.answered(
+            world
+                .engine
+                .retry(&id, Retry::Stage("construct".into()), None, false),
+        ),
     )?;
     ensure_eq!(
         world.place.log.count("ready"),
@@ -605,7 +613,7 @@ fn a_stop_and_a_retry_at_once(_: &()) -> Outcome {
     // asked at once are taken one after the other (flume-host-decides-
     // each-places-events-in-turn).
     let _ = world.engine.stop(&id, false);
-    let _ = world.engine().retry(&id, Retry::Current, None, false);
+    let _ = world.answered(world.engine().retry(&id, Retry::Current, None, false));
     let held = world.held(&id).ok_or("no place")?;
     let live: Vec<&StartHeld> = held
         .stages
@@ -695,9 +703,11 @@ fn two_starts_at_once(_: &()) -> Outcome {
     // retry asked at once are taken one after the other (flume-host-
     // decides-each-places-events-in-turn).
     world.settle(&id);
-    let _ = world
-        .engine()
-        .retry(&id, Retry::Stage("code".into()), None, false);
+    let _ = world.answered(
+        world
+            .engine()
+            .retry(&id, Retry::Stage("code".into()), None, false),
+    );
     let code = World::identity("change", "plan", "code", 1);
     ensure_eq!(
         world
@@ -725,7 +735,7 @@ fn identities_never_shared(_: &()) -> Outcome {
             .terminal
             .kill(&World::identity("build", "one", "work", start));
         world.settle(&id);
-        taken(&world.engine.retry(&id, Retry::Current, None, false))?;
+        taken(&world.answered(world.engine.retry(&id, Retry::Current, None, false)))?;
     }
     let opened: Vec<String> = world.terminal.log.of("open");
     ensure_eq!(opened.len(), 3, "starts");
@@ -912,13 +922,13 @@ pub fn answered_by_ops(world: &World) -> Result<(PlaceId, Seconds), String> {
     let (id, _) = asks_ops(world, None)?;
     world.host.advance(10 * 60);
     let at = world.host.now();
-    taken(&world.engine.retry_answering(
+    taken(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some(READ.into()),
         false,
         &answering(Some(construct_key(0)), "east/ops"),
-    ))?;
+    )))?;
     Ok((id, at))
 }
 
@@ -936,13 +946,13 @@ fn one_answer_taken_by_a_fresh_agent(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = asks_ops(&world, Some("0"))?;
     let at = world.host.now();
-    taken(&world.engine.retry_answering(
+    taken(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some(READ.into()),
         false,
         &answering(Some(construct_key(0)), "east/ops"),
-    ))?;
+    )))?;
     let prompt = world
         .prompt(&id, &construct(2))
         .ok_or("no fresh agent of construct")?;
@@ -991,13 +1001,13 @@ fn a_second_answer_to_the_same_question(_: &()) -> Outcome {
     let (id, at) = answered_by_ops(&world)?;
     world.host.advance(60);
     let sent = world.terminal.sent_to(&construct(1)).len();
-    let reason = refused(&world.engine.retry_answering(
+    let reason = refused(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some("2.3".into()),
         false,
         &answering(Some(construct_key(0)), "ops"),
-    ))?;
+    )))?;
     names_ops_answer(&reason, at)?;
     ensure_eq!(
         (
@@ -1020,12 +1030,12 @@ fn a_message_naming_an_answered_key(_: &()) -> Outcome {
     let (id, at) = answered_by_ops(&world)?;
     world.host.advance(60);
     let sent = world.terminal.sent_to(&construct(1)).len();
-    let reason = refused(&world.engine.message_answering(
+    let reason = refused(&world.answered(world.engine.message_answering(
         &id,
         "2.3",
         None,
         &answering(Some(construct_key(0)), "ops"),
-    ))?;
+    )))?;
     names_ops_answer(&reason, at)?;
     ensure_eq!(
         world.terminal.sent_to(&construct(1)).len(),
@@ -1076,13 +1086,13 @@ fn two_answers_to_one_key_at_once(_: &()) -> Outcome {
         *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(answer);
         terminal.set_state(&construct(1), AgentState::Waiting);
     });
-    taken(&world.engine.retry_answering(
+    taken(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some(READ.into()),
         false,
         &answering(Some(construct_key(0)), "east/ops"),
-    ))?;
+    )))?;
     let second = second
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1123,13 +1133,13 @@ fn an_answer_not_taken_lets_its_claim_go(_: &()) -> Outcome {
     let (id, _) = asks_ops(&world, None)?;
     world.host.advance(10 * 60);
     world.terminal.set_state(&construct(1), AgentState::Working);
-    let reason = refused(&world.engine.retry_answering(
+    let reason = refused(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some("2.3".into()),
         false,
         &answering(Some(construct_key(0)), "ops"),
-    ))?;
+    )))?;
     ensure!(
         reason.contains("nothing was typed"),
         "the refusal says not that nothing was typed: {reason}"
@@ -1143,13 +1153,13 @@ fn an_answer_not_taken_lets_its_claim_go(_: &()) -> Outcome {
     world.terminal.set_state(&construct(1), AgentState::Waiting);
     world.host.advance(60);
     let at = world.host.now();
-    taken(&world.engine.retry_answering(
+    taken(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some(READ.into()),
         false,
         &answering(Some(construct_key(0)), "east/ops"),
-    ))?;
+    )))?;
     ensure_eq!(
         answer_on(&world, &id, &construct_key(0))?,
         Some(by_ops(Act::Retry, at, Some(construct_key(0)), true)),
@@ -1175,13 +1185,13 @@ fn an_answer_after_the_place_moved_on(_: &()) -> Outcome {
             .is_some_and(StageState::running),
         "code did not start"
     );
-    let reason = refused(&world.engine.retry_answering(
+    let reason = refused(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some("late".into()),
         false,
         &answering(Some(construct_key(0)), "ops"),
-    ))?;
+    )))?;
     ensure!(
         reason.contains("waits on no move of its caller's now"),
         "the refusal names not the move the place waits on now: {reason}"
@@ -1225,22 +1235,22 @@ fn a_second_stop_short_of_one_start(_: &()) -> Outcome {
         "stage/construct/1/ended-short/1",
         "the second stop-short's key"
     );
-    let reason = refused(&world.engine.retry_answering(
+    let reason = refused(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some("2.3".into()),
         false,
         &answering(Some(construct_key(0)), "ops"),
-    ))?;
+    )))?;
     names_ops_answer(&reason, at)?;
     let second = world.host.now();
-    taken(&world.engine.retry_answering(
+    taken(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some(READ.into()),
         false,
         &answering(Some(construct_key(1)), "east/ops"),
-    ))?;
+    )))?;
     ensure_eq!(
         answer_on(&world, &id, &construct_key(1))?,
         Some(by_ops(Act::Retry, second, Some(construct_key(1)), true)),
@@ -1253,12 +1263,12 @@ fn an_answer_with_no_key(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = asks_ops(&world, Some("0"))?;
     let at = world.host.now();
-    taken(&world.engine.retry(
+    taken(&world.answered(world.engine.retry(
         &id,
         Retry::Stage("construct".into()),
         Some(READ.into()),
         false,
-    ))?;
+    )))?;
     let prompt = world
         .prompt(&id, &construct(2))
         .ok_or("no fresh agent of construct")?;
@@ -1337,7 +1347,7 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
         .ok_or("the run's command names no recipient")?;
     ensure_eq!(by.as_str(), "east/ops", "the run's command's recipient");
     let at = world.host.now();
-    taken(&world.engine.retry_answering(
+    taken(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some(READ.into()),
@@ -1346,7 +1356,7 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
             key: Some(construct_key(0)),
             by: Some(by),
         },
-    ))?;
+    )))?;
     ensure_eq!(
         world.terminal.sent_to(&construct(1)).last().cloned(),
         Some(asked(READ)),
@@ -1366,13 +1376,13 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
         "the answer status gives on the stop-short"
     );
     world.host.advance(60);
-    let reason = refused(&world.engine.retry_answering(
+    let reason = refused(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
         Some("2.3".into()),
         false,
         &answering(Some(construct_key(0)), "pane-7"),
-    ))?;
+    )))?;
     names_ops_answer(&reason, at)?;
     world.engine().settle(None);
     ensure!(
@@ -1387,12 +1397,12 @@ fn a_retry_with_words_answers_a_hibernated_agent(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = patch_hibernated(&world, "one")?;
     world.host.advance(30 * 60);
-    taken(&world.engine().retry(
+    taken(&world.answered(world.engine().retry(
         &id,
         Retry::Stage("code".into()),
         Some("notes.md".into()),
         false,
-    ))?;
+    )))?;
     code_resumed(&world, &id, 1, "notes.md")
 }
 
@@ -1400,7 +1410,7 @@ fn a_message_to_a_hibernating_stage(_: &()) -> Outcome {
     use super::hibernation::{hibernated_talk, resumed_as, talk_resumed};
     let world = World::new();
     let (id, _) = hibernated_talk(&world, "one")?;
-    match world.engine().message(&id, "go on", None) {
+    match world.answered(world.engine().message(&id, "go on", None)) {
         Answer::Acted {
             act: Act::Message,
             status: Some(_),
@@ -1423,7 +1433,7 @@ fn a_retry_of_a_hibernating_conversation(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = hibernated_talk(&world, "one")?;
     let carries = world.agent.log.count("carry");
-    taken(&world.engine().retry(&id, Retry::Current, None, false))?;
+    taken(&world.answered(world.engine().retry(&id, Retry::Current, None, false)))?;
     let start = start_now(&world, &id, "talk")?;
     ensure_eq!(
         (
@@ -1466,7 +1476,7 @@ fn a_hibernating_conversation_stopped(_: &()) -> Outcome {
         world.terminal.log.count("open"),
         world.terminal.sent_to(&talk_of("one", 1)).len(),
     );
-    let reason = refused(&world.engine().message(&id, "go on", None))?;
+    let reason = refused(&world.answered(world.engine().message(&id, "go on", None)))?;
     ensure!(
         reason.contains(&id.to_string()) && reason.contains("no live agent"),
         "the message's refusal names not the place's want of a live agent: {reason}"

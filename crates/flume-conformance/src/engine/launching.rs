@@ -360,8 +360,11 @@ fn a_place_held_with_no_address(_: &()) -> Outcome {
         .git
         .set_origin_url(REPOSITORY, "git@github.com:acme/acme.git");
     if let Some(reason) = world
-        .engine
-        .retry(&id, Retry::Stage("code".into()), None, false)
+        .answered(
+            world
+                .engine
+                .retry(&id, Retry::Stage("code".into()), None, false),
+        )
         .refusal()
     {
         return Err(format!("the retry was refused: {reason}"));
@@ -772,8 +775,11 @@ fn a_retry_readies_at_the_launchs_revision(_: &()) -> Outcome {
         .set_readiness(REPOSITORY, &[("toolchain", true, "installed")]);
     let id = World::id("change", "plan");
     if let Some(reason) = world
-        .engine
-        .retry(&id, Retry::Stage("construct".into()), None, false)
+        .answered(
+            world
+                .engine
+                .retry(&id, Retry::Stage("construct".into()), None, false),
+        )
         .refusal()
     {
         return Err(format!("the retry was refused: {reason}"));
@@ -1543,7 +1549,7 @@ fn a_role_and_a_reader_beside_it(_: &()) -> Outcome {
     ensure!(held.refusal().is_none(), "the hold: {held:?}");
     super::settling::deliver_fix(&world, &id);
     world.settle(&id);
-    let retried = world.engine.retry(&id, Retry::Submission, None, false);
+    let retried = world.answered(world.engine.retry(&id, Retry::Submission, None, false));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     ensure_eq!(

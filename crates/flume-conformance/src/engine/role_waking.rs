@@ -2617,14 +2617,14 @@ fn retry_in_the_pane(world: &World, id: &PlaceId) -> Outcome {
     let engine = world.engine();
     let by = engine.recipient(None).ok().flatten();
     let key = super::caller_acts::construct_key(0);
-    match engine
-        .retry_answering(
+    match world
+        .answered(engine.retry_answering(
             id,
             Retry::Stage("construct".into()),
             Some("the first".into()),
             false,
             &Answering { key: Some(key), by },
-        )
+        ))
         .refusal()
     {
         Some(reason) => Err(format!("the retry was refused: {reason}")),

@@ -146,12 +146,20 @@ pub enum EffectAct {
     },
     /// End a start's agent.
     Close { stage: String, start: u32 },
-    /// Hand words to a start's agent kept open, for the end whose key it
-    /// names, if any.
+    /// Hand `words` to a start's agent, given at `at` and handed by
+    /// `until`, by the profile's take where `offered`; an answer to the
+    /// stop-short whose end's key `end` names, recorded as `answer` once
+    /// received, where it answers one.
     Hand {
         stage: String,
         start: u32,
         end: Option<String>,
+        words: String,
+        at: Seconds,
+        until: Seconds,
+        offered: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        answer: Option<AnswerHeld>,
     },
     /// Submit the place to the merge queue, its submit's number.
     Submit { submit: u32 },

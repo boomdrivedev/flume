@@ -557,11 +557,12 @@ fn run_through(host: &Host) -> Vec<(i32, String)> {
     let repository = host.repository.dir.to_string_lossy().into_owned();
     let folded = |path: &str| path.trim_start_matches('/').replace('/', "%");
     let plain = |ran: Ran| {
+        // The repository's path first: the scratch's root may begin it.
         let text = ran
             .text
+            .replace(&repository, "<repository>")
             .replace(&root, "<scratch>")
-            .replace(&folded(&root), "<scratch>")
-            .replace(&repository, "<repository>");
+            .replace(&folded(&root), "<scratch>");
         (ran.code, without_numbers(&text))
     };
     let mut answers = vec![plain(host.launch(&[]))];

@@ -415,7 +415,7 @@ fn asking_own_work_a_tell_refuse_a_callers_hibernate(_: &()) -> Outcome {
         });
         *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((answer, mark));
     });
-    taken(&world.engine().message(&id, "go on", None))?;
+    taken(&world.answered(world.engine().message(&id, "go on", None)))?;
     let (answer, mark) = during
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -570,7 +570,7 @@ fn asking_own_work_a_tell_hold_a_settle_off(_: &()) -> Outcome {
     world.host.at_next_sleep(move || {
         other.settle(Some(&place));
     });
-    taken(&world.engine().message(&id, "go on", None))?;
+    taken(&world.answered(world.engine().message(&id, "go on", None)))?;
     ensure_eq!(
         (world.stage_state(&id, "talk"), closed(&world).len()),
         (Some(StageState::Begun), 0),
@@ -1092,7 +1092,7 @@ fn forty_days_hibernated(_: &()) -> Outcome {
     world
         .agent
         .carry_to(FakeAgent::LOGIN, Carry::No { why: gone.into() });
-    taken(&world.engine().message(&id, "carry on", None))?;
+    taken(&world.answered(world.engine().message(&id, "carry on", None)))?;
     afresh_after_hibernated(&world, &id, 2, Some("carry on"), gone)?;
     let agent = world.status(&id)?.agent.ok_or("status gives no agent")?;
     ensure_eq!(
@@ -1154,7 +1154,7 @@ fn a_message_next_morning(_: &()) -> Outcome {
     world.settle(&id);
     hibernating(&world, &id, at, HibernatedBy::Idle, 1)?;
     world.host.advance(14 * HOUR);
-    let answered = world.engine().message(&id, "where were we?", None);
+    let answered = world.answered(world.engine().message(&id, "where were we?", None));
     match &answered {
         Answer::Acted {
             act: Act::Message,
@@ -1257,9 +1257,11 @@ fn the_answer_three_hours_later(_: &()) -> Outcome {
         by: Some("ops".into()),
     };
     taken(
-        &world
-            .engine()
-            .message_answering(&id, "use notes.md", None, &answering),
+        &world.answered(
+            world
+                .engine()
+                .message_answering(&id, "use notes.md", None, &answering),
+        ),
     )?;
     let held = world.held(&id).ok_or("no held state")?;
     let answer = held
@@ -1351,7 +1353,7 @@ fn working_past_its_limit_from_the_resume(_: &()) -> Outcome {
 fn hibernating_again(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = hibernated_talk(&world, "one")?;
-    taken(&world.engine().message(&id, "go on", None))?;
+    taken(&world.answered(world.engine().message(&id, "go on", None)))?;
     let first = talk_resumed("one", 1, 1);
     world.settle(&id);
     ensure_eq!(
@@ -1381,7 +1383,7 @@ fn hibernating_again(_: &()) -> Outcome {
         "talk's first resume's agent was not closed: {:?}",
         closed(&world)
     );
-    taken(&world.engine().message(&id, "and now?", None))?;
+    taken(&world.answered(world.engine().message(&id, "and now?", None)))?;
     resumed_as(
         &world,
         &id,
@@ -1421,7 +1423,7 @@ fn spent_after_a_resume(_: &()) -> Outcome {
     let id = world.patching("one")?;
     taken(&world.engine().hibernate(&id, false))?;
     world.host.advance(HOUR);
-    taken(&world.engine().message(&id, "use notes.md", None))?;
+    taken(&world.answered(world.engine().message(&id, "use notes.md", None)))?;
     let resumed = Identity {
         resume: 1,
         ..patch_code("one", 1)
@@ -1697,7 +1699,7 @@ fn a_hibernated_agent_waiting_on_its_answer(_: &()) -> Outcome {
         (Some(StageState::EndedShort), opens, 0),
         "talk, the agents opened and the message's hand-overs once messaged"
     );
-    taken(&world.engine().message(&id, "Ship it.", None))?;
+    taken(&world.answered(world.engine().message(&id, "Ship it.", None)))?;
     let start = start_now(&world, &id, "talk")?;
     ensure_eq!(
         start.resumes.last().map(|resume| resume.by),

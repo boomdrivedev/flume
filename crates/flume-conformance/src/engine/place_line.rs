@@ -196,7 +196,7 @@ fn a_fix_at_its_second_start(_: &()) -> Outcome {
         stopped.refusal().is_none(),
         "the stop was refused: {stopped:?}"
     );
-    let retried = world.engine.retry(&id, Retry::Current, None, false);
+    let retried = world.answered(world.engine.retry(&id, Retry::Current, None, false));
     ensure!(
         retried.refusal().is_none(),
         "the retry was refused: {retried:?}"

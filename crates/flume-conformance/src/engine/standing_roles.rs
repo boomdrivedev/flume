@@ -527,7 +527,7 @@ fn a_retry(_: &()) -> Outcome {
     world.host.advance(600);
     let main = world.git.commit(REPOSITORY, "main", &["ops.rs"]);
     let blueprints = world.git.commit(BLUEPRINTS, "main", &["design.md"]);
-    taken(&world.engine().retry(&id, Retry::Current, None, false))?;
+    taken(&world.answered(world.engine().retry(&id, Retry::Current, None, false)))?;
     let held = world.held(&id).ok_or("no place")?;
     let start = held.stages[0].start.as_ref().ok_or("no start")?;
     ensure_eq!(start.identity, talk_of(2), "the retry's fresh start");
@@ -847,7 +847,7 @@ fn two_places_launched_and_the_role_asleep(_: &()) -> Outcome {
         "the resume's prompt: {}",
         start.prompt.text
     );
-    taken(&world.engine().message(&chore, "The release notes.", None))?;
+    taken(&world.answered(world.engine().message(&chore, "The release notes.", None)))?;
     talk_hibernates(&world, &id)?;
     // The host's room is held by the chore's agent while the fix
     // delivers, so the talk's resume waits for room until the chore

@@ -982,9 +982,12 @@ fn a_reserved_key_after_the_launch(_: &()) -> Outcome {
         "the refusal: {refusal}"
     );
     world.host.set_every_agent(Settings::default());
-    let answer = world
-        .engine()
-        .retry(&id, Retry::Stage("verify".into()), None, false);
+    let answer = world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("verify".into()),
+        None,
+        false,
+    ));
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     opened(&world, &World::identity("change", "plan", "verify", 1))?;
     Ok(())

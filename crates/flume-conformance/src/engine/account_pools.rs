@@ -665,17 +665,21 @@ fn s81_a_pool_with_no_account_of_the_stages_program(_: &()) -> Outcome {
         host(&world)?.queue.is_empty(),
         "the refused review is in the queue"
     );
-    let retried = refused(
-        &world
-            .engine()
-            .retry(&id, Retry::Stage("review".into()), None, false),
-    )?;
+    let retried = refused(&world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("review".into()),
+        None,
+        false,
+    )))?;
     names_the_pool(&retried, "review", "other")?;
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
     pool(&world, "work", Strategy::FillFirst, with_other);
-    let answer = world
-        .engine()
-        .retry(&id, Retry::Stage("review".into()), None, false);
+    let answer = world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("review".into()),
+        None,
+        false,
+    ));
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     ensure_eq!(
         chosen(&world, &id, "review"),
@@ -1332,9 +1336,12 @@ fn a_document_written_before(_: &()) -> Outcome {
         "agent-2",
         vec![before.clone()],
     );
-    let answer = world
-        .engine()
-        .retry(&id, Retry::Stage("code".into()), None, false);
+    let answer = world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("code".into()),
+        None,
+        false,
+    ));
     ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
     ensure_eq!(
         chosen(&world, &id, "code"),
@@ -2999,12 +3006,12 @@ fn a_stage_moved_off_a_threshold(_: &()) -> Outcome {
         world.engine().stop(&id, false).refusal().is_none(),
         "the stop of the asking agent was refused"
     );
-    let retried = world.engine().retry(
+    let retried = world.answered(world.engine().retry(
         &id,
         Retry::Stage("code".into()),
         Some("fix.rs".into()),
         false,
-    );
+    ));
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
     ensure_eq!(
         account_of(&world, &id, "code"),

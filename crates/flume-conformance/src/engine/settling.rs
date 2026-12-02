@@ -451,9 +451,12 @@ fn s7_two_held_places(_: &()) -> Outcome {
         ids.push(id);
     }
     ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
-    let answer = world
-        .engine
-        .retry(&ids[0], Retry::Stage("code".into()), None, false);
+    let answer = world.answered(world.engine.retry(
+        &ids[0],
+        Retry::Stage("code".into()),
+        None,
+        false,
+    ));
     ensure!(
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"
@@ -477,7 +480,7 @@ fn s7_two_held_places(_: &()) -> Outcome {
         "the first place's verify once its code delivered"
     );
     let opened = world.terminal.log.count("open");
-    let answer = world.engine.retry(&ids[0], Retry::Submission, None, false);
+    let answer = world.answered(world.engine.retry(&ids[0], Retry::Submission, None, false));
     ensure!(
         answer.refusal().is_none(),
         "the submission's retry was refused: {answer:?}"
@@ -626,9 +629,12 @@ fn opened_and_sent_under_a_watch(_: &()) -> Outcome {
         stopped.refusal().is_none(),
         "the stop was refused: {stopped:?}"
     );
-    let retried = world
-        .engine()
-        .retry(&id, Retry::Stage("code".into()), None, false);
+    let retried = world.answered(world.engine().retry(
+        &id,
+        Retry::Stage("code".into()),
+        None,
+        false,
+    ));
     ensure!(
         retried.refusal().is_none(),
         "the retry was refused: {retried:?}"
@@ -1131,9 +1137,12 @@ fn a_branch_passed_over(_: &()) -> Outcome {
     let other = "bolt/a-run-compiles-through-a-shared-cache";
     world.queue.refuse_branch(REPOSITORY, other, REFUSED);
     world.queue.plan_submits(vec![Plan::Hold]);
-    let released = world
-        .engine
-        .retry(&id, flume_core::Retry::Submission, None, false);
+    let released = world.answered(world.engine.retry(
+        &id,
+        flume_core::Retry::Submission,
+        None,
+        false,
+    ));
     if let Some(reason) = released.refusal() {
         return Err(format!("the submission's retry was refused: {reason}"));
     }
@@ -2196,9 +2205,12 @@ fn a_retry_past_a_held_landing(_: &()) -> Outcome {
     ensure!(held.submission.landing_refused, "no held landing's wait");
     let first = held.submission.id.clone().ok_or("no submission")?;
     let words = "take the token out of src/config.rs";
-    let retried = world
-        .engine
-        .retry(&id, Retry::Stage("code".into()), Some(words.into()), false);
+    let retried = world.answered(world.engine.retry(
+        &id,
+        Retry::Stage("code".into()),
+        Some(words.into()),
+        false,
+    ));
     if let Some(reason) = retried.refusal() {
         return Err(format!("the retry was refused: {reason}"));
     }
@@ -2289,10 +2301,11 @@ fn a_base_places_held_submission(_: &()) -> Outcome {
         words: FORGE.into(),
         recorded: false,
     }]);
-    match world
-        .engine()
-        .retry(&spring, Retry::Submission, None, false)
-    {
+    match world.answered(
+        world
+            .engine()
+            .retry(&spring, Retry::Submission, None, false),
+    ) {
         flume_core::Answer::Acted { .. } => {}
         other => return Err(format!("the retry answered {other:?}")),
     }
