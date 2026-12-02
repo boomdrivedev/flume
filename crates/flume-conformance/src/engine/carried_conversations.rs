@@ -577,7 +577,7 @@ fn accounts_that_share_nothing(_: &()) -> Outcome {
     ensure!(
         conversation.from == 1
             && !conversation.carried
-            && why.contains("CLAUDE_CONFIG_DIR")
+            && why.contains("AGENT_CONFIG_DIR")
             && !why.contains('/'),
         "the fresh start's conversation does not say it stayed and why, by the variable's name alone: {conversation:?}"
     );
@@ -1124,7 +1124,7 @@ pub const LOST_WORDS: &str = "The stage's earlier agent was lost, and its conver
 /// A profile's words where a lost start's transcript cannot be read,
 /// naming the variable and no path (179, S115; core.30).
 const UNREADABLE: &str =
-    "the lost start's transcript cannot be read under its configuration home (`CLAUDE_CONFIG_DIR`)";
+    "the lost start's transcript cannot be read under its configuration home (`AGENT_CONFIG_DIR`)";
 
 /// The talk start `start` carries the conversation of talk's start 1,
 /// lost, resuming `s-1` under `account` of `work`.
@@ -1366,7 +1366,7 @@ fn s114_a_lost_talk_whose_account_is_spent(_: &()) -> Outcome {
         .and_then(|conversation| conversation.why.clone())
         .unwrap_or_default();
     ensure!(
-        why.contains("CLAUDE_CONFIG_DIR") && !why.contains('/'),
+        why.contains("AGENT_CONFIG_DIR") && !why.contains('/'),
         "the conversation does not say why it stayed by the variable's name alone: {why}"
     );
     afresh_after_lost(&world, &start, UNREACHED, Some("go on"))?;
@@ -1641,7 +1641,7 @@ fn a_session_that_cannot_be_read(_: &()) -> Outcome {
     carries_to(&world, "work-1");
     let id = talking(&world)?;
     lost_with_host(&world, &id)?;
-    let what = "the sessions of the configuration home `CLAUDE_CONFIG_DIR` names could not be read";
+    let what = "the sessions of the configuration home `AGENT_CONFIG_DIR` names could not be read";
     world.agent.live_unknown("s-1", what);
     retry_talk(&world, &id, None, false)?;
     world.settle(&id);

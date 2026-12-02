@@ -42,7 +42,7 @@ pub fn isolate() {
 /// The git environment every test process runs under: no system or
 /// global configuration, no credential helper, no prompt, and the tests'
 /// own identity. A program a terminal starts with the login environment
-/// alone, as Rex's blocks are, is given it by that environment.
+/// alone, as a terminal's blocks are, is given it by that environment.
 pub const GIT_ISOLATED: [(&str, &str); 13] = [
     ("GIT_CONFIG_NOSYSTEM", "1"),
     ("GIT_CONFIG_GLOBAL", "/dev/null"),

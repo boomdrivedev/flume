@@ -330,6 +330,16 @@ fn the_schema_refuses_what_no_event_may_carry() {
         "a decline of no host"
     );
 
+    // A standing role's checkout is named by its folder's name alone,
+    // never a path (a-tools-store-holds-no-repository-content).
+    let mut moved = read("CheckoutsMoved.schema.json")["examples"][0].clone();
+    assert_eq!(fails("CheckoutsMoved", &moved), Vec::<String>::new());
+    moved["checkouts"][0]["folder"] = json!("/Users/a/places/ops/blueprints");
+    assert!(
+        !fails("CheckoutsMoved", &moved).is_empty(),
+        "a checkout's folder named by a path"
+    );
+
     // A repository is named by its `owner/name`, or its id, never a
     // path (the `drive-store-schema` delta).
     let mut asked = read("LaunchAsked.schema.json")["examples"][0].clone();

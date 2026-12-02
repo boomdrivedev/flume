@@ -289,9 +289,10 @@ impl Host {
         let mut command = Command::new(env!("CARGO_BIN_EXE_flume"));
         command.current_dir(&self.repository.dir);
         for (name, _) in std::env::vars() {
-            if ["FLUME_", "HERDR_", "REX_", "OTEL_", "TRACEPARENT"]
+            if ["FLUME_", "OTEL_", "TRACEPARENT"]
                 .iter()
                 .any(|prefix| name.starts_with(prefix))
+                || flume::profiles::caller_variables().any(|variable| variable == name)
             {
                 command.env_remove(name);
             }

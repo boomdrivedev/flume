@@ -266,7 +266,11 @@ fn place_status() -> PlaceStatus {
             answers: vec![SessionAnswer {
                 question: Some("which design?".into()),
                 answer: answered(),
-            }], hibernates: false, hibernate_after: None, hibernated: None, resumes: vec![],
+            }],
+            hibernates: false,
+            hibernate_after: None,
+            hibernated: None,
+            resumes: vec![],
         }],
         current: Some("code".into()),
         agent: Some(AgentStatus {
@@ -400,7 +404,7 @@ fn place_status() -> PlaceStatus {
                 started: 90,
             }],
             unread: Some(
-                "the sessions of the configuration home `CLAUDE_CONFIG_DIR` names could not be read"
+                "the sessions of the configuration home `AGENT_CONFIG_DIR` names could not be read"
                     .into(),
             ),
             since: Some(95),

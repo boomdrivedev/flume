@@ -1494,7 +1494,7 @@ pub fn fill_first_at_homes(world: &World) {
 /// The fake agent's words where an account's configuration home does not
 /// reach a stopped start's conversation, as a profile gives them (179;
 /// core.30).
-pub const UNREACHED: &str = "the chosen account's configuration home (`CLAUDE_CONFIG_DIR`) does not reach its conversation: its `projects` folder is not the stopped account's";
+pub const UNREACHED: &str = "the chosen account's configuration home (`AGENT_CONFIG_DIR`) does not reach its conversation: its `projects` folder is not the stopped account's";
 
 /// A fill-first pool `work` of `work-1` and `work-2`, the host's own.
 fn fill_first(world: &World) {

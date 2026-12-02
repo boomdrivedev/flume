@@ -539,88 +539,126 @@ async fn run_lane(
     stop: CancellationToken,
 ) {
     let running = Arc::new(std::sync::Mutex::new(BTreeSet::<String>::new()));
+    // The items taken while this task waited for the host's turn, run in
+    // order once it has it.
+    let mut waiting: std::collections::VecDeque<Inbox> = std::collections::VecDeque::new();
+    let mut open = true;
     loop {
-        let taken = tokio::select! {
-            _ = stop.cancelled() => break,
-            taken = inbox.recv() => match taken {
-                Some(taken) => taken,
-                None => break,
+        let taken = match waiting.pop_front() {
+            Some(taken) => taken,
+            None => tokio::select! {
+                _ = stop.cancelled() => break,
+                taken = inbox.recv() => match taken {
+                    Some(taken) => taken,
+                    None => break,
+                },
             },
         };
         // Another task's make of this place runs under the host's turn
-        // that task holds; every other item takes its own.
+        // that task holds; every other item takes its own. While this task
+        // waits for its turn, behind a writer that waits on the act holding
+        // the turn, a make that act waits on runs at once, so neither waits
+        // on the other.
         let _turn = match &taken {
             Inbox::Made(_) => None,
-            _ => Some(host.read().await),
+            _ => {
+                let turn = host.read();
+                tokio::pin!(turn);
+                loop {
+                    tokio::select! {
+                        biased;
+                        guard = &mut turn => break Some(guard),
+                        _ = stop.cancelled() => return,
+                        next = inbox.recv(), if open => match next {
+                            Some(Inbox::Made(work)) => {
+                                let _sent = Sent(tasks.clone());
+                                let _ = tokio::task::spawn_blocking(work).await;
+                            }
+                            Some(other) => waiting.push_back(other),
+                            None => open = false,
+                        },
+                    }
+                }
+            }
         };
         // The signals the item's commits hand flume's telemetry are sent
         // once it ran, apart from the place's task, so no send holds the
         // place up.
         let _sent = Sent(tasks.clone());
-        match taken {
-            Inbox::Made(work) => {
-                let _ = tokio::task::spawn_blocking(work).await;
-            }
-            Inbox::Work(work, answer) => {
-                let line = tokio::task::spawn_blocking(work)
-                    .await
-                    .unwrap_or_else(|_| stopped());
-                let _ = answer.send(line);
-            }
-            Inbox::Changed => {
-                changed.store(false, std::sync::atomic::Ordering::SeqCst);
-                let reacting = machine.clone();
-                let at = place.clone();
-                let open = tokio::task::spawn_blocking(move || reacting.react(&at))
-                    .await
-                    .unwrap_or_default();
-                for key in open {
-                    let fresh = running
+        // A stop ends the item at once, its blocking call left to end on
+        // its own, which a restart runs again, so no stop waits on it
+        // (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
+        let item = async {
+            match taken {
+                Inbox::Made(work) => {
+                    let _ = tokio::task::spawn_blocking(work).await;
+                }
+                Inbox::Work(work, answer) => {
+                    let line = tokio::task::spawn_blocking(work)
+                        .await
+                        .unwrap_or_else(|_| stopped());
+                    let _ = answer.send(line);
+                }
+                Inbox::Changed => {
+                    changed.store(false, std::sync::atomic::Ordering::SeqCst);
+                    let reacting = machine.clone();
+                    let at = place.clone();
+                    let open = tokio::task::spawn_blocking(move || reacting.react(&at))
+                        .await
+                        .unwrap_or_default();
+                    for key in open {
+                        let fresh = running
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .insert(key.clone());
+                        if !fresh {
+                            continue;
+                        }
+                        let (machine, at, me, running) =
+                            (machine.clone(), place.clone(), me.clone(), running.clone());
+                        // Each effect's task holds a child of the place's token,
+                        // so a stop ends it without waiting on its blocking call,
+                        // which a restart runs again
+                        // (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
+                        let token = stop.child_token();
+                        tasks.spawn(async move {
+                            let ran_key = key.clone();
+                            let ran = tokio::task::spawn_blocking(move || {
+                                machine.run_effect(&at, &ran_key)
+                            });
+                            let outcome = tokio::select! {
+                                _ = token.cancelled() => return,
+                                ran = ran => ran.ok().flatten(),
+                            };
+                            match outcome {
+                                Some(outcome) => {
+                                    let _ = me.send(Inbox::Concluded(key, outcome));
+                                }
+                                None => {
+                                    running
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                        .remove(&key);
+                                }
+                            }
+                        });
+                    }
+                }
+                Inbox::Concluded(key, outcome) => {
+                    let concluding = machine.clone();
+                    let at = place.clone();
+                    let _ = tokio::task::spawn_blocking(move || concluding.conclude(&at, outcome))
+                        .await;
+                    running
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .insert(key.clone());
-                    if !fresh {
-                        continue;
-                    }
-                    let (machine, at, me, running) =
-                        (machine.clone(), place.clone(), me.clone(), running.clone());
-                    // Each effect's task holds a child of the place's token,
-                    // so a stop ends it without waiting on its blocking call,
-                    // which a restart runs again
-                    // (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
-                    let token = stop.child_token();
-                    tasks.spawn(async move {
-                        let ran_key = key.clone();
-                        let ran =
-                            tokio::task::spawn_blocking(move || machine.run_effect(&at, &ran_key));
-                        let outcome = tokio::select! {
-                            _ = token.cancelled() => return,
-                            ran = ran => ran.ok().flatten(),
-                        };
-                        match outcome {
-                            Some(outcome) => {
-                                let _ = me.send(Inbox::Concluded(key, outcome));
-                            }
-                            None => {
-                                running
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .remove(&key);
-                            }
-                        }
-                    });
+                        .remove(&key);
                 }
             }
-            Inbox::Concluded(key, outcome) => {
-                let concluding = machine.clone();
-                let at = place.clone();
-                let _ =
-                    tokio::task::spawn_blocking(move || concluding.conclude(&at, outcome)).await;
-                running
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .remove(&key);
-            }
+        };
+        tokio::select! {
+            _ = stop.cancelled() => break,
+            () = item => {}
         }
     }
 }
@@ -808,9 +846,16 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         say("stopped");
         Ok(())
     });
+    // A blocking call an act or an effect still runs is not waited on for
+    // longer than this: a restart runs it again.
+    runtime.shutdown_timeout(STOP_WITHIN);
     let _ = std::fs::remove_file(&socket);
     ran
 }
+
+/// How long flume host waits, once stopped, for the blocking calls its
+/// acts and effects still run.
+const STOP_WITHIN: Duration = Duration::from_secs(5);
 
 #[cfg(test)]
 mod tests {

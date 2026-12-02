@@ -269,10 +269,15 @@ fn client_id(path: &Path) -> Result<String, String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|error| format!("no client id could be made: {error}"))?;
     let made: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    let beside = path.with_extension("new");
-    std::fs::write(&beside, format!("{made}\n"))
-        .and_then(|()| std::fs::rename(&beside, path))
-        .map_err(|error| format!("its client id could not be kept: {error}"))?;
+    // Written whole beside it and moved over it, so a reader finds the id
+    // whole or none.
+    let folder = path.parent().unwrap_or_else(|| Path::new("."));
+    let kept = tempfile::NamedTempFile::new_in(folder).and_then(|mut file| {
+        std::io::Write::write_all(&mut file, format!("{made}\n").as_bytes())?;
+        file.persist(path).map_err(|error| error.error)?;
+        Ok(())
+    });
+    kept.map_err(|error| format!("its client id could not be kept: {error}"))?;
     Ok(made)
 }
 

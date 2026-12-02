@@ -471,13 +471,16 @@ impl Engine {
                 .find(|(_, effect)| matches!(effect.act, EffectAct::Submit { .. }))
                 .map(|(key, _)| key.clone())
         });
+        // The merge queue's answer ends the submit begun, and is committed
+        // once: with no submit open, as where another run already ended
+        // it, nothing is committed.
         match effect {
             Some(key) => {
                 self.end_effect(id, &key, record, vec![]);
             }
-            None => {
-                self.act_on(id, |_| ((), vec![record]));
-            }
+            None => self.log(&format!(
+                "the merge queue's answer to the submit of {id} names no submit open, and is not recorded"
+            )),
         }
     }
 

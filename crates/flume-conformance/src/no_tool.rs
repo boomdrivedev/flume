@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 /// The tools' names, spelled in pieces so this file names none of them.
-pub fn words() -> [String; 8] {
+pub fn words() -> [String; 9] {
     [
         ["w", "t"].concat(),
         ["work", "trunk"].concat(),
@@ -14,6 +14,7 @@ pub fn words() -> [String; 8] {
         ["slu", "ice"].concat(),
         ["ghost", "ty"].concat(),
         ["osa", "script"].concat(),
+        ["r", "ex"].concat(),
     ]
 }
 
@@ -25,13 +26,15 @@ pub fn in_profiles(path: &Path) -> bool {
         || path.file_stem().is_some_and(|stem| stem == "profiles")
 }
 
-/// Each tool's name `text` holds as a word, with its line.
+/// Each tool's name `text` holds as a word, with its line: a word of
+/// letters and digits, so a variable's name joined by `_` names each of
+/// its words.
 pub fn hits(text: &str) -> Vec<(usize, String)> {
     let words = words();
     let mut found = vec![];
     for (number, line) in text.lines().enumerate() {
         let lower = line.to_lowercase();
-        for token in lower.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        for token in lower.split(|c: char| !c.is_ascii_alphanumeric()) {
             if words.iter().any(|word| word == token) {
                 found.push((number + 1, token.to_string()));
             }
@@ -40,7 +43,12 @@ pub fn hits(text: &str) -> Vec<(usize, String)> {
     found
 }
 
-/// Every Rust source under `root`, `target` aside.
+/// The kinds of file a crate's code and its data are in: its Rust, its
+/// JSON and its scripts. A manifest is not read: it names the targets and
+/// the crates its build needs, a profile's stand-in among them.
+const READ: [&str; 3] = ["rs", "json", "sh"];
+
+/// Every source under `root` of a kind [`READ`] names, `target` aside.
 pub fn sources(root: &Path) -> Vec<PathBuf> {
     let mut found = vec![];
     let mut todo = vec![root.to_path_buf()];
@@ -54,7 +62,10 @@ pub fn sources(root: &Path) -> Vec<PathBuf> {
                 if path.file_name().is_some_and(|name| name != "target") {
                     todo.push(path);
                 }
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
+            } else if path
+                .extension()
+                .is_some_and(|extension| READ.iter().any(|read| extension == *read))
+            {
                 found.push(path);
             }
         }
@@ -90,7 +101,12 @@ mod tests {
             hits(&format!("// the {}'s", name.to_uppercase())),
             vec![(1, name.clone())]
         );
-        assert!(hits(&format!("{name}_queue and x{name}")).is_empty());
+        assert!(hits(&format!("x{name} and {name}x")).is_empty());
+        assert_eq!(
+            hits(&format!("{}_PANE_ID", name.to_uppercase())),
+            vec![(1, name.clone())],
+            "a variable's name joined by `_`"
+        );
         let short = words()[0].clone();
         assert_eq!(hits(&format!("a\n{short}-switch")), vec![(2, short)]);
     }

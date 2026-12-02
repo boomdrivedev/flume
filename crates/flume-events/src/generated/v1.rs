@@ -709,6 +709,7 @@ pub struct CheckoutHeld {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub base_from: ::std::option::Option<::std::string::String>,
     pub binding: Digest,
+    ///The checkout's folder under its place, by its name alone, never a path.
     pub folder: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub moved_at: ::std::option::Option<Seconds>,

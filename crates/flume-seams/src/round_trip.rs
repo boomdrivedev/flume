@@ -1782,7 +1782,7 @@ fn a_wait_on_a_live_session() {
         words: None,
         carry: None,
         live: vec![],
-        live_unread: Some("the sessions under CLAUDE_CONFIG_DIR cannot be read".into()),
+        live_unread: Some("the sessions under AGENT_CONFIG_DIR cannot be read".into()),
     };
     round_trips(unread.clone());
     assert!(serde_json::to_value(&unread)
@@ -2351,7 +2351,7 @@ fn a_profile_that_reads_no_running_session() {
         }]),
         Live::None,
         Live::Unknown {
-            what: "the sessions under CLAUDE_CONFIG_DIR cannot be read".into(),
+            what: "the sessions under AGENT_CONFIG_DIR cannot be read".into(),
         },
     ] {
         round_trips(live);
@@ -4931,7 +4931,7 @@ fn the_agent_seams_answers() {
         session: "4e3c05c8-51c4-4449-8577-4f7038e394bf".into(),
     });
     round_trips(Carry::No {
-        why: "the chosen account's configuration home (`CLAUDE_CONFIG_DIR`) does not reach \
+        why: "the chosen account's configuration home (`AGENT_CONFIG_DIR`) does not reach \
               its conversation"
             .into(),
     });

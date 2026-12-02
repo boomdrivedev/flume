@@ -143,7 +143,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_carried_agent,
         },
         Scenario {
-            name: "status: a place whose code start 2 started afresh because work-2's CLAUDE_CONFIG_DIR does not reach start 1's conversation gives the agent's conversation from start 1, not carried, and why by the variable's name and no path, and the move not carried",
+            name: "status: a place whose code start 2 started afresh because work-2's AGENT_CONFIG_DIR does not reach start 1's conversation gives the agent's conversation from start 1, not carried, and why by the variable's name and no path, and the move not carried",
             cites: &["56", "S55", "179"],
             run: a_conversation_that_stayed,
         },
@@ -2167,7 +2167,7 @@ fn a_conversation_that_stayed(_: &()) -> Outcome {
         "the agent's conversation in the JSON form"
     );
     ensure!(
-        UNREACHED.contains("CLAUDE_CONFIG_DIR") && !UNREACHED.contains('/'),
+        UNREACHED.contains("AGENT_CONFIG_DIR") && !UNREACHED.contains('/'),
         "the why names no variable or names a path"
     );
     ensure_eq!(
@@ -3445,7 +3445,7 @@ fn a_resume_not_carried_in_status(_: &()) -> Outcome {
     );
     let json = serde_json::to_string(&status).map_err(|error| error.to_string())?;
     ensure!(
-        !json.contains("/homes/") && !json.contains("CLAUDE_CONFIG_DIR="),
+        !json.contains("/homes/") && !json.contains("AGENT_CONFIG_DIR="),
         "status names a path: {json}"
     );
     Ok(())

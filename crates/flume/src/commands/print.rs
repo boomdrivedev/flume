@@ -3022,11 +3022,11 @@ mod tests {
     }
 
     /// An agent whose layer `layer` gave the effort `word`, none where it
-    /// is none, on an account whose `env` names `CLAUDE_CODE_EFFORT_LEVEL`
+    /// is none, on an account whose `env` names `AGENT_EFFORT_LEVEL`
     /// where `outranked`, as the core gives it: the variable by its name
     /// alone (56, 197; core.30).
     fn with_effort(word: Option<&str>, layer: Layer, outranked: bool) -> AgentStatus {
-        let variable = "CLAUDE_CODE_EFFORT_LEVEL";
+        let variable = "AGENT_EFFORT_LEVEL";
         let mut from = BTreeMap::new();
         let mut env = BTreeMap::new();
         if outranked {
@@ -3101,13 +3101,13 @@ mod tests {
         let agent = with_effort(Some("high"), Layer::HostKind, true);
         assert_eq!(
             agent_line(&agent),
-            "  agent flume:r:fix--one:code:1 (agent): working, at the effort high (from host-kind) passed as high, not read back; the account's CLAUDE_CODE_EFFORT_LEVEL outranks it"
+            "  agent flume:r:fix--one:code:1 (agent): working, at the effort high (from host-kind) passed as high, not read back; the account's AGENT_EFFORT_LEVEL outranks it"
         );
         assert_eq!(
             agent_lines(&agent, "work", "fix")[2..],
             [
                 "    effort = high (from host-kind)",
-                "    env.CLAUDE_CODE_EFFORT_LEVEL = <set> (from account)",
+                "    env.AGENT_EFFORT_LEVEL = <set> (from account)",
             ]
         );
     }
@@ -3123,7 +3123,7 @@ mod tests {
         );
         assert_eq!(
             agent_lines(&agent, "work", "fix")[2..],
-            ["    env.CLAUDE_CODE_EFFORT_LEVEL = <set> (from account)"]
+            ["    env.AGENT_EFFORT_LEVEL = <set> (from account)"]
         );
     }
 
@@ -3186,9 +3186,9 @@ mod tests {
                 from: 1,
                 cause: flume_seams::CarryCause::Spent,
                 carried: false,
-                why: Some("the chosen account's configuration home (`CLAUDE_CONFIG_DIR`) does not reach its conversation: its `projects` folder is not the stopped account's".into()),
+                why: Some("the chosen account's configuration home (`AGENT_CONFIG_DIR`) does not reach its conversation: its `projects` folder is not the stopped account's".into()),
             }),
-            "    starts afresh after start 1: the chosen account's configuration home (`CLAUDE_CONFIG_DIR`) does not reach its conversation: its `projects` folder is not the stopped account's"
+            "    starts afresh after start 1: the chosen account's configuration home (`AGENT_CONFIG_DIR`) does not reach its conversation: its `projects` folder is not the stopped account's"
         );
     }
 
@@ -4802,8 +4802,8 @@ mod tests {
             "    carries the conversation of start 1, lost"
         );
         assert_eq!(
-            conversation_line(&lost(false, Some("its conversation's transcript, in the stopped account's configuration home (`CLAUDE_CONFIG_DIR`), cannot be read"))),
-            "    starts afresh after start 1, lost: its conversation's transcript, in the stopped account's configuration home (`CLAUDE_CONFIG_DIR`), cannot be read"
+            conversation_line(&lost(false, Some("its conversation's transcript, in the stopped account's configuration home (`AGENT_CONFIG_DIR`), cannot be read"))),
+            "    starts afresh after start 1, lost: its conversation's transcript, in the stopped account's configuration home (`AGENT_CONFIG_DIR`), cannot be read"
         );
     }
 

@@ -422,6 +422,8 @@
         },
         "folder": {
           "type": "string",
+          "description": "The checkout's folder under its place, by its name alone, never a path.",
+          "pattern": "^[^/]+$",
           "maxLength": 300
         },
         "base": {

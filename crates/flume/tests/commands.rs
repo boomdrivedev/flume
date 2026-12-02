@@ -591,7 +591,8 @@ impl Host {
         let mut command = Command::new(program);
         command.current_dir(dir);
         for (name, _) in std::env::vars() {
-            if name.starts_with("FLUME_") || name.starts_with("HERDR_") || name.starts_with("REX_")
+            if name.starts_with("FLUME_")
+                || flume::profiles::caller_variables().any(|variable| variable == name)
             {
                 command.env_remove(name);
             }
