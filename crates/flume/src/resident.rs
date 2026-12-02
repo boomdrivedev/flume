@@ -1023,6 +1023,50 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn two_settles_at_once_launch_one_fix() {
+        // base-places, "Two settles at once": two rounds of settles of
+        // every place, asked of flume host at once over the core while the
+        // merge queue forecasts a conflict of `train/spring`, launch one
+        // fix, `mend--spring-1`, and `train--spring` holds one fix.
+        use flume_conformance::engine::base_places::{forecast_conflict, mend_fix, spring_mended};
+        let world = Arc::new(flume_conformance::engine::world::World::new());
+        let spring = spring_mended(&world, None).expect("train--spring");
+        world.commit("main", &["README.md"]);
+        forecast_conflict(&world, &[]).expect("the conflict forecast");
+        world.queue.log.clear();
+        let core: Core = {
+            let world = world.clone();
+            Arc::new(move || Ok(world.engine()))
+        };
+        let tasks = TaskTracker::new();
+        let stop = CancellationToken::new();
+        let lanes = Arc::new(Lanes::new(
+            Arc::new(CoreMachine(core.clone())),
+            tasks.clone(),
+            stop.child_token(),
+        ));
+        let (first, second) = tokio::join!(round(&core, &lanes, None), round(&core, &lanes, None));
+        assert!(first.refusal().is_none(), "the first round: {first:?}");
+        assert!(second.refusal().is_none(), "the second round: {second:?}");
+        stop.cancel();
+        tasks.close();
+        tasks.wait().await;
+        let fixes: Vec<PlaceId> = world
+            .engine
+            .every_place()
+            .into_iter()
+            .filter(|held| held.place.fix_of.is_some())
+            .map(|held| held.place.id)
+            .collect();
+        assert_eq!(fixes, vec![mend_fix(1)], "the fixes launched");
+        assert_eq!(
+            world.held(&spring).expect("train--spring").fixes.len(),
+            1,
+            "the fixes train--spring holds"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn it_settles_at_once_and_then_each_minute_with_nothing_heard() {
         let settles = Counted::new(&[]);
         let (stop, handle) = started(settles.clone(), Driven::default());

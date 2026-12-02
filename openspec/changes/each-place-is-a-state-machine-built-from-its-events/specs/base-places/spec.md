@@ -6,8 +6,8 @@ A forecast whose head and base's revision are a fix's cause, or a failure whose 
 
 #### Scenario: Two settles at once
 
-- **WHEN** two settles of every place are asked of the core at once and each reads the same forecast conflict of `train/spring`
-- **THEN** one fix, `mend--spring-1`, is launched, and `train--spring` holds one fix (17, 75)
+- **WHEN** two rounds of settles of every place are asked of flume host at once while the merge queue forecasts a conflict of `train/spring`
+- **THEN** `train--spring`'s task decides its settles in turn, the second reading the fix the first began, so one fix, `mend--spring-1`, is launched, and `train--spring` holds one fix (17, 75)
 
 #### Scenario: A launch that died between its writing and its making
 

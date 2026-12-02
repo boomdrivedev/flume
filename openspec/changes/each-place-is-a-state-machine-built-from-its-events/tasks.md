@@ -100,5 +100,5 @@
 - [x] 10.13 The help and the pages say what flume host and the store do. Check: `sluice exec <base> -- moon run site:build`.
 - [x] 10.14 This change's comments cite claims by name, never by number. Check: `sluice exec <base> -- moon run lint`.
 - [x] 10.15 The state folder writes files whole through `tempfile`, and each effect's task holds a child token. Check: `devenv shell -- cargo test -p flume --test profiles store_state_dir`.
-- [ ] 10.16 Each scenario verify read against its test is held as written. Check: `sluice exec <base> -- moon run conformance:test`.
+- [x] 10.16 Each scenario verify read against its test is held as written: two settles at once and a stop and a retry at once run through flume host's tasks over the core, a change from elsewhere over the store's subscription. Check: `sluice exec <base> -- moon run conformance:test` and `devenv shell -- cargo test -p flume --lib resident::`.
 - [x] 10.17 Verify's failing checks pass: a watch steps a base once, a wait exits by its outcome, the walkthroughs s93 and s104 and the fix under Rex, and the binary's telemetry from flume host. Check: `sluice exec <base>`.
