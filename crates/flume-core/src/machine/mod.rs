@@ -348,6 +348,9 @@ pub struct Outcome {
     /// The events committed beside its outcome, as a make that failed
     /// leaves its place gone.
     facts: Vec<Commit>,
+    /// The outcome the merge queue decided at once for a submit, and the
+    /// key its confirm names, acted on once the submit is concluded.
+    decided: Option<(flume_seams::SubmissionOutcome, Option<String>)>,
 }
 
 impl Outcome {
@@ -359,7 +362,19 @@ impl Outcome {
             only_untaken: false,
             received: None,
             facts: vec![],
+            decided: None,
         }
+    }
+
+    /// The outcome, the merge queue having decided `outcome` at once, its
+    /// confirm naming `key`.
+    pub(crate) fn decided(
+        mut self,
+        outcome: flume_seams::SubmissionOutcome,
+        key: Option<String>,
+    ) -> Outcome {
+        self.decided = Some((outcome, key));
+        self
     }
 
     /// The outcome, `fact` committed beside it.
@@ -629,9 +644,6 @@ impl Engine {
                     let mut tidied = crate::Tidied::default();
                     self.tidy_place(place, &mut tidied);
                 }
-                EffectAct::Submit { .. } => {
-                    self.submit_to(place, &state.place);
-                }
                 _ => {}
             }
         }
@@ -649,9 +661,8 @@ impl Engine {
         Some(match act {
             // Each commits as it runs, so the reaction runs it again in
             // the place's task.
-            EffectAct::LaunchFix { .. } | EffectAct::Tidy | EffectAct::Submit { .. } => {
-                return None
-            }
+            EffectAct::LaunchFix { .. } | EffectAct::Tidy => return None,
+            EffectAct::Submit { .. } => self.run_submit(&state, key),
             EffectAct::Make => self.run_make(&state, key),
             EffectAct::Start { identity, .. } => {
                 let index = state.index_of(&identity)?;
@@ -763,12 +774,22 @@ impl Engine {
         };
         let failed = outcome.failure().is_some();
         let goes_on = !failed && outcome.commit.field("state").is_none();
+        let decided = outcome.decided.clone();
         let (commit, facts) = outcome.into_parts();
         let ended = self.end_effect(place, &key, commit, facts).is_some();
         // A base place whose branch the merge queue would not open never
         // stood: it is removed.
         if ended && failed && opened {
             self.remove_place(place);
+        }
+        // A submit the merge queue decided at once acts on its outcome, and
+        // confirms it once acted on.
+        if let (true, Some((decided, confirm))) = (ended, decided) {
+            self.outcome(place, decided, || {
+                if let Some(key) = &confirm {
+                    let _ = self.confirm_outcome(place, key);
+                }
+            });
         }
         // A make goes on as its launch: a standing role's checkouts made
         // start its first stage, any other place's make its readiness; a
@@ -800,10 +821,7 @@ impl Engine {
 /// Whether the effect `act` commits as it runs, so its reaction runs it
 /// again in the place's task: a make, a fix's launch, a tidy and a submit.
 fn runs_in_task(act: &EffectAct) -> bool {
-    matches!(
-        act,
-        EffectAct::LaunchFix { .. } | EffectAct::Tidy | EffectAct::Submit { .. }
-    )
+    matches!(act, EffectAct::LaunchFix { .. } | EffectAct::Tidy)
 }
 
 /// The answer of `request` once its state stands, as the engine reads it.

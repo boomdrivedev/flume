@@ -42,6 +42,7 @@ use flume_core::{Answer, Engine};
 use flume_seams::PlaceId;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -600,6 +601,33 @@ impl CoreReads {
     /// followed it ran, read every half second in the place's task after
     /// the work before it there, so a conclusion is read whole; refused
     /// once the effect's own bound has passed with it still open.
+    /// Waits until none of `began`, side effects of the place at `lane`,
+    /// stands open, read every half second in the place's task, or until
+    /// the bound of a readiness has passed.
+    async fn ended(&self, lane: &str, began: BTreeSet<String>) {
+        let until = Instant::now() + Duration::from_secs(flume_core::READY_BOUND);
+        while Instant::now() < until {
+            let core = self.core.clone();
+            let (at, began) = (lane.to_string(), began.clone());
+            let open = self
+                .lanes
+                .on_place(
+                    lane.to_string(),
+                    Box::new(move || {
+                        let open = core().ok().and_then(|core| core.held(&PlaceId::new(&at)));
+                        json!(open.is_some_and(|held| began
+                            .iter()
+                            .any(|key| held.effects.contains_key(key))))
+                    }),
+                )
+                .await;
+            if open != json!(true) {
+                return;
+            }
+            sleep(AWAITED_EVERY).await;
+        }
+    }
+
     async fn awaited(&self, answer: Value) -> Value {
         let Some(awaiting) = answer
             .get("document")
@@ -689,9 +717,32 @@ impl Acts for CoreReads {
         let acted = acting.clone();
         let wakes = move |answer: &Value| crate::commands::wakes_its_place(&acted, answer);
         let core = self.core.clone();
-        let work: crate::resident::Work =
-            Box::new(move || crate::commands::act_sent(&acting, &*core));
-        let answer = match (lane, alone) {
+        // The effects the act began, by their keys: those of its place open
+        // after it and not before.
+        let opened = |core: &dyn Fn() -> Result<flume_core::Engine, String>, lane: &str| {
+            core()
+                .ok()
+                .and_then(|core| core.held(&PlaceId::new(lane)))
+                .map(|held| held.effects.into_keys().collect::<BTreeSet<String>>())
+                .unwrap_or_default()
+        };
+        let began = std::sync::Arc::new(std::sync::Mutex::new(BTreeSet::<String>::new()));
+        let work: crate::resident::Work = {
+            let (began, lane) = (began.clone(), lane.clone());
+            Box::new(move || {
+                let before = lane.as_deref().map(|lane| opened(&*core, lane));
+                let answer = crate::commands::act_sent(&acting, &*core);
+                if let (Some(before), Some(lane)) = (before, lane.as_deref()) {
+                    let after = opened(&*core, lane);
+                    *began
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        after.difference(&before).cloned().collect();
+                }
+                answer
+            })
+        };
+        let answer = match (lane.clone(), alone) {
             (lane, true) => {
                 let answer = tokio::task::spawn_blocking(work)
                     .await
@@ -714,6 +765,16 @@ impl Acts for CoreReads {
             }
             (None, false) => self.lanes.on_host(work).await,
         };
+        // The command is answered once each side effect its act began has
+        // ended, each run beside the place's task.
+        let began = std::mem::take(
+            &mut *began
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        if let (Some(lane), false) = (lane, began.is_empty()) {
+            self.ended(&lane, began).await;
+        }
         self.awaited(answer).await
     }
 

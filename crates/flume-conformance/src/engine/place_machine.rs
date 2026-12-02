@@ -71,7 +71,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_restart_while_an_agent_starts,
         },
         Scenario {
-            name: "place machine: a submit open after a restart is run again by the place's reaction, its effect run beside the task committing nothing, and its submission taken once",
+            name: "place machine: a submit open after a restart runs again beside the place's task, committing nothing there, and its submission is taken once",
             cites: &["74", "77"],
             run: a_restart_while_a_submit_runs,
         },
@@ -642,13 +642,13 @@ fn a_restart_while_a_submit_runs(_: &()) -> Outcome {
         .ok_or("the submit is no effect open")?;
     let store_id = world.store_id(&id);
     world.host.restart();
-    // Run beside the place's task, the submit gives no outcome and commits
-    // nothing: the place's reaction runs it.
-    let engine = world.engine();
+    // Run beside the place's task, the submit commits nothing: its outcome
+    // is concluded in the task.
+    let engine = world.host_engine();
     let events = world.version(&id);
     ensure!(
-        engine.run_effect(&id, &key).is_none(),
-        "the submit run beside the task gave an outcome"
+        engine.run_effect(&id, &key).is_some(),
+        "the submit run beside the task gave no outcome"
     );
     ensure_eq!(world.version(&id), events, "the events after its run");
     world.drive_place(&id);

@@ -415,7 +415,7 @@ enum Inbox {
     /// A change of the place's tables.
     Changed,
     /// The outcome of the effect `key`.
-    Concluded(String, Outcome),
+    Concluded(String, Box<Outcome>),
     /// Another place's task's make of this place, which that task waits
     /// on, holding no turn meanwhile.
     Made(Work),
@@ -687,7 +687,7 @@ async fn run_lane(
                             };
                             match outcome {
                                 Some(outcome) => {
-                                    let _ = me.send(Inbox::Concluded(key, outcome));
+                                    let _ = me.send(Inbox::Concluded(key, Box::new(outcome)));
                                 }
                                 None => {
                                     running
@@ -703,7 +703,7 @@ async fn run_lane(
                     let concluding = machine.clone();
                     let (at, host) = (place.clone(), host.clone());
                     let _ = tokio::task::spawn_blocking(move || {
-                        holding(turn, host, || concluding.conclude(&at, outcome))
+                        holding(turn, host, || concluding.conclude(&at, *outcome))
                     })
                     .await;
                     running

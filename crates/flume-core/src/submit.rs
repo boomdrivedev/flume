@@ -48,6 +48,7 @@
 
 use crate::base::{base_place, submission_open};
 use crate::fixes::{plan, Found};
+use crate::machine::Outcome;
 use crate::start::Starts;
 use crate::{Commit, Engine};
 use flume_seams::*;
@@ -340,23 +341,37 @@ impl Engine {
                 .with_some("before", held.submission.id.as_ref());
             (Some(held.place.clone()), vec![begun])
         });
-        let Some(Some(place)) = claimed else {
+        let Some(Some(_)) = claimed else {
             return false;
         };
-        self.submit_to(id, &place)
+        // The submit runs beside the place's task, and its conclusion
+        // records the merge queue's answer.
+        if let Some(key) = self.held(id).and_then(|held| {
+            held.effects
+                .iter()
+                .find(|(_, effect)| matches!(effect.act, EffectAct::Submit { .. }))
+                .map(|(key, _)| key.clone())
+        }) {
+            self.dispatch(id, &key);
+        }
+        true
     }
 
-    /// The submit begun of the place `id`, whose record is `place`, made to
-    /// its merge queue and its answer recorded; run again after a restart,
-    /// the merge queue's submit by name gives the submission standing.
-    pub(crate) fn submit_to(&self, id: &PlaceId, place: &PlaceRecord) -> bool {
-        let place = place.clone();
-        let Some(queue) = self.bound(&place).ok().and_then(|bound| bound.merge_queue) else {
-            return false;
+    /// The submit `key` of the place `held`, run beside its task,
+    /// committing nothing: made to its merge queue, a base place's by its
+    /// branch's name at the revision where the merge queue says the branch
+    /// lives, any other's from its worktree's head; its outcome the merge
+    /// queue's answer, with the outcome it decided at once where it decided
+    /// one. Run again after a restart, the merge queue's submit by name
+    /// gives the submission standing.
+    pub(crate) fn run_submit(&self, held: &HeldState, key: &str) -> Outcome {
+        let place = &held.place;
+        let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) else {
+            return Outcome::failed(key, format!("{} binds no merge queue", place.id));
         };
         // The branch's newest entry now is never this submission, whose
         // entry is the one the submit makes, or the one an intake takes
-        // its request in as later (99, 124).
+        // its request in as later.
         let before = match on_base(
             &place.base,
             queue.read_submission(&place.materials.repository, &place.branch),
@@ -365,7 +380,7 @@ impl Engine {
             SubmissionRead::None | SubmissionRead::CouldNotRead { .. } => None,
         };
         let head = if base_place(&place.materials.kind) {
-            match self.base_place_head(&place, queue.as_ref()) {
+            match self.base_place_head(place, queue.as_ref()) {
                 Ok(revision) => SubmitHead::Branch {
                     branch: place.branch.clone(),
                     revision,
@@ -373,8 +388,7 @@ impl Engine {
                 Err(reason) => {
                     let reason =
                         format!("the head of {} could not be read: {reason}", place.branch);
-                    self.submitted(id, None, None, before, Some(reason));
-                    return true;
+                    return Outcome::of(key, submitted(None, None, before, Some(reason)));
                 }
             }
         } else {
@@ -387,26 +401,21 @@ impl Engine {
         };
         match queue.submit(&place.place_ref(), &head) {
             Submitted::Submitted { submission } => {
-                self.submitted(id, Some(&submission), None, before, None)
+                Outcome::of(key, submitted(Some(&submission), None, before, None))
             }
             Submitted::Requested { request } => {
-                self.submitted(id, None, Some(request), before, None)
+                Outcome::of(key, submitted(None, Some(request), before, None))
             }
             Submitted::Decided {
                 submission,
                 outcome,
-                key,
-            } => {
-                self.submitted(id, Some(&submission), None, before, None);
-                self.outcome(id, outcome, || {
-                    if let Some(key) = &key {
-                        let _ = self.confirm_outcome(id, key);
-                    }
-                });
+                key: confirm,
+            } => Outcome::of(key, submitted(Some(&submission), None, before, None))
+                .decided(outcome, confirm),
+            Submitted::Refused { reason } => {
+                Outcome::of(key, submitted(None, None, before, Some(reason)))
             }
-            Submitted::Refused { reason } => self.submitted(id, None, None, before, Some(reason)),
         }
-        true
     }
 
     /// Collects the place's inbox before flume submits it anew after an
@@ -433,54 +442,6 @@ impl Engine {
         }
         if let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) {
             self.collect(id, queue.as_ref(), &place.place_ref());
-        }
-    }
-
-    /// The merge queue's answer to flume's submit recorded as the place's
-    /// own, in one write with the submit's count: the entry it made, or
-    /// the request it opened, the branch's newest entry before it never
-    /// read as the place's, or its refusal, the place then waiting on its
-    /// caller with the merge queue's words (48, 99, 124).
-    fn submitted(
-        &self,
-        id: &PlaceId,
-        submission: Option<&Submission>,
-        request: Option<String>,
-        before: Option<String>,
-        refused: Option<String>,
-    ) {
-        let record = Commit::of("v1.Submitted")
-            .with_some("id", submission.map(|submission| submission.id.clone()))
-            .with_some(
-                "submission_request",
-                submission
-                    .and_then(|submission| submission.request.clone())
-                    .or_else(|| request.clone()),
-            )
-            .with_some("before", before.as_ref())
-            .with_some("refused", refused.as_ref())
-            .with_some(
-                "waiting",
-                refused
-                    .as_ref()
-                    .map(|reason| format!("the merge queue refused the submission: {reason}")),
-            );
-        let effect = self.held(id).and_then(|held| {
-            held.effects
-                .iter()
-                .find(|(_, effect)| matches!(effect.act, EffectAct::Submit { .. }))
-                .map(|(key, _)| key.clone())
-        });
-        // The merge queue's answer ends the submit begun, and is committed
-        // once: with no submit open, as where another run already ended
-        // it, nothing is committed.
-        match effect {
-            Some(key) => {
-                self.end_effect(id, &key, record, vec![]);
-            }
-            None => self.log(&format!(
-                "the merge queue's answer to the submit of {id} names no submit open, and is not recorded"
-            )),
         }
     }
 
@@ -976,4 +937,33 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
 enum After {
     Back(usize, String),
     Fix(u32, Found),
+}
+
+/// The merge queue's answer to flume's submit as the place's own, in the
+/// event that records it with the submit's count: the entry it made, or the
+/// request it opened, the branch's newest entry before it never read as the
+/// place's, or its refusal, the place then waiting on its caller with the
+/// merge queue's words.
+fn submitted(
+    submission: Option<&Submission>,
+    request: Option<String>,
+    before: Option<String>,
+    refused: Option<String>,
+) -> Commit {
+    Commit::of("v1.Submitted")
+        .with_some("id", submission.map(|submission| submission.id.clone()))
+        .with_some(
+            "submission_request",
+            submission
+                .and_then(|submission| submission.request.clone())
+                .or(request),
+        )
+        .with_some("before", before.as_ref())
+        .with_some("refused", refused.as_ref())
+        .with_some(
+            "waiting",
+            refused
+                .as_ref()
+                .map(|reason| format!("the merge queue refused the submission: {reason}")),
+        )
 }
