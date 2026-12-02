@@ -111,14 +111,46 @@ flume host SHALL run a readiness that a launch or a retry begins, and a hand of 
 - **WHEN** a hold of a launched place's first stage is asked of flume host while the launch's readiness runs beside the place's task
 - **THEN** the hold is taken at once, the first stage holds once the readiness is concluded, no agent opens, and the launch is answered then
 
-### Requirement: A side effect that commits as it runs is run again in its place's task
+### Requirement: Every side effect runs beside its place's task
 
-A side effect that commits as it runs, a tidy, SHALL be run again after a restart by the place's reaction in the place's task. A make, a submit and a fix's launch SHALL run beside the task, committing nothing there, and their outcomes SHALL be concluded in the task (`flume-host-decides-each-places-events-in-turn`).
+Every side effect of a place SHALL run beside the place's task, commit nothing there, and give one outcome event, which flume host SHALL conclude in the task. The step after an outcome SHALL be read from the place's state, never from a continuation its beginning carried. flume host SHALL answer an act once each side effect it began, and each one its conclusions began, has ended (`a-side-effect-that-commits-as-it-runs-runs-again-in-its-places-task`).
 
 #### Scenario: A submit open after a restart
 
 - **WHEN** flume host restarts after the merge queue took a place's submission and before its outcome was committed
 - **THEN** the submit runs again beside the place's task, committing nothing there, and the submission taken is committed once
+
+### Requirement: A close names the request it serves
+
+A close's beginning SHALL name its stage, its start and the request it serves, and a retry's SHALL name the retry's own facts. `AgentClosed` SHALL name the effect alone, and the close's conclusion SHALL take the step for that request. A close of an agent whose open runs SHALL run once the open has ended (`a-side-effect-that-commits-as-it-runs-runs-again-in-its-places-task`).
+
+#### Scenario: A stop's close beside the task
+
+- **WHEN** a stop of a place whose agent is live is asked of the core as flume host builds it
+- **THEN** the stop begins a close naming the stage, the start and the stop it serves, and awaits it; once its `AgentClosed` is concluded, the agent is gone, the stage stopped, and the stop answered
+
+#### Scenario: A stop while an agent opens
+
+- **WHEN** a stop is asked, unforced, while the start's open runs beside the place's task
+- **THEN** the stop's close runs once the open has ended, and the agent the open opened is closed
+
+### Requirement: A start's beginning names its choices
+
+A start's beginning SHALL name its choices: its account by its name, its program, its mode, its terminal, its session's name, its stage and its start. Its run SHALL resolve the command and the environment again from them, and no event SHALL hold an environment value, a command line or a secret (`a-side-effect-that-commits-as-it-runs-runs-again-in-its-places-task`).
+
+#### Scenario: A start's choices
+
+- **WHEN** a stage starts under an account whose environment names a value
+- **THEN** the start's beginning names the account by its name, no event of the place holds the value, and the command the fake terminal opens holds it, resolved again
+
+### Requirement: A tidy ends with its report
+
+A tidy SHALL end with `TidyEnded`, whose facts are its report: whether the place was removed, why it was kept, each branch kept and each terminal tidied. A drop or a tidy SHALL be answered from it, and one asked while a tidy runs SHALL await that tidy and begin none (`a-side-effect-that-commits-as-it-runs-runs-again-in-its-places-task`).
+
+#### Scenario: A drop's tidy
+
+- **WHEN** a drop is asked of the core as flume host builds it, and a tidy of the place while the drop's tidy runs
+- **THEN** one tidy is begun, both await it, and each is answered from its `TidyEnded`, the place removed
 
 ### Requirement: Two acts on one place are decided in turn
 

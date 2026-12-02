@@ -185,7 +185,287 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["75", "103", "112"],
             run: a_places_commits_refused,
         },
+        Scenario {
+            name: "place machine: under flume host a stop's close runs beside the place's task, its beginning naming the stage, the start and the stop it serves, and its conclusion takes the stop's step before the stop is answered",
+            cites: &["31", "51", "74", "77"],
+            run: a_stops_close_beside_the_task,
+        },
+        Scenario {
+            name: "place machine: a start's beginning names its choices, its account by its name, and its run resolves the command and the environment again, no event holding an environment value",
+            cites: &["29", "144", "74", "77"],
+            run: a_starts_choices,
+        },
+        Scenario {
+            name: "place machine: under flume host a drop is answered once its tidy's end is committed, from its report, and a tidy asked while it runs awaits the same tidy and begins none",
+            cites: &["52", "62", "63", "74"],
+            run: a_drops_tidy_beside_the_task,
+        },
+        Scenario {
+            name: "place machine: under flume host a stop while its agent is being opened closes it once the open has ended, never before, unforced, leaving no agent",
+            cites: &["30", "35", "51", "75"],
+            run: a_stop_while_its_agent_opens,
+        },
     ]
+}
+
+/// The effect `key` of the place, run beside its task and concluded, as
+/// flume host runs it.
+fn run_beside(engine: &flume_core::Engine, id: &PlaceId, key: &str) -> Outcome {
+    let outcome = engine
+        .run_effect(id, key)
+        .ok_or_else(|| format!("{key} gave no outcome"))?;
+    engine.conclude(id, outcome);
+    Ok(())
+}
+
+/// The beginning of the effect `key` among the place's events.
+fn begun_of(world: &World, id: &PlaceId, key: &str) -> Result<Value, String> {
+    events(world, id)?
+        .iter()
+        .find(|event| event.name() == "v1.EffectBegun" && event.json()["effect"]["key"] == key)
+        .map(|event| event.json()["effect"].clone())
+        .ok_or_else(|| format!("{key} was never begun: {:?}", names(world, id)))
+}
+
+fn a_stops_close_beside_the_task(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let engine = world.host_engine();
+    let answer = engine.stop(&id, true);
+    let flume_core::Answer::Awaiting { effect, act, .. } = answer else {
+        return Err(format!("the stop did not await its close: {answer:?}"));
+    };
+    let close = begun_of(&world, &id, &effect)?;
+    ensure_eq!(close["act"], json!("close"), "the effect the stop began");
+    ensure_eq!(close["stage"], json!("code"), "the stage it closes");
+    ensure_eq!(
+        close["for"],
+        json!({ "is": "stop" }),
+        "the request it serves"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code while its close runs"
+    );
+    ensure!(
+        engine.awaited(&id, &effect, act).is_none(),
+        "the stop was answered while its close ran"
+    );
+    run_beside(&engine, &id, &effect)?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Stopped),
+        "code once the close was concluded"
+    );
+    let closed: Vec<Value> = events(&world, &id)?
+        .iter()
+        .filter(|event| event.name() == "v1.AgentClosed")
+        .map(Event::json)
+        .collect();
+    let fields: Vec<Vec<String>> = closed
+        .iter()
+        .map(|event| {
+            event
+                .as_object()
+                .map(|fields| fields.keys().cloned().collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    ensure_eq!(
+        fields,
+        vec![vec![
+            "at".to_string(),
+            "effect".into(),
+            "lease".into(),
+            "place".into()
+        ]],
+        "the close's outcome, its effect alone"
+    );
+    ensure!(
+        engine
+            .awaited(&id, &effect, act)
+            .is_some_and(|answer| answer.refusal().is_none()),
+        "the stop's answer once its close was concluded"
+    );
+    Ok(())
+}
+
+fn a_starts_choices(_: &()) -> Outcome {
+    const TOKEN: &str = "a-token-of-work-1";
+    let world = World::new();
+    world.host.set_pool(
+        "work",
+        Some(Pool {
+            strategy: Strategy::FillFirst,
+            threshold: None,
+            accounts: vec![Account {
+                name: "work-1".into(),
+                program: "agent".into(),
+                env: std::collections::BTreeMap::from([("TOKEN".to_string(), TOKEN.to_string())]),
+                agents: None,
+            }],
+        }),
+    );
+    world.host.set_stream(
+        "work",
+        Some(Stream {
+            pool: Some("work".into()),
+            ..Stream::default()
+        }),
+    );
+    let engine = world.host_engine();
+    let mut given = launch("fix", "one", Some("x"));
+    given.stream = Some("work".into());
+    engine.launch(&given);
+    let id = World::id("fix", "one");
+    // The make and the readiness run beside the task, then the start.
+    for _ in 0..4 {
+        for key in engine.react(&id) {
+            run_beside(&engine, &id, &key)?;
+        }
+    }
+    let start = events(&world, &id)?
+        .iter()
+        .find(|event| event.name() == "v1.EffectBegun" && event.json()["effect"]["act"] == "start")
+        .map(|event| event.json()["effect"].clone())
+        .ok_or("no start began")?;
+    ensure_eq!(start["account"], json!("work-1"), "the start's account");
+    ensure_eq!(start["stage"], json!("code"), "the start's stage");
+    let leaked: Vec<&str> = events(&world, &id)?
+        .iter()
+        .filter(|event| event.json().to_string().contains(TOKEN))
+        .map(Event::name)
+        .collect();
+    ensure!(
+        leaked.is_empty(),
+        "events holding the account's value: {leaked:?}"
+    );
+    let identity = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .map(|start| start.identity)
+        .ok_or("code has no start")?;
+    let (command, _) = world
+        .terminal
+        .opened(&identity)
+        .ok_or("the start's agent was not opened")?;
+    ensure_eq!(
+        command.env.get("TOKEN").map(String::as_str),
+        Some(TOKEN),
+        "the opened command's environment, resolved again"
+    );
+    Ok(())
+}
+
+fn a_drops_tidy_beside_the_task(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let engine = world.host_engine();
+    let dropped = engine.drop_place(&id, true);
+    let flume_core::Answer::Awaiting {
+        effect, act, trace, ..
+    } = dropped
+    else {
+        return Err(format!("the drop did not await its close: {dropped:?}"));
+    };
+    run_beside(&engine, &id, &effect)?;
+    let tidy = open_effect(&world, &id, |act| *act == EffectAct::Tidy)?;
+    ensure!(
+        engine
+            .awaited_in(&id, &effect, act, trace.as_deref())
+            .is_none(),
+        "the drop was answered while its tidy ran"
+    );
+    // A tidy asked while the drop's runs awaits it, and begins none.
+    let asked = engine.tidy(Some(&id));
+    let flume_core::Answer::Awaiting { effect: awaits, .. } = &asked else {
+        return Err(format!(
+            "the tidy did not await the running tidy: {asked:?}"
+        ));
+    };
+    ensure_eq!(awaits, &tidy, "the tidy the second awaits");
+    run_beside(&engine, &id, &tidy)?;
+    let store = trace.clone().ok_or("the drop named no trace")?;
+    let tidies = world
+        .drive
+        .events(&store)?
+        .iter()
+        .filter(|event| event.name() == "v1.EffectBegun" && event.json()["effect"]["act"] == "tidy")
+        .count();
+    ensure_eq!(
+        tidies,
+        1,
+        format!("tidies begun: {:?}", world.drive.names(&store))
+    );
+    match engine.awaited_in(&id, &effect, act, trace.as_deref()) {
+        Some(flume_core::Answer::Acted {
+            tidy: Some(report), ..
+        }) => ensure_eq!(report.removed, vec![id.clone()], "the drop's report"),
+        other => return Err(format!("the drop's answer: {other:?}")),
+    }
+    match engine.awaited_in(&id, &tidy, Act::Tidy, trace.as_deref()) {
+        Some(flume_core::Answer::Tidied { tidy: report }) => {
+            ensure_eq!(report.removed, vec![id.clone()], "the tidy's report")
+        }
+        other => return Err(format!("the tidy's answer: {other:?}")),
+    }
+    Ok(())
+}
+
+fn a_stop_while_its_agent_opens(_: &()) -> Outcome {
+    let world = World::new();
+    let engine = world.host_engine();
+    engine.launch(&launch("fix", "one", Some("x")));
+    let id = World::id("fix", "one");
+    let starting =
+        |world: &World| open_effect(world, &id, |act| matches!(act, EffectAct::Start { .. })).ok();
+    for _ in 0..4 {
+        if starting(&world).is_some() {
+            break;
+        }
+        for key in engine.react(&id) {
+            run_beside(&engine, &id, &key)?;
+        }
+    }
+    let start = starting(&world).ok_or("no start opening")?;
+    // A stop unforced while the agent is opened: its close waits on the
+    // open.
+    let answer = engine.stop(&id, false);
+    let flume_core::Answer::Awaiting { effect: close, .. } = &answer else {
+        return Err(format!("the stop did not await its close: {answer:?}"));
+    };
+    let running = engine.react(&id);
+    ensure!(
+        running.contains(&start) && !running.contains(close),
+        "the effects run beside the task while the agent opens: {running:?}"
+    );
+    for key in running {
+        run_beside(&engine, &id, &key)?;
+    }
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    let running = engine.react(&id);
+    ensure!(
+        running.contains(close),
+        "the effects run once it opened: {running:?}"
+    );
+    run_beside(&engine, &id, close)?;
+    let identity = world
+        .held(&id)
+        .and_then(|held| held.stages[0].start.clone())
+        .map(|start| start.identity)
+        .ok_or("code has no start")?;
+    ensure_eq!(
+        Terminal::state(world.terminal.as_ref(), &identity),
+        AgentState::Stopped,
+        "the agent the start opened"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Stopped),
+        "code once the close was concluded"
+    );
+    Ok(())
 }
 
 /// The names of the place's events, in order.
