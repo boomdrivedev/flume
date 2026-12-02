@@ -671,15 +671,8 @@ fn a_restart_while_a_submit_runs(_: &()) -> Outcome {
 fn a_hold_while_a_launchs_readiness_runs(_: &()) -> Outcome {
     let world = World::new();
     let engine = world.host_engine();
-    let answer = engine.launch(&launch("fix", "one", Some("x")));
-    let flume_core::Answer::Awaiting {
-        place, effect, act, ..
-    } = answer
-    else {
-        return Err(format!(
-            "the launch did not await its readiness: {answer:?}"
-        ));
-    };
+    let (place, effect) = launched_to_its_readiness(&engine)?;
+    let act = flume_core::Act::Launch;
     ensure!(
         engine.awaited(&place, &effect, act).is_none(),
         "the launch answered before its readiness was concluded"
@@ -800,6 +793,28 @@ fn a_restart_while_an_agent_starts(_: &()) -> Outcome {
     Ok(())
 }
 
+/// A launch as flume host takes it, run on to its readiness: its make,
+/// which it awaits first, run beside the place's task and concluded, which
+/// begins its readiness; the place and its readiness's key.
+fn launched_to_its_readiness(engine: &flume_core::Engine) -> Result<(PlaceId, String), String> {
+    let answer = engine.launch(&launch("fix", "one", Some("x")));
+    let flume_core::Answer::Awaiting { place, effect, .. } = answer else {
+        return Err(format!("the launch did not await its make: {answer:?}"));
+    };
+    let made = engine
+        .run_effect(&place, &effect)
+        .ok_or("the make gave no outcome")?;
+    engine.conclude(&place, made);
+    let held = engine.held(&place).ok_or("no place")?;
+    let ready = held
+        .effects
+        .iter()
+        .find(|(_, open)| matches!(open.act, EffectAct::Ready { .. }))
+        .map(|(key, _)| key.clone())
+        .ok_or("the make's conclusion began no readiness")?;
+    Ok((place, ready))
+}
+
 /// The key of the place's open effect that `of` picks.
 fn open_effect(
     world: &World,
@@ -848,7 +863,12 @@ fn a_restart_while_a_make_runs(_: &()) -> Outcome {
     world
         .drive
         .refuse_next_named("v1.PlaceMade", "flume host stopped");
-    refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    // The launch awaits its make, left open.
+    let answer = world.engine.launch(&launch("fix", "one", Some("x")));
+    ensure!(
+        matches!(answer, flume_core::Answer::Awaiting { .. }),
+        "the launch: {answer:?}"
+    );
     let id = World::id("fix", "one");
     let key = open_effect(&world, &id, |act| *act == EffectAct::Make)?;
     let store = world.store_id(&id);
@@ -870,12 +890,7 @@ fn a_restart_while_a_make_runs(_: &()) -> Outcome {
 fn a_restart_while_a_readiness_runs(_: &()) -> Outcome {
     let world = World::new();
     let engine = world.host_engine();
-    let answer = engine.launch(&launch("fix", "one", Some("x")));
-    let flume_core::Answer::Awaiting { place, effect, .. } = answer else {
-        return Err(format!(
-            "the launch did not await its readiness: {answer:?}"
-        ));
-    };
+    let (place, effect) = launched_to_its_readiness(&engine)?;
     let store = world.store_id(&place);
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened before");
     run_again_once(&world, &place, &store, &effect, "v1.ReadinessRan")?;

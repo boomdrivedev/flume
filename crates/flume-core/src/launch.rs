@@ -40,7 +40,7 @@ use crate::own::Table;
 use crate::reading::reads_change;
 use crate::settings::no_stage_lacking;
 use crate::standing::{Standing, StandingHere};
-use crate::{atoms, location_digest, Answer, Bound, Commit, Engine};
+use crate::{atoms, location_digest, Answer, Bound, Commit, Engine, Outcome};
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -1033,15 +1033,19 @@ impl Engine {
             return self.open_base_place(&held);
         }
         if held.place.standing_role() {
-            return self.open_standing_role(&held, place_seam.as_ref());
+            return self.open_standing_role(&held);
         }
         // The make, an effect of the place begun before it is made and
         // concluded by its outcome or its failure.
         let make = self
             .begin(&id, EffectAct::Make, vec![])
             .ok_or_else(|| self.refusal_of(&id))?;
-        self.make_effect(&id, &make)?;
-        self.ready_after_make(&id)
+        self.dispatch(&id, &make);
+        if let Some(reason) = self.failure_of(&id, &make) {
+            return Err(reason);
+        }
+        self.held(&id)
+            .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
 
     /// What follows the make of the place `id`, at its launch, and where
@@ -1067,22 +1071,25 @@ impl Engine {
         self.held(&id).ok_or_else(gone)
     }
 
-    /// The make of the place `id`, begun as the effect `key`: its worktree
-    /// and branch made by its place seam, the place live, committed by
-    /// `PlaceMade`; or, where the seam refused, the failure committed in
-    /// its words and the place gone, and those words. Run again after a
+    /// The make `key` of the place `held`, run beside its task, committing
+    /// nothing: its worktree and branch made by its place seam, a standing
+    /// role's checkouts by its own; `PlaceMade`, or the seam's refusal, with
+    /// the place gone where it is no standing role's. Run again after a
     /// restart, the seam's make finds the worktree on its branch at the
-    /// location and takes it as made.
-    pub(crate) fn make_effect(&self, id: &PlaceId, key: &str) -> Result<(), String> {
-        let Some(held) = self.held(id) else {
-            return Err(format!("no place {id} stands on this host"));
-        };
+    /// location, or the checkouts that stand, and takes them as made.
+    pub(crate) fn run_make(&self, held: &HeldState, key: &str) -> Outcome {
         let place = &held.place;
-        let bound = self.bound(place)?;
+        let bound = match self.bound(place) {
+            Ok(bound) => bound,
+            Err(reason) => return Outcome::failed(key, reason),
+        };
         let location = place.materials.location.clone();
         // A standing role's place is its checkouts, on no branch.
         if place.standing_role() {
-            return self.make_checkouts(id, key, bound.place.as_ref());
+            return match crate::standing_role::checkouts_made(held, bound.place.as_ref()) {
+                Ok(()) => Outcome::of(key, Commit::of("v1.PlaceMade")),
+                Err(reason) => Outcome::failed(key, reason),
+            };
         }
         let refused = match bound.place.make(
             &place.materials.repository,
@@ -1107,18 +1114,12 @@ impl Engine {
                 Some(format!("the place could not be made: {reason}"))
             }
         };
-        if let Some(reason) = refused {
+        match refused {
             // The place never stood: gone since no time.
-            self.fail(
-                id,
-                key,
-                &reason,
-                vec![Commit::of("v1.PlaceGone").with("over", "dropped")],
-            );
-            return Err(reason);
+            Some(reason) => Outcome::failed(key, reason)
+                .with_fact(Commit::of("v1.PlaceGone").with("over", "dropped")),
+            None => Outcome::of(key, Commit::of("v1.PlaceMade")),
         }
-        self.end_effect(id, key, Commit::of("v1.PlaceMade"), vec![])
-            .ok_or_else(|| self.refusal_of(id))
     }
 
     /// Why an act on the place `id` committed nothing: the store's words

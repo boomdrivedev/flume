@@ -345,6 +345,9 @@ pub struct Outcome {
     pub only_untaken: bool,
     /// When the words its effect handed were sent, and read received.
     received: Option<Handed>,
+    /// The events committed beside its outcome, as a make that failed
+    /// leaves its place gone.
+    facts: Vec<Commit>,
 }
 
 impl Outcome {
@@ -355,7 +358,14 @@ impl Outcome {
             commit,
             only_untaken: false,
             received: None,
+            facts: vec![],
         }
+    }
+
+    /// The outcome, `fact` committed beside it.
+    pub(crate) fn with_fact(mut self, fact: Commit) -> Outcome {
+        self.facts.push(fact);
+        self
     }
 
     /// The effect `key` failed in `words`.
@@ -417,6 +427,11 @@ impl Outcome {
     /// Its event.
     pub(crate) fn into_commit(self) -> Commit {
         self.commit
+    }
+
+    /// Its event and the events beside it.
+    pub(crate) fn into_parts(self) -> (Commit, Vec<Commit>) {
+        (self.commit, self.facts)
     }
 }
 
@@ -602,23 +617,13 @@ impl Engine {
     }
 
     /// Runs again each open effect of the place that commits as it runs:
-    /// a make, a fix's launch, a tidy and a submit.
+    /// a fix's launch, a tidy and a submit.
     fn run_in_task(&self, place: &PlaceId) {
         let Some(state) = self.held(place) else {
             return;
         };
-        for (key, open) in &state.effects {
+        for open in state.effects.values() {
             match open.act {
-                // A make run again goes on as its launch would have.
-                EffectAct::Make => {
-                    if self.make_effect(place, key).is_ok() {
-                        let _ = if state.place.standing_role() {
-                            self.role_after_make(place)
-                        } else {
-                            self.ready_after_make(place)
-                        };
-                    }
-                }
                 EffectAct::LaunchFix { number, .. } => self.launch_fix(place, number, None),
                 EffectAct::Tidy => {
                     let mut tidied = crate::Tidied::default();
@@ -644,10 +649,10 @@ impl Engine {
         Some(match act {
             // Each commits as it runs, so the reaction runs it again in
             // the place's task.
-            EffectAct::Make
-            | EffectAct::LaunchFix { .. }
-            | EffectAct::Tidy
-            | EffectAct::Submit { .. } => return None,
+            EffectAct::LaunchFix { .. } | EffectAct::Tidy | EffectAct::Submit { .. } => {
+                return None
+            }
+            EffectAct::Make => self.run_make(&state, key),
             EffectAct::Start { identity, .. } => {
                 let index = state.index_of(&identity)?;
                 let start = state.stages[index].start.clone()?;
@@ -751,19 +756,39 @@ impl Engine {
         // A readiness an act began beside the task goes on, where it
         // passed, with what follows it, here in the place's task.
         let opened = matches!(act, Some(EffectAct::OpenBranch { .. }));
+        let made = matches!(act, Some(EffectAct::Make));
         let then = match act {
             Some(EffectAct::Ready { then: Some(then) }) => Some(then),
             _ => None,
         };
         let failed = outcome.failure().is_some();
         let goes_on = !failed && outcome.commit.field("state").is_none();
-        let ended = self
-            .end_effect(place, &key, outcome.into_commit(), vec![])
-            .is_some();
+        let (commit, facts) = outcome.into_parts();
+        let ended = self.end_effect(place, &key, commit, facts).is_some();
         // A base place whose branch the merge queue would not open never
         // stood: it is removed.
         if ended && failed && opened {
             self.remove_place(place);
+        }
+        // A make goes on as its launch: a standing role's checkouts made
+        // start its first stage, any other place's make its readiness; a
+        // standing role's whose checkouts could not be made is removed.
+        if ended && made {
+            let role = self
+                .held(place)
+                .is_some_and(|state| state.place.standing_role());
+            match (failed, role) {
+                (true, true) => {
+                    self.remove_place(place);
+                }
+                (true, false) => {}
+                (false, true) => {
+                    let _ = self.role_after_make(place);
+                }
+                (false, false) => {
+                    let _ = self.ready_after_make(place);
+                }
+            }
         }
         if let (true, true, Some(then)) = (ended, goes_on, then) {
             self.ready_then(place, &then);
@@ -777,7 +802,7 @@ impl Engine {
 fn runs_in_task(act: &EffectAct) -> bool {
     matches!(
         act,
-        EffectAct::Make | EffectAct::LaunchFix { .. } | EffectAct::Tidy | EffectAct::Submit { .. }
+        EffectAct::LaunchFix { .. } | EffectAct::Tidy | EffectAct::Submit { .. }
     )
 }
 

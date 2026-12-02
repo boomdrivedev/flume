@@ -152,22 +152,23 @@ impl Engine {
     /// then, with no readiness run, its first stage started unless a
     /// hold or its stage waits (2, 76, 83, 193; core.8, core.17,
     /// core.47).
-    pub(crate) fn open_standing_role(
-        &self,
-        held: &HeldState,
-        seam: &dyn Place,
-    ) -> Result<HeldState, String> {
+    pub(crate) fn open_standing_role(&self, held: &HeldState) -> Result<HeldState, String> {
         let id = &held.place.id;
         // The checkouts' make, an effect of the place begun before they
-        // are made and concluded by its outcome or its failure.
+        // are made, run beside the place's task and concluded by its
+        // outcome, or its failure, which removes the place.
         let make = self
             .begin(id, EffectAct::Make, vec![])
             .ok_or_else(|| self.refusal_of(id))?;
-        if let Err(reason) = self.make_checkouts(id, &make, seam) {
-            self.remove_place(id);
+        let store = self
+            .held(id)
+            .and_then(|read| read.store_id().map(str::to_string));
+        self.dispatch(id, &make);
+        if let Some(reason) = store.and_then(|store| self.failure_in(&store, &make)) {
             return Err(reason);
         }
-        self.role_after_make(id)
+        self.held(id)
+            .ok_or_else(|| format!("the place {id} was removed while it was woken"))
     }
 
     /// What follows the make of the standing role's place `id`, at its
@@ -186,59 +187,6 @@ impl Engine {
             self.start_stage(id, 0, None);
         }
         self.held(id).ok_or_else(gone)
-    }
-
-    /// The make of the standing role's place `id`, begun as the effect
-    /// `key`: every checkout made by the place seam `seam` whole or not at
-    /// all, the place live, committed by `PlaceMade`; or, where the seam
-    /// refused, the failure committed in its words and the place gone, and
-    /// those words. Run again after a restart, the seam's make finds the
-    /// checkouts it made (every-act-of-flume-is-safe-to-repeat).
-    pub(crate) fn make_checkouts(
-        &self,
-        id: &PlaceId,
-        key: &str,
-        seam: &dyn Place,
-    ) -> Result<(), String> {
-        let Some(held) = self.held(id) else {
-            return Err(format!("no place {id} stands on this host"));
-        };
-        let location = &held.place.materials.location;
-        let made = seam.make_checkouts(location, &checkouts(&held.place));
-        // Run again after a restart, every checkout the first run made
-        // stands at the location, and is taken as made.
-        let standing = || {
-            !held.place.checkouts.is_empty()
-                && held.place.checkouts.iter().all(|checkout| {
-                    matches!(
-                        seam.read(&checkout.place_ref(location)),
-                        PlaceRead::Live { .. }
-                    )
-                })
-        };
-        let refused = match made {
-            MakeOutcome::Made => None,
-            MakeOutcome::LocationExists if standing() => None,
-            MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
-            MakeOutcome::BranchExists => Some(format!(
-                "the checkouts at {location} could not be made: the place seam named a branch, and \
-                 a standing role's checkouts are on none"
-            )),
-            MakeOutcome::Refused { reason } => Some(format!(
-                "the standing role's checkouts could not be made: {reason}"
-            )),
-        };
-        if let Some(reason) = refused {
-            self.fail(
-                id,
-                key,
-                &reason,
-                vec![Commit::of("v1.PlaceGone").with("over", "dropped")],
-            );
-            return Err(reason);
-        }
-        self.end_effect(id, key, Commit::of("v1.PlaceMade"), vec![])
-            .ok_or_else(|| self.refusal_of(id))
     }
 }
 
@@ -344,4 +292,33 @@ pub(crate) fn checkouts(place: &PlaceRecord) -> Vec<Checkout> {
             revision: checkout.revision.clone(),
         })
         .collect()
+}
+
+/// The checkouts of the standing role's place `held` made by the place
+/// seam `seam`, whole or not at all; or why not. Run again after a restart,
+/// every checkout the first run made stands at the location, and is taken
+/// as made (every-act-of-flume-is-safe-to-repeat).
+pub(crate) fn checkouts_made(held: &HeldState, seam: &dyn Place) -> Result<(), String> {
+    let location = &held.place.materials.location;
+    let standing = || {
+        !held.place.checkouts.is_empty()
+            && held.place.checkouts.iter().all(|checkout| {
+                matches!(
+                    seam.read(&checkout.place_ref(location)),
+                    PlaceRead::Live { .. }
+                )
+            })
+    };
+    match seam.make_checkouts(location, &checkouts(&held.place)) {
+        MakeOutcome::Made => Ok(()),
+        MakeOutcome::LocationExists if standing() => Ok(()),
+        MakeOutcome::LocationExists => Err(format!("something already stands at {location}")),
+        MakeOutcome::BranchExists => Err(format!(
+            "the checkouts at {location} could not be made: the place seam named a branch, and \
+             a standing role's checkouts are on none"
+        )),
+        MakeOutcome::Refused { reason } => Err(format!(
+            "the standing role's checkouts could not be made: {reason}"
+        )),
+    }
 }
