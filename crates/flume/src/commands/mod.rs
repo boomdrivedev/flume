@@ -916,12 +916,12 @@ pub fn reads_alone(acting: &crate::served::Acting) -> bool {
     })
 }
 
-/// Whether the act of `acting` is an agent's ack, after which its place's
-/// task reads the agent again: its start acknowledged, or its words
-/// received.
+/// Whether the act of `acting` is an agent's hook or ack, after which its
+/// place's task reads the agent again: its start acknowledged, its words
+/// received, or its turn ended.
 pub fn wakes_its_place(acting: &crate::served::Acting) -> bool {
     serde_json::from_value::<Cli>(acting.act.clone())
-        .is_ok_and(|cli| matches!(cli.command, Command::Ack { .. }))
+        .is_ok_and(|cli| matches!(cli.command, Command::Ack { .. } | Command::Hook { .. }))
 }
 
 /// The caller `acting` names: the folder its command ran in and the

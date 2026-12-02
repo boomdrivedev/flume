@@ -530,6 +530,90 @@ fn the_started_and_received_acks() {
 }
 
 #[test]
+fn a_message_is_handed_while_the_agents_hooks_go_over_the_socket() {
+    // A message to an agent whose profile takes words by its deliver part
+    // is handed beside the place's task: while the message's command
+    // waits on its answer, the agent's hooks reach flume host and are
+    // answered at once, its deliver part takes the words, its ack reads
+    // them received, and the message is answered then
+    // (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+    let host = Host::new("message-take");
+    let agent = host.launch("fix");
+    host.hook(&agent, "session-start", json!({ "source": "startup" }));
+    host.hook(
+        &agent,
+        "user-prompt-submit",
+        json!({ "prompt": agent.prompt }),
+    );
+    let begun = within(Duration::from_secs(20), || {
+        let status = host.status(&agent.place);
+        (status["places"][0]["stages"][0]["state"] == "begun").then_some(status)
+    });
+    assert!(
+        begun.is_some(),
+        "the start's prompt was not read received: {}",
+        host.status(&agent.place)
+    );
+
+    let message = host
+        .command(&[])
+        .args(["message", &agent.place, "go on", "--json"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the message runs");
+    let taken = within(Duration::from_secs(20), || {
+        let asked = std::time::Instant::now();
+        let ran = host.hook(&agent, "deliver", json!({}));
+        assert!(
+            asked.elapsed() < Duration::from_secs(5),
+            "the deliver hook waited {:?} behind the message",
+            asked.elapsed()
+        );
+        let words = ran.out.trim().to_string();
+        (!words.is_empty()).then_some(words)
+    })
+    .expect("the deliver part took no words");
+    assert!(taken.contains("go on"), "the words taken: {taken}");
+    let acked = std::time::Instant::now();
+    host.hook(&agent, "user-prompt-submit", json!({ "prompt": taken }));
+    assert!(
+        acked.elapsed() < Duration::from_secs(5),
+        "the received ack waited {:?} behind the message",
+        acked.elapsed()
+    );
+    let message = std::cell::RefCell::new(message);
+    let answered = within(Duration::from_secs(30), || {
+        message
+            .borrow_mut()
+            .try_wait()
+            .expect("the message's state")
+    })
+    .expect("the message was not answered");
+    let message = message.into_inner();
+    let output = message.wait_with_output().expect("the message's output");
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(answered.code(), Some(0), "{out}");
+    let answer: Value = serde_json::from_str(out.trim()).expect("the message's JSON");
+    assert_eq!(answer["acted"]["act"], "message", "{answer}");
+}
+
+/// What `read` gives once it gives something, read every quarter second
+/// until `bound` passes.
+fn within<T>(bound: Duration, read: impl Fn() -> Option<T>) -> Option<T> {
+    let until = std::time::Instant::now() + bound;
+    loop {
+        if let Some(read) = read() {
+            return Some(read);
+        }
+        if std::time::Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+#[test]
 fn the_stop_asks_flume_host_and_leaves_no_process() {
     // The Stop hook lets an agent with its deliverable made stop. It asks
     // flume host to settle the place and starts no process: when the hook

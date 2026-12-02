@@ -582,7 +582,15 @@ impl Acts for CoreReads {
                 }
                 answer
             }
-            (Some(lane), false) => self.lanes.on_place(lane, work).await,
+            (Some(lane), false) => {
+                let answer = self.lanes.on_place(lane.clone(), work).await;
+                // An agent's hook wakes its place's task after it, which
+                // reads what the agent did (design 7).
+                if wakes {
+                    self.lanes.changed(&lane);
+                }
+                answer
+            }
             (None, false) => self.lanes.on_host(work).await,
         };
         self.awaited(answer).await
