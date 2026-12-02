@@ -139,8 +139,7 @@ fn stands(claim: &DeliveryClaim, owing: &Owing) -> bool {
 }
 
 /// What `documents` hold back from a recipient's batch: each end's notice
-/// an earlier flume claimed on its place, and each delivery its old form
-/// recorded (43, 75).
+/// claimed on its place (43, 75).
 fn held_back(documents: &[HeldState]) -> HeldBack {
     let mut held_back = HeldBack::new();
     for held in documents {
@@ -150,9 +149,6 @@ fn held_back(documents: &[HeldState]) -> HeldBack {
             };
             for claim in &end.noticing {
                 held_back.insert((key.clone(), claim.recipient.clone()));
-            }
-            for delivery in &end.deliveries {
-                held_back.insert((key.clone(), delivery.recipient.clone()));
             }
         }
     }

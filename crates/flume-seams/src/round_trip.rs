@@ -385,7 +385,6 @@ pub(crate) fn held() -> HeldState {
                     resumed_by: None,
                 }),
             }),
-            made_from: Some(1),
             counts: Some(Counted {
                 start: 1,
                 at: 3,
@@ -3747,11 +3746,12 @@ fn an_ends_key_and_its_pending_recipients() {
     let recipients = vec!["operator".to_string(), "ops".to_string()];
     let mut place = held().place;
     place.recipients = recipients.clone();
+    // With no delivery recorded, an end stands pending for each recipient.
     let none = Owing::default();
-    assert_eq!(ends[0].pending(&place, &none), vec!["ops".to_string()]);
+    assert_eq!(ends[0].pending(&place, &none), recipients);
     assert_eq!(ends[1].pending(&place, &none), recipients);
     assert!(ends[1].pending_to(&place, &none, "ops"));
-    assert!(!ends[0].pending_to(&place, &none, "operator"));
+    assert!(ends[0].pending_to(&place, &none, "operator"));
 }
 
 #[test]
@@ -3809,13 +3809,6 @@ fn whom_each_end_is_pending_for() {
     );
     assert!(!state.ends[2].pending_to(&place, &none, "east/planner"));
     assert_eq!(state.pending_for(&none), both);
-    let mut dropped = state.ends[2].clone();
-    dropped.deliveries.push(Delivery {
-        recipient: "boomdrive".into(),
-        at: 101,
-        by: DeliveredBy::Inbox,
-    });
-    assert!(dropped.pending(&place, &none).is_empty());
     // Its delivery recorded, each end stands pending for each reader that
     // has not confirmed it, as the host's deliveries hold them (weir 102).
     let mut place = place.clone();
@@ -3883,20 +3876,6 @@ fn a_stalls_answerer_beside_the_places_recipients() {
     assert_eq!(
         stall.pending(&alone, &Owing::default()),
         vec!["west/ops".to_string(), "east/operator".to_string()]
-    );
-    let before: EndOf =
-        serde_json::from_str(r#"{"of":"stall","since":190,"waiting":"a retry of code"}"#)
-            .expect("a stall written before");
-    assert_eq!(
-        before,
-        EndOf::Stall {
-            since: 190,
-            waiting: "a retry of code".into(),
-            answerer: None,
-            stop_short: None,
-            answerer_read: false,
-            lapsed: None,
-        }
     );
     assert_eq!(
         held().pending_for(&Owing::default()),
@@ -4767,27 +4746,6 @@ fn a_start_held_before_it_had_a_group() {
     assert_eq!(group, GroupHeld::default(), "the group above every heading");
     round_trips(group);
     round_trips(held().stages[0].start.clone().unwrap().group.unwrap());
-}
-
-#[test]
-fn a_stage_and_its_end_held_before_repetitions_carried_theirs() {
-    let mut json = serde_json::to_value(held().stages[0].clone()).unwrap();
-    json.as_object_mut().unwrap().remove("made_from");
-    json["end"].as_object_mut().unwrap().remove("group");
-    let before: StageHeld = serde_json::from_value(json).unwrap();
-    assert_eq!(before.made_from, None, "a stage held before");
-    assert_eq!(
-        before.end.as_ref().and_then(|end| end.group.clone()),
-        None,
-        "an end held before"
-    );
-    let none = serde_json::to_value(StageHeld {
-        end: Some(StageEnd::default()),
-        ..before
-    })
-    .unwrap();
-    assert!(none.get("made_from").is_none(), "no count written");
-    assert!(none["end"].get("group").is_none(), "no group written");
 }
 
 #[test]

@@ -1090,7 +1090,15 @@ mod tests {
         let words = lock(&state).expect_err("a second resident's lock");
         assert!(words.contains("flume host already runs"), "{words}");
         drop(held);
-        lock(&state).expect("the lock once the first resident ended");
+        // A process another test forks holds a copy of the lock's file
+        // until it runs its program, so the lock is free within moments.
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        let mut taken = lock(&state);
+        while taken.is_err() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+            taken = lock(&state);
+        }
+        taken.expect("the lock once the first resident ended");
         let _ = std::fs::remove_dir_all(&state);
     }
 

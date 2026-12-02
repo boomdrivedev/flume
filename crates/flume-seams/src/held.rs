@@ -756,11 +756,10 @@ pub struct EndHeld {
     pub of: EndOf,
     /// When flume read it.
     pub read_at: Seconds,
-    /// The old form's deliveries, to whom, when and by what, as an end
-    /// written before its delivery was weir's held them: read and never
-    /// added to, emptied once the host's deliveries hold them, and still
-    /// written as `deliveries` so the form keeps the field (43, 61).
-    #[serde(default)]
+    /// Each hand-over of it, to whom, when and by what, as status gives
+    /// it from the host's deliveries: in an answer alone, and never in an
+    /// event (43; weir 103).
+    #[serde(default, skip_serializing_if = "unshown")]
     pub deliveries: Vec<Delivery>,
     /// Each notice of it claimed before its send, to whom and when, so
     /// two settles at once send one notice; kept once the terminal
@@ -938,17 +937,27 @@ fn is_zero(count: &u32) -> bool {
     *count == 0
 }
 
+/// A stall's answerer, read by the flume that recorded it.
+fn read() -> bool {
+    true
+}
+
+/// Whether a stall's `answerer_read` stays out of what is written: in an
+/// event, where every stall's answerer was read; an answer shows it.
+fn unshown_read(read: &bool) -> bool {
+    !crate::material::is_shown() || !*read
+}
+
+/// Whether `deliveries` stays out of what is written: in an event, where
+/// an end holds none; an answer shows them.
+fn unshown(deliveries: &[Delivery]) -> bool {
+    deliveries.is_empty() && !crate::material::is_shown()
+}
+
 impl EndHeld {
     /// Whether this end is the one `other` keys.
     pub fn same(&self, other: &EndOf) -> bool {
         self.of.key() == other.key()
-    }
-
-    /// Whether the end was delivered to `recipient`.
-    pub fn delivered_to(&self, recipient: &str) -> bool {
-        self.deliveries
-            .iter()
-            .any(|delivery| delivery.recipient == recipient)
     }
 
     /// The recipients of the end, of a place whose recipients are
@@ -1015,11 +1024,7 @@ impl EndHeld {
                 .iter()
                 .map(|owed| owed.recipient.clone())
                 .collect(),
-            None => self
-                .recipients(&place.recipients)
-                .into_iter()
-                .filter(|recipient| !self.delivered_to(recipient))
-                .collect(),
+            None => self.recipients(&place.recipients),
         }
     }
 
@@ -1032,23 +1037,20 @@ impl EndHeld {
     }
 
     /// Each hand-over of the end, to whom, when and by what, in the order
-    /// added: its delivery's, or, where none is recorded yet, the old
-    /// form's (43, 61; weir 103).
+    /// added: its delivery's, none where none is recorded yet (43; weir
+    /// 103).
     pub fn handovers(&self, place: &PlaceRecord, owing: &Owing) -> Vec<Delivery> {
-        match self.delivery(place, owing) {
-            Some(delivery) => delivery.handovers.clone(),
-            None => self.deliveries.clone(),
-        }
+        self.delivery(place, owing)
+            .map(|delivery| delivery.handovers.clone())
+            .unwrap_or_default()
     }
 
     /// Whether anything handed the end to `recipient`: a hand-over of its
-    /// delivery, a notice claimed for it, or the old form's delivery (43,
-    /// 132; weir 103; core.28).
+    /// delivery, or a notice claimed for it (43, 132; weir 103; core.28).
     pub fn handed_to(&self, place: &PlaceRecord, owing: &Owing, recipient: &str) -> bool {
         self.handovers(place, owing)
             .iter()
             .any(|handover| handover.recipient == recipient)
-            || self.delivered_to(recipient)
             || self
                 .noticing
                 .iter()
@@ -1119,11 +1121,9 @@ pub enum EndOf {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stop_short: Option<Box<StopShortWaited>>,
         /// Whether the flume that recorded it read the answerer and the
-        /// stop-short: false only for a stall an earlier flume recorded,
-        /// which the first settle that reads it, while the place still
-        /// waits on its caller under no hold's words, reads them for
+        /// stop-short: always, as an answer gives it; no event holds it
         /// (130, 193).
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[serde(default = "read", skip_serializing_if = "unshown_read")]
         answerer_read: bool,
         /// The words of the hold on the waiting move whose bound passed,
         /// stalling the place again; none for a stall under no hold
@@ -1918,13 +1918,6 @@ pub struct StageHeld {
     /// host's queue (70).
     #[serde(default)]
     pub room: Option<RoomWait>,
-    /// In a document written before stages kept their count, for a
-    /// repeating stage between its repetitions, how many lines
-    /// `made.jsonl` held when the first repetition whose lines no end yet
-    /// carries started: the stage's end carries every line from there and
-    /// lets it go, and no start writes it now (129, 140).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub made_from: Option<usize>,
     /// The start the stage's deliverable counts from, the first of its
     /// starts since it last delivered; none once it delivers or a fix
     /// round sends the place back to it, and in a document written

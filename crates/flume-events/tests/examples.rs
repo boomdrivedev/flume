@@ -124,10 +124,6 @@ fn each_example_reads_through_its_type_and_its_schema() {
             holds::<v1::CheckoutsMoved>("CheckoutsMoved"),
         ),
         ("CluesShown", holds::<v1::CluesShown>("CluesShown")),
-        (
-            "DeliveriesRecorded",
-            holds::<v1::DeliveriesRecorded>("DeliveriesRecorded"),
-        ),
         ("DoneAsked", holds::<v1::DoneAsked>("DoneAsked")),
         ("DropAsked", holds::<v1::DropAsked>("DropAsked")),
         ("EffectBegun", holds::<v1::EffectBegun>("EffectBegun")),

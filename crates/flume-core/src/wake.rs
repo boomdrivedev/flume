@@ -15,8 +15,7 @@
 //! intent, its agents given its entry's settings as a launch's; with its
 //! brief where it gives one, the address as its role and as its agents'
 //! session name, and no recipient of its own; so at most one run of an
-//! address stands at once (3). A run an earlier flume named by the role
-//! alone is found by its role. A settle that finds an end pending for an
+//! address stands at once (3). A settle that finds an end pending for an
 //! address with no run standing launches the run inside that settle, and
 //! `flume wake <address>` does the same for another tool's carrier; a
 //! wake of an address whose run is live or waiting makes nothing and says
@@ -161,10 +160,9 @@ impl Engine {
         }
     }
 
-    /// The run of the address that stands, a tidied document of an
-    /// earlier run aside: the place serving it, read first, so a run an
-    /// earlier flume named by the role alone is found; else a place of no
-    /// role's of the repository, kind and name its run would be made as,
+    /// The run of the address that stands, a tidied earlier run aside: the
+    /// place serving it, read first; else a place of no role's of the
+    /// repository, kind and name its run would be made as,
     /// the kind's name as the kinds seam reads the role's `kind` (154),
     /// wherever it was made (3, 132, 193).
     fn run_of(&self, address: &str, run: &RoleRun) -> Option<HeldState> {

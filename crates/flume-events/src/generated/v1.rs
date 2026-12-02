@@ -885,22 +885,6 @@ pub struct DecisionHeld {
     pub since: ::std::option::Option<Seconds>,
     pub state: ::std::string::String,
 }
-///The host's deliveries recorded the deliveries of each end of these keys.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.DeliveriesRecorded")]
-#[serde(deny_unknown_fields)]
-pub struct DeliveriesRecorded {
-    pub at: Time,
-    pub keys: ::std::vec::Vec<::std::string::String>,
-    pub lease: Lease,
-    pub place: PlaceId,
-}
 ///A hand-over of an end to one recipient: to whom, when and by what.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -1107,7 +1091,7 @@ impl ::std::convert::From<::std::string::String> for EffectKey {
         Self(value)
     }
 }
-///An end of a place, by what ended, with what flume read of it, its deliveries of the old form, its notices claimed, and a stop-short's answer and its claim.
+///An end of a place, by what ended, with what flume read of it, its notices claimed, and a stop-short's answer and its claim.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(tag = "of", deny_unknown_fields)]
 pub enum EndHeld {
@@ -1119,7 +1103,6 @@ pub enum EndHeld {
         answered: ::std::option::Option<i64>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         claim: ::std::option::Option<AnswerClaim>,
-        deliveries: ::std::vec::Vec<Delivery>,
         end: StageEnd,
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         noticing: ::std::vec::Vec<NoticeClaim>,
@@ -1136,7 +1119,6 @@ pub enum EndHeld {
         answer: ::std::option::Option<AnswerHeld>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         claim: ::std::option::Option<AnswerClaim>,
-        deliveries: ::std::vec::Vec<Delivery>,
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         noticing: ::std::vec::Vec<NoticeClaim>,
         read_at: Seconds,
@@ -1151,10 +1133,7 @@ pub enum EndHeld {
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         answerer: ::std::option::Option<::std::string::String>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        answerer_read: ::std::option::Option<bool>,
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         claim: ::std::option::Option<AnswerClaim>,
-        deliveries: ::std::vec::Vec<Delivery>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         lapsed: ::std::option::Option<Words>,
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
@@ -1171,7 +1150,6 @@ pub enum EndHeld {
         answer: ::std::option::Option<AnswerHeld>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         claim: ::std::option::Option<AnswerClaim>,
-        deliveries: ::std::vec::Vec<Delivery>,
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         noticing: ::std::vec::Vec<NoticeClaim>,
         ///Why the work is over, as flume's Over writes it.
@@ -2900,8 +2878,6 @@ pub struct StageHeld {
     pub counts: ::std::option::Option<Counted>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub end: ::std::option::Option<StageHeldEnd>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub made_from: ::std::option::Option<i64>,
     pub name: ::std::string::String,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub refused_part: ::std::option::Option<::std::string::String>,
@@ -4633,12 +4609,6 @@ impl ::livestore_schema::SchemaType for EndHeld {
                         AnswerClaim,
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
-                (
-                    "deliveries",
-                    <::std::vec::Vec<
-                        Delivery,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
                 ("end", <StageEnd as ::livestore_schema::SchemaType>::schema()),
                 (
                     "noticing",
@@ -4675,12 +4645,6 @@ impl ::livestore_schema::SchemaType for EndHeld {
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
                 (
-                    "deliveries",
-                    <::std::vec::Vec<
-                        Delivery,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
-                (
                     "noticing",
                     <::std::vec::Vec<
                         NoticeClaim,
@@ -4708,21 +4672,9 @@ impl ::livestore_schema::SchemaType for EndHeld {
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
                 (
-                    "answerer_read",
-                    <::std::option::Option<
-                        bool,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
-                (
                     "claim",
                     <::std::option::Option<
                         AnswerClaim,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
-                (
-                    "deliveries",
-                    <::std::vec::Vec<
-                        Delivery,
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
                 (
@@ -4759,12 +4711,6 @@ impl ::livestore_schema::SchemaType for EndHeld {
                     "claim",
                     <::std::option::Option<
                         AnswerClaim,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
-                (
-                    "deliveries",
-                    <::std::vec::Vec<
-                        Delivery,
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
                 (
@@ -5630,10 +5576,6 @@ impl ::livestore_schema::SchemaType for StageHeld {
                 <::std::option::Option<
                     StageHeldEnd,
                 > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "made_from",
-                <::std::option::Option<i64> as ::livestore_schema::SchemaType>::schema(),
             ),
             (
                 "name",

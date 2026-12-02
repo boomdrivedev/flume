@@ -157,7 +157,6 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             if to_json(&e.state) == json!("repeating") {
                 ops.push(on_stage(e.index, &["end"], Value::Null));
             } else {
-                ops.push(on_stage(e.index, &["made_from"], Value::Null));
                 ops.push(on_stage(e.index, &["end"], &e.end));
             }
             if e.counts_cleared {
@@ -475,11 +474,6 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             vec![Op::push(Part::Place("unsettled"), &[], unsettled)]
         }
         E::RoleUnwoken(e) => vec![place("unwoken", &e.unwoken)],
-        E::DeliveriesRecorded(e) => e
-            .keys
-            .iter()
-            .map(|key| Op::set(Part::End(key.to_string()), &["deliveries"], json!([])))
-            .collect(),
         E::ChartTicked(e) => chart_ticked(e),
         E::ChartWordsRead(e) => vec![Op::set(Part::Place("chart"), &["words"], &e.words)],
         E::EndRecorded(e) => end(&e.end),
@@ -635,7 +629,6 @@ fn unreached(indices: &[i64]) -> Vec<Op> {
     let mut ops = vec![];
     for index in indices {
         ops.extend(stage_state(*index, "not_reached"));
-        ops.push(on_stage(*index, &["made_from"], Value::Null));
     }
     ops
 }

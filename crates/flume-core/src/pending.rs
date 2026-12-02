@@ -22,7 +22,7 @@ use crate::base::{base_place, submission_open};
 use crate::held::stall_facts;
 use crate::start::Starts;
 use crate::status::waiting_on;
-use flume_seams::{is_address, EndHeld, EndOf, HeldState, Owing, Phase, Seconds, StageState};
+use flume_seams::{is_address, EndHeld, HeldState, Owing, Phase, Seconds, StageState};
 
 /// Why something is pending on a place, one of a closed set (225; design
 /// 1).
@@ -127,15 +127,8 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
 /// place would and reads no seam of the place (43, 132, 225; core.62).
 fn handing(held: &HeldState, end: &EndHeld, owing: &Owing) -> bool {
     let place = &held.place;
-    let earlier = matches!(
-        end.of,
-        EndOf::Stall {
-            answerer_read: false,
-            ..
-        }
-    );
     let Some(delivery) = end.delivery(place, owing) else {
-        return !earlier && !end.recipients(&place.recipients).is_empty();
+        return !end.recipients(&place.recipients).is_empty();
     };
     end.noticing.iter().any(|claim| {
         !claim.sending

@@ -963,12 +963,12 @@
       "pattern": "^[a-z-]+/[0-9]+$"
     },
     "end_held": {
-      "description": "An end of a place, by what ended, with what flume read of it, its deliveries of the old form, its notices claimed, and a stop-short's answer and its claim.",
+      "description": "An end of a place, by what ended, with what flume read of it, its notices claimed, and a stop-short's answer and its claim.",
       "oneOf": [
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["of", "stage", "start", "state", "end", "read_at", "deliveries"],
+          "required": ["of", "stage", "start", "state", "end", "read_at"],
           "properties": {
             "of": {
               "const": "stage"
@@ -997,13 +997,6 @@
             "read_at": {
               "$ref": "#/$defs/seconds"
             },
-            "deliveries": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/delivery"
-              },
-              "maxItems": 1000
-            },
             "noticing": {
               "type": "array",
               "items": {
@@ -1022,7 +1015,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["of", "submit", "verdict", "read_at", "deliveries"],
+          "required": ["of", "submit", "verdict", "read_at"],
           "properties": {
             "of": {
               "const": "submission"
@@ -1037,13 +1030,6 @@
             "read_at": {
               "$ref": "#/$defs/seconds"
             },
-            "deliveries": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/delivery"
-              },
-              "maxItems": 1000
-            },
             "noticing": {
               "type": "array",
               "items": {
@@ -1062,7 +1048,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["of", "since", "waiting", "read_at", "deliveries"],
+          "required": ["of", "since", "waiting", "read_at"],
           "properties": {
             "of": {
               "const": "stall"
@@ -1080,21 +1066,11 @@
             "stop_short": {
               "$ref": "#/$defs/stop_short_waited"
             },
-            "answerer_read": {
-              "type": "boolean"
-            },
             "lapsed": {
               "$ref": "#/$defs/words"
             },
             "read_at": {
               "$ref": "#/$defs/seconds"
-            },
-            "deliveries": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/delivery"
-              },
-              "maxItems": 1000
             },
             "noticing": {
               "type": "array",
@@ -1114,7 +1090,7 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["of", "over", "read_at", "deliveries"],
+          "required": ["of", "over", "read_at"],
           "properties": {
             "of": {
               "const": "over"
@@ -1124,13 +1100,6 @@
             },
             "read_at": {
               "$ref": "#/$defs/seconds"
-            },
-            "deliveries": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/delivery"
-              },
-              "maxItems": 1000
             },
             "noticing": {
               "type": "array",
@@ -2308,10 +2277,6 @@
               "$ref": "#/$defs/words"
             }
           }
-        },
-        "made_from": {
-          "type": "integer",
-          "minimum": 0
         },
         "counts": {
           "$ref": "#/$defs/counted"

@@ -11,12 +11,12 @@
 
 use crate::answer::and_list;
 use crate::ends::notice;
-use crate::{lock, Answer, Commit, Engine, KeyConfirmed};
+use crate::{lock, Answer, Engine, KeyConfirmed};
 use chrono::{DateTime, SecondsFormat, Utc};
 use flume_seams::{
     ConfirmedBy, DeliveredBy, Deliveries, Delivery, DeliveryClaim, DeliveryRecord, EndDelivery,
-    EndHeld, EndOf, HeldState, HostDocument, HostKey, HostVersioned, OwedTo, Owing, PlaceId,
-    Seconds, Secret, Store, Written,
+    HeldState, HostDocument, HostKey, HostVersioned, OwedTo, Owing, PlaceId, Seconds, Secret,
+    Store, Written,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -335,37 +335,21 @@ impl Engine {
     /// for its recipient ([`crate::ends::notice_to`]), at the time the end was read, expiring the host's
     /// span after it. An end with no recipient records none, and an end
     /// whose key is held records nothing again, so recording again is the
-    /// same act (43; weir 100, 101, 104; core.17; design 3, 4). An end the
-    /// old form delivered has, after its delivery, a hand-over by each old
-    /// delivery's way at its time, confirmed on receipt, since the old form
-    /// counted it delivered; once those records stand, its document's next
-    /// write empties its old list. True where it emptied one (43, 61;
-    /// core.17; design 11). flume's log names each delivery this write
+    /// same act (43; weir 100, 101, 104; core.17; design 3, 4). It commits
+    /// nothing of a place. flume's log names each delivery this write
     /// recorded, its place, its readers and its expiry.
-    pub(crate) fn record_deliveries(&self, documents: &[HeldState]) -> bool {
+    pub(crate) fn record_deliveries(&self, documents: &[HeldState]) {
         struct Wanted {
             place: PlaceId,
             key: String,
             message: String,
             readers: Vec<String>,
             at: String,
-            old: Vec<Delivery>,
         }
         let wanted: Vec<Wanted> = documents
             .iter()
             .flat_map(|held| {
                 held.ends.iter().filter_map(move |end| {
-                    // A stall an earlier flume recorded is recorded once a
-                    // settle has read whom it reaches (130, 193).
-                    if matches!(
-                        end.of,
-                        EndOf::Stall {
-                            answerer_read: false,
-                            ..
-                        }
-                    ) {
-                        return None;
-                    }
                     let readers = end.recipients(&held.place.recipients);
                     if readers.is_empty() {
                         return None;
@@ -376,13 +360,12 @@ impl Engine {
                         message: notice(held, &end.of),
                         readers,
                         at: time(end.read_at),
-                        old: end.deliveries.clone(),
                     })
                 })
             })
             .collect();
         if wanted.is_empty() {
-            return false;
+            return;
         }
         let span = self.host.ends_expire();
         let mut refused: Vec<String> = vec![];
@@ -428,20 +411,6 @@ impl Engine {
                         continue;
                     }
                 }
-                for old in &wanted.old {
-                    // A recipient the delivery does not name, or one that
-                    // confirmed it, adds nothing (weir 103).
-                    if let Ok(Handed::Add(records)) = weir_delivery::hand(
-                        &all,
-                        &wanted.key,
-                        &old.recipient,
-                        old.by.way(),
-                        &time(old.at),
-                        true,
-                    ) {
-                        add(records, &mut all);
-                    }
-                }
             }
             added
         });
@@ -452,55 +421,13 @@ impl Engine {
             Ok(whole) => whole,
             Err(why) => {
                 self.log(&why);
-                return false;
+                return;
             }
         };
         for line in newly {
             self.log(&line);
         }
-        let recorded: Vec<&str> = records
-            .records
-            .iter()
-            .filter_map(|record| match record {
-                Record::Delivery(delivery) => Some(delivery.key().as_str()),
-                _ => None,
-            })
-            .collect();
-        let mut emptied = false;
-        for held in documents {
-            let upgraded = |end: &EndHeld| {
-                !end.deliveries.is_empty()
-                    && held
-                        .place
-                        .delivery_key(&end.of)
-                        .is_some_and(|key| recorded.contains(&key.as_str()))
-            };
-            if !held.ends.iter().any(upgraded) {
-                continue;
-            }
-            self.act_on(&held.place.id, |next| {
-                let keys: Vec<String> = next
-                    .ends
-                    .iter()
-                    .filter(|end| {
-                        !end.deliveries.is_empty()
-                            && next
-                                .place
-                                .delivery_key(&end.of)
-                                .is_some_and(|key| recorded.contains(&key.as_str()))
-                    })
-                    .map(|end| end.of.end_key().to_string())
-                    .collect();
-                let facts = if keys.is_empty() {
-                    vec![]
-                } else {
-                    vec![Commit::of("v1.DeliveriesRecorded").with("keys", keys)]
-                };
-                ((), facts)
-            });
-            emptied = true;
-        }
-        emptied
+        drop(records);
     }
 
     /// The documents, each holding a token, and every end of them with a
@@ -514,9 +441,7 @@ impl Engine {
                 None => self.with_token(&held.place.id),
             })
             .collect();
-        if !self.record_deliveries(&documents) {
-            return documents;
-        }
+        self.record_deliveries(&documents);
         documents
             .into_iter()
             .filter_map(|held| self.held(&held.place.id))

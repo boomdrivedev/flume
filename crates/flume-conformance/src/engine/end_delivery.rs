@@ -1036,7 +1036,12 @@ fn restarted_and_waited() -> Result<(World, PlaceId), String> {
     );
     let landing = landing_of(&world, &id)?;
     ensure!(
-        landing.end.delivered_to("ops") && landing.pending_for == vec!["ops".to_string()],
+        landing
+            .end
+            .deliveries
+            .iter()
+            .any(|delivery| delivery.recipient == "ops")
+            && landing.pending_for == vec!["ops".to_string()],
         "the landing as status gives it: {landing:?}"
     );
     Ok((world, id))

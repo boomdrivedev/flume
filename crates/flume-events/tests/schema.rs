@@ -151,7 +151,6 @@ fn version_one_holds_each_event_with_its_permission() {
         "SessionLetGo",
         "SessionEnded",
         "SessionLeftInPane",
-        "DeliveriesRecorded",
     ];
     let mut expected: Vec<(&str, &str, &[&str])> = vec![];
     for name in requests {

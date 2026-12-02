@@ -321,7 +321,6 @@ impl Engine {
                         start: None,
                         since: None,
                         room: None,
-                        made_from: None,
                         counts: None,
                         session: Some(session.clone()),
                     });

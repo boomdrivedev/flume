@@ -809,8 +809,7 @@ impl EndStatus {
         let mut shown = end.clone();
         shown.deliveries = end.handovers(place, owing);
         // An end whose delivery is not recorded yet reads as its record
-        // would: owed to each recipient the old form delivered nothing to,
-        // each old delivery confirmed at its time (43, 61).
+        // would: owed to each recipient, confirmed by none (43).
         let (owed, confirmed, expires_at) = match end.delivery(place, owing) {
             Some(delivery) => (
                 delivery.owed.clone(),
@@ -818,18 +817,7 @@ impl EndStatus {
                 Some(delivery.expires_at),
             ),
             None => {
-                let mut confirmed: Vec<ConfirmedBy> = vec![];
-                for delivery in &end.deliveries {
-                    if !confirmed
-                        .iter()
-                        .any(|by| by.recipient == delivery.recipient)
-                    {
-                        confirmed.push(ConfirmedBy {
-                            recipient: delivery.recipient.clone(),
-                            at: delivery.at,
-                        });
-                    }
-                }
+                let confirmed: Vec<ConfirmedBy> = vec![];
                 let owed = end
                     .pending(place, owing)
                     .into_iter()

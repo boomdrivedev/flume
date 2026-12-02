@@ -1060,7 +1060,6 @@ pub fn schema() -> Arc<Schema> {
         PlaceGone,
         TraceEnded,
         ChartWordsRead,
-        DeliveriesRecorded,
         SessionLeftInPane,
         SessionEnded,
         SessionLetGo,

@@ -146,11 +146,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s99_one_declaration_two_streams,
         },
         Scenario {
-            name: "role waking: a run of east/planner an earlier flume made as turn--planner is found by its role, no run launched for the next end, which is delivered into its pane",
-            cites: &["132", "3", "193"],
-            run: a_run_an_earlier_flume_named,
-        },
-        Scenario {
             name: "role waking: an end for east/planner whose run's agent waits in its session before its start took its prompt is typed into its pane never, and goes in that prompt, recorded handed to the address once the prompt is received and sent by no settle again, a role's run's first prompt carrying its batch",
             cites: &["37", "38", "43", "132", "214"],
             run: a_run_not_yet_given_its_prompt,
@@ -1354,53 +1349,6 @@ fn s99_one_declaration_two_streams(_: &()) -> Outcome {
             format!("the ends {address}'s inbox gives")
         );
     }
-    Ok(())
-}
-
-/// The role-waking spec's "A run an earlier flume named": a run of the
-/// planner made as `turn--planner`, as an earlier flume named every run
-/// by its role alone, its role the address, is found by its role once
-/// the entry names no name, and the next end for the address goes into
-/// its pane with no run launched (3, 132, 193).
-fn a_run_an_earlier_flume_named(_: &()) -> Outcome {
-    let world = World::new();
-    world.keep_watch();
-    configure(
-        &world,
-        "Read what is pending for you.",
-        RoleRun {
-            name: Some("planner".into()),
-            ..planner_run(None, None)
-        },
-    );
-    let (woke, _) = woken(&world.engine.wake(PLANNER))?;
-    ensure_eq!(woke, Woke::Launched, "the earlier run");
-    let earlier = World::id("turn", "planner");
-    world.settle(&earlier);
-    ensure_eq!(
-        world.stage_state(&earlier, "plan"),
-        Some(StageState::Begun),
-        "the earlier run's stage"
-    );
-    world.host.set_role(PLANNER, Some(planner_run(None, None)));
-    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
-    let one = delivered_for_planner(&world, "one")?;
-    ensure_eq!(runs(&world), vec![earlier.clone()], "the runs on the host");
-    ensure_eq!(
-        world.terminal.notices(PLANNER),
-        vec![world.confirming(&code_delivered("one"), PLANNER)],
-        "the notices into the earlier run's pane"
-    );
-    ensure_eq!(
-        world
-            .held(&one)
-            .map(|held| held.pending_for(&world.owing())),
-        Some(vec![PLANNER.to_string()]),
-        "the ends still pending, handed by notice and not confirmed"
-    );
-    let (woke, place) = woken(&world.engine.wake(PLANNER))?;
-    ensure!(woke != Woke::Launched, "a wake launched a second run");
-    ensure_eq!(place.place, earlier, "the run the wake names");
     Ok(())
 }
 

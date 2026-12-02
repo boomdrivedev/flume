@@ -1000,11 +1000,6 @@ fn every_repetitions_made_lines(_: &()) -> Outcome {
         Some(made.clone()),
         "the stage's end"
     );
-    ensure_eq!(
-        held.stages[1].made_from,
-        None,
-        "the count kept once the stage ended"
-    );
     let recorded: Vec<Vec<Made>> = held
         .ends
         .iter()

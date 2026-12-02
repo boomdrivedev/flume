@@ -31,8 +31,7 @@
         "of": "stall",
         "since": 1764495600,
         "waiting": "a retry of code",
-        "read_at": 1764499200,
-        "deliveries": []
+        "read_at": 1764499200
       },
       "lapsed": false
     }

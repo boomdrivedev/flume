@@ -53,7 +53,6 @@ files! {
         "ChartWordsRead.schema.json",
         "CheckoutsMoved.schema.json",
         "CluesShown.schema.json",
-        "DeliveriesRecorded.schema.json",
         "DoneAsked.schema.json",
         "DropAsked.schema.json",
         "EffectBegun.schema.json",

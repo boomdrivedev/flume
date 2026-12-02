@@ -388,7 +388,6 @@ fn a_places_life() -> Vec<Event> {
         "SessionLeftInPane",
         "SessionEnded",
         "EndRecorded",
-        "DeliveriesRecorded",
     ] {
         life.push(example(name, json!({})));
     }

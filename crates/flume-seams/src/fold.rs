@@ -361,7 +361,6 @@ impl StageHeld {
             start: None,
             since: None,
             room: None,
-            made_from: None,
             counts: None,
             session: None,
         }

@@ -182,6 +182,11 @@ thread_local! {
 /// Runs `write` with each material written as its value, as an answer
 /// shows a place to its caller: an event names a material by its digest
 /// alone, and an answer gives what it holds (design 2).
+/// Whether what is written now is shown, as an answer shows it.
+pub fn is_shown() -> bool {
+    SHOWN.with(std::cell::Cell::get)
+}
+
 pub fn shown<R>(write: impl FnOnce() -> R) -> R {
     let was = SHOWN.with(|shown| shown.replace(true));
     let written = write();
