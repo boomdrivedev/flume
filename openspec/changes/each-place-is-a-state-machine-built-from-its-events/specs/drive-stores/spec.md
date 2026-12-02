@@ -47,8 +47,8 @@ A commit that the store refuses for one place SHALL hold back no act of another 
 
 #### Scenario: A refused place before a good one
 
-- **WHEN** two places are launched over the fakes, and the fake drive store refuses the next commit of the first
-- **THEN** the act on the first is refused, naming the first place, and a retry of the second commits and starts its agent
+- **WHEN** two places are launched over the fakes, and the fake drive store refuses each commit of the first
+- **THEN** the act on the first is refused in the store's words, naming the first place, and a retry of the second commits and starts its agent
 
 ## REMOVED Requirements
 

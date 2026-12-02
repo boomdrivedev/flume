@@ -164,12 +164,12 @@ A tidy SHALL end with `TidyEnded`, whose facts are its report: whether the place
 
 ### Requirement: Two acts on one place are decided in turn
 
-flume host SHALL decide each request and each outcome of a place against every event of the place committed before it, one at a time. Two acts on one place SHALL leave it as one of them would, and SHALL never give a stage two agents (`flume-host-decides-each-places-events-in-turn`).
+flume host SHALL decide each request and each outcome of a place against every event of the place committed before it, one at a time. Two acts on one place SHALL leave it as the two decided one after the other would, in one order or the other, and SHALL never give a stage two agents (`flume-host-decides-each-places-events-in-turn`).
 
 #### Scenario: A stop and a retry at once
 
 - **WHEN** a stop and a retry of one place are asked of flume host at once
-- **THEN** the place ends as one of them alone would leave it, with at most one agent
+- **THEN** the place ends as the two asked one after the other, in one order or the other, leave it, with at most one agent
 
 ### Requirement: A place's materials stay on its host by their digest
 
@@ -187,7 +187,7 @@ flume host SHALL commit a place's events in the order that it decides them and t
 #### Scenario: Through a fix's life
 
 - **WHEN** the walkthrough `a_fixs_events_are_in_the_order_flume_made_them` asks `flume store --json` once a fix's submission landed
-- **THEN** the fix's events begin with its launch's request, then the make begun and the place made; each start begun comes before its agent started, the submission begun before the submission taken, and the landing last
+- **THEN** the fix's events begin with its launch's request, then the make begun and the place made; each start begun comes before its agent started, the submission begun before the submission taken, and the landing after each of them
 
 ### Requirement: A tidied place leaves the tables once no end of it is pending
 
