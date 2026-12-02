@@ -1,156 +1,263 @@
 # Verify
 
-This report checks the change at `67f36ac3`, on `change/each-place-is-a-state-machine-built-from-its-events`, cut from `main` at `644664f1`.
+This report checks the change at `b7a051e8`, on `change/each-place-is-a-state-machine-built-from-its-events`, cut from `main` at `644664f1`.
 
 **Verdict.** The work falls short, so the change is not archived.
 
-- The whole checks pass.
-- OpenSpec reads every task done, and the change is valid under `--strict`.
-- One requirement of `place-machine` is not met by the code: a launch asked again under its id is refused, not answered as the first was.
-- Two ticked tasks are not done as they say: 10.42 (no added line cites a clause by number) and 10.28 (the comments, the pages and the design say what the code does).
-- Some scenarios are not held as written by their tests.
+- **The whole checks fail.** `root:changes` fails: the `deliveries` spec that the change writes fails `openspec validate --strict`.
+- **OpenSpec.** It reads all 113 tasks done, and the change is valid under `--strict`. But three ticked tasks are not done as they say:
+  - 10.44: its own check prints 22 lines.
+  - 10.42: the `deliveries` delta cites clauses by number.
+  - 10.45 and 10.28: two pages still say that a wait settles.
+- **Requirements.** The code does not meet some requirements of `caller-acts`, `stream-terminals`, `place-machine`, `store-profile`, `drive-store-schema` and `drive-stores`.
+- **Scenarios.** Some scenarios are not held as written by their tests.
 
 The sections below name each finding. The change goes back to its code stage with them.
 
 ## The whole checks
 
-`sluice exec main` ran once on the branch as it stood. It exited 0: "passed: 37 tasks (7 replayed)", and sluice recorded 30 results under their keys for `67f36ac`. sluice ran again, in the same run, the four tasks it replayed with no result it recorded (`conformance:coverage`, `conformance:test`, `plugin-herdr:test`, `site:build`), and each passed.
+`sluice exec main` ran once on the branch as it stood. It exited 1:
+
+- "Tasks: 37 completed (15 cached), 1 failed"
+- "failed: root:changes"
+
+sluice recorded 26 results under their keys for `b7a051e`. `main` stood at `d4a499b`, and sluice ran the checks that the branch's own changes affect since `644664f`.
+
+sluice found four replayed tasks with no result it had recorded: `core:test`, `events:test`, `seams:test` and `site:build`. It ran each again, and each passed.
+
+sluice also printed: "sluice's sandbox refused the run network-outbound /private/var/run/mDNSResponder (a name lookup, by curl), network-outbound /private/var/run/mDNSResponder (a name lookup, by ssh), file-write-data /Users/chuck/.zsh_history (by zsh) and 8 more". No task failed for it.
 
 | Task | Result |
 |---|---|
+| `root:changes` | **failed**: "changes: each-place-is-a-state-machine-built-from-its-events would not archive cleanly: the spec deliveries it writes fails openspec validate --strict: Specification 'deliveries' has issues ⚠ [WARNING] requirements[9]: Requirement text is very long (>500 characters)." |
 | `events:test` | passed |
-| `seams:test` | 139 passed |
-| `fakes:test` | 72 passed |
+| `seams:test` | 140 passed |
+| `fakes:test` | 73 passed |
 | `core:test` | 89 passed |
-| `conformance:test` | every test passed: the engine's 12 modules, `no_tool_is_named_outside_a_profile`, the seams' 16 and the suite's own |
-| `conformance:coverage` | every clause cited by the suite's 1226 scenarios |
+| `conformance:test` | every test target passed: the engine's 12 modules, the seams' 16 and the suite's own |
+| `conformance:coverage` | passed: "every clause of Parts A and B, I1 to I8 and S1 to S131 at 3a3b287 is cited by the suite's 1238 scenarios" |
 | `flume:test` | every test target passed |
 | `flume:tools` | 152 passed, the walkthroughs among them |
-| every crate's format and lint, `nix:format`, `nix:lint`, `nix:typecheck`, `nix:test`, `plugin-claude:validate`, `plugin-claude:test`, `plugin-herdr:lint`, `plugin-herdr:test`, `site:build`, `root:changes`, `root:format`, `root:layers`, `root:targets`, `root:versions` | passed |
-
-`main` stood at `d4a499b` when the checks ran. sluice ran the checks that the branch's own changes affect since `644664f`.
+| `nix:test` | "every case holds" |
+| the format, lint and typecheck tasks of every project; `plugin-claude:test`, `plugin-claude:validate`, `plugin-herdr:lint`, `plugin-herdr:manifest`, `plugin-herdr:test`, `site:build`, `root:format`, `root:layers`, `root:targets` and `root:versions` | passed |
 
 ## OpenSpec
 
-- `openspec instructions apply --change each-place-is-a-state-machine-built-from-its-events --json`: `all_done`, 98 of 98 tasks ticked.
+- `openspec instructions apply --change each-place-is-a-state-machine-built-from-its-events --json`: `all_done`, 113 of 113 tasks ticked.
 - `openspec validate each-place-is-a-state-machine-built-from-its-events --strict`: "Change 'each-place-is-a-state-machine-built-from-its-events' is valid".
-- `root:changes` passed, so each spec the change writes is valid under `--strict`.
-
-Ticked tasks do not mean the work is done. Tasks 10.28 and 10.42 are ticked, but the sections below show that each still falls short.
-
-## What holds
-
-This stage and its reviewers read the code against all 16 deltas and the design.
-
-- **What goes is gone.**
-  - `Engine::create`, `Engine::update`, `Engine::remove_held`, `Step`, `TRIES`, `stamp`, `refresh_waiting` and `Engine::with_tasks` are gone.
-  - The compare step is gone: `keep_drive`, `Kept`, `events_between`, `launch_of`, `takes_back`, `facts_between`, `facts_of_held`, `held_places`, `phase_rank`, `facts_of_status` and `agreeing`. `drive.rs` keeps only `LOCAL_DRIVE`, `STORE`, `drive_of`, `store_id_of` and `store_id`.
-  - `Places`, `PlaceFacts`, `NoticeClaim`, `noticing`, the store seam's `read`, `read_every`, `write` and `Versioned` of a place, and the fake store's scripts of a place's document are gone.
-  - The tests of the compare step and of a document written before are gone.
-- **What the design adds is there.**
-  - `machine::Request`, `decide`, `answer`, and `Engine::ask`, `react`, `run_effect`, `conclude` and `awaited` exist.
-  - The walkthrough `a_fixs_events_are_in_the_order_flume_made_them` exists (`crates/flume/tests/profiles/tools/walkthroughs.rs:1167`).
-- **Each event holds its own facts.** Version 1 is closed, each event requires `place`, `lease` and `at`, and `meaning` gives each event its meaning by its name for the fold and the materializers alike.
-- **The last verify's findings.** Tasks 10.21 to 10.42 answer them, and each task's check passes in the whole checks. This stage read these again and found them fixed:
-  - every kind of effect run again at a restart, with a scenario for each, and a tidy begun before its first step;
-  - a request its guard refuses commits nothing, each refusal asked through `ask`;
-  - version 1 and the core hold no notice's claim, and no test reads a document written before;
-  - the signals of an act held until its answer (`a_collector_that_never_answers_holds_no_answer` passes);
-  - the managed refusal naming the socket and the service manager;
-  - the two specs over 500 characters a requirement (`root:changes` passes);
-  - the nine lines that cited by number;
-  - "A drop repeated", "An answer not taken", "A wait opened and ended" and "The store's operations", each now held as written.
-- **The scenarios.** Every scenario of the deltas has a test, and most hold every clause of their THEN. The ones that do not are named below.
+- `root:changes` fails, so the change would not archive cleanly.
 
 ## Findings for the code stage
 
-### A launch asked again under its id is refused
+### The deliveries spec the change writes fails strict validation
 
-This breaks the `place-machine` requirement "Each request carries an id and is committed once". Its text: "A request whose id the place's events already hold SHALL be answered as the first was and SHALL commit nothing."
+The requirement "An engine reads the host's deliveries once for each version" (`specs/deliveries/spec.md:3-12`) is 550 characters.
 
-- **What happens:**
-  - `Request::place` gives `None` for a launch and for a `needs` (`crates/flume-core/src/machine/mod.rs:128`).
-  - So `Engine::ask` never runs `decide`'s check of the request's id for either (`machine/mod.rs:460`), and goes straight to the act.
-  - A launch asked again under the id its `LaunchAsked` holds reaches `ask_launch`, which refuses it with "the place … already stands" (`crates/flume-core/src/held.rs:281-285`, `:303-305`).
-- **No test asks a launch twice.** The scenario "One retry asked twice" covers a retry alone.
-- **Fix:**
-  - Answer a launch, and a `needs`, whose id the place's events hold, as the first was answered, with no event.
-  - Test it through `ask`.
+- Commit `05395a8b` added its last sentence: "The engines flume host builds for its calls SHALL share one reading".
+- `openspec validate --strict` refuses a requirement over 500 characters, so `root:changes` fails.
+- **Fix:** give the shared reading a requirement of its own, with its scenario.
 
-### Added lines still cite clauses by number
+### Ticked tasks not done
 
-This is task 10.42: "No line this change adds cites a clause by number, in the code, the plugins' tests and the spec deltas alike; a claim is cited by its name". The nine lines the last verify named are fixed. These comment lines that the branch adds cite by number, and `main` holds no such line:
+- **10.44.** Its check is `git diff $(git merge-base main HEAD) -U0 -- crates plugins openspec/changes | grep -E '^\+[[:space:]]*(//|#).*\((core\.)?[0-9]+(, *(core\.)?[0-9]+)*[,;)]'`. It prints 22 lines. Commits made after 10.44 was ticked added each of them:
 
-| File | Citation |
-|---|---|
-| `crates/flume-core/src/acts.rs:87` | "(31, 35, 51)" |
-| `crates/flume-core/src/acts.rs:99` | "(31, 175)" |
-| `crates/flume-core/src/chart.rs:113` | "(31, 175)" |
-| `crates/flume-core/src/close.rs:154` | "(31, 35, 51)" |
-| `crates/flume-core/src/hibernate.rs:495`, `:529` | "(31, 212)" |
-| `crates/flume-core/src/machine/mod.rs:737` | "(6, 37, 38, …)" |
-| `crates/flume-core/src/start.rs:1041` | "(6, 37, 38, …)" |
-| `crates/flume-core/src/start.rs:1058` | "(29, 144, 190, 196)" |
-| `crates/flume-core/src/submit.rs:664` | "(131)" |
-| `crates/flume-core/src/tidy.rs:386` | "(43, 62)" |
-| `crates/flume-core/src/uncarried.rs:138` | "(31, 35, 112, 146, 179)" |
+  | Line | Citation | Commit |
+  |---|---|---|
+  | `crates/flume-core/src/acts.rs:1169` | "(30, 49," | `a47d19af` |
+  | `crates/flume-core/src/batch.rs:461`, `:531` | "(43, 75, 214)" | `7881ff41` |
+  | `crates/flume-core/src/batch.rs:487` | "(75)" | `7881ff41` |
+  | `crates/flume-core/src/deliver.rs:104`, `:282` | "(34, 35)" | `2c7d7823` |
+  | `crates/flume-core/src/deliver.rs:262` | "(34," | `2c7d7823` |
+  | `crates/flume-core/src/deliveries.rs:625` | "(62; weir 107)" | `a7bb5eb3` |
+  | `crates/flume-core/src/fixes.rs:299` | "(3, 203)" | `a7bb5eb3` |
+  | `crates/flume-core/src/held.rs:722` | "(2, 76, 193, 206)" | `0851db60` |
+  | `crates/flume-core/src/held.rs:773` | "(43, 62; weir 107)" | `0851db60` |
+  | `crates/flume-core/src/lib.rs:353` | "(43, 75, 225)" | `05395a8b` |
+  | `crates/flume-core/src/line.rs:33` | "(43, 58, 62)" | `a7bb5eb3` |
+  | `crates/flume-core/src/start.rs:547` | "(146, 179)" | `365729f8` |
+  | `crates/flume-core/src/start.rs:1172` | "(27, 32)" | `365729f8` |
+  | `crates/flume-core/src/status.rs:72` | "(43, 62)" | `a7bb5eb3` |
+  | `crates/flume-core/src/wait.rs:176` | "(43, 62, 119, 130, 193, 208;" | `a7bb5eb3` |
+  | `crates/flume-fakes/src/terminal.rs:365` | "(34, 35)" | `2c7d7823` |
+  | `crates/flume-seams/src/held.rs:2277` | "(34," | `2c7d7823` |
+  | `crates/flume-seams/src/terminal.rs:577` | "(34, 35)" | `2c7d7823` |
+  | `crates/flume/src/profiles/terminal/herdr/mod.rs:2264` | "(34; record 0018)" | `2c7d7823` |
+  | `crates/flume/src/profiles/terminal/rex/mod.rs:2076` | "(34)" | `2c7d7823` |
 
-The added lines also carry citations that `main` held on other lines, rewrapped or moved. Examples are `acts.rs:127`, `:344-345`, `close.rs:184`, `end.rs:266`, `:282-283`, `open_sessions.rs:272`, `spent.rs:135-136`, `standing_role.rs:205-206` ("core.5, core.13, core.18"), `start.rs:71`, `:1106`, `:1112-1113`, `unsettled.rs:70`, `:91`, and `crates/flume-seams/src/round_trip.rs:4497`, `:5546`.
+- **10.42.** The `deliveries` delta cites by number. Line 12 has "(43, 75, 225, C.7; core.15, core.17)", and the scenario's THEN at line 17 has "(43, 75, 225)". The check of 10.44 reads only comment lines, so it does not find these.
+- **10.45 and 10.28.** "A wait settles nothing" is true in `wait.rs`, but two pages still say that a wait settles:
+  - `site/src/content/docs/guides/callers-and-holds.md:178-181`: "while none does, it settles the places where something is pending before each reading after its first".
+  - `site/src/content/docs/reference/commands.md:90-93` names `wait` among the commands that settle "first".
+  - Both disagree with the `end-delivery` and `stream-terminals` deltas.
+- **10.56.** This task deleted `a_document_from_before_reads_as_no_place` (`a7bb5eb3`). The `held-state` delta still holds its scenario "A document written before" (`specs/held-state/spec.md:49-52`), and no test now holds it. The module doc of `crates/flume/tests/profiles/store_state_dir.rs:1-5` still names the deleted test.
+  - **Fix:** restore a test, or drop the scenario from the delta.
 
-- **Fix:** name the claim, or drop the reference, on each line the branch adds. A search of the added lines of `git diff main...HEAD` for a parenthesis of numbers finds them all.
+### Requirements the code does not meet
 
-### The comments, a page and the design say what the code no longer does
+#### `caller-acts`, "An answer is claimed before it is typed"
 
-This is task 10.28: "The help, the pages, the comments and the design say what the code does", and "the state reference keeps no line of a place an earlier release wrote".
+A fresh agent's claim is let go before its answer is recorded.
 
-- **The wait.**
-  - The module doc of `crates/flume-core/src/wait.rs:7-12` says that while no caller keeps watch, a wait "settles the places where something is pending before each reading after its first".
-  - The doc of `wait` (`wait.rs:66-69`) says the same.
-  - The code settles nothing, and the `end-delivery` and `stream-terminals` deltas say that a wait settles nothing.
-- **The token.** `site/src/content/docs/reference/state.md:379` says of `token`: "a record an earlier release wrote is given one by its first settle". The branch removed that code: `with_token` now only reads the place (`crates/flume-core/src/deliveries.rs:326`), and its doc says "no later act gives it one".
-- **`ChartSessionsRecorded`.**
-  - design.md decision 11, task 2.6 and task 4.11 say a statechart's stage commits `ChartSessionsRecorded`.
-  - Version 1 holds no such event, and `crates/flume-events/tests/schema.rs:204` asserts that it does not.
-- **The machine's shape.**
-  - design.md decision 4 gives `react(state, readings, now) -> Reaction` and `answer(state, request) -> Option<Answer>`.
-  - The code has no `Reaction`. `Engine::react` (`machine/mod.rs:615`) runs `settle_place` and gives the effects' keys. `answer` (`machine/mod.rs:829`) takes the engine and calls `Engine::answer_of`.
-- **The tables.** design.md decision 9 says that a place's removal deletes its rows from every table but `events`. `v1.PlaceRemoved` leaves its row of `changes` too (`crates/flume/src/profiles/drive/livestore.rs:590`).
-- **The place's folder.** The `seam-contracts` delta says the state folder profile removes the place's folder at its tidy. The code removes it at `PlaceRemoved` (`crates/flume-core/src/held.rs:665-688`), so a tidied place with an end pending keeps its folder until the end is delivered, as `made_things.rs:372-383` asserts. Say in the delta what the code does.
-- **`FixKind`.** The `seam-contracts` requirement on the forecast and fixes says `FixKind` is "on `PlaceRecord`". It is in `Materials.fixes_as` (`crates/flume-seams/src/material.rs:311`).
-- **Fix:** say in each comment, page and in design.md what the code does, or change the code where the delta is right.
+- **The claim.** In `retry_answering`, the claim `_claimed` is taken at `crates/flume-core/src/acts.rs:310-316`.
+- **The close.** Where the stage's agent is live, `end_agent_at` begins a close, and the act returns `Awaiting` at `acts.rs:329` without `stand()` on the claim.
+- **The release.** The claim's `Drop` (`acts.rs:1053-1077`) then commits `AnswerClaimLet`.
+- **The answer.** It is recorded only later, at the close's conclusion (`close.rs:212`, then `retried`, then `AnswerTaken` at `acts.rs:404-414`).
+
+So, while the close runs beside the task, the end holds neither a claim nor an answer. A second answer naming the key passes the claim check (`acts.rs:1103-1124`). The release is also committed for an answer that does get recorded, against "SHALL commit the claim's release where its answer is not recorded".
+
+On `main` the close ran inline, so the answer was recorded before the drop. Only the hand's path is tested for its claim (`crates/flume-conformance/src/engine/caller_acts.rs:1135`, `:1173`).
+
+#### `stream-terminals`, "No terminal decides whether flume runs attended", and its scenario "Two terminals and no watch"
+
+The places are not settled first.
+
+- The delta says that every command that acts on places "SHALL have the places where something is pending settled first, each in its own task".
+- **The code.** `settle_pending` (`crates/flume-core/src/settle.rs:309-334`) sends each place's settle to its task through `in_its_task`, which returns at once (`run_in`, `crates/flume/src/resident.rs:613-617`). Then:
+  - The act goes on.
+  - The acted place's own settle waits in its task behind the act.
+  - The `Tidied` that `settle_pending` gives is taken before any settle it sent has run, so it is always empty. Its callers are `tidy.rs:44-45` and `acts.rs:684-685`.
+- **The test** (`crates/flume-conformance/src/engine/stream_terminals.rs:502-551`):
+  - It asserts only that `trial`'s place reads lost once the drop returns, so it cannot see the order.
+  - It asserts nothing of a place under `fake`, where the THEN says "under either terminal".
+- `site/src/content/docs/reference/state.md:430` and `reference/commands.md:90-96` also say "first".
+- **Fix:** have the act wait for those settles, or have the delta and the pages say that the settles are sent before the act and run beside it.
+
+#### `place-machine`, "Each request carries an id and is committed once"
+
+A request asked again is not answered as the first was in every case.
+
+- **A drop, a done or a tidy.** `ask` finds their place by `held(place)` or `tidied_of` only (`crates/flume-core/src/machine/mod.rs:458-470`).
+  - **The place is tidied with an end pending.** `answer_again` calls `answer_of` (`machine/mod.rs:592`). `answer_of` reads `self.held(place)`, which gives none for the location of a tidied place, so it answers `Acted` with no status and no tidy (`:624`). The first drop was answered with its `TidyEnded` report (`hand.rs:551-556`).
+  - **A tidy.** It answers as an `Acted` drop (`Request::act`, `:138`), where its first answer was `Tidied`.
+  - **The place is removed.** `ask` finds no state, so the act runs again. A drop or a done gives an empty report (`acts.rs:686-692`), and a tidy is refused, naming no place (`tidy.rs:44-46`).
+- **A launch.** Once its place is removed, a launch asked again under its id launches anew, since `holding` searches `places()` alone (`crates/flume-core/src/held.rs:176-186`).
+- **A stop-short.** Asked again, it is answered with the place's status as it stands now (`machine/mod.rs:592`, `acts.rs:935-942`), not as the first was answered.
+- **Tests.** None asks a drop, a done or a tidy twice under one id: "A drop repeated" uses two ids (`crates/flume-conformance/src/engine/place_machine.rs:883-906`).
+
+#### `place-machine`, "Every side effect runs beside its place's task"
+
+An act is answered before the effects that its conclusions began have ended.
+
+- `awaited_in` waits on the awaited effect and on an open make, branch open, readiness, start, close or tidy (`chained`, `crates/flume-core/src/hand.rs:665-675`, used at `:513-521`).
+- **A launch or a retry.** A start's conclusion begins the prompt's send (`machine/mod.rs:798-802`, `:866-868`; `deliver.rs:209-221`), so the act is answered while that send is open.
+- **A drop.** It is answered while the removal that its tidy's conclusion began is running (`machine/mod.rs:880-882`).
+- **Spec and design disagree.** The delta says "each one its conclusions began", and `design.md:131` says a retry is answered "once its agent started".
+- **Fix:** narrow the delta, or wait on these effects too.
+
+#### `place-machine`, "Each side effect runs once across restarts", and `store-profile`, "Each place's own folder by its id in the store"
+
+The folder goes before the place leaves the tables, and an interrupted removal is never found again.
+
+- **The order.** `run_remove` deletes the place's own folder, its materials among it, in the removal's run (`crates/flume-core/src/held.rs:762-767`). `PlaceRemoved` is committed only afterwards, in `conclude_removal` (`held.rs:797-806`).
+- **Against `store-profile`.** The delta says "SHALL remove the folder once the place is removed from flume's tables".
+- **The restart.** flume host finds a place with an open effect through `opened()`, and maps a store change to a place through `place_of()` (`crates/flume/src/resident.rs:458-474`). Both name the place by the location that its materials hold (`held.rs:163-171`, `:201-205`).
+  - Once the folder is gone, a restart cannot name the place, so the removal stays open.
+  - The same holds where the commit of `PlaceRemoved` is refused.
+- **The test.** `a_restart_while_a_launch_is_undone` reacts to the place by a location it already knows (`place_machine.rs:1348-1350`, `:1538-1561`), which does not use flume host's lookup.
+
+#### `place-machine`, "A place's materials stay on its host by their digest", and `drive-store-schema`, "No event carries a path or a repository's content"
+
+`EffectFailed` carries host paths in its words.
+
+- **Examples:**
+  - `"something already stands at {location}"` (`crates/flume-core/src/launch.rs:1154`)
+  - `"the worktree of {place}, whose launch died, …"` (`held.rs:751`)
+  - `"the stage … of {place} holds no start"` and `"{place} binds no merge queue"` (`machine/mod.rs:701`, `:715`, `:739`)
+- **The read back.** A make's refusal is read back from those words (`hand.rs:700-718`, `effects.rs:155-171`).
+- **A test.** `a_make_that_fails` asserts that the refusal names the location (`place_machine.rs:600-604`).
+
+#### `drive-stores`, "One refused place holds back no other"
+
+The refused act's answer names its place only where the fake store wrote it.
+
+- **The core.** It passes the store's words through unchanged (`crates/flume-core/src/held.rs:630-633`, `acts.rs:291-292`), and nothing in it adds the place.
+- **The LiveStore profile.** Its refusals name no place: `crates/flume/src/profiles/drive/livestore.rs:139-145`, `:297-298` and `:327-332`.
+- **The test.** `place_machine.rs:2118-2154` passes because the fake writes the place into its own words: `format!("{words}: a commit of the place {place}")` (`crates/flume-fakes/src/drive.rs:335-341`). No drive store contract asks a store to name the place.
+- **Fix:** have the core name the place in a refused commit's answer, or have the drive store contract require it of every profile.
+
+#### `place-machine`, "A close names the request it serves"
+
+The delta says a retry's close "SHALL name the retry's own facts" (`specs/place-machine/spec.md:135`). The code does not:
+
+- `CloseFor::Retry` has no fields (`crates/flume-seams/src/held.rs:236-261`), as task 10.55 made it.
+- `design.md:177` says a retry's `for` "names none of the retry's words".
+
+**Fix:** say in the delta what the design and the code do.
 
 ### Scenarios not held as written
 
-Each test below exists and passes, but does not assert every clause of its scenario's THEN.
+Each test below exists and passes, but does not hold every clause of its scenario.
 
-- **`place-machine`, "A retry of a working stage"** (`crates/flume-conformance/src/engine/place_machine.rs:706-718`): asserts only "has begun". The THEN says the refusal names the agent and its stop. The refusal does name them (`crates/flume-core/src/acts.rs:167-170`), but no assertion holds it.
-- **`place-machine`, "A stop's close beside the task"** (`place_machine.rs:237-247`): the close's `start` and "the agent is gone" are not asserted.
-- **`place-machine`, "A stop and a retry at once"** (`crates/flume/src/resident.rs:1102-1158`):
-  - The THEN says the place ends "as one of them alone would leave it".
-  - The test builds its set from both acts run one after the other, in each order, never from either act alone. So it accepts a state the scenario rejects.
-  - Change the test or the scenario so they say one thing.
-- **`place-machine`, "Through a fix's life"** (`crates/flume/tests/profiles/tools/walkthroughs.rs:1189-1245`):
-  - The make begun and the place made are not shown to follow the request directly.
-  - "The landing last" is held only against the events the scenario names.
-- **`place-machine`, "Each kind of side effect open at a restart"** (`place_machine.rs:1131-1384`):
-  - The undo's close of a branch restarts the host before the close begins (`place_machine.rs:1343-1346`), not while it is open.
-  - The readiness never ran a first time, so "taking what its first run did" is not shown.
-  - For a close, a confirm and a branch's open, it is shown only by an outcome that is not `EffectFailed`, with no count of the seam's calls.
-- **`place-machine`, "A launch's materials"** (`place_machine.rs:604-610`): only the first stage's prompt is looked for in the events, and only where it has 8 characters or more.
-- **`command-line`, "A message while its hooks run"** (`crates/flume/tests/profiles/hooks_claude.rs:541-603`): nothing holds that the message is still unanswered when the `deliver` hook runs, so "answered once the agent took the words" is not held.
-- **`drive-stores`, "A refused place first"** (`place_machine.rs:1713-1717`): the store's words are not asserted, and every commit of the place is refused, where the scenario says the next one.
-- **`seam-fakes`, "A place set up by its events"** (`place_machine.rs:1767-1774`): the place is not compared with one a launch over the fakes leaves. Only its phase, its open effects and its brief are checked.
-- **`seam-contracts`, the fake agent's deliver** (`crates/flume-seams/src/round_trip.rs:2236`): nothing asserts that `deliver` answers offered once the fake is told to offer it.
-- **`caller-acts`, "Two answers at once"** (`crates/flume-conformance/src/engine/caller_acts.rs:1064`): the refusal's time of the claim is not asserted.
-- **`base-places`:** no test covers "a launch refused because the fix's place now stands SHALL take that place as the fix".
-- **`statechart-kinds`:** no test asserts that a tick commits `ChartTicked` and an `EffectBegun` for each effect it planned.
-- **Fix:** each test asserts every part of its scenario's THEN, and a test is added for each requirement clause named here that has none.
+- **`place-machine`, "One stop-short asked twice"** (`place_machine.rs:1028-1039`): the THEN says "the two answers are equal", and the test compares only their act and place.
+- **`place-machine`, "Each kind of side effect open at a restart"** (`place_machine.rs:1372-1401`, `:1785-1799`): the make and the tidy are shown to run again only by their outcome and the end state, with no count of the seam's calls, which task 10.46 names.
+- **`place-machine`, "A make that fails"** (`place_machine.rs:606-616`): only the first five events are compared against the list that the scenario gives.
+- **`seam-contracts`, "The types of a forecast and a base place's fixes", "Round trips"**:
+  - A material is written and compared by its digest alone (`crates/flume-seams/src/material.rs:144-148`), and is read back unfilled (`:241-251`).
+  - `a_base_place_with_its_fix_kind_forecast_and_fixes` round-trips only the held state (`round_trip.rs:5351-5358`), so no test reads a `FixKind` back.
+- **`seam-contracts`, "A held state with own settings"**: a start's `from` and `own` are materials now (`crates/flume-seams/src/held.rs:2228`, `:2306`). The test only serializes them (`round_trip.rs:1876-1886`), so nothing reads back `env` "by name alone".
+- **`drive-store-profile`, "Each event of a place"** (`crates/flume/tests/profiles/drive_livestore.rs:357-359`, `:482`):
+  - The WHEN says the events are committed "in an order the machine makes them". The test commits the examples of `TrustAnswered` and `BatchHanded` with no effect of theirs open, and `PlaceRemoved` with no removal begun.
+  - The fold and the tables each skip an outcome whose effect is not open (`crates/flume-seams/src/fold.rs:362-365`, `livestore.rs:547-550`), so their meanings are never compared.
+  - `BatchHanded` is reached by no scenario mirrored through the profile (`drive_livestore.rs:637-643`).
+- **`base-places`, "A fix's launch run again"** (`crates/flume-conformance/src/engine/base_places.rs:2099-2101`): the launch refused because `mend--spring-1` stands is not asserted. Only one make and one `FixLaunched` are.
+- **`end-delivery`, "Attended under any terminal"** (`end_delivery.rs:1296-1328`): the scenario runs under the fake terminal alone.
 
 ### Smaller points
 
-- **A commit the leader did not confirm.** `commit` in `crates/flume/src/profiles/drive/livestore.rs:293-317` refuses after the session's store took the events, where the leader does not confirm them within 30 seconds. The act is then refused while its events may stand. This predates the change, but the change now ends an act on a refused commit.
-- **Places in order of id.** `crates/flume-conformance/src/seams/drive.rs:326-345` commits the places in the order of their ids, so it does not show that `places()` sorts by id.
-- **A refusal on LiveStore.** The scenario "commit refused whole" returns early over the LiveStore profile, which cannot be told to refuse (`crates/flume/tests/profiles/drive_livestore.rs:101`). Only the schema's refusal holds all or none there.
+- **Earlier points still open.** Two smaller points from the last verify still stand:
+  - `commit` in `livestore.rs:287-334` refuses an act after the session's store took its events, where the leader does not confirm them within 30 seconds.
+  - "A commit refused whole" returns early over the LiveStore profile (`drive_livestore.rs:99-103`, `crates/flume-conformance/src/seams/drive.rs:195-199`).
+- **Comments that describe the old code:**
+  - `livestore.rs:333-334`: a removal deletes rows "from every table but `events`".
+  - `chart.rs:1-11`, `:125-133`: a tick written "by compare-and-set".
+  - `fixes.rs:1-23`.
+  - `acts.rs:801`, `:1033`.
+  - `submit.rs:235`.
+  - `crates/flume-seams/src/held.rs:95-108`: a fix's end "written by the fix's own settle", and the trace "at the first write of a document written before".
+  - `crates/flume-conformance/src/engine/end_delivery.rs:675-681`: the third settle "reads them whole once", where the test asserts none.
+- **The design's event table.** In `design.md` decision 3, the table does not name `TrustAnswered` or `BatchHanded`, and it names `PromptSent` a reading. Decision 7 and `is_outcome` (`fold.rs:104-110`) take all three as outcomes.
+- **A refusal with no flume host.** Every such refusal says "the host's service manager runs flume host" (`crates/flume/src/served.rs:184`, `:247-252`), on a bare install too. So the managed tests' check for "service manager" (`crates/flume/tests/commands.rs:1976-1979`, `:2133-2136`) cannot tell a managed refusal from another.
+- **`watch_state`.** It skips `flume.log`, not `host.log` (`served.rs:1195-1223`), so each line that a command-started flume host writes moves each status subscription.
+- **`AgentStarted`'s `env`.** The schema takes any string of up to 100 characters (`AgentStarted.schema.json:50-56`), with no digest's pattern.
+- **`flume tidy` naming no place.** It commits no `TidyAsked` (`machine/mod.rs:127`, `tidy.rs:36-42`).
+- **An undo's branch.** Its removal ignores `Refused` and `Kept` (`held.rs:757-759`), as `main` did.
+- **`with_token`.** It (`crates/flume-core/src/deliveries.rs:326-328`) is now `held()` alone.
+- **The state reference.** It keeps lines about a place that an earlier release launched (`site/src/content/docs/reference/state.md:263`, `:274`, `:310`, `:375`, `:384`, `:392`, `:408`), which task 10.28 names.
+
+## What holds
+
+The four reviewers of this stage read every requirement and scenario of the 17 deltas against the code.
+
+- **The last verify's findings are fixed:**
+  - a launch and a stop-short asked again under their id (`machine/mod.rs:466-468`, `:582-595`);
+  - the eleven numbered lines it named;
+  - the wait's comments in `wait.rs`;
+  - the token line of the state reference;
+  - `ChartSessionsRecorded` gone from the design and the tasks;
+  - decisions 4 and 9 of `design.md`;
+  - `FixKind` in `Materials` in the delta;
+  - "A retry of a working stage";
+  - "A stop's close beside the task";
+  - "A stop and a retry at once";
+  - "Through a fix's life";
+  - "A launch's materials";
+  - "A message while the agent's hooks go over the socket";
+  - "A refused place before a good one", as the fakes run it;
+  - "A place set up by its events";
+  - "Two answers at once";
+  - "A fix's launch run again" takes the place that stands;
+  - a tick's `ChartTicked` before its `EffectBegun`;
+  - the fake agent's deliver;
+  - the places in order of their ids.
+- **Deltas that hold whole:**
+  - `host-configuration` and `host-module`;
+  - `drive-store-schema`, but for the path in `EffectFailed`;
+  - `deliveries`'s one shared reading;
+  - `statechart-kinds`;
+  - `seam-fakes`;
+  - `command-line`'s requirements;
+  - and `held-state`'s, but for "A document written before".
+- **The removed requirements' code is gone.** That includes the compare step, the held-state documents, `NoticeClaim` and the store seam's document of a place.
 
 ## Not archived
 
