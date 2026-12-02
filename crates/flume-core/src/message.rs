@@ -235,11 +235,15 @@ impl Engine {
         let roles = self.host.roles();
         for address in addresses {
             if matches!(roles.declared(&address), Ok(RoleEntry::Run(_))) {
-                if let Err(why) = self.wake_address(&address, &roles) {
-                    self.log(&format!(
-                        "{address}, a message pending for it, was not woken: {why}"
-                    ));
-                }
+                // In a task of its own, as an end's address is woken.
+                self.in_its_task(&crate::wake::wake_task(&address), move |engine| {
+                    let roles = engine.host.roles();
+                    if let Err(why) = engine.wake_address(&address, &roles) {
+                        engine.log(&format!(
+                            "{address}, a message pending for it, was not woken: {why}"
+                        ));
+                    }
+                });
             }
         }
     }

@@ -161,8 +161,7 @@ pub struct Tasks {
 impl flume_core::Elsewhere for Tasks {
     /// The make of another place in that place's own task, as flume host's
     /// `InTask` makes it: the place made as `make_place_here` makes it, its
-    /// make run beside that task and concluded there, and the place taken
-    /// once its make has ended, made or refused in its failure's words.
+    /// make begun and left for that place's reaction.
     fn make_place(
         &self,
         launch: &Launch,
@@ -175,10 +174,22 @@ impl flume_core::Elsewhere for Tasks {
             .get()
             .and_then(Weak::upgrade)
             .ok_or("the world's flume host is gone")?;
+        host.engine()
+            .make_place_here(launch, role, fix_of, checkouts)
+    }
+
+    /// The place `made` once its make has ended, as flume host's `InTask`
+    /// waits on it: the make run beside the place's task and concluded
+    /// there, and the place taken made, or refused in its failure's words.
+    fn make_ended(&self, made: &HeldState) -> Result<HeldState, String> {
+        let host = self
+            .host
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or("the world's flume host is gone")?;
         let engine = host.engine();
-        let held = engine.make_place_here(launch, role, fix_of, checkouts)?;
-        let id = held.place.id.clone();
-        let store = held.store_id().unwrap_or_default().to_string();
+        let id = made.place.id.clone();
+        let store = made.store_id().unwrap_or_default().to_string();
         for _ in 0..4 {
             if let Some(ended) = engine.make_ended(&id, &store) {
                 return ended;

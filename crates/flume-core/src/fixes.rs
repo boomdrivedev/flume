@@ -386,7 +386,7 @@ impl Engine {
             number,
             cause: fix.cause.clone(),
         };
-        let launched = self.make_place(&launch, None, Some(&fix_of), None);
+        let launched = self.make_place_ended(&launch, None, Some(&fix_of), None);
         // A launch refused because the fix's place now stands takes that
         // place as the fix.
         let reason = match launched {

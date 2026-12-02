@@ -332,8 +332,10 @@ pub trait Machine: Send + Sync + 'static {
     fn opened(&self) -> Vec<String>;
 }
 
-/// How often an act that made another place reads whether its make ended.
-const MADE_EVERY: Duration = Duration::from_millis(50);
+/// How long a wait on a place's events goes with no event of the place
+/// before it reads the place again: the backstop of
+/// `residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`.
+pub const BACKSTOP: Duration = Duration::from_secs(60);
 
 /// flume host's runs of a make of another place, in that place's own task,
 /// the calling task waiting on it
@@ -382,7 +384,6 @@ impl flume_core::Elsewhere for InTask {
             checkouts.map(<[_]>::to_vec),
         );
         let (made, taken) = std::sync::mpsc::channel();
-        let making = core.clone();
         // The make runs in the new place's task under a turn of its own, and
         // this act holds none while it waits on it, so no writer queued
         // between them makes either wait on the other.
@@ -390,7 +391,7 @@ impl flume_core::Elsewhere for InTask {
             lanes.made_in(
                 &location,
                 Box::new(move || {
-                    let place = making().and_then(|core| {
+                    let place = core().and_then(|core| {
                         core.make_place_here(
                             &launch,
                             role.as_deref(),
@@ -402,33 +403,46 @@ impl flume_core::Elsewhere for InTask {
                     Value::Null
                 }),
             )?;
-            let held = taken
+            taken
                 .recv()
-                .unwrap_or_else(|_| Err(format!("the task of {location} ended before its make")))?;
-            // The make runs beside the new place's task; the act takes the
-            // place once its make has ended, made or refused in its
-            // failure's words, read in that task.
-            let id = held.place.id.clone();
-            let store = held.store_id().unwrap_or_default().to_string();
-            loop {
-                let (read, ended) = std::sync::mpsc::channel();
-                let (reading, at, store) = (core.clone(), id.clone(), store.clone());
-                lanes.made_in(
-                    &location,
-                    Box::new(move || {
-                        let _ =
-                            read.send(reading().ok().and_then(|core| core.make_ended(&at, &store)));
-                        Value::Null
-                    }),
-                )?;
-                match ended.recv() {
-                    Ok(Some(ended)) => return ended,
-                    Ok(None) => {}
-                    Err(_) => return Err(format!("the task of {location} ended before its make")),
-                }
-                // On the blocking pool, holding no turn.
-                std::thread::sleep(MADE_EVERY);
+                .unwrap_or_else(|_| Err(format!("the task of {location} ended before its make")))
+        })
+    }
+
+    fn make_ended(&self, made: &flume_seams::HeldState) -> Result<flume_seams::HeldState, String> {
+        let (Some(core), Some(lanes)) = (
+            self.core.get().and_then(std::sync::Weak::upgrade),
+            self.lanes.get().and_then(std::sync::Weak::upgrade),
+        ) else {
+            return Err("flume host is stopping".into());
+        };
+        let location = made.place.id.0.clone();
+        let id = made.place.id.clone();
+        let store = made.store_id().unwrap_or_default().to_string();
+        let mut commits = lanes.commits_of(&location);
+        // The make runs beside the place's task; the act takes the place
+        // once its make has ended, made or refused in its failure's words,
+        // read in that task as each event of the place is committed, and
+        // each minute as a backstop. The act holds no turn meanwhile.
+        without_turn(|| loop {
+            commits.borrow_and_update();
+            let (read, ended) = std::sync::mpsc::channel();
+            let (reading, at, store) = (core.clone(), id.clone(), store.clone());
+            lanes.made_in(
+                &location,
+                Box::new(move || {
+                    let _ = read.send(reading().ok().and_then(|core| core.make_ended(&at, &store)));
+                    Value::Null
+                }),
+            )?;
+            match ended.recv() {
+                Ok(Some(ended)) => return ended,
+                Ok(None) => {}
+                Err(_) => return Err(format!("the task of {location} ended before its make")),
             }
+            // On the blocking pool, which waits on tokio's timer and the
+            // place's events as a task would.
+            tokio::runtime::Handle::current().block_on(next_commit(&mut commits));
         })
     }
 
@@ -520,10 +534,12 @@ pub struct Lanes {
     host: Arc<RwLock<()>>,
     tasks: TaskTracker,
     stop: CancellationToken,
-    /// How many items the places' tasks have run, each of which may have
-    /// ended an effect, and effects run to nothing, so a command awaiting
-    /// an effect reads its answer again as each may have ended.
-    ended: Arc<tokio::sync::watch::Sender<u64>>,
+    /// Each place's commits, by its location, as the store's subscription
+    /// tells of them, so a command or an act awaiting a side effect of
+    /// the place reads it again only once an event of it was committed.
+    commits: std::sync::Mutex<BTreeMap<String, watch::Sender<u64>>>,
+    /// Every place's commits, for a wait on the places of the host.
+    every: watch::Sender<u64>,
 }
 
 impl Lanes {
@@ -536,14 +552,43 @@ impl Lanes {
             host: Arc::new(RwLock::new(())),
             tasks,
             stop,
-            ended: Arc::new(tokio::sync::watch::channel(0).0),
+            commits: std::sync::Mutex::new(BTreeMap::new()),
+            every: watch::channel(0).0,
         }
     }
 
-    /// Tells of each item a place's task has run, a conclusion among them,
-    /// and each effect run to nothing where it was no longer open.
-    pub fn ends(&self) -> tokio::sync::watch::Receiver<u64> {
-        self.ended.subscribe()
+    /// Moves as each event of the place at `place` is committed.
+    pub fn commits_of(&self, place: &str) -> watch::Receiver<u64> {
+        self.commits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(place.to_string())
+            .or_insert_with(|| watch::channel(0).0)
+            .subscribe()
+    }
+
+    /// Moves as each event of any place is committed.
+    pub fn every_commit(&self) -> watch::Receiver<u64> {
+        self.every.subscribe()
+    }
+
+    /// Tells the place's task of a commit to the place that the store's
+    /// subscription named, whoever made it, and then each wait on the
+    /// place's events, so each reads the place after its reaction.
+    pub fn committed(&self, place: &str) {
+        self.changed(place);
+        let mut commits = self
+            .commits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(moved) = commits.get(place) {
+            moved.send_modify(|count| *count = count.wrapping_add(1));
+            if moved.receiver_count() == 0 {
+                commits.remove(place);
+            }
+        }
+        self.every
+            .send_modify(|count| *count = count.wrapping_add(1));
     }
 
     /// The inbox of the place's task, its task started where none runs.
@@ -579,7 +624,6 @@ impl Lanes {
             self.host.clone(),
             self.tasks.clone(),
             self.stop.child_token(),
-            self.ended.clone(),
         ));
         (inbox, changed)
     }
@@ -710,10 +754,8 @@ async fn run_lane(
     host: Arc<RwLock<()>>,
     tasks: TaskTracker,
     stop: CancellationToken,
-    ended: Arc<tokio::sync::watch::Sender<u64>>,
 ) {
     let running = Arc::new(std::sync::Mutex::new(BTreeSet::<String>::new()));
-    let end = move || ended.send_modify(|count| *count = count.wrapping_add(1));
     loop {
         let taken = tokio::select! {
             _ = stop.cancelled() => break,
@@ -765,13 +807,8 @@ async fn run_lane(
                         if !fresh {
                             continue;
                         }
-                        let (machine, at, me, running, end) = (
-                            machine.clone(),
-                            place.clone(),
-                            me.clone(),
-                            running.clone(),
-                            end.clone(),
-                        );
+                        let (machine, at, me, running) =
+                            (machine.clone(), place.clone(), me.clone(), running.clone());
                         // Each effect's task holds a child of the place's token,
                         // so a stop ends it without waiting on its blocking call,
                         // which a restart runs again
@@ -795,7 +832,6 @@ async fn run_lane(
                                         .lock()
                                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                                         .remove(&key);
-                                    end();
                                 }
                             }
                         });
@@ -819,9 +855,18 @@ async fn run_lane(
             _ = stop.cancelled() => break,
             () = item => {}
         }
-        // Any item may have ended an effect: a conclusion, or an act or a
-        // hook that concluded one in the task.
-        end();
+    }
+}
+
+/// Waits until the next event of the place `commits` follows is
+/// committed, or a minute has passed, as a backstop. Where its sender is
+/// gone, as flume host stops, it waits out the minute.
+pub async fn next_commit(commits: &mut watch::Receiver<u64>) {
+    if tokio::time::timeout(BACKSTOP, commits.changed())
+        .await
+        .is_ok_and(|moved| moved.is_err())
+    {
+        tokio::time::sleep(BACKSTOP).await;
     }
 }
 
@@ -877,7 +922,7 @@ pub async fn follow(
                 .ok()
                 .flatten();
             if let Some(place) = place {
-                lanes.changed(&place);
+                lanes.committed(&place);
             }
         }
     }
@@ -1262,38 +1307,19 @@ mod tests {
         let core = in_lanes(&core, &lanes);
         let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
         // The store's subscription: each place whose events changed wakes
-        // its task.
-        {
-            let (drive, lanes, machine, stop) = (
-                world.drive.clone(),
-                lanes.clone(),
-                machine.clone(),
-                stop.clone(),
-            );
-            let mut seen = drive.count();
-            tasks.spawn(async move {
-                while !stop.is_cancelled() {
-                    let (now, changed) = drive.changed_since(seen);
-                    seen = now;
-                    for id in changed {
-                        let (machine, at) = (machine.clone(), id.clone());
-                        let place = tokio::task::spawn_blocking(move || machine.place_of(&at))
-                            .await
-                            .ok()
-                            .flatten();
-                        if let Some(place) = place {
-                            lanes.changed(&place);
-                        }
-                    }
-                    // A pause in real time, since the clock is paused and
-                    // stands still while a blocking task runs.
-                    let _ = tokio::task::spawn_blocking(|| {
-                        std::thread::sleep(Duration::from_millis(10));
-                    })
-                    .await;
-                }
-            });
-        }
+        // its task, as flume host follows it.
+        let (told, changes) = tokio::sync::mpsc::unbounded_channel();
+        world.drive.subscribe(move |ids| {
+            let _ = told.send(ids);
+        });
+        tasks.spawn(follow(
+            changes,
+            lanes.clone(),
+            machine.clone(),
+            watch::channel(0).0,
+            stop.clone(),
+        ));
+        let mut commits = lanes.commits_of(&spring.0);
         let settle = |core: Core, place: PlaceId| -> Work {
             Box::new(move || {
                 if let Ok(core) = core() {
@@ -1312,16 +1338,16 @@ mod tests {
                 matches!(held.fixes.as_slice(), [fix] if matches!(fix.ended, FixEnded::Refused { .. }))
             })
         };
-        for _ in 0..500 {
-            if refused(&world) {
-                break;
+        // Read again at each commit of the base place, on the paused clock,
+        // which moves only once every task waits.
+        let waited = tokio::time::timeout(10 * MINUTE, async {
+            while !refused(&world) {
+                next_commit(&mut commits).await;
             }
-            tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10)))
-                .await
-                .expect("a pause");
-        }
+        })
+        .await;
         assert!(
-            refused(&world),
+            waited.is_ok(),
             "the base place's fixes: {:?}",
             world.held(&spring).map(|held| held.fixes)
         );
@@ -1338,17 +1364,71 @@ mod tests {
         lanes
             .on_place(spring.0.clone(), settle(core.clone(), spring.clone()))
             .await;
-        for _ in 0..20 {
-            tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10)))
-                .await
-                .expect("a pause");
-        }
+        // A minute of the paused clock passes only once every task waits.
+        tokio::time::sleep(MINUTE).await;
         assert_eq!(
             world.held(&spring).map(|held| held.fixes.len()),
             Some(1),
             "the fixes the base place holds"
         );
         assert!(world.held(&mend_fix(2)).is_none(), "a second fix launched");
+        stop.cancel();
+        tasks.close();
+        tasks.wait().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_await_reads_its_place_at_each_commit_and_each_minute() {
+        // A retry's command awaits its readiness, which runs for ten
+        // minutes: flume host reads the place once, then once a minute as
+        // a backstop, and again at once as an event of the place is
+        // committed (residents-learn-of-change-from-events-and-poll-once-a-
+        // minute-as-a-backstop). A read that wakes the next read would
+        // pass the bound of reads, and the core it builds refuses.
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let (world, id, core) = lost_code();
+        let tasks = TaskTracker::new();
+        let stop = CancellationToken::new();
+        let lanes = Arc::new(Lanes::new(
+            Arc::new(CoreMachine(core.clone())),
+            tasks.clone(),
+            stop.child_token(),
+        ));
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counted: Core = {
+            let (core, reads) = (core.clone(), reads.clone());
+            Arc::new(move || {
+                if reads.fetch_add(1, SeqCst) >= 1000 {
+                    return Err("the place read again and again".into());
+                }
+                core()
+            })
+        };
+        let answer = core().expect("the core").ask(&request(1, &id, false));
+        assert!(
+            matches!(answer, Answer::Awaiting { .. }),
+            "the retry's answer: {answer:?}"
+        );
+        let drive: Arc<dyn flume_seams::DriveStore> = world.drive.clone();
+        let served = crate::served::CoreReads::new(counted, lanes.clone(), drive);
+        let awaiting = served.awaited(serde_json::json!({ "document": answer.to_value() }));
+        tokio::pin!(awaiting);
+        tokio::select! {
+            answered = &mut awaiting => panic!("answered while its readiness runs: {answered}"),
+            () = tokio::time::sleep(10 * MINUTE - MINUTE / 2) => {}
+        }
+        let read = reads.load(SeqCst);
+        assert_eq!(read, 10, "the reads in nine and a half minutes");
+        lanes.committed(&id.0);
+        tokio::select! {
+            answered = &mut awaiting => panic!("answered at the commit: {answered}"),
+            () = tokio::time::sleep(Duration::from_secs(1)) => {}
+        }
+        assert_eq!(
+            reads.load(SeqCst),
+            read + 1,
+            "the reads once an event of the place was committed"
+        );
         stop.cancel();
         tasks.close();
         tasks.wait().await;
@@ -1856,8 +1936,10 @@ mod tests {
         assert!(words.contains("flume host already runs"), "{words}");
         drop(held);
         // A process another test forks holds a copy of the lock's file
-        // until it runs its program, so the lock is free within moments.
-        let until = std::time::Instant::now() + Duration::from_secs(2);
+        // until it runs its program, so the lock is free within moments;
+        // the test fails only at a limit that no load reaches
+        // (a-gate-test-asserts-no-real-time-bound).
+        let until = std::time::Instant::now() + 10 * MINUTE;
         let mut taken = lock(&state);
         while taken.is_err() && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));

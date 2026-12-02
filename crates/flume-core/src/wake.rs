@@ -82,7 +82,8 @@ impl Engine {
         }
     }
 
-    /// The wake both the settle and a carrier call, over the roles the
+    /// The wake both the settle and a carrier call, outside any place's
+    /// task, over the roles the
     /// sources declare as `roles` read them: the address's run that
     /// stands, or its run launched, or why none was (132, 193; design 2).
     pub(crate) fn wake_address(
@@ -151,7 +152,9 @@ impl Engine {
             settings: run.agents.stages.clone(),
             ..Launch::default()
         };
-        match self.make_place(&launch, Some(address), None, checkouts.as_deref()) {
+        // A wake runs outside any place's task, so it waits on the run's
+        // make in the run's task and takes the run once its make ended.
+        match self.make_place_ended(&launch, Some(address), None, checkouts.as_deref()) {
             Ok(held) => Ok((Woke::Launched, held)),
             Err(reason) => match self.run_of(address, &run) {
                 Some(held) => match self.being_removed(&held, address) {
@@ -250,7 +253,21 @@ impl Engine {
         } else {
             self.host.roles()
         };
-        let mut unwoken = BTreeMap::new();
+        // Why an address no end now stands pending for was not woken goes.
+        let kept: BTreeMap<String, String> = held
+            .unwoken
+            .iter()
+            .filter(|(address, _)| addresses.contains(address))
+            .map(|(address, why)| (address.clone(), why.clone()))
+            .collect();
+        if kept != held.unwoken {
+            self.act_on(id, |_| {
+                (
+                    (),
+                    vec![Commit::of("v1.RoleUnwoken").with("unwoken", &kept)],
+                )
+            });
+        }
         for address in addresses {
             if matches!(
                 roles.declared(&address),
@@ -258,8 +275,35 @@ impl Engine {
             ) {
                 continue;
             }
-            if let Err(reason) = self.wake_address(&address, &roles) {
-                unwoken.insert(address, reason);
+            // A settle runs in its place's task, which waits on no other
+            // place's make: the wake runs in a task of its own, which waits
+            // on the run's make in the run's task, and sends why it was not
+            // woken back to this place's task.
+            let origin = id.clone();
+            self.in_its_task(&wake_task(&address), move |engine| {
+                let roles = engine.host.roles();
+                let why = engine.wake_address(&address, &roles).err();
+                let at = origin.clone();
+                engine.in_its_task(&origin, move |engine| {
+                    engine.record_unwoken(&at, &address, why);
+                });
+            });
+        }
+    }
+
+    /// Records on the place `id` why its end's address `address` was not
+    /// woken, `why`, or that it was, where that changes what it holds.
+    fn record_unwoken(&self, id: &PlaceId, address: &str, why: Option<String>) {
+        let Some(held) = self.held(id) else {
+            return;
+        };
+        let mut unwoken = held.unwoken.clone();
+        match why {
+            Some(why) => {
+                unwoken.insert(address.to_string(), why);
+            }
+            None => {
+                unwoken.remove(address);
             }
         }
         if unwoken != held.unwoken {
@@ -509,4 +553,10 @@ fn standing(held: &HeldState) -> Woke {
     } else {
         Woke::Waiting
     }
+}
+
+/// The task a settle's wake of the role's address `address` runs in, one
+/// of its own, so the settling place's task waits on no make.
+pub(crate) fn wake_task(address: &str) -> PlaceId {
+    PlaceId::new(format!("the wake of {address}"))
 }

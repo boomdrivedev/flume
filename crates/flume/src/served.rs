@@ -597,14 +597,14 @@ impl Stores for CoreReads {
 
 impl CoreReads {
     /// Waits until none of `began`, side effects of the place at `lane`,
-    /// stands open, read in the place's task once and again after each
-    /// item a place's task runs, or until the bound of a readiness has
-    /// passed.
+    /// stands open, read in the place's task once and again as each event
+    /// of the place is committed, and each minute as a backstop, or until
+    /// the bound of a readiness has passed.
     async fn ended(&self, lane: &str, began: BTreeSet<String>) {
         let until = Instant::now() + Duration::from_secs(flume_core::READY_BOUND);
-        let mut ends = self.lanes.ends();
+        let mut commits = self.lanes.commits_of(lane);
         while Instant::now() < until {
-            ends.borrow_and_update();
+            commits.borrow_and_update();
             let core = self.core.clone();
             let (at, began) = (lane.to_string(), began.clone());
             let open = self
@@ -622,17 +622,19 @@ impl CoreReads {
             if open != json!(true) {
                 return;
             }
-            let _ = tokio::time::timeout_at(until, ends.changed()).await;
+            let _ =
+                tokio::time::timeout_at(until, crate::resident::next_commit(&mut commits)).await;
         }
     }
 
     /// The answer `answer`, or, where it awaits a side effect the act
     /// began, the act's answer once that effect has ended and what
     /// followed it ran, read in the place's task after the work before it
-    /// there, so a conclusion is read whole, once and again after each item
-    /// a place's task runs; refused once the effect's own bound has passed
-    /// with it still open.
-    async fn awaited(&self, answer: Value) -> Value {
+    /// there, so a conclusion is read whole: once, and again as each event
+    /// of the place is committed, and each minute as a backstop
+    /// (`residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`);
+    /// refused once the effect's own bound has passed with it still open.
+    pub(crate) async fn awaited(&self, answer: Value) -> Value {
         let Some(awaiting) = answer
             .get("document")
             .and_then(|document| document.get("awaiting"))
@@ -651,15 +653,16 @@ impl CoreReads {
         else {
             return answer;
         };
-        let mut ends = self.lanes.ends();
-        // The wait until a place's task runs its next item, or the bound
-        // `until` passes.
+        // The wait until the next event of the place is committed, a minute
+        // as a backstop, or the bound `until` passes.
         let next = |now: u64| Duration::from_secs(until.saturating_sub(now).saturating_add(1));
         // A tidy of every place waits on each tidy it names running, read
-        // from flume's store, which each tidy's conclusion commits whole.
+        // from flume's store, which each tidy's conclusion commits whole,
+        // again as an event of any place is committed.
         if let Some(tidy) = tidy {
+            let mut commits = self.lanes.every_commit();
             loop {
-                ends.borrow_and_update();
+                commits.borrow_and_update();
                 let core = self.core.clone();
                 let report = tidy.clone();
                 let read = tokio::task::spawn_blocking(move || match core() {
@@ -687,11 +690,12 @@ impl CoreReads {
                     }
                     answered => return json!({ "document": answered }),
                 }
-                let _ = tokio::time::timeout(next(now), ends.changed()).await;
+                let _ = timeout(next(now), crate::resident::next_commit(&mut commits)).await;
             }
         }
+        let mut commits = self.lanes.commits_of(&place.0);
         loop {
-            ends.borrow_and_update();
+            commits.borrow_and_update();
             let core = self.core.clone();
             let (at, key, trace) = (place.clone(), effect.clone(), trace.clone());
             let read = self
@@ -724,7 +728,7 @@ impl CoreReads {
                 }
                 answered => return json!({ "document": answered }),
             }
-            let _ = tokio::time::timeout(next(now), ends.changed()).await;
+            let _ = timeout(next(now), crate::resident::next_commit(&mut commits)).await;
         }
     }
 }
@@ -767,32 +771,15 @@ impl Acts for CoreReads {
         .unwrap_or((None, false));
         let acted = acting.clone();
         let wakes = move |answer: &Value| crate::commands::wakes_its_place(&acted, answer);
-        let core = self.core.clone();
-        // The effects the act began, by their keys: those of its place open
-        // after it and not before.
-        let opened = |core: &dyn Fn() -> Result<flume_core::Engine, String>, lane: &str| {
-            core()
-                .ok()
-                .and_then(|core| core.held(&PlaceId::new(lane)))
-                .map(|held| held.effects.into_keys().collect::<BTreeSet<String>>())
-                .unwrap_or_default()
+        // The side effects the act began, as each engine of its calls
+        // committed their `EffectBegun`.
+        let begun = flume_core::Begun::default();
+        let core: crate::resident::Core = {
+            let (core, begun) = (self.core.clone(), begun.clone());
+            Arc::new(move || core().map(|engine| engine.with_begun(begun.clone())))
         };
-        let began = std::sync::Arc::new(std::sync::Mutex::new(BTreeSet::<String>::new()));
-        let work: crate::resident::Work = {
-            let (began, lane) = (began.clone(), lane.clone());
-            Box::new(move || {
-                let before = lane.as_deref().map(|lane| opened(&*core, lane));
-                let answer = crate::commands::act_sent(&acting, &*core);
-                if let (Some(before), Some(lane)) = (before, lane.as_deref()) {
-                    let after = opened(&*core, lane);
-                    *began
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                        after.difference(&before).cloned().collect();
-                }
-                answer
-            })
-        };
+        let work: crate::resident::Work =
+            Box::new(move || crate::commands::act_sent(&acting, &*core));
         let answer = match (lane.clone(), alone) {
             (lane, true) => {
                 let answer = tokio::task::spawn_blocking(work)
@@ -818,11 +805,10 @@ impl Acts for CoreReads {
         };
         // The command is answered once each side effect its act began has
         // ended, each run beside the place's task.
-        let began = std::mem::take(
-            &mut *began
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
+        let began = lane
+            .as_deref()
+            .map(|lane| begun.of(&PlaceId::new(lane)))
+            .unwrap_or_default();
         if let (Some(lane), false) = (lane, began.is_empty()) {
             self.ended(&lane, began).await;
         }

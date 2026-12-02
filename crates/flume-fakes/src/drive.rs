@@ -50,8 +50,14 @@ pub struct FakeDriveStore {
     during_places: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     /// The store each commit taken is mirrored to, where a test asked.
     mirror: Option<Arc<dyn DriveStore>>,
+    /// Each subscription to the store's changes, told the ids of the
+    /// places each commit taken changed, as a store's subscription tells.
+    subscribers: Mutex<Vec<Subscriber>>,
     pub log: Log,
 }
+
+/// A subscription to a fake drive store's changes.
+type Subscriber = Box<dyn Fn(Vec<String>) + Send + Sync>;
 
 #[derive(Default)]
 struct DriveState {
@@ -138,6 +144,7 @@ impl FakeDriveStore {
             before_commit: Mutex::default(),
             during_places: Mutex::default(),
             mirror: MIRRORS.with(|mirrors| mirrors.borrow().as_ref().map(|make| make())),
+            subscribers: Mutex::default(),
             log: Log::default(),
         }
     }
@@ -289,6 +296,13 @@ impl FakeDriveStore {
             .collect()
     }
 
+    /// Subscribes `tell` to the store's changes: after each commit taken,
+    /// the ids of the places its events name, in the order first named, as
+    /// a store's subscription gives them, whoever committed.
+    pub fn subscribe(&self, tell: impl Fn(Vec<String>) + Send + Sync + 'static) {
+        lock(&self.subscribers).push(Box::new(tell));
+    }
+
     /// How many events the store took.
     pub fn count(&self) -> usize {
         lock(&self.state).events.len()
@@ -351,6 +365,15 @@ impl DriveStore for FakeDriveStore {
                 state.take(events);
                 drop(state);
                 self.mirror(events);
+                let mut changed: Vec<String> = vec![];
+                for place in events.iter().filter_map(Event::place) {
+                    if !changed.iter().any(|known| known == place) {
+                        changed.push(place.to_string());
+                    }
+                }
+                for tell in lock(&self.subscribers).iter() {
+                    tell(changed.clone());
+                }
                 Ok(())
             }
         }

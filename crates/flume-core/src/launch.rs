@@ -657,7 +657,7 @@ impl Engine {
 
     /// Another place's make, by a role's wake or a base place's fix, made
     /// through the engine's `elsewhere`, that place's own task in flume
-    /// host; refused where the engine has none.
+    /// host, its make begun; refused where the engine has none.
     pub(crate) fn make_place(
         &self,
         launch: &Launch,
@@ -671,6 +671,24 @@ impl Engine {
                 "no task of flume host runs the place {} launches",
                 launch.name
             )),
+        }
+    }
+
+    /// [`Engine::make_place`]'s place once its make has ended, made or
+    /// refused in the make's failure's words, for an act that waits on
+    /// the make outside any place's task: a fix's launch beside its base
+    /// place's task, or a command asked on the host.
+    pub(crate) fn make_place_ended(
+        &self,
+        launch: &Launch,
+        role: Option<&str>,
+        fix_of: Option<&FixOf>,
+        checkouts: Option<&[CheckoutHeld]>,
+    ) -> Result<HeldState, String> {
+        let made = self.make_place(launch, role, fix_of, checkouts)?;
+        match &self.elsewhere {
+            Some(elsewhere) => elsewhere.make_ended(&made),
+            None => Ok(made),
         }
     }
 

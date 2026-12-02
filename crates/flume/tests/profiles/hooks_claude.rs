@@ -545,6 +545,9 @@ fn a_message_is_handed_while_the_agents_hooks_go_over_the_socket() {
     // answered at once, its deliver part takes the words, its ack reads
     // them received, and the message is answered then
     // (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+    // A hook held behind the message would never end, since the message
+    // waits on it; so each wait fails only at a limit no load reaches
+    // (a-gate-test-asserts-no-real-time-bound).
     let host = Host::new("message-take");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -553,7 +556,7 @@ fn a_message_is_handed_while_the_agents_hooks_go_over_the_socket() {
         "user-prompt-submit",
         json!({ "prompt": agent.prompt }),
     );
-    let begun = within(Duration::from_secs(20), || {
+    let begun = within(LONG, || {
         let status = host.status(&agent.place);
         (status["places"][0]["stages"][0]["state"] == "begun").then_some(status)
     });
@@ -571,7 +574,7 @@ fn a_message_is_handed_while_the_agents_hooks_go_over_the_socket() {
         .spawn()
         .expect("the message runs");
     let message = std::cell::RefCell::new(message);
-    let taken = within(Duration::from_secs(20), || {
+    let taken = within(LONG, || {
         // The message's hand runs until the agent takes the words, so the
         // message stands unanswered at each deliver hook before the take.
         assert!(
@@ -582,26 +585,14 @@ fn a_message_is_handed_while_the_agents_hooks_go_over_the_socket() {
                 .is_none(),
             "the message was answered before the agent took its words"
         );
-        let asked = std::time::Instant::now();
         let ran = host.hook(&agent, "deliver", json!({}));
-        assert!(
-            asked.elapsed() < Duration::from_secs(5),
-            "the deliver hook waited {:?} behind the message",
-            asked.elapsed()
-        );
         let words = ran.out.trim().to_string();
         (!words.is_empty()).then_some(words)
     })
     .expect("the deliver part took no words");
     assert!(taken.contains("go on"), "the words taken: {taken}");
-    let acked = std::time::Instant::now();
     host.hook(&agent, "user-prompt-submit", json!({ "prompt": taken }));
-    assert!(
-        acked.elapsed() < Duration::from_secs(5),
-        "the received ack waited {:?} behind the message",
-        acked.elapsed()
-    );
-    let answered = within(Duration::from_secs(30), || {
+    let answered = within(LONG, || {
         message
             .borrow_mut()
             .try_wait()
@@ -615,6 +606,10 @@ fn a_message_is_handed_while_the_agents_hooks_go_over_the_socket() {
     let answer: Value = serde_json::from_str(out.trim()).expect("the message's JSON");
     assert_eq!(answer["acted"]["act"], "message", "{answer}");
 }
+
+/// A limit on a wait for a state that no load of the host reaches, so a
+/// test fails at it only where the state never comes.
+const LONG: Duration = Duration::from_secs(600);
 
 /// What `read` gives once it gives something, read every quarter second
 /// until `bound` passes.

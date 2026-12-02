@@ -166,7 +166,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_hold_while_a_launchs_readiness_runs,
         },
         Scenario {
-            name: "place machine: under flume host a retry's readiness runs beside the place's task, its conclusion begins the stage's start, which runs beside it too, and the retry is answered once the start has ended",
+            name: "place machine: under flume host a retry's readiness runs beside the place's task, its conclusion begins the stage's start, which runs beside it too, and the start's conclusion its prompt's send, and the retry is answered once each has ended",
             cites: &["12", "49"],
             run: a_retrys_readiness_beside_the_task,
         },
@@ -1202,11 +1202,24 @@ fn a_retrys_readiness_beside_the_task(_: &()) -> Outcome {
         1,
         "agents opened once the start concluded"
     );
+    // The start's conclusion begins its prompt's send, beside the task;
+    // the retry is answered once that has ended too.
+    ensure!(
+        engine.awaited(&place, &effect, act).is_none(),
+        "the retry was answered while its prompt's send ran"
+    );
+    let prompt = open_effect(&world, &place, |act| {
+        matches!(act, EffectAct::Prompt { .. })
+    })?;
+    let outcome = engine
+        .run_effect(&place, &prompt)
+        .ok_or("the prompt's send gave no outcome")?;
+    engine.conclude(&place, outcome);
     ensure!(
         engine
             .awaited(&place, &effect, act)
             .is_some_and(|answer| answer.refusal().is_none()),
-        "the retry's answer once its start concluded"
+        "the retry's answer once its prompt was sent"
     );
     Ok(())
 }

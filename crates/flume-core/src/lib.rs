@@ -146,7 +146,7 @@ pub type Steps = Arc<Mutex<BTreeSet<(String, String)>>>;
 /// decide one place's events (`flume-host-decides-each-places-events-in-turn`).
 pub trait Elsewhere: Send + Sync {
     /// The place `launch` makes, as [`Engine::make_place_here`] makes it,
-    /// made in that place's task; or why not.
+    /// made in that place's task, its make begun; or why not.
     fn make_place(
         &self,
         launch: &flume_seams::Launch,
@@ -154,6 +154,12 @@ pub trait Elsewhere: Send + Sync {
         fix_of: Option<&flume_seams::FixOf>,
         checkouts: Option<&[flume_seams::CheckoutHeld]>,
     ) -> Result<flume_seams::HeldState, String>;
+
+    /// The place `made`, whose make another place's act began, once that
+    /// make has ended, as [`Engine::make_ended`] reads it in the place's
+    /// task each time the place's events change: made, or refused in the
+    /// make's failure's words.
+    fn make_ended(&self, made: &flume_seams::HeldState) -> Result<flume_seams::HeldState, String>;
 
     /// Runs `open`, the open of a start another place's act claimed, with
     /// an engine of its own in the task of the place at `location`, after
@@ -208,6 +214,31 @@ pub struct Engine {
     /// The store's words refusing the last commit, until an act answers
     /// with them.
     refusal: Mutex<Option<String>>,
+    /// Each side effect this engine began, shared with the other engines
+    /// of the act it serves.
+    begun: Begun,
+}
+
+/// The side effects the engines of one act began, each by its place and
+/// its key, as each engine's `EffectBegun` was committed: what the act's
+/// command awaits.
+#[derive(Clone, Default)]
+pub struct Begun(Arc<Mutex<Vec<(flume_seams::PlaceId, String)>>>);
+
+impl Begun {
+    /// The keys of the effects begun on `place`.
+    pub fn of(&self, place: &flume_seams::PlaceId) -> BTreeSet<String> {
+        lock(&self.0)
+            .iter()
+            .filter(|(at, _)| at == place)
+            .map(|(_, key)| key.clone())
+            .collect()
+    }
+
+    /// Records the effect `key` begun on `place`.
+    pub(crate) fn add(&self, place: &flume_seams::PlaceId, key: &str) {
+        lock(&self.0).push((place.clone(), key.to_string()));
+    }
 }
 
 /// The engines' shared reading of the host's deliveries, kept while their
@@ -314,6 +345,7 @@ impl Engine {
             halted: Mutex::default(),
             elsewhere: None,
             refusal: Mutex::default(),
+            begun: Begun::default(),
         }
     }
 
@@ -368,6 +400,12 @@ impl Engine {
     /// settles, each place's in its own task.
     pub fn with_steps(self, stepped: Steps) -> Engine {
         Engine { stepped, ..self }
+    }
+
+    /// The engine recording each side effect it begins in `begun`, shared
+    /// with the other engines of the act it serves.
+    pub fn with_begun(self, begun: Begun) -> Engine {
+        Engine { begun, ..self }
     }
 
     /// The engine making each other place an act makes through

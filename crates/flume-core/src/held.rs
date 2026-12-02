@@ -602,6 +602,7 @@ impl Engine {
         let mut begun = vec![Commit::of("v1.EffectBegun").with("effect", Value::Object(effect))];
         begun.extend(facts);
         self.commit_facts(&read, begun).ok()?;
+        self.begun.add(place, &key);
         Some(key)
     }
 

@@ -497,7 +497,8 @@ impl Engine {
     /// The answer of the act `act` that began the effect `effect` on the
     /// place, whose id in flume's store is `trace` where it is known, once
     /// that effect and each effect its conclusions began, a make, a
-    /// branch's open, a readiness, a start, a close or a tidy, has ended:
+    /// branch's open, a readiness, a start, a close, a prompt's send, a tidy
+    /// or a removal, has ended:
     /// read from the outcomes committed since its beginning. Refused in the
     /// words of a close or another such effect that failed, and for a
     /// retry or a resume of a start not opened or refused; a launch's
@@ -661,7 +662,8 @@ fn answer_facts(held: &HeldState, hand: &Hand, handed: Handed) -> Option<Vec<Com
 }
 
 /// Whether an act's answer waits on the effect `act` its conclusions began:
-/// a make, a branch's open, a readiness, a start, a close or a tidy.
+/// a make, a branch's open, a readiness, a start, a close, a start's
+/// prompt's send, a tidy or a place's removal.
 pub(crate) fn chained(act: &EffectAct) -> bool {
     matches!(
         act,
@@ -670,7 +672,9 @@ pub(crate) fn chained(act: &EffectAct) -> bool {
             | EffectAct::Ready { .. }
             | EffectAct::Start { .. }
             | EffectAct::Close { .. }
+            | EffectAct::Prompt { .. }
             | EffectAct::Tidy
+            | EffectAct::Remove { .. }
     )
 }
 
