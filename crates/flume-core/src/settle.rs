@@ -18,6 +18,7 @@ use crate::hibernate::hibernation_claimed;
 use crate::pending::{pending, waits_on_a_wake};
 use crate::{Answer, Commit, Engine, Tidied};
 use flume_seams::*;
+use std::sync::{Arc, Mutex};
 
 /// How many steps one settle of a place takes at most.
 const STEPS: usize = 64;
@@ -154,9 +155,7 @@ impl Engine {
         self.start_waiting();
         self.let_go_of_the_gone();
         self.settle_host();
-        for id in &round.unread {
-            self.wake_roles(id);
-        }
+        self.wake_each(&round.unread);
         self.read_host();
         self.end_watch(watched);
         Answer::Settled {
@@ -308,21 +307,34 @@ impl Engine {
                 unread.push(read.place.id);
             }
         }
-        let mut tidy = Tidied::default();
+        // Each place settles in its own task, where flume host runs one,
+        // and what its tidy did is gathered where it settles here.
+        let tidy = Arc::new(Mutex::new(Tidied::default()));
         for id in &places {
-            tidy.add(self.settle_place(id));
+            let (at, gathered) = (id.clone(), tidy.clone());
+            self.in_its_task(id, move |engine: &Engine| {
+                let tidied = engine.settle_place(&at);
+                crate::lock(&gathered).add(tidied);
+            });
         }
         self.start_waiting();
         self.let_go_of_the_gone();
         self.settle_host();
         // The wake step of each place not read whose end stands pending
         // for a role's address nothing handed it to, after the host's
-        // batches were handed, as a place's settle wakes after it hands
-        // (43, 132, 225; core.28).
-        for id in &unread {
-            self.wake_roles(id);
-        }
+        // batches were handed, as a place's settle wakes after it hands,
+        // each in its own task.
+        self.wake_each(&unread);
+        let tidy = std::mem::take(&mut *crate::lock(&tidy));
         (places, tidy)
+    }
+
+    /// The wake step of each of `places`, in the place's own task.
+    fn wake_each(&self, places: &[PlaceId]) {
+        for id in places {
+            let at = id.clone();
+            self.in_its_task(id, move |engine: &Engine| engine.wake_roles(&at));
+        }
     }
 
     /// What a settle of every place, and a settle of the places where

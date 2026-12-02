@@ -126,6 +126,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_start_claimed_in_its_own_task,
         },
         Scenario {
+            name: "place machine: under flume host, the host's watch lapsed, an act of one place sends each pending place a settle in its own task, and commits nothing of it",
+            cites: &["119", "75"],
+            run: a_lapsed_watch_settles_each_place_in_its_own_task,
+        },
+        Scenario {
             name: "place machine: under flume host a launch's readiness runs beside the place's task: the launch awaits it, a hold asked meanwhile is taken and holds the first stage, and the launch is answered once the readiness is concluded",
             cites: &["12", "75"],
             run: a_hold_while_a_launchs_readiness_runs,
@@ -1102,6 +1107,37 @@ fn a_start_claimed_in_its_own_task(_: &()) -> Outcome {
             .is_some_and(StageState::running),
         "two's code once its task claimed the room: {:?}",
         world.stage_state(&two, "code")
+    );
+    Ok(())
+}
+
+fn a_lapsed_watch_settles_each_place_in_its_own_task(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let one = fix_begun(&world, "one")?;
+    let two = fix_begun(&world, "two")?;
+    // two's code delivers, so two is pending, and no caller keeps watch.
+    deliver_fix(&world, &two);
+    ensure!(world.engine.attended(), "a caller keeps watch");
+    let tasks = Arc::new(OtherTasks::default());
+    let engine = world.engine().with_elsewhere(tasks.clone());
+    let events = world.version(&two);
+    let raised = engine.priority(&one, 2);
+    ensure!(
+        raised.refusal().is_none(),
+        "the priority was refused: {raised:?}"
+    );
+    ensure_eq!(world.version(&two), events, "two's events after one's act");
+    ensure!(
+        tasks.locations().contains(&two.0),
+        "two's task was sent no settle: {:?}",
+        tasks.locations()
+    );
+    // two's own task settles it, and its submission begins.
+    tasks.run(&world.engine());
+    ensure!(
+        world.version(&two) > events,
+        "two's settle in its own task committed nothing"
     );
     Ok(())
 }
