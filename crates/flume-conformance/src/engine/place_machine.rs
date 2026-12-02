@@ -71,6 +71,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_restart_while_an_agent_starts,
         },
         Scenario {
+            name: "place machine: a submit open after a restart is run again by the place's reaction, its effect run beside the task committing nothing, and its submission taken once",
+            cites: &["74", "77"],
+            run: a_restart_while_a_submit_runs,
+        },
+        Scenario {
+            name: "place machine: under flume host a launch's readiness runs beside the place's task: the launch awaits it, a hold asked meanwhile is taken and holds the first stage, and the launch is answered once the readiness is concluded",
+            cites: &["12", "75"],
+            run: a_hold_while_a_launchs_readiness_runs,
+        },
+        Scenario {
+            name: "place machine: under flume host a retry's readiness runs beside the place's task, and its conclusion starts the stage before the retry is answered",
+            cites: &["12", "49"],
+            run: a_retrys_readiness_beside_the_task,
+        },
+        Scenario {
             name: "place machine: an outcome leads on, a fix's code delivered and the reaction beginning its submission with no other ask",
             cites: &["111", "117"],
             run: an_outcome_leads_on,
@@ -498,6 +513,141 @@ fn an_agent_started(_: &()) -> Outcome {
         .ok_or("no agent started")?;
     ensure!(begun < started, "the agent started before its start began");
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    Ok(())
+}
+
+fn a_restart_while_a_submit_runs(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    deliver_fix(&world, &id);
+    // flume stops after the merge queue took the submission and before its
+    // outcome was committed.
+    world
+        .drive
+        .refuse_next_named("v1.Submitted", "flume host stopped");
+    world
+        .queue
+        .plan_submits(vec![flume_fakes::Plan::Hold, flume_fakes::Plan::Hold]);
+    world.settle(&id);
+    let key = world
+        .held(&id)
+        .ok_or("no place")?
+        .effects
+        .into_iter()
+        .find(|(_, effect)| matches!(effect.act, EffectAct::Submit { .. }))
+        .map(|(key, _)| key)
+        .ok_or("the submit is no effect open")?;
+    let store_id = world.store_id(&id);
+    world.host.restart();
+    // Run beside the place's task, the submit gives no outcome and commits
+    // nothing: the place's reaction runs it.
+    let engine = world.engine();
+    let events = world.version(&id);
+    ensure!(
+        engine.run_effect(&id, &key).is_none(),
+        "the submit run beside the task gave an outcome"
+    );
+    ensure_eq!(world.version(&id), events, "the events after its run");
+    world.drive_place(&id);
+    let taken: Vec<Value> = world
+        .drive
+        .events(&store_id)?
+        .iter()
+        .filter(|event| event.name() == "v1.Submitted")
+        .map(Event::json)
+        .collect();
+    ensure_eq!(taken.len(), 1, "the submission taken, committed once");
+    ensure_eq!(
+        taken[0]["effect"],
+        json!(key),
+        "the submission taken ends the submit begun before the restart"
+    );
+    Ok(())
+}
+
+fn a_hold_while_a_launchs_readiness_runs(_: &()) -> Outcome {
+    let world = World::new();
+    let engine = world.engine().with_tasks();
+    let answer = engine.launch(&launch("fix", "one", Some("x")));
+    let flume_core::Answer::Awaiting {
+        place, effect, act, ..
+    } = answer
+    else {
+        return Err(format!(
+            "the launch did not await its readiness: {answer:?}"
+        ));
+    };
+    ensure!(
+        engine.awaited(&place, &effect, act).is_none(),
+        "the launch answered before its readiness was concluded"
+    );
+    // The place's task takes a hold while the readiness runs beside it.
+    let held = engine.hold(
+        &place,
+        HoldOn::Stage {
+            stage: "code".into(),
+        },
+        "wait",
+        None,
+    );
+    ensure!(held.refusal().is_none(), "the hold was refused: {held:?}");
+    let outcome = engine
+        .run_effect(&place, &effect)
+        .ok_or("the readiness gave no outcome")?;
+    engine.conclude(&place, outcome);
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    ensure_eq!(
+        world.stage_state(&place, "code"),
+        Some(StageState::OnHold),
+        "code once the readiness was concluded"
+    );
+    match engine.awaited(&place, &effect, act) {
+        Some(flume_core::Answer::Launched { .. }) => Ok(()),
+        other => Err(format!("the launch's answer: {other:?}")),
+    }
+}
+
+fn a_retrys_readiness_beside_the_task(_: &()) -> Outcome {
+    let world = World::new();
+    // The first readiness fails, so a change's first stage waits on it.
+    world.place.set_readiness(
+        REPOSITORY,
+        &[("toolchain", false, "the toolchain is missing")],
+    );
+    launched(&world.engine.launch(&launch("change", "plan", Some("x"))))?;
+    let id = World::id("change", "plan");
+    ensure_eq!(
+        world.stage_state(&id, "construct"),
+        Some(StageState::WaitingOnReadiness),
+        "construct once the readiness failed"
+    );
+    world
+        .place
+        .set_readiness(REPOSITORY, &[("toolchain", true, "installed")]);
+    let engine = world.engine().with_tasks();
+    let answer = engine.retry(&id, Retry::Current, None, false);
+    let flume_core::Answer::Awaiting {
+        place, effect, act, ..
+    } = answer
+    else {
+        return Err(format!("the retry did not await its readiness: {answer:?}"));
+    };
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened before");
+    let outcome = engine
+        .run_effect(&place, &effect)
+        .ok_or("the readiness gave no outcome")?;
+    engine.conclude(&place, outcome);
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        1,
+        "agents opened once concluded"
+    );
+    ensure!(
+        engine
+            .awaited(&place, &effect, act)
+            .is_some_and(|answer| answer.refusal().is_none()),
+        "the retry's answer once concluded"
+    );
     Ok(())
 }
 

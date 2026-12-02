@@ -499,9 +499,10 @@ impl Stores for CoreReads {
 
 impl CoreReads {
     /// The answer `answer`, or, where it awaits a side effect the act
-    /// began, the act's answer once that effect has ended, read from
-    /// flume's store every half second outside every place's task, and
-    /// refused once the effect's own bound has passed with it still open.
+    /// began, the act's answer once that effect has ended and what
+    /// followed it ran, read every half second in the place's task after
+    /// the work before it there, so a conclusion is read whole; refused
+    /// once the effect's own bound has passed with it still open.
     async fn awaited(&self, answer: Value) -> Value {
         let Some(awaiting) = answer
             .get("document")
@@ -521,22 +522,34 @@ impl CoreReads {
         };
         loop {
             let core = self.core.clone();
-            let (place, key) = (place.clone(), effect.clone());
-            let read = tokio::task::spawn_blocking(move || {
-                let core = core()?;
-                Ok::<_, String>((core.awaited(&place, &key, act), core.now()))
-            })
-            .await;
-            match read {
-                Ok(Ok((Some(answered), _))) => return document_of(&answered),
-                Ok(Ok((None, now))) if now <= until => {}
-                Ok(Ok((None, _))) => {
+            let (at, key) = (place.clone(), effect.clone());
+            let read = self
+                .lanes
+                .on_place(
+                    place.0.clone(),
+                    Box::new(move || match core() {
+                        Ok(core) => json!({
+                            "awaited": core.awaited(&at, &key, act).map(|answer| answer.to_value()),
+                            "now": core.now(),
+                        }),
+                        Err(words) => document_of(&Answer::refused(words)),
+                    }),
+                )
+                .await;
+            let (Some(awaited), Some(now)) =
+                (read.get("awaited"), read.get("now").and_then(Value::as_u64))
+            else {
+                // The task's own refusal, as where flume host stopped.
+                return read;
+            };
+            match awaited {
+                Value::Null if now <= until => {}
+                Value::Null => {
                     return document_of(&Answer::refused(format!(
                         "the act's side effect {effect} did not end within its bound"
                     )))
                 }
-                Ok(Err(words)) => return document_of(&Answer::refused(words)),
-                Err(error) => return ended(&error),
+                answered => return json!({ "document": answered }),
             }
             sleep(AWAITED_EVERY).await;
         }

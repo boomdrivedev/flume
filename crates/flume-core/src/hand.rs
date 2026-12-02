@@ -435,9 +435,10 @@ impl Engine {
         self.host.now()
     }
 
-    /// The answer of the act `act`, whose words the effect `effect` hands
-    /// the place's agent, once that effect has ended: refused in its
-    /// failure's words, or the place's status; none while it runs.
+    /// The answer of the act `act` that began the effect `effect`, a hand of
+    /// words to the place's agent or a readiness beside its task, once that
+    /// effect has ended and what followed it ran: refused in its failure's
+    /// words, a launch's place, or the place's status; none while it runs.
     pub fn awaited(&self, place: &PlaceId, effect: &str, act: Act) -> Option<Answer> {
         let Some(read) = self.held(place) else {
             return Some(Answer::refused(format!(
@@ -463,6 +464,9 @@ impl Engine {
         });
         Some(match failed {
             Some(words) => Answer::refused(words),
+            None if act == Act::Launch => Answer::Launched {
+                place: self.place_status(&read),
+            },
             None => self.acted(act, place),
         })
     }

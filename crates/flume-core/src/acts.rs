@@ -365,32 +365,61 @@ impl Engine {
         } else {
             index == 0
         };
+        let words = answered(&held.stages[index], words);
         if unready && held.readiness.failed().is_some() {
+            let then = ReadyThen::Retry {
+                index,
+                words: words.clone(),
+                lost: lost.clone(),
+            };
+            // Under flume host the readiness runs beside the place's task,
+            // which is free to take a stop meanwhile, and its conclusion
+            // starts the stage; the command is answered then.
+            if self.in_tasks() {
+                let Some(ready) = self.begin(place, EffectAct::Ready { then: Some(then) }, vec![])
+                else {
+                    return Answer::refused(self.refusal_of(place));
+                };
+                return Answer::Awaiting {
+                    place: place.clone(),
+                    effect: ready,
+                    act: Act::Retry,
+                    until: self.host.now() + crate::READY_BOUND,
+                };
+            }
             let Ok(bound) = self.bound(&held.place) else {
                 return Answer::refused(format!("the place {place}'s seams are not bound"));
             };
             // The readiness, an effect of the place begun before it runs
             // and concluded by what it ran.
-            let Some(ready) = self.begin(place, EffectAct::Ready, vec![]) else {
+            let Some(ready) = self.begin(place, EffectAct::Ready { then: None }, vec![]) else {
                 return Answer::refused(self.refusal_of(place));
             };
             let readiness = bound
                 .place
                 .ready(&held.place.place_ref(), &held.place.base_revision);
-            let failed = readiness.failed().is_some();
-            let waits = failed && !held.place.materials.kind.starts_unready;
-            let mut ran = Commit::of("v1.ReadinessRan").with("readiness", &readiness);
-            if waits {
-                ran = ran
-                    .with("index", index)
-                    .with("state", StageState::WaitingOnReadiness);
-            }
+            let (ran, goes_on) = self.readiness_ran(&held, &readiness, Some(&then));
             self.end_effect(place, &ready, ran, vec![]);
-            if waits {
+            if !goes_on {
                 return self.acted(Act::Retry, place);
             }
         }
-        let words = answered(&held.stages[index], words);
+        self.retry_start(place, index, words, lost)
+    }
+
+    /// The rest of a retry of the place's stage at `index`, its readiness
+    /// passed: the stage started with `words`, carrying the conversation
+    /// of the start `lost` where one was lost; the retry's answer.
+    pub(crate) fn retry_start(
+        &self,
+        place: &PlaceId,
+        index: usize,
+        words: Option<String>,
+        lost: Option<Identity>,
+    ) -> Answer {
+        let Some(held) = self.held(place) else {
+            return Answer::refused(format!("no place {place} stands on this host"));
+        };
         let room = lost.as_ref().map(|_| self.host.room());
         let order = lost.as_ref().map(|_| self.queue().next_order());
         self.act_on(place, |held| {

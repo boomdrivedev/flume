@@ -158,6 +158,42 @@ impl Engine {
         seam: &dyn Place,
     ) -> Result<HeldState, String> {
         let id = &held.place.id;
+        // The checkouts' make, an effect of the place begun before they
+        // are made and concluded by its outcome or its failure.
+        let make = self
+            .begin(id, EffectAct::Make, vec![])
+            .ok_or_else(|| self.refusal_of(id))?;
+        if let Err(reason) = self.make_checkouts(id, &make, seam) {
+            self.remove_place(id);
+            return Err(reason);
+        }
+        let first = &held.place.materials.kind.stages[0];
+        if held.hold_on(&first.name).is_some() || first.waits {
+            self.act_on(id, |held| {
+                ((), vec![Commit::of("v1.StageOnHold").of_stage(held, 0)])
+            });
+        } else {
+            self.start_stage(id, 0, None);
+        }
+        self.held(id)
+            .ok_or_else(|| format!("the place {id} was removed while it was woken"))
+    }
+
+    /// The make of the standing role's place `id`, begun as the effect
+    /// `key`: every checkout made by the place seam `seam` whole or not at
+    /// all, the place live, committed by `PlaceMade`; or, where the seam
+    /// refused, the failure committed in its words and the place gone, and
+    /// those words. Run again after a restart, the seam's make finds the
+    /// checkouts it made (every-act-of-flume-is-safe-to-repeat).
+    pub(crate) fn make_checkouts(
+        &self,
+        id: &PlaceId,
+        key: &str,
+        seam: &dyn Place,
+    ) -> Result<(), String> {
+        let Some(held) = self.held(id) else {
+            return Err(format!("no place {id} stands on this host"));
+        };
         let location = &held.place.materials.location;
         let made = seam.make_checkouts(location, &checkouts(&held.place));
         let refused = match made {
@@ -172,20 +208,16 @@ impl Engine {
             )),
         };
         if let Some(reason) = refused {
-            self.remove_place(id);
+            self.fail(
+                id,
+                key,
+                &reason,
+                vec![Commit::of("v1.PlaceGone").with("over", "dropped")],
+            );
             return Err(reason);
         }
-        let first = &held.place.materials.kind.stages[0];
-        if held.hold_on(&first.name).is_some() || first.waits {
-            self.act_on(id, |held| {
-                ((), vec![Commit::of("v1.StageOnHold").of_stage(held, 0)])
-            });
-        } else {
-            self.start_stage(id, 0, None);
-        }
-        self.act_on(id, |_| ((), vec![Commit::of("v1.PlaceMade")]));
-        self.held(id)
-            .ok_or_else(|| format!("the place {id} was removed while it was woken"))
+        self.end_effect(id, key, Commit::of("v1.PlaceMade"), vec![])
+            .ok_or_else(|| self.refusal_of(id))
     }
 }
 

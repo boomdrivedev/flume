@@ -113,6 +113,8 @@ pub enum Act {
     Hibernate,
     #[serde(rename = "resume")]
     Resume,
+    #[serde(rename = "launch")]
+    Launch,
 }
 ///A start's agent took an answer: its count of answers grows, and, kept open, it works again on its stage.
 #[derive(
@@ -969,7 +971,11 @@ pub enum Effect {
     #[serde(rename = "make")]
     Make { key: EffectKey },
     #[serde(rename = "ready")]
-    Ready { key: EffectKey },
+    Ready {
+        key: EffectKey,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        then: ::std::option::Option<ReadyThen>,
+    },
     #[serde(rename = "start")]
     Start {
         #[serde(deserialize_with = "::std::option::Option::deserialize")]
@@ -2447,6 +2453,26 @@ pub struct ReadyStep {
     pub passed: bool,
     pub step: ::std::string::String,
     pub words: Words,
+}
+///What follows a readiness an act began beside the place's task, once it is concluded: the launch's first stage, or the retry of the stage at its index with the retry's words, carrying the conversation of the start lost where one was lost.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct ReadyThen {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub index: ::std::option::Option<i64>,
+    pub is: ReadyThenIs,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub lost: ::std::option::Option<Identity>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub words: ::std::option::Option<Words>,
+}
+///`ReadyThenIs`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum ReadyThenIs {
+    #[serde(rename = "launch")]
+    Launch,
+    #[serde(rename = "retry")]
+    Retry,
 }
 ///Where a launch took a place's recipients from: the launch, the environment, the session, an answerer or a standing agent with its source, the base place, or the role's run.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -4037,6 +4063,7 @@ impl ::livestore_schema::SchemaType for Act {
             "decide",
             "hibernate",
             "resume",
+            "launch",
         ])
     }
 }
@@ -4506,6 +4533,12 @@ impl ::livestore_schema::SchemaType for Effect {
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("ready")),
                 ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "then",
+                    <::std::option::Option<
+                        ReadyThen,
+                    > as ::livestore_schema::SchemaType>::schema(),
+                ),
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("start")),
@@ -5460,6 +5493,34 @@ impl ::livestore_schema::SchemaType for ReadyStep {
             ),
             ("words", <Words as ::livestore_schema::SchemaType>::schema()),
         ])
+    }
+}
+impl ::livestore_schema::SchemaType for ReadyThen {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "index",
+                <::std::option::Option<i64> as ::livestore_schema::SchemaType>::schema(),
+            ),
+            ("is", <ReadyThenIs as ::livestore_schema::SchemaType>::schema()),
+            (
+                "lost",
+                <::std::option::Option<
+                    Identity,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "words",
+                <::std::option::Option<
+                    Words,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for ReadyThenIs {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["launch", "retry"])
     }
 }
 impl ::livestore_schema::SchemaType for RecipientsFrom {

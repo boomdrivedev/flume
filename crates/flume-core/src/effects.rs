@@ -4,10 +4,106 @@
 
 use crate::machine::Outcome;
 use crate::start::Starts as _;
-use crate::{Commit, Engine};
+use crate::{Answer, Commit, Engine};
 use flume_seams::*;
 
 impl Engine {
+    /// The outcome of the readiness `readiness` of the place `held`: its
+    /// stage left waiting on readiness where it failed and the kind does
+    /// not start unready, a launch's first stage held where a hold names
+    /// it or it waits; and whether what follows it, `then`, goes on. With
+    /// nothing to follow, as after a restart, the current stage waits where
+    /// it has not started (12, 49, 175).
+    pub(crate) fn readiness_ran(
+        &self,
+        held: &HeldState,
+        readiness: &Readiness,
+        then: Option<&ReadyThen>,
+    ) -> (Commit, bool) {
+        let ran = Commit::of("v1.ReadinessRan").with("readiness", readiness);
+        let kind = &held.place.materials.kind;
+        let failed = readiness.failed().is_some() && !kind.starts_unready;
+        let state = match then {
+            // A statechart place's first stage starts at its first tick
+            // (175, 176).
+            Some(ReadyThen::Launch) if kind.is_statechart() => None,
+            Some(ReadyThen::Launch) => {
+                let first = &kind.stages[0];
+                let holds = held.hold_on(&first.name).is_some() || first.waits;
+                if failed {
+                    Some((0, StageState::WaitingOnReadiness))
+                } else if holds {
+                    Some((0, StageState::OnHold))
+                } else {
+                    None
+                }
+            }
+            Some(ReadyThen::Retry { index, .. }) => {
+                failed.then_some((*index, StageState::WaitingOnReadiness))
+            }
+            None => {
+                let index = held.current.unwrap_or(0);
+                let unstarted = held.stages.get(index).is_some_and(|stage| {
+                    matches!(
+                        stage.state,
+                        StageState::NotReached | StageState::WaitingOnReadiness
+                    )
+                });
+                (failed && unstarted).then_some((index, StageState::WaitingOnReadiness))
+            }
+        };
+        match state {
+            Some((index, state)) => (ran.with("index", index).with("state", state), false),
+            None => (ran, true),
+        }
+    }
+
+    /// What follows a readiness that passed: a launch's first stage
+    /// started, or a statechart place's first tick, and a retry's stage
+    /// started; none where the place's work is over, or a stop, a hold or
+    /// another start reached the stage since the act began it. Gives the
+    /// retry's answer.
+    pub(crate) fn ready_then(&self, place: &PlaceId, then: &ReadyThen) -> Option<Answer> {
+        let held = self.held(place)?;
+        if held.phase != Phase::Live {
+            return None;
+        }
+        match then {
+            ReadyThen::Launch if held.chart.is_some() => {
+                self.settle_place(place);
+                None
+            }
+            ReadyThen::Launch => {
+                let unreached = held.current.is_none()
+                    && held
+                        .stages
+                        .first()
+                        .is_some_and(|stage| stage.state == StageState::NotReached);
+                let first = held.place.materials.kind.stages.first()?;
+                if !unreached {
+                } else if held.hold_on(&first.name).is_some() || first.waits {
+                    // A hold asked while the readiness ran holds the first
+                    // stage.
+                    self.act_on(place, |held| {
+                        ((), vec![Commit::of("v1.StageOnHold").of_stage(held, 0)])
+                    });
+                } else {
+                    self.start_stage(place, 0, None);
+                }
+                None
+            }
+            ReadyThen::Retry { index, words, lost } => {
+                let stage = held.stages.get(*index)?;
+                let reached = matches!(stage.state, StageState::Stopped | StageState::OnHold)
+                    || stage.start.as_ref().is_some_and(|start| start.live);
+                if reached {
+                    return None;
+                }
+                Some(self.retry_start(place, *index, words.clone(), lost.clone()))
+            }
+        }
+    }
+
     /// Runs `run`, the side effect `act` of the place, at once: begun with
     /// its event, run, and its outcome concluded against the place's state;
     /// the words of its failure where it failed, or of the store refusing

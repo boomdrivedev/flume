@@ -468,6 +468,15 @@ impl Engine {
             Phase::Tidied { .. } => return self.settle_tidied(id),
             Phase::Live => {}
         }
+        // A place whose readiness an act began beside its task takes no
+        // step until its conclusion goes on with what follows it.
+        if held
+            .effects
+            .values()
+            .any(|effect| matches!(effect.act, EffectAct::Ready { then: Some(_) }))
+        {
+            return false;
+        }
         if self.submission(&held) {
             return true;
         }

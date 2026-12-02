@@ -753,7 +753,7 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             let drive = drive.clone();
             let in_task = in_task.clone();
             Arc::new(move || {
-                build(drive.clone()).map(|core| core.with_elsewhere(in_task.clone()))
+                build(drive.clone()).map(|core| core.with_elsewhere(in_task.clone()).with_tasks())
             })
         };
         let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));

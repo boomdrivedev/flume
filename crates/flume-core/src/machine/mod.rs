@@ -498,22 +498,52 @@ impl Engine {
     /// The reaction to the place's state: a settle of the place, which
     /// commits what it reads of the world and begins and runs each side
     /// effect the state calls for, and drives no merge queue a round, which
-    /// the watch's settles and a caller's do; the keys of the effects left
-    /// open, which [`Engine::run_effect`] runs.
+    /// the watch's settles and a caller's do; then each open make, fix's
+    /// launch, tidy and submit run again, as after a restart, here in the
+    /// place's task, since each commits as it runs; the keys of the effects
+    /// left open, which [`Engine::run_effect`] runs beside the task and
+    /// [`Engine::conclude`] commits in it
+    /// (`flume-host-decides-each-places-events-in-turn`).
     pub fn react(&self, place: &PlaceId) -> Vec<String> {
         self.reacting
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.settle_place(place);
         self.reacting
             .store(false, std::sync::atomic::Ordering::SeqCst);
-        self.open_effects(place)
+        self.run_in_task(place);
+        let Some(state) = self.held(place) else {
+            return vec![];
+        };
+        state
+            .effects
+            .iter()
+            .filter(|(_, open)| !runs_in_task(&open.act))
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
-    /// The keys of the place's effects begun and not ended, in order.
-    pub fn open_effects(&self, place: &PlaceId) -> Vec<String> {
-        self.held(place)
-            .map(|state| state.effects.keys().cloned().collect())
-            .unwrap_or_default()
+    /// Runs again each open effect of the place that commits as it runs:
+    /// a make, a fix's launch, a tidy and a submit.
+    fn run_in_task(&self, place: &PlaceId) {
+        let Some(state) = self.held(place) else {
+            return;
+        };
+        for (key, open) in &state.effects {
+            match open.act {
+                EffectAct::Make => {
+                    let _ = self.make_effect(place, key);
+                }
+                EffectAct::LaunchFix { number, .. } => self.launch_fix(place, number, None),
+                EffectAct::Tidy => {
+                    let mut tidied = crate::Tidied::default();
+                    self.tidy_place(place, &mut tidied);
+                }
+                EffectAct::Submit { .. } => {
+                    self.submit_to(place, &state.place);
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Runs the open effect `key` of the place again, after a restart,
@@ -526,10 +556,12 @@ impl Engine {
         let state = self.held(place)?;
         let OpenEffect { act, .. } = state.effects.get(key)?.clone();
         Some(match act {
-            EffectAct::Make => {
-                let _ = self.make_effect(place, key);
-                return None;
-            }
+            // Each commits as it runs, so the reaction runs it again in
+            // the place's task.
+            EffectAct::Make
+            | EffectAct::LaunchFix { .. }
+            | EffectAct::Tidy
+            | EffectAct::Submit { .. } => return None,
             EffectAct::Start { identity, .. } => {
                 let index = state.index_of(&identity)?;
                 let start = state.stages[index].start.clone()?;
@@ -555,22 +587,9 @@ impl Engine {
                     )
                 }
             }
-            EffectAct::LaunchFix { number, .. } => {
-                self.launch_fix(place, number, None);
-                return None;
-            }
-            EffectAct::Tidy => {
-                let mut tidied = crate::Tidied::default();
-                self.tidy_place(place, &mut tidied);
-                return None;
-            }
             EffectAct::Hand { .. } => {
                 let hand = crate::hand::Hand::of(&act)?;
                 self.run_hand(place, key, &hand)
-            }
-            EffectAct::Submit { .. } => {
-                self.submit_to(place, &state.place);
-                return None;
             }
             EffectAct::Confirm { submission } => {
                 match self
@@ -601,7 +620,7 @@ impl Engine {
                     None => Outcome::failed(key, format!("{place} binds no merge queue")),
                 }
             }
-            EffectAct::Ready => {
+            EffectAct::Ready { then } => {
                 let bound = match self.bound(&state.place) {
                     Ok(bound) => bound,
                     Err(why) => return Some(Outcome::failed(key, why)),
@@ -609,22 +628,7 @@ impl Engine {
                 let readiness = bound
                     .place
                     .ready(&state.place.place_ref(), &state.place.base_revision);
-                let index = state.current.unwrap_or(0);
-                let waits = readiness.failed().is_some()
-                    && !state.place.materials.kind.starts_unready
-                    && state.stages.get(index).is_some_and(|stage| {
-                        matches!(
-                            stage.state,
-                            StageState::NotReached | StageState::WaitingOnReadiness
-                        )
-                    });
-                let mut ran = Commit::of("v1.ReadinessRan").with("readiness", &readiness);
-                if waits {
-                    ran = ran
-                        .with("index", index)
-                        .with("state", StageState::WaitingOnReadiness);
-                }
-                Outcome::of(key, ran)
+                Outcome::of(key, self.readiness_ran(&state, &readiness, then.as_ref()).0)
             }
             EffectAct::Close { stage, start } => {
                 let started = state
@@ -663,9 +667,30 @@ impl Engine {
             return self.conclude_hand(place, &key, &hand, outcome);
         }
         let key = outcome.key.clone();
-        self.end_effect(place, &key, outcome.into_commit(), vec![])
-            .is_some()
+        // A readiness an act began beside the task goes on, where it
+        // passed, with what follows it, here in the place's task.
+        let then = match act {
+            Some(EffectAct::Ready { then: Some(then) }) => Some(then),
+            _ => None,
+        };
+        let goes_on = outcome.failure().is_none() && outcome.commit.field("state").is_none();
+        let ended = self
+            .end_effect(place, &key, outcome.into_commit(), vec![])
+            .is_some();
+        if let (true, true, Some(then)) = (ended, goes_on, then) {
+            self.ready_then(place, &then);
+        }
+        ended
     }
+}
+
+/// Whether the effect `act` commits as it runs, so its reaction runs it
+/// again in the place's task: a make, a fix's launch, a tidy and a submit.
+fn runs_in_task(act: &EffectAct) -> bool {
+    matches!(
+        act,
+        EffectAct::Make | EffectAct::LaunchFix { .. } | EffectAct::Tidy | EffectAct::Submit { .. }
+    )
 }
 
 /// The answer of `request` once its state stands, as the engine reads it.

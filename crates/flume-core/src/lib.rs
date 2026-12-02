@@ -118,6 +118,10 @@ pub const RECEIVED_WITHIN: Seconds = 60;
 /// (54).
 pub const MESSAGE_BOUND: Seconds = 10 * 60;
 
+/// How long a command waits on a readiness its act began beside the
+/// place's task.
+pub const READY_BOUND: Seconds = 60 * 60;
+
 /// How often a command that waits on an agent reads it again.
 pub const POLL: Seconds = 5;
 
@@ -200,6 +204,9 @@ pub struct Engine {
     /// Where a launch of another place runs, flume host's task for that
     /// place; none runs it in the calling thread.
     elsewhere: Option<Arc<dyn Elsewhere>>,
+    /// Whether flume host's tasks run this engine, so an act begins a
+    /// readiness and leaves it to run beside the place's task.
+    tasks: bool,
     /// The store's words refusing the last commit, until an act answers
     /// with them.
     refusal: Mutex<Option<String>>,
@@ -303,6 +310,7 @@ impl Engine {
             pending: Mutex::default(),
             halted: Mutex::default(),
             elsewhere: None,
+            tasks: false,
             refusal: Mutex::default(),
         }
     }
@@ -333,6 +341,22 @@ impl Engine {
             elsewhere: Some(elsewhere),
             ..self
         }
+    }
+
+    /// The engine as flume host's tasks run it, each place's events
+    /// decided in that place's own task: an act begins a readiness and
+    /// leaves it to run beside the task, its conclusion going on with
+    /// what follows it, and a wait settles nothing.
+    pub fn with_tasks(self) -> Engine {
+        Engine {
+            tasks: true,
+            ..self
+        }
+    }
+
+    /// Whether flume host's tasks run this engine, as `with_tasks` gives it.
+    pub(crate) fn in_tasks(&self) -> bool {
+        self.tasks
     }
 
     pub fn defaults(&self) -> &Defaults {

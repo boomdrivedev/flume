@@ -67,7 +67,10 @@ impl Engine {
     /// `timeout` where one is given; where no caller keeps watch, each
     /// reading after the first follows a settle of the places where
     /// something is pending, which hands on no reading of the host (43,
-    /// 119, 208, 220, 225; design 9).
+    /// 119, 208, 220, 225; design 9). Under flume host, which runs a wait
+    /// beside the places' tasks, a wait reads alone and commits nothing,
+    /// since flume host settles each place in its own task
+    /// (`flume-host-decides-each-places-events-in-turn`).
     pub fn wait(
         &self,
         place: &PlaceId,
@@ -76,7 +79,7 @@ impl Engine {
         timeout: Option<Seconds>,
         confirms: bool,
     ) -> Answer {
-        let watched = !self.attended();
+        let watched = self.in_tasks() || !self.attended();
         let deadline = timeout.map(|timeout| self.host.now() + timeout);
         loop {
             match self.waited(place, of, recipient, confirms) {

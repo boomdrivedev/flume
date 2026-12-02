@@ -49,8 +49,18 @@ impl Engine {
     pub fn launch(&self, launch: &Launch) -> Answer {
         self.settle_attended();
         match self.make_place_here(launch, None, None, None) {
-            Ok(held) => Answer::Launched {
-                place: self.place_status(&held),
+            // Its readiness begun beside its task, the launch is answered
+            // once that readiness is concluded and its first stage started.
+            Ok(held) => match ready_awaited(&held) {
+                Some(effect) => Answer::Awaiting {
+                    place: held.place.id.clone(),
+                    effect,
+                    act: Act::Launch,
+                    until: self.host.now() + crate::READY_BOUND,
+                },
+                None => Answer::Launched {
+                    place: self.place_status(&held),
+                },
             },
             Err(reason) => Answer::refused(reason),
         }
@@ -1010,45 +1020,32 @@ impl Engine {
             .begin(&id, EffectAct::Make, vec![])
             .ok_or_else(|| self.refusal_of(&id))?;
         self.make_effect(&id, &make)?;
-        let place_ref = held.place.place_ref();
-        let ready = self
-            .begin(&id, EffectAct::Ready, vec![])
-            .ok_or_else(|| self.refusal_of(&id))?;
-        let readiness = place_seam.ready(&place_ref, &base_revision);
-        let failed = readiness.failed().is_some();
-        if kind.is_statechart() {
-            // A statechart place's first stage starts at its first tick,
-            // in the one settle its launch runs (175, 176).
-            self.end_effect(
+        let gone = || format!("the place {id} was removed while it was launched");
+        // Under flume host the readiness runs beside the place's task,
+        // which is free to take a stop meanwhile, and its conclusion
+        // starts the first stage, or a statechart place's first tick.
+        if self.in_tasks() {
+            self.begin(
                 &id,
-                &ready,
-                Commit::of("v1.ReadinessRan").with("readiness", &readiness),
+                EffectAct::Ready {
+                    then: Some(ReadyThen::Launch),
+                },
                 vec![],
-            );
-            self.settle_place(&id);
-            return self
-                .held(&id)
-                .ok_or_else(|| format!("the place {id} was removed while it was launched"));
+            )
+            .ok_or_else(|| self.refusal_of(&id))?;
+            return self.held(&id).ok_or_else(gone);
         }
-        let first = &kind.stages[0];
-        let holds = held.hold_on(&first.name).is_some() || first.waits;
-        let first_state = if failed && !kind.starts_unready {
-            Some(StageState::WaitingOnReadiness)
-        } else if holds {
-            Some(StageState::OnHold)
-        } else {
-            None
-        };
-        let mut ran = Commit::of("v1.ReadinessRan").with("readiness", &readiness);
-        if let Some(state) = first_state {
-            ran = ran.with("index", 0).with("state", state);
-        }
+        let ready = self
+            .begin(&id, EffectAct::Ready { then: None }, vec![])
+            .ok_or_else(|| self.refusal_of(&id))?;
+        let readiness = place_seam.ready(&held.place.place_ref(), &base_revision);
+        let made = self.held(&id).ok_or_else(gone)?;
+        let (ran, goes_on) = self.readiness_ran(&made, &readiness, Some(&ReadyThen::Launch));
         self.end_effect(&id, &ready, ran, vec![]);
-        if !(failed && !kind.starts_unready) && !holds {
-            self.start_stage(&id, 0, None);
+        if goes_on {
+            self.ready_then(&id, &ReadyThen::Launch);
         }
-        self.held(&id)
-            .ok_or_else(|| format!("the place {id} was removed while it was launched"))
+        self.held(&id).ok_or_else(gone)
     }
 
     /// The make of the place `id`, begun as the effect `key`: its worktree
@@ -1064,6 +1061,10 @@ impl Engine {
         let place = &held.place;
         let bound = self.bound(place)?;
         let location = place.materials.location.clone();
+        // A standing role's place is its checkouts, on no branch (193).
+        if place.standing_role() {
+            return self.make_checkouts(id, key, bound.place.as_ref());
+        }
         let refused = match bound.place.make(
             &place.materials.repository,
             &place.base_revision,
@@ -1662,4 +1663,20 @@ fn chart_stage_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The key of the readiness a launch of the place `held` began beside its
+/// task, where one stands open.
+fn ready_awaited(held: &HeldState) -> Option<String> {
+    held.effects
+        .iter()
+        .find(|(_, effect)| {
+            matches!(
+                effect.act,
+                EffectAct::Ready {
+                    then: Some(ReadyThen::Launch)
+                }
+            )
+        })
+        .map(|(key, _)| key.clone())
 }

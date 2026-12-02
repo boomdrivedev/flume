@@ -130,8 +130,12 @@ pub struct HeldState {
 pub enum EffectAct {
     /// Make the place's worktree and branch.
     Make,
-    /// Run the place's readiness.
-    Ready,
+    /// Run the place's readiness, and, where an act began it beside the
+    /// place's task, what follows it once it is concluded.
+    Ready {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        then: Option<ReadyThen>,
+    },
     /// Start a stage's agent: its stage, its index, the start's identity
     /// and span, its account, mode and effort, and its settings.
     Start {
@@ -177,12 +181,29 @@ pub enum EffectAct {
     Tidy,
 }
 
+/// What follows a readiness an act began beside the place's task, once it
+/// is concluded: the launch's first stage, or the retry of the stage at
+/// `index` with the retry's words, carrying the conversation of the start
+/// `lost` where one was lost.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "snake_case")]
+pub enum ReadyThen {
+    Launch,
+    Retry {
+        index: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lost: Option<Identity>,
+    },
+}
+
 impl EffectAct {
     /// Its act's word, as its key begins.
     pub fn word(&self) -> &'static str {
         match self {
             EffectAct::Make => "make",
-            EffectAct::Ready => "ready",
+            EffectAct::Ready { .. } => "ready",
             EffectAct::Start { .. } => "start",
             EffectAct::Close { .. } => "close",
             EffectAct::Hand { .. } => "hand",
@@ -700,6 +721,9 @@ pub enum Act {
     Hibernate,
     /// A caller's resume of a hibernating stage (213).
     Resume,
+    /// A caller's launch of a place, which an answer awaits while the
+    /// place's readiness runs beside its task.
+    Launch,
 }
 
 /// Why a place waits on its caller (56, 130).

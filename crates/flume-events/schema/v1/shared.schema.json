@@ -120,7 +120,8 @@
         "answer",
         "decide",
         "hibernate",
-        "resume"
+        "resume",
+        "launch"
       ],
       "description": "A caller's act on a place."
     },
@@ -721,6 +722,9 @@
             },
             "key": {
               "$ref": "#/$defs/effect_key"
+            },
+            "then": {
+              "$ref": "#/$defs/ready_then"
             }
           }
         },
@@ -1961,6 +1965,28 @@
         },
         "words": {
           "$ref": "#/$defs/words"
+        }
+      }
+    },
+    "ready_then": {
+      "description": "What follows a readiness an act began beside the place's task, once it is concluded: the launch's first stage, or the retry of the stage at its index with the retry's words, carrying the conversation of the start lost where one was lost.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["is"],
+      "properties": {
+        "is": {
+          "type": "string",
+          "enum": ["launch", "retry"]
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "words": {
+          "$ref": "#/$defs/words"
+        },
+        "lost": {
+          "$ref": "#/$defs/identity"
         }
       }
     },
