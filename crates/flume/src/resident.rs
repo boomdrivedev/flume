@@ -901,158 +901,125 @@ mod tests {
         (stop, handle)
     }
 
-    /// One place as a fake machine holds it: its agents, whether it is
-    /// stopped, and how many acts ran at once at most; each place it
-    /// reacted to, in order.
-    #[derive(Default)]
-    struct Place {
-        agents: Mutex<u32>,
-        stopped: Mutex<bool>,
-        inside: Mutex<u32>,
-        most: Mutex<u32>,
-        reacted: Mutex<Vec<String>>,
-        reacting: Notify,
+    /// The stage `code` of the fix `one`, its agent lost, on a world of the
+    /// fakes; and flume host's core over it.
+    fn lost_code() -> (Arc<flume_conformance::engine::world::World>, PlaceId, Core) {
+        use flume_conformance::engine::world::World;
+        let world = Arc::new(World::new());
+        let id =
+            flume_conformance::engine::settling::fix_begun(&world, "one").expect("the fix begun");
+        world
+            .terminal
+            .kill(&World::identity("fix", "one", "code", 1));
+        world.settle(&id);
+        assert_eq!(
+            world.stage_state(&id, "code"),
+            Some(flume_seams::StageState::Lost),
+            "code once its agent was lost"
+        );
+        let core: Core = {
+            let world = world.clone();
+            Arc::new(move || Ok(world.engine()))
+        };
+        (world, id, core)
     }
 
-    impl Place {
-        /// Runs `act` as one act on the place, counting the acts inside at
-        /// once, a moment passing between its read and its write.
-        fn act(&self, act: impl FnOnce(&Place)) {
-            {
-                let mut inside = self.inside.lock().unwrap();
-                *inside += 1;
-                let mut most = self.most.lock().unwrap();
-                *most = (*most).max(*inside);
-            }
-            act(self);
-            *self.inside.lock().unwrap() -= 1;
-        }
-
-        /// A stop: the agent closed, the place stopped.
-        fn stop(&self) {
-            self.act(|place| {
-                let agents = *place.agents.lock().unwrap();
-                std::thread::sleep(Duration::from_millis(30));
-                *place.agents.lock().unwrap() = agents.saturating_sub(1);
-                *place.stopped.lock().unwrap() = true;
-            });
-        }
-
-        /// A retry of the lost stage: an agent started where none runs and
-        /// the place is not stopped.
-        fn retry(&self) {
-            self.act(|place| {
-                let starts = *place.agents.lock().unwrap() == 0 && !*place.stopped.lock().unwrap();
-                std::thread::sleep(Duration::from_millis(30));
-                if starts {
-                    *place.agents.lock().unwrap() += 1;
+    /// The request `n` of a stop of the place, or a retry of its stage.
+    fn request(n: u32, id: &PlaceId, stop: bool) -> flume_core::Asked {
+        flume_core::Asked {
+            id: format!("{n:032x}"),
+            request: if stop {
+                flume_core::Request::Stop {
+                    place: id.clone(),
+                    force: false,
                 }
-            });
+            } else {
+                flume_core::Request::Retry {
+                    place: id.clone(),
+                    target: flume_core::Retry::Current,
+                    words: None,
+                    force: false,
+                    answering: Default::default(),
+                }
+            },
         }
     }
 
-    /// A machine over one place, `/places/one` under the id `one`.
-    struct Faked(Arc<Place>);
-
-    impl Machine for Faked {
-        fn place_of(&self, id: &str) -> Option<String> {
-            (id == "one").then(|| "/places/one".to_string())
-        }
-
-        fn react(&self, place: &str) -> Vec<String> {
-            self.0.reacted.lock().unwrap().push(place.to_string());
-            self.0.reacting.notify_one();
-            vec![]
-        }
-
-        fn run_effect(&self, _: &str, _: &str) -> Option<Outcome> {
-            None
-        }
-
-        fn conclude(&self, _: &str, _: Outcome) {}
-    }
-
-    fn lanes_of(place: &Arc<Place>) -> (Arc<Lanes>, TaskTracker, CancellationToken) {
-        let tasks = TaskTracker::new();
-        let stop = CancellationToken::new();
-        let lanes = Arc::new(Lanes::new(
-            Arc::new(Faked(place.clone())),
-            tasks.clone(),
-            stop.child_token(),
-        ));
-        (lanes, tasks, stop)
+    /// What a place stands as for the scenario: its phase, each stage's
+    /// state and starts, and the agents opened since it was lost.
+    fn stands(
+        world: &flume_conformance::engine::world::World,
+        id: &PlaceId,
+        opens: usize,
+    ) -> String {
+        let held = world.held(id).expect("the place");
+        let stages: Vec<String> = held
+            .stages
+            .iter()
+            .map(|stage| format!("{} {:?} {}", stage.name, stage.state, stage.starts))
+            .collect();
+        format!(
+            "{:?}; {stages:?}; {} opened",
+            held.phase,
+            world.terminal.log.count("open") - opens
+        )
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_stop_and_a_retry_at_once_leave_one_agent() {
-        // place-machine, "A stop and a retry at once": both asked of the
-        // place's task at once, each decided after the other.
+        // place-machine, "A stop and a retry at once": a stop and a retry
+        // of a place whose stage was lost, asked of flume host's task for
+        // the place at once over the core, leave it as the one after the
+        // other in some order leaves it, with at most one agent opened.
+        let mut alone = vec![];
+        for stop_first in [true, false] {
+            let (world, id, core) = lost_code();
+            let opens = world.terminal.log.count("open");
+            let engine = core().expect("the core");
+            engine.ask(&request(1, &id, stop_first));
+            engine.ask(&request(2, &id, !stop_first));
+            alone.push(stands(&world, &id, opens));
+        }
         for retry_first in [false, true] {
-            let place = Arc::new(Place::default());
-            let (lanes, tasks, stop) = lanes_of(&place);
-            let (stopping, retrying) = (place.clone(), place.clone());
-            let stopped = lanes.on_place(
-                "/places/one".into(),
-                Box::new(move || {
-                    stopping.stop();
-                    Value::Null
-                }),
-            );
-            let retried = lanes.on_place(
-                "/places/one".into(),
-                Box::new(move || {
-                    retrying.retry();
-                    Value::Null
-                }),
-            );
+            let (world, id, core) = lost_code();
+            let opens = world.terminal.log.count("open");
+            let tasks = TaskTracker::new();
+            let stop = CancellationToken::new();
+            let lanes = Arc::new(Lanes::new(
+                Arc::new(CoreMachine(core.clone())),
+                tasks.clone(),
+                stop.child_token(),
+            ));
+            let ask = |n: u32, stopping: bool| {
+                let (core, request) = (core.clone(), request(n, &id, stopping));
+                lanes.on_place(
+                    id.0.clone(),
+                    Box::new(move || {
+                        core().expect("the core").ask(&request);
+                        Value::Null
+                    }),
+                )
+            };
+            let (stopped, retried) = (ask(1, true), ask(2, false));
             if retry_first {
                 tokio::join!(retried, stopped);
             } else {
                 tokio::join!(stopped, retried);
             }
-            assert_eq!(*place.most.lock().unwrap(), 1, "two acts ran at once");
-            let agents = *place.agents.lock().unwrap();
-            assert!(agents <= 1, "{agents} agents");
-            assert!(
-                !*place.stopped.lock().unwrap() || agents == 0,
-                "a stopped place holds an agent"
-            );
             stop.cancel();
             tasks.close();
             tasks.wait().await;
-        }
-    }
+            let at_once = stands(&world, &id, opens);
 
-    #[tokio::test(start_paused = true)]
-    async fn a_change_from_elsewhere_wakes_its_place_once() {
-        // place-machine, "A change from elsewhere": the store's
-        // subscription names the place a commit from outside flume host's
-        // acts changed, and flume host reacts to it once and to no other.
-        let place = Arc::new(Place::default());
-        let (lanes, tasks, stop) = lanes_of(&place);
-        let (changes, changed) = mpsc::unbounded_channel();
-        let (moved, mut moves) = watch::channel(0u64);
-        tasks.spawn(follow(
-            changed,
-            lanes.clone(),
-            Arc::new(Faked(place.clone())),
-            moved,
-            stop.clone(),
-        ));
-        changes.send(vec!["one".to_string()]).unwrap();
-        place.reacting.notified().await;
-        moves.changed().await.expect("the subscriptions moved");
-        for _ in 0..10 {
-            tokio::task::yield_now().await;
+            assert!(
+                alone.contains(&at_once),
+                "at once: {at_once}; one after the other: {alone:?}"
+            );
+            assert!(
+                world.terminal.log.count("open") - opens <= 1,
+                "agents opened: {at_once}"
+            );
         }
-        sleep(Duration::from_secs(5)).await;
-        assert_eq!(
-            *place.reacted.lock().unwrap(),
-            vec!["/places/one".to_string()]
-        );
-        stop.cancel();
-        tasks.close();
-        tasks.wait().await;
     }
 
     #[tokio::test(start_paused = true)]

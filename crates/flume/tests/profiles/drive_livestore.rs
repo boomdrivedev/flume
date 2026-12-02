@@ -527,22 +527,27 @@ async fn a_commit_tells_of_its_place() {
         .expect("the store opens");
     let mut changes = drive.changes();
     const OTHER: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
-    asked(&drive, |drive| {
-        drive.commit(&[a_place()]).expect("the first commit");
-    })
-    .await;
-    assert_eq!(changes.recv().await, Some(vec![PLACE.to_string()]));
+    // One commit of an event of each of two places, then one more of the
+    // first.
     asked(&drive, |drive| {
         drive
-            .commit(&[drive::launched(OTHER, None)])
-            .expect("the other's commit");
+            .commit(&[a_place(), drive::launched(OTHER, None)])
+            .expect("the first commit");
         drive
-            .commit(&[drive::make_begun(PLACE), drive::made(PLACE)])
+            .commit(&[drive::make_begun(PLACE)])
             .expect("the second commit");
     })
     .await;
-    assert_eq!(changes.recv().await, Some(vec![OTHER.to_string()]));
-    assert_eq!(changes.recv().await, Some(vec![PLACE.to_string()]));
+    let mut first = changes.recv().await.expect("the first commit's places");
+    first.sort();
+    let mut both = vec![PLACE.to_string(), OTHER.to_string()];
+    both.sort();
+    assert_eq!(first, both, "each place's id for the first commit");
+    assert_eq!(
+        changes.recv().await,
+        Some(vec![PLACE.to_string()]),
+        "the first place's id for the second"
+    );
     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     assert!(changes.try_recv().is_err(), "a change told twice");
     drop(changes);
@@ -622,6 +627,149 @@ async fn the_engines_scenarios_read_the_same_through_the_profile() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+    tasks.close();
+    tasks.wait().await;
+}
+
+/// flume host's machine over the core, holding each place it reacted to.
+struct Counted {
+    core: flume::resident::CoreMachine,
+    reacted: Mutex<Vec<String>>,
+}
+
+impl flume::resident::Machine for Counted {
+    fn place_of(&self, id: &str) -> Option<String> {
+        self.core.place_of(id)
+    }
+
+    fn react(&self, place: &str) -> Vec<String> {
+        self.reacted.lock().unwrap().push(place.to_string());
+        self.core.react(place)
+    }
+
+    fn run_effect(&self, place: &str, key: &str) -> Option<flume_core::Outcome> {
+        self.core.run_effect(place, key)
+    }
+
+    fn conclude(&self, place: &str, outcome: flume_core::Outcome) {
+        self.core.conclude(place, outcome);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_from_elsewhere_wakes_its_place_once() {
+    // place-machine, "A change from elsewhere": flume host's tasks over
+    // the core and the store's subscription, two places in the store, and
+    // an event of one committed to the store outside flume host's acts:
+    // flume host reacts to that place once, and to no other.
+    use flume_conformance::engine::world::{launch, World};
+    let scratch = Scratch::new("drive-elsewhere");
+    let state = scratch.path("state/flume");
+    let tasks = TaskTracker::new();
+    let stop = CancellationToken::new();
+    let drive = open(&state, &tasks, stop.child_token())
+        .await
+        .expect("the store opens");
+    let world = World::new();
+    let core: flume::resident::Core = {
+        let (resolver, terminal, store, history, host, defaults) = (
+            world.resolver.clone(),
+            world.terminal.clone(),
+            world.store.clone(),
+            world.history.clone(),
+            world.host.clone(),
+            world.defaults.clone(),
+        );
+        let drive: Arc<dyn DriveStore> = drive.clone();
+        Arc::new(move || {
+            Ok(flume_core::Engine::new(
+                resolver.clone(),
+                terminal.clone(),
+                store.clone(),
+                drive.clone(),
+                history.clone(),
+                host.clone(),
+                defaults.clone(),
+            ))
+        })
+    };
+    let one = World::id("fix", "one");
+    // Two places launched, and `one` reacted to once more, so its clues
+    // show `two` running beside it before flume host subscribes.
+    let launching = core.clone();
+    blocking({
+        let one = one.clone();
+        move || {
+            let engine = launching().expect("the core");
+            for name in ["one", "two"] {
+                let answer = engine.launch(&launch("fix", name, Some("x")));
+                assert!(
+                    answer.refusal().is_none(),
+                    "the launch of {name}: {answer:?}"
+                );
+            }
+            engine.react(&one);
+        }
+    })
+    .await;
+    let one_id = asked(&drive, {
+        let location = flume_core::location_digest(&one);
+        move |drive| drive.at(&location)
+    })
+    .await
+    .expect("the store reads")
+    .expect("one in the store");
+    let machine = Arc::new(Counted {
+        core: flume::resident::CoreMachine(core.clone()),
+        reacted: Mutex::default(),
+    });
+    let lanes = Arc::new(flume::resident::Lanes::new(
+        machine.clone(),
+        tasks.clone(),
+        stop.child_token(),
+    ));
+    let (moved, _moves) = tokio::sync::watch::channel(0u64);
+    tasks.spawn(flume::resident::follow(
+        drive.changes(),
+        lanes.clone(),
+        machine.clone(),
+        moved,
+        stop.clone(),
+    ));
+    // The agent's watch read again from elsewhere, as it stands, so the
+    // reaction to it commits nothing that wakes the place again.
+    asked(&drive, {
+        let one_id = one_id.clone();
+        move |drive| {
+            let events = drive.events(&one_id).expect("the store reads");
+            let watched = events
+                .iter()
+                .rfind(|event| event.name() == "v1.AgentWatched")
+                .expect("the agent watched");
+            drive
+                .commit(&[Event::read("v1.AgentWatched", watched.json()).expect("the event")])
+                .expect("the commit from elsewhere");
+        }
+    })
+    .await;
+    let before = asked(&drive, {
+        let one_id = one_id.clone();
+        move |drive| drive.events(&one_id).expect("the store reads").len()
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    let after = asked(&drive, {
+        let one_id = one_id.clone();
+        move |drive| drive.events(&one_id).expect("the store reads").len()
+    })
+    .await;
+    assert_eq!(after, before, "the reaction committed");
+    assert_eq!(
+        *machine.reacted.lock().unwrap(),
+        vec![one.0.clone()],
+        "the places flume host reacted to"
+    );
+    stop.cancel();
     tasks.close();
     tasks.wait().await;
 }
