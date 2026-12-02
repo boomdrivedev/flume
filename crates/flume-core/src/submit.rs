@@ -213,7 +213,7 @@ impl Engine {
                     let acted = ours.request.is_some() && ours.verdict.is_some();
                     let confirm = || {
                         if let Some(key) = &handed.key {
-                            let _ = queue.confirm(place, key);
+                            let _ = self.confirm_outcome(id, queue, place, key);
                         }
                     };
                     if !decides(ours, &handed.submission) || acted {
@@ -344,6 +344,15 @@ impl Engine {
         let Some(Some(place)) = claimed else {
             return false;
         };
+        self.submit_to(id, &place)
+    }
+
+    /// The submit begun of the place `id`, whose record is `place`, made
+    /// to its merge queue and its answer recorded; run again after a
+    /// restart, the merge queue's submit by name gives the submission
+    /// standing (48, 111; design 5).
+    pub(crate) fn submit_to(&self, id: &PlaceId, place: &PlaceRecord) -> bool {
+        let place = place.clone();
         let Some(queue) = self.bound(&place).ok().and_then(|bound| bound.merge_queue) else {
             return false;
         };
@@ -393,7 +402,7 @@ impl Engine {
                 self.submitted(id, Some(&submission), None, before, None);
                 self.outcome(id, outcome, || {
                     if let Some(key) = &key {
-                        let _ = queue.confirm(&place.place_ref(), key);
+                        let _ = self.confirm_outcome(id, queue.as_ref(), &place.place_ref(), key);
                     }
                 });
             }

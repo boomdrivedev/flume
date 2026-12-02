@@ -519,13 +519,9 @@ fn outcome(name: &str) -> bool {
             | "v1.Submitted"
             | "v1.OutcomeConfirmed"
             | "v1.FixLaunched"
-            | "v1.EndDelivered"
-            | "v1.EndNoticed"
-            | "v1.RoleWoken"
             | "v1.CluesShown"
             | "v1.BranchOpened"
             | "v1.BranchClosed"
-            | "v1.BaseTakenIn"
             | "v1.PlaceTidied"
             | "v1.EffectFailed"
             | "v1.AgentNotOpened"
@@ -1043,13 +1039,9 @@ pub fn schema() -> Arc<Schema> {
         Submitted,
         OutcomeConfirmed,
         FixLaunched,
-        EndDelivered,
-        EndNoticed,
-        RoleWoken,
         CluesShown,
         BranchOpened,
         BranchClosed,
-        BaseTakenIn,
         PlaceTidied,
         PlaceRemoved,
         EffectFailed,

@@ -68,11 +68,7 @@ fn version_one_holds_each_event_with_its_permission() {
         "WordsHanded",
         "OutcomeConfirmed",
         "FixLaunched",
-        "EndDelivered",
-        "EndNoticed",
-        "RoleWoken",
         "BranchClosed",
-        "BaseTakenIn",
         "PlaceTidied",
         "EffectFailed",
     ];

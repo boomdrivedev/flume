@@ -437,19 +437,21 @@ impl Engine {
         if held.shown.as_ref() == Some(&key) {
             return;
         }
-        let shown = match self.place_terminal(&held) {
-            Ok(terminal) => terminal.show(&place.place_ref(), &clues),
-            Err(reason) => Shown::Failed { reason },
-        };
-        match shown {
-            Shown::Failed { reason } => {
-                self.log(&format!("the clues of {id} did not show: {reason}"));
+        let shown = self.effect(id, EffectAct::Show, |effect| {
+            let shown = match self.place_terminal(&held) {
+                Ok(terminal) => terminal.show(&place.place_ref(), &clues),
+                Err(reason) => Shown::Failed { reason },
+            };
+            match shown {
+                Shown::Failed { reason } => crate::machine::Outcome::failed(effect, reason),
+                Shown::Shown | Shown::ShowsNone => crate::machine::Outcome::of(
+                    effect,
+                    Commit::of("v1.CluesShown").with("key", &key),
+                ),
             }
-            Shown::Shown | Shown::ShowsNone => {
-                self.act_on(id, |_| {
-                    ((), vec![Commit::of("v1.CluesShown").with("key", &key)])
-                });
-            }
+        });
+        if let Err(reason) = shown {
+            self.log(&format!("the clues of {id} did not show: {reason}"));
         }
     }
 
@@ -612,9 +614,20 @@ impl Engine {
         }
         if crate::base::base_place(&place.materials.kind) {
             if let Some(queue) = &bound.merge_queue {
-                if let BranchClosed::Kept { reason } =
-                    queue.close(&place.materials.repository, &place.branch, &place.base)
-                {
+                let act = EffectAct::CloseBranch {
+                    branch: place.branch.clone(),
+                };
+                let closed = self.effect(&place.id, act, |effect| {
+                    match queue.close(&place.materials.repository, &place.branch, &place.base) {
+                        BranchClosed::Kept { reason } => {
+                            crate::machine::Outcome::failed(effect, reason)
+                        }
+                        BranchClosed::Removed | BranchClosed::Gone => {
+                            crate::machine::Outcome::of(effect, Commit::of("v1.BranchClosed"))
+                        }
+                    }
+                });
+                if let Err(reason) = closed {
                     self.log(&format!(
                         "the branch {} of {}, whose launch died, was kept: {reason}",
                         place.branch, place.id

@@ -4,7 +4,7 @@
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "key"],
+  "required": ["place", "lease", "at", "effect", "key"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -16,8 +16,7 @@
       "$ref": "shared.schema.json#/$defs/time"
     },
     "effect": {
-      "$ref": "shared.schema.json#/$defs/effect_key",
-      "description": "The side effect whose outcome this is, where one was begun."
+      "$ref": "shared.schema.json#/$defs/effect_key"
     },
     "key": {
       "type": "string",
@@ -30,7 +29,8 @@
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
       "at": "2026-11-30T09:40:00Z",
-      "key": "stage/code/1/ended-short"
+      "key": "stage/code/1/ended-short",
+      "effect": "show/9"
     }
   ]
 }

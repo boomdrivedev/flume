@@ -339,6 +339,17 @@ impl Outcome {
         self.commit.name()
     }
 
+    /// The words of its failure, where it failed.
+    pub(crate) fn failure(&self) -> Option<String> {
+        (self.name() == "v1.EffectFailed").then(|| {
+            self.commit
+                .field("words")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        })
+    }
+
     /// When its words were sent and read received, where it handed them.
     pub(crate) fn received(&self) -> Option<Handed> {
         self.received
@@ -551,6 +562,64 @@ impl Engine {
             EffectAct::Hand { .. } => {
                 let hand = crate::hand::Hand::of(&act)?;
                 self.run_hand(place, key, &hand)
+            }
+            EffectAct::Submit { .. } => {
+                self.submit_to(place, &state.place);
+                return None;
+            }
+            EffectAct::Confirm { submission } => {
+                match self
+                    .bound(&state.place)
+                    .ok()
+                    .and_then(|bound| bound.merge_queue)
+                {
+                    Some(queue) => crate::effects::run_confirm(
+                        queue.as_ref(),
+                        &state.place.place_ref(),
+                        &submission,
+                        key,
+                    ),
+                    None => Outcome::failed(key, format!("{place} binds no merge queue")),
+                }
+            }
+            EffectAct::CloseBranch { branch } => {
+                let record = &state.place;
+                match self.bound(record).ok().and_then(|bound| bound.merge_queue) {
+                    Some(queue) => {
+                        match queue.close(&record.materials.repository, &branch, &record.base) {
+                            flume_seams::BranchClosed::Kept { reason } => {
+                                Outcome::failed(key, reason)
+                            }
+                            _ => Outcome::of(key, Commit::of("v1.BranchClosed")),
+                        }
+                    }
+                    None => Outcome::failed(key, format!("{place} binds no merge queue")),
+                }
+            }
+            EffectAct::Ready => {
+                let bound = match self.bound(&state.place) {
+                    Ok(bound) => bound,
+                    Err(why) => return Some(Outcome::failed(key, why)),
+                };
+                let readiness = bound
+                    .place
+                    .ready(&state.place.place_ref(), &state.place.base_revision);
+                let index = state.current.unwrap_or(0);
+                let waits = readiness.failed().is_some()
+                    && !state.place.materials.kind.starts_unready
+                    && state.stages.get(index).is_some_and(|stage| {
+                        matches!(
+                            stage.state,
+                            StageState::NotReached | StageState::WaitingOnReadiness
+                        )
+                    });
+                let mut ran = Commit::of("v1.ReadinessRan").with("readiness", &readiness);
+                if waits {
+                    ran = ran
+                        .with("index", index)
+                        .with("state", StageState::WaitingOnReadiness);
+                }
+                Outcome::of(key, ran)
             }
             EffectAct::Close { stage, start } => {
                 let started = state

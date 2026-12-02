@@ -896,65 +896,6 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["act", "end", "recipient", "key"],
-          "properties": {
-            "act": {
-              "const": "deliver"
-            },
-            "end": {
-              "type": "string",
-              "maxLength": 400
-            },
-            "recipient": {
-              "type": "string",
-              "maxLength": 300
-            },
-            "key": {
-              "$ref": "#/$defs/effect_key"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["act", "end", "recipient", "key"],
-          "properties": {
-            "act": {
-              "const": "notice"
-            },
-            "end": {
-              "type": "string",
-              "maxLength": 400
-            },
-            "recipient": {
-              "type": "string",
-              "maxLength": 300
-            },
-            "key": {
-              "$ref": "#/$defs/effect_key"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["act", "address", "key"],
-          "properties": {
-            "act": {
-              "const": "wake"
-            },
-            "address": {
-              "type": "string",
-              "maxLength": 300
-            },
-            "key": {
-              "$ref": "#/$defs/effect_key"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
           "required": ["act", "key"],
           "properties": {
             "act": {
@@ -993,19 +934,6 @@
             "branch": {
               "type": "string",
               "maxLength": 300
-            },
-            "key": {
-              "$ref": "#/$defs/effect_key"
-            }
-          }
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["act", "key"],
-          "properties": {
-            "act": {
-              "const": "take-in"
             },
             "key": {
               "$ref": "#/$defs/effect_key"

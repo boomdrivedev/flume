@@ -167,20 +167,12 @@ pub enum EffectAct {
     Confirm { submission: String },
     /// Launch a base place's fix.
     LaunchFix { number: u32, name: String },
-    /// Record an end in the host's deliveries for a recipient.
-    Deliver { end: String, recipient: String },
-    /// Send a notice of an end to a recipient.
-    Notice { end: String, recipient: String },
-    /// Wake a role's address.
-    Wake { address: String },
     /// Show the place's clues.
     Show,
     /// Ask the merge queue to open a base place's branch.
     OpenBranch { branch: String },
     /// Ask the merge queue to close a base place's branch.
     CloseBranch { branch: String },
-    /// Submit a base place's base to its branch.
-    TakeIn,
     /// Tidy the place.
     Tidy,
 }
@@ -197,13 +189,9 @@ impl EffectAct {
             EffectAct::Submit { .. } => "submit",
             EffectAct::Confirm { .. } => "confirm",
             EffectAct::LaunchFix { .. } => "launch-fix",
-            EffectAct::Deliver { .. } => "deliver",
-            EffectAct::Notice { .. } => "notice",
-            EffectAct::Wake { .. } => "wake",
             EffectAct::Show => "show",
             EffectAct::OpenBranch { .. } => "open-branch",
             EffectAct::CloseBranch { .. } => "close-branch",
-            EffectAct::TakeIn => "take-in",
             EffectAct::Tidy => "tidy",
         }
     }

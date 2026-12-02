@@ -542,22 +542,6 @@ pub enum BaseFix {
         reason: Words,
     },
 }
-///A base place's base was submitted to its branch.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.BaseTakenIn")]
-#[serde(deny_unknown_fields)]
-pub struct BaseTakenIn {
-    pub at: Time,
-    pub effect: EffectKey,
-    pub lease: Lease,
-    pub place: PlaceId,
-}
 ///A base place's branch was closed by the merge queue.
 #[derive(
     ::livestore_schema::Event,
@@ -837,9 +821,7 @@ pub enum ClearedItem {
 #[serde(deny_unknown_fields)]
 pub struct CluesShown {
     pub at: Time,
-    ///The side effect whose outcome this is, where one was begun.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub effect: ::std::option::Option<EffectKey>,
+    pub effect: EffectKey,
     pub key: ::std::string::String,
     pub lease: Lease,
     pub place: PlaceId,
@@ -1045,28 +1027,12 @@ pub enum Effect {
     Confirm { key: EffectKey, submission: ::std::string::String },
     #[serde(rename = "launch-fix")]
     LaunchFix { key: EffectKey, name: ::std::string::String, number: i64 },
-    #[serde(rename = "deliver")]
-    Deliver {
-        end: ::std::string::String,
-        key: EffectKey,
-        recipient: ::std::string::String,
-    },
-    #[serde(rename = "notice")]
-    Notice {
-        end: ::std::string::String,
-        key: EffectKey,
-        recipient: ::std::string::String,
-    },
-    #[serde(rename = "wake")]
-    Wake { address: ::std::string::String, key: EffectKey },
     #[serde(rename = "show")]
     Show { key: EffectKey },
     #[serde(rename = "open-branch")]
     OpenBranch { branch: ::std::string::String, key: EffectKey },
     #[serde(rename = "close-branch")]
     CloseBranch { branch: ::std::string::String, key: EffectKey },
-    #[serde(rename = "take-in")]
-    TakeIn { key: EffectKey },
     #[serde(rename = "tidy")]
     Tidy { key: EffectKey },
 }
@@ -1141,22 +1107,6 @@ impl ::std::convert::From<::std::string::String> for EffectKey {
         Self(value)
     }
 }
-///An end of the place was recorded in the host's deliveries for its recipients.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.EndDelivered")]
-#[serde(deny_unknown_fields)]
-pub struct EndDelivered {
-    pub at: Time,
-    pub effect: EffectKey,
-    pub lease: Lease,
-    pub place: PlaceId,
-}
 ///An end of a place, by what ended, with what flume read of it, its deliveries of the old form, its notices claimed, and a stop-short's answer and its claim.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(tag = "of", deny_unknown_fields)]
@@ -1228,22 +1178,6 @@ pub enum EndHeld {
         over: ::serde_json::Value,
         read_at: Seconds,
     },
-}
-///A notice of an end was sent to its recipient.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.EndNoticed")]
-#[serde(deny_unknown_fields)]
-pub struct EndNoticed {
-    pub at: Time,
-    pub effect: EffectKey,
-    pub lease: Lease,
-    pub place: PlaceId,
 }
 ///flume read an end of the place: a stage's start delivered, ended short, finished, lost or never begun, a submission's outcome, a stall, or the work's end, by its key, with what flume read of it. It is recorded once by its key, and recorded again in place of itself where flume reads more of it.
 #[derive(
@@ -2654,22 +2588,6 @@ pub struct RoleUnwoken {
     pub lease: Lease,
     pub place: PlaceId,
     pub unwoken: ::std::collections::BTreeMap<::std::string::String, Words>,
-}
-///A role's address the place has an end pending for was woken.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.RoleWoken")]
-#[serde(deny_unknown_fields)]
-pub struct RoleWoken {
-    pub at: Time,
-    pub effect: EffectKey,
-    pub lease: Lease,
-    pub place: PlaceId,
 }
 ///A stage waits for room on the host to start, with its place in the queue, its words and the conversation it carries; it is the place's current stage.
 #[derive(
@@ -4661,38 +4579,6 @@ impl ::livestore_schema::SchemaType for Effect {
                 ("number", <i64 as ::livestore_schema::SchemaType>::schema()),
             ]),
             ::livestore_schema::value_schema::struct_([
-                ("act", ::livestore_schema::value_schema::literal("deliver")),
-                (
-                    "end",
-                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-                ),
-                ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
-                (
-                    "recipient",
-                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-                ),
-            ]),
-            ::livestore_schema::value_schema::struct_([
-                ("act", ::livestore_schema::value_schema::literal("notice")),
-                (
-                    "end",
-                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-                ),
-                ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
-                (
-                    "recipient",
-                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-                ),
-            ]),
-            ::livestore_schema::value_schema::struct_([
-                ("act", ::livestore_schema::value_schema::literal("wake")),
-                (
-                    "address",
-                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-                ),
-                ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
-            ]),
-            ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("show")),
                 ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
             ]),
@@ -4710,10 +4596,6 @@ impl ::livestore_schema::SchemaType for Effect {
                     "branch",
                     <::std::string::String as ::livestore_schema::SchemaType>::schema(),
                 ),
-                ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
-            ]),
-            ::livestore_schema::value_schema::struct_([
-                ("act", ::livestore_schema::value_schema::literal("take-in")),
                 ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
             ]),
             ::livestore_schema::value_schema::struct_([
