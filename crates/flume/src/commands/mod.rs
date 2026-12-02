@@ -897,18 +897,17 @@ pub fn lane_of(acting: &crate::served::Acting) -> Option<String> {
 }
 
 /// Whether the act of `acting` is a read, a wait on a place, or an agent's
-/// ack, which writes its record alone, that flume host runs beside every
-/// place's task, so no ack waits behind an effect
-/// (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
+/// ack or hook that reads or writes its record alone, that flume host runs
+/// beside every place's task, so no ack or hook waits behind the place's
+/// work (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
 pub fn reads_alone(acting: &crate::served::Acting) -> bool {
-    serde_json::from_value::<Cli>(acting.act.clone()).is_ok_and(|cli| {
-        matches!(
-            cli.command,
-            Command::List { .. }
-                | Command::Prompt { .. }
-                | Command::Wait { .. }
-                | Command::Ack { .. }
-        )
+    serde_json::from_value::<Cli>(acting.act.clone()).is_ok_and(|cli| match &cli.command {
+        Command::List { .. }
+        | Command::Prompt { .. }
+        | Command::Wait { .. }
+        | Command::Ack { .. } => true,
+        Command::Hook { event } => !crate::profiles::hook_in_task(event),
+        _ => false,
     })
 }
 

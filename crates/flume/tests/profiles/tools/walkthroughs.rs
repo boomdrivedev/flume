@@ -840,8 +840,11 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
             .any(|listed| listed["kind"] == "door"),
         "a run of east/operator launched: {everything}"
     );
+    // The run's agent ended its turn with its answer delivered; its
+    // session then ends by itself, or by flume's close once it is quiet,
+    // and the run is tidied, as its status above gives.
     assert!(
-        host.log("answer", 1).contains("session ended"),
+        host.log("answer", 1).contains("the turn ended"),
         "{}",
         host.log("answer", 1)
     );

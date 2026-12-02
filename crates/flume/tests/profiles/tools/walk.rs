@@ -1619,10 +1619,11 @@ impl Walk {
         let link = short_link(walk.home(), "state/flume/terminal/rex/trial.sock");
         let walk = walk.with_home(link.clone());
         // A block's program runs under the login environment alone, none of
-        // the Rex server's (C.5), so the walk's login shell gives the
-        // walk's state, configuration and data, where flume's own commands
-        // run, and the tests' git environment, its identity among it, as a
-        // host user's login environment and configuration give theirs.
+        // the Rex server's, so the walk's login shell gives the walk's
+        // state, configuration and data, where flume's own commands run,
+        // the folder of flume host's socket, which an agent's hooks ask,
+        // and the tests' git environment, its identity among it, as a host
+        // user's login environment and configuration give theirs.
         let mut exports: Vec<(&str, String)> = ["state", "config", "data"]
             .iter()
             .map(|dir| {
@@ -1634,6 +1635,12 @@ impl Walk {
                 }
             })
             .collect();
+        exports.push((
+            resident::USER_SCRATCH,
+            resident::user_scratch_of(&walk.home().join("state"))
+                .to_string_lossy()
+                .into_owned(),
+        ));
         exports.extend(
             GIT_ISOLATED
                 .iter()

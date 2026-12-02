@@ -731,6 +731,17 @@ pub async fn drive_store(
 /// it, one list for each commit.
 pub type Changes = tokio::sync::mpsc::UnboundedReceiver<Vec<String>>;
 
+/// Whether flume host runs the agent program's hook for `event` in the
+/// place's task: the deliver part's take alone, which commits the place's
+/// events. Every other hook, the acks of the agent's start and of a
+/// prompt it took among them, reads or writes the agent's record alone,
+/// and runs beside the task, so none waits while the task opens the agent
+/// or runs its readiness; the start it reads is recorded as the task
+/// begins it, before the agent opens.
+pub fn hook_in_task(event: &str) -> bool {
+    event == agent::claude::hook::DELIVER
+}
+
 /// Whether the hook for `event` reads its input on standard input: every
 /// hook of the agent program's does, and the usage windows' report, and
 /// the status line reads none (211; design 5).
