@@ -281,8 +281,19 @@ fn one_tick_over_one_head(_: &()) -> Outcome {
     let id = World::id("one", "a");
     let first = world.held(&id).ok_or("the place holds no state")?;
     ensure_eq!(first.stages.len(), 1, "sessions after the launch's tick");
+    let mut events = 0;
     for settle in 1..=2 {
         world.settle(&id);
+        // The second settle, nothing changed since the first, commits no
+        // event.
+        if settle == 2 {
+            ensure_eq!(
+                world.version(&id),
+                events,
+                "the events the second settle committed"
+            );
+        }
+        events = world.version(&id);
         let held = world.held(&id).ok_or("the place holds no state")?;
         ensure_eq!(
             held.chart.as_ref().map(|chart| &chart.state),

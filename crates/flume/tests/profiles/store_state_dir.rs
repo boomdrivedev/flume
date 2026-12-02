@@ -121,6 +121,16 @@ fn a_material_is_its_bytes_named_by_their_digest_for_the_hosts_user_alone() {
         vec![std::ffi::OsString::from(&digest)],
         "nothing left beside it"
     );
+    let documents: Vec<_> = std::fs::read_dir(harness.scratch.path("state/flume/places"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    assert!(
+        documents.is_empty(),
+        "places/ holds a document: {documents:?}"
+    );
     std::fs::write(&file, b"changed since").unwrap();
     assert_eq!(
         harness.seam.material(PLACE, &digest),
@@ -159,10 +169,18 @@ fn a_document_from_before_reads_as_no_place() {
         world.host.clone(),
         world.defaults.clone(),
     );
+    // A place of flume's store beside the document.
+    let answer = engine.launch(&launch("fix", "one", Some("x")));
+    assert!(answer.refusal().is_none(), "the launch: {answer:?}");
     let flume_core::Answer::Status { places: listed, .. } = engine.status(None) else {
         panic!("status was refused");
     };
-    assert!(listed.is_empty(), "a place from the document: {listed:?}");
+    let listed: Vec<String> = listed.iter().map(|status| status.place.0.clone()).collect();
+    assert_eq!(
+        listed,
+        vec![World::id("fix", "one").0],
+        "the places status gives: the store's alone"
+    );
     let named = PlaceId::new("/repository/places/fix--before");
     assert!(engine.held(&named).is_none());
     assert!(engine.status(Some(&named)).refusal().is_some());
