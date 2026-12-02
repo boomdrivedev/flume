@@ -48,7 +48,7 @@ impl Engine {
     /// Launches one place, or refuses naming why (2).
     pub fn launch(&self, launch: &Launch) -> Answer {
         self.settle_attended();
-        match self.make_place(launch, None, None, None) {
+        match self.make_place_here(launch, None, None, None) {
             Ok(held) => Answer::Launched {
                 place: self.place_status(&held),
             },
@@ -629,6 +629,49 @@ impl Engine {
         }))
     }
 
+    /// Another place's make, by a role's wake or a base place's fix: made
+    /// through the engine's `elsewhere`, that place's own task in flume
+    /// host, where it has one, else here.
+    pub(crate) fn make_place(
+        &self,
+        launch: &Launch,
+        role: Option<&str>,
+        fix_of: Option<&FixOf>,
+        checkouts: Option<&[CheckoutHeld]>,
+    ) -> Result<HeldState, String> {
+        match &self.elsewhere {
+            Some(elsewhere) => elsewhere.make_place(launch, role, fix_of, checkouts),
+            None => self.make_place_here(launch, role, fix_of, checkouts),
+        }
+    }
+
+    /// The location of the place `launch` makes, by the place seam its
+    /// repository binds and the kind's name as the kinds seam reads it: the
+    /// key of the task flume host makes it in.
+    pub fn launch_location(&self, launch: &Launch) -> Result<String, String> {
+        let repository = &launch.repository;
+        let kinds = self.resolver.kinds();
+        let binding = match kinds.read_binding(repository) {
+            BindingRead::Read { binding } => binding,
+            BindingRead::CouldNotRead { reason } => {
+                return Err(format!(
+                    "the binding of {repository} could not be read: {reason}"
+                ))
+            }
+        };
+        let bound = self
+            .bind(repository, &binding)
+            .map_err(|reason| format!("{repository}'s binding: {reason}"))?;
+        let kind = kinds
+            .read_named(&launch.kind)
+            .map_or_else(|_| launch.kind.clone(), |named| named.name);
+        let kind = kind.rsplit('/').next().unwrap_or(&kind);
+        let kind = kind.split('@').next().unwrap_or(kind);
+        bound
+            .place
+            .location(repository, &format!("{kind}--{}", launch.name))
+    }
+
     /// Makes the launch's place, a role's run where `role` names the
     /// address it serves: its agents' session named by the address and no
     /// recipient of its own (132); a standing role's place where
@@ -638,7 +681,7 @@ impl Engine {
     /// branch (193; design 2, 3, 5); and a base place's fix where `fix_of`
     /// names the base place, holding it, its recipients the base place's
     /// as the launch carries them (43, 203).
-    pub(crate) fn make_place(
+    pub fn make_place_here(
         &self,
         launch: &Launch,
         role: Option<&str>,

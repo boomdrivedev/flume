@@ -271,6 +271,74 @@ pub trait Machine: Send + Sync + 'static {
     fn conclude(&self, place: &str, outcome: Outcome);
 }
 
+/// flume host's runs of a make of another place, in that place's own task,
+/// the calling task waiting on it
+/// (`flume-host-decides-each-places-events-in-turn`).
+pub struct InTask {
+    /// Held weakly, since each engine the core builds holds this.
+    core: std::sync::OnceLock<std::sync::Weak<dyn Fn() -> Result<Engine, String> + Send + Sync>>,
+    lanes: std::sync::OnceLock<std::sync::Weak<Lanes>>,
+}
+
+impl InTask {
+    pub fn new() -> Arc<InTask> {
+        Arc::new(InTask {
+            core: std::sync::OnceLock::new(),
+            lanes: std::sync::OnceLock::new(),
+        })
+    }
+
+    /// The core it builds each make's engine with, and the tasks it runs
+    /// them in, given once flume host made them.
+    pub fn bind(&self, core: &Core, lanes: &Arc<Lanes>) {
+        let _ = self.core.set(Arc::downgrade(core));
+        let _ = self.lanes.set(Arc::downgrade(lanes));
+    }
+}
+
+impl flume_core::Elsewhere for InTask {
+    fn make_place(
+        &self,
+        launch: &flume_seams::Launch,
+        role: Option<&str>,
+        fix_of: Option<&flume_seams::FixOf>,
+        checkouts: Option<&[flume_seams::CheckoutHeld]>,
+    ) -> Result<flume_seams::HeldState, String> {
+        let (Some(core), Some(lanes)) = (
+            self.core.get().and_then(std::sync::Weak::upgrade),
+            self.lanes.get().and_then(std::sync::Weak::upgrade),
+        ) else {
+            return Err("flume host is stopping".into());
+        };
+        let location = core()?.launch_location(launch)?;
+        let (launch, role, fix_of, checkouts) = (
+            launch.clone(),
+            role.map(str::to_string),
+            fix_of.cloned(),
+            checkouts.map(<[_]>::to_vec),
+        );
+        let (made, taken) = std::sync::mpsc::channel();
+        lanes.made_in(
+            &location,
+            Box::new(move || {
+                let place = core().and_then(|core| {
+                    core.make_place_here(
+                        &launch,
+                        role.as_deref(),
+                        fix_of.as_ref(),
+                        checkouts.as_deref(),
+                    )
+                });
+                let _ = made.send(place);
+                Value::Null
+            }),
+        )?;
+        taken
+            .recv()
+            .unwrap_or_else(|_| Err(format!("the task of {location} ended before its make")))
+    }
+}
+
 /// The core's machine, the core built afresh for each call.
 pub struct CoreMachine(pub Core);
 
@@ -305,6 +373,9 @@ enum Inbox {
     Changed,
     /// The outcome of the effect `key`.
     Concluded(String, Outcome),
+    /// Another place's task's make of this place, run under the host's
+    /// turn that task holds.
+    Made(Work),
 }
 
 /// One place's task: its inbox, and whether a change waits in it, so
@@ -397,6 +468,15 @@ impl Lanes {
             .unwrap_or_else(|_| stopped())
     }
 
+    /// Runs `work`, another place's task's make of the place `place`, in
+    /// the place's own task, after the work before it there.
+    pub fn made_in(&self, place: &str, work: Work) -> Result<(), String> {
+        let (inbox, _) = self.lane(place);
+        inbox
+            .send(Inbox::Made(work))
+            .map_err(|_| format!("the task of {place} ended"))
+    }
+
     /// Tells the place's task of a change of its tables: one reaction for
     /// the changes heard before it runs.
     pub fn changed(&self, place: &str) {
@@ -437,12 +517,20 @@ async fn run_lane(
                 None => break,
             },
         };
-        let _turn = host.read().await;
+        // Another task's make of this place runs under the host's turn
+        // that task holds; every other item takes its own.
+        let _turn = match &taken {
+            Inbox::Made(_) => None,
+            _ => Some(host.read().await),
+        };
         // The signals the item's commits hand flume's telemetry are sent
         // once it ran, apart from the place's task, so no send holds the
         // place up.
         let _sent = Sent(tasks.clone());
         match taken {
+            Inbox::Made(work) => {
+                let _ = tokio::task::spawn_blocking(work).await;
+            }
             Inbox::Work(work, answer) => {
                 let line = tokio::task::spawn_blocking(work)
                     .await
@@ -633,9 +721,14 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         let _events = crate::served::watch_state(&state, changed.clone())
             .map_err(|words| say(&format!("{words}; status is read again only after a settle")))
             .ok();
+        // Each engine makes another place in that place's own task.
+        let in_task = InTask::new();
         let core: Core = {
             let drive = drive.clone();
-            Arc::new(move || build(drive.clone()))
+            let in_task = in_task.clone();
+            Arc::new(move || {
+                build(drive.clone()).map(|core| core.with_elsewhere(in_task.clone()))
+            })
         };
         let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
         let lanes = Arc::new(Lanes::new(
@@ -643,6 +736,7 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             tasks.clone(),
             stop.child_token(),
         ));
+        in_task.bind(&core, &lanes);
         tasks.spawn(follow(
             changes,
             lanes.clone(),

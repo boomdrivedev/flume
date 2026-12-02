@@ -135,6 +135,22 @@ pub struct Defaults {
 /// drove a round of.
 pub type Steps = Arc<Mutex<BTreeSet<(String, String)>>>;
 
+/// Where an act of one place makes another, a role's run its wake
+/// launches or a base place's fix: flume host runs that make in the new
+/// place's own task, the calling task waiting on it, so no two tasks
+/// decide one place's events (`flume-host-decides-each-places-events-in-turn`).
+pub trait Elsewhere: Send + Sync {
+    /// The place `launch` makes, as [`Engine::make_place_here`] makes it,
+    /// made in that place's task; or why not.
+    fn make_place(
+        &self,
+        launch: &flume_seams::Launch,
+        role: Option<&str>,
+        fix_of: Option<&flume_seams::FixOf>,
+        checkouts: Option<&[flume_seams::CheckoutHeld]>,
+    ) -> Result<flume_seams::HeldState, String>;
+}
+
 /// The engine, built over a resolver from profile names to seams, the
 /// host's terminal and store, flume's store for the host's drive, git's
 /// history and the host, and the telemetry it hands its signals to, which
@@ -175,6 +191,9 @@ pub struct Engine {
     /// The store's words refusing the commit that carried the asked
     /// request, after which its act commits nothing more.
     halted: Mutex<Option<String>>,
+    /// Where a launch of another place runs, flume host's task for that
+    /// place; none runs it in the calling thread.
+    elsewhere: Option<Arc<dyn Elsewhere>>,
     /// The store's words refusing the last commit, until an act answers
     /// with them.
     refusal: Mutex<Option<String>>,
@@ -277,6 +296,7 @@ impl Engine {
             asking: Mutex::default(),
             pending: Mutex::default(),
             halted: Mutex::default(),
+            elsewhere: None,
             refusal: Mutex::default(),
         }
     }
@@ -298,6 +318,15 @@ impl Engine {
     /// settles, each place's in its own task.
     pub fn with_steps(self, stepped: Steps) -> Engine {
         Engine { stepped, ..self }
+    }
+
+    /// The engine making each other place an act makes through
+    /// `elsewhere`, in that place's own task.
+    pub fn with_elsewhere(self, elsewhere: Arc<dyn Elsewhere>) -> Engine {
+        Engine {
+            elsewhere: Some(elsewhere),
+            ..self
+        }
     }
 
     pub fn defaults(&self) -> &Defaults {
