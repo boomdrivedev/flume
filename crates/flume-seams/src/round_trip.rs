@@ -706,7 +706,6 @@ fn ends() -> Vec<EndHeld> {
             ],
             answer: None,
             claim: None,
-            noticing: vec![],
         },
         EndHeld {
             of: EndOf::Stage {
@@ -726,7 +725,6 @@ fn ends() -> Vec<EndHeld> {
             deliveries: vec![],
             answer: None,
             claim: None,
-            noticing: vec![],
         },
         EndHeld {
             of: EndOf::Submission {
@@ -745,7 +743,6 @@ fn ends() -> Vec<EndHeld> {
             }],
             answer: None,
             claim: None,
-            noticing: vec![],
         },
         EndHeld {
             of: EndOf::Stall {
@@ -765,7 +762,6 @@ fn ends() -> Vec<EndHeld> {
             deliveries: vec![],
             answer: None,
             claim: None,
-            noticing: vec![],
         },
     ]
 }
@@ -821,8 +817,7 @@ fn a_statechart_kind() {
 fn a_statechart_places_held_state() {
     // A statechart place's held state, its engine state, an answer, a
     // stage's entry and two sessions held as its stages, reads back as
-    // written; a held state written before reads with no chart and no
-    // session, and writes none (21, 103, 176, 177).
+    // written (21, 103, 176, 177).
     let mut chart = held();
     chart.place.kind = KindHeld::of(&statechart_kind(), None);
     let session = |n: u32, file: &str| {
@@ -909,14 +904,6 @@ fn a_statechart_places_held_state() {
         held_state,
         "the engine's state and back"
     );
-    // A held state written before this change.
-    let json = serde_json::to_value(held()).expect("held state as JSON");
-    assert!(json.get("chart").is_none(), "{json}");
-    assert!(json["stages"][0].get("session").is_none(), "{json}");
-    let read: HeldState = serde_json::from_value(json).expect("a state written before");
-    assert_eq!(read.chart, None);
-    assert_eq!(read.stages[0].session, None);
-    assert_eq!(read.place.materials, held().place.materials);
 }
 
 #[test]
@@ -1000,16 +987,6 @@ fn holds_the_waiting_move_and_the_stall_bound() {
     let mut holding = held.clone();
     holding.holds[2].lapsed = None;
     assert_eq!(holding.waiting_hold(), Some(&holding.holds[2]));
-    let mut value = serde_json::to_value(&held).unwrap();
-    for field in ["holds", "waiting", "stall_after"] {
-        value.as_object_mut().unwrap().remove(field);
-    }
-    let before: HeldState = serde_json::from_value(value).unwrap();
-    assert!(before.holds.is_empty() && before.waiting.is_none());
-    assert_eq!(
-        before.stall_after, STALL_AFTER,
-        "five minutes where none is set"
-    );
     round_trips(HeldState {
         waiting: None,
         ..held
@@ -1051,9 +1028,8 @@ fn a_moves_words() {
 #[test]
 fn a_held_state() {
     round_trips(held());
-    // The address the launch read from its clone's origin reads back; a
-    // document written before flume kept one reads with none, and writes
-    // none (8, 143, C.7).
+    // The address the launch read from its clone's origin reads back, and
+    // a place with none is named by its folder (8, 143, C.7).
     let json = serde_json::to_value(held()).expect("held state as JSON");
     assert_eq!(json["place"]["address"], "acme/acme");
     assert_eq!(
@@ -1063,23 +1039,12 @@ fn a_held_state() {
             folder: "/r".into(),
         }
     );
-    let mut before = json;
-    before["place"]
-        .as_object_mut()
-        .expect("the place")
-        .remove("address");
-    let mut read: HeldState = serde_json::from_value(before).expect("a state written before");
-    assert_eq!(read.place.address, None);
-    read.place
-        .materials
-        .fill(&held().place.materials.bytes())
-        .expect("its materials read by their digest");
+    let mut unaddressed = held();
+    unaddressed.place.address = None;
     assert_eq!(
-        read.place.repository_name(),
+        unaddressed.place.repository_name(),
         RepositoryName::of_folder("/r")
     );
-    let written = serde_json::to_value(&read).expect("held state as JSON");
-    assert!(written["place"].get("address").is_none());
     round_trips(start_record());
     round_trips(StartRecord {
         account: None,
@@ -1150,8 +1115,7 @@ fn a_held_state_with_a_stream_an_account_and_a_record() {
 fn a_held_state_with_where_its_recipients_came_from() {
     // Each of the five a launch takes its recipients from reads back
     // unchanged, the answerer with its source and the standing agent
-    // with its name and source; a state written before reads with none,
-    // and writes none (7, 132, 193).
+    // with its name and source (7, 132, 193).
     for from in [
         RecipientsFrom::Launch,
         RecipientsFrom::Environment,
@@ -1188,35 +1152,6 @@ fn a_held_state_with_where_its_recipients_came_from() {
         "east-planner"
     );
     assert_eq!(standing["place"]["recipients_from"]["source"], "acme");
-    let mut before = json;
-    before["place"]
-        .as_object_mut()
-        .expect("the place")
-        .remove("recipients_from");
-    let read: HeldState = serde_json::from_value(before).expect("a state written before");
-    assert_eq!(read.place.recipients_from, None);
-    let written = serde_json::to_value(&read).expect("held state as JSON");
-    assert!(written["place"].get("recipients_from").is_none());
-}
-
-#[test]
-fn a_held_state_with_a_caller_reads_without_it() {
-    // The seam-contracts spec's "State written with a caller": held state
-    // whose place holds a `caller`, as an earlier build of the bolt wrote
-    // it, reads with the field ignored and is written back without it, and
-    // a launch writes none (61, 75; record 0060).
-    let state = held();
-    let mut written = serde_json::to_value(&state).expect("held state as JSON");
-    written["place"]
-        .as_object_mut()
-        .expect("the place")
-        .insert("caller".into(), serde_json::json!("boomdrive"));
-    let read: HeldState = serde_json::from_value(written).expect("a state with a caller");
-    assert_eq!(read, state);
-    let again = serde_json::to_value(&read).expect("held state as JSON");
-    assert!(again["place"].get("caller").is_none());
-    let launch = serde_json::to_value(Launch::default()).expect("a launch as JSON");
-    assert!(launch.get("caller").is_none(), "no caller written");
 }
 
 #[test]
@@ -1489,48 +1424,6 @@ fn a_held_state_with_a_carried_start() {
     });
 }
 
-#[test]
-fn a_held_state_written_before_carried_starts() {
-    // The same state written before this change reads with no wait after
-    // a spent agent, no conversation, no session, no move carried and no
-    // start carried that did not begin, and writes none back (146).
-    let mut before = serde_json::to_value(held()).expect("held state as JSON");
-    let stage = &mut before["stages"][0];
-    stage["room"].as_object_mut().unwrap().remove("carry");
-    stage["start"]
-        .as_object_mut()
-        .unwrap()
-        .remove("conversation");
-    stage["start"]["start_record"]
-        .as_object_mut()
-        .unwrap()
-        .remove("session");
-    for moved in before["moves"].as_array_mut().unwrap() {
-        moved.as_object_mut().unwrap().remove("carried");
-    }
-    before["unsettled"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("session");
-    before.as_object_mut().unwrap().remove("uncarried");
-    before.as_object_mut().unwrap().remove("terminals");
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    let stage = &read.stages[0];
-    assert_eq!(stage.room.as_ref().expect("a room").carry, None);
-    let start = stage.start.as_ref().expect("a start");
-    assert_eq!(start.conversation, None);
-    assert_eq!(start.start_record.session, None);
-    assert!(read.moves.iter().all(|moved| moved.carried.is_none()));
-    assert!(!read.unsettled[0].unsettled.session);
-    assert!(read.uncarried.is_empty());
-    assert!(read.terminals.is_empty());
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "nothing of a carried start written where none is held"
-    );
-}
-
 /// A held state whose talk was reported lost and its caller retried it:
 /// its wait carries the conversation of the lost start 1, as live last
 /// read it run by process 4242, and its start 2 carries that conversation
@@ -1736,29 +1629,6 @@ fn a_hibernations_types_round_trip() {
     });
 }
 
-/// seam-contracts' "A held state written before": its stages hibernate
-/// none and its starts hold no hibernation, no resume and no handing
-/// mark, and none is written back (74).
-#[test]
-fn a_hibernation_absent_from_a_state_written_before() {
-    let before = serde_json::to_value(held()).expect("held state as JSON");
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    for stage in &read.stages {
-        if let Some(start) = &stage.start {
-            assert_eq!(start.hibernated, None);
-            assert!(start.resumes.is_empty());
-            assert_eq!(start.handing, None);
-            assert_eq!(start.identity.resume, 0);
-        }
-    }
-    let again = serde_json::to_value(&read).expect("written again");
-    assert_eq!(again, before, "nothing of a hibernation written");
-    let start = &again["stages"][0]["start"];
-    for field in ["hibernated", "resumes", "handing"] {
-        assert!(start.get(field).is_none(), "{field} written");
-    }
-}
-
 /// A standing role's place: its talk hibernated then resumed by a batch
 /// at its address, two checkouts, `blueprints`'s last move not made, its
 /// branch empty and its own repository its first checkout's (193, 213,
@@ -1851,19 +1721,6 @@ fn checkouts_held_round_trip() {
     );
 }
 
-/// seam-contracts' "A held state written before": it reads with no
-/// checkouts, its place no standing role's, and none is written back
-/// (74).
-#[test]
-fn checkouts_held_none_in_a_state_written_before() {
-    let before = serde_json::to_value(held()).expect("held state as JSON");
-    assert!(before["place"].get("checkouts").is_none());
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert!(read.place.checkouts.is_empty());
-    assert!(!read.place.standing_role());
-    assert_eq!(serde_json::to_value(&read).unwrap(), before);
-}
-
 /// The seam-contracts spec's scenario "A lost conversation's wait and
 /// conversation" (49, 179).
 #[test]
@@ -1878,41 +1735,12 @@ fn a_lost_conversations_wait_and_conversation() {
         stage["start"]["conversation"],
         serde_json::json!({"from": 1, "cause": "lost", "carried": true})
     );
-    // A spent start's wait and conversation write no cause, so what a
-    // reader of either wrote before stands (core.14).
+    // A spent start's wait and conversation write no cause (core.14).
     let spent = serde_json::to_value(held()).expect("held state as JSON");
     assert!(spent["stages"][0]["room"]["carry"].get("cause").is_none());
     assert!(spent["stages"][0]["start"]["conversation"]
         .get("cause")
         .is_none());
-    // One whose wait and conversation name no cause reads as spent.
-    let mut before = json;
-    let stage = &mut before["stages"][0];
-    stage["room"]["carry"]
-        .as_object_mut()
-        .unwrap()
-        .remove("cause");
-    stage["start"]["conversation"]
-        .as_object_mut()
-        .unwrap()
-        .remove("cause");
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    let stage = &read.stages[0];
-    let carry = stage.room.as_ref().and_then(|room| room.carry.as_ref());
-    assert_eq!(carry.map(|carry| carry.cause), Some(CarryCause::Spent));
-    let start = stage.start.as_ref().expect("a start");
-    assert_eq!(
-        start
-            .conversation
-            .as_ref()
-            .map(|conversation| conversation.cause),
-        Some(CarryCause::Spent)
-    );
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "no cause written where a spent one is held"
-    );
     assert_eq!(
         (CarryCause::Spent.name(), CarryCause::Lost.name()),
         ("spent", "lost")
@@ -1933,14 +1761,6 @@ fn an_account_from_the_conversation_and_an_agent_left() {
         serde_json::json!({"pool": "work", "name": "work-2", "from": "conversation"})
     );
     assert_eq!(stage["end"]["left_in_pane"], true);
-    // An end written before reads with no agent left, and writes none.
-    let held = serde_json::to_value(held()).expect("held state as JSON");
-    assert!(held["stages"][0]["end"].get("left_in_pane").is_none());
-    for end in held["ends"].as_array().unwrap() {
-        assert!(end["end"].get("left_in_pane").is_none(), "{end}");
-    }
-    let read: HeldState = serde_json::from_value(held).expect("read from before");
-    assert!(!read.stages[0].end.as_ref().expect("an end").left_in_pane);
 }
 
 /// The seam-contracts spec's scenario "A wait on a live session" (49, 64,
@@ -1993,14 +1813,6 @@ fn a_wait_on_a_live_session() {
             unread: Some("the host's processes cannot be listed".into()),
         }),
     });
-    // A wait written before reads with no process and nothing unread, and
-    // writes none.
-    let before = serde_json::to_value(held()).expect("held state as JSON");
-    let room = &before["stages"][0]["room"];
-    assert!(room.get("live").is_none() && room.get("live_unread").is_none());
-    let read: HeldState = serde_json::from_value(before).expect("read from before");
-    let room = read.stages[0].room.as_ref().expect("a room");
-    assert_eq!((&room.live, &room.live_unread), (&vec![], &None));
 }
 
 #[test]
@@ -2422,8 +2234,7 @@ fn a_profile_that_names_no_deliver_offers_none() {
 #[test]
 fn a_start_with_messages_waiting_round_trips() {
     // The seam-contracts spec's "The fake agent's deliver" (75, 215): a
-    // start holding one message taken and one waiting reads back equal;
-    // a start written before reads with no message waiting.
+    // start holding one message taken and one waiting reads back equal.
     let mut state = held();
     let start = state.stages[0].start.as_mut().expect("the fixture's start");
     start.messages = vec![
@@ -2448,19 +2259,6 @@ fn a_start_with_messages_waiting_round_trips() {
             {"words": "use the second", "at": 40, "by": "ops", "taken_at": 45},
             {"words": "and the third", "at": 50},
         ])
-    );
-    let mut before = json.clone();
-    before["stages"][0]["start"]
-        .as_object_mut()
-        .expect("a start")
-        .remove("messages");
-    let read: HeldState = serde_json::from_value(before).expect("a start written before");
-    assert_eq!(
-        read.stages[0]
-            .start
-            .as_ref()
-            .map(|start| start.messages.len()),
-        Some(0)
     );
 }
 
@@ -2629,13 +2427,6 @@ fn an_end_and_its_deliveries() {
     for by in [DeliveredBy::Notice, DeliveredBy::Wait, DeliveredBy::Inbox] {
         round_trips(by);
     }
-    let before: HeldState = serde_json::from_value({
-        let mut value = serde_json::to_value(held()).unwrap();
-        value.as_object_mut().unwrap().remove("ends");
-        value
-    })
-    .unwrap();
-    assert!(before.ends.is_empty(), "a document from before ends");
 }
 
 /// A held state whose code stage stopped short needing an answer, its
@@ -2758,7 +2549,6 @@ fn two_answers() -> HeldState {
         }],
         answer: Some(answer),
         claim: None,
-        noticing: vec![],
     };
     state.ends = vec![
         stop_short(
@@ -2801,7 +2591,7 @@ fn an_answer_being_taken() {
     // The seam-contracts spec's "A claim read back": a stop-short's end
     // claimed by an answer being handed to its session:
     // who gives it, the key it named, when and until when, each read back
-    // as written, and an end written before reading as unclaimed (42, 75).
+    // as written (42, 75).
     let mut state = two_answers();
     state.ends[1].answer = None;
     state.ends[1].claim = Some(AnswerClaim {
@@ -2821,13 +2611,6 @@ fn an_answer_being_taken() {
             "until": 1400,
         })
     );
-    let mut written_before = serde_json::to_value(&state.ends[0]).expect("an end as JSON");
-    written_before
-        .as_object_mut()
-        .expect("an object")
-        .remove("claim");
-    let read: EndHeld = serde_json::from_value(written_before).expect("an end written before");
-    assert_eq!(read.claim, None);
 }
 
 #[test]
@@ -2888,8 +2671,7 @@ fn an_answer_by_tell_reads_as_a_message() {
 #[test]
 fn an_answer_with_who_gave_it_and_its_key() {
     // 42: who gave an answer, as the answering command's recipient named
-    // it, and the key it named, each read back as written; an answer
-    // written before either reads with neither.
+    // it, and the key it named, each read back as written.
     let answer = AnswerHeld {
         words: "the queue".into(),
         act: Act::Retry,
@@ -2902,13 +2684,6 @@ fn an_answer_with_who_gave_it_and_its_key() {
     let json = serde_json::to_value(&answer).expect("the answer as JSON");
     assert_eq!(json["by"], "east/ops");
     assert_eq!(json["key"], "stage/construct/1/ended-short");
-    let before: AnswerHeld = serde_json::from_value(serde_json::json!({
-        "words": "the queue",
-        "act": "retry",
-        "at": 300,
-    }))
-    .expect("an answer written before");
-    assert_eq!((before.by, before.key), (None, None));
 }
 
 #[test]
@@ -3084,7 +2859,6 @@ fn every_ends_key_round_trips() {
         deliveries: vec![],
         answer: None,
         claim: None,
-        noticing: vec![],
     });
     round_trips(state.clone());
     let end = state.ends.last().expect("the drop's end");
@@ -3130,54 +2904,6 @@ fn a_key_in_another_form_is_refused() {
 }
 
 #[test]
-fn state_written_before_an_agent_kept_open() {
-    // The seam-contracts spec's "State written before": no agent kept
-    // open, no close, no answers and no `keep_open`, each end keying as
-    // it did, and none of them written back (75).
-    let before = serde_json::to_value(held()).expect("held state as JSON");
-    for field in ["open_until", "closed"] {
-        assert!(before["stages"][0]["end"].get(field).is_none(), "{field}");
-        assert!(before["waiting"].get(field).is_none(), "{field}");
-    }
-    for settings in [
-        &before["stages"][0]["start"]["settings"],
-        &before["place"]["every_stage"],
-        &before["place"]["settings"]["code"],
-    ] {
-        assert!(settings.get("keep_open").is_none());
-    }
-    assert!(before["stages"][0]["start"].get("answered").is_none());
-    for end in before["ends"].as_array().expect("ends") {
-        assert!(end.get("answer").is_none() && end.get("answered").is_none());
-    }
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    let end = read.stages[0].end.as_ref().expect("an end");
-    assert_eq!((end.open_until, end.closed.as_ref()), (None, None));
-    let start = read.stages[0].start.as_ref().expect("a start");
-    assert_eq!(
-        (start.answered, start.settings.keep_open.as_ref()),
-        (0, None)
-    );
-    let waiting = &read.waiting.as_ref().expect("a move").on;
-    assert_eq!((waiting.open_until, waiting.closed), (None, None));
-    assert!(read.ends.iter().all(|end| end.answer.is_none()));
-    assert_eq!(
-        read.ends.iter().map(|end| end.of.key()).collect::<Vec<_>>(),
-        vec![
-            "stage code 2 Delivered ",
-            "stage code 3 Stuck 160",
-            "submission 2 landed",
-            "stall 190",
-        ]
-    );
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "nothing of an agent kept open written where none is held"
-    );
-}
-
-#[test]
 fn settings_under_others_take_keep_open_whole() {
     // `keep_open` taken whole from the settings over, else kept, beside
     // the model (32, 198).
@@ -3205,31 +2931,20 @@ fn settings_under_others_take_keep_open_whole() {
 fn a_role_runs_address() {
     let held = held();
     assert_eq!(held.role.as_deref(), Some("madswan/planner"));
-    let mut value = serde_json::to_value(&held).unwrap();
+    let value = serde_json::to_value(&held).unwrap();
     assert_eq!(value["role"], "madswan/planner");
-    value.as_object_mut().unwrap().remove("role");
-    let before: HeldState = serde_json::from_value(value).unwrap();
-    assert_eq!(before.role, None, "a document from before roles");
     round_trips(HeldState { role: None, ..held });
 }
 
 #[test]
 fn a_wake_not_made_and_the_submission_before_the_launch() {
     let held = held();
-    let mut value = serde_json::to_value(&held).unwrap();
+    let value = serde_json::to_value(&held).unwrap();
     assert_eq!(
         value["unwoken"]["madswan/ops"],
         "the host's configuration names no role for madswan/ops"
     );
     assert_eq!(value["submission"]["before"], "3");
-    value.as_object_mut().unwrap().remove("unwoken");
-    value["submission"]
-        .as_object_mut()
-        .unwrap()
-        .remove("before");
-    let before: HeldState = serde_json::from_value(value).unwrap();
-    assert!(before.unwoken.is_empty(), "a document from before wakes");
-    assert_eq!(before.submission.before, None);
     round_trips(HeldState {
         unwoken: BTreeMap::new(),
         ..held
@@ -3768,7 +3483,6 @@ fn whom_each_end_is_pending_for() {
         deliveries: vec![],
         answer: None,
         claim: None,
-        noticing: vec![],
     };
     let mut state = held();
     state.place.recipients = vec!["east/planner".into(), "boomdrive".into()];
@@ -4248,8 +3962,7 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
 fn a_held_state_with_where_its_kind_came_from() {
     // A held state whose kind came from the host's source acme, with its
     // file, its kind's directory, its hash and the host's lock, reads back
-    // as written; one written before a launch kept where its kind came
-    // from reads with none, and writes none back (19, 21; core.14).
+    // as written (19, 21; core.14).
     let state = held();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -4266,15 +3979,6 @@ fn a_held_state_with_where_its_kind_came_from() {
         "a field that does not apply is written: {from}"
     );
     assert_eq!(json["place"]["kind"]["identity"], "acme/review@2");
-    let mut before = materials;
-    before.as_object_mut().unwrap().remove("kind_from");
-    let read: Materials = serde_json::from_value(before.clone()).expect("read from before");
-    assert_eq!(read.kind_from, None);
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "no kind_from written where none is held"
-    );
 }
 
 #[test]
@@ -4598,8 +4302,8 @@ fn an_identity_a_secret_and_a_stop_short() {
         needs: Some(StopKind::FoundWork),
         ..StageEnd::default()
     });
-    // A stop-short naming a role keeps its address whole; one written
-    // before names none, and writes none (41, 132).
+    // A stop-short naming a role keeps its address whole, and one naming
+    // none writes none (41, 132).
     round_trips(StageEnd {
         words: Some("which queue is deployed?".into()),
         needs: Some(StopKind::NeedsAnswer),
@@ -4616,11 +4320,6 @@ fn an_identity_a_secret_and_a_stop_short() {
         screen: Some("Do you trust the files in this folder?".into()),
         ..StageEnd::default()
     });
-    let before: StageEnd =
-        serde_json::from_str(r#"{"head":"c3","report":null,"words":null}"#).unwrap();
-    assert_eq!(before.addressee, None);
-    assert_eq!(before.commits, Vec::<Revision>::new());
-    assert_eq!(before.screen, None);
 }
 
 /// seam-contracts' "A resume's identity round-trips" and "An identity
@@ -4690,14 +4389,6 @@ fn what_a_stage_made() {
         Made::Text(r#"["spike"]"#.into()),
         "a line that is no object"
     );
-    let before: StageEnd = serde_json::from_str(r#"{"head":"c3"}"#).unwrap();
-    assert!(before.made.is_empty(), "an end before made");
-    let start: StartHeld = {
-        let mut json = serde_json::to_value(held().stages[0].start.clone().unwrap()).unwrap();
-        json.as_object_mut().unwrap().remove("made_from");
-        serde_json::from_value(json).unwrap()
-    };
-    assert_eq!(start.made_from, 0, "a start before made");
     let stage: Stage = {
         let mut json = serde_json::to_value(stage()).unwrap();
         json.as_object_mut().unwrap().remove("makes");
@@ -4723,26 +4414,10 @@ fn a_stage_held_before_it_could_repeat() {
         kind(),
         "every other field as held"
     );
-    let mut materials = materials_json(&held());
-    materials["kind"]["stages"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("repeats");
-    let materials: Materials = serde_json::from_value(materials).unwrap();
-    assert!(!materials.kind.stages[0].repeats, "a place held before");
 }
 
 #[test]
-fn a_start_held_before_it_had_a_group() {
-    let mut json = serde_json::to_value(held().stages[0].start.clone().unwrap()).unwrap();
-    json.as_object_mut().unwrap().remove("group");
-    let before: StartHeld = serde_json::from_value(json).unwrap();
-    assert_eq!(before.group, None, "a start held before groups");
-    let none = serde_json::to_value(&before).unwrap();
-    assert!(
-        none.get("group").is_none(),
-        "a start with no group writes none"
-    );
+fn a_starts_group_round_trips() {
     let group: GroupHeld = serde_json::from_str(r#"{"index":0}"#).unwrap();
     assert_eq!(group, GroupHeld::default(), "the group above every heading");
     round_trips(group);
@@ -4818,8 +4493,7 @@ fn a_submission_and_its_outcomes() {
 fn a_held_submission_and_its_outcome() {
     // A submission whose landing the forge refused, its outcome, the
     // place's wait on it and a held state waiting on it read back
-    // unchanged; the held submission is not one a round moves, and a
-    // held state written before `landing_refused` reads it false (99,
+    // unchanged, and the held submission is not one a round moves (99,
     // 112, 133; core.58).
     let state = SubmissionState::Held {
         words: "push declined: the push holds what looks like a secret".into(),
@@ -4868,24 +4542,9 @@ fn a_held_submission_and_its_outcome() {
         stalled: false,
     });
     round_trips(waiting.clone());
-    let mut before = serde_json::to_value(&waiting).unwrap();
     assert_eq!(
-        before["submission"]["landing_refused"],
+        serde_json::to_value(&waiting).unwrap()["submission"]["landing_refused"],
         serde_json::json!(true)
-    );
-    before["submission"]
-        .as_object_mut()
-        .unwrap()
-        .remove("landing_refused");
-    let read: HeldState = serde_json::from_value(before).unwrap();
-    assert!(
-        !read.submission.landing_refused,
-        "false where none was written"
-    );
-    let written = serde_json::to_value(&read).unwrap();
-    assert!(
-        written["submission"].get("landing_refused").is_none(),
-        "nothing written while false"
     );
 }
 
@@ -5047,21 +4706,6 @@ fn where_the_base_lives() {
     ] {
         round_trips(from);
     }
-}
-
-#[test]
-fn a_place_held_before_it_said_where_its_base_was_read() {
-    // A place launched before flume said where it read the base reads
-    // with none, and writes none back (56, C.1).
-    let mut json = serde_json::to_value(held()).expect("held state as JSON");
-    json["place"]
-        .as_object_mut()
-        .expect("the place")
-        .remove("base_from");
-    let before: HeldState = serde_json::from_value(json).expect("read back");
-    assert_eq!(before.place.base_from, None);
-    let written = serde_json::to_value(&before).expect("written");
-    assert!(written["place"].get("base_from").is_none(), "{written}");
 }
 
 #[test]
@@ -5405,8 +5049,8 @@ fn a_view_a_window_and_a_stream() {
     // The seam-contracts spec's view, window and stream's terminal: a
     // command needing a variable, attach's and show's answers, each view,
     // a stream's display from each source, a stream with its four keys
-    // and a start with its terminal read back unchanged, and a stream and
-    // a start written before reading with none (143, 187, 188, 190).
+    // and a start with its terminal read back unchanged, and a stream
+    // written before reading with none (143, 187, 188, 190).
     let command = ViewCommand {
         program: "/bin/terminal".into(),
         arguments: vec!["session".into(), "attach".into(), "work".into()],
@@ -5500,28 +5144,12 @@ fn a_view_a_window_and_a_stream() {
         assert!(!written.contains(key), "{written} gives no {key}");
     }
 
-    // A start holds the terminal its agent opened in; one written before
-    // reads with none, the host's, and writes none back (56, 190).
+    // A start holds the terminal its agent opened in (56, 190).
     let state = held();
     let json = serde_json::to_value(&state).expect("held state as JSON");
     assert_eq!(
         json["stages"][0]["start"]["terminal"],
         serde_json::json!({"profile": "fake", "from": "stream"})
-    );
-    let mut before = json;
-    before["stages"][0]["start"]
-        .as_object_mut()
-        .unwrap()
-        .remove("terminal");
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert_eq!(
-        read.stages[0].start.as_ref().expect("a start").terminal,
-        None
-    );
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "no terminal written where none is held"
     );
 }
 
@@ -5757,29 +5385,6 @@ fn a_fix_of_its_base_place_with_its_recipients() {
     }
 }
 
-#[test]
-fn a_held_state_written_before_base_places_fixes() {
-    // A held state with no fixes reads with no forecast, no fixes and no
-    // base place, and writes none back.
-    let before = serde_json::to_value(held()).expect("held state as JSON");
-    for field in ["forecast", "fixes"] {
-        assert!(before.get(field).is_none(), "{field} written: {before}");
-    }
-    assert!(before["place"].get("fix_of").is_none(), "fix_of written");
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert_eq!(read.forecast, None);
-    assert!(read.fixes.is_empty());
-    assert_eq!(read.place.fix_of, None);
-    assert_eq!(held().place.materials.fixes_as, None);
-    assert_eq!(held().place.materials.kind.fix, None);
-    assert_eq!(held().place.materials.kind.fix_limit, None);
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "nothing of a base place's fixes written where none is held"
-    );
-}
-
 /// One record of each of weir's four formats, as weir's calls give them:
 /// a delivery to `operator` and `planner`, and `operator`'s hand-over
 /// confirmed on receipt, with its name made known (weir 100, 103, 106).
@@ -5933,76 +5538,20 @@ fn a_delivery_record_weir_refuses_is_refused() {
 }
 
 #[test]
-fn a_token_and_a_notice_claim_round_trip() {
+fn a_token_and_a_session_starts_hand_over_round_trip() {
     // The seam-contracts spec's round trips: a place's record with a token,
-    // an end with a notice claimed, and a hand-over by a session's start,
-    // each read back as written (43, 75, C.7; C.4).
+    // and a hand-over by a session's start, each read back as written (43,
+    // 75, C.7; C.4).
     let mut state = held();
     state.place.token = Some("0a1b2c3d".into());
-    let mut end = ends().remove(0);
-    end.noticing = vec![
-        NoticeClaim {
-            recipient: "operator".into(),
-            at: 141,
-            sending: false,
-        },
-        NoticeClaim {
-            recipient: "ops".into(),
-            at: 142,
-            sending: true,
-        },
-    ];
-    state.ends = vec![end.clone()];
-    round_trips(end.noticing[0].clone());
-    round_trips(end.noticing[1].clone());
-    round_trips(end.clone());
+    state.ends = vec![ends().remove(0)];
     round_trips(state.clone());
     let json = serde_json::to_value(&state).unwrap();
     assert_eq!(json["place"]["token"], "0a1b2c3d");
-    // A claim answered sent is written as one written before reads, and
-    // one still sending says so (43, 75).
-    assert_eq!(
-        json["ends"][0]["noticing"],
-        serde_json::json!([
-            {"recipient": "operator", "at": 141},
-            {"recipient": "ops", "at": 142, "sending": true}
-        ])
-    );
     round_trips(DeliveredBy::SessionStart);
     assert_eq!(
         serde_json::to_value(DeliveredBy::SessionStart).unwrap(),
         "session_start"
-    );
-}
-
-#[test]
-fn held_state_written_before_reads_its_old_deliveries() {
-    // The seam-contracts spec's "State written before": a held state
-    // written before this change, an end holding deliveries by notice and
-    // by the inbox, reads with no token and no claim, and its deliveries
-    // read and write back as they were (61, 75).
-    let mut state = held();
-    state.ends = ends();
-    let before = serde_json::to_value(&state).expect("held state as JSON");
-    assert!(before["place"].get("token").is_none(), "no token written");
-    for end in before["ends"].as_array().unwrap() {
-        assert!(end.get("noticing").is_none(), "no claim written: {end}");
-    }
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert_eq!(read.place.token, None);
-    assert!(read.ends.iter().all(|end| end.noticing.is_empty()));
-    assert_eq!(
-        read.ends[0]
-            .deliveries
-            .iter()
-            .map(|delivery| delivery.by)
-            .collect::<Vec<_>>(),
-        [DeliveredBy::Notice, DeliveredBy::Inbox]
-    );
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "its old deliveries written back as they were"
     );
 }
 
@@ -6210,33 +5759,6 @@ fn a_held_state_with_its_trace_and_waits() {
             serde_json::json!(party.word())
         );
     }
-}
-
-#[test]
-fn a_held_state_written_before_its_trace() {
-    // A held state written before this change reads with no trace, no
-    // start's span, no asking and no wait, and writes none back (217;
-    // core.16).
-    let before = serde_json::to_value(held()).expect("held state as JSON");
-    for field in ["trace", "waits"] {
-        assert!(before.get(field).is_none(), "{field} written: {before}");
-    }
-    for field in ["span", "asking_since"] {
-        assert!(
-            before["stages"][0]["start"].get(field).is_none(),
-            "{field} written"
-        );
-    }
-    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
-    assert_eq!(read.trace, None);
-    assert!(read.waits.is_empty());
-    let start = read.stages[0].start.as_ref().expect("a start");
-    assert_eq!((&start.span, start.asking_since), (&None, None));
-    assert_eq!(
-        serde_json::to_value(&read).expect("written again"),
-        before,
-        "nothing of a trace written where none is held"
-    );
 }
 
 #[test]

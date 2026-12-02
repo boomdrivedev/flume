@@ -2,26 +2,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$comment": "The definitions that version 1's events share.",
   "$defs": {
-    "account_held": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "The account a start runs under: its pool, its name and what chose it.",
-      "required": ["pool", "name", "from"],
-      "properties": {
-        "pool": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "from": {
-          "type": "string",
-          "enum": ["affinity", "strategy", "conversation"]
-        }
-      }
-    },
     "account_move": {
       "description": "A move of a stage, or of an intent's affinity, from one account to another.",
       "oneOf": [
@@ -466,32 +446,6 @@
         }
       }
     },
-    "cleared": {
-      "description": "Each part of the place the event sets to none, or to no item.",
-      "type": "array",
-      "maxItems": 20,
-      "items": {
-        "type": "string",
-        "enum": [
-          "current",
-          "shown",
-          "waiting",
-          "forecast",
-          "trace",
-          "chart",
-          "failures",
-          "holds",
-          "unwoken",
-          "moves",
-          "unsettled",
-          "uncarried",
-          "terminals",
-          "fixes",
-          "waits",
-          "checkouts"
-        ]
-      }
-    },
     "control_act": {
       "description": "A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.",
       "oneOf": [
@@ -655,25 +609,6 @@
         },
         "since": {
           "$ref": "#/$defs/seconds"
-        }
-      }
-    },
-    "delivery": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "A hand-over of an end to one recipient: to whom, when and by what.",
-      "required": ["recipient", "at", "by"],
-      "properties": {
-        "recipient": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "at": {
-          "$ref": "#/$defs/seconds"
-        },
-        "by": {
-          "type": "string",
-          "enum": ["notice", "wait", "inbox", "session_start", "message"]
         }
       }
     },
@@ -1001,13 +936,6 @@
             "read_at": {
               "$ref": "#/$defs/seconds"
             },
-            "noticing": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/notice_claim"
-              },
-              "maxItems": 1000
-            },
             "answer": {
               "$ref": "#/$defs/answer_held"
             },
@@ -1033,13 +961,6 @@
             },
             "read_at": {
               "$ref": "#/$defs/seconds"
-            },
-            "noticing": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/notice_claim"
-              },
-              "maxItems": 1000
             },
             "answer": {
               "$ref": "#/$defs/answer_held"
@@ -1076,13 +997,6 @@
             "read_at": {
               "$ref": "#/$defs/seconds"
             },
-            "noticing": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/notice_claim"
-              },
-              "maxItems": 1000
-            },
             "answer": {
               "$ref": "#/$defs/answer_held"
             },
@@ -1104,13 +1018,6 @@
             },
             "read_at": {
               "$ref": "#/$defs/seconds"
-            },
-            "noticing": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/notice_claim"
-              },
-              "maxItems": 1000
             },
             "answer": {
               "$ref": "#/$defs/answer_held"
@@ -1669,24 +1576,6 @@
         "began": {
           "type": ["string", "null"],
           "maxLength": 100
-        }
-      }
-    },
-    "notice_claim": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "A notice of an end claimed for a recipient before its send.",
-      "required": ["recipient", "at"],
-      "properties": {
-        "recipient": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "at": {
-          "$ref": "#/$defs/seconds"
-        },
-        "sending": {
-          "type": "boolean"
         }
       }
     },
@@ -2521,44 +2410,6 @@
         }
       }
     },
-    "stage_set": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "A stage of the place by its index, as the event sets it whole.",
-      "required": ["index", "stage"],
-      "properties": {
-        "index": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "stage": {
-          "$ref": "#/$defs/stage_held"
-        }
-      }
-    },
-    "stage_state": {
-      "description": "A stage's state, in status's word for it.",
-      "type": "string",
-      "enum": [
-        "not-reached",
-        "on-hold",
-        "waiting-on-readiness",
-        "waiting-for-room",
-        "refused",
-        "starting",
-        "started",
-        "begun",
-        "never-begun",
-        "stuck",
-        "lost",
-        "stopped",
-        "delivered",
-        "repeating",
-        "ended-short",
-        "finished",
-        "hibernating"
-      ]
-    },
     "start_held": {
       "type": "object",
       "additionalProperties": false,
@@ -2773,11 +2624,6 @@
         }
       }
     },
-    "stop_kind": {
-      "type": "string",
-      "enum": ["needs_answer", "found_work"],
-      "description": "Whether a stop-short needs an answer or found work."
-    },
     "stop_short_waited": {
       "type": "object",
       "additionalProperties": false,
@@ -2845,28 +2691,6 @@
         }
       }
     },
-    "uncarried_start": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "A start that carried its stage's conversation and did not begin.",
-      "required": ["stage", "start", "at", "words"],
-      "properties": {
-        "stage": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "start": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "at": {
-          "$ref": "#/$defs/seconds"
-        },
-        "words": {
-          "$ref": "#/$defs/words"
-        }
-      }
-    },
     "unmoved": {
       "type": "object",
       "additionalProperties": false,
@@ -2890,50 +2714,6 @@
       "description": "How an agent began otherwise than its start recorded, by its variables' names alone.",
       "required": ["missing", "different", "program"],
       "properties": {
-        "missing": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "maxItems": 200
-        },
-        "different": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "maxItems": 200
-        },
-        "program": {
-          "type": "boolean"
-        },
-        "session": {
-          "type": "boolean"
-        },
-        "mode": {
-          "$ref": "#/$defs/mode_began"
-        }
-      }
-    },
-    "unsettled_start": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "A start whose agent began without the settings its start recorded.",
-      "required": ["stage", "start", "at", "missing", "different", "program"],
-      "properties": {
-        "stage": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "start": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "at": {
-          "$ref": "#/$defs/seconds"
-        },
         "missing": {
           "type": "array",
           "items": {

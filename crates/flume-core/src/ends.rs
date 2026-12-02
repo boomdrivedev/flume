@@ -11,12 +11,10 @@
 //! collects them by the inbox or a wait; and no notice carries a drop's
 //! or a done's end, which stands pending for the place's recipients that
 //! are no role's address until each collects it (43, 52, 114; core.25).
-//! A notice an earlier flume claimed on the place is read as before, an
-//! answered one recorded once, and none is claimed there now (75). A
-//! place whose work is over and whose worktree is gone keeps its document
-//! alone, apart from a live place's, while an end of it stands pending,
-//! and it goes once every end is delivered or its caller drops it (3,
-//! 62).
+//! A place whose work is over and whose worktree is gone is kept tidied
+//! in flume's tables, apart from a live place's, while an end of it
+//! stands pending, and it goes once every end is delivered or its caller
+//! drops it (3, 62).
 
 use crate::answer::and_list;
 use crate::prompt::group_name;
@@ -172,59 +170,12 @@ pub fn what_ended(of: &EndOf) -> String {
 }
 
 impl Engine {
-    /// Records, at its time, the hand-over of each notice claimed on the
-    /// place whose hand-over the host's deliveries lack, its send answered
-    /// sent and its record never written, so it is sent no second time;
-    /// a claim still sending it leaves to its sender, which records it
-    /// once answered sent or takes it back; true where it recorded any
-    /// (43, 75; weir 103; design 5).
-    pub(crate) fn record_claims(&self, held: &HeldState, owing: &Owing) -> bool {
-        let mut recorded = false;
-        for end in &held.ends {
-            let Some(delivery) = end.delivery(&held.place, owing) else {
-                continue;
-            };
-            for claim in end.noticing.iter().filter(|claim| !claim.sending) {
-                let handed = delivery
-                    .handovers
-                    .iter()
-                    .any(|handover| handover.recipient == claim.recipient);
-                let owed = delivery
-                    .owed
-                    .iter()
-                    .any(|owed| owed.recipient == claim.recipient);
-                if handed || !owed {
-                    continue;
-                }
-                let answers = self.hand_over(
-                    std::slice::from_ref(&delivery.key),
-                    &claim.recipient,
-                    DeliveredBy::Notice,
-                    claim.at,
-                    false,
-                );
-                for answer in answers {
-                    match answer {
-                        Ok(true) => recorded = true,
-                        Ok(false) => {}
-                        Err(why) => self.log(&format!(
-                            "the notice claimed of {}'s end to {} was not recorded: {why}",
-                            held.place.id, claim.recipient
-                        )),
-                    }
-                }
-            }
-        }
-        recorded
-    }
-
-    /// The document of a place whose worktree and branch are gone, kept
-    /// apart from a live place's under its id and the tidy's time while an
-    /// end of it stands pending, naming the recipients it waits on, and
-    /// holding no line of what its stages made; none kept where nothing
-    /// is pending; or why it could not be written, so the tidy keeps the
-    /// place's own document and no pending end is left with none (43, 62,
-    /// 129; weir I9).
+    /// The tidy's last step of a place whose worktree and branch are gone:
+    /// the place tidied, kept in flume's tables apart from a live place's
+    /// under its location and the tidy's time while an end of it stands
+    /// pending, naming the recipients it waits on; none kept where nothing
+    /// is pending; or why it could not be committed, so the tidy keeps the
+    /// place and no pending end is left with none (43, 62, 129; weir I9).
     pub(crate) fn keep_for_ends(
         &self,
         held: &HeldState,
@@ -264,7 +215,7 @@ impl Engine {
         Ok((!pending.is_empty()).then_some(id))
     }
 
-    /// A tidied place's document: removed once no end of it stands
+    /// A tidied place: removed from flume's tables once no end of it stands
     /// pending, every record of its ends' deliveries let go of then, and
     /// otherwise kept naming the recipients it waits on; true when it
     /// changed something (43, 62; weir 107).
@@ -290,10 +241,10 @@ impl Engine {
         .unwrap_or(false)
     }
 
-    /// The documents a place's name reads, as status and the inbox read
-    /// them: its live document, else those kept for it once it was
-    /// tidied, `<location>@<at>` naming one; none where no document
-    /// stands under the name (43, 62; core.14).
+    /// The places a place's name reads, as status and the inbox read
+    /// them: its live place, else those kept tidied for it,
+    /// `<location>@<at>` naming one; none where flume's store holds none
+    /// under the name (43, 62; core.14).
     pub(crate) fn documents_of(&self, id: &PlaceId) -> Vec<HeldState> {
         if let Some(read) = self.held(id) {
             return vec![read];
@@ -304,7 +255,7 @@ impl Engine {
             .collect()
     }
 
-    /// The tidied documents of the place `id` names: the one under that
+    /// The tidied places of the place `id` names: the one under that
     /// id, and those kept for the place at that location (43, 62).
     pub(crate) fn tidied_of(&self, id: &PlaceId) -> Vec<PlaceId> {
         self.read_every()

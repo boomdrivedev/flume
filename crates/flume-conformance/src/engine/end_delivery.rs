@@ -2973,14 +2973,6 @@ fn a_notice_refused_while_another_settle_reads_its_claim(_: &()) -> Outcome {
         vec![("ops", sent_at, DeliveredBy::Notice)],
         "the hand-over recorded once, by the notice sent"
     );
-    let held = world.held(&id).ok_or("no place")?;
-    ensure!(
-        held.ends
-            .iter()
-            .flat_map(|end| &end.noticing)
-            .all(|claim| !claim.sending),
-        "a claim answered sent left sending"
-    );
     world.host.advance(30);
     world.settle(&id);
     ensure_eq!(world.terminal.notices("ops").len(), 1, "notices sent again");
@@ -3042,11 +3034,6 @@ fn an_inbox_before_the_notices_claim(_: &()) -> Outcome {
         deliveries(&end.end),
         vec![("ops".to_string(), DeliveredBy::Inbox)],
         "code's hand-overs"
-    );
-    let held = world.held(&id).ok_or("no place")?;
-    ensure!(
-        held.ends.iter().all(|end| end.noticing.is_empty()),
-        "a claim left on the place"
     );
     Ok(())
 }

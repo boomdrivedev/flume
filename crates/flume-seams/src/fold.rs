@@ -288,7 +288,8 @@ impl HeldState {
     /// place holds, a side effect begun whose key is open and an outcome
     /// whose key is not change nothing; a request is kept by its id, an
     /// effect opened by its `EffectBegun` and closed by its outcome, an end
-    /// recorded by its key, and each part the event names set whole. An
+    /// recorded by its key, and each other part takes the steps the
+    /// event's meaning gives. An
     /// event of another place, an offer, a lease or a live control changes
     /// nothing.
     pub fn apply(&mut self, event: &Event) {

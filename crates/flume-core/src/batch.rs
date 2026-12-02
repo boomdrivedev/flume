@@ -19,8 +19,7 @@
 //! and holds its items out of every later batch, the inbox, a wait or the
 //! session's start still handing them; a claim whose delivery another way
 //! handed, or that was let go of, is removed by the next write. A place's
-//! `noticing` claims an earlier flume wrote are read as before, an answered
-//! one recorded once, and none is written. A settle of one place hands the
+//! settle of one place hands the
 //! batch of each recipient of its ends pending and, for a role's run, of
 //! its own address; a settle of every place hands the batch of every
 //! recipient a delivery is pending for, once each in the pass.
@@ -32,7 +31,6 @@ use crate::standing::{Reached, Standing};
 use crate::start::Starts;
 use crate::{Answer, Commit, Engine};
 use flume_seams::*;
-use std::collections::BTreeSet;
 use weir_delivery::Handed;
 
 /// One delivery of a recipient's batch: its key, its message as recorded,
@@ -44,11 +42,6 @@ pub(crate) struct Item {
     pub message: String,
     pub by: DeliveredBy,
 }
-
-/// Each delivery a place's document holds back from a recipient's batch,
-/// by its key and the recipient: a notice an earlier flume claimed on the
-/// place, and a hand-over the old form recorded there (43, 75).
-pub(crate) type HeldBack = BTreeSet<(String, String)>;
 
 /// Whether `key` is the delivery of a drop's or a done's end, which no
 /// notice carries (43, 52, 114).
@@ -81,14 +74,9 @@ fn unhanded(delivery: &EndDelivery, recipient: &str) -> bool {
             .any(|handover| handover.recipient == recipient)
 }
 
-/// `recipient`'s batch as `owing` and `claims` read it, `held_back` kept
-/// out, in the order the deliveries were recorded (43, 214).
-pub(crate) fn batch(
-    owing: &Owing,
-    claims: &[DeliveryClaim],
-    held_back: &HeldBack,
-    recipient: &str,
-) -> Vec<Item> {
+/// `recipient`'s batch as `owing` and `claims` read it, in the order the
+/// deliveries were recorded.
+pub(crate) fn batch(owing: &Owing, claims: &[DeliveryClaim], recipient: &str) -> Vec<Item> {
     owing
         .in_order()
         .filter(|delivery| !of_an_over(&delivery.key))
@@ -98,7 +86,6 @@ pub(crate) fn batch(
                 .iter()
                 .any(|claim| claim.key == delivery.key && claim.recipient == recipient)
         })
-        .filter(|delivery| !held_back.contains(&(delivery.key.clone(), recipient.to_string())))
         .map(|delivery| Item {
             key: delivery.key.clone(),
             message: delivery.message.clone(),
@@ -138,23 +125,6 @@ fn stands(claim: &DeliveryClaim, owing: &Owing) -> bool {
         .is_some_and(|delivery| unhanded(delivery, &claim.recipient))
 }
 
-/// What `documents` hold back from a recipient's batch: each end's notice
-/// claimed on its place.
-fn held_back(documents: &[HeldState]) -> HeldBack {
-    let mut held_back = HeldBack::new();
-    for held in documents {
-        for end in &held.ends {
-            let Some(key) = held.place.delivery_key(&end.of) else {
-                continue;
-            };
-            for claim in &end.noticing {
-                held_back.insert((key.clone(), claim.recipient.clone()));
-            }
-        }
-    }
-    held_back
-}
-
 /// A role's run's start's batch: the start, and the words its prompt
 /// carries (214; design 9).
 pub(crate) struct StartBatch {
@@ -183,12 +153,7 @@ impl Engine {
     pub(crate) fn claim_for_start(&self, address: &str, identity: &Identity) -> Option<StartBatch> {
         let documents = self.documents();
         self.settle_start_claims(&documents);
-        let items = self.claim_batch(
-            address,
-            &held_back(&documents),
-            self.host.now(),
-            Some(identity.to_string()),
-        )?;
+        let items = self.claim_batch(address, self.host.now(), Some(identity.to_string()))?;
         Some(StartBatch {
             identity: identity.clone(),
             words: batch_words(&items, address),
@@ -212,7 +177,7 @@ impl Engine {
         }
     }
 
-    /// Every place's document on the host, as one read gives them.
+    /// Every place flume's store holds, as one read gives them.
     fn documents(&self) -> Vec<HeldState> {
         self.read_every().into_iter().collect()
     }
@@ -324,17 +289,9 @@ impl Engine {
         if recipients.is_empty() {
             return;
         }
-        let documents: Vec<HeldState> = self.read_every().into_iter().collect();
-        for held in documents
-            .iter()
-            .filter(|held| held.ends.iter().any(|end| !end.noticing.is_empty()))
-        {
-            self.record_claims(held, &self.owing());
-        }
-        let held_back = held_back(&documents);
         let mut standing = None;
         for recipient in recipients {
-            self.hand_batch(&recipient, &mut standing, &held_back);
+            self.hand_batch(&recipient, &mut standing);
         }
     }
 
@@ -349,20 +306,13 @@ impl Engine {
                 return false;
             }
         };
-        !batch(
-            &self.owing_of(&whole),
-            &whole.claims,
-            &held_back(&self.documents()),
-            recipient,
-        )
-        .is_empty()
+        !batch(&self.owing_of(&whole), &whole.claims, recipient).is_empty()
     }
 
     /// Hands `recipient` its batch alone, as a settle would, where its
     /// session reads waiting (43, 214).
     pub(crate) fn hand_batch_to(&self, recipient: &str) {
-        let documents: Vec<HeldState> = self.read_every().into_iter().collect();
-        self.hand_batch(recipient, &mut None, &held_back(&documents));
+        self.hand_batch(recipient, &mut None);
     }
 
     /// Hands `recipient` its batch where it has one and its session reads
@@ -371,7 +321,7 @@ impl Engine {
     /// role's address whose run's stage hibernates, which has no session,
     /// resumes that stage by its delivery in place of a send (43, 75, 213,
     /// 214; core.11).
-    fn hand_batch(&self, recipient: &str, standing: &mut Option<Standing>, held_back: &HeldBack) {
+    fn hand_batch(&self, recipient: &str, standing: &mut Option<Standing>) {
         let whole = match self.deliveries() {
             Ok(whole) => whole,
             Err(why) => {
@@ -380,7 +330,7 @@ impl Engine {
             }
         };
         let now = self.host.now();
-        if batch(&self.owing_of(&whole), &whole.claims, held_back, recipient).is_empty() {
+        if batch(&self.owing_of(&whole), &whole.claims, recipient).is_empty() {
             return;
         }
         if self.takes_itself(recipient) {
@@ -398,7 +348,7 @@ impl Engine {
         else {
             return;
         };
-        let Some(items) = self.claim_batch(recipient, held_back, now, None) else {
+        let Some(items) = self.claim_batch(recipient, now, None) else {
             return;
         };
         // An inbox, a wait or a session's start that handed an item over
@@ -443,7 +393,6 @@ impl Engine {
     pub(crate) fn claim_batch(
         &self,
         recipient: &str,
-        held_back: &HeldBack,
         now: Seconds,
         start: Option<String>,
     ) -> Option<Vec<Item>> {
@@ -456,7 +405,7 @@ impl Engine {
                 .filter(|claim| stands(claim, &owing))
                 .cloned()
                 .collect();
-            let items = batch(&owing, &kept, held_back, recipient);
+            let items = batch(&owing, &kept, recipient);
             if items.is_empty() && kept.len() == claims.len() {
                 return None;
             }
@@ -689,7 +638,7 @@ impl Engine {
         let Some(address) = held.role.as_deref().filter(|_| !waits) else {
             return none;
         };
-        let items = self.take_batch(address, &held_back(&self.documents()), at);
+        let items = self.take_batch(address, at);
         if items.is_empty() {
             return none;
         }
@@ -702,7 +651,7 @@ impl Engine {
     /// recorded handed, each by its way at `at`, in one write at the
     /// version read, every claim that no longer stands removed; the items
     /// taken (43, 75, 214, 215).
-    fn take_batch(&self, recipient: &str, held_back: &HeldBack, at: Seconds) -> Vec<Item> {
+    fn take_batch(&self, recipient: &str, at: Seconds) -> Vec<Item> {
         let when = time(at);
         let mut taken: Vec<Item> = vec![];
         let written = self.rewrite_deliveries_whole(|records, claims| {
@@ -713,7 +662,7 @@ impl Engine {
                 .filter(|claim| stands(claim, &owing))
                 .cloned()
                 .collect();
-            let items = batch(&owing, &kept, held_back, recipient);
+            let items = batch(&owing, &kept, recipient);
             if items.is_empty() && kept.len() == claims.len() {
                 return None;
             }

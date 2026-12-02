@@ -1,23 +1,5 @@
 // Written by `weir schema gen` from version 1 of the store's schema. Do not edit it by hand.
 #![allow(clippy::all, clippy::pedantic, clippy::nursery, missing_docs)]
-///The account a start runs under: its pool, its name and what chose it.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
-pub struct AccountHeld {
-    pub from: AccountHeldFrom,
-    pub name: ::std::string::String,
-    pub pool: ::std::string::String,
-}
-///`AccountHeldFrom`
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum AccountHeldFrom {
-    #[serde(rename = "affinity")]
-    Affinity,
-    #[serde(rename = "strategy")]
-    Strategy,
-    #[serde(rename = "conversation")]
-    Conversation,
-}
 ///A move of a stage, or of an intent's affinity, from one account to another.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(tag = "on", deny_unknown_fields)]
@@ -751,62 +733,6 @@ pub struct CheckoutsMoved {
     pub lease: Lease,
     pub place: PlaceId,
 }
-///Each part of the place the event sets to none, or to no item.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(transparent)]
-pub struct Cleared(pub ::std::vec::Vec<ClearedItem>);
-impl ::std::ops::Deref for Cleared {
-    type Target = ::std::vec::Vec<ClearedItem>;
-    fn deref(&self) -> &::std::vec::Vec<ClearedItem> {
-        &self.0
-    }
-}
-impl ::std::convert::From<Cleared> for ::std::vec::Vec<ClearedItem> {
-    fn from(value: Cleared) -> Self {
-        value.0
-    }
-}
-impl ::std::convert::From<::std::vec::Vec<ClearedItem>> for Cleared {
-    fn from(value: ::std::vec::Vec<ClearedItem>) -> Self {
-        Self(value)
-    }
-}
-///`ClearedItem`
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum ClearedItem {
-    #[serde(rename = "current")]
-    Current,
-    #[serde(rename = "shown")]
-    Shown,
-    #[serde(rename = "waiting")]
-    Waiting,
-    #[serde(rename = "forecast")]
-    Forecast,
-    #[serde(rename = "trace")]
-    Trace,
-    #[serde(rename = "chart")]
-    Chart,
-    #[serde(rename = "failures")]
-    Failures,
-    #[serde(rename = "holds")]
-    Holds,
-    #[serde(rename = "unwoken")]
-    Unwoken,
-    #[serde(rename = "moves")]
-    Moves,
-    #[serde(rename = "unsettled")]
-    Unsettled,
-    #[serde(rename = "uncarried")]
-    Uncarried,
-    #[serde(rename = "terminals")]
-    Terminals,
-    #[serde(rename = "fixes")]
-    Fixes,
-    #[serde(rename = "waits")]
-    Waits,
-    #[serde(rename = "checkouts")]
-    Checkouts,
-}
 ///flume showed the place's clues for the end of a key.
 #[derive(
     ::livestore_schema::Event,
@@ -882,28 +808,6 @@ pub struct DecisionHeld {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub since: ::std::option::Option<Seconds>,
     pub state: ::std::string::String,
-}
-///A hand-over of an end to one recipient: to whom, when and by what.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
-pub struct Delivery {
-    pub at: Seconds,
-    pub by: DeliveryBy,
-    pub recipient: ::std::string::String,
-}
-///`DeliveryBy`
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum DeliveryBy {
-    #[serde(rename = "notice")]
-    Notice,
-    #[serde(rename = "wait")]
-    Wait,
-    #[serde(rename = "inbox")]
-    Inbox,
-    #[serde(rename = "session_start")]
-    SessionStart,
-    #[serde(rename = "message")]
-    Message,
 }
 ///A question an agent's program shows a person before it takes its prompt, and since when.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -1106,8 +1010,6 @@ pub enum EndHeld {
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         claim: ::std::option::Option<AnswerClaim>,
         end: StageEnd,
-        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-        noticing: ::std::vec::Vec<NoticeClaim>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         quiet_from: ::std::option::Option<Seconds>,
         read_at: Seconds,
@@ -1121,8 +1023,6 @@ pub enum EndHeld {
         answer: ::std::option::Option<AnswerHeld>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         claim: ::std::option::Option<AnswerClaim>,
-        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-        noticing: ::std::vec::Vec<NoticeClaim>,
         read_at: Seconds,
         submit: i64,
         verdict: Verdict,
@@ -1137,8 +1037,6 @@ pub enum EndHeld {
         claim: ::std::option::Option<AnswerClaim>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         lapsed: ::std::option::Option<Words>,
-        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-        noticing: ::std::vec::Vec<NoticeClaim>,
         read_at: Seconds,
         since: Seconds,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -1151,8 +1049,6 @@ pub enum EndHeld {
         answer: ::std::option::Option<AnswerHeld>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         claim: ::std::option::Option<AnswerClaim>,
-        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-        noticing: ::std::vec::Vec<NoticeClaim>,
         over: OverEnd,
         read_at: Seconds,
     },
@@ -2046,15 +1942,6 @@ pub enum NeedsSaidNeeds {
     NeedsAnswer,
     #[serde(rename = "found_work")]
     FoundWork,
-}
-///A notice of an end claimed for a recipient before its send.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
-pub struct NoticeClaim {
-    pub at: Seconds,
-    pub recipient: ::std::string::String,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub sending: ::std::option::Option<bool>,
 }
 ///The engine's state of a statechart.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3138,51 +3025,6 @@ pub struct StageRequeued {
     ///The start's number.
     pub start: i64,
 }
-///A stage of the place by its index, as the event sets it whole.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
-pub struct StageSet {
-    pub index: i64,
-    pub stage: StageHeld,
-}
-///A stage's state, in status's word for it.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum StageState {
-    #[serde(rename = "not-reached")]
-    NotReached,
-    #[serde(rename = "on-hold")]
-    OnHold,
-    #[serde(rename = "waiting-on-readiness")]
-    WaitingOnReadiness,
-    #[serde(rename = "waiting-for-room")]
-    WaitingForRoom,
-    #[serde(rename = "refused")]
-    Refused,
-    #[serde(rename = "starting")]
-    Starting,
-    #[serde(rename = "started")]
-    Started,
-    #[serde(rename = "begun")]
-    Begun,
-    #[serde(rename = "never-begun")]
-    NeverBegun,
-    #[serde(rename = "stuck")]
-    Stuck,
-    #[serde(rename = "lost")]
-    Lost,
-    #[serde(rename = "stopped")]
-    Stopped,
-    #[serde(rename = "delivered")]
-    Delivered,
-    #[serde(rename = "repeating")]
-    Repeating,
-    #[serde(rename = "ended-short")]
-    EndedShort,
-    #[serde(rename = "finished")]
-    Finished,
-    #[serde(rename = "hibernating")]
-    Hibernating,
-}
 ///A stage that had not started was stopped.
 #[derive(
     ::livestore_schema::Event,
@@ -3402,14 +3244,6 @@ pub struct StopAsked {
     pub request: RequestId,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub stage: ::std::option::Option<::std::string::String>,
-}
-///Whether a stop-short needs an answer or found work.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum StopKind {
-    #[serde(rename = "needs_answer")]
-    NeedsAnswer,
-    #[serde(rename = "found_work")]
-    FoundWork,
 }
 ///The stop-short a stalled place waits on.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3634,15 +3468,6 @@ pub struct TraceHeld {
     pub span: SpanId,
     pub trace: ::std::string::String,
 }
-///A start that carried its stage's conversation and did not begin.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
-pub struct UncarriedStart {
-    pub at: Seconds,
-    pub stage: ::std::string::String,
-    pub start: i64,
-    pub words: Words,
-}
 ///A checkout's move not made.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -3663,21 +3488,6 @@ pub struct Unsettled {
     pub program: bool,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub session: ::std::option::Option<bool>,
-}
-///A start whose agent began without the settings its start recorded.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
-pub struct UnsettledStart {
-    pub at: Seconds,
-    pub different: ::std::vec::Vec<::std::string::String>,
-    pub missing: ::std::vec::Vec<::std::string::String>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub mode: ::std::option::Option<ModeBegan>,
-    pub program: bool,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub session: ::std::option::Option<bool>,
-    pub stage: ::std::string::String,
-    pub start: i64,
 }
 ///The merge queue's verdict on a submission: what it is, landed, failed, in conflict with its base, withdrawn or refused, and the facts it holds: the commit it landed at and whether the place and its branch were removed, the files contested as a material, the merge queue's words of a failure or a conflict, and the reason of a refusal.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3942,27 +3752,6 @@ pub enum WorkOverOver {
     Dropped,
     #[serde(rename = "done")]
     Done,
-}
-impl ::livestore_schema::SchemaType for AccountHeld {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::struct_([
-            ("from", <AccountHeldFrom as ::livestore_schema::SchemaType>::schema()),
-            (
-                "name",
-                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-            ),
-            ("pool", <::std::string::String as ::livestore_schema::SchemaType>::schema()),
-        ])
-    }
-}
-impl ::livestore_schema::SchemaType for AccountHeldFrom {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::literals([
-            "affinity",
-            "strategy",
-            "conversation",
-        ])
-    }
 }
 impl ::livestore_schema::SchemaType for AccountMove {
     fn schema() -> ::livestore_schema::ValueSchema {
@@ -4351,33 +4140,6 @@ impl ::livestore_schema::SchemaType for CheckoutHeld {
         ])
     }
 }
-impl ::livestore_schema::SchemaType for Cleared {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        <::std::vec::Vec<ClearedItem> as ::livestore_schema::SchemaType>::schema()
-    }
-}
-impl ::livestore_schema::SchemaType for ClearedItem {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::literals([
-            "current",
-            "shown",
-            "waiting",
-            "forecast",
-            "trace",
-            "chart",
-            "failures",
-            "holds",
-            "unwoken",
-            "moves",
-            "unsettled",
-            "uncarried",
-            "terminals",
-            "fixes",
-            "waits",
-            "checkouts",
-        ])
-    }
-}
 impl ::livestore_schema::SchemaType for ControlAct {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::union([
@@ -4484,29 +4246,6 @@ impl ::livestore_schema::SchemaType for DecisionHeld {
                 "state",
                 <::std::string::String as ::livestore_schema::SchemaType>::schema(),
             ),
-        ])
-    }
-}
-impl ::livestore_schema::SchemaType for Delivery {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::struct_([
-            ("at", <Seconds as ::livestore_schema::SchemaType>::schema()),
-            ("by", <DeliveryBy as ::livestore_schema::SchemaType>::schema()),
-            (
-                "recipient",
-                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-            ),
-        ])
-    }
-}
-impl ::livestore_schema::SchemaType for DeliveryBy {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::literals([
-            "notice",
-            "wait",
-            "inbox",
-            "session_start",
-            "message",
         ])
     }
 }
@@ -4683,12 +4422,6 @@ impl ::livestore_schema::SchemaType for EndHeld {
                 ),
                 ("end", <StageEnd as ::livestore_schema::SchemaType>::schema()),
                 (
-                    "noticing",
-                    <::std::vec::Vec<
-                        NoticeClaim,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
-                (
                     "quiet_from",
                     <::std::option::Option<
                         Seconds,
@@ -4714,12 +4447,6 @@ impl ::livestore_schema::SchemaType for EndHeld {
                     "claim",
                     <::std::option::Option<
                         AnswerClaim,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
-                (
-                    "noticing",
-                    <::std::vec::Vec<
-                        NoticeClaim,
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
                 ("read_at", <Seconds as ::livestore_schema::SchemaType>::schema()),
@@ -4752,12 +4479,6 @@ impl ::livestore_schema::SchemaType for EndHeld {
                         Words,
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
-                (
-                    "noticing",
-                    <::std::vec::Vec<
-                        NoticeClaim,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
                 ("read_at", <Seconds as ::livestore_schema::SchemaType>::schema()),
                 ("since", <Seconds as ::livestore_schema::SchemaType>::schema()),
                 (
@@ -4780,12 +4501,6 @@ impl ::livestore_schema::SchemaType for EndHeld {
                     "claim",
                     <::std::option::Option<
                         AnswerClaim,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
-                (
-                    "noticing",
-                    <::std::vec::Vec<
-                        NoticeClaim,
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
                 ("over", <OverEnd as ::livestore_schema::SchemaType>::schema()),
@@ -5226,21 +4941,6 @@ impl ::livestore_schema::SchemaType for ModeBegan {
 impl ::livestore_schema::SchemaType for NeedsSaidNeeds {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::literals(["needs_answer", "found_work"])
-    }
-}
-impl ::livestore_schema::SchemaType for NoticeClaim {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::struct_([
-            ("at", <Seconds as ::livestore_schema::SchemaType>::schema()),
-            (
-                "recipient",
-                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "sending",
-                <::std::option::Option<bool> as ::livestore_schema::SchemaType>::schema(),
-            ),
-        ])
     }
 }
 impl ::livestore_schema::SchemaType for ObjectHeld {
@@ -6111,37 +5811,6 @@ impl ::livestore_schema::SchemaType for StageHeldStartAccountFrom {
         ])
     }
 }
-impl ::livestore_schema::SchemaType for StageSet {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::struct_([
-            ("index", <i64 as ::livestore_schema::SchemaType>::schema()),
-            ("stage", <StageHeld as ::livestore_schema::SchemaType>::schema()),
-        ])
-    }
-}
-impl ::livestore_schema::SchemaType for StageState {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::literals([
-            "not-reached",
-            "on-hold",
-            "waiting-on-readiness",
-            "waiting-for-room",
-            "refused",
-            "starting",
-            "started",
-            "begun",
-            "never-begun",
-            "stuck",
-            "lost",
-            "stopped",
-            "delivered",
-            "repeating",
-            "ended-short",
-            "finished",
-            "hibernating",
-        ])
-    }
-}
 impl ::livestore_schema::SchemaType for StartHeld {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
@@ -6352,11 +6021,6 @@ impl ::livestore_schema::SchemaType for StartRecord {
         ])
     }
 }
-impl ::livestore_schema::SchemaType for StopKind {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::literals(["needs_answer", "found_work"])
-    }
-}
 impl ::livestore_schema::SchemaType for StopShortWaited {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
@@ -6416,19 +6080,6 @@ impl ::livestore_schema::SchemaType for TraceHeld {
         ])
     }
 }
-impl ::livestore_schema::SchemaType for UncarriedStart {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::struct_([
-            ("at", <Seconds as ::livestore_schema::SchemaType>::schema()),
-            (
-                "stage",
-                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-            ),
-            ("start", <i64 as ::livestore_schema::SchemaType>::schema()),
-            ("words", <Words as ::livestore_schema::SchemaType>::schema()),
-        ])
-    }
-}
 impl ::livestore_schema::SchemaType for Unmoved {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
@@ -6469,41 +6120,6 @@ impl ::livestore_schema::SchemaType for Unsettled {
                 "session",
                 <::std::option::Option<bool> as ::livestore_schema::SchemaType>::schema(),
             ),
-        ])
-    }
-}
-impl ::livestore_schema::SchemaType for UnsettledStart {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::struct_([
-            ("at", <Seconds as ::livestore_schema::SchemaType>::schema()),
-            (
-                "different",
-                <::std::vec::Vec<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "missing",
-                <::std::vec::Vec<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "mode",
-                <::std::option::Option<
-                    ModeBegan,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            ("program", <bool as ::livestore_schema::SchemaType>::schema()),
-            (
-                "session",
-                <::std::option::Option<bool> as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "stage",
-                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
-            ),
-            ("start", <i64 as ::livestore_schema::SchemaType>::schema()),
         ])
     }
 }

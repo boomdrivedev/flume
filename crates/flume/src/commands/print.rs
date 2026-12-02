@@ -3587,7 +3587,6 @@ mod tests {
                     deliveries: vec![],
                     answer: None,
                     claim: None,
-                    noticing: vec![],
                 },
                 &["bomdrive", "ops", "boomdrive"],
             )
@@ -3658,7 +3657,6 @@ mod tests {
                     deliveries: vec![],
                     answer: None,
                     claim: None,
-                    noticing: vec![],
                 },
                 &["east/ops"],
             )
@@ -3733,7 +3731,6 @@ mod tests {
                     deliveries: vec![],
                     answer: None,
                     claim: None,
-                    noticing: vec![],
                 },
                 &["east/planner", "boomdrive"],
             )],
@@ -4901,7 +4898,6 @@ mod tests {
                 deliveries: vec![],
                 answer: None,
                 claim: None,
-                noticing: vec![],
             },
             key: "stage/talk/1/lost".parse().unwrap(),
             pending_for: vec!["ops".into()],
@@ -5158,7 +5154,6 @@ mod tests {
             deliveries: vec![],
             answer: None,
             claim: None,
-            noticing: vec![],
         };
         let inbox = Answer::Inbox {
             recipient: "ops".into(),
@@ -5631,7 +5626,6 @@ mod tests {
                 deliveries: vec![],
                 answer: None,
                 claim: None,
-                noticing: vec![],
             },
             key: "stall/3700".parse().unwrap(),
             pending_for: vec!["east/planner".into()],
@@ -5694,7 +5688,6 @@ mod tests {
                     key: Some("stage/construct/1/ended-short".parse().unwrap()),
                 }),
                 claim: None,
-                noticing: vec![],
             },
             key: "stage/construct/1/ended-short".parse().unwrap(),
             pending_for: vec![],

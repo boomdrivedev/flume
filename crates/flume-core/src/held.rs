@@ -806,7 +806,6 @@ pub(crate) fn ends_due(next: &HeldState, now: Seconds) -> Vec<EndHeld> {
                 deliveries: vec![],
                 answer: None,
                 claim: None,
-                noticing: vec![],
             });
         }
     }
@@ -857,10 +856,7 @@ pub(crate) fn waiting_read(
 /// on the waiting move holds it from stalling until its bound passes:
 /// the settle that reads it passed lapses it, recorded with when, and
 /// stalls the place again at once, its stall naming the lapsed hold's
-/// words. A stall an earlier flume recorded, which read neither the
-/// answerer nor the stop-short, is read for them at the first settle that
-/// reads it while the place still waits so, and delivered as a new stall
-/// would be. A hold with words never stalls, a stage waiting for room is
+/// words. A hold with words never stalls, a stage waiting for room is
 /// no move of its caller's (70), and nor is a base place's wait on the
 /// places on its branch (203).
 pub(crate) fn stall_facts(
@@ -921,7 +917,6 @@ pub(crate) fn stall_facts(
             deliveries: vec![],
             answer: None,
             claim: None,
-            noticing: vec![],
         });
     facts.push(
         Commit::of("v1.PlaceStalled")

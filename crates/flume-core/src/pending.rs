@@ -47,12 +47,12 @@ pub(crate) enum Pending {
     /// It is a base place, forecast at each settle (202, 203).
     Base,
     /// A time it waits on has come: the move it waits on its caller for
-    /// waited its stall's bound, a hold on that move passed its bound, or
-    /// a stall an earlier flume recorded has its answerer unread (130).
+    /// waited its stall's bound, or a hold on that move passed its bound
+    /// (130).
     Time,
     /// An end of it waits to be handed on by its place's settle: an end
     /// with recipients whose delivery the host's deliveries do not hold
-    /// yet, or a notice answered sent whose hand-over they lack (43, 75).
+    /// yet (43).
     Handing,
     /// It waits on nothing: a live place whose move, read again, waits on
     /// no caller and no room, so a step is the settle's to take.
@@ -116,31 +116,15 @@ pub(crate) fn pending(held: &HeldState, owing: &Owing, now: Seconds) -> Option<P
 
 /// Whether `end` of `held` waits to be handed on by a settle of its
 /// place, as `owing` reads the host's deliveries: its delivery not yet
-/// recorded though it has recipients, a stall an earlier flume recorded
-/// aside, which is recorded once its answerer is read; or a notice of it
-/// answered sent whose hand-over is not recorded, to a recipient it is
-/// still owed to (43, 75, 130; weir 103). An end recorded and pending for
-/// a recipient nothing handed it to is no reason to read its place: the
-/// settle of the pending places hands every recipient's batch, and wakes
-/// each role's address such an end stands pending for, host-wide, once
-/// the places are settled, so it moves no later than a settle of every
-/// place would and reads no seam of the place (43, 132, 225; core.62).
+/// recorded though it has recipients. An end recorded
+/// and pending for a recipient nothing handed it to is no reason to read
+/// its place: the settle of the pending places hands every recipient's
+/// batch, and wakes each role's address such an end stands pending for,
+/// host-wide, once the places are settled, so it moves no later than a
+/// settle of every place would and reads no seam of the place.
 fn handing(held: &HeldState, end: &EndHeld, owing: &Owing) -> bool {
     let place = &held.place;
-    let Some(delivery) = end.delivery(place, owing) else {
-        return !end.recipients(&place.recipients).is_empty();
-    };
-    end.noticing.iter().any(|claim| {
-        !claim.sending
-            && !delivery
-                .handovers
-                .iter()
-                .any(|handover| handover.recipient == claim.recipient)
-            && delivery
-                .owed
-                .iter()
-                .any(|owed| owed.recipient == claim.recipient)
-    })
+    end.delivery(place, owing).is_none() && !end.recipients(&place.recipients).is_empty()
 }
 
 /// Whether a role's address an end of `held` stands pending for waits on

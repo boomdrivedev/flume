@@ -567,7 +567,6 @@ fn the_fold_gives_a_submission_its_ends_and_their_deliveries() {
         deliveries: vec![],
         answer: None,
         claim: None,
-        noticing: vec![],
     };
     let key = end.of.end_key().to_string();
     events.push(event(
