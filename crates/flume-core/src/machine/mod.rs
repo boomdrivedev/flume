@@ -638,13 +638,9 @@ impl Engine {
             return;
         };
         for open in state.effects.values() {
-            match open.act {
-                EffectAct::LaunchFix { number, .. } => self.launch_fix(place, number, None),
-                EffectAct::Tidy => {
-                    let mut tidied = crate::Tidied::default();
-                    self.tidy_place(place, &mut tidied);
-                }
-                _ => {}
+            if open.act == EffectAct::Tidy {
+                let mut tidied = crate::Tidied::default();
+                self.tidy_place(place, &mut tidied);
             }
         }
     }
@@ -661,7 +657,8 @@ impl Engine {
         Some(match act {
             // Each commits as it runs, so the reaction runs it again in
             // the place's task.
-            EffectAct::LaunchFix { .. } | EffectAct::Tidy => return None,
+            EffectAct::Tidy => return None,
+            EffectAct::LaunchFix { number, .. } => self.run_launch_fix(&state, key, number),
             EffectAct::Submit { .. } => self.run_submit(&state, key),
             EffectAct::Make => self.run_make(&state, key),
             EffectAct::Start { identity, .. } => {
@@ -821,7 +818,7 @@ impl Engine {
 /// Whether the effect `act` commits as it runs, so its reaction runs it
 /// again in the place's task: a make, a fix's launch, a tidy and a submit.
 fn runs_in_task(act: &EffectAct) -> bool {
-    matches!(act, EffectAct::LaunchFix { .. } | EffectAct::Tidy)
+    matches!(act, EffectAct::Tidy)
 }
 
 /// The answer of `request` once its state stands, as the engine reads it.

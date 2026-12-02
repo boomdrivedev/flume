@@ -1501,6 +1501,19 @@ pub(crate) mod tests {
         history: std::sync::Arc<flume_fakes::FakeHistory>,
     }
 
+    /// Runs each side effect a place begins at once, and concludes it
+    /// there, as flume host runs it beside the place's task: the units run
+    /// each act to its end in one thread.
+    pub(crate) struct AtOnce;
+
+    impl crate::Effects for AtOnce {
+        fn begun(&self, engine: &crate::Engine, place: &flume_seams::PlaceId, key: &str) {
+            if let Some(outcome) = engine.run_effect(place, key) {
+                engine.conclude(place, outcome);
+            }
+        }
+    }
+
     impl World {
         pub(crate) fn new() -> World {
             use flume_fakes::*;
@@ -1578,6 +1591,7 @@ pub(crate) mod tests {
                 },
             )
             .with_telemetry(self.telemetry.clone())
+            .with_effects(std::sync::Arc::new(AtOnce))
         }
 
         /// The place `fix--<name>` launched with a brief holding

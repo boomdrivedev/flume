@@ -597,7 +597,7 @@ impl Engine {
                     let mut facts = vec![decided(Some(found.said.clone()))];
                     let (number, planned) = plan(held, &found, limit, now, &place_of).facts();
                     facts.extend(planned);
-                    return (number.map(|number| After::Fix(number, found)), facts);
+                    return (number.map(After::Fix), facts);
                 }
                 return (None, vec![decided(Some(format!("{cause}: {words}")))]);
             }
@@ -618,7 +618,7 @@ impl Engine {
             Some(After::Back(target, words)) => {
                 self.start_stage(id, target, Some(words));
             }
-            Some(After::Fix(number, found)) => self.launch_fix(id, number, Some(&found)),
+            Some(After::Fix(number)) => self.launch_fix(id, number),
             None => {}
         }
         true
@@ -932,11 +932,10 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
 }
 
 /// What follows a verdict's write: the place's fix round started at a
-/// stage with the words, or a base place's fix launched by its number for
-/// what found it (112, 203).
+/// stage with the words, or a base place's fix launched by its number.
 enum After {
     Back(usize, String),
-    Fix(u32, Found),
+    Fix(u32),
 }
 
 /// The merge queue's answer to flume's submit as the place's own, in the

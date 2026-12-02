@@ -23,6 +23,7 @@
 //! decides, and the merge queue's words (I6).
 
 use crate::launch::and_list;
+use crate::machine::Outcome;
 use crate::{Commit, Engine};
 use flume_seams::*;
 
@@ -78,6 +79,7 @@ impl Found {
             Verdict::Conflict { files, words } => Some(Found {
                 cause: FixCause::Conflicted {
                     submission: submission.into(),
+                    onto: onto.cloned(),
                 },
                 said: format!("the submission conflicted with its base: {words}"),
                 brief: brief(&conflicted_line(place, onto, files), words),
@@ -107,7 +109,7 @@ impl Found {
                     _ => Found::forecast(place, head, onto, &[], ""),
                 }
             }
-            FixCause::Failed { submission } | FixCause::Conflicted { submission } => {
+            FixCause::Failed { submission } | FixCause::Conflicted { submission, .. } => {
                 let verdict = match (&held.submission.verdict, cause) {
                     (Some(verdict @ Verdict::Failed { .. }), FixCause::Failed { .. })
                     | (Some(verdict @ Verdict::Conflict { .. }), FixCause::Conflicted { .. }) => {
@@ -121,7 +123,11 @@ impl Found {
                         words: String::new(),
                     },
                 };
-                Found::submission(place, submission, &verdict, None).unwrap_or_else(|| Found {
+                let onto = match cause {
+                    FixCause::Conflicted { onto, .. } => onto.as_ref(),
+                    _ => None,
+                };
+                Found::submission(place, submission, &verdict, onto).unwrap_or_else(|| Found {
                     cause: cause.clone(),
                     said: String::new(),
                     brief: String::new(),
@@ -304,35 +310,60 @@ impl Engine {
             .map(|held| held.place.id)
     }
 
-    /// Launches the base place `base`'s fix `number`, written live onto
-    /// it, inside the settle, as `wake.rs` launches a role's run: of the
-    /// identity its launch resolved, on its branch, named as written, in
-    /// its stream at its priority, serving the intent its launch named,
-    /// delivering to its recipients, with its stall bound and nothing else
-    /// of its own, its brief what `found` found, or what the base place
-    /// holds of its cause where none is given. A launch refused because
-    /// the fix's place now stands takes that place as the fix; any other
-    /// refusal is held on the fix with its words, counting toward the
-    /// bound, and the base place waits on its caller with them (3, 4, 43,
-    /// 70, 143, 147, 203; core.28).
-    pub(crate) fn launch_fix(&self, base: &PlaceId, number: u32, found: Option<&Found>) {
-        let Some(read) = self.held(base) else {
+    /// Launches the base place's fix `number`, as the effect begun for it
+    /// beside the base place's task, its conclusion recording it launched
+    /// or refused; where none is begun, as for a fix written live by a
+    /// command that died before its launch, one is begun now.
+    pub(crate) fn launch_fix(&self, base: &PlaceId, number: u32) {
+        let Some(held) = self.held(base) else {
             return;
         };
-        let held = read;
-        let place = &held.place;
-        let (Some(fixes_as), Some(fix)) = (
-            &place.materials.fixes_as,
-            held.fixes.iter().find(|fix| fix.number == number),
-        ) else {
+        let Some(fix) = held.fixes.iter().find(|fix| fix.number == number) else {
             return;
         };
         if fix.ended != FixEnded::Live {
             return;
         }
-        let found = found
-            .cloned()
-            .unwrap_or_else(|| Found::again(&held, &fix.cause));
+        let open = held
+            .effects
+            .iter()
+            .find(|(_, effect)| {
+                matches!(effect.act, EffectAct::LaunchFix { number: begun, .. } if begun == number)
+            })
+            .map(|(key, _)| key.clone());
+        let key = match open {
+            Some(key) => Some(key),
+            None => self.begin(
+                base,
+                EffectAct::LaunchFix {
+                    number,
+                    name: fix.name.clone(),
+                },
+                vec![],
+            ),
+        };
+        if let Some(key) = key {
+            self.dispatch(base, &key);
+        }
+    }
+
+    /// The launch `key` of the base place `held`'s fix `number`, run beside
+    /// its task, committing nothing of it: a place of the kind its kind
+    /// names for fixes, on its branch, in the fix's own task, its brief what
+    /// the base place holds of its cause; `FixLaunched`, also where a launch
+    /// refused because the fix's place now stands takes that place as the
+    /// fix; otherwise `FixRefused` with the launch's words, counting toward
+    /// the bound, the base place waiting on its caller with them.
+    pub(crate) fn run_launch_fix(&self, held: &HeldState, key: &str, number: u32) -> Outcome {
+        let place = &held.place;
+        let base = &place.id;
+        let (Some(fixes_as), Some(fix)) = (
+            &place.materials.fixes_as,
+            held.fixes.iter().find(|fix| fix.number == number),
+        ) else {
+            return Outcome::failed(key, format!("the base place {base} holds no fix {number}"));
+        };
+        let found = Found::again(held, &fix.cause);
         let launch = Launch {
             repository: place.materials.repository.clone(),
             kind: fixes_as.identity.spelled.clone(),
@@ -357,13 +388,6 @@ impl Engine {
             number,
             cause: fix.cause.clone(),
         };
-        let effect = held
-            .effects
-            .iter()
-            .find(|(_, effect)| {
-                matches!(effect.act, EffectAct::LaunchFix { number: begun, .. } if begun == number)
-            })
-            .map(|(key, _)| key.clone());
         let launched = self.make_place(&launch, None, Some(&fix_of), None);
         // A launch refused because the fix's place now stands takes that
         // place as the fix.
@@ -373,34 +397,20 @@ impl Engine {
             Err(reason) => Some(reason),
         };
         let Some(reason) = reason else {
-            if let Some(key) = &effect {
-                self.end_effect(base, key, Commit::of("v1.FixLaunched"), vec![]);
-            }
-            return;
+            return Outcome::of(key, Commit::of("v1.FixLaunched"));
         };
         let identity = fixes_as.identity.spelled.clone();
         let waiting = format!(
             "The fix {number}, {identity}, was not launched: {reason}. {}",
             found.said
         );
-        let refused = Commit::of("v1.FixRefused")
-            .with("number", number)
-            .with("reason", &reason)
-            .with("waiting", waiting);
-        match &effect {
-            Some(key) => {
-                self.end_effect(base, key, refused, vec![]);
-            }
-            None => {
-                self.act_on(base, |held| {
-                    let live = held
-                        .fixes
-                        .iter()
-                        .any(|fix| fix.number == number && fix.ended == FixEnded::Live);
-                    ((), if live { vec![refused] } else { vec![] })
-                });
-            }
-        }
+        Outcome::of(
+            key,
+            Commit::of("v1.FixRefused")
+                .with("number", number)
+                .with("reason", &reason)
+                .with("waiting", waiting),
+        )
     }
 
     /// A fix written live onto the base place `id` whose place does not
@@ -413,7 +423,7 @@ impl Engine {
             return false;
         };
         if self.fix_standing(id, fix.number).is_none() {
-            self.launch_fix(id, fix.number, None);
+            self.launch_fix(id, fix.number);
         }
         true
     }
@@ -559,7 +569,8 @@ mod tests {
         assert_eq!(
             found.cause,
             FixCause::Conflicted {
-                submission: "7".into()
+                submission: "7".into(),
+                onto: Some(Revision::new("c0ffee")),
             }
         );
     }

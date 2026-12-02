@@ -246,8 +246,8 @@ impl Engine {
             facts.extend(planned);
             (number, facts)
         });
-        if let (Some(Some(number)), Some(found)) = (number, &found) {
-            self.launch_fix(id, number, Some(found));
+        if let (Some(Some(number)), Some(_)) = (number, &found) {
+            self.launch_fix(id, number);
         }
     }
 

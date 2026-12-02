@@ -476,9 +476,20 @@ pub struct ForecastHeld {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FixCause {
-    Forecast { head: Revision, onto: Revision },
-    Failed { submission: String },
-    Conflicted { submission: String },
+    Forecast {
+        head: Revision,
+        onto: Revision,
+    },
+    Failed {
+        submission: String,
+    },
+    /// A conflicting submission, and the base's revision the merge queue
+    /// tested it against, where it named one.
+    Conflicted {
+        submission: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        onto: Option<Revision>,
+    },
 }
 
 /// How a base place's fix ended, as its own settle wrote it onto its base

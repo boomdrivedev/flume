@@ -5325,6 +5325,7 @@ fn base_with_fixes() -> HeldState {
             3,
             FixCause::Conflicted {
                 submission: "42".into(),
+                onto: None,
             },
             FixEnded::Refused {
                 reason: "the branch mend/spring-3 already exists".into(),
@@ -5376,6 +5377,7 @@ fn a_fix_of_its_base_place_with_its_recipients() {
         },
         FixCause::Conflicted {
             submission: "42".into(),
+            onto: Some(Revision::new("c0ffee")),
         },
     ] {
         round_trips(FixOf {

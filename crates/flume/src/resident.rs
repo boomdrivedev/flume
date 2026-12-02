@@ -1276,6 +1276,20 @@ mod tests {
         let (first, second) = tokio::join!(round(&core, &lanes, None), round(&core, &lanes, None));
         assert!(first.refusal().is_none(), "the first round: {first:?}");
         assert!(second.refusal().is_none(), "the second round: {second:?}");
+        // The fix's launch runs beside the base place's task, as its
+        // reaction to the launch's beginning gives it.
+        lanes.changed(&spring.0);
+        for _ in 0..100 {
+            let launched = world
+                .engine
+                .every_place()
+                .iter()
+                .any(|held| held.place.fix_of.is_some());
+            if launched {
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
         stop.cancel();
         tasks.close();
         tasks.wait().await;

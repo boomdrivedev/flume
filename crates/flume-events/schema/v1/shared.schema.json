@@ -1102,6 +1102,9 @@
             "submission": {
               "type": "string",
               "maxLength": 300
+            },
+            "onto": {
+              "$ref": "#/$defs/revision"
             }
           }
         }

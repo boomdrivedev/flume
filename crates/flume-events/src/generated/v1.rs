@@ -1167,7 +1167,11 @@ pub enum FixCause {
     #[serde(rename = "failed")]
     Failed { submission: ::std::string::String },
     #[serde(rename = "conflicted")]
-    Conflicted { submission: ::std::string::String },
+    Conflicted {
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        onto: ::std::option::Option<Revision>,
+        submission: ::std::string::String,
+    },
 }
 ///A base place's fix ended: landed or dropped, and what the base place now waits on.
 #[derive(
@@ -4659,6 +4663,12 @@ impl ::livestore_schema::SchemaType for FixCause {
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("is", ::livestore_schema::value_schema::literal("conflicted")),
+                (
+                    "onto",
+                    <::std::option::Option<
+                        Revision,
+                    > as ::livestore_schema::SchemaType>::schema(),
+                ),
                 (
                     "submission",
                     <::std::string::String as ::livestore_schema::SchemaType>::schema(),

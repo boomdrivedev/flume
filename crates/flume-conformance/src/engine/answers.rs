@@ -696,6 +696,7 @@ fn place_status() -> PlaceStatus {
             number: 1,
             cause: FixCause::Conflicted {
                 submission: "40".into(),
+                onto: None,
             },
         }),
         statechart: None,
