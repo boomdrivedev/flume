@@ -750,6 +750,7 @@ impl Engine {
         // A readiness an act began beside the task goes on, where it
         // passed, with what follows it, here in the place's task.
         let opened = matches!(act, Some(EffectAct::OpenBranch { .. }));
+        let undone = matches!(act, Some(EffectAct::CloseBranch { .. }));
         let made = matches!(act, Some(EffectAct::Make));
         let closed = match &act {
             Some(EffectAct::Close {
@@ -779,6 +780,17 @@ impl Engine {
         // A base place whose branch the merge queue would not open never
         // stood: it is removed.
         if ended && failed && opened {
+            self.remove_place(place);
+        }
+        // An undo's close of a base place's branch, run again after a
+        // restart, ends the undo: the place is removed once no effect of
+        // it is open, closed or kept, as the undo that began it removes it.
+        if ended
+            && undone
+            && self
+                .held(place)
+                .is_some_and(|state| state.effects.is_empty())
+        {
             self.remove_place(place);
         }
         // A submit the merge queue decided at once acts on its outcome, and

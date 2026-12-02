@@ -253,6 +253,12 @@ fn a_stops_close_beside_the_task(_: &()) -> Outcome {
         json!({ "is": "stop" }),
         "the request it serves"
     );
+    ensure_eq!(close["start"], json!(1), "the start it closes");
+    let agent = World::identity("fix", "one", "code", 1);
+    ensure!(
+        world.terminal.state(&agent) != AgentState::Stopped,
+        "the agent was closed before its close ran"
+    );
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Begun),
@@ -263,6 +269,10 @@ fn a_stops_close_beside_the_task(_: &()) -> Outcome {
         "the stop was answered while its close ran"
     );
     run_beside(&engine, &id, &effect)?;
+    ensure!(
+        world.terminal.state(&agent) == AgentState::Stopped,
+        "the agent stands once its close was concluded"
+    );
     ensure_eq!(
         world.stage_state(&id, "code"),
         Some(StageState::Stopped),
@@ -606,7 +616,18 @@ fn a_launchs_materials(_: &()) -> Outcome {
         "the place's folder holds no material {digest}"
     );
     let held = world.held(&id).ok_or("no place")?;
-    let prompt = held.place.materials.kind.stages[0].prompt.clone();
+    let prompts: Vec<(String, String)> = held
+        .place
+        .materials
+        .kind
+        .stages
+        .iter()
+        .map(|stage| (stage.name.clone(), stage.prompt.clone()))
+        .collect();
+    ensure!(
+        !prompts.is_empty() && prompts.iter().all(|(_, prompt)| !prompt.is_empty()),
+        "the kind's prompts: {prompts:?}"
+    );
     let mut every = vec![];
     for event in &events {
         texts(&event.json(), &mut every);
@@ -615,10 +636,12 @@ fn a_launchs_materials(_: &()) -> Outcome {
         every.iter().all(|text| !text.contains(&id.0)),
         "an event holds the location {id}"
     );
-    ensure!(
-        prompt.len() < 8 || every.iter().all(|text| !text.contains(&prompt)),
-        "an event holds the kind's prompt"
-    );
+    for (stage, prompt) in &prompts {
+        ensure!(
+            every.iter().all(|text| !text.contains(prompt.as_str())),
+            "an event holds the prompt of the stage {stage}"
+        );
+    }
     Ok(())
 }
 
@@ -684,13 +707,14 @@ fn requests_refused(_: &()) -> Outcome {
     // is over and it is tidied.
     let store = world.store_id(&id);
     let n = std::cell::Cell::new(20);
-    let refuses = |request: Request, why: &str| -> Outcome {
+    let refused_for = |request: Request, why: &str| -> Result<String, String> {
         let before = world.drive.names(&store).len();
         n.set(n.get() + 1);
         let answer = world.answered(world.engine.ask(&asked(n.get(), request)));
         let reason = answer
             .refusal()
-            .ok_or_else(|| format!("{why}: taken: {answer:?}"))?;
+            .ok_or_else(|| format!("{why}: taken: {answer:?}"))?
+            .to_string();
         ensure!(reason.contains(why), "the refusal's words: {reason}");
         let names = world.drive.names(&store);
         ensure_eq!(
@@ -701,8 +725,10 @@ fn requests_refused(_: &()) -> Outcome {
                 &names[before.min(names.len())..]
             )
         );
-        Ok(())
+        Ok(reason)
     };
+    let refuses =
+        |request: Request, why: &str| -> Outcome { refused_for(request, why).map(|_| ()) };
     refuses(
         Request::Retry {
             place: id.clone(),
@@ -715,8 +741,8 @@ fn requests_refused(_: &()) -> Outcome {
     )?;
     refuses(Request::Resume { place: id.clone() }, "")?;
     // A retry of the stage whose agent has begun is refused by its act's
-    // guard, which commits nothing it read.
-    refuses(
+    // guard, naming the agent and its stop, and commits nothing it read.
+    let working = refused_for(
         Request::Retry {
             place: id.clone(),
             target: Retry::Current,
@@ -726,6 +752,15 @@ fn requests_refused(_: &()) -> Outcome {
         },
         "has begun",
     )?;
+    let agent = World::identity("fix", "one", "code", 1).to_string();
+    ensure!(
+        working.contains(&agent),
+        "the refusal names not the agent {agent}: {working}"
+    );
+    ensure!(
+        working.contains(&format!("flume stop {id}")),
+        "the refusal names not the agent's stop: {working}"
+    );
     // A tidy of a place whose work is not over takes no transition: it
     // names the place not over, and commits nothing.
     let before = world.drive.names(&store).len();
@@ -1287,8 +1322,23 @@ fn a_restart_while_a_readiness_runs(_: &()) -> Outcome {
     let engine = world.host_engine();
     let (place, effect) = launched_to_its_readiness(&engine)?;
     let store = world.store_id(&place);
+    // flume stops after the place seam ran the readiness and before it
+    // was committed run.
+    world
+        .drive
+        .refuse_next_named("v1.ReadinessRan", "flume host stopped");
+    let ran = engine
+        .run_effect(&place, &effect)
+        .ok_or("the readiness gave no outcome")?;
+    ensure!(!engine.conclude(&place, ran), "the readiness was concluded");
+    ensure_eq!(world.place.log.count("ready"), 1, "readiness runs before");
     ensure_eq!(world.terminal.log.count("open"), 0, "agents opened before");
     run_again_once(&world, &place, &store, &effect, "v1.ReadinessRan")?;
+    ensure_eq!(
+        world.place.log.count("ready"),
+        2,
+        "readiness runs, run again once"
+    );
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
     ensure!(
         world
@@ -1311,7 +1361,22 @@ fn a_restart_while_an_agent_closes(_: &()) -> Outcome {
         .refuse_next_named("v1.AgentClosed", "flume host stopped");
     world.engine.stop(&id, true);
     let key = open_effect(&world, &id, |act| matches!(act, EffectAct::Close { .. }))?;
-    run_again_once(&world, &id, &store, &key, "v1.AgentClosed")
+    let agent = World::identity("fix", "one", "code", 1);
+    ensure_eq!(world.terminal.log.count("close"), 1, "closes before");
+    ensure_eq!(
+        world.terminal.state(&agent),
+        AgentState::Stopped,
+        "the agent its first run closed"
+    );
+    run_again_once(&world, &id, &store, &key, "v1.AgentClosed")?;
+    // Run again, the terminal took the agent its first run closed as
+    // closed.
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        2,
+        "closes, run again once"
+    );
+    Ok(())
 }
 
 fn a_restart_while_words_are_handed(_: &()) -> Outcome {
@@ -1365,7 +1430,16 @@ fn a_restart_while_an_outcome_is_confirmed(_: &()) -> Outcome {
         .decide(REPOSITORY, "fix/one", flume_fakes::Plan::Land);
     world.settle(&id);
     let key = open_effect(&world, &id, |act| matches!(act, EffectAct::Confirm { .. }))?;
-    run_again_once(&world, &id, &store, &key, "v1.OutcomeConfirmed")
+    ensure_eq!(world.queue.log.count("confirm"), 1, "confirms before");
+    run_again_once(&world, &id, &store, &key, "v1.OutcomeConfirmed")?;
+    // Run again, the merge queue's own record took the confirm its first
+    // run made.
+    ensure_eq!(
+        world.queue.log.count("confirm"),
+        2,
+        "confirms, run again once"
+    );
+    Ok(())
 }
 
 fn a_restart_while_clues_show(_: &()) -> Outcome {
@@ -1408,7 +1482,15 @@ fn a_restart_while_a_branch_opens(_: &()) -> Outcome {
         matches!(act, EffectAct::OpenBranch { .. })
     })?;
     let store = world.store_id(&id);
+    ensure_eq!(world.queue.log.count("open"), 1, "opens before");
+    ensure!(
+        world.git.branch_exists(REPOSITORY, "train/spring"),
+        "the branch its first run opened"
+    );
     run_again_once(&world, &id, &store, &key, "v1.BranchOpened")?;
+    // Run again, the merge queue refused the open since the branch
+    // stands, and the branch was taken as made.
+    ensure_eq!(world.queue.log.count("open"), 2, "opens, run again once");
     ensure_eq!(
         world.held(&id).map(|held| held.phase),
         Some(Phase::Live),
@@ -1438,6 +1520,8 @@ fn a_restart_while_a_branch_closes(_: &()) -> Outcome {
         world.held(&id).is_some_and(|held| held.effects.is_empty()),
         "the launch began an effect"
     );
+    // The undo's close begins and the merge queue closes the branch, and
+    // flume stops before the branch closed was committed.
     world
         .drive
         .refuse_next_named("v1.BranchClosed", "flume host stopped");
@@ -1446,15 +1530,19 @@ fn a_restart_while_a_branch_closes(_: &()) -> Outcome {
     let key = open_effect(&world, &id, |act| {
         matches!(act, EffectAct::CloseBranch { .. })
     })?;
-    world.drive_place(&id);
-    let closed: Vec<Value> = world
-        .drive
-        .events(&store)?
-        .iter()
-        .filter(|event| event.name() == "v1.BranchClosed" && event.json()["effect"] == json!(key))
-        .map(Event::json)
-        .collect();
-    ensure_eq!(closed.len(), 1, "the close begun before the restart, ended");
+    ensure_eq!(world.queue.log.count("close"), 1, "closes before");
+    // flume host restarts while the close is open, and its reaction runs
+    // it again.
+    run_again_once(&world, &id, &store, &key, "v1.BranchClosed")?;
+    ensure_eq!(
+        world.queue.log.count("close"),
+        2,
+        format!(
+            "closes, run again once: {:?} {:?}",
+            world.queue.log.calls(),
+            world.drive.names(&store)
+        )
+    );
     ensure!(world.held(&id).is_none(), "the place once undone");
     let names = world.drive.names(&store);
     let begun = names.iter().filter(|n| **n == "v1.EffectBegun").count();
@@ -1814,6 +1902,10 @@ fn a_refused_place_before_a_good_one(_: &()) -> Outcome {
         reason.contains(&world.store_id(&first)),
         "the refusal names not the first place: {reason}"
     );
+    ensure!(
+        reason.contains("its folder cannot be written"),
+        "the refusal gives not the store's words: {reason}"
+    );
     let opens = world.terminal.log.count("open");
     let retried = world.answered(world.engine.retry(&second, Retry::Current, None, false));
     ensure!(
@@ -1829,48 +1921,64 @@ fn a_refused_place_before_a_good_one(_: &()) -> Outcome {
 }
 
 fn a_place_set_up_by_its_events(_: &()) -> Outcome {
-    let world = World::new();
-    let id = World::id("fix", "set");
-    let mut held = crate::scenario::sample_held(&id, REPOSITORY);
-    held.phase = Phase::Making {
-        by: "launch".into(),
+    // A launch over the fakes, its place read by the core once made and
+    // before anything that follows its make is committed.
+    let launched = World::new();
+    let engine = launched.host_engine();
+    let answer = engine.launch(&launch("fix", "set", Some("mend it")));
+    let flume_core::Answer::Awaiting {
+        place: id, effect, ..
+    } = answer
+    else {
+        return Err(format!("the launch did not await its make: {answer:?}"));
     };
-    let store_id = digest_of(id.0.as_bytes())[..32].to_string();
-    held.trace = Some(TraceHeld {
-        trace: store_id.clone(),
-        span: "b7ad6b7169203331".into(),
-        from: 1,
-        ended: None,
-    });
-    held.each_material(&mut |slot| {
-        let _ = world.store.write_material(&store_id, &slot.slot_bytes());
-    });
-    let mut fields = serde_json::Map::new();
-    fields.insert("request".into(), json!(format!("{:032x}", 1)));
-    fields.insert("by".into(), json!("launch"));
-    fields.insert(
-        "record".into(),
-        serde_json::to_value(&held.place).map_err(|why| why.to_string())?,
+    let left: Arc<std::sync::Mutex<Option<HeldState>>> = Arc::default();
+    {
+        let (drive, left, core, id) = (
+            launched.drive.clone(),
+            left.clone(),
+            Arc::new(launched.engine()),
+            id.clone(),
+        );
+        let after_made = move || {
+            *left.lock().expect("the place read") = core.held(&id);
+        };
+        launched
+            .drive
+            .before_next_commit(move || drive.before_next_commit(after_made));
+    }
+    run_beside(&engine, &id, &effect)?;
+    let left = left
+        .lock()
+        .map_err(|why| why.to_string())?
+        .take()
+        .ok_or("the launch's place was never read once made")?;
+    let store = launched.store_id(&id);
+    let events = launched.drive.events(&store)?;
+    let made = events
+        .iter()
+        .position(|event| event.name() == "v1.PlaceMade")
+        .ok_or("the launch made no place")?;
+    let set_up = &events[..=made];
+    ensure_eq!(
+        set_up.iter().map(Event::name).collect::<Vec<_>>(),
+        vec!["v1.LaunchAsked", "v1.EffectBegun", "v1.PlaceMade"],
+        "the launch's events once its place was made"
     );
-    fields.insert("priority".into(), json!(0));
-    fields.insert("stall_after".into(), json!(STALL_AFTER));
-    fields.insert("trace".into(), json!(held.trace));
-    let launch = place_event("v1.LaunchAsked", &store_id, 1, fields)?;
-    let mut begun = serde_json::Map::new();
-    begun.insert("effect".into(), json!({"act": "make", "key": "make/2"}));
-    let make = place_event("v1.EffectBegun", &store_id, 2, begun)?;
-    let mut ended = serde_json::Map::new();
-    ended.insert("effect".into(), json!("make/2"));
-    let made = place_event("v1.PlaceMade", &store_id, 3, ended)?;
-    world.drive.commit(&[launch, make, made])?;
+    // A test sets the place up by those events alone, in a world of its
+    // own, its materials written first.
+    let world = World::new();
+    for digest in launched.store.materials(&store) {
+        let bytes = launched
+            .store
+            .material(&store, &digest)
+            .ok_or_else(|| format!("no material {digest}"))?;
+        world.store.write_material(&store, &bytes)?;
+    }
+    world.drive.commit(set_up)?;
     let read = world.engine().held(&id).ok_or("the core reads no place")?;
     ensure_eq!(read.phase, Phase::Live, "the place's phase");
-    ensure!(read.effects.is_empty(), "an effect open");
-    ensure_eq!(
-        read.place.materials.brief.as_deref(),
-        Some("mend it"),
-        "its brief"
-    );
+    ensure_eq!(read, left, "the place set up by its events");
     Ok(())
 }
 
