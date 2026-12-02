@@ -2004,6 +2004,12 @@ fn a_retry_through_flume_host() {
     host.end_agent(&place, "construct", 1);
     let settled = host.flume(&repository.dir, &["settle", "change--one", "--json"], &[]);
     assert_eq!(settled.code, 0, "{}", settled.text);
+    let lost = held_of(&host, &place);
+    assert_eq!(
+        lost.stages[0].state,
+        StageState::Lost,
+        "construct before the retry"
+    );
     let retried = answered(
         &host.flume(
             &repository.dir,
@@ -2029,11 +2035,21 @@ fn a_retry_through_flume_host() {
         1,
         "{names:?}"
     );
-    let retry = names.iter().position(|name| name == "v1.RetryAsked");
-    let stop = names.iter().position(|name| name == "v1.StopAsked");
-    assert!(
-        stop < retry,
-        "the stop's request before the retry's: {names:?}"
+    // flume host's answer is the core's: the retry's answer as the place
+    // stands, read by a core over the same state.
+    let core = host.with_core(|core| {
+        core.answer_of(&flume_core::Request::Retry {
+            place: PlaceId::new(&place),
+            target: flume_core::Retry::Stage("construct".into()),
+            words: None,
+            force: false,
+            answering: Default::default(),
+        })
+        .to_value()
+    });
+    assert_eq!(
+        retried["acted"]["status"]["stages"], core["acted"]["status"]["stages"],
+        "flume host's answer and the core's"
     );
 }
 

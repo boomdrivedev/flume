@@ -46,6 +46,8 @@ pub struct FakeAgent {
     others: Mutex<Vec<Arc<FakeTerminal>>>,
     state: Mutex<AgentModel>,
     pub log: Log,
+    /// What runs as the seam is next asked for a command, once.
+    at_command: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 #[derive(Default)]
@@ -169,7 +171,14 @@ impl FakeAgent {
             others: Mutex::default(),
             state: Mutex::default(),
             log: Log::default(),
+            at_command: Mutex::default(),
         }
+    }
+
+    /// `then` runs once, as the seam is next asked for an agent's command,
+    /// so a test reads what flume committed before it asked.
+    pub fn at_next_command(&self, then: impl FnOnce() + Send + 'static) {
+        *lock(&self.at_command) = Some(Box::new(then));
     }
 
     /// Its agents may open in `terminal` too, each read in the terminal
@@ -641,6 +650,9 @@ impl Agent for FakeAgent {
         secret: &Secret,
         prompt: &str,
     ) -> AgentCommand {
+        if let Some(then) = lock(&self.at_command).take() {
+            then();
+        }
         self.log.push(match resume {
             Some(session) => format!("command {identity} --resume {session}"),
             None => format!("command {identity}"),

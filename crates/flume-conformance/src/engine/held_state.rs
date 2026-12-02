@@ -7,6 +7,8 @@ use super::statecharts::{one, one_stage, ON_PASSED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
+use serde_json::json;
+use std::sync::{Arc, Mutex};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
@@ -36,7 +38,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_starts_span_before_its_command,
         },
         Scenario {
-            name: "held state: a place's events with a trace, a start's span, a start asking since a time and two open waits read back the same, and one naming none reads with none",
+            name: "held state: a place's events with a trace, a start's span, a start asking since a time and two open waits read back the same, and one naming none reads with none and its own trace",
             cites: &["217", "102"],
             run: the_trace_round_trips,
         },
@@ -183,8 +185,39 @@ fn a_launch_names_the_trace(_: &()) -> Outcome {
 
 fn a_starts_span_before_its_command(_: &()) -> Outcome {
     let world = World::new();
-    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let id = World::id("fix", "one");
+    // As the agent seam is asked for the start's command, the start's
+    // beginning, naming its span, is already in the store.
+    let seen = Arc::new(Mutex::new(None));
+    {
+        let (drive, seen) = (world.drive.clone(), seen.clone());
+        world.agent.at_next_command(move || {
+            let begun = drive.places().ok().and_then(|places| {
+                places.into_iter().find_map(|state| {
+                    let store = state.store_id()?.to_string();
+                    let events = drive.events(&store).ok()?;
+                    events
+                        .iter()
+                        .find(|event| {
+                            event.name() == "v1.EffectBegun"
+                                && event.json()["effect"]["act"] == "start"
+                        })
+                        .map(|event| event.json()["effect"]["span"].clone())
+                })
+            });
+            *seen.lock().unwrap() = Some(begun);
+        });
+    }
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let named = seen
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or("the agent seam was not asked")?;
+    ensure!(
+        named.as_ref().is_some_and(|span| span.is_string()),
+        "the start's beginning named no span before its command: {named:?}"
+    );
     let events = world.drive.events(&world.store_id(&id))?;
     let begun = events
         .iter()
@@ -303,6 +336,24 @@ fn the_trace_round_trips(_: &()) -> Outcome {
             .is_none_or(|start| start.span.is_none() && start.asking_since.is_none()),
         "a place naming no span reads with one"
     );
+    // Its trace is the one its launch's request names, and not the first
+    // place's.
+    let asked = world
+        .drive
+        .events(&world.store_id(&bare))?
+        .iter()
+        .find(|event| event.name() == "v1.LaunchAsked")
+        .map(Event::json)
+        .ok_or("no launch's request")?;
+    ensure_eq!(
+        read.trace.as_ref().map(|trace| json!(trace)),
+        Some(asked["trace"].clone()),
+        "the second place's trace"
+    );
+    ensure!(
+        read.trace != held.trace,
+        "the second place reads the first's trace"
+    );
     Ok(())
 }
 
@@ -335,6 +386,18 @@ fn a_wait_opened_and_ended(_: &()) -> Outcome {
             .count(),
         1,
         "the events opening the wait"
+    );
+    let opened = world
+        .drive
+        .events(&world.store_id(&id))?
+        .iter()
+        .find(|event| event.name() == "v1.WaitOpened" && event.json()["span"] == wait.span.as_str())
+        .map(Event::json)
+        .ok_or("no event opened the wait")?;
+    ensure_eq!(
+        opened["on"],
+        json!("caller"),
+        "whom the wait's opening names"
     );
     let retried = world.answered(
         world

@@ -63,7 +63,7 @@ Each start SHALL name its span in the event that begins it, before its agent's c
 #### Scenario: The trace round trips
 
 - **WHEN** a place's events with a trace, a start's span, a start asking since a time and two open waits are committed to the fake drive store and the place is read back
-- **THEN** it reads the same, and a place whose events name none of them reads with none (core.16)
+- **THEN** it reads the same, and a place whose events name no start's span, no asking and no wait reads with none of them and with the trace its own launch's request names (core.16)
 
 #### Scenario: A wait opened and ended
 
