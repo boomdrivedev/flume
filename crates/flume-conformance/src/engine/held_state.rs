@@ -3,6 +3,7 @@
 //! events, the trace and each wait as events, and acts decided in turn
 //! (each-place-is-a-state-machine-built-from-its-events).
 
+use super::repeating_stages::GROUPS;
 use super::statecharts::{one, one_stage, ON_PASSED};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -51,6 +52,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "held state: a statechart place whose stage recorded its sessions, read by an engine built anew after a restart, settles from the same engine state, starting no session twice and performing no effect already proven",
             cites: &["74", "76", "176"],
             run: a_restart_between_two_settles,
+        },
+        Scenario {
+            name: "held state: a change@2 place, its kind no statechart, settled across a restart while its code stage repeats, runs its next repetition, verify and its submission as before, holding no statechart and no session and ticked never",
+            cites: &["21", "140", "177", "S77"],
+            run: a_change_2_place_across_the_release,
         },
     ]
 }
@@ -452,5 +458,87 @@ fn a_restart_between_two_settles(_: &()) -> Outcome {
         "each session's starts"
     );
     ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
+    Ok(())
+}
+
+fn a_change_2_place_across_the_release(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    launched(
+        &world
+            .engine
+            .launch(&launch("change@2", "plan", Some("plan it"))),
+    )?;
+    let id = World::id("change", "plan");
+    world.settle(&id);
+    world.tick_groups("change/plan", "plan", GROUPS, 0);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code's first repetition"
+    );
+    // Its held state names none of a statechart's fields, and reads back
+    // the same.
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    let mut json = serde_json::to_value(&held).map_err(|error| error.to_string())?;
+    let document = json.as_object_mut().ok_or("the held state is no object")?;
+    ensure!(
+        !document.contains_key("chart"),
+        "the held state writes a chart"
+    );
+    let stages = document
+        .get_mut("stages")
+        .and_then(|stages| stages.as_array_mut())
+        .ok_or("the held state has no stages")?;
+    for stage in stages.iter_mut() {
+        let stage = stage.as_object_mut().ok_or("a stage is no object")?;
+        ensure!(!stage.contains_key("session"), "a stage writes a session");
+    }
+    let mut read: HeldState = serde_json::from_value(json).map_err(|error| error.to_string())?;
+    read.place.id = held.place.id.clone();
+    ensure_eq!(read, held, "the held state written before, read back");
+    world.host.restart();
+    as_before(&world, &id, "after its launch")?;
+    world.tick_groups("change/plan", "plan", GROUPS, 2);
+    world.engine().settle(Some(&id));
+    as_before(&world, &id, "after group 1")?;
+    let group = world.held(&id).ok_or("the place holds no state")?.stages[1]
+        .start
+        .clone()
+        .and_then(|start| start.group)
+        .and_then(|group| group.value().number.clone());
+    ensure_eq!(
+        group,
+        Some("2".to_string()),
+        "code's next repetition's group"
+    );
+    world.tick_groups("change/plan", "plan", GROUPS, 5);
+    world.engine().settle(Some(&id));
+    as_before(&world, &id, "after every group")?;
+    ensure_eq!(
+        world.stage_state(&id, "verify"),
+        Some(StageState::Begun),
+        "verify"
+    );
+    super::settling::archive(&world, "plan");
+    world.engine().settle(Some(&id));
+    as_before(&world, &id, "after verify")?;
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    Ok(())
+}
+
+fn as_before(world: &World, id: &PlaceId, when: &str) -> Outcome {
+    let held = world.held(id).ok_or("the place holds no state")?;
+    ensure!(held.chart.is_none(), "{when}: the place holds a statechart");
+    ensure!(
+        held.stages.iter().all(|stage| stage.session.is_none()),
+        "{when}: a stage holds a session"
+    );
+    ensure_eq!(
+        world.kinds.log.count("read_statechart"),
+        0,
+        format!("{when}: statecharts read back")
+    );
     Ok(())
 }

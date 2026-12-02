@@ -87,6 +87,24 @@ flume host SHALL react to each change of a place's tables, its own commits and t
 - **WHEN** a test commits an event of a place to the store of a running flume host from outside its acts
 - **THEN** flume host reacts to that place once, and to no other
 
+### Requirement: A readiness and a hand run beside the place's task
+
+flume host SHALL run a readiness that a launch or a retry begins, and a hand of words to an agent, beside the place's task, and the place's task SHALL decide the place's other requests and outcomes meanwhile. The readiness's conclusion SHALL start the stage, or a statechart place's first tick, unless a stop, a hold or another start reached the stage meanwhile (`flume-host-decides-each-places-events-in-turn`).
+
+#### Scenario: A hold while a launch's readiness runs
+
+- **WHEN** a hold of a launched place's first stage is asked of flume host while the launch's readiness runs beside the place's task
+- **THEN** the hold is taken at once, the first stage holds once the readiness is concluded, no agent opens, and the launch is answered then
+
+### Requirement: A side effect that commits as it runs is run again in its place's task
+
+A side effect that commits as it runs, a make, a fix's launch, a tidy or a submit, SHALL be run again after a restart by the place's reaction in the place's task, and SHALL give no outcome where it is run beside the task (`flume-host-decides-each-places-events-in-turn`).
+
+#### Scenario: A submit open after a restart
+
+- **WHEN** flume host restarts after the merge queue took a place's submission and before its outcome was committed
+- **THEN** the place's reaction runs the submit again in its task, the submit run beside the task commits nothing, and the submission taken is committed once
+
 ### Requirement: Two acts on one place are decided in turn
 
 flume host SHALL decide each request and each outcome of a place against every event of the place committed before it, one at a time. Two acts on one place SHALL leave it as one of them would, and SHALL never give a stage two agents (`flume-host-decides-each-places-events-in-turn`).

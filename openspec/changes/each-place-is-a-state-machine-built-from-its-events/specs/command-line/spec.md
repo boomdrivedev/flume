@@ -46,12 +46,21 @@ flume host's socket SHALL take `{"ask":"store"}`, answer one `{"document": ...}`
 
 ### Requirement: flume host takes each command's act on its socket
 
-flume host's socket SHALL take `{"ask":"act"}` with a command's act as the command line parsed it, the request's id, the folder the command ran in and the variables the command reads. It SHALL run the act in the place's task, answer one `{"document": <answer>}` line once the act's answer stands, and close the connection (`each-command-of-flume-asks-flume-host`).
+flume host's socket SHALL take `{"ask":"act"}` with a command's act as the command line parsed it, the request's id, the folder the command ran in and the variables the command reads. It SHALL answer one `{"document": <answer>}` line once the act's answer stands, where the act awaits a side effect it began once that effect is concluded and what follows it ran, and close the connection (`each-command-of-flume-asks-flume-host`).
 
 #### Scenario: A retry through the socket
 
 - **WHEN** a lost stage's `flume retry` runs on a scratch host whose `flume host` runs
 - **THEN** flume host answers the core's answer, the command prints it, and the store holds the retry's request
+
+### Requirement: An agent's hooks run beside its place's task
+
+flume host SHALL run an act that decides a place's events in the place's task, and a read, a wait, an agent's ack and each hook of an agent but the deliver part's take beside every task, waking the place's task after an ack or a hook, so no hook waits behind its place's task (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
+
+#### Scenario: A message while the agent's hooks go over the socket
+
+- **WHEN** `flume message` asks flume host to hand words to an agent of the Claude Code profile, whose hooks ask flume host while the words are handed
+- **THEN** each hook is answered while the message's hand runs, and the message is answered once the agent took the words
 
 ### Requirement: A command refuses where no flume host answers
 
