@@ -1,5 +1,9 @@
 //! `flume host`, the host's resident: the one process of flume's that runs
-//! between its commands, started by the host's service manager. It keeps
+//! between its commands, which alone opens flume's store and takes each
+//! command's act. The host's service manager runs it where the host's
+//! settings say `[host] managed = true`; on a bare install the first
+//! command that finds none starts it (`the-service-manager-starts-each-resident`,
+//! `each-command-of-flume-asks-flume-host`). It keeps
 //! watch over the host: each of its settles is a watch's settle of the
 //! places where something is pending, which writes the host's watch, so
 //! flume runs attended while it runs. It learns of a change in a merge
@@ -919,9 +923,21 @@ mod tests {
         );
         let core: Core = {
             let world = world.clone();
-            Arc::new(move || Ok(world.engine()))
+            Arc::new(move || Ok(world.engine().with_tasks()))
         };
         (world, id, core)
+    }
+
+    /// The core `core` as flume host builds it over `lanes`: each other
+    /// place's make and open in that place's own task.
+    fn in_lanes(core: &Core, lanes: &Arc<Lanes>) -> Core {
+        let in_task = InTask::new();
+        let built: Core = {
+            let (core, in_task) = (core.clone(), in_task.clone());
+            Arc::new(move || core().map(|core| core.with_elsewhere(in_task.clone())))
+        };
+        in_task.bind(&built, lanes);
+        built
     }
 
     /// The request `n` of a stop of the place, or a retry of its stage.
@@ -969,15 +985,19 @@ mod tests {
     async fn a_stop_and_a_retry_at_once_leave_one_agent() {
         // place-machine, "A stop and a retry at once": a stop and a retry
         // of a place whose stage was lost, asked of flume host's task for
-        // the place at once over the core, leave it as the one after the
-        // other in some order leaves it, with at most one agent opened.
+        // the place at once over the core as flume host builds it, the
+        // retry's readiness running beside the task while the stop is
+        // decided, leave it as the one after the other in some order
+        // leaves it, with at most one agent opened.
         let mut alone = vec![];
         for stop_first in [true, false] {
             let (world, id, core) = lost_code();
             let opens = world.terminal.log.count("open");
             let engine = core().expect("the core");
             engine.ask(&request(1, &id, stop_first));
+            world.drive_place(&id);
             engine.ask(&request(2, &id, !stop_first));
+            world.drive_place(&id);
             alone.push(stands(&world, &id, opens));
         }
         for retry_first in [false, true] {
@@ -990,6 +1010,7 @@ mod tests {
                 tasks.clone(),
                 stop.child_token(),
             ));
+            let core = in_lanes(&core, &lanes);
             let ask = |n: u32, stopping: bool| {
                 let (core, request) = (core.clone(), request(n, &id, stopping));
                 lanes.on_place(
@@ -1006,9 +1027,13 @@ mod tests {
             } else {
                 tokio::join!(stopped, retried);
             }
+            // The work the asks sent the place's task runs before the
+            // readiness left open beside it is concluded.
+            lanes.on_place(id.0.clone(), Box::new(|| Value::Null)).await;
             stop.cancel();
             tasks.close();
             tasks.wait().await;
+            world.drive_place(&id);
             let at_once = stands(&world, &id, opens);
 
             assert!(
@@ -1036,7 +1061,7 @@ mod tests {
         world.queue.log.clear();
         let core: Core = {
             let world = world.clone();
-            Arc::new(move || Ok(world.engine()))
+            Arc::new(move || Ok(world.engine().with_tasks()))
         };
         let tasks = TaskTracker::new();
         let stop = CancellationToken::new();
@@ -1045,6 +1070,8 @@ mod tests {
             tasks.clone(),
             stop.child_token(),
         ));
+        // As flume host builds its core: a fix is made in its own task.
+        let core = in_lanes(&core, &lanes);
         let (first, second) = tokio::join!(round(&core, &lanes, None), round(&core, &lanes, None));
         assert!(first.refusal().is_none(), "the first round: {first:?}");
         assert!(second.refusal().is_none(), "the second round: {second:?}");

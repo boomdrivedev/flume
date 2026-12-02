@@ -68,7 +68,7 @@ Each start SHALL name its span in the event that begins it, before its agent's c
 #### Scenario: A wait opened and ended
 
 - **WHEN** a place waits on its caller over the fakes and the caller then retries
-- **THEN** one event opens the wait with its span and whom it waits on, and a later event ends that span (217)
+- **THEN** one event opens the wait with its span, whom it waits on, its move, its stage and since when, no event ends that span before the retry, and a later event ends it (217)
 
 ## ADDED Requirements
 

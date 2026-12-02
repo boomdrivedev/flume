@@ -249,6 +249,39 @@ fn the_fake_store_passes_the_store_scenarios() {
 }
 
 #[test]
+fn the_store_scenarios_read_and_write_no_places_state() {
+    // The seam-contracts delta's "The store's operations": each operation
+    // the store seam's scenarios exercise on the fake store, as its log
+    // holds them, is of a place's folder, its materials or a host
+    // document, and none reads or writes a place's state.
+    let of_a_folder_materials_or_the_host = [
+        "made",
+        "write_file",
+        "write_material",
+        "remove",
+        "read_host",
+        "host_version",
+        "write_host",
+        "remove_host",
+    ];
+    let mut operations = 0;
+    for scenario in store::scenarios::<FakeStoreHarness>() {
+        let harness = FakeStoreHarness::default();
+        let _ = (scenario.run)(&harness);
+        for call in harness.store.log.calls() {
+            let operation = call.split_whitespace().next().unwrap_or_default();
+            assert!(
+                of_a_folder_materials_or_the_host.contains(&operation),
+                "{}: the operation {call}",
+                scenario.name
+            );
+            operations += 1;
+        }
+    }
+    assert!(operations > 0, "the scenarios exercised no operation");
+}
+
+#[test]
 fn the_fake_history_passes_the_history_scenarios() {
     pass_all(
         "history",

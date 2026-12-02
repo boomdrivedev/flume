@@ -1133,6 +1133,19 @@ fn an_answer_not_taken_lets_its_claim_go(_: &()) -> Outcome {
     let (id, _) = asks_ops(&world, None)?;
     world.host.advance(10 * 60);
     world.terminal.set_state(&construct(1), AgentState::Working);
+    // The words typed to the agent kept open, as the terminal's log holds
+    // them.
+    let typed = || {
+        let to = format!("send {}", construct(1));
+        world
+            .terminal
+            .log
+            .calls()
+            .iter()
+            .filter(|call| **call == to)
+            .count()
+    };
+    let sent = typed();
     let reason = refused(&world.answered(world.engine.retry_answering(
         &id,
         Retry::Stage("construct".into()),
@@ -1144,6 +1157,7 @@ fn an_answer_not_taken_lets_its_claim_go(_: &()) -> Outcome {
         reason.contains("nothing was typed"),
         "the refusal says not that nothing was typed: {reason}"
     );
+    ensure_eq!(typed(), sent, "the words typed to the agent kept open");
     ensure_eq!(claim_on(&world, &id)?, None, "the claim once refused");
     ensure_eq!(
         answer_on(&world, &id, &construct_key(0))?,

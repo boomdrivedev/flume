@@ -401,9 +401,23 @@ fn a_wait_opened_and_ended(_: &()) -> Outcome {
         .map(Event::json)
         .ok_or("no event opened the wait")?;
     ensure_eq!(
-        opened["on"],
-        json!("caller"),
-        "whom the wait's opening names"
+        (
+            &opened["on"],
+            &opened["move"],
+            &opened["stage"],
+            &opened["since"]
+        ),
+        (
+            &json!("caller"),
+            &json!(wait.for_move),
+            &json!(wait.stage),
+            &json!(wait.since)
+        ),
+        "whom the wait's opening names, its move, its stage and since when"
+    );
+    ensure!(
+        !named("v1.WaitEnded")?.contains(&wait.span),
+        "the wait ended before the caller retried"
     );
     let retried = world.answered(
         world
