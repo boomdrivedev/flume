@@ -10,6 +10,7 @@ mod agent;
 mod change;
 mod drive;
 mod fold;
+pub mod forms;
 mod held;
 mod history;
 mod host;

@@ -340,11 +340,11 @@ mod tests {
 
     fn holds(work: bool, lock: bool) -> Phase {
         over(Some(Kept::Holds {
-            holds: Holds {
+            holds: Material::new(Holds {
                 uncommitted: if work { vec!["a.rs".into()] } else { vec![] },
                 untracked: vec![],
                 lock: lock.then(|| "index.lock".into()),
-            },
+            }),
         }))
     }
 
@@ -355,10 +355,10 @@ mod tests {
             words: "line\n".repeat(40),
         }));
         let untracked = over(Some(Kept::Holds {
-            holds: Holds {
+            holds: Material::new(Holds {
                 untracked: vec!["scratch.txt".into()],
                 ..Holds::default()
-            },
+            }),
         }));
         let rows = [
             (teardown, Some("kept by release")),

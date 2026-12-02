@@ -491,7 +491,7 @@ fn forecast_of(
             Forecast::Conflict {
                 head,
                 onto,
-                files,
+                files: files.into(),
                 with,
                 words,
             }
@@ -1528,7 +1528,7 @@ mod tests {
             Forecast::Conflict {
                 head: Revision::new("aaa111"),
                 onto: Revision::new("c0ffee"),
-                files: vec!["README.md".into()],
+                files: vec!["README.md".into()].into(),
                 with: vec![],
                 words: "would conflict: README.md with main\n\nThe files contested: README.md.\nThe base's revision the merge queue tested against: c0ffee.".into(),
             }
@@ -1553,7 +1553,7 @@ mod tests {
         else {
             panic!("no conflict read");
         };
-        assert_eq!(files, vec!["README.md", "src/lib.rs"]);
+        assert_eq!(*files, vec!["README.md", "src/lib.rs"]);
         assert_eq!(with, vec!["#7 (unit/x)", "#9 (unit/y)"]);
         assert!(
             words.starts_with(

@@ -16,7 +16,7 @@
       "$ref": "shared.schema.json#/$defs/time"
     },
     "verdict": {
-      "description": "The merge queue's verdict, as flume's Verdict writes it."
+      "$ref": "shared.schema.json#/$defs/verdict"
     },
     "waiting": {
       "$ref": "shared.schema.json#/$defs/words"
@@ -28,18 +28,19 @@
       "lease": null,
       "at": "2026-11-30T09:40:00Z",
       "verdict": {
-        "landed": {
-          "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
-          "place_removed": false,
-          "branch_removed": false
-        }
+        "is": "landed",
+        "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+        "place_removed": false,
+        "branch_removed": false
       }
     },
     {
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
       "at": "2026-11-30T09:40:00Z",
-      "verdict": "withdrawn",
+      "verdict": {
+        "is": "withdrawn"
+      },
       "waiting": "the merge queue withdrew the submission"
     }
   ]

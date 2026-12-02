@@ -459,10 +459,10 @@ fn landed_and_dropped_places_left_out_unless_every_place_is_asked(_: &()) -> Out
             Phase::Over {
                 over: Over::Dropped,
                 kept: Some(Kept::Holds {
-                    holds: Holds {
+                    holds: Material::new(Holds {
                         untracked: vec!["scratch.txt".into()],
                         ..Holds::default()
-                    },
+                    }),
                 }),
             },
         ),

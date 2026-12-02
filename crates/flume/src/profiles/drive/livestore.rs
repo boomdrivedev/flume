@@ -591,7 +591,11 @@ fn place_statements(event: &Event, log: Seq) -> Made {
             }
         }
         "v1.LaunchAsked" => {
-            let launched: Launched = serde_json::from_value(args.clone()).map_err(invalid)?;
+            // Its record as flume's types read it, the event's row as
+            // version 1 writes it.
+            let mut held = args.clone();
+            flume_seams::forms::event_to_held(name, &mut held);
+            let launched: Launched = serde_json::from_value(held).map_err(invalid)?;
             let location = launched
                 .record
                 .get("location")

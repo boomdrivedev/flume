@@ -197,7 +197,7 @@
               "$ref": "#/$defs/digest"
             },
             "cause": {
-              "description": "Why flume launched the fix, as flume's FixCause writes it."
+              "$ref": "#/$defs/fix_cause"
             },
             "launched": {
               "$ref": "#/$defs/seconds"
@@ -227,7 +227,7 @@
               "$ref": "#/$defs/digest"
             },
             "cause": {
-              "description": "Why flume launched the fix, as flume's FixCause writes it."
+              "$ref": "#/$defs/fix_cause"
             },
             "launched": {
               "$ref": "#/$defs/seconds"
@@ -254,7 +254,7 @@
               "$ref": "#/$defs/digest"
             },
             "cause": {
-              "description": "Why flume launched the fix, as flume's FixCause writes it."
+              "$ref": "#/$defs/fix_cause"
             },
             "launched": {
               "$ref": "#/$defs/seconds"
@@ -284,7 +284,7 @@
               "$ref": "#/$defs/digest"
             },
             "cause": {
-              "description": "Why flume launched the fix, as flume's FixCause writes it."
+              "$ref": "#/$defs/fix_cause"
             },
             "launched": {
               "$ref": "#/$defs/seconds"
@@ -1025,7 +1025,7 @@
               "minimum": 0
             },
             "verdict": {
-              "description": "The merge queue's outcome, as flume's Verdict writes it."
+              "$ref": "#/$defs/verdict"
             },
             "read_at": {
               "$ref": "#/$defs/seconds"
@@ -1096,7 +1096,7 @@
               "const": "over"
             },
             "over": {
-              "description": "Why the work is over, as flume's Over writes it."
+              "$ref": "#/$defs/over_end"
             },
             "read_at": {
               "$ref": "#/$defs/seconds"
@@ -1118,6 +1118,55 @@
         }
       ]
     },
+    "fix_cause": {
+      "description": "Why flume launched a base place's fix: a forecast conflict at the head and the base's revision, or the merge queue's failed or conflicting submission by its id.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "head", "onto"],
+          "properties": {
+            "is": {
+              "const": "forecast"
+            },
+            "head": {
+              "$ref": "#/$defs/revision"
+            },
+            "onto": {
+              "$ref": "#/$defs/revision"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "submission"],
+          "properties": {
+            "is": {
+              "const": "failed"
+            },
+            "submission": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "submission"],
+          "properties": {
+            "is": {
+              "const": "conflicted"
+            },
+            "submission": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        }
+      ]
+    },
     "fix_of": {
       "type": "object",
       "additionalProperties": false,
@@ -1132,9 +1181,73 @@
           "minimum": 0
         },
         "cause": {
-          "description": "Why the fix was launched, as flume's FixCause writes it."
+          "$ref": "#/$defs/fix_cause"
         }
       }
+    },
+    "forecast": {
+      "description": "The merge queue's forecast of a branch onto its base, by what it is: clear at the head and the base's revision; in conflict there, with the files contested as a material, each entry ahead it meets and the merge queue's words; or not formed, and why.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "head", "onto"],
+          "properties": {
+            "is": {
+              "const": "clear"
+            },
+            "head": {
+              "$ref": "#/$defs/revision"
+            },
+            "onto": {
+              "$ref": "#/$defs/revision"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "head", "onto", "files", "words"],
+          "properties": {
+            "is": {
+              "const": "conflict"
+            },
+            "head": {
+              "$ref": "#/$defs/revision"
+            },
+            "onto": {
+              "$ref": "#/$defs/revision"
+            },
+            "files": {
+              "$ref": "#/$defs/digest"
+            },
+            "with": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "maxItems": 1000
+            },
+            "words": {
+              "$ref": "#/$defs/words"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "reason"],
+          "properties": {
+            "is": {
+              "const": "could_not_read"
+            },
+            "reason": {
+              "$ref": "#/$defs/words"
+            }
+          }
+        }
+      ]
     },
     "forecast_held": {
       "type": "object",
@@ -1146,7 +1259,7 @@
           "$ref": "#/$defs/seconds"
         },
         "forecast": {
-          "description": "The forecast, as flume's Forecast writes it."
+          "$ref": "#/$defs/forecast"
         }
       }
     },
@@ -1354,6 +1467,88 @@
         }
       ]
     },
+    "kept": {
+      "description": "Why flume kept a place whose work is over: what its checkouts hold, as a material; a teardown step that failed and its words; an agent still live; its checkouts unreadable, and why; or a process of the host running its conversation.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "holds"],
+          "properties": {
+            "is": {
+              "const": "holds"
+            },
+            "holds": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "step", "words"],
+          "properties": {
+            "is": {
+              "const": "teardown"
+            },
+            "step": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "words": {
+              "$ref": "#/$defs/words"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "identity"],
+          "properties": {
+            "is": {
+              "const": "agent_live"
+            },
+            "identity": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is", "reason"],
+          "properties": {
+            "is": {
+              "const": "unreadable"
+            },
+            "reason": {
+              "$ref": "#/$defs/words"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["is"],
+          "properties": {
+            "is": {
+              "const": "session_runs"
+            },
+            "processes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/live_process"
+              },
+              "maxItems": 1000
+            },
+            "unread": {
+              "$ref": "#/$defs/words"
+            }
+          }
+        }
+      ]
+    },
     "kind_named": {
       "type": "object",
       "additionalProperties": false,
@@ -1541,6 +1736,20 @@
       "description": "Why a place's work is over.",
       "type": "string",
       "enum": ["landed", "dropped", "done"]
+    },
+    "over_end": {
+      "description": "Why a place's work is over, in its end: landed, dropped or done, and the commit it landed at.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["is"],
+      "properties": {
+        "is": {
+          "$ref": "#/$defs/over"
+        },
+        "commit": {
+          "$ref": "#/$defs/revision"
+        }
+      }
     },
     "passed_over": {
       "type": "object",
@@ -2584,74 +2793,6 @@
         }
       }
     },
-    "submission_held": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "A landing kind's submission as the place holds it.",
-      "required": [
-        "due",
-        "submits",
-        "send_backs",
-        "id",
-        "verdict",
-        "waiting",
-        "waiting_since",
-        "unread"
-      ],
-      "properties": {
-        "due": {
-          "type": "boolean"
-        },
-        "submits": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "submitting": {
-          "type": "boolean"
-        },
-        "send_backs": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "id": {
-          "type": ["string", "null"],
-          "maxLength": 300
-        },
-        "request": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "before": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "verdict": {
-          "description": "The last outcome flume collected, or its refusal at submit, as flume's Verdict writes it, or null."
-        },
-        "waiting": {
-          "type": ["string", "null"],
-          "maxLength": 100000
-        },
-        "waiting_since": {
-          "type": ["integer", "null"],
-          "minimum": 0
-        },
-        "unread": {
-          "type": ["string", "null"],
-          "maxLength": 100000
-        },
-        "passed_over": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/passed_over"
-          },
-          "maxItems": 100
-        },
-        "landing_refused": {
-          "type": "boolean"
-        }
-      }
-    },
     "time": {
       "description": "A moment, in RFC 3339 in UTC.",
       "type": "string",
@@ -2791,6 +2932,36 @@
         },
         "mode": {
           "$ref": "#/$defs/mode_began"
+        }
+      }
+    },
+    "verdict": {
+      "description": "The merge queue's verdict on a submission: what it is, landed, failed, in conflict with its base, withdrawn or refused, and the facts it holds: the commit it landed at and whether the place and its branch were removed, the files contested as a material, the merge queue's words of a failure or a conflict, and the reason of a refusal.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["is"],
+      "properties": {
+        "is": {
+          "type": "string",
+          "enum": ["landed", "failed", "conflict", "withdrawn", "refused"]
+        },
+        "commit": {
+          "$ref": "#/$defs/revision"
+        },
+        "place_removed": {
+          "type": "boolean"
+        },
+        "branch_removed": {
+          "type": "boolean"
+        },
+        "files": {
+          "$ref": "#/$defs/digest"
+        },
+        "words": {
+          "$ref": "#/$defs/words"
+        },
+        "reason": {
+          "$ref": "#/$defs/words"
         }
       }
     },

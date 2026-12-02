@@ -16,7 +16,7 @@
       "$ref": "shared.schema.json#/$defs/time"
     },
     "kept": {
-      "description": "Why the place is kept, as flume's Kept writes it."
+      "$ref": "shared.schema.json#/$defs/kept"
     }
   },
   "examples": [
@@ -25,9 +25,8 @@
       "lease": null,
       "at": "2026-11-30T09:40:00Z",
       "kept": {
-        "agent_live": {
-          "identity": "fix--store-drives/code/1"
-        }
+        "is": "agent_live",
+        "identity": "fix--store-drives/code/1"
       }
     }
   ]

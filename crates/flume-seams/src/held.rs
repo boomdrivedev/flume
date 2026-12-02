@@ -1765,8 +1765,9 @@ impl Over {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kept {
+    /// What the place holds, a material, since no event holds a path.
     Holds {
-        holds: Holds,
+        holds: Material<Holds>,
     },
     Teardown {
         step: String,

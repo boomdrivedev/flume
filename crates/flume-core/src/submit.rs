@@ -959,7 +959,10 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
                 "{words}\n\nThe files contested: {}.\nThe base's revision the merge queue tested against: {base}.",
                 files.join(", ")
             );
-            Verdict::Conflict { files, words }
+            Verdict::Conflict {
+                files: files.into(),
+                words,
+            }
         }
     })
 }

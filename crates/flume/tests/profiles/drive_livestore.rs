@@ -106,17 +106,33 @@ impl DriveStoreHarness for Harness {
         let mut held = self.drive.lock().expect("the store");
         let drive = held.take().expect("the store is open");
         self.runtime.block_on(close(drive));
-        *held = Some(
-            self.runtime
+        // The closed store let its lock go; a process another test forks
+        // holds the lock's descriptor until it runs its program, so the
+        // store is opened again within 2 seconds.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let opened = loop {
+            match self
+                .runtime
                 .block_on(open(&self.state, &self.tasks, CancellationToken::new()))
-                .expect("the store opens again"),
-        );
+            {
+                Err(why) if why.contains("another leader") && std::time::Instant::now() < until => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                opened => break opened,
+            }
+        };
+        *held = Some(opened.expect("the store opens again"));
     }
 }
 
 impl Drop for Harness {
     fn drop(&mut self) {
-        if let Some(drive) = self.drive.lock().expect("the store").take() {
+        let held = self
+            .drive
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(drive) = held {
             if let Ok(drive) = Arc::try_unwrap(drive) {
                 self.runtime.block_on(drive.close());
             }

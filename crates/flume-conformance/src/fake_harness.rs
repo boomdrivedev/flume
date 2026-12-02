@@ -1192,7 +1192,7 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
             Forecast::Conflict {
                 head,
                 onto: moved.clone(),
-                files: vec![file.into()],
+                files: vec![file.into()].into(),
                 with: vec![],
                 words: format!("would conflict: {file} with {base}"),
             },

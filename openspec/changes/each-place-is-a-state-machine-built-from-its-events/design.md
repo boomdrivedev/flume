@@ -115,6 +115,8 @@ Each event holds only its own facts: what was asked, what began, what an effect 
 
 Each event's file gives at least one example, and `shared.schema.json` gives the place's id, a time, a lease, a digest of 64 hexadecimal digits, a request's id, an effect's key, a repository by `owner/name` or id, a stage's state in status's words and why work is over.
 
+Every field of version 1 has a closed schema. Five of flume's own enums are written in a form of version 1's own: the merge queue's verdict and forecast, why a fix was launched, why work is over in an end, and why a place is kept. Each is an object whose field `is` names what it is beside the facts it holds: a `oneOf` tagged by `is` where each of its kinds holds a fact, and one object with `is` and each kind's facts beside it where a kind holds none, since weir's generator writes no type for a kind that holds only its tag. A place's event is made in that form from flume's types by `flume_seams::forms`, and meaning reads it back, so status and the other answers keep the form they give today. The files a conflict contests and what a kept place's checkouts hold are materials, so no event holds a path (`a-tools-store-holds-no-repository-content`).
+
 Alternatives: one generic event for requests, one for outcomes and one for readings, each a `oneOf`. It reads less well to the cloud, whose console names an event by what happened, and it gives one permission to what a planner and a host write. One event for each field that changes, which is the compare step's grain and says no act.
 
 ### 4. The machine, in `flume-core`

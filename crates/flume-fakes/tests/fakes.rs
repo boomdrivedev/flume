@@ -1296,7 +1296,7 @@ fn the_fake_merge_queue_scripts_a_forecast() {
     let conflict = Forecast::Conflict {
         head: head.clone(),
         onto: base.clone(),
-        files: vec!["README.md".into()],
+        files: vec!["README.md".into()].into(),
         with: vec!["#7".into()],
         words: "would conflict: README.md with #7".into(),
     };

@@ -210,11 +210,11 @@ fn place_status() -> PlaceStatus {
                 commit: Revision::new("c9"),
             },
             kept: Some(Kept::Holds {
-                holds: Holds {
+                holds: Material::new(Holds {
                     uncommitted: vec!["a.rs".into()],
                     untracked: vec!["b.txt".into()],
                     lock: Some("locked".into()),
-                },
+                }),
             }),
         },
         readiness: Readiness {
@@ -659,7 +659,7 @@ fn place_status() -> PlaceStatus {
             forecast: Forecast::Conflict {
                 head: Revision::new("aaa111"),
                 onto: Revision::new("c0ffee"),
-                files: vec!["README.md".into()],
+                files: vec!["README.md".into()].into(),
                 with: vec!["#7".into()],
                 words: "would conflict: README.md with #7".into(),
             },

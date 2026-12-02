@@ -1,7 +1,7 @@
 //! The merge queue seam's answers (99, 101, 117, 125, 126, 133, 9), and
 //! the branches it opens and closes for base places (205, 206).
 
-use crate::Revision;
+use crate::{Material, Revision};
 use serde::{Deserialize, Serialize};
 
 /// The outcome of a submission as an answer reports it (117, 133).
@@ -20,9 +20,9 @@ pub enum Verdict {
         words: String,
     },
     /// The submission conflicted with its base, naming the files
-    /// contested (112).
+    /// contested, a material, since no event holds a path (112).
     Conflict {
-        files: Vec<String>,
+        files: Material<Vec<String>>,
         words: String,
     },
     Withdrawn,
@@ -299,13 +299,13 @@ pub enum Forecast {
     /// The head merges onto the base's revision `onto` and every entry
     /// ahead of it.
     Clear { head: Revision, onto: Revision },
-    /// It does not: the files contested, the base's revision, each entry
-    /// ahead it meets, none where it meets the base itself, and the merge
-    /// queue's words.
+    /// It does not: the files contested, a material, since no event
+    /// holds a path; the base's revision, each entry ahead it meets, none
+    /// where it meets the base itself, and the merge queue's words.
     Conflict {
         head: Revision,
         onto: Revision,
-        files: Vec<String>,
+        files: Material<Vec<String>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         with: Vec<String>,
         words: String,

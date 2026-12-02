@@ -1482,7 +1482,7 @@ pub fn forecast_conflict(world: &World, with: &[&str]) -> Result<(Revision, Revi
         Forecast::Conflict {
             head: head.clone(),
             onto: onto.clone(),
-            files: vec!["README.md".into()],
+            files: vec!["README.md".into()].into(),
             with: with.iter().map(|entry| entry.to_string()).collect(),
             words: conflict_words(met, &onto),
         },

@@ -173,7 +173,13 @@ impl Engine {
                     return self.keep(id, Kept::Unreadable { reason }, tidied)
                 }
                 Some(PlaceRead::Live { holds, .. }) if holds.any() => {
-                    return self.keep(id, Kept::Holds { holds }, tidied)
+                    return self.keep(
+                        id,
+                        Kept::Holds {
+                            holds: holds.into(),
+                        },
+                        tidied,
+                    )
                 }
                 _ => {}
             }
@@ -321,7 +327,7 @@ impl Engine {
             }
         }
         if held.any() {
-            return Some(Kept::Holds { holds: held });
+            return Some(Kept::Holds { holds: held.into() });
         }
         match seam.remove_checkouts(
             &place.materials.location,

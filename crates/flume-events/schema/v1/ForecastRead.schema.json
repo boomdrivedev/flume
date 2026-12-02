@@ -27,10 +27,9 @@
       "forecast": {
         "at": 1764495720,
         "forecast": {
-          "clear": {
-            "head": "9fceb02d0ae598e95dc970b74767f19372d61af8",
-            "onto": "1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f"
-          }
+          "is": "clear",
+          "head": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+          "onto": "1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f"
         }
       }
     }

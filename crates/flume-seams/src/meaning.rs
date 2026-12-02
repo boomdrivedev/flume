@@ -36,7 +36,11 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             "phase",
             json!({ "over": { "over": over(&e.over, e.commit.as_ref()), "kept": null } }),
         )],
-        E::PlaceKept(e) => vec![Op::set(Part::Place("phase"), &["over", "kept"], &e.kept)],
+        E::PlaceKept(e) => vec![Op::set(
+            Part::Place("phase"),
+            &["over", "kept"],
+            held_form("v1.PlaceKept", "kept", &e.kept),
+        )],
         E::PlaceTidied(e) => {
             let mut ops = vec![place(
                 "phase",
@@ -323,7 +327,7 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             ops
         }
         E::PlaceStalled(e) => {
-            let mut ops = end(&e.end);
+            let mut ops = end(held_form("v1.PlaceStalled", "end", &e.end));
             ops.push(Op::set(Part::Place("waiting"), &["stalled"], true));
             if e.lapsed {
                 ops.push(Op::set_where(
@@ -377,12 +381,15 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
         E::SubmissionDecided(e) => {
             let mut ops = vec![
                 submission(&["landing_refused"], false),
-                submission(&["verdict"], &e.verdict),
+                submission(
+                    &["verdict"],
+                    held_form("v1.SubmissionDecided", "verdict", &e.verdict),
+                ),
                 Op::SubmissionWaiting {
                     waiting: e.waiting.as_ref().map(words),
                 },
             ];
-            if e.verdict.get("landed").is_some() {
+            if matches!(e.verdict.is, flume_events::v1::VerdictIs::Landed) {
                 ops.push(submission(&["due"], false));
             }
             ops
@@ -391,7 +398,10 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
         E::SubmissionWaits(e) => vec![Op::SubmissionWaiting {
             waiting: e.waiting.as_ref().map(words),
         }],
-        E::ForecastRead(e) => vec![place("forecast", &e.forecast)],
+        E::ForecastRead(e) => vec![place(
+            "forecast",
+            held_form("v1.ForecastRead", "forecast", &e.forecast),
+        )],
         E::FixRefused(e) => vec![
             fix(e.number, &["ended"], "refused"),
             fix(e.number, &["reason"], &e.reason),
@@ -476,7 +486,7 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
         E::RoleUnwoken(e) => vec![place("unwoken", &e.unwoken)],
         E::ChartTicked(e) => chart_ticked(e),
         E::ChartWordsRead(e) => vec![Op::set(Part::Place("chart"), &["words"], &e.words)],
-        E::EndRecorded(e) => end(&e.end),
+        E::EndRecorded(e) => end(held_form("v1.EndRecorded", "end", &e.end)),
         E::TraceEnded(_) => vec![Op::set(Part::Place("trace"), &["ended"], at)],
         E::WaitingRead(e) => {
             let mut ops = vec![place("waiting", &e.waiting)];
@@ -574,7 +584,13 @@ fn fix(number: i64, field: &[&str], value: impl Serialize) -> Op {
 }
 
 /// The step recording the end `end` by its key, where it reads as one.
-fn end(end: &impl Serialize) -> Vec<Op> {
+/// The field `key` of the event `event`, as version 1 writes it, in the
+/// form flume's types read ([`crate::forms`]).
+fn held_form(event: &str, key: &str, value: impl Serialize) -> Value {
+    crate::forms::to_held(event, key, value)
+}
+
+fn end(end: impl Serialize) -> Vec<Op> {
     serde_json::from_value(to_json(end))
         .map(|end| vec![Op::End { end: Box::new(end) }])
         .unwrap_or_default()
@@ -705,7 +721,11 @@ fn effect_begun(e: &flume_events::v1::EffectBegun) -> Vec<Op> {
         }
         Some("launch-fix") => match &e.fix {
             Some(fix) => vec![
-                Op::push(Part::Place("fixes"), &[], fix),
+                Op::push(
+                    Part::Place("fixes"),
+                    &[],
+                    held_form("v1.EffectBegun", "fix", fix),
+                ),
                 Op::SubmissionWaiting { waiting: None },
             ],
             None => vec![],

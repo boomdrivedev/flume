@@ -339,7 +339,9 @@ pub(crate) fn held() -> HeldState {
             over: Over::Landed {
                 commit: Revision::new("c9"),
             },
-            kept: Some(Kept::Holds { holds: holds() }),
+            kept: Some(Kept::Holds {
+                holds: holds().into(),
+            }),
         },
         readiness: readiness(),
         stages: vec![StageHeld {
@@ -528,7 +530,7 @@ pub(crate) fn held() -> HeldState {
             request: Some("56".into()),
             before: Some("3".into()),
             verdict: Some(Verdict::Conflict {
-                files: vec!["src/lib.rs".into()],
+                files: vec!["src/lib.rs".into()].into(),
                 words: "conflicts with main".into(),
             }),
             waiting: Some("withdrawn".into()),
@@ -2999,7 +3001,7 @@ fn every_ends_key_round_trips() {
         ),
         (
             submission(Verdict::Conflict {
-                files: vec!["a.rs".into()],
+                files: vec!["a.rs".into()].into(),
                 words: "conflict".into(),
             }),
             "submission/2/conflict",
@@ -4800,7 +4802,7 @@ fn a_submission_and_its_outcomes() {
         },
         Verdict::Failed { words: "x".into() },
         Verdict::Conflict {
-            files: vec!["src/lib.rs".into()],
+            files: vec!["src/lib.rs".into()].into(),
             words: "conflicts".into(),
         },
         Verdict::Withdrawn,
@@ -5585,14 +5587,14 @@ fn a_forecast_clear_in_conflict_or_unread() {
     round_trips(Forecast::Conflict {
         head: Revision::new("aaa111"),
         onto: Revision::new("c0ffee"),
-        files: vec!["README.md".into()],
+        files: vec!["README.md".into()].into(),
         with: vec![],
         words: "would conflict: README.md with main".into(),
     });
     round_trips(Forecast::Conflict {
         head: Revision::new("aaa111"),
         onto: Revision::new("c0ffee"),
-        files: vec!["README.md".into()],
+        files: vec!["README.md".into()].into(),
         with: vec!["#7".into()],
         words: "would conflict: README.md with #7".into(),
     });
@@ -5660,7 +5662,7 @@ fn base_with_fixes() -> HeldState {
         forecast: Forecast::Conflict {
             head: Revision::new("aaa111"),
             onto: Revision::new("c0ffee"),
-            files: vec!["README.md".into()],
+            files: vec!["README.md".into()].into(),
             with: vec![],
             words: "would conflict: README.md with main".into(),
         },

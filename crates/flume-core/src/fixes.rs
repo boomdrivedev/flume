@@ -117,7 +117,7 @@ impl Found {
                         words: String::new(),
                     },
                     _ => Verdict::Conflict {
-                        files: vec![],
+                        files: Vec::new().into(),
                         words: String::new(),
                     },
                 };
@@ -513,7 +513,7 @@ mod tests {
     #[test]
     fn a_conflicting_submissions_fix_takes_the_base_in() {
         let verdict = Verdict::Conflict {
-            files: vec!["README.md".into(), "src/lib.rs".into()],
+            files: vec!["README.md".into(), "src/lib.rs".into()].into(),
             words: "README.md conflicts with main".into(),
         };
         let found = Found::submission(&spring(), "7", &verdict, Some(&Revision::new("c0ffee")))

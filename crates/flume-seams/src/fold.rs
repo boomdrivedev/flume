@@ -13,7 +13,7 @@ use crate::{
     ChartHeld, Effect, HeldState, Hold, OpenEffect, Phase, PlaceRecord, Readiness, Seconds,
     StageHeld, StageState, SubmissionHeld, TraceHeld,
 };
-use crate::{EndOf, Event, MaterialSlot, StageEnd};
+use crate::{EndOf, Event, Forecast, ForecastHeld, Kept, MaterialSlot, StageEnd, Verdict};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -36,8 +36,9 @@ pub fn seconds_at(at: &str) -> Option<Seconds> {
 }
 
 /// The event `name` of the place whose id in flume's store is `place`, at
-/// `at`, under no lease, with its own facts `fields`; or why its JSON is no
-/// such event.
+/// `at`, under no lease, with its own facts `fields`, each of flume's enums
+/// among them in version 1's form ([`crate::forms`]); or why its JSON is
+/// no such event.
 pub fn place_event(
     name: &str,
     place: &str,
@@ -45,6 +46,10 @@ pub fn place_event(
     fields: serde_json::Map<String, Value>,
 ) -> Result<Event, String> {
     let mut json = fields;
+    // Each of flume's enums the event holds, in version 1's form.
+    for (key, value) in json.iter_mut() {
+        crate::forms::to_event(name, key, value);
+    }
     json.insert("place".into(), Value::String(place.to_string()));
     json.insert("lease".into(), Value::Null);
     json.insert("at".into(), Value::String(rfc3339(at)));
@@ -159,9 +164,31 @@ impl HeldState {
             }
         }
         for held in &mut self.ends {
-            if let EndOf::Stage { end: stage_end, .. } = &mut held.of {
-                end(stage_end, visit);
+            match &mut held.of {
+                EndOf::Stage { end: stage_end, .. } => end(stage_end, visit),
+                EndOf::Submission {
+                    verdict: Verdict::Conflict { files, .. },
+                    ..
+                } => visit(files),
+                _ => {}
             }
+        }
+        if let Some(Verdict::Conflict { files, .. }) = &mut self.submission.verdict {
+            visit(files);
+        }
+        if let Some(ForecastHeld {
+            forecast: Forecast::Conflict { files, .. },
+            ..
+        }) = &mut self.forecast
+        {
+            visit(files);
+        }
+        if let Phase::Over {
+            kept: Some(Kept::Holds { holds }),
+            ..
+        } = &mut self.phase
+        {
+            visit(holds);
         }
         for fix in &mut self.fixes {
             visit(&mut fix.place);
@@ -210,7 +237,9 @@ impl HeldState {
         let Event::LaunchAsked(_) = event else {
             return None;
         };
-        let asked: LaunchAsked = serde_json::from_value(event.json()).ok()?;
+        let mut json = event.json();
+        crate::forms::event_to_held(event.name(), &mut json);
+        let asked: LaunchAsked = serde_json::from_value(json).ok()?;
         let head: Head = serde_json::from_value(event.json()).ok()?;
         seconds_at(&head.at)?;
         let stages = asked
@@ -320,7 +349,9 @@ impl HeldState {
         serde_json::from_value::<Head>(event.json())
             .map_err(|error| format!("{} cannot be read by the fold: {error}", event.name()))?;
         if let Event::LaunchAsked(_) = event {
-            serde_json::from_value::<LaunchAsked>(event.json())
+            let mut json = event.json();
+            crate::forms::event_to_held(event.name(), &mut json);
+            serde_json::from_value::<LaunchAsked>(json)
                 .map_err(|error| format!("{} cannot be read by the fold: {error}", event.name()))?;
         }
         if let Value::Object(fields) = event.json() {

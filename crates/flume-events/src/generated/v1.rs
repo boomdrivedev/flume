@@ -505,8 +505,7 @@ pub struct AnswerTaken {
 pub enum BaseFix {
     #[serde(rename = "live")]
     Live {
-        ///Why flume launched the fix, as flume's FixCause writes it.
-        cause: ::serde_json::Value,
+        cause: FixCause,
         launched: Seconds,
         name: ::std::string::String,
         number: i64,
@@ -514,8 +513,7 @@ pub enum BaseFix {
     },
     #[serde(rename = "landed")]
     Landed {
-        ///Why flume launched the fix, as flume's FixCause writes it.
-        cause: ::serde_json::Value,
+        cause: FixCause,
         commit: Revision,
         launched: Seconds,
         name: ::std::string::String,
@@ -524,8 +522,7 @@ pub enum BaseFix {
     },
     #[serde(rename = "dropped")]
     Dropped {
-        ///Why flume launched the fix, as flume's FixCause writes it.
-        cause: ::serde_json::Value,
+        cause: FixCause,
         launched: Seconds,
         name: ::std::string::String,
         number: i64,
@@ -533,8 +530,7 @@ pub enum BaseFix {
     },
     #[serde(rename = "refused")]
     Refused {
-        ///Why flume launched the fix, as flume's FixCause writes it.
-        cause: ::serde_json::Value,
+        cause: FixCause,
         launched: Seconds,
         name: ::std::string::String,
         number: i64,
@@ -1123,8 +1119,7 @@ pub enum EndHeld {
         noticing: ::std::vec::Vec<NoticeClaim>,
         read_at: Seconds,
         submit: i64,
-        ///The merge queue's outcome, as flume's Verdict writes it.
-        verdict: ::serde_json::Value,
+        verdict: Verdict,
     },
     #[serde(rename = "stall")]
     Stall {
@@ -1152,8 +1147,7 @@ pub enum EndHeld {
         claim: ::std::option::Option<AnswerClaim>,
         #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
         noticing: ::std::vec::Vec<NoticeClaim>,
-        ///Why the work is over, as flume's Over writes it.
-        over: ::serde_json::Value,
+        over: OverEnd,
         read_at: Seconds,
     },
 }
@@ -1208,6 +1202,17 @@ pub struct FinishAsked {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub stage: ::std::option::Option<::std::string::String>,
 }
+///Why flume launched a base place's fix: a forecast conflict at the head and the base's revision, or the merge queue's failed or conflicting submission by its id.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(tag = "is", deny_unknown_fields)]
+pub enum FixCause {
+    #[serde(rename = "forecast")]
+    Forecast { head: Revision, onto: Revision },
+    #[serde(rename = "failed")]
+    Failed { submission: ::std::string::String },
+    #[serde(rename = "conflicted")]
+    Conflicted { submission: ::std::string::String },
+}
 ///A base place's fix ended: landed or dropped, and what the base place now waits on.
 #[derive(
     ::livestore_schema::Event,
@@ -1258,8 +1263,7 @@ pub struct FixLaunched {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct FixOf {
-    ///Why the fix was launched, as flume's FixCause writes it.
-    pub cause: ::serde_json::Value,
+    pub cause: FixCause,
     pub number: i64,
     pub place: Digest,
 }
@@ -1284,13 +1288,30 @@ pub struct FixRefused {
     pub reason: Words,
     pub waiting: Words,
 }
+///The merge queue's forecast of a branch onto its base, by what it is: clear at the head and the base's revision; in conflict there, with the files contested as a material, each entry ahead it meets and the merge queue's words; or not formed, and why.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(tag = "is", deny_unknown_fields)]
+pub enum Forecast {
+    #[serde(rename = "clear")]
+    Clear { head: Revision, onto: Revision },
+    #[serde(rename = "conflict")]
+    Conflict {
+        files: Digest,
+        head: Revision,
+        onto: Revision,
+        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+        with: ::std::vec::Vec<::std::string::String>,
+        words: Words,
+    },
+    #[serde(rename = "could_not_read")]
+    CouldNotRead { reason: Words },
+}
 ///The newest forecast of a base place's branch, and when.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct ForecastHeld {
     pub at: Seconds,
-    ///The forecast, as flume's Forecast writes it.
-    pub forecast: ::serde_json::Value,
+    pub forecast: Forecast,
 }
 ///What the merge queue forecast of a base place's branch onto its base.
 #[derive(
@@ -1580,6 +1601,26 @@ pub enum IntentKey {
         base: ::std::string::String,
         digest: ::std::string::String,
         repository: ::std::string::String,
+    },
+}
+///Why flume kept a place whose work is over: what its checkouts hold, as a material; a teardown step that failed and its words; an agent still live; its checkouts unreadable, and why; or a process of the host running its conversation.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(tag = "is", deny_unknown_fields)]
+pub enum Kept {
+    #[serde(rename = "holds")]
+    Holds { holds: Digest },
+    #[serde(rename = "teardown")]
+    Teardown { step: ::std::string::String, words: Words },
+    #[serde(rename = "agent_live")]
+    AgentLive { identity: ::std::string::String },
+    #[serde(rename = "unreadable")]
+    Unreadable { reason: Words },
+    #[serde(rename = "session_runs")]
+    SessionRuns {
+        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+        processes: ::std::vec::Vec<LiveProcess>,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        unread: ::std::option::Option<Words>,
     },
 }
 ///The kind a place runs as, by name: its name, version, identity and stages by name in order, none for a statechart kind.
@@ -2054,6 +2095,14 @@ pub enum Over {
     #[serde(rename = "done")]
     Done,
 }
+///Why a place's work is over, in its end: landed, dropped or done, and the commit it landed at.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct OverEnd {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub commit: ::std::option::Option<Revision>,
+    pub is: Over,
+}
 ///A branch the place's inbox passed over, with its words.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -2126,8 +2175,7 @@ impl ::std::convert::From<::std::string::String> for PlaceId {
 #[serde(deny_unknown_fields)]
 pub struct PlaceKept {
     pub at: Time,
-    ///Why the place is kept, as flume's Kept writes it.
-    pub kept: ::serde_json::Value,
+    pub kept: Kept,
     pub lease: Lease,
     pub place: PlaceId,
 }
@@ -3370,8 +3418,7 @@ pub struct SubmissionDecided {
     pub at: Time,
     pub lease: Lease,
     pub place: PlaceId,
-    ///The merge queue's verdict, as flume's Verdict writes it.
-    pub verdict: ::serde_json::Value,
+    pub verdict: Verdict,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub waiting: ::std::option::Option<Words>,
 }
@@ -3390,34 +3437,6 @@ pub struct SubmissionDue {
     pub due: bool,
     pub lease: Lease,
     pub place: PlaceId,
-}
-///A landing kind's submission as the place holds it.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-#[serde(deny_unknown_fields)]
-pub struct SubmissionHeld {
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub before: ::std::option::Option<::std::string::String>,
-    pub due: bool,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub id: ::std::option::Option<::std::string::String>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub landing_refused: ::std::option::Option<bool>,
-    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-    pub passed_over: ::std::vec::Vec<PassedOver>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub request: ::std::option::Option<::std::string::String>,
-    pub send_backs: i64,
-    pub submits: i64,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub submitting: ::std::option::Option<bool>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub unread: ::std::option::Option<::std::string::String>,
-    ///The last outcome flume collected, or its refusal at submit, as flume's Verdict writes it, or null.
-    pub verdict: ::serde_json::Value,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub waiting: ::std::option::Option<::std::string::String>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub waiting_since: ::std::option::Option<i64>,
 }
 ///flume read the place's submission again, and the submissions that passed it over.
 #[derive(
@@ -3633,6 +3652,38 @@ pub struct UnsettledStart {
     pub session: ::std::option::Option<bool>,
     pub stage: ::std::string::String,
     pub start: i64,
+}
+///The merge queue's verdict on a submission: what it is, landed, failed, in conflict with its base, withdrawn or refused, and the facts it holds: the commit it landed at and whether the place and its branch were removed, the files contested as a material, the merge queue's words of a failure or a conflict, and the reason of a refusal.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Verdict {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub branch_removed: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub commit: ::std::option::Option<Revision>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub files: ::std::option::Option<Digest>,
+    pub is: VerdictIs,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub place_removed: ::std::option::Option<bool>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reason: ::std::option::Option<Words>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub words: ::std::option::Option<Words>,
+}
+///`VerdictIs`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum VerdictIs {
+    #[serde(rename = "landed")]
+    Landed,
+    #[serde(rename = "failed")]
+    Failed,
+    #[serde(rename = "conflict")]
+    Conflict,
+    #[serde(rename = "withdrawn")]
+    Withdrawn,
+    #[serde(rename = "refused")]
+    Refused,
 }
 ///A wait of the place ended, by its span.
 #[derive(
@@ -4041,10 +4092,7 @@ impl ::livestore_schema::SchemaType for BaseFix {
         ::livestore_schema::value_schema::union([
             ::livestore_schema::value_schema::struct_([
                 ("ended", ::livestore_schema::value_schema::literal("live")),
-                (
-                    "cause",
-                    <::serde_json::Value as ::livestore_schema::SchemaType>::schema(),
-                ),
+                ("cause", <FixCause as ::livestore_schema::SchemaType>::schema()),
                 ("launched", <Seconds as ::livestore_schema::SchemaType>::schema()),
                 (
                     "name",
@@ -4055,10 +4103,7 @@ impl ::livestore_schema::SchemaType for BaseFix {
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("ended", ::livestore_schema::value_schema::literal("landed")),
-                (
-                    "cause",
-                    <::serde_json::Value as ::livestore_schema::SchemaType>::schema(),
-                ),
+                ("cause", <FixCause as ::livestore_schema::SchemaType>::schema()),
                 ("commit", <Revision as ::livestore_schema::SchemaType>::schema()),
                 ("launched", <Seconds as ::livestore_schema::SchemaType>::schema()),
                 (
@@ -4070,10 +4115,7 @@ impl ::livestore_schema::SchemaType for BaseFix {
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("ended", ::livestore_schema::value_schema::literal("dropped")),
-                (
-                    "cause",
-                    <::serde_json::Value as ::livestore_schema::SchemaType>::schema(),
-                ),
+                ("cause", <FixCause as ::livestore_schema::SchemaType>::schema()),
                 ("launched", <Seconds as ::livestore_schema::SchemaType>::schema()),
                 (
                     "name",
@@ -4084,10 +4126,7 @@ impl ::livestore_schema::SchemaType for BaseFix {
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("ended", ::livestore_schema::value_schema::literal("refused")),
-                (
-                    "cause",
-                    <::serde_json::Value as ::livestore_schema::SchemaType>::schema(),
-                ),
+                ("cause", <FixCause as ::livestore_schema::SchemaType>::schema()),
                 ("launched", <Seconds as ::livestore_schema::SchemaType>::schema()),
                 (
                     "name",
@@ -4652,10 +4691,7 @@ impl ::livestore_schema::SchemaType for EndHeld {
                 ),
                 ("read_at", <Seconds as ::livestore_schema::SchemaType>::schema()),
                 ("submit", <i64 as ::livestore_schema::SchemaType>::schema()),
-                (
-                    "verdict",
-                    <::serde_json::Value as ::livestore_schema::SchemaType>::schema(),
-                ),
+                ("verdict", <Verdict as ::livestore_schema::SchemaType>::schema()),
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("of", ::livestore_schema::value_schema::literal("stall")),
@@ -4719,11 +4755,33 @@ impl ::livestore_schema::SchemaType for EndHeld {
                         NoticeClaim,
                     > as ::livestore_schema::SchemaType>::schema(),
                 ),
-                (
-                    "over",
-                    <::serde_json::Value as ::livestore_schema::SchemaType>::schema(),
-                ),
+                ("over", <OverEnd as ::livestore_schema::SchemaType>::schema()),
                 ("read_at", <Seconds as ::livestore_schema::SchemaType>::schema()),
+            ]),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for FixCause {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::union([
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("forecast")),
+                ("head", <Revision as ::livestore_schema::SchemaType>::schema()),
+                ("onto", <Revision as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("failed")),
+                (
+                    "submission",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("conflicted")),
+                (
+                    "submission",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
             ]),
         ])
     }
@@ -4736,9 +4794,37 @@ impl ::livestore_schema::SchemaType for FixEndedEnded {
 impl ::livestore_schema::SchemaType for FixOf {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
-            ("cause", <::serde_json::Value as ::livestore_schema::SchemaType>::schema()),
+            ("cause", <FixCause as ::livestore_schema::SchemaType>::schema()),
             ("number", <i64 as ::livestore_schema::SchemaType>::schema()),
             ("place", <Digest as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for Forecast {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::union([
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("clear")),
+                ("head", <Revision as ::livestore_schema::SchemaType>::schema()),
+                ("onto", <Revision as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("conflict")),
+                ("files", <Digest as ::livestore_schema::SchemaType>::schema()),
+                ("head", <Revision as ::livestore_schema::SchemaType>::schema()),
+                ("onto", <Revision as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "with",
+                    <::std::vec::Vec<
+                        ::std::string::String,
+                    > as ::livestore_schema::SchemaType>::schema(),
+                ),
+                ("words", <Words as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("could_not_read")),
+                ("reason", <Words as ::livestore_schema::SchemaType>::schema()),
+            ]),
         ])
     }
 }
@@ -4746,10 +4832,7 @@ impl ::livestore_schema::SchemaType for ForecastHeld {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
             ("at", <Seconds as ::livestore_schema::SchemaType>::schema()),
-            (
-                "forecast",
-                <::serde_json::Value as ::livestore_schema::SchemaType>::schema(),
-            ),
+            ("forecast", <Forecast as ::livestore_schema::SchemaType>::schema()),
         ])
     }
 }
@@ -4944,6 +5027,50 @@ impl ::livestore_schema::SchemaType for IntentKey {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for Kept {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::union([
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("holds")),
+                ("holds", <Digest as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("teardown")),
+                (
+                    "step",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+                ("words", <Words as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("agent_live")),
+                (
+                    "identity",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("unreadable")),
+                ("reason", <Words as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("is", ::livestore_schema::value_schema::literal("session_runs")),
+                (
+                    "processes",
+                    <::std::vec::Vec<
+                        LiveProcess,
+                    > as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "unread",
+                    <::std::option::Option<
+                        Words,
+                    > as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
+        ])
+    }
+}
 impl ::livestore_schema::SchemaType for KindNamed {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
@@ -5129,6 +5256,19 @@ impl ::livestore_schema::SchemaType for ObjectHeld {
 impl ::livestore_schema::SchemaType for Over {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::literals(["landed", "dropped", "done"])
+    }
+}
+impl ::livestore_schema::SchemaType for OverEnd {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "commit",
+                <::std::option::Option<
+                    Revision,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            ("is", <Over as ::livestore_schema::SchemaType>::schema()),
+        ])
     }
 }
 impl ::livestore_schema::SchemaType for PassedOver {
@@ -6192,65 +6332,6 @@ impl ::livestore_schema::SchemaType for StreamHeld {
         ])
     }
 }
-impl ::livestore_schema::SchemaType for SubmissionHeld {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::struct_([
-            (
-                "before",
-                <::std::option::Option<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            ("due", <bool as ::livestore_schema::SchemaType>::schema()),
-            (
-                "id",
-                <::std::option::Option<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "landing_refused",
-                <::std::option::Option<bool> as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "passed_over",
-                <::std::vec::Vec<PassedOver> as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "request",
-                <::std::option::Option<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            ("send_backs", <i64 as ::livestore_schema::SchemaType>::schema()),
-            ("submits", <i64 as ::livestore_schema::SchemaType>::schema()),
-            (
-                "submitting",
-                <::std::option::Option<bool> as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "unread",
-                <::std::option::Option<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "verdict",
-                <::serde_json::Value as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "waiting",
-                <::std::option::Option<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "waiting_since",
-                <::std::option::Option<i64> as ::livestore_schema::SchemaType>::schema(),
-            ),
-        ])
-    }
-}
 impl ::livestore_schema::SchemaType for Time {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
@@ -6362,6 +6443,56 @@ impl ::livestore_schema::SchemaType for UnsettledStart {
                 <::std::string::String as ::livestore_schema::SchemaType>::schema(),
             ),
             ("start", <i64 as ::livestore_schema::SchemaType>::schema()),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for Verdict {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "branch_removed",
+                <::std::option::Option<bool> as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "commit",
+                <::std::option::Option<
+                    Revision,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "files",
+                <::std::option::Option<
+                    Digest,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            ("is", <VerdictIs as ::livestore_schema::SchemaType>::schema()),
+            (
+                "place_removed",
+                <::std::option::Option<bool> as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "reason",
+                <::std::option::Option<
+                    Words,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "words",
+                <::std::option::Option<
+                    Words,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for VerdictIs {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals([
+            "landed",
+            "failed",
+            "conflict",
+            "withdrawn",
+            "refused",
         ])
     }
 }

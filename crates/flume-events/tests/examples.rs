@@ -364,3 +364,65 @@ fn the_schema_refuses_what_no_event_may_carry() {
     assert!(!fails("LaunchAsked", &asked).is_empty());
     assert!(serde_json::from_value::<v1::LaunchAsked>(asked).is_err());
 }
+
+#[test]
+fn every_property_of_version_one_has_a_schema_of_its_own() {
+    // each-stores-schema-is-closed-json-schema-one-folder-per-version:
+    // each property names its type, a reference, a union, a constant or
+    // its values, so none takes any JSON at all.
+    fn open(node: &Value, at: &str, found: &mut Vec<String>) {
+        match node {
+            Value::Object(fields) => {
+                if let Some(Value::Object(properties)) = fields.get("properties") {
+                    for (name, property) in properties {
+                        let closed = ["type", "$ref", "oneOf", "anyOf", "allOf", "const", "enum"]
+                            .iter()
+                            .any(|key| property.get(key).is_some());
+                        if !closed {
+                            found.push(format!("{at}/{name}"));
+                        }
+                    }
+                }
+                for (key, value) in fields {
+                    open(value, &format!("{at}/{key}"), found);
+                }
+            }
+            Value::Array(items) => {
+                for (n, item) in items.iter().enumerate() {
+                    open(item, &format!("{at}/{n}"), found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = vec![];
+    for entry in std::fs::read_dir(version_one()).expect("version 1's folder") {
+        let name = entry
+            .expect("a file")
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
+        open(&read(&name), &name, &mut found);
+    }
+    assert_eq!(found, Vec::<String>::new(), "the open properties");
+}
+
+#[test]
+fn a_conflict_names_its_files_by_their_digest_never_by_a_path() {
+    // a-tools-store-holds-no-repository-content: the files a conflict
+    // contests are a material.
+    let mut decided = json!({
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "lease": null,
+        "at": "2026-11-30T09:40:00Z",
+        "verdict": {"is": "conflict", "files": "a".repeat(64), "words": "README.md conflicts"},
+    });
+    assert_eq!(fails("SubmissionDecided", &decided), Vec::<String>::new());
+    decided["verdict"]["files"] = json!(["README.md"]);
+    assert!(!fails("SubmissionDecided", &decided).is_empty());
+    decided["verdict"] = json!({"conflict": {"files": "a".repeat(64), "words": "w"}});
+    assert!(
+        !fails("SubmissionDecided", &decided).is_empty(),
+        "a verdict as flume's answers write it"
+    );
+}
