@@ -41,6 +41,10 @@ impl Engine {
         let Some(start) = held.stages[index].start.clone().filter(|start| start.live) else {
             return false;
         };
+        // An agent whose open runs beside the task is read once it ends.
+        if crate::start::opening(&held, &start.identity) {
+            return false;
+        }
         let Ok(bound) = self.bound(&held.place) else {
             return false;
         };

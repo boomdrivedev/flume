@@ -621,7 +621,12 @@ impl Engine {
         let Some(state) = self.held(place) else {
             return vec![];
         };
-        state.effects.keys().cloned().collect()
+        state
+            .effects
+            .iter()
+            .filter(|(_, open)| !waits(&state, &open.act))
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     /// Runs the open effect `key` of the place again, after a restart,
@@ -638,31 +643,7 @@ impl Engine {
             EffectAct::LaunchFix { number, .. } => self.run_launch_fix(&state, key, number),
             EffectAct::Submit { .. } => self.run_submit(&state, key),
             EffectAct::Make => self.run_make(&state, key),
-            EffectAct::Start { identity, .. } => {
-                let index = state.index_of(&identity)?;
-                let start = state.stages[index].start.clone()?;
-                // A start a live process still opens is that process's to
-                // conclude; one whose opener is gone, as after a restart,
-                // is read here.
-                if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
-                    return None;
-                }
-                let opened =
-                    self.read_agent(place, &start).state != flume_seams::AgentState::Stopped;
-                if opened {
-                    Outcome::of(
-                        key,
-                        Commit::of("v1.AgentStarted")
-                            .of_start(&state, index)
-                            .with("opened", false),
-                    )
-                } else {
-                    Outcome::failed(
-                        key,
-                        format!("flume stopped before the agent {identity} was opened"),
-                    )
-                }
-            }
+            EffectAct::Start { identity, .. } => self.run_start(&state, key, &identity),
             EffectAct::Hand { .. } => {
                 let hand = crate::hand::Hand::of(&act)?;
                 self.run_hand(place, key, &hand)
@@ -751,6 +732,12 @@ impl Engine {
             _ => None,
         };
         let tidied = act.as_ref() == Some(&EffectAct::Tidy);
+        // A start whose agent opened is sent its prompt at once where it
+        // said it started and waits, its receipt read by the settles after
+        // it (6, 37, 38, 46).
+        let opened_agent = matches!(act, Some(EffectAct::Start { .. }))
+            && outcome.commit.name() == "v1.AgentStarted"
+            && outcome.commit.field("opened") == Some(&serde_json::Value::Bool(true));
         let removed = outcome.commit.field("removed") == Some(&serde_json::Value::Bool(true));
         let failure = outcome.failure();
         let then = match act {
@@ -807,6 +794,9 @@ impl Engine {
                 None => self.after_close(place, &stage, start, &serves),
             }
         }
+        if ended && opened_agent {
+            self.deliver(place, None);
+        }
         // A tidy goes on, where it removed the place's worktree and branch,
         // with the place's removal from the tables.
         if ended && tidied && failure.is_none() {
@@ -814,6 +804,25 @@ impl Engine {
         }
         ended
     }
+}
+
+/// Whether the effect `act` of the place `state` waits for another to end
+/// before it runs: a close of an agent whose start is still opening it,
+/// so no close runs before the open it ends.
+fn waits(state: &HeldState, act: &EffectAct) -> bool {
+    let EffectAct::Close { stage, start, .. } = act else {
+        return false;
+    };
+    let identity = state
+        .stages
+        .iter()
+        .find(|held| &held.name == stage)
+        .and_then(|held| held.start.as_ref())
+        .filter(|held| held.n == *start)
+        .map(|held| &held.identity);
+    state.effects.values().any(|open| {
+        matches!(&open.act, EffectAct::Start { identity: opening, .. } if Some(opening) == identity)
+    })
 }
 
 /// The answer of `request` once its state stands, as the engine reads it.

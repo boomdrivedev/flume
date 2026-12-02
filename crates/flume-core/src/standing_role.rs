@@ -191,25 +191,22 @@ impl Engine {
 }
 
 impl Engine {
-    /// Each checkout of the standing role's place `id` moved to its
-    /// base's tip, at a start of its stage that opens an agent, once the
-    /// start has claimed its room and before its agent is opened: the base
+    /// Each checkout of the standing role's place `place` moved to its
+    /// base's tip, at a start of its stage that opens an agent, as the
+    /// start's run beside the place's task opens it: the base
     /// read through the checkout's binding as the wake read it, where its
     /// merge queue's profile says it lives, after flume's own fetch, then
     /// the place seam's move, bound for the place's first repository.
     /// Each outcome is recorded on its checkout in one write: moved, its
     /// revision, where its base was read and when, its last move not made
     /// cleared; or not moved, its revision kept, with when, the tip where
-    /// it was read and the words, and the start goes on. A move over a
-    /// change in the checkout is never forced (9, 126, 193, 213; core.5,
-    /// core.13, core.18). Nothing is read for any other place.
-    pub(crate) fn move_checkouts(&self, id: &PlaceId) {
-        let Some(read) = self.held(id) else {
-            return;
-        };
-        let place = read.place;
+    /// it was read and the words, and the start goes on: `CheckoutsMoved`,
+    /// which the start's conclusion commits, none for any other place. A
+    /// move over a change in the checkout is never forced (9, 126, 193,
+    /// 213; core.5, core.13, core.18).
+    pub(crate) fn checkouts_moved(&self, place: &PlaceRecord) -> Option<Commit> {
         if !place.standing_role() {
-            return;
+            return None;
         }
         let now = self.host.now();
         let seam = self
@@ -269,14 +266,9 @@ impl Engine {
             })
             .collect();
         if moves.is_empty() {
-            return;
+            return None;
         }
-        self.act_on(id, |_| {
-            (
-                (),
-                vec![Commit::of("v1.CheckoutsMoved").with("moves", moves)],
-            )
-        });
+        Some(Commit::of("v1.CheckoutsMoved").with("moves", moves))
     }
 }
 

@@ -695,7 +695,7 @@ fn refusal_in(
             .find(|event| event.name() == "v1.EffectBegun" && event.json()["effect"]["key"] == *key)
             .map(|event| event.json()["effect"].clone())
     };
-    let starts = matches!(act, Act::Retry | Act::Resume);
+    let starts = matches!(act, Act::Retry | Act::Resume | Act::Message);
     for event in after {
         let json = event.json();
         match event.name() {

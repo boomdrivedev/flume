@@ -605,23 +605,6 @@ impl Engine {
         Some(())
     }
 
-    /// Commits the failure of the effect `key` in `words`, with `facts`
-    /// beside it.
-    pub(crate) fn fail(
-        &self,
-        place: &PlaceId,
-        key: &str,
-        words: &str,
-        facts: Vec<Commit>,
-    ) -> Option<()> {
-        self.end_effect(
-            place,
-            key,
-            Commit::of("v1.EffectFailed").with("words", words),
-            facts,
-        )
-    }
-
     /// Keeps `why`, the store's words refusing a commit, for the act to
     /// answer with, and gives them.
     fn refused(&self, why: &str) -> String {

@@ -137,7 +137,8 @@ impl Engine {
                 Some(StartReason::Woken.words()),
                 &|_| Some(vec![]),
             ) {
-                Ok(()) => self.acted(Act::Resume, place),
+                Ok(Some(key)) => self.awaiting(place, &key, Act::Resume),
+                Ok(None) => self.acted(Act::Resume, place),
                 Err(reason) => Answer::refused(reason),
             };
         }
@@ -229,7 +230,8 @@ impl Engine {
             Some(asked(&question, words)),
             &record,
         ) {
-            Ok(()) => self.acted(act, place),
+            Ok(Some(key)) => self.awaiting(place, &key, act),
+            Ok(None) => self.acted(act, place),
             Err(reason) => Answer::refused(reason),
         }
     }
@@ -244,7 +246,8 @@ impl Engine {
             Some(words.to_string()),
             &|_| Some(vec![]),
         ) {
-            Ok(()) => self.acted(Act::Message, place),
+            Ok(Some(key)) => self.awaiting(place, &key, Act::Message),
+            Ok(None) => self.acted(Act::Message, place),
             Err(reason) => Answer::refused(reason),
         }
     }
@@ -264,7 +267,7 @@ impl Engine {
         by: ResumedBy,
         words: Option<String>,
         record: &dyn Fn(&HeldState) -> Option<Vec<Commit>>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<String>, String> {
         let room = self.host.room();
         let order = self.queue().next_order();
         let woken = self
@@ -311,17 +314,13 @@ impl Engine {
             ));
         }
         match self.start_stage(place, index, words) {
-            Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
-                Ok(())
-            }
+            Start::Begun(_, key) => Ok(Some(key)),
+            Start::WaitingForRoom => Ok(None),
             Start::Refused(part) => Err(format!(
                 "the resumed stage's prompt asks for {}, which has nothing to fill it",
                 part.name()
             )),
             Start::AgentLive => Err(format!("an agent of the place {place} is live")),
-            Start::NotOpened(reason) => {
-                Err(format!("the terminal did not open the agent: {reason}"))
-            }
             Start::Unresolved(reason) => Err(reason),
             Start::NoPlace => Err(format!("no place {place} stands on this host")),
         }
@@ -376,7 +375,7 @@ impl Engine {
         match self.resume_stage(&id, index, ResumedBy::Delivery, None, &|held| {
             (held.stages[index].state == StageState::Hibernating).then(Vec::new)
         }) {
-            Ok(()) => Some(id),
+            Ok(_) => Some(id),
             Err(why) => {
                 self.log(&format!(
                     "the run of {address} was not resumed by its delivery: {why}"

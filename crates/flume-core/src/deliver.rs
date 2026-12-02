@@ -353,30 +353,6 @@ impl Engine {
         Some(Begun { identity, received })
     }
 
-    /// The start under `identity` reported never begun at once, the
-    /// terminal having read its program not come up, with what the
-    /// terminal showed then; no prompt is sent (35, 43).
-    pub(crate) fn never_begun_with(&self, id: &PlaceId, identity: &Identity, screen: String) {
-        let Some(read) = self.held(id) else {
-            return;
-        };
-        let held = read;
-        let Some(start) = held
-            .index_of(identity)
-            .and_then(|index| held.stages[index].start.clone())
-        else {
-            return;
-        };
-        let mut end = self.read_out(&held, &start, false);
-        end.screen = Some(screen.into());
-        self.on_start(id, identity, |held, index| {
-            vec![Commit::of("v1.AgentNeverBegun")
-                .of_start(held, index)
-                .with("stopped", false)
-                .with("end", &end)]
-        });
-    }
-
     /// Records a sending at `now`, if the start has made `made` so far;
     /// false when another act made it first.
     fn claim_sending(&self, id: &PlaceId, identity: &Identity, made: usize, _now: Seconds) -> bool {

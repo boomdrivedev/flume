@@ -501,6 +501,7 @@ pub(crate) fn held() -> HeldState {
                         read: "/home/operator/.config/agent/settings.json".into(),
                         left_out: vec!["env".into()],
                     }],
+                    keys: BTreeMap::new(),
                     passed: Some("--own /state/places/x/agent/own.json".into()),
                 })),
                 answered: 0,

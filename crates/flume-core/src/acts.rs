@@ -113,9 +113,12 @@ impl Engine {
             return Ok(None);
         };
         let identity = start.identity.clone();
+        // An agent whose open runs beside the task has done no work: its
+        // close waits for the open, and ends the agent it opened.
+        let opening = crate::start::opening(&read, &identity);
         let reading = self.read_agent(id, &start);
-        let closes = reading.state != AgentState::Stopped;
-        if closes && !reading.quiet() && !force {
+        let closes = opening || reading.state != AgentState::Stopped;
+        if closes && !opening && !reading.quiet() && !force {
             return Err(format!(
                 "the agent {identity} is not quiet; ask again forced to end it"
             ));
@@ -509,18 +512,14 @@ impl Engine {
         });
         drop(room);
         match self.start_stage(place, index, words) {
-            Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
-                self.acted(Act::Retry, place)
-            }
+            Start::Begun(_, key) => self.awaiting(place, &key, Act::Retry),
+            Start::WaitingForRoom => self.acted(Act::Retry, place),
             Start::Refused(part) => Answer::refused(format!(
                 "the stage {}'s prompt asks for {}, which has nothing to fill it",
                 held.stages[index].name,
                 part.name()
             )),
             Start::AgentLive => Answer::refused(format!("an agent of the place {place} is live")),
-            Start::NotOpened(reason) => {
-                Answer::refused(format!("the terminal did not open the agent: {reason}"))
-            }
             Start::Unresolved(reason) => Answer::refused(reason),
             Start::NoPlace => Answer::refused(format!("no place {place} stands on this host")),
         }
@@ -772,9 +771,12 @@ impl Engine {
         if let Err(why) = self.commit_request(place, asked) {
             return Answer::refused(why);
         }
+        let opening = crate::start::opening(&held, &start.identity);
         let reading = start.live.then(|| self.read_agent(place, &start));
-        if let Some(reading) = reading.filter(|reading| reading.state != AgentState::Stopped) {
-            if !reading.quiet() && !force {
+        if let Some(reading) =
+            reading.filter(|reading| opening || reading.state != AgentState::Stopped)
+        {
+            if !opening && !reading.quiet() && !force {
                 return Answer::refused(format!(
                     "the agent {} is not quiet; ask again forced to finish it",
                     start.identity

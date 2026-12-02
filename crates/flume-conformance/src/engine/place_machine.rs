@@ -136,7 +136,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_hold_while_a_launchs_readiness_runs,
         },
         Scenario {
-            name: "place machine: under flume host a retry's readiness runs beside the place's task, and its conclusion starts the stage before the retry is answered",
+            name: "place machine: under flume host a retry's readiness runs beside the place's task, its conclusion begins the stage's start, which runs beside it too, and the retry is answered once the start has ended",
             cites: &["12", "49"],
             run: a_retrys_readiness_beside_the_task,
         },
@@ -733,16 +733,32 @@ fn a_retrys_readiness_beside_the_task(_: &()) -> Outcome {
         .run_effect(&place, &effect)
         .ok_or("the readiness gave no outcome")?;
     engine.conclude(&place, outcome);
+    // The readiness's conclusion begins the stage's start, which runs
+    // beside the task too; the retry is answered once it has ended.
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        0,
+        "agents opened once the readiness concluded"
+    );
+    ensure!(
+        engine.awaited(&place, &effect, act).is_none(),
+        "the retry was answered while its start ran"
+    );
+    let start = open_effect(&world, &place, |act| matches!(act, EffectAct::Start { .. }))?;
+    let outcome = engine
+        .run_effect(&place, &start)
+        .ok_or("the start gave no outcome")?;
+    engine.conclude(&place, outcome);
     ensure_eq!(
         world.terminal.log.count("open"),
         1,
-        "agents opened once concluded"
+        "agents opened once the start concluded"
     );
     ensure!(
         engine
             .awaited(&place, &effect, act)
             .is_some_and(|answer| answer.refusal().is_none()),
-        "the retry's answer once concluded"
+        "the retry's answer once its start concluded"
     );
     Ok(())
 }

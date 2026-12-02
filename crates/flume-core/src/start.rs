@@ -9,6 +9,7 @@
 
 use crate::accounts::Choice;
 use crate::live::LiveRead;
+use crate::machine::Outcome;
 use crate::open_sessions::told;
 use crate::prompt::{
     after_roles, asks, group_text, may_name, notes_path, render, session_part, way_to_stop_short,
@@ -64,22 +65,17 @@ impl Claim {
 /// What a start came to.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Start {
-    Opened(Identity),
-    /// The terminal read the start held at a question its program asks
-    /// before it starts, which flume does not answer: the start waits on
-    /// a person with the question's words (34, 35).
-    Held(Identity),
-    /// The terminal read the start's program not come up: never begun at
-    /// once (35).
-    NeverBegun(Identity),
+    /// The start is claimed and its open begun beside the place's task, by
+    /// the key of its effect, whose outcome says what it came to: opened,
+    /// held at a question its program asks before it starts, never begun,
+    /// or not opened (34, 35).
+    Begun(Identity, String),
     /// The host has no room, or stages waiting rank ahead of it (70).
     WaitingForRoom,
     /// The prompt asks for a part with nothing to fill it (27).
     Refused(PromptPart),
     /// Another agent of the place's is live (30).
     AgentLive,
-    /// The terminal refused to open the agent.
-    NotOpened(String),
     /// The stage's settings name a program no agent profile answers for,
     /// or a variable the host user's login environment lacks (27, 32,
     /// 105).
@@ -967,6 +963,7 @@ impl Engine {
                 own: resolution.resolved.own.as_ref().map(|own| {
                     Material::new(OwnHeld {
                         files: own.files.clone(),
+                        keys: own.keys.clone(),
                         passed: None,
                     })
                 }),
@@ -1039,18 +1036,117 @@ impl Engine {
         claimed
     }
 
-    /// Opens the agent of a claimed start, out of the room lock, a
-    /// standing role's checkouts first moved to their bases' tips (193,
-    /// 213); an open the terminal refuses ends the start, freeing its room
-    /// (70). Once
-    /// the open answers, the start is no longer opening, and an agent that
-    /// came up is sent its prompt at once where it said it started and
-    /// waits, its receipt read by the settles that follow, so the command
-    /// that opened it, a launch, a retry or a settle, moves it on with no
-    /// wait on the agent (6, 37, 38, 46). A start held at its program's
-    /// question stays starting, the question's words kept with it, and
-    /// waits on a person (34, 35).
+    /// Hands the open of a claimed start's agent to the engine's effects,
+    /// out of the room lock, which run it beside the place's task and
+    /// conclude it there: `Begun` with the start's effect's key (6, 37, 38,
+    /// 46).
     pub(crate) fn open(&self, id: &PlaceId, claim: Claim) -> Start {
+        match self.start_effect(id, &claim.identity) {
+            Some(key) => {
+                self.dispatch(id, &key);
+                Start::Begun(claim.identity, key)
+            }
+            None => Start::NoPlace,
+        }
+    }
+
+    /// The claim of the start at `index` of the place `held` again, from
+    /// the choices its start records: its program's profile, the terminal
+    /// it opens in by its name, its account's environment read again
+    /// against the login environment, its settings, prompt, secret and own
+    /// settings as its materials hold them, its mode, the session it
+    /// resumes and the one it opens in; or why not (29, 144, 190, 196).
+    fn claim_again(&self, held: &HeldState, index: usize) -> Result<Claim, String> {
+        let place = &held.place;
+        let start = held.stages[index]
+            .start
+            .clone()
+            .ok_or_else(|| format!("the stage {} holds no start", held.stages[index].name))?;
+        let agent = self
+            .agent(&start.program)
+            .ok_or_else(|| format!("no agent profile answers for the program {}", start.program))?;
+        let terminal = self.terminal_of(&start)?;
+        let env = match &start.account {
+            Some(account) => {
+                let queue = self.queue();
+                let room = queue.account(&account.pool, &account.name).ok_or_else(|| {
+                    format!(
+                        "the account {} is no account of the pool {} now",
+                        account.name, account.pool
+                    )
+                })?;
+                self.account_env(&room.account, &held.stages[index].name)?
+            }
+            None => BTreeMap::new(),
+        };
+        Ok(Claim {
+            identity: start.identity.clone(),
+            secret: start.secret.value().clone(),
+            text: start.prompt.text.value().clone(),
+            place: place.place_ref(),
+            settings: start.settings.value().clone(),
+            env,
+            agent,
+            session: held.role.clone(),
+            terminal,
+            opens_in: start.session.clone(),
+            account: start.account.clone(),
+            mode: start.start_record.mode.clone(),
+            resume: start.start_record.session.clone(),
+            own: start
+                .own
+                .as_ref()
+                .map(|own| own.value().keys.clone())
+                .unwrap_or_default(),
+        })
+    }
+
+    /// Runs the start `key` of the agent under `identity` beside the
+    /// place's task, committing nothing: a standing role's checkouts first
+    /// moved to their bases' tips (193, 213); the command and the
+    /// environment resolved again from the start's choices, its files
+    /// written through the store, and its agent opened in its terminal; an
+    /// agent the terminal holds under its identity taken as started, as
+    /// after a restart. Its outcome: `AgentStarted`, with the question its
+    /// program holds it at, or what the terminal showed of a program that
+    /// did not come up; or `AgentNotOpened` with why, freeing its room (34,
+    /// 35, 70).
+    pub(crate) fn run_start(&self, held: &HeldState, key: &str, identity: &Identity) -> Outcome {
+        let id = &held.place.id;
+        let Some((index, start)) = held
+            .index_of(identity)
+            .and_then(|index| Some((index, held.stages[index].start.clone()?)))
+        else {
+            return Outcome::failed(key, format!("the agent {identity} is no start of {id}"));
+        };
+        // An agent the terminal reads running under the start's identity
+        // is the start's, opened by a run before a restart; one it cannot
+        // read is opened again.
+        let running = matches!(
+            self.read_agent(id, &start).state,
+            AgentState::Working | AgentState::Waiting | AgentState::Asking
+        );
+        if running {
+            return Outcome::of(
+                key,
+                Commit::of("v1.AgentStarted")
+                    .of_start(held, index)
+                    .with("opened", false),
+            );
+        }
+        let moved = self.checkouts_moved(&held.place);
+        let not_opened = |failure: String| {
+            let outcome = Outcome::of(
+                key,
+                Commit::of("v1.AgentNotOpened")
+                    .of_start(held, index)
+                    .with("failure", failure),
+            );
+            match &moved {
+                Some(moved) => outcome.with_fact(moved.clone()),
+                None => outcome,
+            }
+        };
         let Claim {
             identity,
             secret,
@@ -1066,8 +1162,10 @@ impl Engine {
             mode,
             resume,
             own,
-        } = claim;
-        self.move_checkouts(id);
+        } = match self.claim_again(held, index) {
+            Ok(claim) => claim,
+            Err(failure) => return not_opened(format!("{identity} was not opened: {failure}")),
+        };
         let folder = self.folder(id);
         let mut command = agent.command(
             &folder,
@@ -1082,15 +1180,8 @@ impl Engine {
             &text,
         );
         self.give_telemetry(id, &identity, &mut command.env);
-        let effect = self.start_effect(id, &identity);
         if let Err(failure) = self.write_files(id, &folder, &command) {
-            self.not_opened(
-                id,
-                &identity,
-                effect.as_deref(),
-                format!("{identity} was not opened: {failure}"),
-            );
-            return Start::NotOpened(failure);
+            return not_opened(format!("{identity} was not opened: {failure}"));
         }
         let passed = passed(&command);
         let at = match (&settings.beside, opens_in) {
@@ -1111,101 +1202,47 @@ impl Engine {
             &at,
             session.as_deref(),
         );
-        let started = |held: &HeldState, index: usize| {
-            let own = held.stages[index]
-                .start
-                .as_ref()
-                .and_then(|start| start.own.clone())
-                .map(|mut own| {
-                    own.edit(|own| own.passed.clone_from(&passed));
-                    own
-                });
-            let fact = Commit::of("v1.AgentStarted")
-                .of_start(held, index)
-                .with_some("own", own);
-            match &opened {
-                Opened::Opened { carried, printed } => fact
+        let own = start.own.clone().map(|mut own| {
+            own.edit(|own| own.passed.clone_from(&passed));
+            own
+        });
+        let started = Commit::of("v1.AgentStarted")
+            .of_start(held, index)
+            .with_some("own", own);
+        let outcome = match opened {
+            Opened::Refused { reason } => {
+                return not_opened(format!("the terminal did not open {identity}: {reason}"))
+            }
+            Opened::Opened { carried, printed } => Outcome::of(
+                key,
+                started
                     .with("opened", true)
                     .with("carried", carried)
-                    .with_some("printed", printed.clone().map(Material::new)),
-                _ => fact.with("opened", false),
-            }
-        };
-        // The start's outcome: its agent opened, or the terminal's refusal
-        // as its failure.
-        if !matches!(opened, Opened::Refused { .. }) {
-            if let Some(held) = self.held(id) {
-                if let Some(index) = held.index_of(&identity) {
-                    let fact = started(&held, index);
-                    match &effect {
-                        Some(key) => {
-                            self.end_effect(id, key, fact, vec![]);
-                        }
-                        None => {
-                            self.act_on(id, |_| ((), vec![fact]));
-                        }
-                    }
-                }
-            }
-        }
-        match opened {
-            Opened::Opened { .. } => {
-                self.deliver(id, None);
-                Start::Opened(identity)
-            }
-            Opened::Held { screen } => {
-                let since = self.host.now();
-                self.on_start(id, &identity, |held, index| {
-                    vec![Commit::of("v1.AgentDialog").of_start(held, index).with(
-                        "dialog",
-                        Dialog {
-                            words: screen.clone(),
-                            since,
-                        },
-                    )]
-                });
-                Start::Held(identity)
-            }
+                    .with_some("printed", printed.map(Material::new)),
+            ),
+            Opened::Held { screen } => Outcome::of(key, started.with("opened", false)).with_fact(
+                Commit::of("v1.AgentDialog").of_start(held, index).with(
+                    "dialog",
+                    Dialog {
+                        words: screen,
+                        since: self.host.now(),
+                    },
+                ),
+            ),
             Opened::NotComeUp { screen } => {
-                self.never_begun_with(id, &identity, screen);
-                Start::NeverBegun(identity)
+                let mut end = self.read_out(held, &start, false);
+                end.screen = Some(screen.into());
+                Outcome::of(key, started.with("opened", false)).with_fact(
+                    Commit::of("v1.AgentNeverBegun")
+                        .of_start(held, index)
+                        .with("stopped", false)
+                        .with("end", &end),
+                )
             }
-            Opened::Refused { reason } => {
-                let failure = format!("the terminal did not open {identity}: {reason}");
-                self.not_opened(id, &identity, effect.as_deref(), failure);
-                Start::NotOpened(reason)
-            }
-        }
-    }
-
-    /// The start under `identity` ended never begun, its room freed, and
-    /// `failure` kept with the place (35, 70).
-    pub(crate) fn not_opened(
-        &self,
-        id: &PlaceId,
-        identity: &Identity,
-        effect: Option<&str>,
-        failure: String,
-    ) {
-        let Some(held) = self.held(id) else {
-            return;
         };
-        let Some(index) = held.index_of(identity) else {
-            if let Some(key) = effect {
-                self.fail(id, key, &failure, vec![]);
-            }
-            return;
-        };
-        let fact = Commit::of("v1.AgentNotOpened")
-            .of_start(&held, index)
-            .with("failure", &failure);
-        match effect {
-            Some(key) => {
-                self.end_effect(id, key, fact, vec![]);
-            }
-            None => {
-                self.act_on(id, |_| ((), vec![fact]));
-            }
+        match moved {
+            Some(moved) => outcome.with_fact(moved),
+            None => outcome,
         }
     }
 
@@ -1257,6 +1294,15 @@ impl Engine {
             _ => ((), vec![]),
         });
     }
+}
+
+/// Whether the open of the agent under `identity` runs still, beside the
+/// place's task: its start's effect is open, so its agent is not read
+/// until the open has ended.
+pub(crate) fn opening(held: &HeldState, identity: &Identity) -> bool {
+    held.effects.values().any(
+        |open| matches!(&open.act, EffectAct::Start { identity: opened, .. } if opened == identity),
+    )
 }
 
 /// Whether `path` is a file under `folder`, by its components, none of

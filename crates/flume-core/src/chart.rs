@@ -92,6 +92,11 @@ impl Engine {
                 })
                 .unwrap_or(false);
         };
+        // An agent whose open runs beside the task is ended once it has
+        // opened.
+        if crate::start::opening(held, &start.identity) {
+            return false;
+        }
         let reading = self.read_agent(id, &start);
         if reading.state != AgentState::Stopped {
             if !reading.quiet() {

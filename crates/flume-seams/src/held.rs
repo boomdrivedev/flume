@@ -2426,6 +2426,10 @@ pub struct MessageHeld {
 pub struct OwnHeld {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<crate::OwnFile>,
+    /// The program's own settings as the layers resolved them, which its
+    /// profile takes when the start's command is resolved again.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<String, serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passed: Option<String>,
 }
