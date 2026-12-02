@@ -468,13 +468,19 @@ async fn run_lane(
                     }
                     let (machine, at, me, running) =
                         (machine.clone(), place.clone(), me.clone(), running.clone());
+                    // Each effect's task holds a child of the place's token,
+                    // so a stop ends it without waiting on its blocking call,
+                    // which a restart runs again
+                    // (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
+                    let token = stop.child_token();
                     tasks.spawn(async move {
                         let ran_key = key.clone();
-                        let outcome =
-                            tokio::task::spawn_blocking(move || machine.run_effect(&at, &ran_key))
-                                .await
-                                .ok()
-                                .flatten();
+                        let ran =
+                            tokio::task::spawn_blocking(move || machine.run_effect(&at, &ran_key));
+                        let outcome = tokio::select! {
+                            _ = token.cancelled() => return,
+                            ran = ran => ran.ok().flatten(),
+                        };
                         match outcome {
                             Some(outcome) => {
                                 let _ = me.send(Inbox::Concluded(key, outcome));

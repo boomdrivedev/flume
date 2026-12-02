@@ -88,6 +88,8 @@ clap = { version = "4", features = ["derive"] }
 # The digest of a prompt an agent acks received, and of the plugin a
 # binary writes (design 14).
 sha2 = "0.10"
+# A file written whole beside its name and renamed over it.
+tempfile = "3.27"
 # The digests of a start's record, keyed by the start's secret (design 7
 # of record 0020's change).
 hmac = "0.12"

@@ -21,12 +21,10 @@
 use flume_seams::{
     digest_of, is_digest, HostDocument, HostKey, HostVersioned, Store, Written, MADE,
 };
-use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The store in one state directory, `<state>/flume`.
@@ -34,9 +32,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct StateDir {
     root: PathBuf,
 }
-
-/// Temporary files' numbers in this process.
-static TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
 impl StateDir {
     /// The host's store, `$XDG_STATE_HOME/flume` (C.7).
@@ -119,11 +114,12 @@ impl StateDir {
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let Ok(temporary) = temporary_at(directory, &name, &versioned) else {
+        let Ok(text) = serde_json::to_string_pretty(&versioned) else {
             return Written::Moved;
         };
-        if fs::rename(&temporary, &document).is_err() {
-            let _ = fs::remove_file(&temporary);
+        // A launch's settings hold their environment's values, so the
+        // document is the host's user's alone (32).
+        if written_whole(directory, &format!("{name}.json"), text.as_bytes()).is_err() {
             return Written::Moved;
         }
         drop(lock);
@@ -138,22 +134,23 @@ const MATERIALS: &str = "materials";
 /// the host's user alone, and renamed over, so writing it again is the
 /// same act (196; design 2).
 fn written_whole(directory: &Path, name: &str, bytes: &[u8]) -> std::io::Result<()> {
-    let temporary = directory.join(format!(
-        ".{name}.{}-{}.tmp",
-        std::process::id(),
-        TEMPORARY.fetch_add(1, Ordering::Relaxed)
-    ));
-    let mut open = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)?;
-    open.write_all(bytes)
-        .and_then(|()| open.sync_all())
-        .and_then(|()| fs::rename(&temporary, directory.join(name)))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&temporary);
-        })
+    let mut temporary = temporary_in(directory, name)?;
+    temporary.write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary
+        .persist(directory.join(name))
+        .map(|_| ())
+        .map_err(|error| error.error)
+}
+
+/// A temporary file beside `name` in `directory`, readable and writable by
+/// the host's user alone, removed unless it is persisted.
+fn temporary_in(directory: &Path, name: &str) -> std::io::Result<tempfile::NamedTempFile> {
+    tempfile::Builder::new()
+        .prefix(&format!(".{name}."))
+        .suffix(".tmp")
+        .permissions(fs::Permissions::from_mode(0o600))
+        .tempfile_in(directory)
 }
 
 /// The document at `path`, none where there is none or it cannot be read.
@@ -197,30 +194,6 @@ fn lock_at(path: &Path) -> std::io::Result<File> {
             Err(error) => return Err(error),
         }
     }
-}
-
-/// A temporary file in `directory` holding `document`, readable and
-/// writable by the host's user alone, since a launch's settings hold
-/// their environment's values (32).
-fn temporary_at(
-    directory: &Path,
-    name: &str,
-    document: &impl Serialize,
-) -> std::io::Result<PathBuf> {
-    let path = directory.join(format!(
-        ".{name}.{}-{}.tmp",
-        std::process::id(),
-        TEMPORARY.fetch_add(1, Ordering::Relaxed)
-    ));
-    let text = serde_json::to_string_pretty(document).map_err(std::io::Error::other)?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    Ok(path)
 }
 
 /// A version past `current` that no earlier document of the place held,
