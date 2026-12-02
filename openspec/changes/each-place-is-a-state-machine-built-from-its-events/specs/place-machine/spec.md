@@ -113,12 +113,12 @@ flume host SHALL run a readiness that a launch or a retry begins, and a hand of 
 
 ### Requirement: A side effect that commits as it runs is run again in its place's task
 
-A side effect that commits as it runs, a make, a fix's launch, a tidy or a submit, SHALL be run again after a restart by the place's reaction in the place's task, and SHALL give no outcome where it is run beside the task (`flume-host-decides-each-places-events-in-turn`).
+A side effect that commits as it runs, a tidy, SHALL be run again after a restart by the place's reaction in the place's task. A make, a submit and a fix's launch SHALL run beside the task, committing nothing there, and their outcomes SHALL be concluded in the task (`flume-host-decides-each-places-events-in-turn`).
 
 #### Scenario: A submit open after a restart
 
 - **WHEN** flume host restarts after the merge queue took a place's submission and before its outcome was committed
-- **THEN** the place's reaction runs the submit again in its task, the submit run beside the task commits nothing, and the submission taken is committed once
+- **THEN** the submit runs again beside the place's task, committing nothing there, and the submission taken is committed once
 
 ### Requirement: Two acts on one place are decided in turn
 
