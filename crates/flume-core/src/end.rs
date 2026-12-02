@@ -105,41 +105,65 @@ impl Engine {
         let answered = last_answer(&held, index, &start);
         let asking = reading.asking == Reading::Yes;
         self.on_start(id, &identity, |held, index| {
-            let mut state = held.stages[index].state;
-            let Some(mut start) = held.stages[index].start.clone() else {
+            let state = held.stages[index].state;
+            let Some(start) = held.stages[index].start.as_ref() else {
                 return vec![];
             };
-            let (start, state) = (&mut start, &mut state);
+            let mut facts_read = vec![];
             // Since when a settle read the agent asking a person, so the
             // place's wait on a person opens and ends at the settles that
             // read it (90, 217).
             match (asking, start.asking_since) {
-                (true, None) => start.asking_since = Some(now),
-                (false, Some(_)) => start.asking_since = None,
+                (true, None) => facts_read.push(asking_since(held, index, Some(now))),
+                (false, Some(_)) => facts_read.push(asking_since(held, index, None)),
                 _ => {}
             }
+            // A new head reads the agent's quiet again from then.
+            let mut first_quiet = start.first_quiet;
+            let mut last_head_move = start.last_head_move;
             if start.last_head != facts.head {
-                start.last_head = facts.head.clone();
-                start.last_head_move = now;
-                start.first_quiet = None;
+                facts_read.push(
+                    Commit::of("v1.HeadMoved")
+                        .of_start(held, index)
+                        .with("head", &facts.head)
+                        .with("moved_at", now),
+                );
+                first_quiet = None;
+                last_head_move = now;
             }
             if facts.delivered {
-                start.first_quiet = None;
-                start.past_limit = false;
-                if *state == StageState::Stuck {
-                    *state = StageState::Begun;
+                if first_quiet.is_some() {
+                    facts_read.extend(quiet_since(held, index, None));
                 }
-                return watched(held, index, start, *state);
+                if start.past_limit {
+                    facts_read.push(past_limit(held, index, false));
+                }
+                if state == StageState::Stuck {
+                    facts_read.push(stuck(held, index, false));
+                }
+                return facts_read;
             }
             if reading.quiet() {
-                let since = *start.first_quiet.get_or_insert(now);
-                if now.saturating_sub(since) >= limit {
-                    *state = StageState::Stuck;
+                let since = match first_quiet {
+                    Some(since) => since,
+                    None => {
+                        facts_read.push(
+                            Commit::of("v1.AgentQuiet")
+                                .of_start(held, index)
+                                .with("since", now),
+                        );
+                        now
+                    }
+                };
+                if now.saturating_sub(since) >= limit && state != StageState::Stuck {
+                    facts_read.push(stuck(held, index, true));
                 }
             } else {
-                start.first_quiet = None;
-                if *state == StageState::Stuck {
-                    *state = StageState::Begun;
+                if first_quiet.is_some() {
+                    facts_read.push(Commit::of("v1.AgentQuiet").of_start(held, index));
+                }
+                if state == StageState::Stuck {
+                    facts_read.push(stuck(held, index, false));
                 }
                 if reading.state == AgentState::Working {
                     // From the latest of the stage's beginning, the last
@@ -148,12 +172,15 @@ impl Engine {
                     let from = start
                         .begun_at
                         .unwrap_or(start.started_at)
-                        .max(start.last_head_move)
+                        .max(last_head_move)
                         .max(answered.unwrap_or_default());
-                    start.past_limit = now.saturating_sub(from) >= limit;
+                    let past = now.saturating_sub(from) >= limit;
+                    if past != start.past_limit {
+                        facts_read.push(past_limit(held, index, past));
+                    }
                 }
             }
-            watched(held, index, start, *state)
+            facts_read
         });
         self.mark_stuck(id, &start);
         false
@@ -384,38 +411,40 @@ fn delivered_state(held: &HeldState, index: usize, facts: &Facts) -> StageState 
     }
 }
 
-/// The fact of a start's watch as `start` and `state` give it: since when
-/// its agent asks a person, its branch's last head and its move, since when
-/// it is quiet, whether it ran past its limit, and the stage's state where
-/// it changed; none where the place holds the watch so already.
-fn watched(held: &HeldState, index: usize, start: &StartHeld, state: StageState) -> Vec<Commit> {
-    let stage = &held.stages[index];
-    let same = stage.start.as_ref().is_some_and(|was| {
-        was.asking_since == start.asking_since
-            && was.last_head == start.last_head
-            && was.last_head_move == start.last_head_move
-            && was.first_quiet == start.first_quiet
-            && was.past_limit == start.past_limit
-    }) && stage.state == state;
-    if same {
-        return vec![];
-    }
-    vec![Commit::of("v1.AgentWatched")
+/// Since when the agent of the stage at `index` of `held` asks a person,
+/// as a settle read it; none once it asks no more.
+fn asking_since(held: &HeldState, index: usize, since: Option<Seconds>) -> Commit {
+    Commit::of("v1.AgentAsking")
         .of_start(held, index)
-        .with_some("asking_since", start.asking_since)
-        .with("last_head", &start.last_head)
-        .with("last_head_move", start.last_head_move)
-        .with_some("first_quiet", start.first_quiet)
-        .with("past_limit", start.past_limit)
-        .with_some("state", (stage.state != state).then_some(state))]
+        .with_some("since", since)
 }
 
-/// The fact of a start's watch quiet since `since`, or not quiet, all else
-/// as the place holds it.
+/// Whether the agent of the stage at `index` of `held` worked past its
+/// stage's limit.
+fn past_limit(held: &HeldState, index: usize, past: bool) -> Commit {
+    Commit::of("v1.AgentPastLimit")
+        .of_start(held, index)
+        .with("past", past)
+}
+
+/// Whether the stage at `index` of `held` stands stuck, or at work again.
+fn stuck(held: &HeldState, index: usize, stuck: bool) -> Commit {
+    Commit::of("v1.StageStuck")
+        .of_stage(held, index)
+        .with("stuck", stuck)
+}
+
+/// Since when the agent of the stage at `index` of `held` is quiet, none
+/// where it is quiet no more; nothing where its start holds that already.
 pub(crate) fn quiet_since(held: &HeldState, index: usize, since: Option<Seconds>) -> Vec<Commit> {
-    let Some(mut start) = held.stages[index].start.clone() else {
+    let held_since = held.stages[index]
+        .start
+        .as_ref()
+        .and_then(|start| start.first_quiet);
+    if held.stages[index].start.is_none() || held_since == since {
         return vec![];
-    };
-    start.first_quiet = since;
-    watched(held, index, &start, held.stages[index].state)
+    }
+    vec![Commit::of("v1.AgentQuiet")
+        .of_start(held, index)
+        .with_some("since", since)]
 }

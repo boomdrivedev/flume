@@ -281,15 +281,11 @@ fn the_trace_round_trips(_: &()) -> Outcome {
             stalled: false,
         },
     ];
-    let mut facts = vec![flume_core::Commit::of("v1.AgentWatched")
+    let mut facts = vec![flume_core::Commit::of("v1.AgentAsking")
         .with("index", 0)
         .with("stage", "code")
         .with("start", start.n)
-        .with("asking_since", now)
-        .with("last_head", &start.last_head)
-        .with("last_head_move", start.last_head_move)
-        .with_some("first_quiet", start.first_quiet)
-        .with("past_limit", start.past_limit)];
+        .with("since", now)];
     for wait in held.waits.iter() {
         facts.push(flume_core::Commit::of("v1.WaitEnded").with("span", &wait.span));
     }

@@ -668,13 +668,7 @@ impl Engine {
             }
             match (&session, admit) {
                 (Some(session), Admit::Waiting(_)) => {
-                    let mut room = held.stages[index].room.clone().unwrap_or_default();
-                    session.hold(&mut room);
-                    facts.push(
-                        Commit::of("v1.RoomRead")
-                            .of_stage(held, index)
-                            .with("room", room),
-                    );
+                    facts.extend(room_read(held, index, session));
                     return (Err(Start::WaitingForRoom), facts);
                 }
                 (Some(session), Admit::Queue(queue)) => {
@@ -694,17 +688,7 @@ impl Engine {
                 }
                 (None, _) => {
                     // Read no longer running: the wait holds no process.
-                    if let Some(was) = &held.stages[index].room {
-                        let mut room = was.clone();
-                        LiveRead::default().hold(&mut room);
-                        if room != *was {
-                            facts.push(
-                                Commit::of("v1.RoomRead")
-                                    .of_stage(held, index)
-                                    .with("room", room),
-                            );
-                        }
-                    }
+                    facts.extend(room_read(held, index, &LiveRead::default()));
                 }
             }
             // A simple kind's place has one agent at a time; a statechart
@@ -1338,4 +1322,21 @@ impl Starts for HeldState {
                 .map(|start| (index, start))
         })
     }
+}
+
+/// What a live read `read` said of the session that holds the stage at
+/// `index` of `held` in its wait for room: each process that runs it, and
+/// what could not be read of one, where that is not what the wait holds;
+/// nothing where the stage waits for no room.
+pub(crate) fn room_read(held: &HeldState, index: usize, read: &LiveRead) -> Vec<Commit> {
+    let Some(room) = &held.stages[index].room else {
+        return vec![];
+    };
+    if room.live == read.processes && room.live_unread == read.unread {
+        return vec![];
+    }
+    vec![Commit::of("v1.RoomRead")
+        .of_stage(held, index)
+        .with("live", &read.processes)
+        .with_some("live_unread", read.unread.as_ref())]
 }

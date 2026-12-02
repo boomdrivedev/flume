@@ -448,6 +448,33 @@
         }
       }
     },
+    "checkout_move": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One checkout's move by a start of a standing role's place: moved to its revision, with where its base was read and when, or kept where it stands, with why.",
+      "required": ["folder"],
+      "properties": {
+        "folder": {
+          "type": "string",
+          "description": "The checkout's folder under its place, by its name alone, never a path.",
+          "pattern": "^[^/]+$",
+          "maxLength": 300
+        },
+        "revision": {
+          "$ref": "#/$defs/revision"
+        },
+        "base_from": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "moved_at": {
+          "$ref": "#/$defs/seconds"
+        },
+        "unmoved": {
+          "$ref": "#/$defs/unmoved"
+        }
+      }
+    },
     "control_act": {
       "description": "A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.",
       "oneOf": [

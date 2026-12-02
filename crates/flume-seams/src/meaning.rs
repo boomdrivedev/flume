@@ -64,7 +64,7 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             Op::set(Part::Record, &["base_revision"], &e.revision),
             place("phase", "live"),
         ],
-        E::CheckoutsMoved(e) => vec![Op::set(Part::Record, &["checkouts"], &e.checkouts)],
+        E::CheckoutsMoved(e) => e.moves.iter().flat_map(checkout_moved).collect(),
         E::EffectBegun(e) => effect_begun(e),
         E::StartRefused(e) => {
             let mut ops = stage_state(e.index, "refused");
@@ -82,7 +82,10 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             ops.push(place("current", e.index));
             ops
         }
-        E::RoomRead(e) => vec![on_stage(e.index, &["room"], &e.room)],
+        E::RoomRead(e) => vec![
+            on_stage(e.index, &["room", "live"], &e.live),
+            on_stage(e.index, &["room", "live_unread"], &e.live_unread),
+        ],
         E::RoomCarryCleared(e) => vec![on_stage(e.index, &["room", "carry"], Value::Null)],
         E::StageRequeued(e) => requeued(e.index, &e.room),
         E::AccountMoved(e) => requeued(e.index, &e.room),
@@ -125,19 +128,16 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             &["start", "prompt", "sendings"],
             at,
         )],
-        E::AgentWatched(e) => {
-            let mut ops = vec![
-                start(e.index, &["asking_since"], &e.asking_since),
-                start(e.index, &["last_head"], &e.last_head),
-                start(e.index, &["last_head_move"], &e.last_head_move),
-                start(e.index, &["first_quiet"], &e.first_quiet),
-                start(e.index, &["past_limit"], e.past_limit),
-            ];
-            if let Some(state) = &e.state {
-                ops.extend(stage_state(e.index, state));
-            }
-            ops
-        }
+        E::AgentAsking(e) => vec![start(e.index, &["asking_since"], &e.since)],
+        // A new head reads the agent's quiet again from then.
+        E::HeadMoved(e) => vec![
+            start(e.index, &["last_head"], &e.head),
+            start(e.index, &["last_head_move"], &e.moved_at),
+            start(e.index, &["first_quiet"], Value::Null),
+        ],
+        E::AgentQuiet(e) => vec![start(e.index, &["first_quiet"], &e.since)],
+        E::AgentPastLimit(e) => vec![start(e.index, &["past_limit"], e.past)],
+        E::StageStuck(e) => stage_state(e.index, if e.stuck { "stuck" } else { "begun" }),
         E::AgentLost(e) => {
             let mut ops = vec![start(e.index, &["live"], e.live)];
             ops.extend(stage_state(e.index, "lost"));
@@ -570,6 +570,30 @@ fn start(index: i64, path: &[&str], value: impl Serialize) -> Op {
 /// The step setting `path` of the place's submission.
 fn submission(path: &[&str], value: impl Serialize) -> Op {
     Op::set(Part::Place("submission"), path, value)
+}
+
+/// The steps of one checkout's move, by its folder: moved, its revision,
+/// where its base was read and when, its last move not made cleared; or
+/// kept where it stands, with why.
+fn checkout_moved(moved: &flume_events::v1::CheckoutMove) -> Vec<Op> {
+    let at = |field: &[&str], value: Value| {
+        Op::set_where(
+            Part::Record,
+            &["checkouts"],
+            &[(&["folder"], json!(moved.folder))],
+            field,
+            value,
+        )
+    };
+    match &moved.unmoved {
+        Some(unmoved) => vec![at(&["unmoved"], json!(unmoved))],
+        None => vec![
+            at(&["revision"], json!(moved.revision)),
+            at(&["base_from"], json!(moved.base_from)),
+            at(&["moved_at"], json!(moved.moved_at)),
+            at(&["unmoved"], Value::Null),
+        ],
+    }
 }
 
 /// The step setting `field` of the base place's fix `number`.

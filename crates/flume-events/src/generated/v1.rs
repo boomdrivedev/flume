@@ -120,6 +120,29 @@ pub struct AgentAnswered {
     ///The start's number.
     pub start: i64,
 }
+///Since when a settle read a start's agent asking a person; with no `since`, it asks a person no more.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentAsking")]
+#[serde(deny_unknown_fields)]
+pub struct AgentAsking {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub since: ::std::option::Option<Seconds>,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
 ///A start's agent was closed through its terminal, as the side effect `effect`.
 #[derive(
     ::livestore_schema::Event,
@@ -305,6 +328,51 @@ pub struct AgentNotOpened {
     ///The start's number.
     pub start: i64,
 }
+///Whether a start's agent has worked past its stage's limit since the latest of its beginning, its last answer and its head's last move.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentPastLimit")]
+#[serde(deny_unknown_fields)]
+pub struct AgentPastLimit {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub past: bool,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
+///Since when a settle read a start's agent quiet; with no `since`, it is quiet no more.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.AgentQuiet")]
+#[serde(deny_unknown_fields)]
+pub struct AgentQuiet {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub since: ::std::option::Option<Seconds>,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
+}
 ///A start's agent said it started and waits for its prompt.
 #[derive(
     ::livestore_schema::Event,
@@ -356,36 +424,6 @@ pub struct AgentStarted {
     pub stage: ::std::string::String,
     ///The start's number.
     pub start: i64,
-}
-///What a settle read of a start's agent at work: since when it asks a person, its branch's last head and when it moved, since when it is quiet, whether it ran past its limit, and the stage's state where that changed.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.AgentWatched")]
-#[serde(deny_unknown_fields)]
-pub struct AgentWatched {
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub asking_since: ::std::option::Option<Seconds>,
-    pub at: Time,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub first_quiet: ::std::option::Option<Seconds>,
-    ///The stage, by its index.
-    pub index: i64,
-    pub last_head: Revision,
-    pub last_head_move: Seconds,
-    pub lease: Lease,
-    pub past_limit: bool,
-    pub place: PlaceId,
-    ///The stage's name.
-    pub stage: ::std::string::String,
-    ///The start's number.
-    pub start: i64,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub state: ::std::option::Option<HeldStageState>,
 }
 ///An answer being taken for a stop-short: who, the key, when and until when.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -718,7 +756,22 @@ pub struct CheckoutHeld {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub unmoved: ::std::option::Option<Unmoved>,
 }
-///A standing role's checkouts as they now stand.
+///One checkout's move by a start of a standing role's place: moved to its revision, with where its base was read and when, or kept where it stands, with why.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct CheckoutMove {
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub base_from: ::std::option::Option<::std::string::String>,
+    ///The checkout's folder under its place, by its name alone, never a path.
+    pub folder: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub moved_at: ::std::option::Option<Seconds>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub revision: ::std::option::Option<Revision>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub unmoved: ::std::option::Option<Unmoved>,
+}
+///Each move a start of a standing role's place made of its checkouts: the checkout by its folder, moved to its revision, with where its base was read and when, or kept where it stands, with why.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -730,8 +783,8 @@ pub struct CheckoutHeld {
 #[serde(deny_unknown_fields)]
 pub struct CheckoutsMoved {
     pub at: Time,
-    pub checkouts: ::std::vec::Vec<CheckoutHeld>,
     pub lease: Lease,
+    pub moves: ::std::vec::Vec<CheckoutMove>,
     pub place: PlaceId,
 }
 ///flume showed the place's clues for the end of a key.
@@ -1261,6 +1314,29 @@ pub struct HandingMarked {
     pub start: i64,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub until: ::std::option::Option<Seconds>,
+}
+///A start's branch read at a new head, and when, so its agent's quiet is read again from then.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.HeadMoved")]
+#[serde(deny_unknown_fields)]
+pub struct HeadMoved {
+    pub at: Time,
+    pub head: Revision,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub moved_at: Seconds,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
 }
 ///A stage's state, as the place holds it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2568,7 +2644,7 @@ pub struct RoomCarryCleared {
     ///The stage's name.
     pub stage: ::std::string::String,
 }
-///What flume read of a stage's wait for room: the process that runs its conversation, if any.
+///What flume read of a stage's wait for room: each process that runs the conversation its start would carry, and what flume could not read of one.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2583,8 +2659,10 @@ pub struct RoomRead {
     ///The stage, by its index.
     pub index: i64,
     pub lease: Lease,
+    pub live: ::std::vec::Vec<LiveProcess>,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub live_unread: ::std::option::Option<Words>,
     pub place: PlaceId,
-    pub room: RoomWait,
     ///The stage's name.
     pub stage: ::std::string::String,
 }
@@ -3044,6 +3122,26 @@ pub struct StageStopped {
     pub place: PlaceId,
     ///The stage's name.
     pub stage: ::std::string::String,
+}
+///Whether a stage stands stuck, its agent quiet past its limit with nothing delivered, or at work again.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.StageStuck")]
+#[serde(deny_unknown_fields)]
+pub struct StageStuck {
+    pub at: Time,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    pub stuck: bool,
 }
 ///The stages after a retried one are not reached again; where `submission` is true, the submission is due no more, waits on nothing and its landing is no longer refused.
 #[derive(
@@ -4132,6 +4230,40 @@ impl ::livestore_schema::SchemaType for CheckoutHeld {
             ),
             ("repository", <Digest as ::livestore_schema::SchemaType>::schema()),
             ("revision", <Revision as ::livestore_schema::SchemaType>::schema()),
+            (
+                "unmoved",
+                <::std::option::Option<
+                    Unmoved,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+        ])
+    }
+}
+impl ::livestore_schema::SchemaType for CheckoutMove {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::struct_([
+            (
+                "base_from",
+                <::std::option::Option<
+                    ::std::string::String,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "folder",
+                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "moved_at",
+                <::std::option::Option<
+                    Seconds,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "revision",
+                <::std::option::Option<
+                    Revision,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
             (
                 "unmoved",
                 <::std::option::Option<

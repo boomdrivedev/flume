@@ -104,7 +104,14 @@ fn each_example_reads_through_its_type_and_its_schema() {
         ),
         ("AgentReady", holds::<v1::AgentReady>("AgentReady")),
         ("AgentStarted", holds::<v1::AgentStarted>("AgentStarted")),
-        ("AgentWatched", holds::<v1::AgentWatched>("AgentWatched")),
+        ("AgentAsking", holds::<v1::AgentAsking>("AgentAsking")),
+        ("HeadMoved", holds::<v1::HeadMoved>("HeadMoved")),
+        ("AgentQuiet", holds::<v1::AgentQuiet>("AgentQuiet")),
+        (
+            "AgentPastLimit",
+            holds::<v1::AgentPastLimit>("AgentPastLimit"),
+        ),
+        ("StageStuck", holds::<v1::StageStuck>("StageStuck")),
         (
             "AnswerClaimLet",
             holds::<v1::AnswerClaimLet>("AnswerClaimLet"),
@@ -334,7 +341,7 @@ fn the_schema_refuses_what_no_event_may_carry() {
     // never a path (a-tools-store-holds-no-repository-content).
     let mut moved = read("CheckoutsMoved.schema.json")["examples"][0].clone();
     assert_eq!(fails("CheckoutsMoved", &moved), Vec::<String>::new());
-    moved["checkouts"][0]["folder"] = json!("/Users/a/places/ops/blueprints");
+    moved["moves"][0]["folder"] = json!("/Users/a/places/ops/blueprints");
     assert!(
         !fails("CheckoutsMoved", &moved).is_empty(),
         "a checkout's folder named by a path"

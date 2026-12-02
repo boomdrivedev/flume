@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A standing role's checkouts as they now stand.",
+  "description": "Each move a start of a standing role's place made of its checkouts: the checkout by its folder, moved to its revision, with where its base was read and when, or kept where it stands, with why.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "checkouts"],
+  "required": ["place", "lease", "at", "moves"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -15,10 +15,10 @@
     "at": {
       "$ref": "shared.schema.json#/$defs/time"
     },
-    "checkouts": {
+    "moves": {
       "type": "array",
       "items": {
-        "$ref": "shared.schema.json#/$defs/checkout_held"
+        "$ref": "shared.schema.json#/$defs/checkout_move"
       },
       "maxItems": 50
     }
@@ -28,14 +28,11 @@
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
       "at": "2026-11-30T09:40:00Z",
-      "checkouts": [
+      "moves": [
         {
           "folder": "blueprints",
-          "repository": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-          "base": "main",
           "revision": "9fceb02d0ae598e95dc970b74767f19372d61af8",
           "base_from": "origin",
-          "binding": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
           "moved_at": 1764495300
         }
       ]

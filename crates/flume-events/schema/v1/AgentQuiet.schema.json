@@ -1,20 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "What a settle read of a start's agent at work: since when it asks a person, its branch's last head and when it moved, since when it is quiet, whether it ran past its limit, and the stage's state where that changed.",
+  "description": "Since when a settle read a start's agent quiet; with no `since`, it is quiet no more.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "place",
-    "lease",
-    "at",
-    "index",
-    "stage",
-    "start",
-    "last_head",
-    "last_head_move",
-    "past_limit"
-  ],
+  "required": ["place", "lease", "at", "index", "stage", "start"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -41,23 +31,8 @@
       "minimum": 1,
       "description": "The start's number."
     },
-    "asking_since": {
+    "since": {
       "$ref": "shared.schema.json#/$defs/seconds"
-    },
-    "last_head": {
-      "$ref": "shared.schema.json#/$defs/revision"
-    },
-    "last_head_move": {
-      "$ref": "shared.schema.json#/$defs/seconds"
-    },
-    "first_quiet": {
-      "$ref": "shared.schema.json#/$defs/seconds"
-    },
-    "past_limit": {
-      "type": "boolean"
-    },
-    "state": {
-      "$ref": "shared.schema.json#/$defs/held_stage_state"
     }
   },
   "examples": [
@@ -68,11 +43,15 @@
       "index": 0,
       "stage": "code",
       "start": 1,
-      "last_head": "9fceb02d0ae598e95dc970b74767f19372d61af8",
-      "last_head_move": 1764495300,
-      "first_quiet": 1764495600,
-      "past_limit": false,
-      "state": "stuck"
+      "since": 1764495600
+    },
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "index": 0,
+      "stage": "code",
+      "start": 1
     }
   ]
 }

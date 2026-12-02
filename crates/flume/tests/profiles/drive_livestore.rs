@@ -355,7 +355,11 @@ fn a_places_life() -> Vec<Event> {
         "AgentReady",
         "PromptReceived",
         "PromptSent",
-        "AgentWatched",
+        "AgentAsking",
+        "HeadMoved",
+        "AgentQuiet",
+        "AgentPastLimit",
+        "StageStuck",
         "StageEndRead",
         "RoomRead",
         "RoomCarryCleared",
@@ -860,18 +864,29 @@ async fn a_change_from_elsewhere_wakes_its_place_once() {
         moved,
         stop.clone(),
     ));
-    // The agent's watch read again from elsewhere, as it stands, so the
-    // reaction to it commits nothing that wakes the place again.
+    // A fact of the agent's watch read again from elsewhere, as it
+    // stands, so the reaction to it commits nothing that wakes the place
+    // again.
     asked(&drive, {
         let one_id = one_id.clone();
         move |drive| {
             let events = drive.events(&one_id).expect("the store reads");
-            let watched = events
+            let started = events
                 .iter()
-                .rfind(|event| event.name() == "v1.AgentWatched")
-                .expect("the agent watched");
+                .rfind(|event| event.name() == "v1.AgentStarted")
+                .expect("the agent started")
+                .json();
+            let read = json!({
+                "place": started["place"],
+                "lease": started["lease"],
+                "at": started["at"],
+                "index": started["index"],
+                "stage": started["stage"],
+                "start": started["start"],
+                "past": false,
+            });
             drive
-                .commit(&[Event::read("v1.AgentWatched", watched.json()).expect("the event")])
+                .commit(&[Event::read("v1.AgentPastLimit", read).expect("the event")])
                 .expect("the commit from elsewhere");
         }
     })

@@ -165,17 +165,11 @@ impl Engine {
                     facts.push(Commit::of("v1.AgentGone").of_start(held, at));
                 }
             }
-            if let Some(was) = &held.stages[waiting.index].room {
-                let mut room = was.clone();
-                session.clone().unwrap_or_default().hold(&mut room);
-                if room != *was {
-                    facts.push(
-                        Commit::of("v1.RoomRead")
-                            .of_stage(held, waiting.index)
-                            .with("room", room),
-                    );
-                }
-            }
+            facts.extend(crate::start::room_read(
+                held,
+                waiting.index,
+                &session.clone().unwrap_or_default(),
+            ));
             ((), facts)
         });
         session.is_some()

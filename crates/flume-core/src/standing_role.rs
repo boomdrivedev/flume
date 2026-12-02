@@ -302,22 +302,31 @@ impl Engine {
                 }
             })
             .collect();
-        self.act_on(id, |held| {
-            let mut checkouts = held.place.checkouts.clone();
-            for (checkout, outcome) in checkouts.iter_mut().zip(&outcomes) {
-                match outcome {
-                    Ok((revision, from)) => {
-                        checkout.revision = revision.clone();
-                        checkout.base_from = Some(*from);
-                        checkout.moved_at = Some(now);
-                        checkout.unmoved = None;
-                    }
-                    Err(unmoved) => checkout.unmoved = Some(unmoved.clone()),
-                }
-            }
+        // Each checkout's move, by its folder, as the place seam answered it.
+        let moves: Vec<serde_json::Value> = place
+            .checkouts
+            .iter()
+            .zip(&outcomes)
+            .map(|(checkout, outcome)| match outcome {
+                Ok((revision, from)) => serde_json::json!({
+                    "folder": checkout.folder,
+                    "revision": revision,
+                    "base_from": from,
+                    "moved_at": now,
+                }),
+                Err(unmoved) => serde_json::json!({
+                    "folder": checkout.folder,
+                    "unmoved": unmoved,
+                }),
+            })
+            .collect();
+        if moves.is_empty() {
+            return;
+        }
+        self.act_on(id, |_| {
             (
                 (),
-                vec![Commit::of("v1.CheckoutsMoved").with("checkouts", checkouts)],
+                vec![Commit::of("v1.CheckoutsMoved").with("moves", moves)],
             )
         });
     }

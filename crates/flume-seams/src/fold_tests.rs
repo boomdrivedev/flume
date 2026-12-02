@@ -306,17 +306,17 @@ fn the_fold_gives_each_stage_its_starts_and_its_end() {
     assert_eq!(begun_start.prompt.received_at, Some(LAUNCHED + 12));
     assert_eq!(begun_start.begun_at, Some(LAUNCHED + 12));
 
-    // A settle reads it quiet past its limit: stuck, its watch kept.
+    // A settle reads it quiet, and quiet past its limit: stuck, its quiet
+    // kept, each fact an event of its own.
     events.push(event(
-        "v1.AgentWatched",
+        "v1.AgentQuiet",
+        LAUNCHED + 13,
+        on_code(json!({ "since": LAUNCHED + 13 })),
+    ));
+    events.push(event(
+        "v1.StageStuck",
         LAUNCHED + 20,
-        on_code(json!({
-            "last_head": "9fceb02d0ae598e95dc970b74767f19372d61af8",
-            "last_head_move": LAUNCHED + 12,
-            "first_quiet": LAUNCHED + 13,
-            "past_limit": false,
-            "state": "stuck",
-        })),
+        json!({ "index": 0, "stage": "code", "stuck": true }),
     ));
     let stuck = HeldState::of(&events).expect("a place");
     assert_eq!(stuck.stages[0].state, StageState::Stuck);
