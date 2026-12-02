@@ -512,29 +512,6 @@ fn invalid(error: impl std::fmt::Display) -> MaterializeError {
     MaterializeError::Other(error.to_string())
 }
 
-/// Whether the event `name` is a side effect's outcome, which names its
-/// effect's key.
-fn outcome(name: &str) -> bool {
-    matches!(
-        name,
-        "v1.PlaceMade"
-            | "v1.ReadinessRan"
-            | "v1.AgentStarted"
-            | "v1.AgentClosed"
-            | "v1.WordsHanded"
-            | "v1.Submitted"
-            | "v1.OutcomeConfirmed"
-            | "v1.FixLaunched"
-            | "v1.CluesShown"
-            | "v1.BranchOpened"
-            | "v1.BranchClosed"
-            | "v1.TidyEnded"
-            | "v1.EffectFailed"
-            | "v1.AgentNotOpened"
-            | "v1.FixRefused"
-    )
-}
-
 /// An event's position in LiveStore's log: its global and client number.
 #[derive(Clone, Copy)]
 struct Seq {
@@ -567,7 +544,7 @@ fn place_statements(event: &Event, log: Seq) -> Made {
                 maybe(effect.get("key").and_then(Value::as_str)),
             ],
         ),
-        (name, Some(Value::String(key))) if outcome(name) => (
+        (name, Some(Value::String(key))) if flume_seams::is_outcome(name) => (
             r#"exists (select 1 from "places" where "id" = ?) and exists (select 1 from "effects" where "place" = ? and "effect_key" = ?)"#.into(),
             vec![text(&place), text(&place), text(key)],
         ),
@@ -683,7 +660,7 @@ fn place_statements(event: &Event, log: Seq) -> Made {
                     vec![text(&place), text(&key), json(&act)?, number(at)],
                 ));
             }
-            (name, Some(Value::String(key))) if outcome(name) => {
+            (name, Some(Value::String(key))) if flume_seams::is_outcome(name) => {
                 made.push(guarded(
                     r#"delete from "effects" where "place" = ? and "effect_key" = ?"#,
                     vec![text(&place), text(key)],

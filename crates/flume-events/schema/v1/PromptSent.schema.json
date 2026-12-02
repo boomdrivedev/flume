@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "flume sent a start's prompt to its agent once more.",
+  "description": "flume sent a start's prompt to its agent once more: the outcome of the prompt's send, where one was begun.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
@@ -14,6 +14,10 @@
     },
     "at": {
       "$ref": "shared.schema.json#/$defs/time"
+    },
+    "effect": {
+      "$ref": "shared.schema.json#/$defs/effect_key",
+      "description": "The side effect whose outcome this is, where one was begun."
     },
     "index": {
       "type": "integer",

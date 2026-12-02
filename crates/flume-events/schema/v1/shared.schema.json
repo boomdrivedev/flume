@@ -878,6 +878,32 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["act", "stage", "start", "sending", "key"],
+          "properties": {
+            "act": {
+              "const": "prompt"
+            },
+            "stage": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sending": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many times the prompt was sent before this sending."
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["act", "branch", "key"],
           "properties": {
             "act": {

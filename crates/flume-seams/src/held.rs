@@ -200,6 +200,12 @@ pub enum EffectAct {
     LaunchFix { number: u32, name: String },
     /// Show the place's clues.
     Show,
+    /// Send a start's prompt to its agent, the start's `sending`th send.
+    Prompt {
+        stage: String,
+        start: u32,
+        sending: u32,
+    },
     /// Ask the merge queue to open a base place's branch.
     OpenBranch { branch: String },
     /// Ask the merge queue to close a base place's branch.
@@ -258,6 +264,7 @@ impl EffectAct {
             EffectAct::Confirm { .. } => "confirm",
             EffectAct::LaunchFix { .. } => "launch-fix",
             EffectAct::Show => "show",
+            EffectAct::Prompt { .. } => "prompt",
             EffectAct::OpenBranch { .. } => "open-branch",
             EffectAct::CloseBranch { .. } => "close-branch",
             EffectAct::Tidy => "tidy",

@@ -1016,6 +1016,14 @@ pub enum Effect {
     LaunchFix { key: EffectKey, name: ::std::string::String, number: i64 },
     #[serde(rename = "show")]
     Show { key: EffectKey },
+    #[serde(rename = "prompt")]
+    Prompt {
+        key: EffectKey,
+        ///How many times the prompt was sent before this sending.
+        sending: i64,
+        stage: ::std::string::String,
+        start: i64,
+    },
     #[serde(rename = "open-branch")]
     OpenBranch { branch: ::std::string::String, key: EffectKey },
     #[serde(rename = "close-branch")]
@@ -2407,7 +2415,7 @@ pub struct PromptReceived {
     ///The start's number.
     pub start: i64,
 }
-///flume sent a start's prompt to its agent once more.
+///flume sent a start's prompt to its agent once more: the outcome of the prompt's send, where one was begun.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2419,6 +2427,9 @@ pub struct PromptReceived {
 #[serde(deny_unknown_fields)]
 pub struct PromptSent {
     pub at: Time,
+    ///The side effect whose outcome this is, where one was begun.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub effect: ::std::option::Option<EffectKey>,
     ///The stage, by its index.
     pub index: i64,
     pub lease: Lease,
@@ -4631,6 +4642,16 @@ impl ::livestore_schema::SchemaType for Effect {
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("show")),
                 ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("act", ::livestore_schema::value_schema::literal("prompt")),
+                ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
+                ("sending", <i64 as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "stage",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+                ("start", <i64 as ::livestore_schema::SchemaType>::schema()),
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("open-branch")),

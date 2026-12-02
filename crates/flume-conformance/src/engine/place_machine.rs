@@ -106,6 +106,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_restart_while_words_are_handed,
         },
         Scenario {
+            name: "place machine: a start's prompt's send open at a restart runs again, reads the prompt its agent holds, types nothing more, and commits the prompt sent once",
+            cites: &["35", "74", "77"],
+            run: a_restart_while_a_prompt_is_sent,
+        },
+        Scenario {
             name: "place machine: a confirm open at a restart runs again and commits the outcome confirmed once",
             cites: &["74", "77", "117"],
             run: a_restart_while_an_outcome_is_confirmed,
@@ -1470,6 +1475,34 @@ fn a_restart_while_words_are_handed(_: &()) -> Outcome {
         world.terminal.log.count("send"),
         typed,
         "the words typed once run again"
+    );
+    Ok(())
+}
+
+fn a_restart_while_a_prompt_is_sent(_: &()) -> Outcome {
+    let world = World::new();
+    // flume host's engine launches the place, each effect run beside its
+    // task and concluded, until its start's prompt's send is open.
+    let engine = world.host_engine();
+    let id = launched_to(&engine, |act| matches!(act, EffectAct::Prompt { .. }))?;
+    let store = world.store_id(&id);
+    let key = open_effect(&world, &id, |act| matches!(act, EffectAct::Prompt { .. }))?;
+    // flume stops after the terminal typed the prompt and before its send
+    // was committed.
+    world
+        .drive
+        .refuse_next_named("v1.PromptSent", "flume host stopped");
+    let outcome = engine
+        .run_effect(&id, &key)
+        .ok_or("the send gave no outcome")?;
+    ensure!(!engine.conclude(&id, outcome), "the send was concluded");
+    let typed = world.terminal.log.count("send");
+    ensure_eq!(typed, 1, "the prompt's sends before");
+    run_again_once(&world, &id, &store, &key, "v1.PromptSent")?;
+    ensure_eq!(
+        world.terminal.log.count("send"),
+        typed,
+        "the prompt typed once, run again"
     );
     Ok(())
 }

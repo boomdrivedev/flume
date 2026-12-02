@@ -26,7 +26,7 @@
 
 use crate::start::Starts;
 use crate::uncarried::{carries, uncarried, ENDED_FIRST, NOT_BY_THE_LIMIT, NOT_RECEIVED};
-use crate::{Commit, Engine, QUIET_LIMIT, RECEIVED_WITHIN};
+use crate::{Commit, Engine, Outcome, QUIET_LIMIT, RECEIVED_WITHIN};
 use flume_seams::*;
 
 impl Engine {
@@ -203,25 +203,78 @@ impl Engine {
             {
                 return sent;
             }
-            if !self.claim_sending(id, identity, prompt.sendings.len(), now) {
-                continue;
+            // The send runs beside the place's task, begun with its event
+            // and ended with `PromptSent`, its receipt read by the settles
+            // after.
+            let act = EffectAct::Prompt {
+                stage: stage.name.clone(),
+                start: start.n,
+                sending: u32::try_from(prompt.sendings.len()).unwrap_or(u32::MAX),
+            };
+            if held.effects.values().any(|open| open.act == act) {
+                return sent;
             }
-            match self.agent_on(&start).send(&prompt.text) {
-                Sent::Sent => sent = true,
-                Sent::Refused { reason } => {
-                    let failure =
-                        format!("the terminal did not send {identity} its prompt: {reason}");
-                    self.never_begun(id, &held, &start, false);
-                    self.act_on(id, |_| {
-                        (
-                            (),
-                            vec![Commit::of("v1.FailureRead").with("words", &failure)],
-                        )
-                    });
-                    return true;
-                }
-            }
+            return self.effect(id, act).is_ok() || sent;
         }
+    }
+
+    /// Runs the prompt's send `key` to the agent of the start `n` of the
+    /// stage `stage` beside the place's task, committing nothing: where its
+    /// agent already holds the prompt, as a send before a restart left it,
+    /// nothing is typed; `PromptSent`, or the terminal's words refusing it.
+    pub(crate) fn run_prompt(&self, held: &HeldState, key: &str, stage: &str, n: u32) -> Outcome {
+        let id = &held.place.id;
+        let Some((index, start)) = held.stages.iter().enumerate().find_map(|(index, held)| {
+            (held.name == stage)
+                .then(|| held.start.clone())
+                .flatten()
+                .filter(|start| start.n == n)
+                .map(|start| (index, start))
+        }) else {
+            return Outcome::failed(key, format!("the stage {stage} of {id} holds no start {n}"));
+        };
+        let sent = Commit::of("v1.PromptSent").of_start(held, index);
+        let received = self.agent(&start.program).is_some_and(|agent| {
+            matches!(
+                agent.received(&self.folder(id), &start.identity, &start.prompt.text),
+                Received::Received { .. }
+            )
+        });
+        if received {
+            return Outcome::of(key, sent);
+        }
+        match self.agent_on(&start).send(&start.prompt.text) {
+            Sent::Sent => Outcome::of(key, sent),
+            Sent::Refused { reason } => Outcome::failed(
+                key,
+                format!(
+                    "the terminal did not send {} its prompt: {reason}",
+                    start.identity
+                ),
+            ),
+        }
+    }
+
+    /// The prompt of the start `n` of the stage `stage` the terminal would
+    /// not send, in `words`: the start read never begun, and the words a
+    /// failure of the place's.
+    pub(crate) fn prompt_refused(&self, id: &PlaceId, stage: &str, n: u32, words: &str) {
+        let Some(held) = self.held(id) else {
+            return;
+        };
+        let Some(start) = held
+            .stages
+            .iter()
+            .find(|held| held.name == stage)
+            .and_then(|held| held.start.clone())
+            .filter(|start| start.n == n && start.live)
+        else {
+            return;
+        };
+        self.never_begun(id, &held, &start, false);
+        self.act_on(id, |_| {
+            ((), vec![Commit::of("v1.FailureRead").with("words", words)])
+        });
     }
 
     /// The start's prompt reported never begun, with what the terminal

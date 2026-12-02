@@ -682,6 +682,7 @@ impl Engine {
                 let hand = crate::hand::Hand::of(&act)?;
                 self.run_hand(place, key, &hand)
             }
+            EffectAct::Prompt { stage, start, .. } => self.run_prompt(&state, key, &stage, start),
             EffectAct::Confirm { submission } => {
                 match self
                     .bound(&state.place)
@@ -768,6 +769,10 @@ impl Engine {
         };
         let tidied = act.as_ref() == Some(&EffectAct::Tidy);
         let submitted = matches!(act, Some(EffectAct::Submit { .. }));
+        let prompted = match &act {
+            Some(EffectAct::Prompt { stage, start, .. }) => Some((stage.clone(), *start)),
+            _ => None,
+        };
         // A start whose agent opened is sent its prompt at once where it
         // said it started and waits, its receipt read by the settles after.
         let opened_agent = matches!(act, Some(EffectAct::Start { .. }))
@@ -838,6 +843,11 @@ impl Engine {
         }
         if ended && opened_agent {
             self.deliver(place, None);
+        }
+        // A prompt the terminal would not send reads its start never
+        // begun, the terminal's words a failure of the place's.
+        if let (true, Some((stage, start)), Some(words)) = (ended, &prompted, &failure) {
+            self.prompt_refused(place, stage, *start, words);
         }
         // A tidy goes on, where it removed the place's worktree and branch,
         // with the place's removal from the tables.

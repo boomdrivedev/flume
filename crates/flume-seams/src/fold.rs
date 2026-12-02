@@ -87,8 +87,9 @@ struct Head {
 }
 
 /// Whether the event `name` is a side effect's outcome, which names its
-/// effect's key.
-fn outcome(name: &str) -> bool {
+/// effect's key and closes it: the one list the fold and each drive
+/// store's profile read.
+pub fn is_outcome(name: &str) -> bool {
     matches!(
         name,
         "v1.PlaceMade"
@@ -100,6 +101,7 @@ fn outcome(name: &str) -> bool {
             | "v1.OutcomeConfirmed"
             | "v1.FixLaunched"
             | "v1.CluesShown"
+            | "v1.PromptSent"
             | "v1.BranchOpened"
             | "v1.BranchClosed"
             | "v1.TidyEnded"
@@ -355,11 +357,11 @@ impl HeldState {
                 );
             }
             (name, Some(Value::String(key)))
-                if outcome(name) && !self.effects.contains_key(key) =>
+                if is_outcome(name) && !self.effects.contains_key(key) =>
             {
                 return;
             }
-            (name, Some(Value::String(key))) if outcome(name) => {
+            (name, Some(Value::String(key))) if is_outcome(name) => {
                 self.effects.remove(key);
             }
             _ => {}
