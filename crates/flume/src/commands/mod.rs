@@ -794,14 +794,14 @@ fn acting_of(
     let folder = std::env::current_dir().map_err(|error| {
         crate::served::Unanswered::Refused(format!("the working directory cannot be read: {error}"))
     })?;
-    let mut variables: BTreeMap<String, String> = crate::host::CALLER_VARIABLES
-        .iter()
+    let mut variables: BTreeMap<String, String> = crate::host::caller_variables()
+        .into_iter()
         .filter_map(|name| env(name).map(|value| (name.to_string(), value)))
         .collect();
     let mut ran = None;
     let mut input = None;
     if hook {
-        let start = crate::profiles::agent::claude::hook::Start::of_process();
+        let start = crate::profiles::hook_start_of_process();
         variables.extend(start.env.clone());
         ran = start.ran.clone();
         if let Command::Hook { event } = &cli.command {
@@ -953,7 +953,7 @@ fn caller_of(acting: &crate::served::Acting) -> crate::host::Caller {
         env: acting
             .env
             .iter()
-            .filter(|(name, _)| crate::host::CALLER_VARIABLES.contains(&name.as_str()))
+            .filter(|(name, _)| crate::host::caller_variables().contains(&name.as_str()))
             .map(|(name, value)| (name.clone(), value.clone()))
             .collect(),
     }
@@ -991,9 +991,7 @@ fn act_as_caller(
 ) -> Value {
     crate::host::as_caller(caller_of(acting), || {
         let env = |name: &str| acting.env.get(name).cloned();
-        let start = || {
-            crate::profiles::agent::claude::hook::Start::of(acting.env.clone(), acting.ran.clone())
-        };
+        let start = || crate::profiles::hook_start(acting.env.clone(), acting.ran.clone());
         match &cli.command {
             Command::Hook { event } => json!({
                 "printed": crate::profiles::hook_as(

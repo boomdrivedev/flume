@@ -1564,6 +1564,10 @@ impl Herdr {
     }
 }
 
+/// The variables of a caller's environment that name the pane it runs in,
+/// which its command sends flume host with its act (design 8).
+pub const CALLER: [&str; 2] = ["HERDR_PANE_ID", "HERDR_SOCKET_PATH"];
+
 /// The pane the calling command runs in, as herdr's environment names it.
 pub fn caller() -> Option<Pane> {
     caller_of(

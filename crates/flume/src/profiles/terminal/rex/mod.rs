@@ -227,6 +227,10 @@ pub const RUNTIME_ROOT: &str = "XDG_RUNTIME_DIR";
 /// What Rex answers where no server listens at a socket.
 const NO_SERVER: &str = "no Rex server is running at";
 
+/// The variables of a caller's environment that name the block it runs
+/// in, which its command sends flume host with its act (design 8).
+pub const CALLER: [&str; 2] = ["REX_BLOCK", "REX_SERVER"];
+
 /// The variables of a block's own environment its start script keeps,
 /// Rex's terminal variables (C.5).
 pub const KEPT: [&str; 7] = [

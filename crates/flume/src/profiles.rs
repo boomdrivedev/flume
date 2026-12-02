@@ -47,6 +47,35 @@ pub mod terminal {
     pub mod rex;
 }
 
+/// The variables of a caller's environment the terminal profiles built in
+/// read, each naming the session the caller runs in, which a command sends
+/// flume host with its act (`code-outside-a-profile-names-no-tool`;
+/// design 8).
+pub fn caller_variables() -> impl Iterator<Item = &'static str> {
+    terminal::herdr::CALLER
+        .into_iter()
+        .chain(terminal::rex::CALLER)
+}
+
+/// The start of the agent a hook of its program's plugin runs in, as the
+/// agent profile reads it from the hook's environment.
+pub type HookStart = agent::claude::hook::Start;
+
+/// The start of the agent this process runs in as a hook, as its
+/// environment names it.
+pub fn hook_start_of_process() -> HookStart {
+    HookStart::of_process()
+}
+
+/// The start of the agent a hook ran in, as the variables `env` it sent
+/// and the program `ran` its parent runs name it.
+pub fn hook_start(
+    env: std::collections::BTreeMap<String, String>,
+    ran: Option<std::path::PathBuf>,
+) -> HookStart {
+    HookStart::of(env, ran)
+}
+
 // ---- the merge queue seam's profiles: a profile unit appends its module line below ----
 pub mod merge_queue {
     pub mod sluice;

@@ -184,23 +184,28 @@ pub fn recipient() -> Option<String> {
     caller_var(RECIPIENT).filter(|recipient| !recipient.is_empty())
 }
 
-/// The variables a command reads of its caller's environment, which it
-/// sends flume host with its act: who the caller is, the agent it runs in
-/// and the terminal's session it runs in (7, 41, C.5; design 8).
-pub const CALLER_VARIABLES: &[&str] = &[
+/// flume's own variables a command reads of its caller's environment: who
+/// the caller is and the agent it runs in (7, 41; design 8).
+const OWN_VARIABLES: [&str; 5] = [
     RECIPIENT,
     "FLUME_AGENT",
     "FLUME_SECRET",
     "FLUME_PLACE",
     "FLUME_STAGE",
-    "HERDR_PANE_ID",
-    "HERDR_SOCKET_PATH",
-    "REX_BLOCK",
-    "REX_SERVER",
 ];
 
+/// The variables a command reads of its caller's environment, which it
+/// sends flume host with its act: flume's own, and each terminal
+/// profile's naming the session it runs in (C.5; design 8).
+pub fn caller_variables() -> Vec<&'static str> {
+    OWN_VARIABLES
+        .into_iter()
+        .chain(crate::profiles::caller_variables())
+        .collect()
+}
+
 /// The act a command sent flume host: the folder it ran in and the
-/// variables of [`CALLER_VARIABLES`] its environment set (design 8).
+/// variables of [`caller_variables`] its environment set (design 8).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Caller {
     pub folder: std::path::PathBuf,
@@ -245,13 +250,13 @@ pub fn caller_folder() -> std::io::Result<std::path::PathBuf> {
 }
 
 /// This process's caller: its folder and the variables of
-/// [`CALLER_VARIABLES`] its environment sets.
+/// [`caller_variables`] its environment sets.
 pub fn this_caller() -> Result<Caller, String> {
     Ok(Caller {
         folder: std::env::current_dir()
             .map_err(|error| format!("the working directory cannot be read: {error}"))?,
-        env: CALLER_VARIABLES
-            .iter()
+        env: caller_variables()
+            .into_iter()
             .filter_map(|name| {
                 std::env::var(name)
                     .ok()
