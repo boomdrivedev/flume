@@ -362,7 +362,7 @@ impl FakeTerminal {
 
     /// The agent `agent`'s program asks the folder-trust question its open
     /// was given, after the open returned: its screen shows it until it is
-    /// answered (34, 35).
+    /// answered.
     pub fn asks_trust(&self, agent: &Identity) {
         lock(&self.state).trust_asked.insert(agent.to_string());
     }

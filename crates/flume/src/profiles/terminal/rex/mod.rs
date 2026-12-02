@@ -2073,7 +2073,7 @@ impl Terminal for Rex {
     }
 
     /// Whether the block's screen shows the folder-trust question the open
-    /// was given now, typing nothing (34).
+    /// was given now, typing nothing.
     fn shows_trust(&self, agent: &Identity) -> bool {
         let Some(record) = read_json(&self.agent_record(agent)) else {
             return false;

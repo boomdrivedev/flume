@@ -173,8 +173,7 @@ impl Engine {
     /// on places, so while no caller keeps watch it settles every place
     /// first; a name's places are read before that settle, so it
     /// collects what the name read and nothing a settle tidied since, a
-    /// place it removed giving nothing (43, 62, 119, 130, 193, 208;
-    /// design 9).
+    /// place it removed giving nothing.
     pub fn inbox(&self, recipient: &str, place: Option<&PlaceId>, confirms: bool) -> Answer {
         self.inbox_by(recipient, place, DeliveredBy::Inbox, confirms)
     }

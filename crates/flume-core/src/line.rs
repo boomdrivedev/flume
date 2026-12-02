@@ -30,7 +30,7 @@ impl Engine {
     /// the host, a place tidied whose state stays for its pending ends
     /// among them, each asked alone with no session's identity, the
     /// places read side by side; refused for a place flume's store holds
-    /// no state of (43, 58, 62). It settles nothing, since it acts on no
+    /// no state of. It settles nothing, since it acts on no
     /// place (119).
     pub fn lines(&self, place: Option<&PlaceId>) -> Answer {
         let held = match place {

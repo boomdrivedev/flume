@@ -622,7 +622,7 @@ impl Engine {
     }
 
     /// Lets go of the deliveries of every end of `held`, a place's state
-    /// that was removed, each that is done (62; weir 107).
+    /// that was removed, each that is done.
     pub(crate) fn let_go_of(&self, held: &HeldState) {
         let keys: Vec<String> = held
             .ends

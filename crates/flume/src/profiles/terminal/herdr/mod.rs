@@ -2261,7 +2261,7 @@ impl Terminal for Herdr {
     }
 
     /// Whether the pane's screen shows the folder-trust question the open
-    /// was given now, typing nothing (34; record 0018).
+    /// was given now, typing nothing.
     fn shows_trust(&self, agent: &Identity) -> bool {
         let Some(trust) = self.kept(agent).and_then(|kept| kept.trust) else {
             return false;

@@ -544,7 +544,7 @@ impl Engine {
         // reaches the conversation, and keeps none of it; a lost
         // conversation's start under no pool asks the profile of the login
         // environment's, an empty one; a spent agent always ran under an
-        // account (146, 179).
+        // account.
         let carried_env = match (&after, &chosen) {
             (Some(after), Choice::Chose { account, .. }) if after.carry => {
                 Some(self.account_env(account, stage_name))
@@ -1169,7 +1169,7 @@ impl Engine {
             Ok(claim) => claim,
             // An account whose environment names a variable the login
             // environment lacks refuses the stage naming it, until a
-            // retry (27, 32).
+            // retry.
             Err(Unclaimed::Unresolved(reason)) => {
                 return not_opened(format!("{identity} was not opened: {reason}")).with_fact(
                     Commit::of("v1.StartRefused")

@@ -1166,8 +1166,7 @@ pub(crate) fn asked_retry<'a>(held: &'a HeldState, closed: Option<&str>) -> Opti
 
 /// The start of the stage at `index` of `held` whose conversation a retry
 /// carries, its conversation reported lost, or its agent kept open for its
-/// answer lost with its terminal or its host; none for any other (30, 49,
-/// 77, 198; core.10).
+/// answer lost with its terminal or its host; none for any other.
 pub(crate) fn lost_at(held: &HeldState, index: usize) -> Option<Identity> {
     (held.declared(index).conversation && carries_lost(&held.stages[index]))
         .then(|| held.stages[index].start.as_ref())

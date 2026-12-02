@@ -719,7 +719,7 @@ impl Engine {
     /// location removed by the place seam, with no teardown and no branch,
     /// or another place's worktree and branch; then its own folder in
     /// flume's store. Each is removed again, finding nothing, where a
-    /// restart runs it again (2, 76, 193, 206).
+    /// restart runs it again.
     pub(crate) fn run_remove(&self, held: &HeldState, key: &str, undo: bool) -> Outcome {
         let place = &held.place;
         if undo && !base_place(&place.materials.kind) {
@@ -770,7 +770,7 @@ impl Engine {
     /// Concludes the removal `outcome` of the place: `PlaceRemoved`,
     /// naming it, committed alone, nothing of the place read after it, and
     /// every record of its ends' deliveries let go of; or its failure
-    /// committed and logged, the place left as it stood (43, 62; weir 107).
+    /// committed and logged, the place left as it stood.
     pub(crate) fn conclude_removal(&self, place: &PlaceId, outcome: Outcome) -> bool {
         let Some(before) = self.held(place) else {
             return false;

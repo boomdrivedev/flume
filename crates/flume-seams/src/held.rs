@@ -2274,8 +2274,7 @@ pub struct StartHeld {
     pub dialog: Option<Dialog>,
     /// When flume answered the folder-trust question the agent's program
     /// asked once its open returned, where it did: a start answers it
-    /// once, and a question shown again is a dialog a person answers (34,
-    /// 35).
+    /// once, and a question shown again is a dialog a person answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trusted: Option<Seconds>,
     /// For a start after its stage's agent stopped at its account's usage

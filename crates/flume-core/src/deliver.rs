@@ -100,8 +100,7 @@ impl Engine {
                 }
                 // The program may ask whether it may work in the place
                 // after the open returned: where the terminal shows it now,
-                // its answer runs beside the place's task, once a start
-                // (34, 35).
+                // its answer runs beside the place's task, once a start.
                 let answered = stage.state == StageState::Starting
                     && self.trust(id, &held, &stage.name, &start);
                 let stopped =
@@ -259,8 +258,7 @@ impl Engine {
     /// Whether the folder-trust question the agent of `start`, of the
     /// stage `stage`, shows is being answered: its answer begun, where the
     /// terminal shows it now and the start has not answered it, or open.
-    /// A start answers it once; a question shown again is a dialog (34,
-    /// 35).
+    /// A start answers it once; a question shown again is a dialog.
     fn trust(&self, id: &PlaceId, held: &HeldState, stage: &str, start: &StartHeld) -> bool {
         let act = EffectAct::Trust {
             stage: stage.to_string(),
@@ -279,7 +277,7 @@ impl Engine {
     /// stage `stage` beside the place's task, committing nothing: the
     /// terminal answers the question where its screen shows it, and types
     /// nothing where it shows it no more, as after a restart; its
-    /// `TrustAnswered` (34, 35).
+    /// `TrustAnswered`.
     pub(crate) fn run_trust(&self, held: &HeldState, key: &str, stage: &str, n: u32) -> Outcome {
         let id = &held.place.id;
         let Some((index, start)) = held.stages.iter().enumerate().find_map(|(index, held)| {

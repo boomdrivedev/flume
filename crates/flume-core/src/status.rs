@@ -69,7 +69,7 @@ struct Ask {
 
 impl Engine {
     /// Status of the place, or of every place on the host; a place tidied
-    /// whose state stays for its pending ends among them (43, 62).
+    /// whose state stays for its pending ends among them.
     pub fn status(&self, place: Option<&PlaceId>) -> Answer {
         let held: Vec<HeldState> = match place {
             Some(id) => {

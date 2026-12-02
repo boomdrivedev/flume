@@ -164,12 +164,12 @@ A tidy SHALL end with `TidyEnded`, whose facts are its report: whether the place
 
 ### Requirement: Two acts on one place are decided in turn
 
-flume host SHALL decide each request and each outcome of a place against every event of the place committed before it, one at a time. Two acts on one place SHALL leave it as the two decided one after the other would, in one order or the other, and SHALL never give a stage two agents (`flume-host-decides-each-places-events-in-turn`).
+flume host SHALL decide each request and each outcome of a place against every event of the place committed before it, one at a time. Two acts on one place SHALL leave it as one of them would: the one decided second, against the state the first left. They SHALL never give a stage two agents (`flume-host-decides-each-places-events-in-turn`).
 
 #### Scenario: A stop and a retry at once
 
 - **WHEN** a stop and a retry of one place are asked of flume host at once
-- **THEN** the place ends as the two asked one after the other, in one order or the other, leave it, with at most one agent
+- **THEN** the place ends as one of the two would leave it, the one decided second, with at most one agent
 
 ### Requirement: A place's materials stay on its host by their digest
 

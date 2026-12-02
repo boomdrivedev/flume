@@ -350,7 +350,7 @@ impl Engine {
 
     /// This engine's reading of the host's deliveries, which the engines
     /// flume host builds for its calls share, so a settle reads them whole
-    /// again only once another wrote them (43, 75, 225).
+    /// again only once another wrote them.
     pub fn deliveries_read(&self) -> DeliveriesRead {
         DeliveriesRead(self.reading.clone())
     }

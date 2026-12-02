@@ -457,8 +457,7 @@ impl Engine {
     /// beside the place's task, committing nothing: each item of the claim
     /// still unhanded typed into the recipient's session where it reads
     /// waiting now; its `BatchHanded`, with why where nothing was typed.
-    /// A send a restart left open is sent again, its claim standing
-    /// (43, 75, 214).
+    /// A send a restart left open is sent again, its claim standing.
     pub(crate) fn run_batch(&self, key: &str, act: &EffectAct) -> crate::Outcome {
         let EffectAct::Batch {
             recipient,
@@ -484,7 +483,7 @@ impl Engine {
         // A send whose command stopped before its outcome was committed, as
         // at a restart, may have been typed: it is typed no more, and its
         // claim, left sending, holds its items out of later batches while
-        // the inbox gives them (75).
+        // the inbox gives them.
         if !self.host.alive(by) {
             return ended(false, Some(stopped_mid_send(by)));
         }
@@ -528,7 +527,7 @@ impl Engine {
     /// `BatchHanded` says: each item of its claim still unhanded recorded
     /// handed, and the claim of each other let go of; or, where it was not
     /// typed, why logged and its claim let go of, so the next wait takes
-    /// it (43, 75, 214).
+    /// it.
     pub(crate) fn batch_ended(
         &self,
         recipient: &str,

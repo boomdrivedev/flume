@@ -1360,8 +1360,8 @@ mod tests {
         // of a place whose stage was lost, asked of flume host's task for
         // the place at once over the core as flume host builds it, the
         // retry's readiness running beside the task while the stop is
-        // decided, leave it as the one after the other in some order
-        // leaves it, with at most one agent opened.
+        // decided, leave it as one of them would, the one decided second,
+        // with at most one agent opened.
         let mut alone = vec![];
         for stop_first in [true, false] {
             let (world, id, core) = lost_code();
