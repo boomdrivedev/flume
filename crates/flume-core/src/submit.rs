@@ -213,7 +213,7 @@ impl Engine {
                     let acted = ours.request.is_some() && ours.verdict.is_some();
                     let confirm = || {
                         if let Some(key) = &handed.key {
-                            let _ = self.confirm_outcome(id, queue, place, key);
+                            let _ = self.confirm_outcome(id, key);
                         }
                     };
                     if !decides(ours, &handed.submission) || acted {
@@ -400,7 +400,7 @@ impl Engine {
                 self.submitted(id, Some(&submission), None, before, None);
                 self.outcome(id, outcome, || {
                     if let Some(key) = &key {
-                        let _ = self.confirm_outcome(id, queue.as_ref(), &place.place_ref(), key);
+                        let _ = self.confirm_outcome(id, key);
                     }
                 });
             }

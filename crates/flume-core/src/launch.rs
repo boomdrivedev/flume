@@ -1029,8 +1029,8 @@ impl Engine {
         // The launch's request, committed before anything acts on it
         // (an-act-is-done-only-after-its-event-is-committed).
         self.ask_launch(&held, launch)?;
-        if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
-            return self.open_base_place(&held, queue.as_ref());
+        if crate::base::base_place(&kind) && merge_queue.is_some() {
+            return self.open_base_place(&held);
         }
         if held.place.standing_role() {
             return self.open_standing_role(&held, place_seam.as_ref());
@@ -1684,18 +1684,26 @@ fn chart_stage_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The key of the readiness a launch of the place `held` began beside its
-/// task, where one stands open.
+/// The key of the launch's side effect the place `held` still runs beside
+/// its task: its make, its branch's open or its readiness, which its
+/// launch is answered once ended.
 fn ready_awaited(held: &HeldState) -> Option<String> {
     held.effects
         .iter()
-        .find(|(_, effect)| {
-            matches!(
-                effect.act,
-                EffectAct::Ready {
-                    then: Some(ReadyThen::Launch)
-                }
-            )
-        })
+        .find(|(_, effect)| launching(&effect.act))
         .map(|(key, _)| key.clone())
+}
+
+/// Whether `act` is a side effect of a launch, which its launch is answered
+/// once ended: a make, a branch's open, or a readiness that starts the
+/// first stage.
+pub(crate) fn launching(act: &EffectAct) -> bool {
+    matches!(
+        act,
+        EffectAct::Make
+            | EffectAct::OpenBranch { .. }
+            | EffectAct::Ready {
+                then: Some(ReadyThen::Launch)
+            }
+    )
 }

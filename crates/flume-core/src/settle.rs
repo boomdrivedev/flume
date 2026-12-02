@@ -438,7 +438,7 @@ impl Engine {
         if held.shown.as_ref() == Some(&key) {
             return;
         }
-        let shown = self.effect(id, EffectAct::Show, |effect| self.run_show(&held, effect));
+        let shown = self.effect(id, EffectAct::Show);
         if let Err(reason) = shown {
             self.log(&format!("the clues of {id} did not show: {reason}"));
         }
@@ -651,20 +651,11 @@ impl Engine {
             return self.remove_place(&place.id);
         }
         if crate::base::base_place(&place.materials.kind) {
-            if let Some(queue) = &bound.merge_queue {
+            if bound.merge_queue.is_some() {
                 let act = EffectAct::CloseBranch {
                     branch: place.branch.clone(),
                 };
-                let closed = self.effect(&place.id, act, |effect| {
-                    match queue.close(&place.materials.repository, &place.branch, &place.base) {
-                        BranchClosed::Kept { reason } => {
-                            crate::machine::Outcome::failed(effect, reason)
-                        }
-                        BranchClosed::Removed | BranchClosed::Gone => {
-                            crate::machine::Outcome::of(effect, Commit::of("v1.BranchClosed"))
-                        }
-                    }
-                });
+                let closed = self.effect(&place.id, act);
                 if let Err(reason) = closed {
                     self.log(&format!(
                         "the branch {} of {}, whose launch died, was kept: {reason}",

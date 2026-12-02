@@ -750,14 +750,21 @@ impl Engine {
         let key = outcome.key.clone();
         // A readiness an act began beside the task goes on, where it
         // passed, with what follows it, here in the place's task.
+        let opened = matches!(act, Some(EffectAct::OpenBranch { .. }));
         let then = match act {
             Some(EffectAct::Ready { then: Some(then) }) => Some(then),
             _ => None,
         };
-        let goes_on = outcome.failure().is_none() && outcome.commit.field("state").is_none();
+        let failed = outcome.failure().is_some();
+        let goes_on = !failed && outcome.commit.field("state").is_none();
         let ended = self
             .end_effect(place, &key, outcome.into_commit(), vec![])
             .is_some();
+        // A base place whose branch the merge queue would not open never
+        // stood: it is removed.
+        if ended && failed && opened {
+            self.remove_place(place);
+        }
         if let (true, true, Some(then)) = (ended, goes_on, then) {
             self.ready_then(place, &then);
         }

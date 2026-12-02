@@ -448,20 +448,17 @@ impl Engine {
         if read.effects.contains_key(effect) {
             return None;
         }
-        let failed = read.store_id().and_then(|id| {
-            self.drive
-                .events(id)
-                .unwrap_or_default()
-                .iter()
-                .rev()
-                .find(|event| event.name() == "v1.EffectFailed" && event.json()["effect"] == effect)
-                .map(|event| {
-                    event.json()["words"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_string()
-                })
-        });
+        // A launch is answered once each effect of it has ended: its make,
+        // then its readiness, which the make's conclusion began.
+        if act == Act::Launch
+            && read
+                .effects
+                .values()
+                .any(|open| crate::launch::launching(&open.act))
+        {
+            return None;
+        }
+        let failed = self.failure_of(place, effect);
         Some(match failed {
             Some(words) => Answer::refused(words),
             None if act == Act::Launch => Answer::Launched {

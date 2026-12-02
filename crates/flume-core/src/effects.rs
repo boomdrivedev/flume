@@ -103,11 +103,57 @@ impl Engine {
         }
     }
 
-    /// Runs `run`, the side effect `act` of the place, at once: begun with
-    /// its event, run, and its outcome concluded against the place's state;
+    /// Begins the side effect `act` of the place and hands it to the
+    /// engine's effects, which run it beside the place's task and conclude
+    /// it in the task: the words of its failure where it has failed by now,
+    /// or of the store refusing its beginning; nothing where it succeeded or
+    /// runs still.
+    pub(crate) fn effect(&self, place: &PlaceId, act: EffectAct) -> Result<(), String> {
+        let word = act.word();
+        let key = self.begin(place, act, vec![]).ok_or_else(|| {
+            self.take_refusal()
+                .unwrap_or_else(|| format!("the {word} of {place} was not begun"))
+        })?;
+        self.dispatch(place, &key);
+        match self.failure_of(place, &key) {
+            Some(words) => Err(words),
+            None => Ok(()),
+        }
+    }
+
+    /// The words the effect `key` of the place failed in, where it is no
+    /// longer open and failed.
+    pub(crate) fn failure_of(&self, place: &PlaceId, key: &str) -> Option<String> {
+        let read = self.held(place)?;
+        if read.effects.contains_key(key) {
+            return None;
+        }
+        self.failure_in(read.store_id()?, key)
+    }
+
+    /// The words the effect `key` of the place `id` in flume's store failed
+    /// in, where it failed; read from its events, which a place its failure
+    /// removed keeps.
+    pub(crate) fn failure_in(&self, id: &str, key: &str) -> Option<String> {
+        self.drive
+            .events(id)
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .find(|event| event.name() == "v1.EffectFailed" && event.json()["effect"] == key)
+            .map(|event| {
+                event.json()["words"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string()
+            })
+    }
+
+    /// Runs `run`, the side effect `act` of the place, at once, in the
+    /// place's task: begun with its event, run, and its outcome concluded;
     /// the words of its failure where it failed, or of the store refusing
     /// its beginning or its outcome.
-    pub(crate) fn effect(
+    fn effect_at_once(
         &self,
         place: &PlaceId,
         act: EffectAct,
@@ -135,17 +181,11 @@ impl Engine {
     /// Confirms to the merge queue `queue` the outcome `submission` names,
     /// once flume acted on it, as the side effect `confirm`
     /// (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
-    pub(crate) fn confirm_outcome(
-        &self,
-        place: &PlaceId,
-        queue: &dyn MergeQueue,
-        of: &PlaceRef,
-        submission: &str,
-    ) -> Result<(), String> {
+    pub(crate) fn confirm_outcome(&self, place: &PlaceId, submission: &str) -> Result<(), String> {
         let act = EffectAct::Confirm {
             submission: submission.to_string(),
         };
-        self.effect(place, act, |key| run_confirm(queue, of, submission, key))
+        self.effect(place, act)
     }
 
     /// Closes the agent of `start` through its terminal as the side effect
@@ -162,7 +202,7 @@ impl Engine {
             stage: read.stages[index].name.clone(),
             start: start.n,
         };
-        self.effect(place, act, |key| self.run_close(place, key, start))
+        self.effect_at_once(place, act, |key| self.run_close(place, key, start))
     }
 
     /// Runs the close `key` of the agent of `start`, committing nothing:

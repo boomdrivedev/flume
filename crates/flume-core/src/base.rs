@@ -105,15 +105,12 @@ impl Engine {
     /// worktree, no readiness and no start; or, where the merge queue
     /// refuses, the launch refused with its words and the held state
     /// removed, nothing else made (2, 9, 11, 202, 205; core.8, core.17).
-    pub(crate) fn open_base_place(
-        &self,
-        held: &HeldState,
-        queue: &dyn MergeQueue,
-    ) -> Result<HeldState, String> {
+    pub(crate) fn open_base_place(&self, held: &HeldState) -> Result<HeldState, String> {
         let place = &held.place;
         let id = &place.id;
         // The open, an effect of the place begun before the merge queue is
-        // asked, and concluded by its outcome or its failure.
+        // asked, run beside the place's task and concluded by its outcome
+        // or its failure, which removes the place.
         let key = self
             .begin(
                 id,
@@ -123,23 +120,17 @@ impl Engine {
                 vec![],
             )
             .ok_or_else(|| self.refusal_of(id))?;
-        match queue.open(&place.materials.repository, &place.branch, &place.base) {
-            BranchOpened::Made { revision } => {
-                self.end_effect(
-                    id,
-                    &key,
-                    Commit::of("v1.BranchOpened").with("revision", &revision),
-                    vec![],
-                );
-            }
-            BranchOpened::Refused { reason } => {
-                self.fail(id, &key, &reason, vec![]);
-                self.remove_place(id);
-                return Err(format!(
-                    "the merge queue would not open the branch {} from {}: {reason}",
-                    place.branch, place.base
-                ));
-            }
+        // Its id in flume's store, read before the open runs, since a
+        // refused open removes the place.
+        let store = self
+            .held(id)
+            .and_then(|read| read.store_id().map(str::to_string));
+        self.dispatch(id, &key);
+        if let Some(reason) = store.and_then(|store| self.failure_in(&store, &key)) {
+            return Err(format!(
+                "the merge queue would not open the branch {} from {}: {reason}",
+                place.branch, place.base
+            ));
         }
         self.held(id)
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
@@ -169,13 +160,19 @@ impl Engine {
                 key,
                 Commit::of("v1.BranchOpened").with("revision", &revision),
             ),
-            BranchOpened::Refused { reason } => match self.history.head(repository, branch) {
-                Some(revision) => crate::machine::Outcome::of(
-                    key,
-                    Commit::of("v1.BranchOpened").with("revision", &revision),
-                ),
-                None => crate::machine::Outcome::failed(key, reason),
-            },
+            // Run again after the command that began it died, the branch
+            // its first run made stands; at its first run, a branch that
+            // stands is none of this place's.
+            BranchOpened::Refused { reason } => {
+                let again = matches!(&held.phase, Phase::Making { by } if !self.host.alive(by));
+                match self.history.head(repository, branch).filter(|_| again) {
+                    Some(revision) => crate::machine::Outcome::of(
+                        key,
+                        Commit::of("v1.BranchOpened").with("revision", &revision),
+                    ),
+                    None => crate::machine::Outcome::failed(key, reason),
+                }
+            }
         }
     }
 
