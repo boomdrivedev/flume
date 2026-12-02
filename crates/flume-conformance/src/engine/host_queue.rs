@@ -329,6 +329,8 @@ fn room_freed_by_a_settle(_: &()) -> Outcome {
     );
     deliver_fix(&world, &places[0]);
     world.settle(&places[0]);
+    // The round after the submission's reads its landing.
+    world.settle(&places[0]);
     ensure!(world.held(&places[0]).is_none(), "the landed place is kept");
     ensure!(
         runs(&world, &places[1], "code"),
@@ -400,6 +402,8 @@ fn priority_once_over(_: &()) -> Outcome {
         },
     );
     deliver_fix(&world, &id);
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(
         matches!(

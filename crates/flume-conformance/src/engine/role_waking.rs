@@ -836,6 +836,8 @@ fn launched_again_after_a_landing(_: &()) -> Outcome {
     let id = fix_for(&world, "one", &["operator"])?;
     deliver_fix(&world, &id);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place's own document");
     launched(
         &world

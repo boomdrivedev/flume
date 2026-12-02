@@ -1004,14 +1004,12 @@ impl Engine {
     }
 
     /// [`Engine::start_waiting`], run by a settle of the place `own`, or of
-    /// none: under flume host, each other place's stage that the queue
-    /// reaches is that place's own to claim and to read again, in its own
-    /// task, which is sent a start of what waits there where `nudges`, its
-    /// room counted taken here meanwhile; where no task runs, every stage
-    /// is claimed here (`flume-host-decides-each-places-events-in-turn`).
+    /// none: each other place's stage that the queue reaches is that
+    /// place's own to claim and to read again, in its own task, which is
+    /// sent a start of what waits there where `nudges`, its room counted
+    /// taken here meanwhile (`flume-host-decides-each-places-events-in-turn`).
     pub(crate) fn start_waiting_from(&self, own: Option<&PlaceId>, nudges: bool) {
-        let apart = self.elsewhere.is_some();
-        let mine = |place: &PlaceId| !apart || Some(place) == own;
+        let mine = |place: &PlaceId| Some(place) == own;
         let any = self.read_every().iter().any(|read| {
             read.stages
                 .iter()

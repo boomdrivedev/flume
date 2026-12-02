@@ -109,6 +109,33 @@ fn outcome(name: &str) -> bool {
     )
 }
 
+/// A place's fold kept between reads: the state after the events it took,
+/// one at a time, as [`HeldState::of`] folds them all.
+#[derive(Clone, Debug, Default)]
+pub struct Folded {
+    state: Option<HeldState>,
+    launched: bool,
+    taken: usize,
+}
+
+impl Folded {
+    /// Takes `event`, the next of the place's events.
+    pub fn take(&mut self, event: &Event) {
+        self.state = HeldState::after(self.state.take(), event, &mut self.launched);
+        self.taken += 1;
+    }
+
+    /// How many of the place's events it took.
+    pub fn taken(&self) -> usize {
+        self.taken
+    }
+
+    /// The place's state after the events it took.
+    pub fn state(&self) -> Option<&HeldState> {
+        self.state.as_ref()
+    }
+}
+
 impl HeldState {
     /// Each material the place's state names, in turn: its launch's, its
     /// checkouts', each start's and each end's, its sessions', its fixes'
@@ -203,12 +230,11 @@ impl HeldState {
     /// The state a place's events give, in order, from none: none where
     /// they hold no launch's request, or the place was removed.
     pub fn of<'a>(events: impl IntoIterator<Item = &'a Event>) -> Option<HeldState> {
-        let mut state = None;
-        let mut launched = false;
+        let mut folded = Folded::default();
         for event in events {
-            state = HeldState::after(state, event, &mut launched);
+            folded.take(event);
         }
-        state
+        folded.state
     }
 
     /// The state after `event`, from `state`: a launch's request makes the

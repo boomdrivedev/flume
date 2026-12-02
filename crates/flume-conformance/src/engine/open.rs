@@ -464,6 +464,8 @@ fn a_place_run_through(_: &()) -> Outcome {
     world.settle(&id);
     archive(&world, "plan");
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the place did not land and tidy");
     ensure_eq!(world.terminal.log.count("open"), 3, "agents opened");
     ensure_eq!(

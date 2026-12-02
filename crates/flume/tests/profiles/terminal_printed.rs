@@ -14,6 +14,7 @@ use flume::host::System;
 use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::printed::Printed;
 use flume::profiles::window::terminal::TerminalApp;
+use flume_conformance::engine::driven::Driving as _;
 use flume_conformance::engine::world::{answered_by, launch, launched, World};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::terminal::{self, TerminalHarness};
@@ -405,7 +406,7 @@ fn agents_under_the_printed_command_are_not_read_and_nothing_is_run() {
 /// terminal, the host's multiplexer and the resolver's `printed`, and the
 /// store in `scratch`'s state directory, where the printed command keeps
 /// its marks (190).
-fn printed(world: &World, scratch: &Scratch) -> Engine {
+fn printed(world: &World, scratch: &Scratch) -> flume_conformance::engine::driven::Driven {
     let printed: Arc<dyn Terminal> = Arc::new(Printed);
     world.resolver.with_terminal("printed", printed.clone());
     world.host.set_host_display(Some("printed"), None, None);
@@ -418,9 +419,7 @@ fn printed(world: &World, scratch: &Scratch) -> Engine {
         world.host.clone(),
         world.defaults.clone(),
     )
-    .with_effects(std::sync::Arc::new(
-        flume_conformance::engine::world::AtOnce,
-    ))
+    .driven()
 }
 
 #[test]
@@ -550,7 +549,7 @@ fn an_agent_whose_record_says_its_session_ended_reads_stopped() {
     launched(&printed(&world, &scratch).launch(&launch("fix", "one", Some("x"))))
         .expect("the launch");
     printed(&world, &scratch).settle(Some(&id));
-    let state = |engine: Engine| match engine.status(Some(&id)) {
+    let state = |engine: flume_conformance::engine::driven::Driven| match engine.status(Some(&id)) {
         Answer::Status { places, .. } => places[0].stages[0].state,
         other => panic!("status answered {other:?}"),
     };

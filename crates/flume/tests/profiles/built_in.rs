@@ -10,6 +10,7 @@ use crate::place_git_worktree::{equip_answer, stand_in_sluice};
 use flume::host::config::HostConfig;
 use flume::profiles::kinds::weir::{Weir, OWN_SOURCE};
 use flume::profiles::{core_over, terminal, BuiltIn, DEFAULT_PROGRAM, SEND_BACKS};
+use flume_conformance::engine::driven::Driving as _;
 use flume_core::Answer;
 use flume_seams::*;
 use std::path::Path;
@@ -74,9 +75,7 @@ fn the_engine_is_built_over_a_scratch_state_and_configuration() {
         Arc::new(flume_fakes::FakeDriveStore::default()),
     )
     .expect("the core")
-    .with_effects(std::sync::Arc::new(
-        flume_conformance::engine::world::AtOnce,
-    ));
+    .driven();
 
     assert_eq!(core.defaults().send_backs, SEND_BACKS);
     assert_eq!(
@@ -505,9 +504,7 @@ fn a_repositorys_binding_names_what_is_missing_until_its_merge_queue_lands_it() 
         Arc::new(flume_fakes::FakeDriveStore::default()),
     )
     .expect("the core")
-    .with_effects(std::sync::Arc::new(
-        flume_conformance::engine::world::AtOnce,
-    ));
+    .driven();
     let read = |words: &str| {
         let status = core.repository(&repository.name());
         assert!(!status.kinds.is_empty(), "flume's own kinds");

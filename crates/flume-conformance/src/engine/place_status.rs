@@ -2995,6 +2995,8 @@ fn two_expired_ends(_: &()) -> Outcome {
         world.settle(&id);
         world.commit(&format!("fix/{name}"), &["fix.rs"]);
         world.settle(&id);
+        // The round after the submission's reads its landing.
+        world.settle(&id);
         ensure!(world.held(&id).is_none(), "fix--{name} did not land");
         ids.push(id);
     }

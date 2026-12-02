@@ -122,7 +122,7 @@ impl Engine {
                 {
                     match recorded(queue.as_ref(), place, &submission.state) {
                         Some(outcome) => {
-                            self.outcome(id, outcome, || {});
+                            self.outcome(id, outcome, || false);
                             true
                         }
                         None => false,
@@ -136,7 +136,7 @@ impl Engine {
                     self.taken_in(id, &submission);
                     match recorded(queue.as_ref(), place, &submission.state) {
                         Some(outcome) => {
-                            self.outcome(id, outcome, || {});
+                            self.outcome(id, outcome, || false);
                             true
                         }
                         None => false,
@@ -213,9 +213,10 @@ impl Engine {
                     let ours = &read.submission;
                     let acted = ours.request.is_some() && ours.verdict.is_some();
                     let confirm = || {
-                        if let Some(key) = &handed.key {
-                            let _ = self.confirm_outcome(id, key);
-                        }
+                        handed
+                            .key
+                            .as_ref()
+                            .is_some_and(|key| self.confirm_outcome(id, key).is_ok())
                     };
                     if !decides(ours, &handed.submission) || acted {
                         confirm();
@@ -346,14 +347,6 @@ impl Engine {
         };
         // The submit runs beside the place's task, and its conclusion
         // records the merge queue's answer.
-        if let Some(key) = self.held(id).and_then(|held| {
-            held.effects
-                .iter()
-                .find(|(_, effect)| matches!(effect.act, EffectAct::Submit { .. }))
-                .map(|(key, _)| key.clone())
-        }) {
-            self.dispatch(id, &key);
-        }
         true
     }
 
@@ -456,7 +449,7 @@ impl Engine {
     /// held and change nothing, so it is counted once toward the kind's
     /// bound and never sends back over the fix round's agent (74, 75).
     pub(crate) fn verdict(&self, id: &PlaceId, verdict: Verdict) {
-        self.verdict_at(id, verdict, None, || {});
+        self.verdict_at(id, verdict, None, || false);
     }
 
     /// Acts on an outcome of the place's submission as [`Engine::verdict`]
@@ -474,7 +467,7 @@ impl Engine {
         &self,
         id: &PlaceId,
         outcome: SubmissionOutcome,
-        confirm: impl FnOnce(),
+        confirm: impl FnOnce() -> bool,
     ) -> bool {
         let onto = match &outcome {
             SubmissionOutcome::Conflict { base, .. } => Some(base.clone()),
@@ -513,7 +506,7 @@ impl Engine {
         id: &PlaceId,
         verdict: Verdict,
         onto: Option<Revision>,
-        confirm: impl FnOnce(),
+        confirm: impl FnOnce() -> bool,
     ) -> bool {
         let limit = self.defaults.send_backs;
         let now = self.host.now();
@@ -602,10 +595,7 @@ impl Engine {
                 return (None, vec![decided(Some(format!("{cause}: {words}")))]);
             }
             match fix_round(held, limit, cause, words) {
-                Some(Round::Back(target, words, sent)) => (
-                    Some(After::Back(target, words)),
-                    vec![decided(waiting), sent],
-                ),
+                Some(Round::Back(_, _, sent)) => (Some(After::Back), vec![decided(waiting), sent]),
                 Some(Round::Spent(spent)) => (None, vec![decided(Some(spent))]),
                 None => (None, vec![decided(waiting)]),
             }
@@ -613,14 +603,40 @@ impl Engine {
         let Some(back) = back else {
             return false;
         };
-        confirm();
+        // The confirm begins once the state holds the verdict; a stage it
+        // sent the work back to starts from the state once no confirm is
+        // open, so no reader finds it begun again while the merge queue
+        // still owes the outcome.
+        let confirming = confirm();
         match back {
-            Some(After::Back(target, words)) => {
-                self.start_stage(id, target, Some(words));
+            Some(After::Back) if !confirming => {
+                self.start_sent_back(id);
             }
             Some(After::Fix(number)) => self.launch_fix(id, number),
-            None => {}
+            _ => {}
         }
+        true
+    }
+
+    /// The stage the last outcome sent the work back to, started with its
+    /// words read from the place's state, once no confirm of an outcome is
+    /// open (`flume-confirms-an-outcome-only-once-it-acted-on-it`); true
+    /// where it was started.
+    pub(crate) fn start_sent_back(&self, id: &PlaceId) -> bool {
+        let Some(held) = self.held(id) else {
+            return false;
+        };
+        let Some(back) = held.submission.back.clone() else {
+            return false;
+        };
+        let confirming = held
+            .effects
+            .values()
+            .any(|effect| matches!(effect.act, EffectAct::Confirm { .. }));
+        if confirming || held.phase != Phase::Live {
+            return false;
+        }
+        self.start_stage(id, back.index, Some(back.words));
         true
     }
 
@@ -910,7 +926,8 @@ fn fix_round(held: &HeldState, limit: u32, cause: &str, words: &str) -> Option<R
     }
     let sent = Commit::of("v1.SentBack")
         .with("index", target)
-        .with("indices", (target..held.stages.len()).collect::<Vec<_>>());
+        .with("indices", (target..held.stages.len()).collect::<Vec<_>>())
+        .with("words", words);
     Some(Round::Back(target, words.to_string(), sent))
 }
 
@@ -945,7 +962,7 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
 /// What follows a verdict's write: the place's fix round started at a
 /// stage with the words, or a base place's fix launched by its number.
 enum After {
-    Back(usize, String),
+    Back,
     Fix(u32),
 }
 

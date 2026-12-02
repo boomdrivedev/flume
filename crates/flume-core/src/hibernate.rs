@@ -337,20 +337,17 @@ impl Engine {
     /// pending until the answer resumes it and its agent next waits (42,
     /// 132, 213, 214; core.10, core.32).
     pub(crate) fn resume_by_delivery(&self, address: &str) -> Option<PlaceId> {
-        // Under flume host the run is resumed in its own task, and taken
-        // as resumed here (`flume-host-decides-each-places-events-in-turn`).
-        if self.elsewhere.is_some() {
-            let (id, _) = self.hibernating_run(address)?;
-            if !self.batch_pending(address) {
-                return None;
-            }
-            let address = address.to_string();
-            self.in_its_task(&id, move |engine: &Engine| {
-                engine.resume_run(&address);
-            });
-            return Some(id);
+        // The run is resumed in its own task, and taken as resumed here
+        // (`flume-host-decides-each-places-events-in-turn`).
+        let (id, _) = self.hibernating_run(address)?;
+        if !self.batch_pending(address) {
+            return None;
         }
-        self.resume_run(address)
+        let address = address.to_string();
+        self.in_its_task(&id, move |engine: &Engine| {
+            engine.resume_run(&address);
+        });
+        Some(id)
     }
 
     /// The run of the role's address `address` whose current stage

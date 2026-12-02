@@ -916,18 +916,15 @@ pub(crate) fn stall_facts(
         answerer_read: true,
         lapsed: lapsed.clone(),
     };
-    let end = held
-        .ends
-        .iter()
-        .find(|end| end.same(&of))
-        .cloned()
-        .unwrap_or(EndHeld {
-            of,
-            read_at: now,
-            deliveries: vec![],
-            answer: None,
-            claim: None,
-        });
+    // The stall's own end, as this settle read it; one of its key that
+    // stands is kept as it is.
+    let end = EndHeld {
+        of,
+        read_at: now,
+        deliveries: vec![],
+        answer: None,
+        claim: None,
+    };
     facts.push(
         Commit::of("v1.PlaceStalled")
             .with("end", end)

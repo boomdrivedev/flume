@@ -1,6 +1,6 @@
 use crate::{lock, Log};
 use flume_events::schema::check;
-use flume_seams::{DriveStore, Event, HeldState, Phase};
+use flume_seams::{DriveStore, Event, Folded, HeldState, Phase};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -56,6 +56,13 @@ pub struct FakeDriveStore {
 #[derive(Default)]
 struct DriveState {
     events: Vec<Event>,
+    /// Each place's events, by its id, in the order committed.
+    of_place: BTreeMap<String, Vec<Event>>,
+    /// Each place's fold, kept between reads and taking the events
+    /// committed since.
+    folds: BTreeMap<String, Folded>,
+    /// Each launched place's id, in the order its launch was committed.
+    launched: Vec<String>,
     /// The words the next commit is refused in, where a test scripted it.
     refuse_next: Option<String>,
     /// The words every commit is refused in, until a test lets them be
@@ -76,27 +83,40 @@ struct DriveState {
 impl DriveState {
     /// Each event of the place `place`, in the order committed.
     fn of(&self, place: &str) -> Vec<Event> {
-        self.events
-            .iter()
-            .filter(|event| event.place() == Some(place))
-            .cloned()
-            .collect()
+        self.of_place.get(place).cloned().unwrap_or_default()
     }
 
-    /// Each place the store's events name, by its id, in order.
-    fn ids(&self) -> BTreeSet<String> {
-        self.events
-            .iter()
-            .filter_map(|event| event.place().map(str::to_string))
-            .collect()
+    /// Takes `events`, committed, in order.
+    fn take(&mut self, events: &[Event]) {
+        for event in events {
+            self.events.push(event.clone());
+            if let Some(place) = event.place() {
+                if matches!(event, Event::LaunchAsked(_)) {
+                    self.launched.push(place.to_string());
+                }
+                self.of_place
+                    .entry(place.to_string())
+                    .or_default()
+                    .push(event.clone());
+            }
+        }
+    }
+
+    /// The place `place`, the fold of its events, `HeldState::of`, taken
+    /// on from the events its fold took before.
+    fn place(&mut self, place: &str) -> Option<HeldState> {
+        let events = self.of_place.get(place)?;
+        let fold = self.folds.entry(place.to_string()).or_default();
+        for event in &events[fold.taken()..] {
+            fold.take(event);
+        }
+        fold.state().cloned()
     }
 
     /// Each place that is not removed, in order of its id.
-    fn places(&self) -> Vec<HeldState> {
-        self.ids()
-            .iter()
-            .filter_map(|id| HeldState::of(&self.of(id)))
-            .collect()
+    fn places(&mut self) -> Vec<HeldState> {
+        let ids: Vec<String> = self.of_place.keys().cloned().collect();
+        ids.iter().filter_map(|id| self.place(id)).collect()
     }
 }
 
@@ -227,6 +247,51 @@ impl FakeDriveStore {
     }
 }
 
+impl FakeDriveStore {
+    /// The name of each event the store took after the first `seen`.
+    pub fn names_since(&self, seen: usize) -> Vec<String> {
+        lock(&self.state)
+            .events
+            .iter()
+            .skip(seen)
+            .map(|event| {
+                let mut json = event.json();
+                if let Some(json) = json.as_object_mut() {
+                    json.remove("place");
+                    json.remove("lease");
+                    json.remove("at");
+                }
+                format!(
+                    "{} {}",
+                    event.name(),
+                    json.to_string().chars().take(160).collect::<String>()
+                )
+            })
+            .collect()
+    }
+
+    /// How many events the store took.
+    pub fn count(&self) -> usize {
+        lock(&self.state).events.len()
+    }
+
+    /// How many events the store took, and each place, by its id, that an
+    /// event taken after the first `seen` names, in the order first named:
+    /// the changes the store's subscription gives.
+    pub fn changed_since(&self, seen: usize) -> (usize, Vec<String>) {
+        let state = lock(&self.state);
+        let mut changed: Vec<String> = vec![];
+        for event in state.events.iter().skip(seen) {
+            if let Some(place) = event.place() {
+                if !changed.iter().any(|known| known == place) {
+                    changed.push(place.to_string());
+                }
+            }
+        }
+        (state.events.len(), changed)
+    }
+}
+
 impl DriveStore for FakeDriveStore {
     fn id(&self) -> &str {
         &self.id
@@ -259,7 +324,7 @@ impl DriveStore for FakeDriveStore {
         match refusal {
             Some(words) => Err(words),
             None => {
-                state.events.extend(events.iter().cloned());
+                state.take(events);
                 drop(state);
                 self.mirror(events);
                 Ok(())
@@ -269,11 +334,11 @@ impl DriveStore for FakeDriveStore {
 
     fn place(&self, place: &str) -> Result<Option<HeldState>, String> {
         self.log.push(format!("place {place}"));
-        let state = lock(&self.state);
+        let mut state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        Ok(HeldState::of(&state.of(place)))
+        Ok(state.place(place))
     }
 
     fn places(&self) -> Result<Vec<HeldState>, String> {
@@ -282,7 +347,7 @@ impl DriveStore for FakeDriveStore {
         for hook in hooks {
             hook();
         }
-        let state = lock(&self.state);
+        let mut state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
@@ -292,16 +357,11 @@ impl DriveStore for FakeDriveStore {
     /// The place at the location: one not tidied before one tidied, and
     /// the last launched of each.
     fn at(&self, location: &str) -> Result<Option<String>, String> {
-        let state = lock(&self.state);
+        let mut state = lock(&self.state);
         if let Some(reason) = &state.unreadable {
             return Err(reason.clone());
         }
-        let launched: Vec<String> = state
-            .events
-            .iter()
-            .filter(|event| matches!(event, Event::LaunchAsked(_)))
-            .filter_map(|event| event.place().map(str::to_string))
-            .collect();
+        let launched = state.launched.clone();
         let mut at: Vec<(bool, usize, String)> = state
             .places()
             .into_iter()

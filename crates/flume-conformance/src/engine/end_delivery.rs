@@ -507,6 +507,8 @@ fn a_landing_and_a_failure(_: &()) -> Outcome {
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
     world.settle(&id);
+    // The round after the submission's reads its failure.
+    world.settle(&id);
     let failed = ends(&world, &id)?
         .into_iter()
         .find(|end| matches!(end.end.of, EndOf::Submission { .. }))
@@ -524,6 +526,8 @@ fn a_landing_and_a_failure(_: &()) -> Outcome {
     );
     world.settle(&id);
     deliver_fix(&world, &id);
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place stands");
     let landed = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
@@ -807,6 +811,8 @@ fn landed_away(world: &World, name: &str) -> Result<PlaceId, String> {
     let id = fix_for_ops(world, name)?;
     deliver_fix(world, &id);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place's own document");
     ensure!(!world.place.exists(&id.0), "the landed place's worktree");
     Ok(id)
@@ -1029,6 +1035,8 @@ fn restarted_and_waited() -> Result<(World, PlaceId), String> {
     ensure_eq!(first.exit(), 3, "the first wait's exit");
     world.terminal.remove_session("ops");
     deliver_fix(&world, &id);
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place's own document");
     world.terminal.add_session("ops", AgentState::Working);
@@ -2288,6 +2296,8 @@ fn landed_with(world: &World, name: &str, recipients: &[&str]) -> Result<PlaceId
     let id = fix_with(world, name, recipients)?;
     deliver_fix(world, &id);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place's own document");
     Ok(id)
 }
@@ -2695,6 +2705,8 @@ fn a_place_launched_twice(_: &()) -> Outcome {
         .and_then(|held| held.place.token)
         .ok_or("the first launch took no token")?;
     deliver_fix(&world, &id);
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     world.confirm_every("ops");
     world.engine().settle(None);

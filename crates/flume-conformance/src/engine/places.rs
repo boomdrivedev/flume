@@ -85,6 +85,8 @@ fn only_readiness_teardown_and_agents(_: &()) -> Outcome {
     world.settle(&id);
     world.commit("fix/one", &["fix.rs"]);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the place did not land");
     let run_in_place: Vec<String> = world
         .place
@@ -145,6 +147,8 @@ fn no_branch_moved_but_its_own(_: &()) -> Outcome {
         answer.refusal().is_none(),
         "the retry was refused: {answer:?}"
     );
+    // The round after the submission's reads its landing.
+    world.engine().settle(None);
     ensure!(
         world.git.branch_head(REPOSITORY, "main") != Some(base),
         "the merge queue did not land"
@@ -212,6 +216,8 @@ fn an_earlier_place_where_it_stands(_: &()) -> Outcome {
     world.commit("fix/one", &["Cargo.toml"]);
     world.settle(&earlier);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    // The round after the submission's reads its landing.
+    world.settle(&earlier);
     ensure!(
         world.held(&earlier).is_none(),
         "held state of the landed place is kept"

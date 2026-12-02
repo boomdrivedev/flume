@@ -157,16 +157,8 @@ impl Engine {
         // The checkouts' make, an effect of the place begun before they
         // are made, run beside the place's task and concluded by its
         // outcome, or its failure, which removes the place.
-        let make = self
-            .begin(id, EffectAct::Make, vec![])
+        self.begin(id, EffectAct::Make, vec![])
             .ok_or_else(|| self.refusal_of(id))?;
-        let store = self
-            .held(id)
-            .and_then(|read| read.store_id().map(str::to_string));
-        self.dispatch(id, &make);
-        if let Some(reason) = store.and_then(|store| self.failure_in(&store, &make)) {
-            return Err(reason);
-        }
         self.held(id)
             .ok_or_else(|| format!("the place {id} was removed while it was woken"))
     }

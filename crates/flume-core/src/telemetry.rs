@@ -580,13 +580,17 @@ pub(crate) fn wait_facts(
             facts.push(crate::Commit::of("v1.WaitEnded").with("span", &wait.span));
             continue;
         }
-        let marked = WaitHeld {
-            held: wait.held || held_over(held, wait),
-            stalled: wait.stalled || (stalled && wait.on == WaitParty::Caller),
-            ..wait.clone()
-        };
-        if marked != *wait {
-            facts.push(crate::Commit::of("v1.WaitMarked").with("wait", &marked));
+        // The two facts a settle decides of an open wait, committed where
+        // either moved.
+        let marked_held = wait.held || held_over(held, wait);
+        let marked_stalled = wait.stalled || (stalled && wait.on == WaitParty::Caller);
+        if (marked_held, marked_stalled) != (wait.held, wait.stalled) {
+            facts.push(
+                crate::Commit::of("v1.WaitMarked")
+                    .with("span", &wait.span)
+                    .with("held", marked_held)
+                    .with("stalled", marked_stalled),
+            );
         }
     }
     for wait in &read {
@@ -1501,19 +1505,6 @@ pub(crate) mod tests {
         history: std::sync::Arc<flume_fakes::FakeHistory>,
     }
 
-    /// Runs each side effect a place begins at once, and concludes it
-    /// there, as flume host runs it beside the place's task: the units run
-    /// each act to its end in one thread.
-    pub(crate) struct AtOnce;
-
-    impl crate::Effects for AtOnce {
-        fn begun(&self, engine: &crate::Engine, place: &flume_seams::PlaceId, key: &str) {
-            if let Some(outcome) = engine.run_effect(place, key) {
-                engine.conclude(place, outcome);
-            }
-        }
-    }
-
     impl World {
         pub(crate) fn new() -> World {
             use flume_fakes::*;
@@ -1591,7 +1582,27 @@ pub(crate) mod tests {
                 },
             )
             .with_telemetry(self.telemetry.clone())
-            .with_effects(std::sync::Arc::new(AtOnce))
+        }
+
+        /// Each place's reaction, and each side effect it leaves open run
+        /// beside the place's task and concluded, until none is open, in one
+        /// thread, in an order flume host's tasks take them.
+        pub(crate) fn rest(&self) {
+            for _ in 0..64 {
+                let engine = self.engine();
+                let mut ran = false;
+                for held in engine.every_place() {
+                    for key in engine.react(&held.place.id) {
+                        if let Some(outcome) = engine.run_effect(&held.place.id, &key) {
+                            engine.conclude(&held.place.id, outcome);
+                            ran = true;
+                        }
+                    }
+                }
+                if !ran {
+                    return;
+                }
+            }
         }
 
         /// The place `fix--<name>` launched with a brief holding
@@ -1605,10 +1616,8 @@ pub(crate) mod tests {
                 brief: Some(format!("mend it: {PHRASE}")),
                 ..flume_seams::Launch::default()
             });
-            assert!(
-                matches!(answer, crate::Answer::Launched { .. }),
-                "{answer:?}"
-            );
+            assert!(answer.refusal().is_none(), "{answer:?}");
+            self.rest();
             flume_seams::PlaceId::new(flume_fakes::place_location(
                 REPOSITORY,
                 &format!("fix--{name}"),
@@ -1707,6 +1716,7 @@ pub(crate) mod tests {
     fn begun(world: &World, name: &str) -> (flume_seams::PlaceId, Identity) {
         let id = world.launch(name);
         world.engine().settle(Some(&id));
+        world.rest();
         let held = world.engine().held(&id).expect("the place");
         assert_eq!(held.stages[0].state, StageState::Begun, "{held:?}");
         let identity = held.stages[0].start.as_ref().unwrap().identity.clone();
@@ -1725,6 +1735,7 @@ pub(crate) mod tests {
         let asked = world.host.now();
         world.agent.set_asking(&identity, flume_seams::Reading::Yes);
         world.engine().settle(Some(&id));
+        world.rest();
         let held = world.engine().held(&id).unwrap();
         let start = held.stages[0].start.as_ref().unwrap();
         assert_eq!(start.asking_since, Some(asked));
@@ -1737,6 +1748,7 @@ pub(crate) mod tests {
 
         world.host.advance(120);
         world.engine().settle(Some(&id));
+        world.rest();
         assert_eq!(
             world.engine().held(&id).unwrap().stages[0]
                 .start
@@ -1750,6 +1762,7 @@ pub(crate) mod tests {
         let answered = world.host.now();
         world.agent.set_asking(&identity, flume_seams::Reading::No);
         world.engine().settle(Some(&id));
+        world.rest();
         let held = world.engine().held(&id).unwrap();
         assert_eq!(held.stages[0].start.as_ref().unwrap().asking_since, None);
         assert!(held.waits.is_empty());
@@ -1882,6 +1895,7 @@ pub(crate) mod tests {
         }
         world.telemetry.clear();
         world.engine().settle(Some(&id));
+        world.rest();
         let hosts = |world: &World| -> Vec<HostReading> {
             world
                 .telemetry
@@ -1899,16 +1913,19 @@ pub(crate) mod tests {
         );
         world.telemetry.clear();
         world.engine().settle(None);
+        world.rest();
         assert!(
             hosts(&world).is_empty(),
             "a settle of every place reads no host"
         );
         world.engine().settle_attended();
+        world.rest();
         assert!(
             hosts(&world).is_empty(),
             "an acting command's settle where none keeps watch reads no host"
         );
         let settled = world.engine().settle_every(60);
+        world.rest();
         assert!(
             matches!(&settled, crate::Answer::Settled { places, .. } if *places == [id.clone()]),
             "the watch settled the places where something is pending: {settled:?}"
@@ -1978,6 +1995,7 @@ pub(crate) mod tests {
         world.telemetry.clear();
         world.store.refuse_host_writes(true);
         world.engine().settle_every(60);
+        world.rest();
         let warnings: Vec<String> = world
             .telemetry
             .signals()
@@ -2006,6 +2024,7 @@ pub(crate) mod tests {
         world.telemetry.clear();
         let logged = world.host.logged.calls().len();
         world.engine().settle(Some(&id));
+        world.rest();
         let line = format!("the clues of {id} did not show: the terminal refused the clues");
         assert_eq!(
             &world.host.logged.calls()[logged..],

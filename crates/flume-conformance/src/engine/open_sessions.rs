@@ -1118,7 +1118,7 @@ fn a_stop_short_before_its_prompt_was_read_received(_: &()) -> Outcome {
     let secret = secret(&world, &id, 0)?;
     super::batches::take_at_each_sleep(
         world.host.clone(),
-        Arc::new(world.engine()),
+        Arc::new(world.host_engine()),
         (id.clone(), who.clone(), secret),
         took.clone(),
         Some(world.agent.clone()),

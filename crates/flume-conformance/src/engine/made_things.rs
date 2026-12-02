@@ -369,6 +369,8 @@ fn after_the_tidy(_: &()) -> Outcome {
     ensure!(world.holds_made(&id), "no line recorded");
     let store_id = world.store_id(&id);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place stands");
     // The tidied place keeps its own folder, the lines in it, while an end
     // of it stands pending; once none does, the place and its folder go.

@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The submission's outcome sent the work back to a stage: that stage and those after it are not reached again, the submission is due no more and waits on nothing.",
+  "description": "The submission's outcome sent the work back to a stage: that stage and those after it are not reached again, the submission is due no more and waits on nothing, and the stage starts with the words once the outcome is confirmed.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "index", "indices"],
+  "required": ["place", "lease", "at", "index", "indices", "words"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -27,6 +27,10 @@
         "minimum": 0
       },
       "maxItems": 200
+    },
+    "words": {
+      "$ref": "shared.schema.json#/$defs/words",
+      "description": "The words the stage starts with."
     }
   },
   "examples": [
@@ -35,7 +39,8 @@
       "lease": null,
       "at": "2026-11-30T09:40:00Z",
       "index": 0,
-      "indices": [0, 1]
+      "indices": [0, 1],
+      "words": "The submission failed: check test-x failed"
     }
   ]
 }

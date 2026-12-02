@@ -70,20 +70,19 @@ fn a_make_that_is_refused(_: &()) -> Outcome {
         reason.contains(&id.0),
         "the refusal names not the location: {reason}"
     );
-    let gone = world
-        .engine
-        .every_place()
-        .into_iter()
-        .find(|held| held.place.id == id)
+    // The place's events, which its reaction's tidy follows.
+    let store_id = world
+        .launched_at(&id)
         .ok_or("flume's store gives no place")?;
+    let events = world.drive.events(&store_id)?;
+    let gone = HeldState::of(events.iter().take(5)).ok_or("no place")?;
     ensure!(
         matches!(gone.phase, Phase::Gone { .. }),
         "the place is not gone: {:?}",
         gone.phase
     );
-    let store_id = gone.store_id().ok_or("no trace")?.to_string();
     ensure_eq!(
-        world.drive.names(&store_id),
+        world.drive.names(&store_id)[..5].to_vec(),
         vec![
             "v1.LaunchAsked",
             "v1.EffectBegun",

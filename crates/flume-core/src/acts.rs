@@ -438,7 +438,6 @@ impl Engine {
             else {
                 return Answer::refused(self.refusal_of(place));
             };
-            self.dispatch(place, &ready);
             return self.awaiting(place, &ready, Act::Retry);
         }
         self.retry_start(place, index, words, lost)

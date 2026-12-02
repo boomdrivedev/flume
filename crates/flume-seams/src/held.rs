@@ -2579,6 +2579,14 @@ pub struct GroupHeld {
     pub tasks: Vec<String>,
 }
 
+/// A send-back awaiting its stage's start: the stage, by its index, and the
+/// words it starts with.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackHeld {
+    pub index: usize,
+    pub words: String,
+}
+
 /// A landing kind's submission as flume keeps it, with no wait held on
 /// it (48, 111, 112, 124, 133).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2617,6 +2625,11 @@ pub struct SubmissionHeld {
     pub before: Option<String>,
     /// The last outcome flume collected, or its refusal at submit.
     pub verdict: Option<Verdict>,
+    /// The stage the last outcome sent the work back to, by its index, and
+    /// the words it starts with once the outcome is confirmed; none once a
+    /// start of it is begun (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<BackHeld>,
     /// Why the place waits for its caller's retry or drop (112, 130).
     pub waiting: Option<String>,
     /// Since when it has waited so (56, 130).

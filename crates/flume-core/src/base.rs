@@ -111,27 +111,14 @@ impl Engine {
         // The open, an effect of the place begun before the merge queue is
         // asked, run beside the place's task and concluded by its outcome
         // or its failure, which removes the place.
-        let key = self
-            .begin(
-                id,
-                EffectAct::OpenBranch {
-                    branch: place.branch.clone(),
-                },
-                vec![],
-            )
-            .ok_or_else(|| self.refusal_of(id))?;
-        // Its id in flume's store, read before the open runs, since a
-        // refused open removes the place.
-        let store = self
-            .held(id)
-            .and_then(|read| read.store_id().map(str::to_string));
-        self.dispatch(id, &key);
-        if let Some(reason) = store.and_then(|store| self.failure_in(&store, &key)) {
-            return Err(format!(
-                "the merge queue would not open the branch {} from {}: {reason}",
-                place.branch, place.base
-            ));
-        }
+        self.begin(
+            id,
+            EffectAct::OpenBranch {
+                branch: place.branch.clone(),
+            },
+            vec![],
+        )
+        .ok_or_else(|| self.refusal_of(id))?;
         self.held(id)
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }

@@ -421,6 +421,8 @@ fn the_record_read_in_the_places_folder(_: &()) -> Outcome {
     );
     world.commit("fix/one", &["fix.rs"]);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the place did not land");
     Ok(())
 }
@@ -777,6 +779,8 @@ fn s1_a_fix_lands(_: &()) -> Outcome {
         "code while its test runs"
     );
     world.agent.set_own_work(&code, Reading::No);
+    world.engine().settle(Some(&id));
+    // The round after the submission's reads its landing.
     let answer = world.engine().settle(Some(&id));
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     ensure!(
@@ -833,6 +837,8 @@ fn s19_a_failure_then_a_landing(_: &()) -> Outcome {
     world.queue.plan_submits(vec![Plan::Fail(words.into())]);
     archive(&world, "plan");
     world.settle(&id);
+    // The round after the submission's reads its failure.
+    world.settle(&id);
     let held = world.held(&id).ok_or("the place is gone")?;
     ensure_eq!(held.submission.send_backs, 1, "send-backs");
     ensure_eq!(held.stages[1].starts, 2, "code's starts");
@@ -866,6 +872,8 @@ fn s19_a_failure_then_a_landing(_: &()) -> Outcome {
     archive(&world, "plan");
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     Ok(())
 }
@@ -892,6 +900,8 @@ fn s30_a_landing_before_flume_submits(_: &()) -> Outcome {
     world.queue.hand_landing(REPOSITORY, "fix/one", "main");
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 0, "submissions flume made");
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     Ok(())
 }
@@ -957,6 +967,8 @@ fn s34_a_restart_while_under_test(_: &()) -> Outcome {
     world.queue.decide(REPOSITORY, "change/plan", Plan::Land);
     world.engine().settle(None);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    // The round after the submission's reads its landing.
+    world.engine().settle(None);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure!(!world.place.exists(&id.0), "the landed place stands");
     Ok(())
@@ -986,6 +998,8 @@ fn two_places_one_base(_: &()) -> Outcome {
     world.queue.log.clear();
     world.engine().settle(None);
     ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
+    // The round after the submissions' finds both open on the base.
+    world.engine().settle(None);
     ensure_eq!(
         world.queue.log.of("step"),
         vec![format!("step {REPOSITORY} main")],
@@ -1116,6 +1130,8 @@ fn an_inbox_asked_only_while_open(_: &()) -> Outcome {
 
     world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions anew");
     Ok(())
@@ -1169,6 +1185,8 @@ fn a_branch_passed_over(_: &()) -> Outcome {
     world.queue.decide(REPOSITORY, "fix/one", Plan::Land);
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure!(!world.place.exists(&id.0), "the landed place stands");
     Ok(())
@@ -1205,6 +1223,8 @@ fn its_base_passed_over(_: &()) -> Outcome {
     world.queue.read_branch(REPOSITORY, "main");
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 0, "submissions made anew");
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     Ok(())
 }
@@ -1232,6 +1252,8 @@ fn the_count_reached(_: &()) -> Outcome {
     world.settle(&id);
     world.settle(&id);
     world.commit("bump/one", &["b.rs"]);
+    world.settle(&id);
+    // The round after the second submission's reads its failure.
     world.settle(&id);
     let status = world.status(&id)?;
     let submission = status.submission.ok_or("no submission")?;
@@ -1264,6 +1286,8 @@ fn withdrawn_and_refused(_: &()) -> Outcome {
         let id = World::id("fix", "one");
         world.settle(&id);
         world.commit("fix/one", &["fix.rs"]);
+        world.settle(&id);
+        // The round after the submission's reads its outcome.
         world.settle(&id);
         let status = world.status(&id)?;
         let waiting = status.submission.and_then(|submission| submission.waiting);
@@ -1325,6 +1349,8 @@ fn followed_while_in_flight(_: &()) -> Outcome {
         "the repositories followed while its submission is in flight"
     );
     world.queue.decide(REPOSITORY, "chore/one", Plan::Land);
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed chore is kept");
     ensure!(
@@ -2147,6 +2173,8 @@ fn pushed_again(_: &()) -> Outcome {
         .push_again(REPOSITORY, "fix/one")
         .ok_or("no held landing to push again")?;
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure!(!world.place.exists(&id.0), "the landed place stands");
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
@@ -2172,6 +2200,8 @@ fn back_in_the_queue(_: &()) -> Outcome {
         "the base stepped"
     );
     world.queue.run_round(REPOSITORY, "main");
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure_eq!(world.queue.log.count("submit"), 0, "submissions made anew");

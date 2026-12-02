@@ -237,7 +237,12 @@ pub(crate) fn plan(
             1 => "Its kind's 1 fix was launched, as many as it allows".to_string(),
             n => format!("Its kind's {n} fixes were launched, as many as it allows"),
         };
-        return FixPlan::Spent(format!("{}. {spent}", found.said));
+        let words = format!("{}. {spent}", found.said);
+        // The base place already waits on these words: nothing more.
+        if held.submission.waiting.as_deref() == Some(words.as_str()) {
+            return FixPlan::Nothing;
+        }
+        return FixPlan::Spent(words);
     }
     let number = count + 1;
     let name = format!("{}-{number}", held.place.name);
@@ -324,26 +329,19 @@ impl Engine {
         if fix.ended != FixEnded::Live {
             return;
         }
-        let open = held
-            .effects
-            .iter()
-            .find(|(_, effect)| {
-                matches!(effect.act, EffectAct::LaunchFix { number: begun, .. } if begun == number)
-            })
-            .map(|(key, _)| key.clone());
-        let key = match open {
-            Some(key) => Some(key),
-            None => self.begin(
+        // One open, as a restart leaves it, runs again in the reaction.
+        let open = held.effects.values().any(|effect| {
+            matches!(effect.act, EffectAct::LaunchFix { number: begun, .. } if begun == number)
+        });
+        if !open {
+            self.begin(
                 base,
                 EffectAct::LaunchFix {
                     number,
                     name: fix.name.clone(),
                 },
                 vec![],
-            ),
-        };
-        if let Some(key) = key {
-            self.dispatch(base, &key);
+            );
         }
     }
 
@@ -432,10 +430,9 @@ impl Engine {
     /// base place's own task, once its work is over: landed with its
     /// commit, or dropped, the base place then waiting on its caller with
     /// words naming the fix; a base place that is gone takes nothing. True
-    /// once written or nothing is to be written, so the fix is tidied only
-    /// after; under flume host the base place's task, once it wrote it,
-    /// tidies the fix in the fix's own task
-    /// (`flume-host-decides-each-places-events-in-turn`).
+    /// where nothing is to be written, so the fix is tidied now; otherwise
+    /// the base place's task, once it wrote it, tidies the fix in the fix's
+    /// own task (`flume-host-decides-each-places-events-in-turn`).
     pub(crate) fn fix_ended(&self, held: &HeldState, over: &Over) -> bool {
         let Some(of) = held.place.fix_of.clone() else {
             return true;
@@ -463,16 +460,14 @@ impl Engine {
         let base = of.place.clone();
         let (at, tidied) = (fix.clone(), fix.clone());
         let written = of.clone();
-        let here = self.in_its_task(&base, move |engine: &Engine| {
+        self.in_its_task(&base, move |engine: &Engine| {
             engine.write_fix_ended(&written, &at, &short, &ended);
-            if engine.elsewhere.is_some() {
-                let fix = tidied.clone();
-                engine.in_its_task(&tidied, move |engine: &Engine| {
-                    engine.tidy_place(&fix, &mut crate::Tidied::default());
-                });
-            }
+            let fix = tidied.clone();
+            engine.in_its_task(&tidied, move |engine: &Engine| {
+                engine.tidy_place(&fix, &mut crate::Tidied::default());
+            });
         });
-        here && !live(self)
+        false
     }
 
     /// Commits onto the base place `of` names how its fix `fix`, named

@@ -2,6 +2,8 @@
 //! profile put in their place, so a profile is driven through the core
 //! as a launch drives it.
 
+use flume_conformance::engine::driven::Driven;
+use flume_conformance::engine::driven::Driving as _;
 use flume_conformance::engine::world::World;
 use flume_core::Engine;
 use flume_fakes::FakeResolver;
@@ -66,7 +68,7 @@ impl Resolver for WithKinds {
 
 /// An engine over `world`'s fakes and the kinds profile `kinds`, as the
 /// next command builds one.
-pub fn engine(world: &World, kinds: Arc<dyn Kinds>) -> Engine {
+pub fn engine(world: &World, kinds: Arc<dyn Kinds>) -> Driven {
     Engine::new(
         Arc::new(WithKinds {
             fakes: world.resolver.clone(),
@@ -79,9 +81,7 @@ pub fn engine(world: &World, kinds: Arc<dyn Kinds>) -> Engine {
         world.host.clone(),
         world.defaults.clone(),
     )
-    .with_effects(std::sync::Arc::new(
-        flume_conformance::engine::world::AtOnce,
-    ))
+    .driven()
 }
 
 /// The base `main` of the scratch repository `repository` as the fakes'

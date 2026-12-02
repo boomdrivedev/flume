@@ -175,7 +175,6 @@ impl Engine {
         let Some(key) = self.begin(id, EffectAct::Tidy, vec![]) else {
             return false;
         };
-        self.dispatch(id, &key);
         self.tidy_awaited(id, &key, trace, tidied)
     }
 

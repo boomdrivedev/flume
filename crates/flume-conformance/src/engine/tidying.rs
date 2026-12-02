@@ -111,6 +111,8 @@ fn a_kept_document_let_go(_: &()) -> Outcome {
     world.settle(&id);
     world.commit("fix/one", &["fix.rs"]);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place's own document");
     ensure_eq!(kept_documents(&world).len(), 1, "documents kept for ops");
     for _ in 0..2 {

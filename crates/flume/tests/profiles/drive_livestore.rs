@@ -824,10 +824,7 @@ async fn a_change_from_elsewhere_wakes_its_place_once() {
                 history.clone(),
                 host.clone(),
                 defaults.clone(),
-            )
-            .with_effects(std::sync::Arc::new(
-                flume_conformance::engine::world::AtOnce,
-            )))
+            ))
         })
     };
     let one = World::id("fix", "one");

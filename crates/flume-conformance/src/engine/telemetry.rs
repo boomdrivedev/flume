@@ -337,6 +337,8 @@ fn s129(world: &World) -> Result<S129, String> {
     let landed = world.host.now();
     world.queue.decide(REPOSITORY, "fix/accounts", Plan::Land);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     Ok(S129 {
         id,
@@ -471,6 +473,8 @@ fn the_places_span(_: &()) -> Outcome {
     let trace = trace_of(&world, &id)?;
     world.host.advance(HOUR);
     deliver_fix(&world, &id);
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     let place = spans_named(&world, "place");
@@ -1088,6 +1092,8 @@ fn the_ack_taken_whatever_telemetry_gave(_: &()) -> Outcome {
 fn landed(world: &World) -> Result<PlaceId, String> {
     let id = fix_begun(world, "one")?;
     deliver_fix(world, &id);
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     Ok(id)

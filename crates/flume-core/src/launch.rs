@@ -655,9 +655,9 @@ impl Engine {
         }))
     }
 
-    /// Another place's make, by a role's wake or a base place's fix: made
+    /// Another place's make, by a role's wake or a base place's fix, made
     /// through the engine's `elsewhere`, that place's own task in flume
-    /// host, where it has one, else here.
+    /// host; refused where the engine has none.
     pub(crate) fn make_place(
         &self,
         launch: &Launch,
@@ -667,28 +667,23 @@ impl Engine {
     ) -> Result<HeldState, String> {
         match &self.elsewhere {
             Some(elsewhere) => elsewhere.make_place(launch, role, fix_of, checkouts),
-            None => self.make_place_here(launch, role, fix_of, checkouts),
+            None => Err(format!(
+                "no task of flume host runs the place {} launches",
+                launch.name
+            )),
         }
     }
 
     /// Runs `work` on the place `place`, another than the one the calling
-    /// act decides, in that place's own task where flume host runs one,
-    /// after the work before it there, returning at once; here where none
-    /// runs, true then (`flume-host-decides-each-places-events-in-turn`).
-    pub(crate) fn in_its_task(
-        &self,
-        place: &PlaceId,
-        work: impl FnOnce(&Engine) + Send + 'static,
-    ) -> bool {
+    /// act decides, in that place's own task, after the work before it
+    /// there, returning at once (`flume-host-decides-each-places-events-in-turn`).
+    /// An engine with no `elsewhere` runs it nowhere, and logs it.
+    pub(crate) fn in_its_task(&self, place: &PlaceId, work: impl FnOnce(&Engine) + Send + 'static) {
         match &self.elsewhere {
-            Some(elsewhere) => {
-                elsewhere.open_in(&place.0, Box::new(work));
-                false
-            }
-            None => {
-                work(self);
-                true
-            }
+            Some(elsewhere) => elsewhere.open_in(&place.0, Box::new(work)),
+            None => self.log(&format!(
+                "no task of flume host runs the place {place}, so nothing was asked of it"
+            )),
         }
     }
 
@@ -1053,13 +1048,8 @@ impl Engine {
         }
         // The make, an effect of the place begun before it is made and
         // concluded by its outcome or its failure.
-        let make = self
-            .begin(&id, EffectAct::Make, vec![])
+        self.begin(&id, EffectAct::Make, vec![])
             .ok_or_else(|| self.refusal_of(&id))?;
-        self.dispatch(&id, &make);
-        if let Some(reason) = self.failure_of(&id, &make) {
-            return Err(reason);
-        }
         self.held(&id)
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
@@ -1074,16 +1064,14 @@ impl Engine {
         // The readiness runs beside the place's task, which is free to
         // take a stop meanwhile, and its conclusion starts the first stage,
         // or a statechart place's first tick.
-        let ready = self
-            .begin(
-                &id,
-                EffectAct::Ready {
-                    then: Some(ReadyThen::Launch),
-                },
-                vec![],
-            )
-            .ok_or_else(|| self.refusal_of(&id))?;
-        self.dispatch(&id, &ready);
+        self.begin(
+            &id,
+            EffectAct::Ready {
+                then: Some(ReadyThen::Launch),
+            },
+            vec![],
+        )
+        .ok_or_else(|| self.refusal_of(&id))?;
         self.held(&id).ok_or_else(gone)
     }
 

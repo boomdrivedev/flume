@@ -54,9 +54,9 @@ fn asked(
         Ok(acting) => acting,
         Err(outcome) => return outcome,
     };
-    let mut line = commands::act_sent(&acting, &|| Ok(world.engine()));
+    let mut line = commands::act_sent(&acting, &|| Ok(world.host_engine()));
     if let Some(document) = line.get("document").cloned() {
-        if let Ok(answer @ Answer::Awaiting { .. }) = serde_json::from_value::<Answer>(document) {
+        if let Ok(answer) = serde_json::from_value::<Answer>(document) {
             line = serde_json::json!({ "document": world.answered(answer).to_value() });
         }
     }
@@ -490,7 +490,7 @@ fn relay(world: &World, place: &str, input: &str) -> (Vec<Value>, u8) {
         place,
         std::io::Cursor::new(input.as_bytes().to_vec()),
         &mut output,
-        &|| Ok(world.engine()),
+        &|| Ok(world.host_engine()),
         None,
     );
     let text = String::from_utf8(output).expect("the relay writes text");
@@ -1026,7 +1026,7 @@ fn flume_host_reads_a_repositorys_binding_beside_the_places_and_no_line() {
     use flume::served::{read_core, Asked};
     use flume_conformance::engine::world::REPOSITORY;
     let world = World::new();
-    let build = || Ok(world.engine());
+    let build = || Ok(world.host_engine());
     let read = |asked: Asked| -> Value {
         serde_json::from_str(&read_core(&build, &asked)).expect("the answer's JSON")
     };

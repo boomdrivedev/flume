@@ -11,6 +11,7 @@ pub mod batches;
 pub mod caller_acts;
 pub mod caller_waits;
 pub mod carried_conversations;
+pub mod driven;
 pub mod end_delivery;
 pub mod held_state;
 pub mod hibernation;

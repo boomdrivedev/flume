@@ -8,6 +8,7 @@ use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::{Act, Answering, Retry, Waits};
 use flume_fakes::Plan;
 use flume_seams::*;
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -1321,6 +1322,19 @@ fn a_hold_on_a_stages_path(_: &()) -> Outcome {
         "the retry was refused: {answer:?}"
     );
     ensure_eq!(world.terminal.log.count("open"), 2, "agents opened");
+    // Its request names the stage it named, by its path.
+    let asked: Vec<Value> = world
+        .drive
+        .events(&world.store_id(&id))?
+        .iter()
+        .filter(|event| event.name() == "v1.RetryAsked")
+        .map(|event| event.json()["stage"].clone())
+        .collect();
+    ensure_eq!(
+        asked,
+        vec![Value::String("main.work".into())],
+        "the stage the retry's request names"
+    );
     Ok(())
 }
 

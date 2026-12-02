@@ -435,7 +435,13 @@ impl Engine {
         let Some((_, key)) = self.clues_now(&held) else {
             return;
         };
-        if held.shown.as_ref() == Some(&key) {
+        // A show open runs on, and the settle after its conclusion reads
+        // what it showed.
+        let open = held
+            .effects
+            .values()
+            .any(|effect| effect.act == EffectAct::Show);
+        if open || held.shown.as_ref() == Some(&key) {
             return;
         }
         let shown = self.effect(id, EffectAct::Show);
@@ -458,8 +464,8 @@ impl Engine {
     }
 
     /// The effect `effect`, the place's clues shown in its terminal as
-    /// they stand now: its outcome, the clues' key shown, or the
-    /// terminal's failure. Run again after a restart, it shows the clues
+    /// they stand now: its outcome, the clues' key shown, the terminal's
+    /// failure logged. Run again after a restart, it shows the clues
     /// again.
     pub(crate) fn run_show(&self, held: &HeldState, effect: &str) -> crate::machine::Outcome {
         let Some((clues, key)) = self.clues_now(held) else {
@@ -472,12 +478,15 @@ impl Engine {
             Ok(terminal) => terminal.show(&held.place.place_ref(), &clues),
             Err(reason) => Shown::Failed { reason },
         };
-        match shown {
-            Shown::Failed { reason } => crate::machine::Outcome::failed(effect, reason),
-            Shown::Shown | Shown::ShowsNone => {
-                crate::machine::Outcome::of(effect, Commit::of("v1.CluesShown").with("key", &key))
-            }
+        // A clue is display only: one that fails is logged, fails nothing,
+        // and is shown again once the clues change, never at once.
+        if let Shown::Failed { reason } = shown {
+            self.log(&format!(
+                "the clues of {} did not show: {reason}",
+                held.place.id
+            ));
         }
+        crate::machine::Outcome::of(effect, Commit::of("v1.CluesShown").with("key", &key))
     }
 
     /// One step the place allows; true when it changed something. A
@@ -495,6 +504,14 @@ impl Engine {
             // command died before any began is undone.
             Phase::Making { .. } if making(&held) => return false,
             Phase::Making { by } => return !self.host.alive(by) && self.undo(&held),
+            // A place its last tidy kept is tidied again by a round of
+            // settles, never by the reaction to its own tidy's end, which
+            // would tidy it again at once.
+            Phase::Over { kept: Some(_), .. }
+                if self.reacting.load(std::sync::atomic::Ordering::SeqCst) =>
+            {
+                return false
+            }
             Phase::Over { .. } | Phase::Gone { .. } => return self.tidy_place(id, tidied),
             Phase::Tidied { .. } => return self.settle_tidied(id),
             Phase::Live => {}
@@ -507,6 +524,11 @@ impl Engine {
             .any(|effect| matches!(effect.act, EffectAct::Ready { then: Some(_) }))
         {
             return false;
+        }
+        // A stage an outcome sent the work back to starts once its confirm
+        // ended.
+        if self.start_sent_back(id) {
+            return true;
         }
         if self.submission(&held) {
             return true;

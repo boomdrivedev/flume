@@ -850,7 +850,7 @@ fn a_message_taken_and_not_received(_: &()) -> Outcome {
     let took: Arc<Mutex<Vec<String>>> = Arc::default();
     take_at_each_sleep(
         world.host.clone(),
-        Arc::new(world.engine()),
+        Arc::new(world.host_engine()),
         (id.clone(), work.clone(), secret),
         took.clone(),
         None,

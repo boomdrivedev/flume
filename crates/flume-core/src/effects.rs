@@ -102,32 +102,24 @@ impl Engine {
         }
     }
 
-    /// Begins the side effect `act` of the place and hands it to the
-    /// engine's effects, which run it beside the place's task and conclude
-    /// it in the task: the words of its failure where it has failed by now,
-    /// or of the store refusing its beginning; nothing where it succeeded or
-    /// runs still.
+    /// Begins the side effect `act` of the place, which the place's
+    /// reaction runs beside its task and concludes in the task; nothing
+    /// where the same effect is open; or the store's words refusing its
+    /// beginning.
     pub(crate) fn effect(&self, place: &PlaceId, act: EffectAct) -> Result<(), String> {
+        // The same effect open runs on: a reaction begins it once.
+        if self
+            .held(place)
+            .is_some_and(|held| held.effects.values().any(|open| open.act == act))
+        {
+            return Ok(());
+        }
         let word = act.word();
-        let key = self.begin(place, act, vec![]).ok_or_else(|| {
+        self.begin(place, act, vec![]).ok_or_else(|| {
             self.take_refusal()
                 .unwrap_or_else(|| format!("the {word} of {place} was not begun"))
         })?;
-        self.dispatch(place, &key);
-        match self.failure_of(place, &key) {
-            Some(words) => Err(words),
-            None => Ok(()),
-        }
-    }
-
-    /// The words the effect `key` of the place failed in, where it is no
-    /// longer open and failed.
-    pub(crate) fn failure_of(&self, place: &PlaceId, key: &str) -> Option<String> {
-        let read = self.held(place)?;
-        if read.effects.contains_key(key) {
-            return None;
-        }
-        self.failure_in(read.store_id()?, key)
+        Ok(())
     }
 
     /// The words the effect `key` of the place `id` in flume's store failed

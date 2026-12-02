@@ -201,6 +201,10 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
                 Op::add(Part::Place("submission"), &["send_backs"], 1),
                 Op::SubmissionWaiting { waiting: None },
                 submission(&["due"], false),
+                submission(
+                    &["back"],
+                    json!({ "index": e.index, "words": e.words.to_string() }),
+                ),
                 on_stage(e.index, &["counts"], Value::Null),
             ];
             ops.extend(unreached(&e.indices));
@@ -337,7 +341,13 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             ops
         }
         E::PlaceStalled(e) => {
-            let mut ops = end(held_form("v1.PlaceStalled", "end", &e.end));
+            let mut ops: Vec<Op> = end(held_form("v1.PlaceStalled", "end", &e.end))
+                .into_iter()
+                .map(|op| match op {
+                    Op::End { end } => Op::EndNew { end },
+                    other => other,
+                })
+                .collect();
             ops.push(Op::set(Part::Place("waiting"), &["stalled"], true));
             if e.lapsed {
                 ops.push(Op::set_where(
@@ -535,12 +545,20 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             &[(&["span"], to_json(&e.span))],
         )],
         E::WaitMarked(e) => vec![
-            Op::drop(
+            Op::set_where(
                 Part::Place("waits"),
                 &[],
-                &[(&["span"], to_json(&e.wait.span))],
+                &[(&["span"], to_json(&e.span))],
+                &["held"],
+                e.held,
             ),
-            Op::push(Part::Place("waits"), &[], &e.wait),
+            Op::set_where(
+                Part::Place("waits"),
+                &[],
+                &[(&["span"], to_json(&e.span))],
+                &["stalled"],
+                e.stalled,
+            ),
         ],
         _ => vec![],
     }
@@ -736,6 +754,8 @@ fn effect_begun(e: &flume_events::v1::EffectBegun) -> Vec<Op> {
                 ops.push(on_stage(index, &["counts"], counts));
             }
             ops.push(place("current", index));
+            // A start begun serves the send-back that waited on it.
+            ops.push(submission(&["back"], Value::Null));
             ops
         }
         Some("submit") => {

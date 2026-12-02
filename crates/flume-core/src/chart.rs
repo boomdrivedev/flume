@@ -236,7 +236,6 @@ impl Engine {
         let decisions = weir_engine::decisions(&charts.chart, &charts.templates, &tick.next)
             .map(|standing| DecisionHeld::of(&standing))
             .unwrap_or_default();
-        let from = chart.state.clone();
         let next = ObjectHeld::of(&tick.next);
         let started = self.act_on(id, |held| {
             if held.phase != Phase::Live {
@@ -245,11 +244,6 @@ impl Engine {
             let Some(chart) = held.chart.as_ref() else {
                 return (vec![], vec![]);
             };
-            // A settle beside this one ticked first: its tick stands, and
-            // this one's is not taken (75).
-            if chart.state != from {
-                return (vec![], vec![]);
-            }
             let turned = over && !chart.over;
             // Submitted once no session of it is live; a role's run is done
             // at its run's end, with no caller's word.

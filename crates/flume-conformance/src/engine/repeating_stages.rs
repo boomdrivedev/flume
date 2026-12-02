@@ -237,6 +237,8 @@ fn a_send_back_with_every_task_ticked(_: &()) -> Outcome {
     );
     super::settling::archive(&world, "plan");
     world.settle(&id);
+    // The round after the submission's reads its failure.
+    world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
     let back = World::identity("change", "plan", "code", 2);
     let prompt = world.prompt(&id, &back).ok_or("code did not start again")?;
@@ -480,6 +482,8 @@ fn notes_never_read(_: &()) -> Outcome {
     );
     let store_id = world.store_id(&id);
     super::settling::archive(&world, "plan");
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     // The tidied place goes, its folder with it, once no end of it stands
@@ -863,7 +867,12 @@ fn a_retry_after_the_last_group(_: &()) -> Outcome {
         "Every task is ticked. Should the notes stay with the change?",
         "Leave them where they are.",
     )?;
-    let fourth = code_start(&world, &id)?;
+    // The retry's start, which its reaction may have ended already on the
+    // commit before it.
+    let fourth = world.held(&id).ok_or("the place is gone")?.stages[1]
+        .start
+        .clone()
+        .ok_or("code has no start")?;
     ensure_eq!(
         (
             fourth.identity.start,

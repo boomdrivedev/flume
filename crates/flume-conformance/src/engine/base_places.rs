@@ -339,6 +339,8 @@ fn change_lands(world: &World, name: &str) -> Result<(), String> {
     let id = World::id("change", name);
     archive(world, name);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(
         world.held(&id).is_none(),
         "{name} did not land and go: {:?}",
@@ -540,6 +542,8 @@ fn a_base_place_two_deep(_: &()) -> Outcome {
     world
         .agent
         .set_own_work(&World::identity("fix", "deep", "code", 1), Reading::No);
+    world.settle(&fix);
+    // The round after the submission's reads its landing.
     world.settle(&fix);
     ensure!(world.held(&fix).is_none(), "the fix did not land and go");
     let submitted = world.queue.submissions(REPOSITORY, "fix/deep");
@@ -945,8 +949,12 @@ fn s112_a_failed_base_place_takes_a_fix(_: &()) -> Outcome {
         Reading::No,
     );
     world.settle(&fix);
+    // The round after the submission's reads its landing.
+    world.settle(&fix);
     ensure!(world.held(&fix).is_none(), "the fix did not land and go");
     retry_submission(&world, &spring)?;
+    world.engine().settle(None);
+    // The round after the submission's reads its landing.
     world.engine().settle(None);
     ensure!(
         world.held(&spring).is_none(),
@@ -1534,6 +1542,8 @@ fn mend_lands(world: &World, number: u32) -> Result<(), String> {
         .agent
         .set_own_work(&World::identity("mend", &name, "code", 1), Reading::No);
     world.settle(&fix);
+    // The round after the submission's reads its landing.
+    world.settle(&fix);
     ensure!(
         world.held(&fix).is_none(),
         "mend--{name} did not land and go: {:?}",
@@ -1557,7 +1567,7 @@ fn a_fixs_end_written_in_its_base_places_task(_: &()) -> Outcome {
     let tasks = Arc::new(OtherTasks::default());
     let events = world.version(&spring);
     world
-        .engine()
+        .host_engine()
         .with_elsewhere(tasks.clone())
         .settle(Some(&fix));
     ensure_eq!(
@@ -1577,7 +1587,7 @@ fn a_fixs_end_written_in_its_base_places_task(_: &()) -> Outcome {
     // The base place's task writes the fix's end, and sends the fix's own
     // task its tidy.
     let theirs = Arc::new(OtherTasks::default());
-    tasks.run(&world.engine().with_elsewhere(theirs.clone()));
+    tasks.run(&world.host_engine().with_elsewhere(theirs.clone()));
     ensure!(
         matches!(
             world.held(&spring).ok_or("no base place")?.fixes.as_slice(),
@@ -1915,6 +1925,8 @@ fn the_fix_lands_and_the_forecast_is_clear(_: &()) -> Outcome {
         Some("submit train/spring named".to_string()),
         "the base place's submit"
     );
+    world.engine().settle(None);
+    // The round after the submission's reads its landing.
     world.engine().settle(None);
     ensure!(
         world.held(&spring).is_none(),

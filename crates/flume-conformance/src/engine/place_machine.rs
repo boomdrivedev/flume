@@ -228,6 +228,23 @@ fn run_beside(engine: &flume_core::Engine, id: &PlaceId, key: &str) -> Outcome {
     Ok(())
 }
 
+/// The place's reactions over `engine`, each effect they leave open run
+/// beside its task and concluded there, until none is open; what they send
+/// other places' tasks kept where `engine` keeps it.
+fn run_open(engine: &flume_core::Engine, place: &PlaceId) {
+    for _ in 0..20 {
+        let keys = engine.react(place);
+        if keys.is_empty() {
+            return;
+        }
+        for key in keys {
+            if let Some(outcome) = engine.run_effect(place, &key) {
+                engine.conclude(place, outcome);
+            }
+        }
+    }
+}
+
 /// The beginning of the effect `key` among the place's events.
 fn begun_of(world: &World, id: &PlaceId, key: &str) -> Result<Value, String> {
     events(world, id)?
@@ -565,14 +582,9 @@ fn a_make_that_fails(_: &()) -> Outcome {
         reason.contains(&id.0),
         "the refusal names not the location: {reason}"
     );
-    let gone = world
-        .engine
-        .every_place()
-        .into_iter()
-        .find(|held| held.place.id == id)
-        .ok_or("the store gives no place")?;
+    let gone = world.launched_at(&id).ok_or("the store gives no place")?;
     ensure_eq!(
-        world.drive.names(gone.store_id().ok_or("no trace")?),
+        world.drive.names(&gone)[..5].to_vec(),
         vec![
             "v1.LaunchAsked",
             "v1.EffectBegun",
@@ -957,13 +969,9 @@ fn one_launch_asked_twice(_: &()) -> Outcome {
         Request::Launch(Box::new(launch("fix", "two", Some("x")))),
     );
     let first = refused(&world.engine.ask(&ask))?;
-    let gone = world
-        .engine
-        .every_place()
-        .into_iter()
-        .find(|held| held.place.id == other)
+    let store = world
+        .launched_at(&other)
         .ok_or("the store gives no place")?;
-    let store = gone.store_id().ok_or("no trace")?.to_string();
     let before = world.drive.names(&store);
     let second = refused(&world.engine().ask(&ask))?;
     ensure_eq!(second, first, "the two refusals");
@@ -997,7 +1005,18 @@ fn one_stop_short_asked_twice(_: &()) -> Outcome {
     ensure!(first.refusal().is_none(), "the stop-short: {first:?}");
     let before = names(&world, &id);
     let second = world.engine().ask(&ask);
-    ensure_eq!(second, first, "the two answers");
+    // Each answers the stop-short acted on the place, its status as it
+    // then stands.
+    let acted = |answer: &flume_core::Answer| match answer {
+        flume_core::Answer::Acted { act, place, .. } => Some((*act, place.clone())),
+        _ => None,
+    };
+    ensure_eq!(
+        acted(&second),
+        Some((flume_core::Act::Needs, id.clone())),
+        "the second answer"
+    );
+    ensure_eq!(acted(&first), acted(&second), "the two answers");
     ensure_eq!(names(&world, &id), before, "the place's events");
     ensure_eq!(
         before
@@ -1037,23 +1056,18 @@ fn a_restart_while_a_submit_runs(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_begun(&world, "one")?;
     deliver_fix(&world, &id);
-    // flume stops after the merge queue took the submission and before its
+    // A round, as flume host's task takes it, begins the submit; flume
+    // stops after the merge queue took the submission and before its
     // outcome was committed.
-    world
-        .drive
-        .refuse_next_named("v1.Submitted", "flume host stopped");
     world
         .queue
         .plan_submits(vec![flume_fakes::Plan::Hold, flume_fakes::Plan::Hold]);
-    world.settle(&id);
-    let key = world
-        .held(&id)
-        .ok_or("no place")?
-        .effects
-        .into_iter()
-        .find(|(_, effect)| matches!(effect.act, EffectAct::Submit { .. }))
-        .map(|(key, _)| key)
-        .ok_or("the submit is no effect open")?;
+    let engine = world.host_engine();
+    engine.settle(Some(&id));
+    let key = driven_to(&engine, &id, |act| matches!(act, EffectAct::Submit { .. }))?;
+    let _ = engine
+        .run_effect(&id, &key)
+        .ok_or("the submit gave no outcome")?;
     let store_id = world.store_id(&id);
     world.host.restart();
     // Run beside the place's task, the submit commits nothing: its outcome
@@ -1179,19 +1193,15 @@ fn a_retrys_readiness_beside_the_task(_: &()) -> Outcome {
 
 fn a_restart_while_an_agent_starts(_: &()) -> Outcome {
     let world = World::new();
-    // flume stops after the terminal opened the agent and before its
-    // outcome was committed.
-    world
-        .drive
-        .refuse_next_named("v1.AgentStarted", "flume host stopped");
-    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    let id = World::id("fix", "one");
-    let open = world.held(&id).ok_or("no place")?.effects;
-    ensure!(
-        open.values()
-            .any(|effect| matches!(effect.act, EffectAct::Start { .. })),
-        "the start is no effect open: {open:?}"
-    );
+    // The launch, as flume host's task takes it, run on to its start; flume
+    // stops after the terminal opened the agent and before its outcome was
+    // committed.
+    let engine = world.host_engine();
+    let id = launched_to(&engine, |act| matches!(act, EffectAct::Start { .. }))?;
+    let key = open_effect(&world, &id, |act| matches!(act, EffectAct::Start { .. }))?;
+    let _ = engine
+        .run_effect(&id, &key)
+        .ok_or("the start gave no outcome")?;
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened before");
     // flume host restarts, the process that opened the agent gone, and a
     // core built afresh over the same drive store reacts to the place.
@@ -1243,6 +1253,59 @@ fn launched_to_its_readiness(engine: &flume_core::Engine) -> Result<(PlaceId, St
         .map(|(key, _)| key.clone())
         .ok_or("the make's conclusion began no readiness")?;
     Ok((place, ready))
+}
+
+/// A launch as flume host takes it over `engine`, each effect it leaves
+/// open run beside the place's task and concluded, until an effect that
+/// `until` picks is open, which is left to run; the place.
+fn launched_to(
+    engine: &flume_core::Engine,
+    until: impl Fn(&EffectAct) -> bool,
+) -> Result<PlaceId, String> {
+    let answer = engine.launch(&launch("fix", "one", Some("x")));
+    let flume_core::Answer::Awaiting { place, .. } = answer else {
+        return Err(format!("the launch did not await its make: {answer:?}"));
+    };
+    for _ in 0..12 {
+        let held = engine.held(&place).ok_or("no place")?;
+        if held.effects.values().any(|open| until(&open.act)) {
+            return Ok(place);
+        }
+        let Some(key) = held.effects.keys().next().cloned() else {
+            engine.react(&place);
+            continue;
+        };
+        let outcome = engine
+            .run_effect(&place, &key)
+            .ok_or("an effect gave no outcome")?;
+        engine.conclude(&place, outcome);
+    }
+    Err("the launch never began the effect awaited".into())
+}
+
+/// The place driven over `engine` as flume host's task drives it, each
+/// effect it leaves open run beside its task and concluded, until an effect
+/// that `until` picks is open, which is left to run; its key.
+fn driven_to(
+    engine: &flume_core::Engine,
+    place: &PlaceId,
+    until: impl Fn(&EffectAct) -> bool,
+) -> Result<String, String> {
+    for _ in 0..12 {
+        let held = engine.held(place).ok_or("no place")?;
+        if let Some((key, _)) = held.effects.iter().find(|(_, open)| until(&open.act)) {
+            return Ok(key.clone());
+        }
+        let Some(key) = held.effects.keys().next().cloned() else {
+            engine.react(place);
+            continue;
+        };
+        let outcome = engine
+            .run_effect(place, &key)
+            .ok_or("an effect gave no outcome")?;
+        engine.conclude(place, outcome);
+    }
+    Err("the place never began the effect awaited".into())
 }
 
 /// The key of the place's open effect that `of` picks.
@@ -1383,7 +1446,9 @@ fn a_restart_while_words_are_handed(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_begun(&world, "one")?;
     let store = world.store_id(&id);
-    let answer = world.engine.message(&id, "go on", None);
+    // The message as flume host's task takes it, its hand left to run
+    // beside the task.
+    let answer = world.host_engine().message(&id, "go on", None);
     let flume_core::Answer::Awaiting { effect, .. } = answer else {
         return Err(format!("the message did not await its hand: {answer:?}"));
     };
@@ -1393,7 +1458,7 @@ fn a_restart_while_words_are_handed(_: &()) -> Outcome {
     world
         .drive
         .refuse_next_named("v1.WordsHanded", "flume host stopped");
-    let engine = world.engine();
+    let engine = world.host_engine();
     let outcome = engine
         .run_effect(&id, &effect)
         .ok_or("the hand gave no outcome")?;
@@ -1447,13 +1512,23 @@ fn a_restart_while_clues_show(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let id = World::id("fix", "one");
     let store = world.store_id(&id);
-    // flume stops after the terminal showed the clues and before they
-    // were committed shown.
+    // The agent's asking mark changes the place's clues, a settle begins
+    // their show, and flume stops after the terminal showed them and before
+    // they were committed shown.
+    world.agent.set_asking(
+        &World::identity("fix", "one", "code", 1),
+        flume_seams::Reading::Yes,
+    );
+    let engine = world.host_engine();
+    engine.settle(Some(&id));
+    let key = open_effect(&world, &id, |act| *act == EffectAct::Show)?;
     world
         .drive
         .refuse_next_named("v1.CluesShown", "flume host stopped");
-    world.settle(&id);
-    let key = open_effect(&world, &id, |act| *act == EffectAct::Show)?;
+    let shown = engine
+        .run_effect(&id, &key)
+        .ok_or("the show gave no outcome")?;
+    ensure!(!engine.conclude(&id, shown), "the show was concluded");
     let shows = world.terminal.log.count("show");
     run_again_once(&world, &id, &store, &key, "v1.CluesShown")?;
     ensure!(
@@ -1520,16 +1595,18 @@ fn a_restart_while_a_branch_closes(_: &()) -> Outcome {
         world.held(&id).is_some_and(|held| held.effects.is_empty()),
         "the launch began an effect"
     );
-    // The undo's close begins and the merge queue closes the branch, and
-    // flume stops before the branch closed was committed.
-    world
-        .drive
-        .refuse_next_named("v1.BranchClosed", "flume host stopped");
+    // The reaction, as flume host's task takes it, begins the undo's
+    // close, the merge queue closes the branch, and flume stops before the
+    // branch closed was committed.
     world.host.restart();
-    world.engine().react(&id);
+    let engine = world.host_engine();
+    engine.react(&id);
     let key = open_effect(&world, &id, |act| {
         matches!(act, EffectAct::CloseBranch { .. })
     })?;
+    let _ = engine
+        .run_effect(&id, &key)
+        .ok_or("the close gave no outcome")?;
     ensure_eq!(world.queue.log.count("close"), 1, "closes before");
     // flume host restarts while the close is open, and its reaction runs
     // it again.
@@ -1585,9 +1662,14 @@ fn a_start_claimed_in_its_own_task(_: &()) -> Outcome {
     );
     deliver_fix(&world, &one);
     let tasks = Arc::new(OtherTasks::default());
-    let engine = world.engine().with_elsewhere(tasks.clone());
+    let engine = world.host_engine().with_elsewhere(tasks.clone());
     let events = world.version(&two);
-    engine.settle(Some(&one));
+    // A round submits one, and the round after reads its landing; each
+    // effect of one runs beside its task, its tidy among them.
+    for _ in 0..2 {
+        engine.settle(Some(&one));
+        run_open(&engine, &one);
+    }
     ensure!(world.held(&one).is_none(), "the landed place is kept");
     ensure_eq!(
         world.version(&two),
@@ -1601,7 +1683,7 @@ fn a_start_claimed_in_its_own_task(_: &()) -> Outcome {
     );
     // two's own task claims the room, and its start opens there.
     let theirs = Arc::new(OtherTasks::default());
-    tasks.run(&world.engine().with_elsewhere(theirs.clone()));
+    tasks.run(&world.host_engine().with_elsewhere(theirs.clone()));
     theirs.run(&world.engine());
     ensure!(
         world
@@ -1622,7 +1704,7 @@ fn a_lapsed_watch_settles_each_place_in_its_own_task(_: &()) -> Outcome {
     deliver_fix(&world, &two);
     ensure!(world.engine.attended(), "a caller keeps watch");
     let tasks = Arc::new(OtherTasks::default());
-    let engine = world.engine().with_elsewhere(tasks.clone());
+    let engine = world.host_engine().with_elsewhere(tasks.clone());
     let events = world.version(&two);
     let raised = engine.priority(&one, 2);
     ensure!(

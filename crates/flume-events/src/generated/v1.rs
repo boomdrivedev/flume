@@ -2755,7 +2755,7 @@ impl ::std::convert::From<i64> for Seconds {
         Self(value)
     }
 }
-///The submission's outcome sent the work back to a stage: that stage and those after it are not reached again, the submission is due no more and waits on nothing.
+///The submission's outcome sent the work back to a stage: that stage and those after it are not reached again, the submission is due no more and waits on nothing, and the stage starts with the words once the outcome is confirmed.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2772,6 +2772,8 @@ pub struct SentBack {
     pub indices: ::std::vec::Vec<i64>,
     pub lease: Lease,
     pub place: PlaceId,
+    ///The words the stage starts with.
+    pub words: Words,
 }
 ///An agent kept open for its answer let go: when, why, when it was ended and whether it was left in its pane.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -3761,7 +3763,7 @@ pub enum WaitHeldOn {
     #[serde(rename = "person")]
     Person,
 }
-///An open wait of the place was held by a hold, or the place stalled on it, since it opened: the wait as it now stands, by its span.
+///An open wait of the place, by its span, was held by a hold, or the place stalled on it, since it opened: the two facts the settle decided of it.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3773,9 +3775,11 @@ pub enum WaitHeldOn {
 #[serde(deny_unknown_fields)]
 pub struct WaitMarked {
     pub at: Time,
+    pub held: bool,
     pub lease: Lease,
     pub place: PlaceId,
-    pub wait: WaitHeld,
+    pub span: SpanId,
+    pub stalled: bool,
 }
 ///A wait of the place opened: its span, whom it waits on, its move, its stage, since when, and whether a hold holds it or the place stalled on it.
 #[derive(

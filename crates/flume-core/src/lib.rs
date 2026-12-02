@@ -162,16 +162,6 @@ pub trait Elsewhere: Send + Sync {
     fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>);
 }
 
-/// Where the side effects a place begins run, beside its task. flume host
-/// gives none: its reaction to an effect's beginning runs it as a child task
-/// of the place's, and concludes its outcome in the place's task. A test
-/// gives one that runs each effect, and concludes it, at once.
-pub trait Effects: Send + Sync {
-    /// Runs the effect `key` that the place `place` began, and concludes
-    /// its outcome through `engine`.
-    fn begun(&self, engine: &Engine, place: &flume_seams::PlaceId, key: &str);
-}
-
 /// The engine, built over a resolver from profile names to seams, the
 /// host's terminal and store, flume's store for the host's drive, git's
 /// history and the host, and the telemetry it hands its signals to, which
@@ -212,13 +202,9 @@ pub struct Engine {
     /// The store's words refusing the commit that carried the asked
     /// request, after which its act commits nothing more.
     halted: Mutex<Option<String>>,
-    /// Where a launch of another place runs, flume host's task for that
-    /// place; none runs it in the calling thread.
+    /// Where an act on another place runs: flume host's task for that
+    /// place. An engine given none acts on no other place.
     elsewhere: Option<Arc<dyn Elsewhere>>,
-    /// Where a side effect a place begins runs, beside its task: none
-    /// where flume host's reaction to its beginning runs it as a child
-    /// task of the place's.
-    effects: Option<Arc<dyn Effects>>,
     /// The store's words refusing the last commit, until an act answers
     /// with them.
     refusal: Mutex<Option<String>>,
@@ -322,7 +308,6 @@ impl Engine {
             pending: Mutex::default(),
             halted: Mutex::default(),
             elsewhere: None,
-            effects: None,
             refusal: Mutex::default(),
         }
     }
@@ -339,6 +324,23 @@ impl Engine {
         Engine { telemetry, ..self }
     }
 
+    /// An engine for the next call over the same seams, the same host and
+    /// the same telemetry, as flume host builds one for each call: nothing
+    /// of this one's calls carried, and no act on another place's task
+    /// until it is given one.
+    pub fn again(&self) -> Engine {
+        Engine::new(
+            self.resolver.clone(),
+            self.terminal.clone(),
+            self.store.clone(),
+            self.drive.clone(),
+            self.history.clone(),
+            self.host.clone(),
+            self.defaults.clone(),
+        )
+        .with_telemetry(self.telemetry.clone())
+    }
+
     /// The engine driving each queue a round at most once with the other
     /// engines `stepped` is shared with: the engines of one round of
     /// settles, each place's in its own task.
@@ -352,24 +354,6 @@ impl Engine {
         Engine {
             elsewhere: Some(elsewhere),
             ..self
-        }
-    }
-
-    /// The engine running each side effect a place begins through
-    /// `effects`, beside the place's task.
-    pub fn with_effects(self, effects: Arc<dyn Effects>) -> Engine {
-        Engine {
-            effects: Some(effects),
-            ..self
-        }
-    }
-
-    /// Runs the side effect `key` the place `place` began, beside its task:
-    /// through the engine's effects where it has them, and otherwise by
-    /// flume host's reaction to its beginning.
-    pub(crate) fn dispatch(&self, place: &flume_seams::PlaceId, key: &str) {
-        if let Some(effects) = &self.effects {
-            effects.begun(self, place, key);
         }
     }
 

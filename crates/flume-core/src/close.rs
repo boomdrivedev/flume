@@ -10,11 +10,21 @@ use crate::start::Starts as _;
 use crate::{Commit, Engine};
 use flume_seams::*;
 
+/// The key of the close of the start `n` of the stage `stage` open on the
+/// place `held`, where one is.
+pub(crate) fn closing(held: &HeldState, stage: &str, n: u32) -> Option<String> {
+    held.effects.iter().find_map(|(key, effect)| {
+        matches!(&effect.act, EffectAct::Close { stage: closing, start, .. }
+            if closing == stage && *start == n)
+        .then(|| key.clone())
+    })
+}
+
 impl Engine {
-    /// Closes the agent of `start` for the request `serves`: begun, and
-    /// handed to the engine's effects, which run it beside the place's
-    /// task and conclude it there; its key, or the words of its failure
-    /// where it has failed by now, or of the store refusing its beginning.
+    /// Closes the agent of `start` for the request `serves`: begun, for
+    /// the place's reaction to run beside its task and conclude there; its
+    /// key, the key of a close of the same start already open, which runs
+    /// on, or the store's words refusing its beginning.
     pub(crate) fn close_for(
         &self,
         place: &PlaceId,
@@ -27,8 +37,12 @@ impl Engine {
         let index = read
             .index_of(&start.identity)
             .ok_or_else(|| format!("the agent {} is no start of {place}", start.identity))?;
+        let stage = read.stages[index].name.clone();
+        if let Some(key) = closing(&read, &stage, start.n) {
+            return Ok(key);
+        }
         let act = EffectAct::Close {
-            stage: read.stages[index].name.clone(),
+            stage,
             start: start.n,
             serves,
         };
@@ -36,11 +50,7 @@ impl Engine {
             self.take_refusal()
                 .unwrap_or_else(|| format!("the close of {} was not begun", start.identity))
         })?;
-        self.dispatch(place, &key);
-        match self.failure_of(place, &key) {
-            Some(words) => Err(format!("the agent {} did not end: {words}", start.identity)),
-            None => Ok(key),
-        }
+        Ok(key)
     }
 
     /// Runs the close `key` of the agent of `start`, committing nothing:

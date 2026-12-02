@@ -156,13 +156,15 @@ impl Request {
         };
         Some(match self {
             Request::Retry { target, words, .. } => {
-                let index = match target {
-                    Retry::Current => Some(state.current.unwrap_or(0)),
-                    Retry::Stage(name) => state.stages.iter().position(|stage| &stage.name == name),
+                // A stage named by the retry is its own, a statechart stage
+                // named by its path among them.
+                let named = match target {
+                    Retry::Current => stage(Some(state.current.unwrap_or(0))),
+                    Retry::Stage(name) => Some(name.clone()),
                     Retry::Submission => None,
                 };
                 Commit::of("v1.RetryAsked")
-                    .with("stage", stage(index))
+                    .with("stage", named)
                     .with("words", words)
             }
             Request::Stop { .. } => Commit::of("v1.StopAsked").with("stage", stage(state.current)),
@@ -797,9 +799,9 @@ impl Engine {
         // confirms it once acted on.
         if let (true, Some((decided, confirm))) = (ended, decided) {
             self.outcome(place, decided, || {
-                if let Some(key) = &confirm {
-                    let _ = self.confirm_outcome(place, key);
-                }
+                confirm
+                    .as_ref()
+                    .is_some_and(|key| self.confirm_outcome(place, key).is_ok())
             });
         }
         // A make goes on as its launch: a standing role's checkouts made

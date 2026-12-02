@@ -1,6 +1,7 @@
 //! The fakes an engine scenario runs over, bound for one repository, and
 //! the engine built over them.
 
+use super::driven::{Driven, Host as WorldHost};
 use crate::fake_harness::flumes_own;
 use flume_core::{Answer, Defaults, Engine};
 use flume_fakes::*;
@@ -39,7 +40,8 @@ pub struct World {
     /// The telemetry every engine of the world hands its signals to,
     /// sending nothing until a scenario sets what it sends (216).
     pub telemetry: Arc<FakeTelemetry>,
-    pub engine: Engine,
+    /// The core as the world's flume host drives it.
+    pub engine: Driven,
 }
 
 impl Default for World {
@@ -110,17 +112,32 @@ impl World {
             send_backs: 2,
         };
         let telemetry = Arc::new(FakeTelemetry::default());
-        let engine = Engine::new(
-            resolver.clone(),
-            terminal.clone(),
-            store.clone(),
-            drive.clone(),
-            history.clone(),
-            host.clone(),
-            defaults.clone(),
-        )
-        .with_telemetry(telemetry.clone())
-        .with_effects(Arc::new(AtOnce));
+        let build: super::driven::Build = {
+            let (resolver, terminal, store, drive, history, host, defaults, telemetry) = (
+                resolver.clone(),
+                terminal.clone(),
+                store.clone(),
+                drive.clone(),
+                history.clone(),
+                host.clone(),
+                defaults.clone(),
+                telemetry.clone(),
+            );
+            Arc::new(move |tasks| {
+                Engine::new(
+                    resolver.clone(),
+                    terminal.clone(),
+                    store.clone(),
+                    drive.clone(),
+                    history.clone(),
+                    host.clone(),
+                    defaults.clone(),
+                )
+                .with_telemetry(telemetry.clone())
+                .with_elsewhere(tasks)
+            })
+        };
+        let engine = WorldHost::new(build, drive.clone()).driven();
         World {
             git,
             host,
@@ -152,25 +169,18 @@ impl World {
         world
     }
 
-    /// A new engine over the same fakes, as the next command builds one,
-    /// each side effect run at once.
-    pub fn engine(&self) -> Engine {
-        self.host_engine().with_effects(Arc::new(AtOnce))
+    /// A new engine over the same fakes, as flume host builds one for the
+    /// next command, driven by the world's flume host.
+    pub fn engine(&self) -> Driven {
+        self.engine.host().driven()
     }
 
-    /// A new engine over the same fakes as flume host builds one: each
-    /// side effect a place begins is left open for its reaction to run.
+    /// A new engine over the same fakes as flume host builds one, which
+    /// the test drives itself: each side effect a place begins is left open
+    /// for its reaction to run, and each act on another place goes to that
+    /// place's task, which the world's flume host takes at its next rest.
     pub fn host_engine(&self) -> Engine {
-        Engine::new(
-            self.resolver.clone(),
-            self.terminal.clone(),
-            self.store.clone(),
-            self.drive.clone(),
-            self.history.clone(),
-            self.host.clone(),
-            self.defaults.clone(),
-        )
-        .with_telemetry(self.telemetry.clone())
+        self.engine.host().engine()
     }
 
     /// A fake terminal of its own, which the resolver gives by `name` and
@@ -222,7 +232,23 @@ impl World {
     pub fn store_id(&self, place: &PlaceId) -> String {
         self.held(place)
             .and_then(|held| held.store_id().map(str::to_string))
+            .or_else(|| self.launched_at(place))
             .unwrap_or_default()
+    }
+
+    /// The id in flume's store of the place last launched at the place's
+    /// location, which the store keeps the events of once it is removed.
+    pub fn launched_at(&self, place: &PlaceId) -> Option<String> {
+        let digest = flume_core::location_digest(place);
+        self.drive
+            .every_event()
+            .iter()
+            .rev()
+            .find(|event| {
+                event.name() == "v1.LaunchAsked"
+                    && event.json()["record"]["location"] == digest.as_str()
+            })
+            .and_then(|event| event.place().map(str::to_string))
     }
 
     /// The place's own folder, by its id in flume's store.
@@ -251,25 +277,14 @@ impl World {
     /// reaction, then each effect left open run again and its outcome
     /// concluded, until no effect of the place is open.
     pub fn drive_place(&self, place: &PlaceId) {
-        let engine = self.engine();
-        for _ in 0..8 {
-            let open = engine.react(place);
-            if open.is_empty() {
-                return;
-            }
-            for key in open {
-                if let Some(outcome) = engine.run_effect(place, &key) {
-                    engine.conclude(place, outcome);
-                }
-            }
-        }
+        self.engine.host().react(place);
     }
 
-    /// The answer `answer`, or, where it awaits a side effect its act
-    /// began, the act's answer as flume host gives it, run over the
-    /// world's engine as [`answered_by`] runs it.
+    /// The answer `answer` once the world's flume host took each item that
+    /// follows it, and, where it awaits a side effect its act began, the
+    /// act's answer as flume host reads it.
     pub fn answered(&self, answer: Answer) -> Answer {
-        answered_by(&self.engine(), answer)
+        self.engine.answered(answer)
     }
 
     /// Commits `facts`, events of the place `place` with their own facts,
@@ -994,19 +1009,5 @@ impl flume_core::Elsewhere for OtherTasks {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((location.to_string(), open));
-    }
-}
-
-/// Runs each side effect a place begins at once, in the calling thread,
-/// and concludes its outcome there, as flume host runs it beside the
-/// place's task and concludes it in the task: the world's engines run
-/// each act to its end in one thread.
-pub struct AtOnce;
-
-impl flume_core::Effects for AtOnce {
-    fn begun(&self, engine: &Engine, place: &PlaceId, key: &str) {
-        if let Some(outcome) = engine.run_effect(place, key) {
-            engine.conclude(place, outcome);
-        }
     }
 }

@@ -782,9 +782,13 @@ fn the_fold_opens_ends_and_marks_each_wait_and_reads_the_waiting_move() {
     events.push(event(
         "v1.WaitMarked",
         LAUNCHED + 11,
-        json!({ "wait": { "span": "53995c3f42cd8ad8", "on": "caller", "move": "a retry of code", "stage": "code", "since": LAUNCHED + 10, "held": true } }),
+        json!({ "span": "53995c3f42cd8ad8", "held": true, "stalled": false }),
     ));
-    assert!(HeldState::of(&events).expect("a place").waits[0].held);
+    let marked = HeldState::of(&events).expect("a place");
+    assert!(marked.waits[0].held && !marked.waits[0].stalled);
+    // The mark sets its two facts on the wait alone, keeping the rest.
+    assert_eq!(marked.waits[0].on, opened.waits[0].on);
+    assert_eq!(marked.waits[0].since, opened.waits[0].since);
     events.push(event(
         "v1.WaitEnded",
         LAUNCHED + 12,

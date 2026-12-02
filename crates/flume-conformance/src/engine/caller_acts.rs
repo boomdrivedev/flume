@@ -298,6 +298,8 @@ fn s21_a_retry_of_a_landed_place(_: &()) -> Outcome {
     );
     world.commit("fix/one", &["fix.rs"]);
     world.settle(&id);
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(
         matches!(
             world.held(&id).map(|held| held.phase),

@@ -103,6 +103,9 @@ pub enum Op {
     /// The end `end` is recorded by its key, in place of one of its key,
     /// after the others where it is new.
     End { end: Box<EndHeld> },
+    /// The end `end` is recorded by its key after the others, where no end
+    /// of its key stands; one that stands is kept as it is.
+    EndNew { end: Box<EndHeld> },
     /// The submission waits on `waiting`, since the event's time where it
     /// waited on another or on nothing.
     SubmissionWaiting { waiting: Option<String> },
@@ -306,6 +309,11 @@ impl HeldState {
                 Some(held) => *held = (**end).clone(),
                 None => self.ends.push((**end).clone()),
             },
+            Op::EndNew { end } => {
+                if !self.ends.iter().any(|held| held.same(&end.of)) {
+                    self.ends.push((**end).clone());
+                }
+            }
             Op::SubmissionWaiting { waiting } => {
                 let submission = &mut self.submission;
                 submission.waiting_since = match (waiting, &submission.waiting) {

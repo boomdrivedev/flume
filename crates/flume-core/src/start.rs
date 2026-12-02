@@ -1041,10 +1041,7 @@ impl Engine {
     /// conclude it there: `Begun` with the start's effect's key.
     pub(crate) fn open(&self, id: &PlaceId, claim: Claim) -> Start {
         match self.start_effect(id, &claim.identity) {
-            Some(key) => {
-                self.dispatch(id, &key);
-                Start::Begun(claim.identity, key)
-            }
+            Some(key) => Start::Begun(claim.identity, key),
             None => Start::NoPlace,
         }
     }

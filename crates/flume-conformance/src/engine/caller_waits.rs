@@ -624,6 +624,8 @@ fn another_place_lands(_: &()) -> Outcome {
     deliver_fix(&world, &fix);
     world.engine().settle(None);
     world.engine().settle(None);
+    // The round after the submission's reads its landing.
+    world.engine().settle(None);
     ensure!(world.held(&fix).is_none(), "fix--one did not land");
     ensure_eq!(
         world.stage_state(&id, "code"),

@@ -53,6 +53,7 @@ use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::herdr::{
     herdr_name, Herdr, Pane, Server, NAME, SESSION, SESSION_HOME, START_TIMEOUT,
 };
+use flume_conformance::engine::driven::Driving as _;
 use flume_conformance::engine::world::{kind, stage, World};
 use flume_conformance::scenario::pass_all_side_by_side;
 use flume_conformance::seams::terminal::{self, TerminalHarness};
@@ -2415,7 +2416,7 @@ fn place_of(world: &World, repository: &str) -> PlaceId {
 /// An engine over `world`'s fakes with herdr for its terminal, the
 /// host's multiplexer and the resolver's `herdr`, the store in the
 /// scratch's state directory and the host's own clock (190).
-fn engine(server: &TestServer, world: &World) -> Engine {
+fn engine(server: &TestServer, world: &World) -> flume_conformance::engine::driven::Driven {
     let state = server.scratch.path("state/flume");
     let herdr: Arc<dyn Terminal> = Arc::new(server.profile());
     world.resolver.with_terminal(NAME, herdr.clone());
@@ -2434,9 +2435,7 @@ fn engine(server: &TestServer, world: &World) -> Engine {
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),
     )
-    .with_effects(std::sync::Arc::new(
-        flume_conformance::engine::world::AtOnce,
-    ))
+    .driven()
 }
 
 fn stage_state(server: &TestServer, world: &World, place: &PlaceId, name: &str) -> StageState {
@@ -2565,9 +2564,7 @@ fn the_row_follows_the_line() {
             )),
             world.defaults.clone(),
         )
-        .with_effects(std::sync::Arc::new(
-            flume_conformance::engine::world::AtOnce,
-        ))
+        .driven()
         .settle(Some(&id));
         let reports: Vec<String> = fs::read_to_string(&calls)
             .unwrap_or_default()
@@ -3168,9 +3165,7 @@ fn unattended_by_the_hosts_watch_alone() {
         world.host.clone(),
         world.defaults.clone(),
     )
-    .with_effects(std::sync::Arc::new(
-        flume_conformance::engine::world::AtOnce,
-    ));
+    .driven();
     assert_eq!(
         watch_and_lapse(&engine),
         (Watch::None, None),

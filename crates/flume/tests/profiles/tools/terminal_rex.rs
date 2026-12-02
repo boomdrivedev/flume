@@ -12,6 +12,7 @@ use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::rex::{
     caller, rex_key, rex_name, Block, Rex, RexKey, NAME, PIECE, RUNTIME_ROOT, SEND_KEY_REFUSES,
 };
+use flume_conformance::engine::driven::Driving as _;
 use flume_conformance::engine::world::{kind, stage, World};
 use flume_conformance::scenario::pass_all_side_by_side;
 use flume_conformance::seams::terminal::{self, TerminalHarness};
@@ -2527,7 +2528,7 @@ impl Agent for StandIn {
 /// An engine over `world`'s fakes with the Rex profile for its terminal,
 /// the host's multiplexer and the resolver's `rex`, the store in the
 /// fixture's state and the host's own clock (190).
-fn engine(fixture: &Fixture, world: &World) -> Engine {
+fn engine(fixture: &Fixture, world: &World) -> flume_conformance::engine::driven::Driven {
     let state = fixture.path("flume");
     let rex: Arc<dyn Terminal> = Arc::new(fixture.profile());
     world.resolver.with_terminal(NAME, rex.clone());
@@ -2544,9 +2545,7 @@ fn engine(fixture: &Fixture, world: &World) -> Engine {
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),
     )
-    .with_effects(std::sync::Arc::new(
-        flume_conformance::engine::world::AtOnce,
-    ))
+    .driven()
 }
 
 fn stage_state(fixture: &Fixture, world: &World, place: &PlaceId, name: &str) -> StageState {

@@ -1009,6 +1009,8 @@ fn dropped_an_hour_after_the_last_place(_: &()) -> Outcome {
     );
     deliver_fix(&world, &first);
     world.settle(&first);
+    // The round after the submission's reads its landing.
+    world.settle(&first);
     ensure!(world.held(&first).is_none(), "the landed place is kept");
     let tidied_at = world.host.now();
     ensure_eq!(

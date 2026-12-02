@@ -778,7 +778,7 @@ fn ops_statements(
                    where 1"#,
                 vec![text(place), text(place), json(stage)?, number(at)],
             )),
-            Op::End { end } => {
+            Op::End { end } | Op::EndNew { end } => {
                 let key = end.of.key();
                 made.push(guarded(
                     r#"insert or ignore into "ends" ("place", "end_key", "named", "seq", "end_held")
@@ -795,10 +795,13 @@ fn ops_statements(
                         json(end)?,
                     ],
                 ));
-                made.push(guarded(
-                    r#"update "ends" set "end_held" = ? where "place" = ? and "end_key" = ?"#,
-                    vec![json(end)?, text(place), text(&key)],
-                ));
+                // A new end keeps one of its key that stands.
+                if matches!(op, Op::End { .. }) {
+                    made.push(guarded(
+                        r#"update "ends" set "end_held" = ? where "place" = ? and "end_key" = ?"#,
+                        vec![json(end)?, text(place), text(&key)],
+                    ));
+                }
             }
             Op::SubmissionWaiting { waiting } => made.push(guarded(
                 r#"update "places" set "submission" = json_set("submission",

@@ -33,6 +33,7 @@ use flume::profiles::agent::claude::{
 };
 use flume::profiles::agent::claude::{carry, effort, live, settings, transcript, windows};
 use flume::profiles::{core_over, BuiltIn, DEFAULT_PROGRAM};
+use flume_conformance::engine::driven::Driving as _;
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::agent::{self, AgentHarness, Efforts, Modes, OwnWay, WindowsFrom};
 use flume_core::{Answer, EffortStatus};
@@ -1039,9 +1040,7 @@ fn survey_under(name: &str, config: &str, files: &[(&str, Value)]) -> (Repositor
         std::sync::Arc::new(flume_fakes::FakeDriveStore::default()),
     )
     .expect("the core")
-    .with_effects(std::sync::Arc::new(
-        flume_conformance::engine::world::AtOnce,
-    ));
+    .driven();
     std::fs::create_dir_all(scratch.path("kinds/prompts")).expect("prompts");
     std::fs::write(scratch.path("kinds/prompts/code.md"), "{{brief}}").expect("the prompt");
     std::fs::write(

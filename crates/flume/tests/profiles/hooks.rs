@@ -16,6 +16,7 @@ use flume::profiles::agent::claude::Claude;
 use flume::profiles::store::state_dir::StateDir;
 use flume::profiles::terminal::printed::Printed;
 use flume_conformance::engine::account_pools::{account, pool};
+use flume_conformance::engine::driven::Driving as _;
 use flume_conformance::engine::world::{kind, launch, launched, stage, World, REPOSITORY};
 use flume_core::{Defaults, Engine};
 use flume_seams::*;
@@ -101,7 +102,7 @@ impl Host {
     }
 
     /// The core over this host.
-    pub fn engine(&self) -> Engine {
+    pub fn engine(&self) -> flume_conformance::engine::driven::Driven {
         Engine::new(
             self.world.resolver.clone(),
             self.printed.clone(),
@@ -117,9 +118,7 @@ impl Host {
                 ..self.world.defaults.clone()
             },
         )
-        .with_effects(std::sync::Arc::new(
-            flume_conformance::engine::world::AtOnce,
-        ))
+        .driven()
     }
 
     /// The place's own folder in the state directory.
@@ -268,7 +267,7 @@ impl Host {
             event,
             &input.to_string(),
             &Start::of(env, Some(self.path("bin/claude"))),
-            &|| Ok(self.engine()),
+            &|| Ok(self.engine().host().engine()),
         )
     }
 
@@ -279,7 +278,7 @@ impl Host {
             event,
             input,
             &Start::of(env, Some(self.path("bin/claude"))),
-            &|| Ok(self.engine()),
+            &|| Ok(self.engine().host().engine()),
         )
         .printed
     }
@@ -1042,8 +1041,10 @@ fn an_ack_by_hand_with_no_mode() {
             agent.env().into_iter().collect(),
             Some(host.path("bin/claude")),
         );
-        let acked = hook::ack_received(&start, "a1b2c3", mode, "", "", &|| Ok(host.engine()))
-            .map_err(hook::Unacked::words);
+        let acked = hook::ack_received(&start, "a1b2c3", mode, "", "", &|| {
+            Ok(host.engine().host().engine())
+        })
+        .map_err(hook::Unacked::words);
         (acked, host.record(&agent), host)
     };
 
@@ -1088,9 +1089,11 @@ impl Host {
             line: true,
             ..flume::served::Asked::default()
         };
-        let answer: Value =
-            serde_json::from_str(&flume::served::read_core(&|| Ok(self.engine()), &asked))
-                .expect("the lines' JSON");
+        let answer: Value = serde_json::from_str(&flume::served::read_core(
+            &|| Ok(self.engine().host().engine()),
+            &asked,
+        ))
+        .expect("the lines' JSON");
         answer["lines"]["lines"][0]["full"]
             .as_str()
             .unwrap_or_else(|| panic!("no line: {answer}"))
@@ -1611,7 +1614,7 @@ fn a_sessions_start_is_given_what_waits_on_it() {
             "session-start",
             &input.to_string(),
             &Start::default(),
-            &|| Ok(world.engine()),
+            &|| Ok(world.host_engine()),
         )
         .printed
     };
@@ -1738,7 +1741,7 @@ fn deliver_hook(
         flume::profiles::agent::claude::hook::DELIVER,
         "",
         start,
-        &|| Ok(world.engine()),
+        &|| Ok(world.host_engine()),
     )
     .printed
 }

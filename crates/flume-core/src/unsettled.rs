@@ -66,6 +66,10 @@ impl Engine {
             return false;
         }
         let identity = &start.identity;
+        // A close of the start open runs on: its end was read before it.
+        if crate::close::closing(&held, &held.stages[index].name, start.n).is_some() {
+            return false;
+        }
         // What the terminal shows of a start never begun, read before its
         // close ends it, so the step after the close reads it.
         if again {

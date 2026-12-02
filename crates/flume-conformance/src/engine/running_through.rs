@@ -177,6 +177,8 @@ fn s35_a_change_runs_through(_: &()) -> Outcome {
     archive(&world, "plan");
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure_eq!(world.terminal.log.count("open"), 3, "agents opened");
     Ok(())
@@ -296,6 +298,8 @@ fn one_agent_codes_the_change(world: &World, version: u32, mode: Option<Given>) 
     archive(world, "plan");
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    // The round after the submission's reads its landing.
+    world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure_eq!(
         world.terminal.log.count("open"),
@@ -314,6 +318,9 @@ fn s36_two_fixes_land(_: &()) -> Outcome {
     deliver_fix(&world, &two);
     world.settle(&two);
     ensure_eq!(world.queue.log.count("submit"), 2, "submissions");
+    // The round after each submission's reads its landing.
+    world.settle(&one);
+    world.settle(&two);
     for id in [&one, &two] {
         ensure!(world.held(id).is_none(), "the landed place {id} is kept");
         ensure!(!world.place.exists(&id.0), "the landed place {id} stands");
@@ -381,6 +388,8 @@ fn a_fixs_failed_submission(_: &()) -> Outcome {
         .plan_submits(vec![Plan::Fail(words.into()), Plan::Hold]);
     deliver_fix(&world, &id);
     world.settle(&id);
+    // The round after the submission's reads its failure.
+    world.settle(&id);
     let code = World::identity("fix", "one", "code", 2);
     let prompt = world.prompt(&id, &code).ok_or("code did not start again")?;
     ensure!(prompt.contains(words), "{words} is not in {prompt}");
@@ -430,8 +439,10 @@ fn an_outcome_is_confirmed_once_acted_on(_: &()) -> Outcome {
         Plan::Hold,
     ]);
 
-    // The failure sends code back, and is confirmed once that is held.
+    // The failure sends code back, and is confirmed once that is held: the
+    // round after the submission's reads it.
     deliver_fix(&world, &id);
+    world.settle(&id);
     world.settle(&id);
     ensure_eq!(
         gone_back(&world),
@@ -557,6 +568,8 @@ fn a_conflict(_: &()) -> Outcome {
         .git
         .branch_head(REPOSITORY, "fix/one")
         .ok_or("no branch")?;
+    world.settle(&id);
+    // The round after the submission's reads its conflict.
     world.settle(&id);
     let code = World::identity("fix", "one", "code", 2);
     let prompt = world.prompt(&id, &code).ok_or("code did not start again")?;
@@ -711,7 +724,7 @@ fn owed_once_begun_again(
     let seen = Arc::new(Mutex::new(Vec::new()));
     arm(
         world.drive.clone(),
-        Arc::new(world.engine()),
+        Arc::new(world.host_engine()),
         world.queue.clone(),
         id.clone(),
         location.to_string(),
@@ -749,7 +762,7 @@ fn read_between_writes(world: &World, id: &PlaceId) -> Arc<Mutex<Vec<SubmissionH
     let seen = Arc::new(Mutex::new(Vec::new()));
     arm(
         world.drive.clone(),
-        Arc::new(world.engine()),
+        Arc::new(world.host_engine()),
         id.clone(),
         seen.clone(),
     );
@@ -797,6 +810,8 @@ fn a_request_followed_to_its_landing(_: &()) -> Outcome {
     world.queue.plan_submits(vec![request(Plan::Land, false)]);
     world.queue.moves_on_its_own();
     deliver_fix(&world, &id);
+    // The round that submits it, and two rounds after that drive its base.
+    world.settle(&id);
     world.settle(&id);
     world.settle(&id);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
@@ -833,6 +848,8 @@ fn a_request_followed_to_its_landing(_: &()) -> Outcome {
             .is_empty(),
         "an outcome left for the place's inbox"
     );
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
@@ -923,6 +940,8 @@ fn a_requests_failure_acted_on_once(_: &()) -> Outcome {
         .take_in(REPOSITORY, "fix/one")
         .ok_or("no request")?;
     world.queue.run_round(REPOSITORY, "main");
+    world.settle(&id);
+    // The round after the submission's reads its landing.
     world.settle(&id);
     ensure!(world.held(&id).is_none(), "the landed place is kept");
     ensure_eq!(world.queue.log.count("submit"), 3, "submissions");
@@ -1417,6 +1436,8 @@ fn lands_with_no_going_back(world: &World, id: &PlaceId) -> Outcome {
     deliver_fix(world, id);
     world.settle(id);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    // The round after the submission's reads its landing.
+    world.settle(id);
     ensure!(world.held(id).is_none(), "the landed place is kept");
     Ok(())
 }
