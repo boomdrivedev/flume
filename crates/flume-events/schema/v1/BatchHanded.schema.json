@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "flume typed a recipient's batch of ends into its session, or did not, naming why: the outcome of the batch's send begun beside the place's task once the batch was claimed.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "effect", "recipient", "handed"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "effect": {
+      "$ref": "shared.schema.json#/$defs/effect_key",
+      "description": "The batch's send whose outcome this is."
+    },
+    "recipient": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "description": "The recipient whose batch it is."
+    },
+    "handed": {
+      "type": "boolean",
+      "description": "Whether the terminal typed the batch into the recipient's session."
+    },
+    "words": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "Why the batch was not typed, where it was not."
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:45:00Z",
+      "effect": "batch/18",
+      "recipient": "east/ops",
+      "handed": true
+    }
+  ]
+}

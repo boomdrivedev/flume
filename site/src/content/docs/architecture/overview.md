@@ -40,11 +40,13 @@ it again. Every act is safe to repeat.
 Each command asks it and prints its answer. It decides the events of
 each place one at a time, in the place's own task, so two commands
 acting on one place at once leave it as one after the other would have.
-Every side effect, a make, a readiness, a start, an agent's close, a
-submit, words handed to an agent and a tidy among them, runs beside the
-place's task, so the task is free while it runs. Its outcome is one
-event, and the place's task takes the next step from the state that
-event leaves.
+Every side effect of a place runs beside the place's task, so the task
+is free while it runs: a make, a readiness, a start, its prompt's send,
+the answer to its program's trust question, an agent's close, a submit,
+words handed to an agent, a batch of ends typed into a session, a tidy
+and the place's removal among them. Each begins with its event, and its
+outcome is one event. The place's task takes the next step from the
+state that event leaves.
 
 A **settle** reads every fact of a place again and takes each step that
 is then allowed. flume host runs one in the place's task when the

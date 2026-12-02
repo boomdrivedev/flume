@@ -215,6 +215,19 @@ pub enum EffectAct {
     CloseBranch { branch: String },
     /// Tidy the place.
     Tidy,
+    /// Type a recipient's batch of ends, the deliveries `keys` claimed at
+    /// `claimed`, into its session `session`, held by the terminal of the
+    /// profile `terminal`, none for the host's own; begun by the command
+    /// `by`.
+    Batch {
+        recipient: String,
+        session: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<String>,
+        claimed: Seconds,
+        keys: Vec<String>,
+        by: String,
+    },
     /// Remove the place: what its make made first, where `undo` says its
     /// launch is undone, then its own folder; its outcome `PlaceRemoved`.
     Remove { undo: bool },
@@ -276,6 +289,7 @@ impl EffectAct {
             EffectAct::CloseBranch { .. } => "close-branch",
             EffectAct::Tidy => "tidy",
             EffectAct::Remove { .. } => "remove",
+            EffectAct::Batch { .. } => "batch",
         }
     }
 }

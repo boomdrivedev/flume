@@ -50,6 +50,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_send_refused,
         },
         Scenario {
+            name: "batch: a batch a place's settle hands is sent beside the place's task, begun with its event once it is claimed and ended with BatchHanded, the hand-over recorded once",
+            cites: &["43", "74", "75", "214"],
+            run: a_batch_sent_beside_its_task,
+        },
+        Scenario {
+            name: "batch: a batch's send open at a restart runs again, types nothing more, commits its outcome once, and leaves its claim sending, so later batches hold its end out",
+            cites: &["43", "74", "75", "77"],
+            run: a_restart_while_a_batch_is_sent,
+        },
+        Scenario {
             name: "batch: a claim of ops's end left sending, as by a settle ended mid-send, keeps that end out of the next batch, which holds the new end alone, and ops's inbox gives both",
             cites: &["43", "75"],
             run: a_settle_ended_mid_send,
@@ -355,6 +365,91 @@ fn a_send_refused(_: &()) -> Outcome {
         vec![batch_of(&world, std::slice::from_ref(&key), "ops")?],
         "the notices at the next settle"
     );
+    Ok(())
+}
+
+/// The key of the batch's send to `recipient` the place `store` began
+/// first.
+fn batch_begun(world: &World, store: &str, recipient: &str) -> Result<String, String> {
+    world
+        .drive
+        .events(store)?
+        .iter()
+        .find_map(|event| match event {
+            Event::EffectBegun(begun) => match &begun.effect {
+                v1::Effect::Batch {
+                    key, recipient: to, ..
+                } if **to == *recipient => Some(key.to_string()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .ok_or_else(|| format!("no send of {recipient}'s batch begun"))
+}
+
+/// The names of the events of the place `store` that end its effect
+/// `key`.
+fn ended(world: &World, store: &str, key: &str) -> Result<Vec<&'static str>, String> {
+    Ok(world
+        .drive
+        .events(store)?
+        .iter()
+        .filter(|event| event.json()["effect"] == serde_json::json!(key))
+        .map(Event::name)
+        .collect())
+}
+
+fn a_batch_sent_beside_its_task(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Asking);
+    let (id, key) = delivered_for(&world, "one", "ops")?;
+    world.terminal.set_session_state("ops", AgentState::Waiting);
+    world.settle(&id);
+    ensure_eq!(world.terminal.notices("ops").len(), 1, "the notices typed");
+    let store = world.store_id(&id);
+    let send = batch_begun(&world, &store, "ops")?;
+    ensure_eq!(
+        ended(&world, &store, &send)?,
+        vec!["v1.BatchHanded"],
+        "the send's outcome"
+    );
+    ensure_eq!(handovers(&world, &key).len(), 1, "the hand-overs");
+    ensure_eq!(claims(&world)?, vec![], "the claims left");
+    Ok(())
+}
+
+fn a_restart_while_a_batch_is_sent(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Asking);
+    let (id, key) = delivered_for(&world, "one", "ops")?;
+    world.terminal.set_session_state("ops", AgentState::Waiting);
+    // flume stops after the batch was typed and before its outcome was
+    // committed.
+    world
+        .drive
+        .refuse_next_named("v1.BatchHanded", "flume host stopped");
+    world.settle(&id);
+    ensure_eq!(world.terminal.notices("ops").len(), 1, "the notices typed");
+    let store = world.store_id(&id);
+    let send = batch_begun(&world, &store, "ops")?;
+    world.host.restart();
+    world.drive_place(&id);
+    ensure_eq!(
+        world.terminal.notices("ops").len(),
+        1,
+        "the notices typed, the send run again"
+    );
+    ensure_eq!(
+        ended(&world, &store, &send)?,
+        vec!["v1.BatchHanded"],
+        "the send's outcome"
+    );
+    ensure!(
+        world.held(&id).is_some_and(|held| held.effects.is_empty()),
+        "an effect left open"
+    );
+    ensure_eq!(handovers(&world, &key), vec![], "the hand-overs");
+    ensure_eq!(claims(&world)?.len(), 1, "the claims left sending");
     Ok(())
 }
 

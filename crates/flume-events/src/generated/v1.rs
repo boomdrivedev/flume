@@ -559,6 +559,30 @@ pub enum BaseFix {
         reason: Words,
     },
 }
+///flume typed a recipient's batch of ends into its session, or did not, naming why: the outcome of the batch's send begun beside the place's task once the batch was claimed.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.BatchHanded")]
+#[serde(deny_unknown_fields)]
+pub struct BatchHanded {
+    pub at: Time,
+    ///The batch's send whose outcome this is.
+    pub effect: EffectKey,
+    ///Whether the terminal typed the batch into the recipient's session.
+    pub handed: bool,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The recipient whose batch it is.
+    pub recipient: ::std::string::String,
+    ///Why the batch was not typed, where it was not.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub words: ::std::option::Option<::std::string::String>,
+}
 ///A base place's branch was closed by the merge queue.
 #[derive(
     ::livestore_schema::Event,
@@ -1031,6 +1055,22 @@ pub enum Effect {
         key: EffectKey,
         ///Whether the place's launch is undone: what its make made is removed before its own folder.
         undo: bool,
+    },
+    #[serde(rename = "batch")]
+    Batch {
+        ///The command of flume's that began the send: a send whose command is gone may have been typed, so it is typed no more.
+        by: ::std::string::String,
+        ///When the batch was claimed for the recipient, as its claims in the host's deliveries name it.
+        claimed: Seconds,
+        key: EffectKey,
+        ///The key of each delivery the batch claimed.
+        keys: ::std::vec::Vec<::std::string::String>,
+        recipient: ::std::string::String,
+        ///The session the batch is typed into, as the recipient was reached in it.
+        session: ::std::string::String,
+        ///The profile of the terminal that holds the session; none for the host's own.
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        terminal: ::std::option::Option<::std::string::String>,
     },
     #[serde(rename = "open-branch")]
     OpenBranch { branch: ::std::string::String, key: EffectKey },
@@ -4705,6 +4745,35 @@ impl ::livestore_schema::SchemaType for Effect {
                 ("act", ::livestore_schema::value_schema::literal("remove")),
                 ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
                 ("undo", <bool as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("act", ::livestore_schema::value_schema::literal("batch")),
+                (
+                    "by",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+                ("claimed", <Seconds as ::livestore_schema::SchemaType>::schema()),
+                ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "keys",
+                    <::std::vec::Vec<
+                        ::std::string::String,
+                    > as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "recipient",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "session",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "terminal",
+                    <::std::option::Option<
+                        ::std::string::String,
+                    > as ::livestore_schema::SchemaType>::schema(),
+                ),
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("open-branch")),

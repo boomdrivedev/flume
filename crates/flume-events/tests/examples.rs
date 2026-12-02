@@ -213,6 +213,7 @@ fn each_example_reads_through_its_type_and_its_schema() {
         ),
         ("PromptSent", holds::<v1::PromptSent>("PromptSent")),
         ("TrustAnswered", holds::<v1::TrustAnswered>("TrustAnswered")),
+        ("BatchHanded", holds::<v1::BatchHanded>("BatchHanded")),
         ("ReadinessRan", holds::<v1::ReadinessRan>("ReadinessRan")),
         ("ResumeAsked", holds::<v1::ResumeAsked>("ResumeAsked")),
         ("RetryAsked", holds::<v1::RetryAsked>("RetryAsked")),

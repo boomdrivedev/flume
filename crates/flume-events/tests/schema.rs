@@ -118,6 +118,7 @@ fn version_one_holds_each_event_with_its_permission() {
         "AgentReady",
         "PromptSent",
         "TrustAnswered",
+        "BatchHanded",
         "AgentAsking",
         "HeadMoved",
         "AgentQuiet",

@@ -38,7 +38,7 @@ pub(crate) type Terminals = Vec<Arc<dyn Terminal>>;
 pub(crate) type PlaceTerminal = (Option<String>, Arc<dyn Terminal>);
 
 /// Whether `a` and `b` are one terminal.
-fn same(a: &Arc<dyn Terminal>, b: &Arc<dyn Terminal>) -> bool {
+pub(crate) fn same(a: &Arc<dyn Terminal>, b: &Arc<dyn Terminal>) -> bool {
     std::ptr::addr_eq(Arc::as_ptr(a), Arc::as_ptr(b))
 }
 

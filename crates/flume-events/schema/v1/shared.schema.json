@@ -942,6 +942,51 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["act", "recipient", "session", "claimed", "keys", "by", "key"],
+          "properties": {
+            "act": {
+              "const": "batch"
+            },
+            "recipient": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "session": {
+              "type": "string",
+              "maxLength": 300,
+              "description": "The session the batch is typed into, as the recipient was reached in it."
+            },
+            "terminal": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "The profile of the terminal that holds the session; none for the host's own."
+            },
+            "claimed": {
+              "$ref": "#/$defs/seconds",
+              "description": "When the batch was claimed for the recipient, as its claims in the host's deliveries name it."
+            },
+            "keys": {
+              "type": "array",
+              "description": "The key of each delivery the batch claimed.",
+              "items": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "maxItems": 500
+            },
+            "by": {
+              "type": "string",
+              "maxLength": 300,
+              "description": "The command of flume's that began the send: a send whose command is gone may have been typed, so it is typed no more."
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["act", "branch", "key"],
           "properties": {
             "act": {

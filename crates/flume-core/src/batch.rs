@@ -43,6 +43,19 @@ pub(crate) struct Item {
     pub by: DeliveredBy,
 }
 
+/// How a send's outcome begins whose command stopped before it was
+/// committed, its claim left sending.
+const STOPPED_MID_SEND: &str = "the command that sent it stopped";
+
+/// Why a send begun by the command `by`, gone, is typed no more.
+fn stopped_mid_send(by: &str) -> String {
+    format!(
+        "{STOPPED_MID_SEND}, {by}, before its outcome was committed: it may have been typed, \
+         so it is typed no more, and its claim, left sending, holds its items out of later \
+         batches while the inbox gives them"
+    )
+}
+
 /// Whether `key` is the delivery of a drop's or a done's end, which no
 /// notice carries (43, 52, 114).
 fn of_an_over(key: &str) -> bool {
@@ -284,10 +297,37 @@ impl Engine {
         if recipients.is_empty() {
             return;
         }
+        // The reaction to a send this place's task began and the terminal
+        // refused tries once more; after its second refusal the reactions
+        // hand that recipient nothing, so a send that keeps being refused is
+        // not begun again at once, and a round of settles hands it.
+        let refused = match place {
+            Some(id) if self.reacting.load(std::sync::atomic::Ordering::SeqCst) => {
+                self.refused_twice(id)
+            }
+            _ => None,
+        };
         let mut standing = None;
         for recipient in recipients {
-            self.hand_batch(&recipient, &mut standing);
+            if refused.as_deref() == Some(recipient.as_str()) {
+                continue;
+            }
+            self.hand_batch(&recipient, &mut standing, place);
         }
+    }
+
+    /// The recipient whose batch's last two sends from the place were
+    /// both refused, as its last two `BatchHanded` say, where they say so.
+    fn refused_twice(&self, id: &PlaceId) -> Option<String> {
+        let held = self.held(id)?;
+        let events = self.drive.events(held.store_id()?).ok()?;
+        let mut ended = events.iter().rev().filter_map(|event| match event {
+            Event::BatchHanded(ended) => Some(ended),
+            _ => None,
+        });
+        let (last, before) = (ended.next()?, ended.next()?);
+        (!last.handed && !before.handed && last.recipient == before.recipient)
+            .then(|| last.recipient.to_string())
     }
 
     /// Whether a batch is pending for `recipient`: a delivery owed to it,
@@ -307,7 +347,7 @@ impl Engine {
     /// Hands `recipient` its batch alone, as a settle would, where its
     /// session reads waiting (43, 214).
     pub(crate) fn hand_batch_to(&self, recipient: &str) {
-        self.hand_batch(recipient, &mut None);
+        self.hand_batch(recipient, &mut None, None);
     }
 
     /// Hands `recipient` its batch where it has one and its session reads
@@ -316,7 +356,18 @@ impl Engine {
     /// role's address whose run's stage hibernates, which has no session,
     /// resumes that stage by its delivery in place of a send (43, 75, 213,
     /// 214; core.11).
-    fn hand_batch(&self, recipient: &str, standing: &mut Option<Standing>) {
+    ///
+    /// A batch a place's settle hands is sent beside that place's task:
+    /// begun with its event once it is claimed, and ended with
+    /// `BatchHanded`, whose conclusion records it handed or lets its claim
+    /// go; one the host's own settle hands, in no place's task, is sent at
+    /// once.
+    fn hand_batch(
+        &self,
+        recipient: &str,
+        standing: &mut Option<Standing>,
+        place: Option<&PlaceId>,
+    ) {
         let whole = match self.deliveries() {
             Ok(whole) => whole,
             Err(why) => {
@@ -346,6 +397,28 @@ impl Engine {
         let Some(items) = self.claim_batch(recipient, now, None) else {
             return;
         };
+        if let Some(id) = place {
+            let profile = self
+                .host_terminals()
+                .into_iter()
+                .find(|bound| crate::terminals::same(&bound.terminal, &terminal))
+                .and_then(|bound| bound.profile);
+            let act = EffectAct::Batch {
+                recipient: recipient.to_string(),
+                session: at,
+                terminal: profile,
+                claimed: now,
+                keys: items.iter().map(|item| item.key.clone()).collect(),
+                by: self.host.command(),
+            };
+            if let Err(why) = self.effect(id, act) {
+                self.log(&format!(
+                    "the batch of {recipient} was not begun from {id}: {why}"
+                ));
+                self.release(recipient, now, &items);
+            }
+            return;
+        }
         // An inbox, a wait or a session's start that handed an item over
         // between the read and the claim is read now, after the claim, and
         // that item not sent (43; core.25).
@@ -378,6 +451,151 @@ impl Engine {
                 .join(", ")
         ));
         self.release(recipient, now, &items);
+    }
+
+    /// Runs the send `key` of `recipient`'s batch claimed at `claimed`
+    /// beside the place's task, committing nothing: each item of the claim
+    /// still unhanded typed into the recipient's session where it reads
+    /// waiting now; its `BatchHanded`, with why where nothing was typed.
+    /// A send a restart left open is sent again, its claim standing
+    /// (43, 75, 214).
+    pub(crate) fn run_batch(&self, key: &str, act: &EffectAct) -> crate::Outcome {
+        let EffectAct::Batch {
+            recipient,
+            session,
+            terminal,
+            claimed,
+            keys,
+            by,
+        } = act
+        else {
+            return crate::Outcome::failed(key, "no batch's send".into());
+        };
+        let (recipient, claimed) = (recipient.as_str(), *claimed);
+        let ended = |handed: bool, words: Option<String>| {
+            crate::Outcome::of(
+                key,
+                Commit::of("v1.BatchHanded")
+                    .with("recipient", recipient)
+                    .with("handed", handed)
+                    .with_some("words", words.as_ref()),
+            )
+        };
+        // A send whose command stopped before its outcome was committed, as
+        // at a restart, may have been typed: it is typed no more, and its
+        // claim, left sending, holds its items out of later batches while
+        // the inbox gives them (75).
+        if !self.host.alive(by) {
+            return ended(false, Some(stopped_mid_send(by)));
+        }
+        let read = self.owing();
+        let items: Vec<Item> = self
+            .claimed_items(recipient, claimed, keys)
+            .into_iter()
+            .filter(|item| {
+                read.deliveries
+                    .get(&item.key)
+                    .is_some_and(|delivery| unhanded(delivery, recipient))
+            })
+            .collect();
+        if items.is_empty() {
+            return ended(
+                false,
+                Some(format!("no item of {recipient}'s batch stands unhanded")),
+            );
+        }
+        let holds = match terminal {
+            Some(profile) => self.resolver.terminal(profile),
+            None => Some(self.terminal.clone()),
+        };
+        let Some(holds) = holds else {
+            return ended(
+                false,
+                Some(format!(
+                    "no terminal of the profile {} is bound",
+                    terminal.as_deref().unwrap_or_default()
+                )),
+            );
+        };
+        match holds.send_to(session, &batch_words(&items, recipient)) {
+            ToSession::Sent => ended(true, None),
+            ToSession::NotFound => ended(false, Some(format!("no session is named {session}"))),
+            ToSession::Refused { reason } => ended(false, Some(reason)),
+        }
+    }
+
+    /// The batch of `recipient` claimed at `claimed` ended as its
+    /// `BatchHanded` says: each item of its claim still unhanded recorded
+    /// handed, and the claim of each other let go of; or, where it was not
+    /// typed, why logged and its claim let go of, so the next wait takes
+    /// it (43, 75, 214).
+    pub(crate) fn batch_ended(
+        &self,
+        recipient: &str,
+        claimed: Seconds,
+        keys: &[String],
+        handed: bool,
+        words: Option<&str>,
+    ) {
+        let items = self.claimed_items(recipient, claimed, keys);
+        if items.is_empty() {
+            return;
+        }
+        if words.is_some_and(|words| words.starts_with(STOPPED_MID_SEND)) {
+            self.log(&format!(
+                "the batch of {recipient}: {}",
+                words.unwrap_or_default()
+            ));
+            return;
+        }
+        if !handed {
+            self.log(&format!(
+                "the deliveries {} were not handed to {recipient}: {}",
+                items
+                    .iter()
+                    .map(|item| item.key.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                words.unwrap_or("the send was not made")
+            ));
+            self.release(recipient, claimed, &items);
+            return;
+        }
+        let read = self.owing();
+        let (items, gone): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|item| {
+            read.deliveries
+                .get(&item.key)
+                .is_some_and(|delivery| unhanded(delivery, recipient))
+        });
+        if !gone.is_empty() {
+            self.release(recipient, claimed, &gone);
+        }
+        if !items.is_empty() {
+            self.handed(recipient, claimed, &items);
+        }
+    }
+
+    /// The items `keys` of `recipient`'s claim made at `claimed`, as the
+    /// host's deliveries hold them now.
+    fn claimed_items(&self, recipient: &str, claimed: Seconds, keys: &[String]) -> Vec<Item> {
+        let whole = match self.deliveries() {
+            Ok(whole) => whole,
+            Err(why) => {
+                self.log(&why);
+                return vec![];
+            }
+        };
+        let claimed: Vec<&str> = whole
+            .claims
+            .iter()
+            .filter(|claim| claim.recipient == recipient && claim.at == claimed)
+            .map(|claim| claim.key.as_str())
+            .filter(|claim| keys.iter().any(|key| key == claim))
+            .collect();
+        batch(&self.owing_of(&whole), &[], recipient)
+            .into_iter()
+            .filter(|item| claimed.contains(&item.key.as_str()))
+            .collect()
     }
 
     /// Claims `recipient`'s batch whole beside the host's deliveries in one

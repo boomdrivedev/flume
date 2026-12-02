@@ -685,6 +685,7 @@ impl Engine {
             EffectAct::Prompt { stage, start, .. } => self.run_prompt(&state, key, &stage, start),
             EffectAct::Trust { stage, start } => self.run_trust(&state, key, &stage, start),
             EffectAct::Remove { undo } => self.run_remove(&state, key, undo),
+            EffectAct::Batch { .. } => self.run_batch(key, &act),
             EffectAct::Confirm { submission } => {
                 match self
                     .bound(&state.place)
@@ -774,6 +775,22 @@ impl Engine {
         };
         let tidied = act.as_ref() == Some(&EffectAct::Tidy);
         let submitted = matches!(act, Some(EffectAct::Submit { .. }));
+        let batched = match &act {
+            Some(EffectAct::Batch {
+                recipient,
+                claimed,
+                keys,
+                ..
+            }) => Some((recipient.clone(), *claimed, keys.clone())),
+            _ => None,
+        };
+        let handed = outcome.commit.field("handed") == Some(&serde_json::Value::Bool(true));
+        let handed_words = outcome
+            .commit
+            .field("words")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+            .or_else(|| outcome.failure());
         let prompted = match &act {
             Some(EffectAct::Prompt { stage, start, .. }) => Some((stage.clone(), *start)),
             _ => None,
@@ -853,6 +870,10 @@ impl Engine {
         // begun, the terminal's words a failure of the place's.
         if let (true, Some((stage, start)), Some(words)) = (ended, &prompted, &failure) {
             self.prompt_refused(place, stage, *start, words);
+        }
+        // A batch's send is recorded handed, or its claim let go of.
+        if let (true, Some((recipient, claimed, keys))) = (ended, &batched) {
+            self.batch_ended(recipient, *claimed, keys, handed, handed_words.as_deref());
         }
         // A tidy goes on, where it removed the place's worktree and branch,
         // with the place's removal from the tables.
