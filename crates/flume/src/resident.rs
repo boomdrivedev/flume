@@ -865,7 +865,7 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             let drive = drive.clone();
             let in_task = in_task.clone();
             Arc::new(move || {
-                build(drive.clone()).map(|core| core.with_elsewhere(in_task.clone()).with_tasks())
+                build(drive.clone()).map(|core| core.with_elsewhere(in_task.clone()))
             })
         };
         let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
@@ -1040,7 +1040,7 @@ mod tests {
         );
         let core: Core = {
             let world = world.clone();
-            Arc::new(move || Ok(world.engine().with_tasks()))
+            Arc::new(move || Ok(world.host_engine()))
         };
         (world, id, core)
     }
@@ -1262,7 +1262,7 @@ mod tests {
         world.queue.log.clear();
         let core: Core = {
             let world = world.clone();
-            Arc::new(move || Ok(world.engine().with_tasks()))
+            Arc::new(move || Ok(world.host_engine()))
         };
         let tasks = TaskTracker::new();
         let stop = CancellationToken::new();

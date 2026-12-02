@@ -670,7 +670,7 @@ fn a_restart_while_a_submit_runs(_: &()) -> Outcome {
 
 fn a_hold_while_a_launchs_readiness_runs(_: &()) -> Outcome {
     let world = World::new();
-    let engine = world.engine().with_tasks();
+    let engine = world.host_engine();
     let answer = engine.launch(&launch("fix", "one", Some("x")));
     let flume_core::Answer::Awaiting {
         place, effect, act, ..
@@ -727,7 +727,7 @@ fn a_retrys_readiness_beside_the_task(_: &()) -> Outcome {
     world
         .place
         .set_readiness(REPOSITORY, &[("toolchain", true, "installed")]);
-    let engine = world.engine().with_tasks();
+    let engine = world.host_engine();
     let answer = engine.retry(&id, Retry::Current, None, false);
     let flume_core::Answer::Awaiting {
         place, effect, act, ..
@@ -869,7 +869,7 @@ fn a_restart_while_a_make_runs(_: &()) -> Outcome {
 
 fn a_restart_while_a_readiness_runs(_: &()) -> Outcome {
     let world = World::new();
-    let engine = world.engine().with_tasks();
+    let engine = world.host_engine();
     let answer = engine.launch(&launch("fix", "one", Some("x")));
     let flume_core::Answer::Awaiting { place, effect, .. } = answer else {
         return Err(format!(

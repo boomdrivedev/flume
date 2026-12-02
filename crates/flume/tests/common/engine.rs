@@ -79,6 +79,9 @@ pub fn engine(world: &World, kinds: Arc<dyn Kinds>) -> Engine {
         world.host.clone(),
         world.defaults.clone(),
     )
+    .with_effects(std::sync::Arc::new(
+        flume_conformance::engine::world::AtOnce,
+    ))
 }
 
 /// The base `main` of the scratch repository `repository` as the fakes'

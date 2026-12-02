@@ -117,6 +117,9 @@ impl Host {
                 ..self.world.defaults.clone()
             },
         )
+        .with_effects(std::sync::Arc::new(
+            flume_conformance::engine::world::AtOnce,
+        ))
     }
 
     /// The place's own folder in the state directory.

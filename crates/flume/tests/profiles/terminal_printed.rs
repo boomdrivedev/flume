@@ -418,6 +418,9 @@ fn printed(world: &World, scratch: &Scratch) -> Engine {
         world.host.clone(),
         world.defaults.clone(),
     )
+    .with_effects(std::sync::Arc::new(
+        flume_conformance::engine::world::AtOnce,
+    ))
 }
 
 #[test]

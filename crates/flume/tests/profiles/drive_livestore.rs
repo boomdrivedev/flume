@@ -716,8 +716,7 @@ async fn a_restart_runs_each_open_effect_again() {
                 history.clone(),
                 host.clone(),
                 defaults.clone(),
-            )
-            .with_tasks())
+            ))
         })
     };
     let one = World::id("fix", "one");
@@ -818,7 +817,10 @@ async fn a_change_from_elsewhere_wakes_its_place_once() {
                 history.clone(),
                 host.clone(),
                 defaults.clone(),
-            ))
+            )
+            .with_effects(std::sync::Arc::new(
+                flume_conformance::engine::world::AtOnce,
+            )))
         })
     };
     let one = World::id("fix", "one");

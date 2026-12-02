@@ -119,7 +119,8 @@ impl World {
             host.clone(),
             defaults.clone(),
         )
-        .with_telemetry(telemetry.clone());
+        .with_telemetry(telemetry.clone())
+        .with_effects(Arc::new(AtOnce));
         World {
             git,
             host,
@@ -151,8 +152,15 @@ impl World {
         world
     }
 
-    /// A new engine over the same fakes, as the next command builds one.
+    /// A new engine over the same fakes, as the next command builds one,
+    /// each side effect run at once.
     pub fn engine(&self) -> Engine {
+        self.host_engine().with_effects(Arc::new(AtOnce))
+    }
+
+    /// A new engine over the same fakes as flume host builds one: each
+    /// side effect a place begins is left open for its reaction to run.
+    pub fn host_engine(&self) -> Engine {
         Engine::new(
             self.resolver.clone(),
             self.terminal.clone(),
@@ -982,5 +990,19 @@ impl flume_core::Elsewhere for OtherTasks {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((location.to_string(), open));
+    }
+}
+
+/// Runs each side effect a place begins at once, in the calling thread,
+/// and concludes its outcome there, as flume host runs it beside the
+/// place's task and concludes it in the task: the world's engines run
+/// each act to its end in one thread.
+pub struct AtOnce;
+
+impl flume_core::Effects for AtOnce {
+    fn begun(&self, engine: &Engine, place: &PlaceId, key: &str) {
+        if let Some(outcome) = engine.run_effect(place, key) {
+            engine.conclude(place, outcome);
+        }
     }
 }

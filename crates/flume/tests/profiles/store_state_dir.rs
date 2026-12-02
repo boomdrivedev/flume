@@ -168,7 +168,10 @@ fn a_document_from_before_reads_as_no_place() {
         world.history.clone(),
         world.host.clone(),
         world.defaults.clone(),
-    );
+    )
+    .with_effects(std::sync::Arc::new(
+        flume_conformance::engine::world::AtOnce,
+    ));
     // A place of flume's store beside the document.
     let answer = engine.launch(&launch("fix", "one", Some("x")));
     assert!(answer.refusal().is_none(), "the launch: {answer:?}");
@@ -207,6 +210,9 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
             world.host.clone(),
             world.defaults.clone(),
         )
+        .with_effects(std::sync::Arc::new(
+            flume_conformance::engine::world::AtOnce,
+        ))
     };
     let engine = over(Arc::new(StateDir::at(&root)));
     let id = World::id("fix", "one");
@@ -266,6 +272,9 @@ fn the_hosts_deliveries_are_seen_by_another_process() {
             world.host.clone(),
             world.defaults.clone(),
         )
+        .with_effects(std::sync::Arc::new(
+            flume_conformance::engine::world::AtOnce,
+        ))
     };
     let one = StateDir::at(&root);
     let engine = over(Arc::new(StateDir::at(&root)));

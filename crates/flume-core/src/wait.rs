@@ -79,21 +79,12 @@ impl Engine {
         timeout: Option<Seconds>,
         confirms: bool,
     ) -> Answer {
-        let watched = self.in_tasks() || !self.attended();
         let deadline = timeout.map(|timeout| self.host.now() + timeout);
         loop {
             match self.waited(place, of, recipient, confirms) {
                 Err(reason) => return Answer::refused(reason),
                 Ok(Some(answer)) => return answer,
                 Ok(None) => {}
-            }
-            if !watched {
-                self.settle_pending();
-                match self.waited(place, of, recipient, confirms) {
-                    Err(reason) => return Answer::refused(reason),
-                    Ok(Some(answer)) => return answer,
-                    Ok(None) => {}
-                }
             }
             let now = self.host.now();
             let pause = match deadline {

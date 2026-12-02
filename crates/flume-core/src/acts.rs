@@ -381,37 +381,22 @@ impl Engine {
                 words: words.clone(),
                 lost: lost.clone(),
             };
-            // Under flume host the readiness runs beside the place's task,
-            // which is free to take a stop meanwhile, and its conclusion
-            // starts the stage; the command is answered then.
-            if self.in_tasks() {
-                let Some(ready) = self.begin(place, EffectAct::Ready { then: Some(then) }, vec![])
-                else {
-                    return Answer::refused(self.refusal_of(place));
-                };
-                return Answer::Awaiting {
+            // The readiness runs beside the place's task, which is free to
+            // take a stop meanwhile, and its conclusion starts the stage; the
+            // command is answered then.
+            let Some(ready) = self.begin(place, EffectAct::Ready { then: Some(then) }, vec![])
+            else {
+                return Answer::refused(self.refusal_of(place));
+            };
+            self.dispatch(place, &ready);
+            return self
+                .awaited(place, &ready, Act::Retry)
+                .unwrap_or(Answer::Awaiting {
                     place: place.clone(),
                     effect: ready,
                     act: Act::Retry,
                     until: self.host.now() + crate::READY_BOUND,
-                };
-            }
-            let Ok(bound) = self.bound(&held.place) else {
-                return Answer::refused(format!("the place {place}'s seams are not bound"));
-            };
-            // The readiness, an effect of the place begun before it runs
-            // and concluded by what it ran.
-            let Some(ready) = self.begin(place, EffectAct::Ready { then: None }, vec![]) else {
-                return Answer::refused(self.refusal_of(place));
-            };
-            let readiness = bound
-                .place
-                .ready(&held.place.place_ref(), &held.place.base_revision);
-            let (ran, goes_on) = self.readiness_ran(&held, &readiness, Some(&then));
-            self.end_effect(place, &ready, ran, vec![]);
-            if !goes_on {
-                return self.acted(Act::Retry, place);
-            }
+                });
         }
         self.retry_start(place, index, words, lost)
     }

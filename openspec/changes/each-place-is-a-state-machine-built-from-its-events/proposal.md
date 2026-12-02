@@ -38,7 +38,8 @@ flume's store landed, but flume's acts still write a document of held state for 
 - `statechart-kinds`: a settle commits the engine's tick as an event, and moves no region itself.
 - `caller-acts`: an answer's claim is an event, committed in turn.
 - `base-places`: a fix is an effect of its base place that begins with an event.
-- `end-delivery`: an end's deliveries of the old form are read no more.
+- `end-delivery`: an end's deliveries of the old form are read no more, and a wait settles nothing.
+- `stream-terminals`: a wait settles nothing, under every terminal alike.
 
 ## Impact
 

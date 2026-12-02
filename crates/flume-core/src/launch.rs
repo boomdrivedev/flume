@@ -1050,16 +1050,12 @@ impl Engine {
     pub(crate) fn ready_after_make(&self, id: &PlaceId) -> Result<HeldState, String> {
         let id = id.clone();
         let gone = || format!("the place {id} was removed while it was launched");
-        let held = self.held(&id).ok_or_else(gone)?;
-        let Ok(bound) = self.bound(&held.place) else {
-            return self.held(&id).ok_or_else(gone);
-        };
-        let (place_seam, base_revision) = (bound.place, held.place.base_revision.clone());
-        // Under flume host the readiness runs beside the place's task,
-        // which is free to take a stop meanwhile, and its conclusion
-        // starts the first stage, or a statechart place's first tick.
-        if self.in_tasks() {
-            self.begin(
+        self.held(&id).ok_or_else(gone)?;
+        // The readiness runs beside the place's task, which is free to
+        // take a stop meanwhile, and its conclusion starts the first stage,
+        // or a statechart place's first tick.
+        let ready = self
+            .begin(
                 &id,
                 EffectAct::Ready {
                     then: Some(ReadyThen::Launch),
@@ -1067,18 +1063,7 @@ impl Engine {
                 vec![],
             )
             .ok_or_else(|| self.refusal_of(&id))?;
-            return self.held(&id).ok_or_else(gone);
-        }
-        let ready = self
-            .begin(&id, EffectAct::Ready { then: None }, vec![])
-            .ok_or_else(|| self.refusal_of(&id))?;
-        let readiness = place_seam.ready(&held.place.place_ref(), &base_revision);
-        let made = self.held(&id).ok_or_else(gone)?;
-        let (ran, goes_on) = self.readiness_ran(&made, &readiness, Some(&ReadyThen::Launch));
-        self.end_effect(&id, &ready, ran, vec![]);
-        if goes_on {
-            self.ready_then(&id, &ReadyThen::Launch);
-        }
+        self.dispatch(&id, &ready);
         self.held(&id).ok_or_else(gone)
     }
 

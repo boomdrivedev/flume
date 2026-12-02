@@ -73,7 +73,10 @@ fn the_engine_is_built_over_a_scratch_state_and_configuration() {
         built_in(scratch),
         Arc::new(flume_fakes::FakeDriveStore::default()),
     )
-    .expect("the core");
+    .expect("the core")
+    .with_effects(std::sync::Arc::new(
+        flume_conformance::engine::world::AtOnce,
+    ));
 
     assert_eq!(core.defaults().send_backs, SEND_BACKS);
     assert_eq!(
@@ -501,7 +504,10 @@ fn a_repositorys_binding_names_what_is_missing_until_its_merge_queue_lands_it() 
         built_in(scratch),
         Arc::new(flume_fakes::FakeDriveStore::default()),
     )
-    .expect("the core");
+    .expect("the core")
+    .with_effects(std::sync::Arc::new(
+        flume_conformance::engine::world::AtOnce,
+    ));
     let read = |words: &str| {
         let status = core.repository(&repository.name());
         assert!(!status.kinds.is_empty(), "flume's own kinds");

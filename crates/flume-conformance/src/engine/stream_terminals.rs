@@ -71,7 +71,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: one_stream_under_another_terminal,
         },
         Scenario {
-            name: "stream terminals: with no caller keeping watch, the host's terminal fake and a stream's other, a caller's act settles the places where something is pending first under either, and a wait drives its settles",
+            name: "stream terminals: with no caller keeping watch, the host's terminal fake and a stream's other, a caller's act settles the places where something is pending first under either, and a wait settles nothing",
             cites: &["119", "122", "190", "208", "225"],
             run: two_terminals_and_no_watch,
         },
@@ -486,7 +486,7 @@ fn a_caller_under_a_streams_terminal(_: &()) -> Outcome {
 /// The stream-terminals spec's "Two terminals and no watch": no caller
 /// keeps watch, the host's terminal is `fake` and `trial`'s `other`; a
 /// caller's act settles the places where something is pending first under
-/// either, and a wait drives its settles (119, 122, 190, 208, 225).
+/// either, and a wait settles nothing.
 fn two_terminals_and_no_watch(_: &()) -> Outcome {
     let world = World::new();
     let other = work_and_trial(&world);
@@ -501,6 +501,7 @@ fn two_terminals_and_no_watch(_: &()) -> Outcome {
     world
         .terminal
         .kill(&World::identity("fix", "one", "code", 1));
+    // A wait settles nothing.
     let waited = world.engine().wait(
         &id,
         &flume_core::WaitFor::Stage("code".into()),
@@ -509,13 +510,13 @@ fn two_terminals_and_no_watch(_: &()) -> Outcome {
         true,
     );
     ensure!(
-        matches!(&waited, flume_core::Answer::Waited { end: Some(_), .. }),
-        "the wait answered no end: {waited:?}"
+        matches!(&waited, flume_core::Answer::Waited { end: None, .. }),
+        "the wait answered an end: {waited:?}"
     );
     ensure_eq!(
         world.stage_state(&id, "code"),
-        Some(StageState::Lost),
-        "the stage once the wait settled it"
+        Some(StageState::Begun),
+        "the stage once the wait read it"
     );
     other.kill(&trial);
     let two = World::id("fix", "two");

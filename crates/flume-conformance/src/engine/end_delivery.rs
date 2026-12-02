@@ -159,7 +159,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_wait_under_a_watch,
         },
         Scenario {
-            name: "end delivery: while no caller keeps watch, under any terminal, a wait settles the places where something is pending before each reading",
+            name: "end delivery: while no caller keeps watch, under any terminal, a wait settles nothing, and answers once flume host's settle records the end",
             cites: &["43", "119", "122", "208", "225"],
             run: a_wait_attended,
         },
@@ -1282,16 +1282,26 @@ fn a_wait_under_a_watch(_: &()) -> Outcome {
 }
 
 /// The end-delivery spec's "Attended under any terminal": no caller
-/// keeps watch, so a wait settles the places where something is pending
-/// before each reading (119, 208, 225).
+/// keeps watch, and a wait settles nothing; its reading answers once
+/// flume host's settle of the place records the end.
 fn a_wait_attended(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
     let id = fix_for_ops(&world, "one")?;
     deliver_fix(&world, &id);
-    let answer = world
-        .engine()
-        .wait(&id, &WaitFor::Stage("code".into()), "ops", Some(20), true);
+    let wait = || {
+        world
+            .engine()
+            .wait(&id, &WaitFor::Stage("code".into()), "ops", Some(20), true)
+    };
+    let first = wait();
+    ensure!(
+        waited(&first)?.is_none(),
+        "the wait answered before flume host settled the place: {first:?}"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "the wait submitted");
+    world.settle(&id);
+    let answer = wait();
     let (end, delivered) = waited(&answer)?.ok_or("still waiting")?;
     ensure!(
         delivered

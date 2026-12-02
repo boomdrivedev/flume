@@ -161,6 +161,16 @@ pub trait Elsewhere: Send + Sync {
     fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>);
 }
 
+/// Where the side effects a place begins run, beside its task. flume host
+/// gives none: its reaction to an effect's beginning runs it as a child task
+/// of the place's, and concludes its outcome in the place's task. A test
+/// gives one that runs each effect, and concludes it, at once.
+pub trait Effects: Send + Sync {
+    /// Runs the effect `key` that the place `place` began, and concludes
+    /// its outcome through `engine`.
+    fn begun(&self, engine: &Engine, place: &flume_seams::PlaceId, key: &str);
+}
+
 /// The engine, built over a resolver from profile names to seams, the
 /// host's terminal and store, flume's store for the host's drive, git's
 /// history and the host, and the telemetry it hands its signals to, which
@@ -204,9 +214,10 @@ pub struct Engine {
     /// Where a launch of another place runs, flume host's task for that
     /// place; none runs it in the calling thread.
     elsewhere: Option<Arc<dyn Elsewhere>>,
-    /// Whether flume host's tasks run this engine, so an act begins a
-    /// readiness and leaves it to run beside the place's task.
-    tasks: bool,
+    /// Where a side effect a place begins runs, beside its task: none
+    /// where flume host's reaction to its beginning runs it as a child
+    /// task of the place's.
+    effects: Option<Arc<dyn Effects>>,
     /// The store's words refusing the last commit, until an act answers
     /// with them.
     refusal: Mutex<Option<String>>,
@@ -310,7 +321,7 @@ impl Engine {
             pending: Mutex::default(),
             halted: Mutex::default(),
             elsewhere: None,
-            tasks: false,
+            effects: None,
             refusal: Mutex::default(),
         }
     }
@@ -343,20 +354,22 @@ impl Engine {
         }
     }
 
-    /// The engine as flume host's tasks run it, each place's events
-    /// decided in that place's own task: an act begins a readiness and
-    /// leaves it to run beside the task, its conclusion going on with
-    /// what follows it, and a wait settles nothing.
-    pub fn with_tasks(self) -> Engine {
+    /// The engine running each side effect a place begins through
+    /// `effects`, beside the place's task.
+    pub fn with_effects(self, effects: Arc<dyn Effects>) -> Engine {
         Engine {
-            tasks: true,
+            effects: Some(effects),
             ..self
         }
     }
 
-    /// Whether flume host's tasks run this engine, as `with_tasks` gives it.
-    pub(crate) fn in_tasks(&self) -> bool {
-        self.tasks
+    /// Runs the side effect `key` the place `place` began, beside its task:
+    /// through the engine's effects where it has them, and otherwise by
+    /// flume host's reaction to its beginning.
+    pub(crate) fn dispatch(&self, place: &flume_seams::PlaceId, key: &str) {
+        if let Some(effects) = &self.effects {
+            effects.begun(self, place, key);
+        }
     }
 
     pub fn defaults(&self) -> &Defaults {

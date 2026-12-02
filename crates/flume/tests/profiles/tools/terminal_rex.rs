@@ -2544,6 +2544,9 @@ fn engine(fixture: &Fixture, world: &World) -> Engine {
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),
     )
+    .with_effects(std::sync::Arc::new(
+        flume_conformance::engine::world::AtOnce,
+    ))
 }
 
 fn stage_state(fixture: &Fixture, world: &World, place: &PlaceId, name: &str) -> StageState {
