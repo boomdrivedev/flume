@@ -136,6 +136,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: one_answer_taken_by_a_fresh_agent,
         },
         Scenario {
+            name: "answer: a fresh agent's answer naming its key stands claimed while construct's agent is closed beside the place's task, so a second answer naming the key is refused, and once the close is concluded the answer is recorded and no claim is let go",
+            cites: &["42", "49", "75"],
+            run: a_fresh_agents_answer_claimed_across_its_close,
+        },
+        Scenario {
             name: "answer: the same stop-short's agent kept open, the run of east/ops retries construct naming its key within its time: the answer reaches that agent's session, no agent is ended or started, construct carries on under its first start, and status gives the end answered by east/ops, with when",
             cites: &["42", "49", "53", "198", "S93"],
             run: one_answer_taken_by_the_agent_kept_open,
@@ -972,6 +977,72 @@ fn one_answer_taken_by_a_fresh_agent(_: &()) -> Outcome {
         answer_on(&world, &id, &construct_key(0))?,
         Some(by_ops(Act::Retry, at, Some(construct_key(0)), false)),
         "the answer the stop-short's end holds"
+    );
+    Ok(())
+}
+
+fn a_fresh_agents_answer_claimed_across_its_close(_: &()) -> Outcome {
+    let world = World::new();
+    // Its agent kept open past its time and not yet let go, so the retry
+    // closes it and a fresh agent carries the answer.
+    let (id, _) = asks_ops(&world, None)?;
+    world.host.advance(KEEP_OPEN + 60);
+    let engine = world.host_engine();
+    // Each retry asked as flume host asks it, under its request's id.
+    let retry = |n: u32, words: &str, by: &str| {
+        engine.ask(&flume_core::Asked {
+            id: format!("{n:032x}"),
+            request: flume_core::Request::Retry {
+                place: id.clone(),
+                target: Retry::Stage("construct".into()),
+                words: Some(words.into()),
+                force: false,
+                answering: answering(Some(construct_key(0)), by),
+            },
+        })
+    };
+    let answer = retry(1, READ, "east/ops");
+    let Answer::Awaiting { effect, .. } = answer else {
+        return Err(format!("the retry awaits no close: {answer:?}"));
+    };
+    ensure!(
+        claim_on(&world, &id)?.is_some(),
+        "no claim while the close runs"
+    );
+    let second = retry(2, "another", "west/ops");
+    ensure!(
+        second
+            .refusal()
+            .is_some_and(|reason| reason.contains("east/ops")),
+        "the second answer while the close runs: {second:?}"
+    );
+    let closed = engine
+        .run_effect(&id, &effect)
+        .ok_or("the close gave no outcome")?;
+    engine.conclude(&id, closed);
+    ensure!(
+        answer_on(&world, &id, &construct_key(0))?.is_some_and(|answer| answer.words == READ),
+        "the answer once the close was concluded"
+    );
+    ensure_eq!(claim_on(&world, &id)?, None, "the claim once recorded");
+    let store = world.store_id(&id);
+    let names: Vec<&str> = world
+        .drive
+        .events(&store)?
+        .iter()
+        .map(|event| event.name())
+        .collect();
+    ensure!(
+        !names.contains(&"v1.AnswerClaimLet"),
+        "a claim let go of an answer recorded"
+    );
+    ensure_eq!(
+        names
+            .iter()
+            .filter(|name| **name == "v1.RetryAsked")
+            .count(),
+        1,
+        "the retries asked: the refused one commits nothing"
     );
     Ok(())
 }

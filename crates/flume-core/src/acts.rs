@@ -305,9 +305,11 @@ impl Engine {
         }
         // An answer naming its key, carried by a fresh agent: claimed on
         // its stop-short before any agent is ended or started, so a second
-        // answer at once is refused, and let go where it is not recorded
-        // (42, 49, 75).
-        let _claimed = match &answering.key {
+        // answer at once is refused, and let go where it is not recorded.
+        // Where the stage's agent is closed first, the claim stands while
+        // the close runs, and the close's conclusion records the answer or
+        // lets the claim go.
+        let claimed = match &answering.key {
             Some(key) => match self.claim_answer(place, key, answering, MESSAGE_BOUND) {
                 Ok(claimed) => Some(claimed),
                 Err(reason) => return Answer::refused(reason),
@@ -326,7 +328,12 @@ impl Engine {
         // The close's conclusion reads the retry from its `RetryAsked`.
         if index.and_then(|index| lost_at(&held, index)).is_none() {
             match self.end_agent_at(place, index, force, CloseFor::Retry) {
-                Ok(Some(closing)) => return self.awaiting(place, &closing, Act::Retry),
+                Ok(Some(closing)) => {
+                    if let Some(claimed) = claimed {
+                        claimed.stand();
+                    }
+                    return self.awaiting(place, &closing, Act::Retry);
+                }
                 Ok(None) => {}
                 Err(reason) => return Answer::refused(reason),
             }
@@ -416,6 +423,11 @@ impl Engine {
             }
             ((), facts)
         });
+        // A claim on the key the retry named that no answer recorded is let
+        // go.
+        if let Some(key) = &key {
+            self.let_go_unanswered(place, key);
+        }
         let Some(index) = index else {
             self.submit(place, true);
             self.settle_place(place);
@@ -1155,6 +1167,25 @@ pub(crate) fn asked(question: &str, answer: &str) -> String {
 /// simple kind's place has one live agent, which a retry of any stage
 /// ends; a statechart place's sessions stand side by side, so of those
 /// the retry of the session `closed` names, or of the submission.
+impl Engine {
+    /// Lets go of a claim on the end `key` of the place where it stands
+    /// with no answer recorded.
+    pub(crate) fn let_go_unanswered(&self, place: &PlaceId, key: &EndKey) {
+        self.act_on(place, |held| {
+            let unanswered = held
+                .ends
+                .iter()
+                .any(|end| end.of.end_key() == *key && end.claim.is_some() && end.answer.is_none());
+            let facts = if unanswered {
+                vec![Commit::of("v1.AnswerClaimLet").with("key", key.to_string())]
+            } else {
+                vec![]
+            };
+            ((), facts)
+        });
+    }
+}
+
 pub(crate) fn asked_retry<'a>(held: &'a HeldState, closed: Option<&str>) -> Option<&'a AskedHeld> {
     let closed = closed.filter(|_| held.chart.is_some());
     held.asked.iter().rev().find(|asked| {

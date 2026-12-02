@@ -145,6 +145,15 @@ impl Engine {
         self.failed_end(place, &start.identity, reason);
         match serves {
             CloseFor::Hibernation => self.hibernation_refused(place, index, &start.identity),
+            // A retry whose close failed records no answer: a claim it
+            // stood on is let go.
+            CloseFor::Retry => {
+                let key = crate::acts::asked_retry(&held, Some(stage))
+                    .and_then(|asked| asked.key.clone());
+                if let Some(key) = key {
+                    self.let_go_unanswered(place, &key);
+                }
+            }
             CloseFor::Tidy => {
                 self.keep(
                     place,
