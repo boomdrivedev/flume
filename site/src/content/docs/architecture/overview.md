@@ -28,18 +28,25 @@ code.
 ## The core
 
 The core makes places, starts stages, reads their ends, submits,
-delivers ends and tidies, using git alone. It holds nothing between
-commands. Every act reads a place's held state with its version,
-decides, and writes it back at that version; a write refused because
-the version moved is read and decided again. So two commands acting on
-one place at once leave it as one or the other would have, and every
-act is safe to repeat.
+delivers ends and tidies, using git alone. A place's state is its
+events in flume's store, read back by one fold. Every act reads that
+state, decides, and commits the events of what it decided, each
+holding its own facts. A side effect, such as an agent's start or a
+submission, begins with an event that names it and ends with its
+outcome's, so a restart finds each one begun with no outcome and runs
+it again. Every act is safe to repeat.
 
-A **settle** is the one act that moves places on: it reads every fact
-of a place again and takes each step that is then allowed. It runs
-inside a command, started by an agent going quiet, by a caller keeping
-watch over the host, or by any other caller, never by a terminal or a
-plugin of one, and flume runs no process of its own between commands.
+`flume host` is the one process of flume's that runs between commands.
+Each command asks it and prints its answer. It decides the events of
+each place one at a time, in the place's own task, so two commands
+acting on one place at once leave it as one after the other would have.
+A side effect runs beside the place's task, so the task is free while
+an agent starts or a readiness runs.
+
+A **settle** reads every fact of a place again and takes each step that
+is then allowed. flume host runs one in the place's task when the
+place's events change, when its watch's round reaches the place, or
+when a caller asks; never a terminal or a plugin of one.
 
 ## The seams
 
@@ -51,7 +58,8 @@ plugin of one, and flume runs no process of its own between commands.
 | **the agent** | the command that starts an agent; whether it started, received a prompt, is asking, has work of its own running, ended; its last words; the way it stops short | `claude`: Claude Code with flume's plugin, read through its hooks' records and its transcript |
 | **the terminal** | open an agent in a place; send it text; read its state and screen; close it; deliver a notice to a session; tidy what it made; show a place's clues, its stage and state as the agent's title, the short form of its line as the agent's row, and its base's count | `herdr`, and `printed`, a command printed for a person to run |
 | **the merge queue** | where the base lives; submit a place; collect its outcomes; read the submission of a branch; one round of the base's queue | `sluice` |
-| **the store** | a place's held state with its version; a write from that version; the place's own folder | the host's state directory |
+| **the store** | the place's own folder: its materials, each kept by its digest, and its agents' records | the host's state directory |
+| **the drive store** | flume's store: each place's events, committed in turn, the tables they give, and the id of each place whose tables changed | `livestore` |
 
 The repository's `[profiles]` table binds the place, the change and the
 merge queue; the host's configuration binds the terminal; the agent is

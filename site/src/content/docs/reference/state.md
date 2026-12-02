@@ -274,9 +274,10 @@ reads with none.
 
 ### The kind a place keeps
 
-A place's held state keeps the whole kind its launch read, its prompts
-among it, as `kind`, and where it came from as `kind_from`, written
-once at the launch with the fields status gives. Nothing a source, a
+A place keeps the whole kind its launch read, its prompts among it, as
+`kind` in a material that its launch's request names by digest, and
+where it came from as `kind_from`, written once at the launch with the
+fields status gives. Nothing a source, a
 package or a lock does after the launch reaches it
 ([a place keeps its kind](/flume/guides/kinds/#a-place-keeps-its-kind)).
 A place an earlier release launched keeps no `kind_from`.

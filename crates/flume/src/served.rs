@@ -966,8 +966,8 @@ pub fn watch_state(
                 .file_name()
                 .map(|name| name.to_string_lossy())
                 .unwrap_or_default();
-            // flume's store's own files are written as flume host brings
-            // it into line, and change nothing status reads.
+            // flume's store's own files are written as each commit lands,
+            // which the store's subscription tells of.
             let in_stores = roots
                 .iter()
                 .any(|root| path.starts_with(root.join(crate::profiles::DRIVE_STORES)));
