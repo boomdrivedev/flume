@@ -319,6 +319,10 @@ impl Engine {
         let read = self
             .held(place)
             .ok_or_else(|| format!("no place {place} stands on this host"))?;
+        // The asked request's event waits for the act's first commit.
+        if read.store_id().is_some_and(|id| self.pends(id)) {
+            return Ok(());
+        }
         // A request the command's ask committed is committed once.
         if self
             .asked_id()
@@ -327,6 +331,38 @@ impl Engine {
             return Ok(());
         }
         self.commit_facts(&read, vec![commit]).map(|_| ())
+    }
+
+    /// Keeps `event`, the asked request's of the place `id`, for the act's
+    /// first commit of that place (design 4).
+    pub(crate) fn pend(&self, id: &str, event: Commit) {
+        *crate::lock(&self.pending) = Some((id.to_string(), event));
+    }
+
+    /// Whether the asked request's event of the place `id` waits for its
+    /// act's first commit.
+    fn pends(&self, id: &str) -> bool {
+        crate::lock(&self.pending)
+            .as_ref()
+            .is_some_and(|(pending, _)| pending == id)
+    }
+
+    /// The asked request's event of the place `id`, taken where it waits.
+    pub(crate) fn take_pending(&self, id: &str) -> Option<Commit> {
+        let mut pending = crate::lock(&self.pending);
+        if pending.as_ref().is_some_and(|(pending, _)| pending == id) {
+            return pending.take().map(|(_, event)| event);
+        }
+        None
+    }
+
+    /// Runs `settle` with the asked request's event set aside, so no
+    /// settle's commit carries it (design 4).
+    pub(crate) fn aside<T>(&self, settle: impl FnOnce() -> T) -> T {
+        let parked = crate::lock(&self.pending).take();
+        let done = settle();
+        *crate::lock(&self.pending) = parked;
+        done
     }
 
     /// Reads the place, lets `decide` give its answer and the events of
@@ -362,6 +398,36 @@ impl Engine {
     ) -> Result<HeldState, String> {
         let now = self.host.now();
         let id = read.store_id().unwrap_or_default().to_string();
+        if let Some(why) = crate::lock(&self.halted).clone() {
+            return Err(why);
+        }
+        let mut facts = facts;
+        let carries = match self.take_pending(&id) {
+            Some(request) => {
+                facts.insert(0, request);
+                true
+            }
+            None => false,
+        };
+        let committed = self.commit_carried(read, &id, facts, now);
+        // A refused commit that carried the asked request refuses the
+        // request: nothing more of its act is committed (design 4).
+        if let (Err(why), true) = (&committed, carries) {
+            *crate::lock(&self.halted) = Some(why.clone());
+        }
+        committed
+    }
+
+    /// [`Engine::commit_facts`]'s commit of `facts`, the asked request's
+    /// event among them where it carries it.
+    fn commit_carried(
+        &self,
+        read: &HeldState,
+        id: &str,
+        facts: Vec<Commit>,
+        now: Seconds,
+    ) -> Result<HeldState, String> {
+        let id = id.to_string();
         let count = self
             .drive
             .events(&id)

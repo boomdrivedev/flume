@@ -349,7 +349,7 @@ impl Engine {
     /// its settles settle them.
     pub(crate) fn settle_attended(&self) -> Tidied {
         if self.attended() {
-            return self.settle_pending().1;
+            return self.aside(|| self.settle_pending().1);
         }
         Tidied::default()
     }

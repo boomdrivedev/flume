@@ -46,6 +46,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: done_of_a_place_that_lands,
         },
         Scenario {
+            name: "place machine: each request its guard or its act refuses is refused naming why, and the drive store takes no event: a retry naming no stage, a resume of no hibernating stage, and a message, a hold, a priority, a finish and a resume once the place's work is over",
+            cites: &["49", "52", "53", "75"],
+            run: requests_refused,
+        },
+        Scenario {
             name: "place machine: a drop repeated answers as the first did, and the drive store takes no event for it",
             cites: &["52", "63", "75"],
             run: a_drop_repeated,
@@ -309,6 +314,93 @@ fn done_of_a_place_that_lands(_: &()) -> Outcome {
         "the refusal names not the place: {reason}"
     );
     ensure_eq!(world.drive.commits().len(), commits, "the commits asked");
+    Ok(())
+}
+
+fn requests_refused(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    // The place's events by its id in the store, which stay once its work
+    // is over and it is tidied.
+    let store = world.store_id(&id);
+    let n = std::cell::Cell::new(20);
+    let refuses = |request: Request, why: &str| -> Outcome {
+        let before = world.drive.names(&store).len();
+        n.set(n.get() + 1);
+        let answer = world.answered(world.engine.ask(&asked(n.get(), request)));
+        let reason = answer
+            .refusal()
+            .ok_or_else(|| format!("{why}: taken: {answer:?}"))?;
+        ensure!(reason.contains(why), "the refusal's words: {reason}");
+        ensure_eq!(
+            world.drive.names(&store).len(),
+            before,
+            format!("the events after a request refused for {why}")
+        );
+        Ok(())
+    };
+    refuses(
+        Request::Retry {
+            place: id.clone(),
+            target: Retry::Stage("nonesuch".into()),
+            words: None,
+            force: false,
+            answering: Default::default(),
+        },
+        "has no stage nonesuch",
+    )?;
+    refuses(Request::Resume { place: id.clone() }, "")?;
+    let dropped = world.engine.ask(&asked(
+        40,
+        Request::Drop {
+            place: id.clone(),
+            force: true,
+        },
+    ));
+    ensure!(
+        dropped.refusal().is_none(),
+        "the drop was refused: {dropped:?}"
+    );
+    ensure!(
+        world.held(&id).is_none_or(|held| held.phase != Phase::Live),
+        "the place once dropped: {:?}",
+        world.held(&id).map(|held| held.phase)
+    );
+    refuses(
+        Request::Message {
+            place: id.clone(),
+            words: "go on".into(),
+            bound: None,
+            answering: Default::default(),
+        },
+        "",
+    )?;
+    refuses(
+        Request::Hold {
+            place: id.clone(),
+            on: HoldOn::Stage {
+                stage: "code".into(),
+            },
+            words: "later".into(),
+            bound: None,
+        },
+        "is over",
+    )?;
+    refuses(
+        Request::Priority {
+            place: id.clone(),
+            priority: 2,
+        },
+        "",
+    )?;
+    refuses(
+        Request::Finish {
+            place: id.clone(),
+            force: false,
+        },
+        "",
+    )?;
+    refuses(Request::Resume { place: id.clone() }, "")?;
     Ok(())
 }
 

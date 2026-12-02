@@ -168,6 +168,14 @@ pub struct Engine {
     /// The id of the request being asked, where a command asked one
     /// (design 4, 8).
     asking: Mutex<Option<String>>,
+    /// The event of the request being asked, by its place's id in flume's
+    /// store, until its act's first commit of that place carries it, so a
+    /// request its act refuses before it commits commits nothing
+    /// (design 4).
+    pending: Mutex<Option<(String, Commit)>>,
+    /// The store's words refusing the commit that carried the asked
+    /// request, after which its act commits nothing more (design 4).
+    halted: Mutex<Option<String>>,
     /// The store's words refusing the last commit, until an act answers
     /// with them (design 4).
     refusal: Mutex<Option<String>>,
@@ -268,6 +276,8 @@ impl Engine {
             materials: Mutex::default(),
             written: Mutex::default(),
             asking: Mutex::default(),
+            pending: Mutex::default(),
+            halted: Mutex::default(),
             refusal: Mutex::default(),
         }
     }

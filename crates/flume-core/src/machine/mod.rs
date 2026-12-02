@@ -246,6 +246,15 @@ pub fn decide(state: &HeldState, asked: &Asked) -> Result<Decided, Refused> {
                 state.place.id
             )))
         }
+        Request::Retry {
+            target: Retry::Stage(name),
+            ..
+        } if !state.stages.iter().any(|stage| &stage.name == name) => {
+            return Err(Refused(format!(
+                "the place {} has no stage {name}",
+                state.place.id
+            )))
+        }
         Request::Stop { .. }
             if !state.stages.iter().any(|stage| {
                 stage.start.as_ref().is_some_and(|start| start.live)
@@ -357,9 +366,12 @@ impl Engine {
                 match decide(&state, asked) {
                     Err(Refused(why)) => return Answer::refused(why),
                     Ok(Decided::Taken) => return self.answer_of(&asked.request),
+                    // Its event is carried by the act's first commit of the
+                    // place, so a request the act refuses before it commits
+                    // commits nothing.
                     Ok(Decided::Commit(event)) => {
-                        if let Err(why) = self.commit_facts(&state, vec![event]) {
-                            return Answer::refused(why);
+                        if let Some(id) = state.store_id() {
+                            self.pend(id, event);
                         }
                     }
                     Ok(Decided::Act) => {}
@@ -368,6 +380,23 @@ impl Engine {
         }
         *lock(&self.asking) = Some(asked.id.clone());
         let answer = self.act(&asked.request);
+        if let Some(why) = lock(&self.halted).take() {
+            *lock(&self.pending) = None;
+            *lock(&self.asking) = None;
+            return Answer::refused(why);
+        }
+        // Taken with nothing committed of its place, its event alone.
+        let pending = lock(&self.pending).take();
+        if let (Some((id, event)), None) = (pending, answer.refusal()) {
+            if let Some(state) = self.drive.place(&id).ok().flatten() {
+                let mut state = state;
+                self.hydrate(&mut state);
+                if let Err(why) = self.commit_facts(&state, vec![event]) {
+                    *lock(&self.asking) = None;
+                    return Answer::refused(why);
+                }
+            }
+        }
         *lock(&self.asking) = None;
         match self.take_refusal() {
             Some(why) if answer.refusal().is_none() && self.refused_whole(&asked.request) => {
