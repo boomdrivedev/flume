@@ -504,10 +504,11 @@ impl Engine {
             // command died before any began is undone.
             Phase::Making { .. } if making(&held) => return false,
             Phase::Making { by } => return !self.host.alive(by) && self.undo(&held),
-            // A place its last tidy kept is tidied again by a round of
-            // settles, never by the reaction to its own tidy's end, which
-            // would tidy it again at once.
-            Phase::Over { kept: Some(_), .. }
+            // A place its last tidy kept, or left gone where the store
+            // refused its last step, is tidied again by a round of settles,
+            // never by the reaction to its own tidy's end, which would tidy
+            // it again at once.
+            Phase::Over { kept: Some(_), .. } | Phase::Gone { .. }
                 if self.reacting.load(std::sync::atomic::Ordering::SeqCst) =>
             {
                 return false

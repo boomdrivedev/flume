@@ -123,6 +123,9 @@ impl World {
                 defaults.clone(),
                 telemetry.clone(),
             );
+            // The engines flume host builds for its calls share their
+            // reading of the host's deliveries.
+            let read = flume_core::DeliveriesRead::default();
             Arc::new(move |tasks| {
                 Engine::new(
                     resolver.clone(),
@@ -134,6 +137,7 @@ impl World {
                     defaults.clone(),
                 )
                 .with_telemetry(telemetry.clone())
+                .with_deliveries_read(read.clone())
                 .with_elsewhere(tasks)
             })
         };

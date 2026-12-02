@@ -186,7 +186,7 @@ pub struct Engine {
     reacting: std::sync::atomic::AtomicBool,
     /// The host's deliveries as this engine last read or wrote them, and
     /// what they owe, kept while their version stands (43; core.15).
-    reading: Mutex<deliveries::Reading>,
+    reading: Arc<Mutex<deliveries::Reading>>,
     /// Each material read or written, by its digest, kept while the engine
     /// runs, since a material never changes.
     materials: Mutex<BTreeMap<String, Vec<u8>>>,
@@ -209,6 +209,11 @@ pub struct Engine {
     /// with them.
     refusal: Mutex<Option<String>>,
 }
+
+/// The engines' shared reading of the host's deliveries, kept while their
+/// version stands.
+#[derive(Clone, Default)]
+pub struct DeliveriesRead(Arc<Mutex<deliveries::Reading>>);
 
 /// A repository's id from its common git directory's path: the first
 /// twelve hex digits of the path's SHA-256 (33, C.4).
@@ -301,7 +306,7 @@ impl Engine {
             telemetry: Arc::new(flume_seams::telemetry::Off),
             stepped: Steps::default(),
             reacting: std::sync::atomic::AtomicBool::new(false),
-            reading: Mutex::default(),
+            reading: Arc::default(),
             materials: Mutex::default(),
             written: Mutex::default(),
             asking: Mutex::default(),
@@ -325,9 +330,10 @@ impl Engine {
     }
 
     /// An engine for the next call over the same seams, the same host and
-    /// the same telemetry, as flume host builds one for each call: nothing
-    /// of this one's calls carried, and no act on another place's task
-    /// until it is given one.
+    /// the same telemetry, as flume host builds one for each call, sharing
+    /// this one's reading of the host's deliveries: nothing else of this
+    /// one's calls carried, and no act on another place's task until it is
+    /// given one.
     pub fn again(&self) -> Engine {
         Engine::new(
             self.resolver.clone(),
@@ -339,6 +345,22 @@ impl Engine {
             self.defaults.clone(),
         )
         .with_telemetry(self.telemetry.clone())
+        .with_deliveries_read(self.deliveries_read())
+    }
+
+    /// This engine's reading of the host's deliveries, which the engines
+    /// flume host builds for its calls share, so a settle reads them whole
+    /// again only once another wrote them (43, 75, 225).
+    pub fn deliveries_read(&self) -> DeliveriesRead {
+        DeliveriesRead(self.reading.clone())
+    }
+
+    /// The engine sharing the reading of the host's deliveries `read`.
+    pub fn with_deliveries_read(self, read: DeliveriesRead) -> Engine {
+        Engine {
+            reading: read.0,
+            ..self
+        }
     }
 
     /// The engine driving each queue a round at most once with the other

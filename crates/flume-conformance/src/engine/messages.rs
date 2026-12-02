@@ -67,7 +67,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: expired_and_kept,
         },
         Scenario {
-            name: "message: status gives east/ops, whose run two working fixes report to and a message from ops is pending at, handed to it by nothing, with its run, messages holding the message's key, ops, when and its first line, handed to none, and reporting naming both fixes; once one lands and is tidied, reporting names the other alone, a role's messages waiting at its address",
+            name: "message: status gives east/ops, whose run two working fixes report to and a message from ops is pending at, handed over by the run it woke, with its run, messages holding the message's key, ops, when and its first line, handed to none, and reporting naming both fixes; once one lands and is tidied, reporting names the other alone, a role's messages waiting at its address",
             cites: &["56", "7", "43", "132", "214"],
             run: a_roles_messages_and_the_places_reporting_to_it,
         },
@@ -250,7 +250,16 @@ fn a_message_recorded(_: &()) -> Outcome {
     messaged(&answer)?;
     let records = records(&world)?;
     let formats: Vec<&str> = records.iter().map(Record::format).collect();
-    ensure_eq!(formats, vec![weir_delivery::DELIVERY], "the records");
+    // One delivery recorded; the role's run its message woke hands it over
+    // as its start's prompt carries it.
+    ensure_eq!(
+        formats
+            .iter()
+            .filter(|format| **format == weir_delivery::DELIVERY)
+            .count(),
+        1,
+        "the deliveries recorded"
+    );
     let messages = messages(&world)?;
     ensure_eq!(messages.len(), 1, "the messages recorded");
     let recorded = &messages[0];
@@ -554,12 +563,13 @@ fn a_roles_messages_and_the_places_reporting_to_it(_: &()) -> Outcome {
                 message.expired
             ))
             .collect::<Vec<_>>(),
+        // Handed over once, by the start of the run its message woke.
         vec![(
             key.as_str(),
             Some("ops"),
             at,
             "the nightly job failed",
-            0,
+            1,
             false
         )],
         "the messages pending at the address"
@@ -572,6 +582,8 @@ fn a_roles_messages_and_the_places_reporting_to_it(_: &()) -> Outcome {
         "the places reporting"
     );
     deliver_fix(&world, &one);
+    world.settle(&one);
+    // The round after the submission's reads its landing.
     world.settle(&one);
     ensure!(
         world

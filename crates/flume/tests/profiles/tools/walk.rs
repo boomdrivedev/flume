@@ -629,13 +629,21 @@ impl Walk {
         }
     }
 
-    /// The command the place's agent was printed with.
+    /// The command the place's agent was printed with, once its start,
+    /// which runs beside the place's task, has printed it.
     pub fn printed(&self, place: &str) -> String {
-        let status = self.status(place);
-        status["agent"]["printed"]
-            .as_str()
-            .unwrap_or_else(|| panic!("no command printed for {place}: {status}"))
-            .to_string()
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let status = self.status(place);
+            if let Some(printed) = status["agent"]["printed"].as_str() {
+                return printed.to_string();
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "no command printed for {place}: {status}"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 
     /// The prompt the printed command carries, its last word, which

@@ -828,11 +828,10 @@ async fn a_change_from_elsewhere_wakes_its_place_once() {
         })
     };
     let one = World::id("fix", "one");
-    // Two places launched, and `one` reacted to once more, so its clues
-    // show `two` running beside it before flume host subscribes.
+    // Two places launched, each driven to rest, so `one`'s clues show `two`
+    // running beside it before flume host subscribes.
     let launching = core.clone();
     blocking({
-        let one = one.clone();
         move || {
             let engine = launching().expect("the core");
             for name in ["one", "two"] {
@@ -842,7 +841,24 @@ async fn a_change_from_elsewhere_wakes_its_place_once() {
                     "the launch of {name}: {answer:?}"
                 );
             }
-            engine.react(&one);
+            // Each place's reactions, each effect they leave open run
+            // beside its task and concluded there, as flume host's tasks
+            // run them, until none is open.
+            for _ in 0..20 {
+                let mut ran = false;
+                for name in ["one", "two"] {
+                    let id = World::id("fix", name);
+                    for key in engine.react(&id) {
+                        if let Some(outcome) = engine.run_effect(&id, &key) {
+                            engine.conclude(&id, outcome);
+                            ran = true;
+                        }
+                    }
+                }
+                if !ran {
+                    break;
+                }
+            }
         }
     })
     .await;

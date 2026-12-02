@@ -1044,7 +1044,18 @@ fn relayed_through_the_binary(host: &Walk, place: &str) {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
     host.resident();
-    let before = events_of(host, place);
+    // The place at rest: each side effect its reactions began has ended,
+    // so what the relay leaves is the place's own.
+    let mut before = events_of(host, place);
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let now = events_of(host, place);
+        if now == before || Instant::now() >= until {
+            break;
+        }
+        before = now;
+    }
 
     let mut relay = host
         .command(env!("CARGO_BIN_EXE_flume"), &host.repository.dir)

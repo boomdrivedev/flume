@@ -1421,6 +1421,8 @@ fn sent_back_with_a_conflict(world: &World, kind: &str, name: &str) -> (String, 
     )]);
     let id = World::id(kind, name);
     world.settle(&id);
+    // The round after the submission's reads its conflict.
+    world.settle(&id);
     (opened(world, kind, name, "code", 2), base)
 }
 

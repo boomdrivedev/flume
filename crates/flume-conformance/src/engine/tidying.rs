@@ -395,13 +395,10 @@ fn a_place_read_gone(_: &()) -> Outcome {
         "the removes"
     );
     world.place.mend_teardown(&id.0);
-    let tidy = match world.engine.settle(Some(&id)) {
-        Answer::Settled { tidy, .. } => tidy,
-        other => return Err(format!("the settle answered {other:?}")),
-    };
-    ensure_eq!(
-        tidy.removed,
-        vec![id.clone()],
+    // The settle's tidy runs beside the place's task, and removes it.
+    world.settle(&id);
+    ensure!(
+        world.held(&id).is_none(),
         "the gone place once its remove passes"
     );
     ensure_eq!(world.place.log.count("remove"), 2, "removes");

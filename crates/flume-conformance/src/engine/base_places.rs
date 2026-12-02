@@ -11,6 +11,7 @@ use super::settling::{archive, write_change};
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
+use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -731,6 +732,8 @@ fn s110_a_base_place_and_two_changes_land(_: &()) -> Outcome {
         Some("submit train/spring named".to_string()),
         "the base place's submit"
     );
+    // The watch's round after the submission's lands it.
+    world.engine().settle(None);
     let landed = match world
         .queue
         .submissions(REPOSITORY, "train/spring")
@@ -1061,7 +1064,7 @@ fn the_landed_base_place_tidied(_: &()) -> Outcome {
     world
         .queue
         .decide(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
-    let answer = world.engine().settle(None);
+    world.engine().settle(None);
     ensure_eq!(
         world.queue.log.of("close"),
         vec!["close train/spring into main".to_string()],
@@ -1083,17 +1086,21 @@ fn the_landed_base_place_tidied(_: &()) -> Outcome {
         "documents stay once every end is confirmed: {:?}",
         world.places()
     );
-    match answer {
-        flume_core::Answer::Settled { tidy, .. } => {
-            ensure_eq!(tidy.removed, vec![spring.clone()], "the places removed");
-            ensure!(
-                tidy.branches_kept.is_empty(),
-                "a branch kept: {:?}",
-                tidy.branches_kept
-            );
-        }
-        other => return Err(format!("settle answered {other:?}")),
-    }
+    // The tidy, beside the base place's task, kept no branch.
+    let ended: Vec<Value> = world
+        .drive
+        .every_event()
+        .iter()
+        .filter(|event| event.name() == "v1.TidyEnded")
+        .map(Event::json)
+        .collect();
+    ensure!(
+        ended
+            .iter()
+            .any(|ended| ended["removed"] == Value::Bool(true)
+                && ended["branches_kept"] == serde_json::json!([])),
+        "the tidy's report: {ended:?}"
+    );
     Ok(())
 }
 
@@ -1566,10 +1573,26 @@ fn a_fixs_end_written_in_its_base_places_task(_: &()) -> Outcome {
         .set_own_work(&World::identity("mend", "spring-1", "code", 1), Reading::No);
     let tasks = Arc::new(OtherTasks::default());
     let events = world.version(&spring);
-    world
-        .host_engine()
-        .with_elsewhere(tasks.clone())
-        .settle(Some(&fix));
+    // The fix's rounds and reactions, each effect run beside its task and
+    // concluded there, until its landing sends its base place's task work.
+    let engine = world.host_engine().with_elsewhere(tasks.clone());
+    for _ in 0..3 {
+        engine.settle(Some(&fix));
+        for _ in 0..20 {
+            let keys = engine.react(&fix);
+            if keys.is_empty() {
+                break;
+            }
+            for key in keys {
+                if let Some(outcome) = engine.run_effect(&fix, &key) {
+                    engine.conclude(&fix, outcome);
+                }
+            }
+        }
+        if !tasks.locations().is_empty() {
+            break;
+        }
+    }
     ensure_eq!(
         world.version(&spring),
         events,
@@ -1605,6 +1628,8 @@ fn a_fixs_end_written_in_its_base_places_task(_: &()) -> Outcome {
         "the tasks sent work"
     );
     theirs.run(&world.engine());
+    // The tidy runs beside the fix's task.
+    world.drive_place(&fix);
     ensure!(world.held(&fix).is_none(), "the fix once tidied");
     Ok(())
 }

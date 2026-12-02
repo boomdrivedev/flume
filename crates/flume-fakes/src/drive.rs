@@ -74,6 +74,9 @@ struct DriveState {
     /// The words the next commit holding an event of a name is refused
     /// in, by the name, once.
     refuse_named: BTreeMap<String, String>,
+    /// The words every commit holding an event of a name is refused in, by
+    /// the name, until a test lets them be taken again.
+    refuse_every_named: BTreeMap<String, String>,
     /// Why the store cannot be read, where a test made it so.
     unreadable: Option<String>,
     /// Each commit asked, with whether it was taken.
@@ -183,6 +186,22 @@ impl FakeDriveStore {
         lock(&self.state)
             .refuse_named
             .insert(name.to_string(), words.to_string());
+    }
+
+    /// Every commit from now that holds an event named `name` is refused in
+    /// `words`, taking none of its events, or taken again where none.
+    pub fn refuse_every_named(&self, name: &str, words: Option<&str>) {
+        let mut state = lock(&self.state);
+        match words {
+            Some(words) => {
+                state
+                    .refuse_every_named
+                    .insert(name.to_string(), words.to_string());
+            }
+            None => {
+                state.refuse_every_named.remove(name);
+            }
+        }
     }
 
     /// The next commit is refused in `words`, and takes nothing.
@@ -307,7 +326,12 @@ impl DriveStore for FakeDriveStore {
         let mut state = lock(&self.state);
         let named = names
             .iter()
-            .find_map(|name| state.refuse_named.remove(*name));
+            .find_map(|name| state.refuse_named.remove(*name))
+            .or_else(|| {
+                names
+                    .iter()
+                    .find_map(|name| state.refuse_every_named.get(*name).cloned())
+            });
         let told = events.iter().find_map(|event| {
             let place = event.place()?;
             state

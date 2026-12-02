@@ -51,7 +51,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stream_changed_to_cmux_while_it_waits,
         },
         Scenario {
-            name: "stream terminals: a place whose stages ran in two terminals is tidied in each once, and the tidy's answer names each terminal with what it closed",
+            name: "stream terminals: a place whose stages ran in two terminals is tidied in each once, and the tidy's report names each terminal with what it closed",
             cites: &["137", "190"],
             run: a_place_in_two_terminals,
         },
@@ -419,12 +419,28 @@ fn a_place_in_two_terminals(_: &()) -> Outcome {
         "stage two did not open in fake"
     );
     world.commit("pair/one", &["two.rs"]);
-    let mut tidied = vec![];
     for _ in 0..3 {
-        if let flume_core::Answer::Settled { tidy, .. } = world.engine().settle(Some(&id)) {
-            tidied.extend(tidy.terminal);
-        }
+        world.engine().settle(Some(&id));
     }
+    // The tidy ran beside the place's task, and its report is its end.
+    let tidied: Vec<(Option<String>, Vec<String>)> = world
+        .drive
+        .events(&world.store_id(&id))?
+        .iter()
+        .filter(|event| event.name() == "v1.TidyEnded")
+        .flat_map(|event| {
+            event.json()["terminals_tidied"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .map(|tidied| {
+            (
+                tidied["profile"].as_str().map(str::to_string),
+                serde_json::from_value(tidied["closed"].clone()).unwrap_or_default(),
+            )
+        })
+        .collect();
     ensure!(world.held(&id).is_none(), "the landed place still stands");
     ensure_eq!(
         (other.log.count("tidy"), world.terminal.log.count("tidy")),
@@ -436,15 +452,12 @@ fn a_place_in_two_terminals(_: &()) -> Outcome {
         "the workspace repository main in trial".to_string(),
     ];
     ensure_eq!(
-        tidied
-            .iter()
-            .map(|tidied| (tidied.profile.clone(), tidied.closed.clone()))
-            .collect::<Vec<_>>(),
+        tidied,
         vec![
             (Some("other".to_string()), closed.clone()),
             (Some("fake".to_string()), closed)
         ],
-        "which terminal closed what, in the tidy's answer"
+        "which terminal closed what, in the tidy's report"
     );
     Ok(())
 }

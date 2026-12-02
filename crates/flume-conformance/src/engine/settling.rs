@@ -341,6 +341,8 @@ fn an_outcome_handed_again_holds_no_stage(_: &()) -> Outcome {
     world.queue.plan_submits(vec![Plan::Fail(words.into())]);
     archive(&world, "plan");
     world.settle(&id);
+    // The round after the submission's reads its failure.
+    world.settle(&id);
     let code = World::identity("change", "plan", "code", 2);
     let prompt = world.prompt(&id, &code).ok_or("code did not start again")?;
     ensure!(prompt.contains(words), "{words} is not in {prompt}");
@@ -793,13 +795,13 @@ fn s1_a_fix_lands(_: &()) -> Outcome {
         "a branch holding nothing its base lacks is kept"
     );
     ensure_eq!(world.place.log.count("remove"), 1, "removes flume made");
-    ensure_eq!(world.queue.log.count("inbox"), 2, "inbox reads");
-    match answer {
-        flume_core::Answer::Settled { tidy, .. } => {
-            ensure_eq!(tidy.removed, vec![id.clone()], "the places removed")
-        }
-        other => return Err(format!("settle answered {other:?}")),
-    }
+    // The round that submits asks no inbox of a submission not yet open
+    // when it begins, and the round after asks it.
+    ensure_eq!(world.queue.log.count("inbox"), 3, "inbox reads");
+    ensure!(
+        matches!(answer, flume_core::Answer::Settled { .. }),
+        "settle answered {answer:?}"
+    );
     Ok(())
 }
 

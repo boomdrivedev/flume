@@ -37,7 +37,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s37_nine_units_on_a_host_of_four,
         },
         Scenario {
-            name: "host queue: under a caller's watch, a stage waiting for room stays waiting through status and a launch once the host's configuration raises its bound, and the next settle starts it before the stage launched after it",
+            name: "host queue: under a caller's watch, a stage waiting for room stays waiting through status once the host's configuration raises its bound, and the next settle, the launch's reaction among them, starts it before the stage launched after it",
             cites: &["70", "46", "57", "208"],
             run: room_given_by_the_configuration,
         },
@@ -294,13 +294,10 @@ fn room_given_by_the_configuration(_: &()) -> Outcome {
         waits(&world, &places[1], "code"),
         "status started the waiting stage"
     );
+    // The launch's reaction settles its place, which sends the stage the
+    // queue reaches first a start of what waits there.
     launched(&world.engine.launch(&launch("fix", "third", Some("x"))))?;
     let third = World::id("fix", "third");
-    ensure!(
-        waits(&world, &places[1], "code"),
-        "the launch settled under the caller's watch"
-    );
-
     world.engine().settle(None);
     ensure!(
         runs(&world, &places[1], "code"),

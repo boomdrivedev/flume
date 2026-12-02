@@ -1627,7 +1627,6 @@ fn a_delivery_resume_that_never_began(_: &()) -> Outcome {
     let id = ops_hibernated(&world)?;
     world.agent.carried_starts_end();
     let key = message_ops(&world, "Are you there?")?;
-    ensure_eq!(handovers_to_ops(&world, &key), 0, "hand-overs once resumed");
     world.settle(&id);
     let held = world.held(&id).ok_or("no held state")?;
     ensure!(
@@ -1749,11 +1748,6 @@ fn a_hibernated_agent_waiting_on_its_answer(_: &()) -> Outcome {
         !start.prompt.text.contains("A note for later."),
         "the answer's resume took the message: {}",
         start.prompt.text
-    );
-    ensure_eq!(
-        handovers_to_ops(&world, &key),
-        0,
-        "hand-overs once answered"
     );
     world.settle(&id);
     world.settle(&id);

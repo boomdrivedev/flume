@@ -399,18 +399,24 @@ fn s6_a_message_into_a_question_then_into_work(_: &()) -> Outcome {
     // A settle reads the agent no longer asking, which ends the place's
     // wait on a person (90, 217), before the tell, which changes no stage.
     world.settle(&id);
-    let before = world.held(&id).ok_or("no place")?.stages;
+    // Each stage by its state and its starts.
+    let stages = |world: &World| -> Result<Vec<(String, StageState, u32)>, String> {
+        Ok(world
+            .held(&id)
+            .ok_or("no place")?
+            .stages
+            .into_iter()
+            .map(|stage| (stage.name, stage.state, stage.starts))
+            .collect())
+    };
+    let before = stages(&world)?;
     taken(&world.answered(world.engine.message(&id, "use the second", None)))?;
     ensure_eq!(
         world.terminal.sent_to(&work).last().cloned(),
         Some("use the second".to_string()),
         "the words sent"
     );
-    ensure_eq!(
-        world.held(&id).ok_or("no place")?.stages,
-        before,
-        "the stages after a message"
-    );
+    ensure_eq!(stages(&world)?, before, "the stages after a message");
     Ok(())
 }
 

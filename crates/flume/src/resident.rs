@@ -278,6 +278,9 @@ pub trait Machine: Send + Sync + 'static {
     fn opened(&self) -> Vec<String>;
 }
 
+/// How often an act that made another place reads whether its make ended.
+const MADE_EVERY: Duration = Duration::from_millis(50);
+
 /// flume host's runs of a make of another place, in that place's own task,
 /// the calling task waiting on it
 /// (`flume-host-decides-each-places-events-in-turn`).
@@ -325,6 +328,7 @@ impl flume_core::Elsewhere for InTask {
             checkouts.map(<[_]>::to_vec),
         );
         let (made, taken) = std::sync::mpsc::channel();
+        let making = core.clone();
         // The make runs in the new place's task under a turn of its own, and
         // this act holds none while it waits on it, so no writer queued
         // between them makes either wait on the other.
@@ -332,7 +336,7 @@ impl flume_core::Elsewhere for InTask {
             lanes.made_in(
                 &location,
                 Box::new(move || {
-                    let place = core().and_then(|core| {
+                    let place = making().and_then(|core| {
                         core.make_place_here(
                             &launch,
                             role.as_deref(),
@@ -344,9 +348,33 @@ impl flume_core::Elsewhere for InTask {
                     Value::Null
                 }),
             )?;
-            taken
+            let held = taken
                 .recv()
-                .unwrap_or_else(|_| Err(format!("the task of {location} ended before its make")))
+                .unwrap_or_else(|_| Err(format!("the task of {location} ended before its make")))?;
+            // The make runs beside the new place's task; the act takes the
+            // place once its make has ended, made or refused in its
+            // failure's words, read in that task.
+            let id = held.place.id.clone();
+            let store = held.store_id().unwrap_or_default().to_string();
+            loop {
+                let (read, ended) = std::sync::mpsc::channel();
+                let (reading, at, store) = (core.clone(), id.clone(), store.clone());
+                lanes.made_in(
+                    &location,
+                    Box::new(move || {
+                        let _ =
+                            read.send(reading().ok().and_then(|core| core.make_ended(&at, &store)));
+                        Value::Null
+                    }),
+                )?;
+                match ended.recv() {
+                    Ok(Some(ended)) => return ended,
+                    Ok(None) => {}
+                    Err(_) => return Err(format!("the task of {location} ended before its make")),
+                }
+                // On the blocking pool, holding no turn.
+                std::thread::sleep(MADE_EVERY);
+            }
         })
     }
 
@@ -861,11 +889,18 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             .ok();
         // Each engine makes another place in that place's own task.
         let in_task = InTask::new();
+        // The cores built for flume host's calls share their reading of the
+        // host's deliveries, so a settle reads them whole again only once
+        // another wrote them.
+        let read = flume_core::DeliveriesRead::default();
         let core: Core = {
             let drive = drive.clone();
             let in_task = in_task.clone();
             Arc::new(move || {
-                build(drive.clone()).map(|core| core.with_elsewhere(in_task.clone()))
+                build(drive.clone()).map(|core| {
+                    core.with_deliveries_read(read.clone())
+                        .with_elsewhere(in_task.clone())
+                })
             })
         };
         let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
@@ -1096,6 +1131,130 @@ mod tests {
             held.phase,
             world.terminal.log.count("open") - opens
         )
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_fix_whose_make_fails_is_refused_once() {
+        // base-places, "Each forecast and each failure launches one fix at
+        // most": a base place's fix whose make the place seam refuses, its
+        // branch standing, run through flume host's tasks over the fakes.
+        // The fix's launch takes its make's end, so the base place holds
+        // the fix refused once, counted toward its bound, and a round after
+        // launches no other.
+        use flume_conformance::engine::base_places::{forecast_conflict, mend_fix, spring_mended};
+        use flume_conformance::engine::world::{World, REPOSITORY};
+        use flume_seams::{DriveStore as _, FixEnded};
+        let world = Arc::new(World::new());
+        let spring = spring_mended(&world, None).expect("the base place");
+        let main = world.git.branch_head(REPOSITORY, "main").expect("main");
+        world.git.set_branch(REPOSITORY, "mend/spring-1", &main);
+        world.commit("main", &["README.md"]);
+        forecast_conflict(&world, &[]).expect("the conflict forecast");
+        let core: Core = {
+            let world = world.clone();
+            Arc::new(move || Ok(world.host_engine()))
+        };
+        let tasks = TaskTracker::new();
+        let stop = CancellationToken::new();
+        let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
+        let lanes = Arc::new(Lanes::new(
+            machine.clone(),
+            tasks.clone(),
+            stop.child_token(),
+        ));
+        let core = in_lanes(&core, &lanes);
+        let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
+        // The store's subscription: each place whose events changed wakes
+        // its task.
+        {
+            let (drive, lanes, machine, stop) = (
+                world.drive.clone(),
+                lanes.clone(),
+                machine.clone(),
+                stop.clone(),
+            );
+            let mut seen = drive.count();
+            tasks.spawn(async move {
+                while !stop.is_cancelled() {
+                    let (now, changed) = drive.changed_since(seen);
+                    seen = now;
+                    for id in changed {
+                        let (machine, at) = (machine.clone(), id.clone());
+                        let place = tokio::task::spawn_blocking(move || machine.place_of(&at))
+                            .await
+                            .ok()
+                            .flatten();
+                        if let Some(place) = place {
+                            lanes.changed(&place);
+                        }
+                    }
+                    // A pause in real time, since the clock is paused and
+                    // stands still while a blocking task runs.
+                    let _ = tokio::task::spawn_blocking(|| {
+                        std::thread::sleep(Duration::from_millis(10));
+                    })
+                    .await;
+                }
+            });
+        }
+        let settle = |core: Core, place: PlaceId| -> Work {
+            Box::new(move || {
+                if let Ok(core) = core() {
+                    core.settle(Some(&place));
+                }
+                Value::Null
+            })
+        };
+        lanes
+            .on_place(spring.0.clone(), settle(core.clone(), spring.clone()))
+            .await;
+        // The fix's launch, its make and its conclusions run beside the
+        // tasks; the base place holds the fix refused once they end.
+        let refused = |world: &World| {
+            world.held(&spring).is_some_and(|held| {
+                matches!(held.fixes.as_slice(), [fix] if matches!(fix.ended, FixEnded::Refused { .. }))
+            })
+        };
+        for _ in 0..500 {
+            if refused(&world) {
+                break;
+            }
+            tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10)))
+                .await
+                .expect("a pause");
+        }
+        assert!(
+            refused(&world),
+            "the base place's fixes: {:?}",
+            world.held(&spring).map(|held| held.fixes)
+        );
+        let store = world.store_id(&spring);
+        let launched = world
+            .drive
+            .events(&store)
+            .expect("the store reads")
+            .iter()
+            .filter(|event| event.name() == "v1.FixLaunched")
+            .count();
+        assert_eq!(launched, 0, "the fix recorded launched");
+        // A round after launches no other fix for the same cause.
+        lanes
+            .on_place(spring.0.clone(), settle(core.clone(), spring.clone()))
+            .await;
+        for _ in 0..20 {
+            tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10)))
+                .await
+                .expect("a pause");
+        }
+        assert_eq!(
+            world.held(&spring).map(|held| held.fixes.len()),
+            Some(1),
+            "the fixes the base place holds"
+        );
+        assert!(world.held(&mend_fix(2)).is_none(), "a second fix launched");
+        stop.cancel();
+        tasks.close();
+        tasks.wait().await;
     }
 
     #[tokio::test(start_paused = true)]

@@ -2019,8 +2019,16 @@ pub(crate) mod tests {
         // the host's log and hands it on as a warning, as every line of
         // flume's log goes (139, 218).
         let world = World::new();
-        world.terminal.shows_fail(true);
         let id = world.launch("one");
+        // The agent's asking mark changes the place's clues, which the
+        // terminal then refuses to show.
+        world.terminal.shows_fail(true);
+        let agent = world.engine().held(&id).expect("the place").stages[0]
+            .start
+            .clone()
+            .expect("a start")
+            .identity;
+        world.agent.set_asking(&agent, flume_seams::Reading::Yes);
         world.telemetry.clear();
         let logged = world.host.logged.calls().len();
         world.engine().settle(Some(&id));

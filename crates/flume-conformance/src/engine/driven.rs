@@ -141,8 +141,6 @@ pub struct Host {
     /// Each side effect a reaction left open, by its place and its key,
     /// to run beside the place's task.
     open: Mutex<VecDeque<(PlaceId, String)>>,
-    /// How many acts the host was asked, for each request's id.
-    asked: Mutex<u64>,
     /// Whether the host takes its items now: none while one of them runs,
     /// so an item's own items wait their turn.
     taking: Mutex<bool>,
@@ -161,9 +159,10 @@ pub struct Tasks {
 }
 
 impl flume_core::Elsewhere for Tasks {
-    /// The make of another place in that place's own task: the place made
-    /// as `make_place_here` makes it, its make begun and left for its
-    /// reaction, as flume host's `InTask` makes it.
+    /// The make of another place in that place's own task, as flume host's
+    /// `InTask` makes it: the place made as `make_place_here` makes it, its
+    /// make run beside that task and concluded there, and the place taken
+    /// once its make has ended, made or refused in its failure's words.
     fn make_place(
         &self,
         launch: &Launch,
@@ -176,8 +175,31 @@ impl flume_core::Elsewhere for Tasks {
             .get()
             .and_then(Weak::upgrade)
             .ok_or("the world's flume host is gone")?;
-        host.engine()
-            .make_place_here(launch, role, fix_of, checkouts)
+        let engine = host.engine();
+        let held = engine.make_place_here(launch, role, fix_of, checkouts)?;
+        let id = held.place.id.clone();
+        let store = held.store_id().unwrap_or_default().to_string();
+        for _ in 0..4 {
+            if let Some(ended) = engine.make_ended(&id, &store) {
+                return ended;
+            }
+            let making = engine.held(&id).and_then(|held| {
+                held.effects
+                    .iter()
+                    .find(|(_, open)| {
+                        matches!(open.act, EffectAct::Make | EffectAct::OpenBranch { .. })
+                    })
+                    .map(|(key, _)| key.clone())
+            });
+            if let Some(key) = making {
+                if let Some(outcome) = engine.run_effect(&id, &key) {
+                    engine.conclude(&id, outcome);
+                }
+            }
+        }
+        engine
+            .make_ended(&id, &store)
+            .unwrap_or_else(|| Err(format!("the make of {id} never ended")))
     }
 
     fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>) {
@@ -200,7 +222,6 @@ impl Host {
             tasks: tasks.clone(),
             seen: Mutex::new(seen),
             open: Mutex::default(),
-            asked: Mutex::new(0),
             taking: Mutex::new(true),
         });
         let _ = tasks.host.set(Arc::downgrade(&host));
@@ -220,11 +241,12 @@ impl Host {
         }
     }
 
-    /// A request's id the host has not given, 32 hexadecimal digits.
+    /// A request's id no host of the process has given, 32 hexadecimal
+    /// digits, as a command makes one from the system's random source.
     fn request_id(&self) -> String {
-        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
-        *asked += 1;
-        format!("d{:031x}", *asked)
+        static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        format!("d{n:031x}")
     }
 
     /// Takes each item flume host's tasks would take, in an order they may
@@ -376,6 +398,11 @@ impl Driven {
     pub fn answered(&self, answer: Answer) -> Answer {
         self.host.rest();
         match &answer {
+            // A tidy of every place awaits each tidy it names, as flume
+            // host reads it.
+            Answer::Awaiting {
+                tidy: Some(tidy), ..
+            } => self.host.engine().awaited_tidy(tidy).unwrap_or(answer),
             Answer::Awaiting {
                 place,
                 effect,

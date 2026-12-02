@@ -674,6 +674,34 @@ impl Engine {
         }
     }
 
+    /// The place `id`, `store` its id in flume's store, once its make has
+    /// ended, as another place's act takes it: its state where it was
+    /// made, the make's failure's words where it failed, the place gone or
+    /// removed; none while its make runs.
+    pub fn make_ended(&self, id: &PlaceId, store: &str) -> Option<Result<HeldState, String>> {
+        let failed = || {
+            self.first_failure_of(store, "make")
+                .or_else(|| self.first_failure_of(store, "open-branch"))
+        };
+        let Some(held) = self.held(id) else {
+            return Some(Err(failed().unwrap_or_else(|| {
+                format!("the place {id} was removed while it was made")
+            })));
+        };
+        if held
+            .effects
+            .values()
+            .any(|open| matches!(open.act, EffectAct::Make | EffectAct::OpenBranch { .. }))
+        {
+            return None;
+        }
+        if let Phase::Gone { .. } = held.phase {
+            let words = failed().unwrap_or_else(|| format!("the place {id} was not made"));
+            return Some(Err(words));
+        }
+        Some(Ok(held))
+    }
+
     /// Runs `work` on the place `place`, another than the one the calling
     /// act decides, in that place's own task, after the work before it
     /// there, returning at once (`flume-host-decides-each-places-events-in-turn`).

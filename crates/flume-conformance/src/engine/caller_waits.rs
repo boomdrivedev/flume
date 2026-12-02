@@ -918,7 +918,9 @@ fn the_stall_reaches_the_answerer(_: &()) -> Outcome {
             .iter()
             .map(|delivery| delivery.recipient.clone())
             .collect::<Vec<_>>(),
-        vec!["ops".to_string()],
+        // To ops by its notice, and to east/operator by the start of the
+        // run the settle woke, whose prompt carries it.
+        vec!["ops".to_string(), "east/operator".to_string()],
         "the stall's deliveries"
     );
     ensure_eq!(

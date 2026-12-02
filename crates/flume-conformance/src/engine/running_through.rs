@@ -673,6 +673,9 @@ fn a_conflict_is_confirmed_before_code_starts_again(_: &()) -> Outcome {
         world.queue.log.clear();
         let seen = owed_once_begun_again(&world, &id, &location);
         world.settle(&id);
+        // The round after the submission's reads an outcome its inbox
+        // gives.
+        world.settle(&id);
         let code = World::identity("fix", "one", "code", 2);
         ensure!(
             world.prompt(&id, &code).is_some(),
@@ -993,6 +996,8 @@ fn a_finding_then_a_failure_past_the_bound(_: &()) -> Outcome {
     world.settle(&id);
     world.commit("mend/one", &["verify.md"]);
     let failed_at = world.host.now();
+    world.settle(&id);
+    // The round after the submission's reads its failure.
     world.settle(&id);
     let status = world.status(&id)?;
     let submission = status.submission.clone().ok_or("no submission")?;

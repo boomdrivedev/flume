@@ -673,7 +673,18 @@ impl Engine {
             EffectAct::LaunchFix { number, .. } => self.run_launch_fix(&state, key, number),
             EffectAct::Submit { .. } => self.run_submit(&state, key),
             EffectAct::Make => self.run_make(&state, key),
-            EffectAct::Start { identity, .. } => self.run_start(&state, key, &identity),
+            EffectAct::Start { identity, .. } => {
+                // A start another command still opens runs on there; it is
+                // run again once that command has ended.
+                let opener = state
+                    .index_of(&identity)
+                    .and_then(|index| state.stages[index].start.as_ref())
+                    .and_then(|start| start.opening.clone());
+                if opener.is_some_and(|by| by != self.host.command() && self.host.alive(&by)) {
+                    return None;
+                }
+                self.run_start(&state, key, &identity)
+            }
             EffectAct::Hand { .. } => {
                 let hand = crate::hand::Hand::of(&act)?;
                 self.run_hand(place, key, &hand)

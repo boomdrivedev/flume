@@ -408,21 +408,22 @@ fn one_settle_ranks_again(_: &()) -> Outcome {
     world.host.set_bound(None);
     world.terminal.log.clear();
     world.engine().settle(None);
-    let opened: Vec<String> = world
+    // Each start the settle ranked opens in its own place's task, in
+    // whichever order those tasks take them.
+    let mut opened: Vec<String> = world
         .terminal
         .log
         .of("open")
         .into_iter()
         .filter_map(|line| line.split(' ').nth(1).map(str::to_string))
         .collect();
-    ensure_eq!(
-        opened,
-        vec![
-            World::identity("deploy", "d2", "work", 1).to_string(),
-            World::identity("build", "b4", "work", 1).to_string(),
-        ],
-        "the agents the settle opened, in order"
-    );
+    opened.sort();
+    let mut ranked = vec![
+        World::identity("deploy", "d2", "work", 1).to_string(),
+        World::identity("build", "b4", "work", 1).to_string(),
+    ];
+    ranked.sort();
+    ensure_eq!(opened, ranked, "the agents the settle opened");
     ensure!(
         waiting(&world, &d3),
         "the second operation place did not wait"

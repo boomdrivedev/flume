@@ -670,7 +670,9 @@ fn opened_by_another_command(_: &()) -> Outcome {
             .with("starts", held.stages[0].starts)],
     );
     world.terminal.set_state(&code, AgentState::Waiting);
-    world.settle(&id);
+    // A settle in the place's task while the open runs beside it reads no
+    // agent whose open runs.
+    world.host_engine().settle(Some(&id));
     ensure_eq!(
         world.terminal.log.count("send"),
         0,

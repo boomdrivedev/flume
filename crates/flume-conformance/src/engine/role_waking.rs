@@ -736,10 +736,13 @@ fn a_wake_while_the_run_waits_for_room(_: &()) -> Outcome {
         planner_run(None, None),
     );
     fix_for(&world, "busy", &["operator"])?;
-    let (woke, place) = woken(&world.engine().wake(PLANNER))?;
+    let (woke, _) = woken(&world.engine().wake(PLANNER))?;
     ensure_eq!(woke, Woke::Launched, "the first wake");
+    // The run's readiness runs beside its task, and its first stage then
+    // waits for room.
+    let held = world.held(&planner_id()).ok_or("no run")?;
     ensure_eq!(
-        place.stages[0].state,
+        held.stages[0].state,
         StageState::WaitingForRoom,
         "the run's stage"
     );

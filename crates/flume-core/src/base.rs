@@ -164,7 +164,7 @@ impl Engine {
     }
 
     /// The settle's forecast of a base place whose kind names a fix, once
-    /// at each settle of it: asked of the merge queue while it is live, no
+    /// at each round's settle of it, never at a reaction to a change: asked of the merge queue while it is live, no
     /// fix of its is written live, no place on its branch is being made or
     /// live and its submission is not open, and held with when it was read
     /// only where its outcome, its head or its base's revision changed. A
@@ -175,6 +175,11 @@ impl Engine {
     /// never asks it; and a fix written live whose place does not stand is
     /// launched in its stead (46, 203, 208, 210; core.13, core.17).
     pub(crate) fn forecast_base(&self, id: &PlaceId) {
+        // A forecast reads the merge queue, which a round of settles asks
+        // and a reaction to a change does not, as it drives no round.
+        if self.reacting.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         let Some(read) = self.held(id) else {
             return;
         };

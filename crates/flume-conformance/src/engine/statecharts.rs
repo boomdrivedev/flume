@@ -393,22 +393,33 @@ fn a_sibling_sees_a_move_at_the_next_settle(_: &()) -> Outcome {
         .set_kinds(REPOSITORY, vec![chart_kind("pair", SIBLINGS, vec![])]);
     launched(&world.engine.launch(&launch("pair", "a", None)))?;
     let id = World::id("pair", "a");
-    let regions = |world: &World| -> Result<(String, String), String> {
-        let held = world.held(&id).ok_or("the place holds no state")?;
-        let chart = held.chart.ok_or("the place holds no statechart")?;
-        let at = |region: &str| chart.state.regions.get(region).cloned().unwrap_or_default();
-        Ok((at("a"), at("b")))
-    };
-    ensure_eq!(
-        regions(&world)?,
-        ("y".to_string(), "w".to_string()),
-        "the regions after the launch's settle"
-    );
     world.settle(&id);
+    // Each settle's tick, a round's or a reaction's, by the regions it
+    // committed: `a` moves at one tick, and `b`, reading it, at the next.
+    let ticks: Vec<(String, String)> = world
+        .drive
+        .events(&world.store_id(&id))?
+        .iter()
+        .filter(|event| event.name() == "v1.ChartTicked")
+        .map(|event| {
+            let regions = &event.json()["state"]["regions"];
+            let at = |region: &str| regions[region].as_str().unwrap_or_default().to_string();
+            (at("a"), at("b"))
+        })
+        .collect();
+    let moved = ticks
+        .iter()
+        .position(|(a, _)| a == "y")
+        .ok_or_else(|| format!("a never moved: {ticks:?}"))?;
     ensure_eq!(
-        regions(&world)?,
-        ("y".to_string(), "z".to_string()),
-        "the regions after the next settle"
+        ticks[moved].1.as_str(),
+        "w",
+        format!("b at the tick a moved in: {ticks:?}")
+    );
+    ensure_eq!(
+        ticks.get(moved + 1).map(|(_, b)| b.as_str()),
+        Some("z"),
+        format!("b at the tick after: {ticks:?}")
     );
     Ok(())
 }
@@ -806,12 +817,34 @@ fn the_templates_ends(_: &()) -> Outcome {
             )?;
         }
         world.settle(&id);
-        ensure_eq!(
-            (at(&world, &id, "main.work.run"), at(&world, &id, "main")),
-            (Some(end.to_string()), Some("work".to_string())),
-            format!("{name}'s regions at the settle its stage ended")
-        );
         world.settle(&id);
+        // Each settle's tick, a round's or a reaction's, by the regions it
+        // committed: the template's region ends at one tick, and the kind's
+        // transition reading it moves at a later one.
+        let ticks: Vec<(String, String)> = world
+            .drive
+            .events(&world.store_id(&id))?
+            .iter()
+            .filter(|event| event.name() == "v1.ChartTicked")
+            .map(|event| {
+                let regions = &event.json()["state"]["regions"];
+                let at = |region: &str| regions[region].as_str().unwrap_or_default().to_string();
+                (at("main.work.run"), at("main"))
+            })
+            .collect();
+        let ended = ticks
+            .iter()
+            .position(|(run, _)| run == end)
+            .ok_or_else(|| format!("{name}'s stage never ended: {ticks:?}"))?;
+        ensure_eq!(
+            ticks[ended].1.as_str(),
+            "work",
+            format!("{name}'s region at the tick its stage ended: {ticks:?}")
+        );
+        ensure!(
+            ticks[ended + 1..].iter().any(|(_, main)| main == after),
+            "{name}'s region at a later tick: {ticks:?}"
+        );
         ensure_eq!(
             at(&world, &id, "main"),
             Some(after.to_string()),
@@ -1653,7 +1686,11 @@ fn an_answer_refused(_: &()) -> Outcome {
     );
     to_decision(&world)?;
     let at = world.host.now();
-    let answer = world.engine.answer_decision(&id, "main", "retry", "ops");
+    // The first answer is taken in the place's task, and the second comes
+    // before the reaction that applies it.
+    let answer = world
+        .host_engine()
+        .answer_decision(&id, "main", "retry", "ops");
     ensure!(
         answer.refusal().is_none(),
         "the answer was refused: {answer:?}"
