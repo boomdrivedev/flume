@@ -381,7 +381,7 @@ grep -qx 'tab focus t1' "$FAKE/herdr-calls" || fail "open did not focus the plac
 no_send
 pass
 
-fresh 'keys: a stop no flume host answers is said as any refusal is, and status read again (design 8)'
+fresh 'keys: a stop no flume host answers is said as any refusal is, and status read again'
 status_of p1 2 working >"$FAKE/status.json"
 : >"$FAKE/no-host"
 printf 'sy\nq' | sh "$plugin/bin/places.sh" >"$t/out" 2>&1

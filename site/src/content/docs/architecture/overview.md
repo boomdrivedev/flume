@@ -121,5 +121,5 @@ its own.
   answers only whether the agent may work in the place's folder.
 - **It removes nothing it did not make,** never a place holding work,
   and never a branch holding commits its base lacks.
-- **It runs nothing between its commands,** and no command waits on
-  the merge queue.
+- **No command waits on the merge queue.** A settle reads its
+  outcome.

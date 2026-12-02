@@ -96,9 +96,9 @@ A `flume host` that a command starts SHALL run in a process group of its own, wo
 
 ### Requirement: A hook goes on where no flume host answers
 
-A hook of flume's plugins that asks flume host, such as `flume hook`, `flume started` or `flume settle --on-quiet`, SHALL exit 0 where no `flume host` answers, SHALL say on its error stream that flume host did not answer, and SHALL commit nothing and start no flume host (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
+A hook of flume's plugins that asks flume host, such as `flume hook`, `flume ack started` or `flume settle --on-quiet`, SHALL exit 0 where no `flume host` answers, SHALL say on its error stream that flume host did not answer, and SHALL commit nothing and start no flume host (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
 
 #### Scenario: A start hook with no flume host
 
-- **WHEN** `flume started` runs in a place's agent where nothing answers on flume host's socket
+- **WHEN** `flume ack started` runs in a place's agent where nothing answers on flume host's socket
 - **THEN** it exits 0, its error stream names flume host, and no store's folder is made

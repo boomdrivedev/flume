@@ -10,7 +10,8 @@
 # user's activation does nothing. Where it installs a package, it
 # declares the user unit `flume-host`, which runs that package's `flume
 # host`, flume's resident, in that user's own manager alone, started with
-# it and again whenever it ends (record 0082; core.13), and its file says
+# it and again whenever it ends
+# (`the-service-manager-starts-each-resident`), and its file says
 # `[host] managed`, so a command starts none of its own; a command reads
 # the new files at once, and the resident at its next settle. A step that
 # fails says why and stops nothing else.

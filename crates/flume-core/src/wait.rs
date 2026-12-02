@@ -66,10 +66,10 @@ impl Engine {
     /// Waits on the place's stage or submission as `recipient`, for up to
     /// `timeout` where one is given; where no caller keeps watch, each
     /// reading after the first follows a settle of the places where
-    /// something is pending, which hands on no reading of the host (43,
-    /// 119, 208, 220, 225; design 9). Under flume host, which runs a wait
-    /// beside the places' tasks, a wait reads alone and commits nothing,
-    /// since flume host settles each place in its own task
+    /// something is pending, which hands on no reading of the host. Under
+    /// flume host, which runs a wait beside the places' tasks, a wait reads
+    /// alone and commits nothing, since flume host settles each place in
+    /// its own task
     /// (`flume-host-decides-each-places-events-in-turn`).
     pub fn wait(
         &self,

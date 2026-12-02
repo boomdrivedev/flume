@@ -6,7 +6,7 @@
 //! keeps flume host, and the command starts nothing and is refused, naming
 //! the socket and the service manager. On a bare install it takes
 //! `host.start.lock` in flume's state folder, tries once more, and starts
-//! its own executable's `flume host` in a process group of its own, working
+//! its own executable's `flume host` in a session of its own, working
 //! in `/`, reading nothing, its output in `host.log` there and the previous
 //! start's kept as `host.log.1`, with the host's own environment and none
 //! of the caller's place. It waits up to [`START_WAIT`] for flume host to
@@ -214,9 +214,19 @@ fn start(
         .stderr(err)
         .env_clear()
         .envs(kept(vars()));
-    // A group of its own, so no signal to this command's terminal or group
-    // reaches it: it is the host's resident, as the service manager's is.
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    // A session of its own, as the merge queue's resident is started, so
+    // no signal to this command's terminal, session or group reaches it: it
+    // is the host's resident, as the service manager's is.
+    // SAFETY: setsid is async-signal-safe, and the child calls nothing else
+    // between the fork and the exec.
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
     let mut child = command.spawn().map_err(|error| {
         format!(
             "flume host could not be started from {}: {error}; see {}",
@@ -304,6 +314,43 @@ mod tests {
                 "OTEL_SDK_DISABLED",
             ]
         );
+    }
+
+    #[test]
+    fn a_managed_refusal_names_the_socket_where_flumes_state_folder_is_not_there() {
+        // The command-line delta's "A command refuses where the service
+        // manager keeps flume host": the refusal names the socket and the
+        // service manager, flume's state folder never made.
+        let dir = std::env::temp_dir().join(format!("flume-reach-managed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("config/flume")).unwrap();
+        std::fs::write(
+            dir.join("config/flume/config.toml"),
+            "[host]\nmanaged = true\n",
+        )
+        .unwrap();
+        let var = |name: &str| match name {
+            "XDG_STATE_HOME" => Some(dir.join("state").into_os_string()),
+            "XDG_CONFIG_HOME" => Some(dir.join("config").into_os_string()),
+            "HOME" => Some(dir.clone().into_os_string()),
+            crate::served::USER_SCRATCH => Some(dir.join("scratch").into_os_string()),
+            _ => None,
+        };
+        let words = connect_in(
+            &var,
+            std::env::vars_os,
+            Starts::OnABareInstall,
+            Err("no program is started".into()),
+        )
+        .unwrap_err();
+        assert!(
+            words.contains("host-") && words.contains(".sock"),
+            "{words}"
+        );
+        assert!(words.contains("service manager"), "{words}");
+        assert!(words.contains("managed"), "{words}");
+        assert!(!dir.join("state").exists(), "flume's state folder was made");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

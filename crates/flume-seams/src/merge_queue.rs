@@ -20,7 +20,7 @@ pub enum Verdict {
         words: String,
     },
     /// The submission conflicted with its base, naming the files
-    /// contested, a material, since no event holds a path (112).
+    /// contested, a material, since no event holds a path.
     Conflict {
         files: Material<Vec<String>>,
         words: String,

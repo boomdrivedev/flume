@@ -86,8 +86,8 @@ impl Engine {
         })
     }
 
-    /// The place's documents as status reads them: its own, else each
-    /// tidied one kept for its pending ends.
+    /// The place's states as status reads them: its own, else each tidied
+    /// one kept for its pending ends.
     fn held_for_line(&self, place: &PlaceId) -> Vec<HeldState> {
         match self.held(place) {
             Some(read) => vec![read],

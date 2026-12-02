@@ -133,8 +133,7 @@ lost stage's `end` holds `left_in_pane`, `true` where flume left the
 agent the terminal brought back in its pane. Each start records `terminal`, the
 multiplexer its agent opened in, with `from`, and the place keeps
 `terminals`, each multiplexer a start of it opened an agent in, once,
-so its tidy reaches every one. A start an earlier release wrote records
-none, and its agent is read as the host's. The place's `unsettled`
+so its tidy reaches every one. The place's `unsettled`
 lists each start whose agent began otherwise than its record says
 ([the start check](/flume/guides/agent-settings/#the-start-check)).
 
@@ -174,9 +173,6 @@ an answer carries `answered`, the start's count then, in its `of`, so
 each stop-short of one start is an end of its own. The start's
 `settings` keep `keep_open` as its layer wrote it.
 
-A held state an earlier release wrote reads with no agent kept open, no
-answers and no close.
-
 ### A start hibernated and its resumes
 
 A start whose agent hibernated records `hibernated`: `since`, when;
@@ -196,8 +192,7 @@ start's number, head and answers, and its `conversation` `cause` is
 `hibernated`. While a message is being handed to its agent, a start
 holds `handing`, until when at the latest. A stage waiting to resume
 keeps in its `room` `carry` with `cause` `hibernated` and `resumed_by`.
-The start's `settings` keep `hibernate_after` as its layer wrote it. A
-held state an earlier release wrote reads with none of them.
+The start's `settings` keep `hibernate_after` as its layer wrote it.
 
 ### The question, the hold and the stall
 
@@ -219,15 +214,13 @@ declared it when the stall was read; `stop_short`, where the move
 answers one, with its `words`, `needs`, `key` and `addressee`;
 `lapsed`, the words of the hold whose lapse stalled the place again;
 and `answerer_read`, `true` where this flume read the answerer and the
-stop-short. A stall an earlier release recorded has neither, and the
-first settle that reads it while the place still waits under no hold's
-words reads them for it.
+stop-short.
 
 A launch keeps where its recipients came from, `recipients_from`:
 `from` `launch`, `environment`, `standing` with its `agent` and
 `source`, `session`, or `answerer` with its `source`; or `base-place`,
 for a fix flume launched for a base place, which takes the base place's
-recipients. A place an earlier release launched keeps none.
+recipients.
 
 ### A base place's fixes
 
@@ -255,8 +248,7 @@ was formed on, or `failed` or `conflicted` with the merge queue's
 `live`, `landed` with its `commit`, `dropped`, or `refused` with the
 launch's `reason`. A fix's
 own record keeps `fix_of`: the base place's `place`, the fix's `number`
-and its `cause`. Each is left out where it does not apply, and a place
-an earlier release launched keeps none of them.
+and its `cause`. Each is left out where it does not apply.
 
 ### A standing role's checkouts
 

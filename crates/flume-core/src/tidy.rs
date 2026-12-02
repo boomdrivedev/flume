@@ -371,7 +371,7 @@ fn last_conversation(held: &HeldState) -> Option<&StartHeld> {
 /// holding a change not committed, a file neither committed nor ignored, or
 /// a lock, its paths given under its checkout's folder. None where nothing
 /// keeps it, so its tidy removes every checkout and what stands at the
-/// location, with no teardown and no branch (62, 65, 81, 193; core.18).
+/// location, with no teardown and no branch.
 fn checkouts_held(place: &PlaceRecord, seam: &dyn Place) -> Option<Kept> {
     let mut held = Holds::default();
     for checkout in &place.checkouts {

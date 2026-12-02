@@ -1056,8 +1056,8 @@ impl Engine {
             }
             // A stage waiting on a process that runs the conversation its
             // start would carry is read again at each settle, whatever
-            // room the host has, and passed over while it runs (49, 207);
-            // another place's, in its own task.
+            // room the host has, and passed over while it runs; another
+            // place's, in its own task.
             let mut read_there: Vec<PlaceId> = vec![];
             for waiting in runs.iter_mut().filter(|waiting| waiting.session) {
                 if mine(&waiting.place) {

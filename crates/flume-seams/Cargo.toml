@@ -11,7 +11,7 @@ chrono.workspace = true
 # is built from (each-tool-keeps-its-own-store-for-each-drive).
 flume-events = { path = "../flume-events" }
 serde.workspace = true
-# A material's digest, the SHA-256 of its bytes (design 2).
+# A material's digest, the SHA-256 of its bytes.
 sha2.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 weir-delivery.workspace = true

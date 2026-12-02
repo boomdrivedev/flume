@@ -13,7 +13,7 @@ impl Engine {
     /// not start unready, a launch's first stage held where a hold names
     /// it or it waits; and whether what follows it, `then`, goes on. With
     /// nothing to follow, as after a restart, the current stage waits where
-    /// it has not started (12, 49, 175).
+    /// it has not started.
     pub(crate) fn readiness_ran(
         &self,
         held: &HeldState,
@@ -24,8 +24,7 @@ impl Engine {
         let kind = &held.place.materials.kind;
         let failed = readiness.failed().is_some() && !kind.starts_unready;
         let state = match then {
-            // A statechart place's first stage starts at its first tick
-            // (175, 176).
+            // A statechart place's first stage starts at its first tick.
             Some(ReadyThen::Launch) if kind.is_statechart() => None,
             Some(ReadyThen::Launch) => {
                 let first = &kind.stages[0];

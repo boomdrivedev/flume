@@ -173,13 +173,40 @@ pub fn socket_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, St
             .join("state"),
     }
     .join("flume");
-    let state = state.canonicalize().map_err(|error| {
+    let resolved = state.canonicalize().map_err(|error| {
+        // The socket flume host will answer on once it runs, named by the
+        // folder it then makes, so the words name it all the same.
+        let would = user_dir(&var)
+            .map(|dir| format!(" at {}", dir.join(format!("host-{}.sock", key(&resolved_as_made(&state)))).display()))
+            .unwrap_or_default();
         format!(
-            "flume host answers on no socket: flume's state folder {} is not there ({error}), so flume host has never run as this user; the host's service manager runs flume host",
+            "flume host answers on no socket{would}: flume's state folder {} is not there ({error}), so flume host has never run as this user; the host's service manager runs flume host",
             state.display()
         )
     })?;
-    Ok(user_dir(&var)?.join(format!("host-{}.sock", key(&state))))
+    Ok(user_dir(&var)?.join(format!("host-{}.sock", key(&resolved))))
+}
+
+/// The path `folder` resolves to once it is made: its nearest folder that
+/// stands, resolved, with the rest of its path after it.
+fn resolved_as_made(folder: &Path) -> PathBuf {
+    let mut rest: Vec<&std::ffi::OsStr> = vec![];
+    let mut at = folder;
+    loop {
+        if let Ok(resolved) = at.canonicalize() {
+            return rest
+                .iter()
+                .rev()
+                .fold(resolved, |path, part| path.join(part));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name);
+                at = parent;
+            }
+            _ => return folder.to_path_buf(),
+        }
+    }
 }
 
 /// The socket of this process's own flume host.
@@ -1229,12 +1256,23 @@ mod tests {
         })
         .unwrap();
         assert_eq!(socket, dir.join(format!("host-{}.sock", key(&resolved))));
+        // Where flume's state folder is not there, the words name the
+        // socket flume host will answer on once it makes it.
         let words = socket_from(|name| match name {
             "XDG_STATE_HOME" => Some(dir.join("none").into()),
+            USER_SCRATCH => Some(dir.clone().into()),
             _ => None,
         })
         .unwrap_err();
         assert!(words.contains("flume host has never run"), "{words}");
+        let made = dir.canonicalize().unwrap().join("none").join("flume");
+        let socket = dir.join(format!("host-{}.sock", key(&made)));
+        assert!(
+            words.contains(&socket.display().to_string()),
+            "{words} names no {}",
+            socket.display()
+        );
+        assert!(words.contains("service manager"), "{words}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

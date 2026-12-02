@@ -424,8 +424,8 @@ impl Engine {
     /// words naming the fix; a base place that is gone takes nothing. True
     /// once written or nothing is to be written, so the fix is tidied only
     /// after; under flume host the base place's task, once it wrote it,
-    /// tidies the fix in the fix's own task (63, 75, 130, 203;
-    /// `flume-host-decides-each-places-events-in-turn`).
+    /// tidies the fix in the fix's own task
+    /// (`flume-host-decides-each-places-events-in-turn`).
     pub(crate) fn fix_ended(&self, held: &HeldState, over: &Over) -> bool {
         let Some(of) = held.place.fix_of.clone() else {
             return true;

@@ -243,11 +243,14 @@ enum Command {
         #[arg(long)]
         every: Option<String>,
     },
-    /// The host's resident, run by the host's service manager: keep watch
-    /// over the host until stopped, settling the places where something
-    /// is pending at once, at each change its subscription to the merge
-    /// queue's resident hears, and every `--every` where it heard none.
-    /// `flume host attach` attaches the host to a cloud instead.
+    /// The host's resident, which alone opens flume's store and takes each
+    /// command's act: run by the host's service manager where the host's
+    /// settings say `[host] managed = true`, and otherwise started by the
+    /// first command that finds none. It keeps watch over the host until
+    /// stopped, settling the places where something is pending at once, at
+    /// each change its subscription to the merge queue's resident hears,
+    /// and every `--every` where it heard none. `flume host attach`
+    /// attaches the host to a cloud instead.
     // The help cites nothing; the attach is a-host-has-no-runner's.
     #[command(args_conflicts_with_subcommands = true)]
     Host {

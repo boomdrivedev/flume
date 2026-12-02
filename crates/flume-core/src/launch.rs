@@ -1095,7 +1095,7 @@ impl Engine {
         let place = &held.place;
         let bound = self.bound(place)?;
         let location = place.materials.location.clone();
-        // A standing role's place is its checkouts, on no branch (193).
+        // A standing role's place is its checkouts, on no branch.
         if place.standing_role() {
             return self.make_checkouts(id, key, bound.place.as_ref());
         }
