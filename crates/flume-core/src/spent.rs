@@ -126,7 +126,7 @@ impl Engine {
         }
         let identity = &start.identity;
         if reading.state != AgentState::Stopped {
-            if let Closed::Refused { reason } = self.agent_on(start).close() {
+            if let Err(reason) = self.close_agent(id, start) {
                 self.failed_end(id, identity, &reason);
                 return false;
             }

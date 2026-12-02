@@ -453,7 +453,7 @@ impl Engine {
     fn end_hibernated(&self, id: &PlaceId, due: &Due, close: bool) -> Result<bool, String> {
         let identity = &due.start.identity;
         if close {
-            if let Closed::Refused { reason } = self.agent_on(&due.start).close() {
+            if let Err(reason) = self.close_agent(id, &due.start) {
                 self.failed_end(id, identity, &reason);
                 self.act_on(id, |held| match current_start(held, due.index, identity) {
                     Some(start) if start.live => {

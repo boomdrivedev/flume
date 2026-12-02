@@ -552,6 +552,21 @@ impl Engine {
                 let hand = crate::hand::Hand::of(&act)?;
                 self.run_hand(place, key, &hand)
             }
+            EffectAct::Close { stage, start } => {
+                let started = state
+                    .stages
+                    .iter()
+                    .find(|held| held.name == stage)
+                    .and_then(|held| held.start.clone())
+                    .filter(|held| held.n == start);
+                match started {
+                    Some(started) => self.run_close(place, key, &started),
+                    None => Outcome::failed(
+                        key,
+                        format!("the stage {stage} of {place} holds no start {start}"),
+                    ),
+                }
+            }
             other => Outcome::failed(
                 key,
                 format!(

@@ -120,7 +120,7 @@ impl Engine {
                             tidied,
                         );
                     }
-                    if let Closed::Refused { reason } = self.agent_on(start).close() {
+                    if let Err(reason) = self.close_agent(id, start) {
                         self.failed_end(id, &identity, &reason);
                         return self.keep(
                             id,

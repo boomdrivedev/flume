@@ -362,13 +362,13 @@ fn the_fold_gives_each_stage_its_starts_and_its_end() {
     assert_eq!(waiting.stages[0].room, Some(room));
     assert_eq!(waiting.stages[0].end, None);
 
-    // An agent closed reads stopped, and an agent lost reads lost with
-    // what was read of it.
+    // An agent that never began, stopped, reads never begun with what was
+    // read of it, and an agent lost reads lost with what was read of it.
     let mut closed = started();
     closed.push(event(
-        "v1.AgentClosed",
+        "v1.AgentNeverBegun",
         LAUNCHED + 50,
-        on_code(json!({ "state": "never_begun", "end": end })),
+        on_code(json!({ "stopped": true, "end": end })),
     ));
     let never = HeldState::of(&closed).expect("a place");
     assert_eq!(never.stages[0].state, StageState::NeverBegun);

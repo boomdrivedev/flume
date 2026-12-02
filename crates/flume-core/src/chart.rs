@@ -93,21 +93,23 @@ impl Engine {
                 .unwrap_or(false);
         };
         let reading = self.read_agent(id, &start);
-        if reading.state != AgentState::Stopped {
+        let closes = reading.state != AgentState::Stopped;
+        if closes {
             if !reading.quiet() {
                 return false;
             }
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
+            if let Err(reason) = self.close_agent(id, &start) {
                 self.failed_end(id, &start.identity, &reason);
                 return false;
             }
         }
         self.on_start(id, &start.identity, |held, index| {
             let state = held.stages[index].state;
-            let stops = state == StageState::Starting || state.running();
-            vec![Commit::of("v1.AgentClosed")
-                .of_start(held, index)
-                .with_some("state", stops.then_some(StageState::Stopped))]
+            let mut facts = vec![Commit::of("v1.AgentGone").of_start(held, index)];
+            if state == StageState::Starting || state.running() {
+                facts.push(Commit::of("v1.StageStopped").of_stage(held, index));
+            }
+            facts
         });
         true
     }

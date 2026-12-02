@@ -136,7 +136,7 @@ pub struct AgentAnswered {
     ///The start's number.
     pub start: i64,
 }
-///A start's agent was ended: the stage's state after it, and what was read of a start that had not begun.
+///A start's agent was closed through its terminal, as the side effect `effect`.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -148,11 +148,7 @@ pub struct AgentAnswered {
 #[serde(deny_unknown_fields)]
 pub struct AgentClosed {
     pub at: Time,
-    ///The side effect whose outcome this is, where one was begun.
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub effect: ::std::option::Option<EffectKey>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub end: ::std::option::Option<StageEnd>,
+    pub effect: EffectKey,
     ///The stage, by its index.
     pub index: i64,
     pub lease: Lease,
@@ -161,8 +157,6 @@ pub struct AgentClosed {
     pub stage: ::std::string::String,
     ///The start's number.
     pub start: i64,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub state: ::std::option::Option<HeldStageState>,
 }
 ///What a start's agent shows a person while it starts, or with no `dialog` that it shows none.
 #[derive(

@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A start's agent was ended: the stage's state after it, and what was read of a start that had not begun.",
+  "description": "A start's agent was closed through its terminal, as the side effect `effect`.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "index", "stage", "start"],
+  "required": ["place", "lease", "at", "effect", "index", "stage", "start"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -16,8 +16,7 @@
       "$ref": "shared.schema.json#/$defs/time"
     },
     "effect": {
-      "$ref": "shared.schema.json#/$defs/effect_key",
-      "description": "The side effect whose outcome this is, where one was begun."
+      "$ref": "shared.schema.json#/$defs/effect_key"
     },
     "index": {
       "type": "integer",
@@ -34,12 +33,6 @@
       "type": "integer",
       "minimum": 1,
       "description": "The start's number."
-    },
-    "state": {
-      "$ref": "shared.schema.json#/$defs/held_stage_state"
-    },
-    "end": {
-      "$ref": "shared.schema.json#/$defs/stage_end"
     }
   },
   "examples": [
@@ -50,8 +43,7 @@
       "index": 0,
       "stage": "code",
       "start": 1,
-      "effect": "close/5",
-      "state": "stopped"
+      "effect": "close/5"
     }
   ]
 }

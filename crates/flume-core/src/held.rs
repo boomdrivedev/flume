@@ -56,6 +56,11 @@ impl Commit {
     }
 
     /// The event's name, `v1.<Name>`.
+    /// Its fact `key`, where it holds one.
+    pub(crate) fn field(&self, key: &str) -> Option<&Value> {
+        self.fields.get(key)
+    }
+
     pub fn name(&self) -> &'static str {
         self.name
     }

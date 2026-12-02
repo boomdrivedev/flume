@@ -165,16 +165,9 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             }
             ops
         }
-        E::AgentClosed(e) => {
-            let mut ops = vec![start(e.index, &["live"], false)];
-            if let Some(state) = &e.state {
-                ops.extend(stage_state(e.index, state));
-            }
-            if let Some(end) = &e.end {
-                ops.push(on_stage(e.index, &["end"], end));
-            }
-            ops
-        }
+        // The close is the effect's outcome alone: the act that closed the
+        // agent ends its start with its own facts.
+        E::AgentClosed(_) => vec![],
         E::StageStopped(e) => {
             let mut ops = stage_state(e.index, "stopped");
             ops.push(on_stage(e.index, &["room"], Value::Null));

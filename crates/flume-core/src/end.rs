@@ -93,7 +93,7 @@ impl Engine {
         }
         let facts = self.facts(&held, &bound, Some(index));
         if facts.delivered && reading.quiet() {
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
+            if let Err(reason) = self.close_agent(id, &start) {
                 self.failed_end(id, &identity, &reason);
                 return false;
             }
@@ -244,7 +244,7 @@ impl Engine {
             if !reading.quiet() {
                 return false;
             }
-            if let Closed::Refused { reason } = self.agent_on(start).close() {
+            if let Err(reason) = self.close_agent(id, start) {
                 self.failed_end(id, identity, &reason);
                 return false;
             }

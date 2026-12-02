@@ -262,7 +262,7 @@ impl Engine {
         if !reading.quiet() {
             return false;
         }
-        if let Closed::Refused { reason } = self.agent_on(start).close() {
+        if let Err(reason) = self.close_agent(id, start) {
             self.failed_end(id, &start.identity, &reason);
             return false;
         }

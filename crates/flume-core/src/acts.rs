@@ -103,30 +103,37 @@ impl Engine {
         let reading = self.read_agent(id, start);
         let starting = (read.stages[index].state == StageState::Starting)
             .then(|| self.read_out(&read, start, true));
-        if reading.state != AgentState::Stopped {
+        let closes = reading.state != AgentState::Stopped;
+        if closes {
             if !reading.quiet() && !force {
                 return Err(format!(
                     "the agent {identity} is not quiet; ask again forced to end it"
                 ));
             }
-            if let Closed::Refused { reason } = self.agent_on(start).close() {
+            if let Err(reason) = self.close_agent(id, start) {
                 self.failed_end(id, &identity, &reason);
                 return Err(format!("the agent {identity} did not end: {reason}"));
             }
         }
         self.on_start(id, &identity, |held, index| {
             let state = held.stages[index].state;
-            let state = if state == StageState::Starting {
-                Some(StageState::NeverBegun)
-            } else if state.running() {
-                Some(StageState::Stopped)
-            } else {
-                None
-            };
-            vec![Commit::of("v1.AgentClosed")
-                .of_start(held, index)
-                .with_some("state", state)
-                .with_some("end", starting.as_ref())]
+            let mut facts = vec![];
+            if state == StageState::Starting {
+                if let Some(end) = &starting {
+                    facts.push(
+                        Commit::of("v1.AgentNeverBegun")
+                            .of_start(held, index)
+                            .with("stopped", true)
+                            .with("end", end),
+                    );
+                    return facts;
+                }
+            }
+            facts.push(Commit::of("v1.AgentGone").of_start(held, index));
+            if state.running() || state == StageState::Starting {
+                facts.push(Commit::of("v1.StageStopped").of_stage(held, index));
+            }
+            facts
         });
         Ok(())
     }
@@ -797,7 +804,7 @@ impl Engine {
                     start.identity
                 ));
             }
-            if let Closed::Refused { reason } = self.agent_on(&start).close() {
+            if let Err(reason) = self.close_agent(place, &start) {
                 self.failed_end(place, &start.identity, &reason);
                 return Answer::refused(format!(
                     "the agent {} did not end: {reason}",
