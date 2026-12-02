@@ -296,7 +296,7 @@ impl Engine {
     }
 
     /// The place standing as the base place `base`'s fix `number`, by the
-    /// base place and number it holds, a tidied document aside (3, 203).
+    /// base place and number it holds, a tidied place's state aside (3, 203).
     pub(crate) fn fix_standing(&self, base: &PlaceId, number: u32) -> Option<PlaceId> {
         self.read_every()
             .into_iter()

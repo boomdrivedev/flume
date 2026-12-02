@@ -596,17 +596,15 @@ impl Stores for CoreReads {
 }
 
 impl CoreReads {
-    /// The answer `answer`, or, where it awaits a side effect the act
-    /// began, the act's answer once that effect has ended and what
-    /// followed it ran, read every half second in the place's task after
-    /// the work before it there, so a conclusion is read whole; refused
-    /// once the effect's own bound has passed with it still open.
     /// Waits until none of `began`, side effects of the place at `lane`,
-    /// stands open, read every half second in the place's task, or until
-    /// the bound of a readiness has passed.
+    /// stands open, read in the place's task once and again after each
+    /// item a place's task runs, or until the bound of a readiness has
+    /// passed.
     async fn ended(&self, lane: &str, began: BTreeSet<String>) {
         let until = Instant::now() + Duration::from_secs(flume_core::READY_BOUND);
+        let mut ends = self.lanes.ends();
         while Instant::now() < until {
+            ends.borrow_and_update();
             let core = self.core.clone();
             let (at, began) = (lane.to_string(), began.clone());
             let open = self
@@ -624,10 +622,16 @@ impl CoreReads {
             if open != json!(true) {
                 return;
             }
-            sleep(AWAITED_EVERY).await;
+            let _ = tokio::time::timeout_at(until, ends.changed()).await;
         }
     }
 
+    /// The answer `answer`, or, where it awaits a side effect the act
+    /// began, the act's answer once that effect has ended and what
+    /// followed it ran, read in the place's task after the work before it
+    /// there, so a conclusion is read whole, once and again after each item
+    /// a place's task runs; refused once the effect's own bound has passed
+    /// with it still open.
     async fn awaited(&self, answer: Value) -> Value {
         let Some(awaiting) = answer
             .get("document")
@@ -647,10 +651,15 @@ impl CoreReads {
         else {
             return answer;
         };
+        let mut ends = self.lanes.ends();
+        // The wait until a place's task runs its next item, or the bound
+        // `until` passes.
+        let next = |now: u64| Duration::from_secs(until.saturating_sub(now).saturating_add(1));
         // A tidy of every place waits on each tidy it names running, read
         // from flume's store, which each tidy's conclusion commits whole.
         if let Some(tidy) = tidy {
             loop {
+                ends.borrow_and_update();
                 let core = self.core.clone();
                 let report = tidy.clone();
                 let read = tokio::task::spawn_blocking(move || match core() {
@@ -678,10 +687,11 @@ impl CoreReads {
                     }
                     answered => return json!({ "document": answered }),
                 }
-                sleep(AWAITED_EVERY).await;
+                let _ = tokio::time::timeout(next(now), ends.changed()).await;
             }
         }
         loop {
+            ends.borrow_and_update();
             let core = self.core.clone();
             let (at, key, trace) = (place.clone(), effect.clone(), trace.clone());
             let read = self
@@ -714,13 +724,10 @@ impl CoreReads {
                 }
                 answered => return json!({ "document": answered }),
             }
-            sleep(AWAITED_EVERY).await;
+            let _ = tokio::time::timeout(next(now), ends.changed()).await;
         }
     }
 }
-
-/// How often flume host reads whether an awaited side effect has ended.
-const AWAITED_EVERY: Duration = Duration::from_millis(500);
 
 /// The `document` line of `answer`.
 fn document_of(answer: &Answer) -> Value {

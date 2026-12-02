@@ -69,11 +69,11 @@ struct Ask {
 
 impl Engine {
     /// Status of the place, or of every place on the host; a place tidied
-    /// whose document stays for its pending ends among them (43, 62).
+    /// whose state stays for its pending ends among them (43, 62).
     pub fn status(&self, place: Option<&PlaceId>) -> Answer {
         let held: Vec<HeldState> = match place {
             Some(id) => {
-                let named = self.documents_of(id);
+                let named = self.held_named(id);
                 if named.is_empty() {
                     return Answer::refused(format!("no place {id} stands on this host"));
                 }
@@ -103,7 +103,7 @@ impl Engine {
     }
 
     /// Each end expired for a recipient on the host, of every place and
-    /// every tidied document, as `owing`, one read of the host's
+    /// every tidied place, as `owing`, one read of the host's
     /// deliveries, gives them (43, 56; weir 104, 106; core.15).
     pub(crate) fn expired(&self, owing: &Owing) -> Vec<ExpiredEnd> {
         let mut expired = vec![];

@@ -430,7 +430,7 @@ pub struct PlaceStatus {
     pub place: PlaceId,
     /// The place's id in flume's store: its trace's id, so a reader joins
     /// a place of status to the same place of the store; none where its
-    /// document names no trace (a-place-is-named-in-flumes-store-by-its-trace).
+    /// state names no trace (a-place-is-named-in-flumes-store-by-its-trace).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store_id: Option<String>,
     pub repository: String,
@@ -790,7 +790,7 @@ pub struct EndStatus {
     /// The key of its delivery, `<kind>--<name>/<token>/<end key>`, by
     /// which a recipient confirms it, given only once the host's
     /// deliveries record it; none for an end with no recipient, one no
-    /// settle has recorded yet, and one of a document that holds no token
+    /// settle has recorded yet, and one of a place's state that holds no token
     /// yet (43; weir 101).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery: Option<String>,
@@ -1017,7 +1017,7 @@ pub struct HostStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<SourceStatus>,
     /// Each end expired for a recipient on the host, of every place and
-    /// every tidied document, read from one read of the host's deliveries
+    /// every tidied place, read from one read of the host's deliveries
     /// (43, 56; weir 104, 106; core.15).
     #[serde(default)]
     pub expired: Vec<ExpiredEnd>,

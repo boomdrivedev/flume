@@ -27,10 +27,10 @@ pub(crate) const SEPARATOR: &str = " · ";
 
 impl Engine {
     /// The line of each place, of the place named or of every place on
-    /// the host, a place tidied whose document stays for its pending ends
+    /// the host, a place tidied whose state stays for its pending ends
     /// among them, each asked alone with no session's identity, the
-    /// places read side by side; refused for a place no document of the
-    /// host holds (43, 58, 62). It settles nothing, since it acts on no
+    /// places read side by side; refused for a place flume's store holds
+    /// no state of (43, 58, 62). It settles nothing, since it acts on no
     /// place (119).
     pub fn lines(&self, place: Option<&PlaceId>) -> Answer {
         let held = match place {
@@ -49,8 +49,8 @@ impl Engine {
     }
 
     /// The place's line asked alone, for the session under `identity`
-    /// where one asks, or none where no document of the host holds the
-    /// place; of a place tidied twice, its newest document's.
+    /// where one asks, or none where flume's store holds no state of the
+    /// place; of a place tidied twice, its newest state's.
     pub fn line(&self, place: &PlaceId, identity: Option<&Identity>) -> Option<PlaceLine> {
         let held = self.held_for_line(place).pop()?;
         Some(self.line_of(&held, identity))

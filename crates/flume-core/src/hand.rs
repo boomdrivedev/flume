@@ -323,10 +323,10 @@ impl Engine {
             .events(id)
             .unwrap_or_default()
             .iter()
-            .filter(|event| event.name() == "v1.MessageUntaken")
             .filter(|event| {
-                let json = event.json();
-                json["words"] == hand.words.as_str() && json["offered_at"] == hand.at
+                matches!(event, Event::MessageUntaken(untaken)
+                    if *untaken.words == hand.words
+                        && u64::try_from(*untaken.offered_at).ok() == Some(hand.at))
             })
             .count()
     }

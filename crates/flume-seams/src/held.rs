@@ -997,17 +997,6 @@ fn is_zero(count: &u32) -> bool {
     *count == 0
 }
 
-/// A stall's answerer, read by the flume that recorded it.
-fn read() -> bool {
-    true
-}
-
-/// Whether a stall's `answerer_read` stays out of what is written: in an
-/// event, where every stall's answerer was read; an answer shows it.
-fn unshown_read(read: &bool) -> bool {
-    !crate::material::is_shown() || !*read
-}
-
 /// Whether `deliveries` stays out of what is written: in an event, where
 /// an end holds none; an answer shows them.
 fn unshown(deliveries: &[Delivery]) -> bool {
@@ -1175,10 +1164,6 @@ pub enum EndOf {
         /// (41, 42, 130, 193); boxed, so an end stays small.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stop_short: Option<Box<StopShortWaited>>,
-        /// Whether the flume that recorded it read the answerer and the
-        /// stop-short: always, as an answer gives it; no event holds it.
-        #[serde(default = "read", skip_serializing_if = "unshown_read")]
-        answerer_read: bool,
         /// The words of the hold on the waiting move whose bound passed,
         /// stalling the place again; none for a stall under no hold
         /// (130, 193).

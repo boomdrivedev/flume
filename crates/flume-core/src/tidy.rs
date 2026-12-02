@@ -8,7 +8,7 @@
 //! its last conversation start's session (207; core.18); a place read
 //! gone is removed all the same, so its location holds nothing of it
 //! (62; record 0057);
-//! its held state and folder go last, its document alone kept apart from
+//! its held state and folder go last, its state alone kept apart from
 //! a live place's while an end of it stands pending (43, 62). A base
 //! place has no worktree to remove and no teardown to run: its branch is
 //! closed into its base by the merge queue, never by the place seam, and

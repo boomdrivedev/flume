@@ -141,24 +141,34 @@ impl Engine {
             .unwrap_or_default()
             .iter()
             .rev()
-            .find(|event| event.name() == "v1.EffectFailed" && event.json()["effect"] == key)
-            .map(|event| {
-                event.json()["words"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string()
+            .find_map(|event| match event {
+                Event::EffectFailed(failed) if *failed.effect == key => {
+                    Some(failed.words.to_string())
+                }
+                _ => None,
             })
     }
 
-    /// The words the first effect of the act `act` the place `id` in
-    /// flume's store began failed in, where it failed: a launch's make
-    /// among them, which leaves its place gone.
-    pub(crate) fn first_failure_of(&self, id: &str, act: &str) -> Option<String> {
-        let events = self.drive.events(id).unwrap_or_default();
-        let begun = events.iter().find(|event| {
-            event.name() == "v1.EffectBegun" && event.json()["effect"]["act"] == act
-        })?;
-        let key = begun.json()["effect"]["key"].as_str()?.to_string();
+    /// The words the first effect `first` the place `id` in flume's store
+    /// began failed in, where it failed: a launch's make among them, which
+    /// leaves its place gone.
+    pub(crate) fn first_failure_of(&self, id: &str, first: First) -> Option<String> {
+        let key = self
+            .drive
+            .events(id)
+            .unwrap_or_default()
+            .iter()
+            .find_map(|event| match (event, first) {
+                (Event::EffectBegun(begun), First::Make) => match &begun.effect {
+                    v1::Effect::Make { key } => Some(key.to_string()),
+                    _ => None,
+                },
+                (Event::EffectBegun(begun), First::OpenBranch) => match &begun.effect {
+                    v1::Effect::OpenBranch { key, .. } => Some(key.to_string()),
+                    _ => None,
+                },
+                _ => None,
+            })?;
         self.failure_in(id, &key)
     }
 
@@ -185,4 +195,12 @@ pub(crate) fn run_confirm(
         Confirmed::Confirmed => Outcome::of(key, Commit::of("v1.OutcomeConfirmed")),
         Confirmed::CouldNotRead { reason } => Outcome::failed(key, reason),
     }
+}
+
+/// The first effect of a place whose failure a launch reads: its make, or
+/// a base place's branch's open.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum First {
+    Make,
+    OpenBranch,
 }

@@ -680,8 +680,8 @@ impl Engine {
     /// removed; none while its make runs.
     pub fn make_ended(&self, id: &PlaceId, store: &str) -> Option<Result<HeldState, String>> {
         let failed = || {
-            self.first_failure_of(store, "make")
-                .or_else(|| self.first_failure_of(store, "open-branch"))
+            self.first_failure_of(store, crate::effects::First::Make)
+                .or_else(|| self.first_failure_of(store, crate::effects::First::OpenBranch))
         };
         let Some(held) = self.held(id) else {
             return Some(Err(failed().unwrap_or_else(|| {

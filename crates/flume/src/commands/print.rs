@@ -5621,7 +5621,6 @@ mod tests {
                         key: "stage/construct/1/ended-short".parse().unwrap(),
                         addressee: Some("west/design".into()),
                     })),
-                    answerer_read: true,
                     lapsed: Some("on the user's card".into()),
                 },
                 read_at: 3700,

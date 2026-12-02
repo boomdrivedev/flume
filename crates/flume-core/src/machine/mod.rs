@@ -584,7 +584,7 @@ impl Engine {
             // A launch whose make failed was refused in its failure's words.
             Request::Launch(_) => match state
                 .store_id()
-                .and_then(|id| self.first_failure_of(id, "make"))
+                .and_then(|id| self.first_failure_of(id, crate::effects::First::Make))
             {
                 Some(words) => Answer::refused(words),
                 None => self.launched(&state.place.id),

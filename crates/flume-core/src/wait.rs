@@ -11,8 +11,8 @@
 //! pending before a settle could deliver it by notice and tidy its place
 //! away. The inbox gives
 //! every end pending for a recipient, of every place on the host, a
-//! tidied place's kept document among them, or, naming a place, of the
-//! documents status reads under that name alone, and records each
+//! tidied place's kept state among them, or, naming a place, of the
+//! places status reads under that name alone, and records each
 //! delivered to it in the same write that reads it, so two inboxes at
 //! once deliver each end once (75). A recipient no pane holds collects its
 //! ends so, a drop's or a done's among them (43, 62). A recipient's
@@ -109,7 +109,7 @@ impl Engine {
         recipient: &str,
         confirms: bool,
     ) -> Result<Option<Answer>, String> {
-        let Some(held) = self.document(place) else {
+        let Some(held) = self.held_waited(place) else {
             return Err(format!("no place {place} stands on this host"));
         };
         let Some(held) = self.recorded(vec![held]).pop() else {
@@ -152,11 +152,11 @@ impl Engine {
         }))
     }
 
-    /// The document a wait reads for the place: of those its name reads,
+    /// The state a wait reads for the place: of those its name reads,
     /// its live one, else the newest kept for its pending ends once it was
     /// tidied (43, 62).
-    fn document(&self, place: &PlaceId) -> Option<HeldState> {
-        self.documents_of(place)
+    fn held_waited(&self, place: &PlaceId) -> Option<HeldState> {
+        self.held_named(place)
             .into_iter()
             .max_by_key(|held| match held.phase {
                 Phase::Tidied { at, .. } => at,
@@ -165,15 +165,15 @@ impl Engine {
     }
 
     /// Collects every end pending for `recipient` of every place on the
-    /// host, or, where `place` names one, of the documents status reads
+    /// host, or, where `place` names one, of the places status reads
     /// under its name alone, each recorded delivered by the inbox in the
     /// write that reads it, and gives every place of those that waits on
     /// its caller and on `recipient`, marking nothing for it; refused,
-    /// marking nothing, where no document stands under the name. An act
+    /// marking nothing, where no place stands under the name. An act
     /// on places, so while no caller keeps watch it settles every place
-    /// first; a name's documents are read before that settle, so it
+    /// first; a name's places are read before that settle, so it
     /// collects what the name read and nothing a settle tidied since, a
-    /// document it removed giving nothing (43, 62, 119, 130, 193, 208;
+    /// place it removed giving nothing (43, 62, 119, 130, 193, 208;
     /// design 9).
     pub fn inbox(&self, recipient: &str, place: Option<&PlaceId>, confirms: bool) -> Answer {
         self.inbox_by(recipient, place, DeliveredBy::Inbox, confirms)
@@ -191,7 +191,7 @@ impl Engine {
         let named: Option<Vec<PlaceId>> = match place {
             Some(id) => {
                 let named: Vec<PlaceId> = self
-                    .documents_of(id)
+                    .held_named(id)
                     .into_iter()
                     .map(|held| held.place.id)
                     .collect();
@@ -203,15 +203,15 @@ impl Engine {
             None => None,
         };
         self.settle_attended();
-        let documents: Vec<HeldState> = match named {
+        let places: Vec<HeldState> = match named {
             Some(ids) => ids.iter().filter_map(|id| self.held(id)).collect(),
             None => self.read_every().into_iter().collect(),
         };
-        let documents = self.recorded(documents);
+        let places = self.recorded(places);
         let owing = self.owing();
         let mut waiting = vec![];
         let mut pending: Vec<(&HeldState, &EndHeld, String)> = vec![];
-        for held in &documents {
+        for held in &places {
             waiting.extend(waits_on(held, recipient));
             for end in &held.ends {
                 if !end.pending_to(&held.place, &owing, recipient) {

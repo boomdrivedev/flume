@@ -1252,17 +1252,10 @@ impl Engine {
     /// refused once its work is over (7, 70). flume assigns none itself.
     pub fn priority(&self, place: &PlaceId, priority: i64) -> Answer {
         self.settle_attended();
-        let Some(read) = self.held(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
-        };
-        match crate::machine::requests::priority(&read, priority) {
-            Err(crate::Refused(why)) => return Answer::refused(why),
-            Ok(Some(given)) => {
-                if let Err(why) = self.commit_whole_request(place, given) {
-                    return Answer::refused(why);
-                }
-            }
-            Ok(None) => {}
+        if let Err(why) = self.commit_whole_request(place, |read| {
+            crate::machine::requests::priority(read, priority)
+        }) {
+            return Answer::refused(why);
         }
         self.acted(Act::Priority, place)
     }

@@ -3459,7 +3459,7 @@ fn the_log_names_each_delivery(_: &()) -> Outcome {
         logged(&world, "let go of the delivery"),
         keys.iter()
             .map(|key| format!(
-                "let go of the delivery {key}, confirmed by ops: the document {kept_id} was removed"
+                "let go of the delivery {key}, confirmed by ops: the place {kept_id} was removed"
             ))
             .collect::<Vec<_>>(),
         "the log once the document went"

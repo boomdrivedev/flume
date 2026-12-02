@@ -212,9 +212,8 @@ wait under no hold's words, and `waiting`, the move. It keeps too
 `answerer`, the role standing behind the place's stream as the sources
 declared it when the stall was read; `stop_short`, where the move
 answers one, with its `words`, `needs`, `key` and `addressee`;
-`lapsed`, the words of the hold whose lapse stalled the place again;
-and `answerer_read`, `true` where this flume read the answerer and the
-stop-short.
+and `lapsed`, the words of the hold whose lapse stalled the place
+again.
 
 A launch keeps where its recipients came from, `recipients_from`:
 `from` `launch`, `environment`, `standing` with its `agent` and

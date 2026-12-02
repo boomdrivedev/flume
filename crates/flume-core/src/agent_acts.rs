@@ -133,11 +133,9 @@ impl Engine {
             kind,
             to,
         };
-        let said = match crate::machine::requests::stop_short(&held, index, &saying, &read) {
-            Ok(said) => said,
-            Err(crate::Refused(why)) => return Answer::refused(why),
-        };
-        if let Err(why) = self.commit_whole_request(&id, said) {
+        if let Err(why) = self.commit_whole_request(&id, |_| {
+            crate::machine::requests::stop_short(&held, index, &saying, &read).map(Some)
+        }) {
             return Answer::refused(why);
         }
         self.acted(Act::Needs, &id)

@@ -553,12 +553,10 @@ impl Engine {
             ..crate::Readings::default()
         };
         // The hold's event, as the machine decides it from the place and
-        // what was read.
-        let asked = match crate::machine::requests::hold(&read, &on, words, bound, &readings) {
-            Ok(asked) => asked,
-            Err(crate::Refused(why)) => return Answer::refused(why),
-        };
-        if let Err(why) = self.commit_whole_request(place, asked) {
+        // what was read, where it has not decided it already.
+        if let Err(why) = self.commit_whole_request(place, |read| {
+            crate::machine::requests::hold(read, &on, words, bound, &readings).map(Some)
+        }) {
             return Answer::refused(why);
         }
         self.acted(Act::Hold, place)
@@ -631,11 +629,11 @@ impl Engine {
             .is_some_and(|read| !matches!(read.phase, Phase::Tidied { .. }));
         let tidied = if live { vec![] } else { self.tidied_of(place) };
         if !tidied.is_empty() {
-            let documents: Vec<HeldState> =
+            let places: Vec<HeldState> =
                 self.recorded(tidied.iter().filter_map(|id| self.held(id)).collect());
             let owing = self.owing();
             let mut pending: Vec<String> = vec![];
-            for held in &documents {
+            for held in &places {
                 for recipient in held.pending_for(&owing) {
                     if !pending.contains(&recipient) {
                         pending.push(recipient);
@@ -651,7 +649,7 @@ impl Engine {
                     and_list(pending)
                 ));
             }
-            let removed = documents
+            let removed = places
                 .iter()
                 .filter(|held| {
                     let removed = self.remove_place(&held.place.id);
@@ -815,14 +813,9 @@ impl Engine {
     /// when, where one is not yet applied.
     pub fn answer_decision(&self, place: &PlaceId, region: &str, answer: &str, by: &str) -> Answer {
         self.settle_attended();
-        let Some(read) = self.held(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
-        };
-        let given = match crate::machine::requests::answer(&read, region, answer, by) {
-            Ok(given) => given,
-            Err(crate::Refused(why)) => return Answer::refused(why),
-        };
-        if let Err(why) = self.commit_whole_request(place, given) {
+        if let Err(why) = self.commit_whole_request(place, |read| {
+            crate::machine::requests::answer(read, region, answer, by).map(Some)
+        }) {
             return Answer::refused(why);
         }
         self.acted(Act::Decide, place)

@@ -520,6 +520,10 @@ pub struct Lanes {
     host: Arc<RwLock<()>>,
     tasks: TaskTracker,
     stop: CancellationToken,
+    /// How many items the places' tasks have run, each of which may have
+    /// ended an effect, and effects run to nothing, so a command awaiting
+    /// an effect reads its answer again as each may have ended.
+    ended: Arc<tokio::sync::watch::Sender<u64>>,
 }
 
 impl Lanes {
@@ -532,7 +536,14 @@ impl Lanes {
             host: Arc::new(RwLock::new(())),
             tasks,
             stop,
+            ended: Arc::new(tokio::sync::watch::channel(0).0),
         }
+    }
+
+    /// Tells of each item a place's task has run, a conclusion among them,
+    /// and each effect run to nothing where it was no longer open.
+    pub fn ends(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.ended.subscribe()
     }
 
     /// The inbox of the place's task, its task started where none runs.
@@ -568,6 +579,7 @@ impl Lanes {
             self.host.clone(),
             self.tasks.clone(),
             self.stop.child_token(),
+            self.ended.clone(),
         ));
         (inbox, changed)
     }
@@ -698,8 +710,10 @@ async fn run_lane(
     host: Arc<RwLock<()>>,
     tasks: TaskTracker,
     stop: CancellationToken,
+    ended: Arc<tokio::sync::watch::Sender<u64>>,
 ) {
     let running = Arc::new(std::sync::Mutex::new(BTreeSet::<String>::new()));
+    let end = move || ended.send_modify(|count| *count = count.wrapping_add(1));
     loop {
         let taken = tokio::select! {
             _ = stop.cancelled() => break,
@@ -751,8 +765,13 @@ async fn run_lane(
                         if !fresh {
                             continue;
                         }
-                        let (machine, at, me, running) =
-                            (machine.clone(), place.clone(), me.clone(), running.clone());
+                        let (machine, at, me, running, end) = (
+                            machine.clone(),
+                            place.clone(),
+                            me.clone(),
+                            running.clone(),
+                            end.clone(),
+                        );
                         // Each effect's task holds a child of the place's token,
                         // so a stop ends it without waiting on its blocking call,
                         // which a restart runs again
@@ -776,6 +795,7 @@ async fn run_lane(
                                         .lock()
                                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                                         .remove(&key);
+                                    end();
                                 }
                             }
                         });
@@ -799,6 +819,9 @@ async fn run_lane(
             _ = stop.cancelled() => break,
             () = item => {}
         }
+        // Any item may have ended an effect: a conclusion, or an act or a
+        // hook that concluded one in the task.
+        end();
     }
 }
 
@@ -908,110 +931,130 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         let mut interrupt = signal(SignalKind::interrupt())
             .map_err(|error| format!("listening for SIGINT: {error}"))?;
         let stop = CancellationToken::new();
-        let tasks = TaskTracker::new();
-        let store_id = flume_core::drive::store_id_of(flume_core::drive::LOCAL_DRIVE);
-        let opened =
-            crate::profiles::drive_store(&state, &store_id, &tasks, stop.child_token()).await;
-        let (drive, changes) = match opened {
-            Ok(opened) => opened,
-            Err(why) => {
-                stop.cancel();
-                tasks.close();
-                tasks.wait().await;
-                return Err(format!("flume's store does not open: {why}"));
-            }
-        };
-        let listener = match crate::served::bind(&socket) {
-            Ok(listener) => listener,
-            Err(why) => {
-                drop(drive);
-                stop.cancel();
-                tasks.close();
-                tasks.wait().await;
-                return Err(why);
-            }
-        };
-        let say: Say = Arc::new(|words| eprintln!("flume host: {words}"));
-        say(&format!(
-            "flume {} leads flume's store {store_id}, keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status and each command's act on {}",
-            crate::VERSION,
-            socket.display()
-        ));
-        let (changed, following) = watch::channel(0u64);
-        let _events = crate::served::watch_state(&state, changed.clone())
-            .map_err(|words| say(&format!("{words}; status is read again only after a settle")))
-            .ok();
-        // Each engine makes another place in that place's own task.
-        let in_task = InTask::new();
-        // The cores built for flume host's calls share their reading of the
-        // host's deliveries, so a settle reads them whole again only once
-        // another wrote them.
-        let read = flume_core::DeliveriesRead::default();
-        let core: Core = {
-            let drive = drive.clone();
-            let in_task = in_task.clone();
-            Arc::new(move || {
-                build(drive.clone()).map(|core| {
-                    core.with_deliveries_read(read.clone())
-                        .with_elsewhere(in_task.clone())
-                })
-            })
-        };
-        let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
-        let lanes = Arc::new(Lanes::new(
-            machine.clone(),
-            tasks.clone(),
-            stop.child_token(),
-        ));
-        in_task.bind(&core, &lanes);
-        tasks.spawn(follow(
-            changes,
-            lanes.clone(),
-            machine.clone(),
-            changed.clone(),
-            stop.clone(),
-        ));
-        // An effect a restart left open runs again at once.
-        wake_opened(&lanes, machine).await;
-        tasks.spawn(crate::served::serve(
-            listener,
-            Arc::new(crate::served::CoreReads::new(
-                core.clone(),
-                lanes.clone(),
-                drive.clone(),
-            )),
-            following,
-            stop.clone(),
-            say.clone(),
-        ));
-        drop(drive);
         let stopping = stop.clone();
-        let watch = Watch::new(core, lanes, every, say.clone());
-        let running = run(
-            &watch,
-            queue,
-            Duration::from_secs(every),
-            changed,
-            stop.clone(),
-            say.clone(),
-        );
+        let running = hosting(build, queue, every, &state, &socket, stop);
         tokio::pin!(running);
         tokio::select! {
-            _ = &mut running => {}
-            _ = terminate.recv() => { stopping.cancel(); running.await; }
-            _ = interrupt.recv() => { stopping.cancel(); running.await; }
+            ran = &mut running => ran,
+            _ = terminate.recv() => { stopping.cancel(); running.await }
+            _ = interrupt.recv() => { stopping.cancel(); running.await }
         }
-        stop.cancel();
-        tasks.close();
-        tasks.wait().await;
-        say("stopped");
-        Ok(())
     });
     // A blocking call an act or an effect still runs is not waited on for
     // longer than this: a restart runs it again.
     runtime.shutdown_timeout(STOP_WITHIN);
     let _ = std::fs::remove_file(&socket);
     ran
+}
+
+/// flume host over flume's store in the state folder `state`, serving on
+/// `socket`, until `stop` is cancelled: the store opened, each place's
+/// task, the store's subscription, the wake of each place with a side
+/// effect open, the socket's server and the watch with `every` as its
+/// bound; the words that kept it from running otherwise.
+pub async fn hosting<Q: Subscribes>(
+    build: Build,
+    queue: Q,
+    every: Seconds,
+    state: &std::path::Path,
+    socket: &std::path::Path,
+    stop: CancellationToken,
+) -> Result<(), String> {
+    let tasks = TaskTracker::new();
+    let store_id = flume_core::drive::store_id_of(flume_core::drive::LOCAL_DRIVE);
+    let opened = crate::profiles::drive_store(state, &store_id, &tasks, stop.child_token()).await;
+    let (drive, changes) = match opened {
+        Ok(opened) => opened,
+        Err(why) => {
+            stop.cancel();
+            tasks.close();
+            tasks.wait().await;
+            return Err(format!("flume's store does not open: {why}"));
+        }
+    };
+    let listener = match crate::served::bind(socket) {
+        Ok(listener) => listener,
+        Err(why) => {
+            drop(drive);
+            stop.cancel();
+            tasks.close();
+            tasks.wait().await;
+            return Err(why);
+        }
+    };
+    let say: Say = Arc::new(|words| eprintln!("flume host: {words}"));
+    say(&format!(
+        "flume {} leads flume's store {store_id}, keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status and each command's act on {}",
+        crate::VERSION,
+        socket.display()
+    ));
+    let (changed, following) = watch::channel(0u64);
+    let _events = crate::served::watch_state(state, changed.clone())
+        .map_err(|words| {
+            say(&format!(
+                "{words}; status is read again only after a settle"
+            ))
+        })
+        .ok();
+    // Each engine makes another place in that place's own task.
+    let in_task = InTask::new();
+    // The cores built for flume host's calls share their reading of the
+    // host's deliveries, so a settle reads them whole again only once
+    // another wrote them.
+    let read = flume_core::DeliveriesRead::default();
+    let core: Core = {
+        let drive = drive.clone();
+        let in_task = in_task.clone();
+        Arc::new(move || {
+            build(drive.clone()).map(|core| {
+                core.with_deliveries_read(read.clone())
+                    .with_elsewhere(in_task.clone())
+            })
+        })
+    };
+    let machine: Arc<dyn Machine> = Arc::new(CoreMachine(core.clone()));
+    let lanes = Arc::new(Lanes::new(
+        machine.clone(),
+        tasks.clone(),
+        stop.child_token(),
+    ));
+    in_task.bind(&core, &lanes);
+    tasks.spawn(follow(
+        changes,
+        lanes.clone(),
+        machine.clone(),
+        changed.clone(),
+        stop.clone(),
+    ));
+    // An effect a restart left open runs again at once.
+    wake_opened(&lanes, machine).await;
+    tasks.spawn(crate::served::serve(
+        listener,
+        Arc::new(crate::served::CoreReads::new(
+            core.clone(),
+            lanes.clone(),
+            drive.clone(),
+        )),
+        following,
+        stop.clone(),
+        say.clone(),
+    ));
+    drop(drive);
+    let watch = Watch::new(core, lanes, every, say.clone());
+    run(
+        &watch,
+        queue,
+        Duration::from_secs(every),
+        changed,
+        stop.clone(),
+        say.clone(),
+    )
+    .await;
+    stop.cancel();
+    tasks.close();
+    tasks.wait().await;
+    say("stopped");
+    Ok(())
 }
 
 /// How long flume host waits, once stopped, for the blocking calls its

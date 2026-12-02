@@ -32,7 +32,7 @@ pub(crate) enum Pending {
     Making,
     /// Its work is over, and it is not yet tidied away.
     Over,
-    /// Its document, kept once tidied for its ends, is to be written again
+    /// Its state, kept once tidied for its ends, is to be written again
     /// or let go: the recipients its ends stand pending for differ from
     /// those it holds, or none are (62).
     Kept,

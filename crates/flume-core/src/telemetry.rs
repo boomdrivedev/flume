@@ -95,7 +95,7 @@ impl crate::Engine {
 
     /// Hands on the host's reading at a settle of every place: the places
     /// standing, counted by kind, state in the list's words and whom they
-    /// wait on, a tidied place's kept document none of them; and each
+    /// wait on, a tidied place's kept state none of them; and each
     /// stream's agents running and room, as status reads the room (220,
     /// 121, 208).
     pub(crate) fn read_host(&self) {

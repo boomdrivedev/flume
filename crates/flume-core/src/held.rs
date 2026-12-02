@@ -352,14 +352,15 @@ impl Engine {
         self.commit_facts(&read, vec![commit]).map(|_| ())
     }
 
-    /// Commits the request `commit` of the place, the whole of its act: the
+    /// Commits the request of the place that is the whole of its act: the
     /// asked request's event, which the machine decided before the act,
-    /// where it waits, else `commit`; nothing where the place holds the
-    /// asked request's id already.
+    /// where it waits; else the event `decide` gives from the place's
+    /// state, none, or its refusal. Nothing is decided twice, and nothing
+    /// is committed where the place holds the asked request's id already.
     pub(crate) fn commit_whole_request(
         &self,
         place: &PlaceId,
-        commit: Commit,
+        decide: impl FnOnce(&HeldState) -> Result<Option<Commit>, crate::Refused>,
     ) -> Result<(), String> {
         let read = self
             .held(place)
@@ -367,7 +368,11 @@ impl Engine {
         if read.store_id().is_some_and(|id| self.pends(id)) {
             return self.commit_facts(&read, vec![]).map(|_| ());
         }
-        self.commit_request(place, commit)
+        match decide(&read) {
+            Err(crate::Refused(why)) => Err(why),
+            Ok(None) => Ok(()),
+            Ok(Some(commit)) => self.commit_request(place, commit),
+        }
     }
 
     /// Keeps `event`, the asked request's of the place `id`, for the act's
@@ -913,7 +918,6 @@ pub(crate) fn stall_facts(
         waiting: waiting.on.move_words(),
         answerer: answerer(held),
         stop_short: stop_short_waited(held, &waiting.on).map(Box::new),
-        answerer_read: true,
         lapsed: lapsed.clone(),
     };
     // The stall's own end, as this settle read it; one of its key that

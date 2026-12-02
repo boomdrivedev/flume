@@ -1,6 +1,6 @@
 //! flume's list (200; core.52): a line for each place on the host under
 //! its repository, a place that landed or was dropped only where every
-//! place is asked, a tidied one whose document stays among them then, and
+//! place is asked, a tidied one whose state stays among them then, and
 //! a line for each stream the host declares. A place's line is read
 //! from its held state and its live agent's asking mark alone, in the
 //! words its own line gives it (56, 139; core.14); a stream's from the
@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 
 impl Engine {
     /// Each place's line, by repository, then by `<kind>--<name>`, then
-    /// in the order the store gives their documents, a place that landed
+    /// in the order the store gives their states, a place that landed
     /// or was dropped left out unless `every` place is asked (63, 200);
     /// and every declared stream's line, `default` among them, by
     /// priority and then by name, as status gives the streams (70, 143,
@@ -169,7 +169,7 @@ impl Engine {
 }
 
 /// The places by repository, then by `<kind>--<name>`, a place's
-/// documents in the order the store gave them, since the sort is stable
+/// states in the order the store gave them, since the sort is stable
 /// (62, 200).
 fn order(places: &mut [Listed]) {
     places.sort_by(|a, b| {
@@ -227,8 +227,8 @@ pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) 
 /// What keeps a place whose work is over, in a word, from its phase:
 /// the step its teardown failed at by the teardown's own name for it,
 /// what it holds, its live agent or its unread state; `being tidied` once
-/// removed with its branch and document still to go, and `tidied` for a
-/// document kept for its ends; nothing for a place whose tidy has not run
+/// removed with its branch and state still to go, and `tidied` for a
+/// state kept for its ends; nothing for a place whose tidy has not run
 /// or whose work is not over. The teardown's words and what the holds
 /// name are status's (62, 64 to 66, 68).
 fn kept_words(phase: &Phase) -> Option<String> {

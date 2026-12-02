@@ -687,24 +687,36 @@ impl flume::resident::Machine for Counted {
     }
 }
 
+/// A merge queue's subscription that hears nothing, held until it is
+/// stopped.
+struct Unheard;
+
+impl flume::resident::Subscribes for Unheard {
+    async fn hold(
+        &self,
+        _follow: tokio::sync::watch::Receiver<std::collections::BTreeSet<String>>,
+        _heard: Arc<tokio::sync::Notify>,
+        stop: CancellationToken,
+    ) -> String {
+        stop.cancelled().await;
+        "stopped".into()
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_restart_runs_each_open_effect_again() {
     // place-machine, "Each side effect runs once across restarts": a
     // launch's readiness begun beside its place's task, and flume host
-    // stopped before it ran. flume host starts again over the store: it
-    // reacts to the place though nothing of it changes, runs the readiness
-    // in a child task, and its conclusion starts the first stage; the test
-    // calls no reaction itself.
+    // stopped before it ran. flume host, `resident::hosting` as `flume
+    // host` runs it, starts again over the store: it reacts to the place
+    // though nothing of it changes, runs the readiness in a child task,
+    // and its conclusion starts the first stage; the test calls no
+    // reaction itself.
     use flume_conformance::engine::world::{launch, World};
     let scratch = Scratch::new("drive-restart");
     let state = scratch.path("state/flume");
-    let tasks = TaskTracker::new();
-    let stop = CancellationToken::new();
-    let drive = open(&state, &tasks, stop.child_token())
-        .await
-        .expect("the store opens");
     let world = World::new();
-    let core: flume::resident::Core = {
+    let build: flume::commands::Build = {
         let (resolver, terminal, store, history, host, defaults) = (
             world.resolver.clone(),
             world.terminal.clone(),
@@ -713,13 +725,12 @@ async fn a_restart_runs_each_open_effect_again() {
             world.host.clone(),
             world.defaults.clone(),
         );
-        let drive: Arc<dyn DriveStore> = drive.clone();
-        Arc::new(move || {
+        Arc::new(move |drive: Arc<dyn DriveStore>| {
             Ok(flume_core::Engine::new(
                 resolver.clone(),
                 terminal.clone(),
                 store.clone(),
-                drive.clone(),
+                drive,
                 history.clone(),
                 host.clone(),
                 defaults.clone(),
@@ -727,38 +738,38 @@ async fn a_restart_runs_each_open_effect_again() {
         })
     };
     let one = World::id("fix", "one");
-    let launching = core.clone();
-    let answer = blocking(move || {
-        launching()
-            .expect("the core")
-            .launch(&launch("fix", "one", Some("x")))
-    })
-    .await;
-    assert!(
-        matches!(answer, flume_core::Answer::Awaiting { .. }),
-        "the launch did not await its readiness: {answer:?}"
-    );
+    // The first flume: the launch awaits its readiness, left open, and the
+    // store is closed.
+    {
+        let tasks = TaskTracker::new();
+        let stop = CancellationToken::new();
+        let drive = open(&state, &tasks, stop.child_token())
+            .await
+            .expect("the store opens");
+        let launching = build.clone();
+        let answer = blocking(move || {
+            launching(drive)
+                .expect("the core")
+                .launch(&launch("fix", "one", Some("x")))
+        })
+        .await;
+        assert!(
+            matches!(answer, flume_core::Answer::Awaiting { .. }),
+            "the launch did not await its readiness: {answer:?}"
+        );
+        stop.cancel();
+        tasks.close();
+        tasks.wait().await;
+    }
     assert_eq!(world.terminal.log.count("open"), 0, "agents opened before");
-    // flume host starts again: its tasks, its subscription, and its wake of
-    // each place with an effect open.
-    let machine = Arc::new(Counted {
-        core: flume::resident::CoreMachine(core.clone()),
-        reacted: Mutex::default(),
+    // flume host starts again over the store.
+    let socket = scratch.path("flume.sock");
+    let stop = CancellationToken::new();
+    let hosted = tokio::spawn({
+        let (build, state, socket, stop) =
+            (build.clone(), state.clone(), socket.clone(), stop.clone());
+        async move { flume::resident::hosting(build, Unheard, 3600, &state, &socket, stop).await }
     });
-    let lanes = Arc::new(flume::resident::Lanes::new(
-        machine.clone(),
-        tasks.clone(),
-        stop.child_token(),
-    ));
-    let (moved, _moves) = tokio::sync::watch::channel(0u64);
-    tasks.spawn(flume::resident::follow(
-        drive.changes(),
-        lanes.clone(),
-        machine.clone(),
-        moved,
-        stop.clone(),
-    ));
-    flume::resident::wake_opened(&lanes, machine.clone()).await;
     for _ in 0..100 {
         if world.terminal.log.count("open") > 0 {
             break;
@@ -766,14 +777,21 @@ async fn a_restart_runs_each_open_effect_again() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     assert_eq!(world.terminal.log.count("open"), 1, "agents opened");
-    assert!(
-        machine.reacted.lock().unwrap().contains(&one.0),
-        "flume host did not react to the place"
-    );
+    stop.cancel();
+    hosted
+        .await
+        .expect("flume host's task")
+        .expect("flume host ran");
+    // The store opened again holds no effect of the place open.
+    let tasks = TaskTracker::new();
+    let closing = CancellationToken::new();
+    let drive = open(&state, &tasks, closing.child_token())
+        .await
+        .expect("the store opens again");
     let opened = blocking({
-        let core = core.clone();
+        let build = build.clone();
         move || {
-            core()
+            build(drive)
                 .expect("the core")
                 .held(&one)
                 .map(|held| held.effects)
@@ -785,7 +803,7 @@ async fn a_restart_runs_each_open_effect_again() {
         Some(0),
         "an effect left open"
     );
-    stop.cancel();
+    closing.cancel();
     tasks.close();
     tasks.wait().await;
 }

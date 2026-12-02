@@ -114,11 +114,11 @@ impl Engine {
             ended: None,
         };
         self.keep_watch(watched.clone());
-        let documents = self.read_every();
+        let every = self.read_every();
         let owing = self.owing();
         let now = self.host.now();
         let (mut places, mut unread) = (vec![], vec![]);
-        for read in documents {
+        for read in every {
             if pending(&read, &owing, now).is_some() {
                 places.push(read.place.id);
             } else if waits_on_a_wake(&read, &owing) {
@@ -281,13 +281,13 @@ impl Engine {
             .is_some_and(|watched| watched.kept(self.host.now(), |by| self.host.alive(by)))
     }
 
-    /// Settles the places where something is pending: every document read
-    /// once, the host's deliveries once and the clock once, each place
+    /// Settles the places where something is pending: every place's state
+    /// read once, the host's deliveries once and the clock once, each place
     /// where something is pending settled as [`Engine::settle_place`]
     /// settles it, reading nothing of any other, neither its merge queue,
     /// its terminal nor its agent; then the stages waiting for room the
     /// host now has started, whether or not a place was pending, every
-    /// done delivery whose place has no document let go of, and the host's
+    /// done delivery whose place has no state let go of, and the host's
     /// own steps of [`Engine::settle_host`], which read only the host's
     /// deliveries and the recipients a delivery is pending for; and last
     /// the wake step of each place it did not read whose end stands
@@ -296,11 +296,11 @@ impl Engine {
     /// settled and what its tidies did (43, 62, 70, 119, 132, 208, 214,
     /// 225; core.62).
     pub(crate) fn settle_pending(&self) -> (Vec<PlaceId>, Tidied) {
-        let documents = self.read_every();
+        let every = self.read_every();
         let owing = self.owing();
         let now = self.host.now();
         let (mut places, mut unread) = (vec![], vec![]);
-        for read in documents {
+        for read in every {
             if pending(&read, &owing, now).is_some() {
                 places.push(read.place.id);
             } else if waits_on_a_wake(&read, &owing) {

@@ -342,7 +342,7 @@ impl Engine {
 }
 
 impl Engine {
-    /// Every place's held state on the host, tidied documents among them.
+    /// Every place's held state on the host, tidied places' among them.
     fn every_held(&self) -> Vec<HeldState> {
         self.read_every().into_iter().collect()
     }

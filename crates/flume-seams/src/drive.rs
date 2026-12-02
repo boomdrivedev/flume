@@ -5,7 +5,7 @@
 
 use crate::HeldState;
 
-pub use flume_events::Event;
+pub use flume_events::{v1, Event};
 
 /// The drive store seam, the host's and no repository's, as the store seam
 /// is: one profile on every host, which flume host alone opens

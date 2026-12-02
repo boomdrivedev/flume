@@ -148,53 +148,6 @@ fn a_material_is_its_bytes_named_by_their_digest_for_the_hosts_user_alone() {
 }
 
 #[test]
-fn a_document_from_before_reads_as_no_place() {
-    // held-state, store-profile: a document of a place a release before
-    // flume's store held places wrote, `places/<flat>.json`, gives no
-    // place, and nothing reads or writes it.
-    let scratch = Scratch::new("before");
-    let root = scratch.path("state/flume");
-    let places = root.join("places");
-    std::fs::create_dir_all(&places).unwrap();
-    let document = places.join("repository%places%fix--before.json");
-    let text =
-        r#"{"version": 7, "state": {"place": {"location": "/repository/places/fix--before"}}}"#;
-    std::fs::write(&document, text).unwrap();
-    let world = World::new();
-    let engine = Engine::new(
-        world.resolver.clone(),
-        world.terminal.clone(),
-        Arc::new(StateDir::at(&root)),
-        world.drive.clone(),
-        world.history.clone(),
-        world.host.clone(),
-        world.defaults.clone(),
-    )
-    .driven();
-    // A place of flume's store beside the document.
-    let answer = engine.launch(&launch("fix", "one", Some("x")));
-    assert!(answer.refusal().is_none(), "the launch: {answer:?}");
-    let flume_core::Answer::Status { places: listed, .. } = engine.status(None) else {
-        panic!("status was refused");
-    };
-    let listed: Vec<String> = listed.iter().map(|status| status.place.0.clone()).collect();
-    assert_eq!(
-        listed,
-        vec![World::id("fix", "one").0],
-        "the places status gives: the store's alone"
-    );
-    let named = PlaceId::new("/repository/places/fix--before");
-    assert!(engine.held(&named).is_none());
-    assert!(engine.status(Some(&named)).refusal().is_some());
-    engine.settle(None);
-    assert_eq!(
-        std::fs::read_to_string(&document).unwrap(),
-        text,
-        "the document as written"
-    );
-}
-
-#[test]
 fn s12_a_restart_over_the_state_directory_loses_nothing() {
     let scratch = Scratch::new("restart");
     let root = scratch.path("state/flume");

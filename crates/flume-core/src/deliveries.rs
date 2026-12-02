@@ -328,16 +328,16 @@ impl Engine {
     }
 
     /// Records, through weir's `record`, the delivery of each end of
-    /// `documents` that has a recipient and no record: under its key, its
+    /// `places` that has a recipient and no record: under its key, its
     /// readers the end's recipients, its message the end's notice as the
-    /// document stands but the way to confirm it, which each notice adds
+    /// place's state stands but the way to confirm it, which each notice adds
     /// for its recipient ([`crate::ends::notice_to`]), at the time the end
     /// was read, expiring the host's span after it. An end with no
     /// recipient records none, and an end whose key is held records nothing
     /// again, so recording again is the same act. It commits nothing of a
     /// place. flume's log names each delivery this write recorded, its
     /// place, its readers and its expiry.
-    pub(crate) fn record_deliveries(&self, documents: &[HeldState]) {
+    pub(crate) fn record_deliveries(&self, places: &[HeldState]) {
         struct Wanted {
             place: PlaceId,
             key: String,
@@ -345,7 +345,7 @@ impl Engine {
             readers: Vec<String>,
             at: String,
         }
-        let wanted: Vec<Wanted> = documents
+        let wanted: Vec<Wanted> = places
             .iter()
             .flat_map(|held| {
                 held.ends.iter().filter_map(move |end| {
@@ -429,19 +429,19 @@ impl Engine {
         drop(records);
     }
 
-    /// The documents, each holding a token, and every end of them with a
+    /// The places, each holding a token, and every end of them with a
     /// recipient recorded as a delivery, as a settle, a wait or an inbox
     /// reads them before it reads what is owed (43; design 3).
-    pub(crate) fn recorded(&self, documents: Vec<HeldState>) -> Vec<HeldState> {
-        let documents: Vec<HeldState> = documents
+    pub(crate) fn recorded(&self, places: Vec<HeldState>) -> Vec<HeldState> {
+        let places: Vec<HeldState> = places
             .into_iter()
             .filter_map(|held| match held.place.token {
                 Some(_) => Some(held),
                 None => self.with_token(&held.place.id),
             })
             .collect();
-        self.record_deliveries(&documents);
-        documents
+        self.record_deliveries(&places);
+        places
             .into_iter()
             .filter_map(|held| self.held(&held.place.id))
             .collect()
@@ -621,8 +621,8 @@ impl Engine {
         }
     }
 
-    /// Lets go of the deliveries of every end of `held`, a document that
-    /// was removed, each that is done (62; weir 107).
+    /// Lets go of the deliveries of every end of `held`, a place's state
+    /// that was removed, each that is done (62; weir 107).
     pub(crate) fn let_go_of(&self, held: &HeldState) {
         let keys: Vec<String> = held
             .ends
@@ -630,20 +630,20 @@ impl Engine {
             .filter_map(|end| held.place.delivery_key(&end.of))
             .collect();
         if !keys.is_empty() {
-            let why = format!("the document {} was removed", held.place.id);
+            let why = format!("the place {} was removed", held.place.id);
             self.let_go_where(|key| keys.iter().any(|held| held == key), &why);
         }
     }
 
-    /// Lets go of every done delivery whose place has no document on the
+    /// Lets go of every done delivery whose place has no state on the
     /// host, as after a removal whose let-go did not land (62; weir 107).
-    /// A place's document is gone only where two reads of every place,
+    /// A place's state is gone only where two reads of every place,
     /// the second begun once the first ended, both lack it: a tidy writes
-    /// the document it keeps before it removes the place's own, so a read
-    /// that listed the documents before the one kept was written and read
+    /// the state it keeps before it removes the place's own, so a read
+    /// that listed the places before the one kept was written and read
     /// the place's own once it was removed lacks the place, and the read
     /// after it holds the one kept. So no delivery of a place whose
-    /// document stands is let go of, and status never falls back to
+    /// state stands is let go of, and status never falls back to
     /// reading one of its ends owed again (43, 62; weir 107, I9).
     pub(crate) fn let_go_of_the_gone(&self) {
         let standing = || -> Vec<String> {
@@ -666,7 +666,7 @@ impl Engine {
                 };
                 !stands(&first) && !stands(second.get_or_insert_with(standing))
             },
-            "no document of its place stands",
+            "no state of its place stands",
         );
     }
 

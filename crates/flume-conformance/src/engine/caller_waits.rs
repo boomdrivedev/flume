@@ -726,7 +726,6 @@ fn stalled_after_five_minutes(_: &()) -> Outcome {
                 key: construct_short_key(),
                 addressee: None,
             })),
-            answerer_read: true,
             lapsed: None,
         },
         "the stall"

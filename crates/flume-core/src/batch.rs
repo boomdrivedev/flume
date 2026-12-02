@@ -7,7 +7,7 @@
 //! the items joined by one blank line. It is handed only while the
 //! recipient's session reads waiting, never working, asking or unknown:
 //! claimed whole beside the host's deliveries in one write at the version
-//! read, the document read again and each item another way handed to the
+//! read, the place's state read again and each item another way handed to the
 //! recipient meanwhile dropped, sent by the terminal's `send_to`, and, on
 //! the send's answer, each item's hand-over added, by `notice` for an end
 //! and by `message` for a message, at the claim's time, and the claims
@@ -132,10 +132,10 @@ pub(crate) struct StartBatch {
     pub words: String,
 }
 
-/// The stage's state and the start of `documents` whose identity is
+/// The stage's state and the start of `places` whose identity is
 /// `identity`, as a claim names it.
-fn start_of<'a>(documents: &'a [HeldState], identity: &str) -> Option<(StageState, &'a StartHeld)> {
-    documents.iter().find_map(|held| {
+fn start_of<'a>(places: &'a [HeldState], identity: &str) -> Option<(StageState, &'a StartHeld)> {
+    places.iter().find_map(|held| {
         held.stages.iter().find_map(|stage| {
             stage
                 .start
@@ -151,8 +151,8 @@ impl Engine {
     /// prompt carries it, every start's claims settled first; none where
     /// nothing is pending at the address (214; design 9).
     pub(crate) fn claim_for_start(&self, address: &str, identity: &Identity) -> Option<StartBatch> {
-        let documents = self.documents();
-        self.settle_start_claims(&documents);
+        let places = self.read_every();
+        self.settle_start_claims(&places);
         let items = self.claim_batch(address, self.host.now(), Some(identity.to_string()))?;
         Some(StartBatch {
             identity: identity.clone(),
@@ -177,11 +177,6 @@ impl Engine {
         }
     }
 
-    /// Every place flume's store holds, as one read gives them.
-    fn documents(&self) -> Vec<HeldState> {
-        self.read_every().into_iter().collect()
-    }
-
     /// Settles each claim a start of a role's run holds for its prompt:
     /// recorded handed, at its receipt, once the start's prompt is read
     /// received, by `notice` for an end and by `message` for a message;
@@ -190,7 +185,7 @@ impl Engine {
     /// begun or ended before its prompt was received, so the next start
     /// or the next wait takes them; each in one write (37, 38, 43, 214;
     /// record 0058; design 9).
-    fn settle_start_claims(&self, documents: &[HeldState]) {
+    fn settle_start_claims(&self, places: &[HeldState]) {
         let mut refused: Vec<String> = vec![];
         let written = self.rewrite_deliveries_whole(|records, claims| {
             refused.clear();
@@ -204,7 +199,7 @@ impl Engine {
                     next.push(claim.clone());
                     continue;
                 };
-                match start_of(documents, start) {
+                match start_of(places, start) {
                     Some((_, start)) if start.prompt.received_at.is_some() => {
                         let by = if is_message_key(&claim.key) {
                             DeliveredBy::Message
@@ -251,7 +246,7 @@ impl Engine {
             .map(|whole| whole.claims.iter().any(|claim| claim.start.is_some()))
             .unwrap_or(false);
         if any {
-            self.settle_start_claims(&self.documents());
+            self.settle_start_claims(&self.read_every());
         }
     }
 
@@ -689,7 +684,7 @@ impl Engine {
     /// settle hands it nothing by the terminal (214, 215; design 6).
     fn takes_itself(&self, recipient: &str) -> bool {
         is_address(recipient)
-            && self.documents().iter().any(|held| {
+            && self.read_every().iter().any(|held| {
                 held.role.as_deref() == Some(recipient)
                     && !matches!(held.phase, Phase::Tidied { .. })
                     && held.live_start().is_some_and(|(_, start)| {

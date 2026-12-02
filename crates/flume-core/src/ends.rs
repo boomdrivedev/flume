@@ -234,7 +234,7 @@ impl Engine {
     /// them: its live place, else those kept tidied for it,
     /// `<location>@<at>` naming one; none where flume's store holds none
     /// under the name.
-    pub(crate) fn documents_of(&self, id: &PlaceId) -> Vec<HeldState> {
+    pub(crate) fn held_named(&self, id: &PlaceId) -> Vec<HeldState> {
         if let Some(read) = self.held(id) {
             return vec![read];
         }
