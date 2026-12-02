@@ -461,7 +461,11 @@ impl Engine {
                     let tidied = self.tidied_of(place).pop()?;
                     self.held(&tidied)
                 };
-                self.held(place).or_else(tidied)
+                // A place removed since its request was asked is found by
+                // the request's id in its events.
+                self.held(place)
+                    .or_else(tidied)
+                    .or_else(|| self.holding(&asked.id))
             }
             None if matches!(asked.request, Request::Launch(_) | Request::Needs { .. }) => {
                 self.holding(&asked.id)
@@ -578,20 +582,55 @@ impl Engine {
 
     /// The answer of a request asked again of the place `state`, whose
     /// events hold its id or whose transition is taken: what its act
-    /// answered, the place as it stands now.
+    /// answered, read from the outcomes its events hold, with the place as
+    /// it stands now, or as it stood before its removal.
     fn answer_again(&self, request: &Request, state: &HeldState) -> Answer {
         match request {
             // A launch whose make failed was refused in its failure's words.
-            Request::Launch(_) => match state
+            Request::Launch(launch) => match state
                 .store_id()
                 .and_then(|id| self.first_failure_of(id, crate::effects::First::Make))
             {
                 Some(words) => Answer::refused(words),
-                None => self.launched(&state.place.id),
+                None => match self.held(&state.place.id) {
+                    Some(_) => self.launched(&state.place.id),
+                    None => {
+                        let mut removed = state.clone();
+                        if let Ok(location) = self.launch_location(launch) {
+                            removed.place.id = PlaceId::new(&location);
+                        }
+                        Answer::Launched {
+                            place: self.place_status(&removed),
+                        }
+                    }
+                },
             },
-            Request::Needs { .. } => self.acted(Act::Needs, &state.place.id),
+            Request::Needs { .. } => crate::agent_acts::stopped_short(&state.place.id),
+            // A drop, a done or a tidy is answered from its tidy's outcome,
+            // as the first was, the place tidied or removed since.
+            Request::Drop { place, .. } | Request::Done { place, .. } => self
+                .tidied_answer(place, state, request.act())
+                .unwrap_or_else(|| self.answer_of(request)),
+            Request::Tidy { place: Some(place) } => self
+                .tidied_answer(place, state, Act::Tidy)
+                .unwrap_or_else(|| self.answer_of(request)),
             _ => self.answer_of(request),
         }
+    }
+
+    /// The answer of the act `act` of the place `place`, `state` as its
+    /// events give it, read from the outcome of the last tidy its events
+    /// begin; none where none was begun or it runs.
+    fn tidied_answer(&self, place: &PlaceId, state: &HeldState, act: Act) -> Option<Answer> {
+        let store = state.store_id()?;
+        let events = self.drive.events(store).ok()?;
+        let tidy = events.iter().rev().find_map(|event| {
+            let effect = &event.json()["effect"];
+            (event.name() == "v1.EffectBegun" && effect["act"] == "tidy")
+                .then(|| effect["key"].as_str().map(str::to_string))
+                .flatten()
+        })?;
+        self.awaited_in(place, &tidy, act, Some(store))
     }
 
     /// The answer of a request as its place's state stands now: what its

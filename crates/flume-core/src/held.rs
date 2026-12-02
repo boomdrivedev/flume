@@ -170,18 +170,26 @@ impl Engine {
         every
     }
 
-    /// The place whose events hold the request `id`, a tidied one among
-    /// them, its materials read: the place a launch or a stop-short asked
-    /// again under its id was asked of; none where no place holds it.
+    /// The place whose events hold the request `id`, a removed place's
+    /// too: its state as the store's tables hold it, or, once it is
+    /// removed, as its events gave it before its removal.
     pub(crate) fn holding(&self, id: &str) -> Option<HeldState> {
-        let mut held = self
-            .drive
-            .places()
-            .ok()?
-            .into_iter()
-            .find(|held| held.holds_request(id))?;
+        let store = self.drive.asked(id).ok()??;
+        let mut held = match self.drive.place(&store).ok()? {
+            Some(held) => held,
+            None => {
+                let events = self.drive.events(&store).ok()?;
+                HeldState::of(
+                    events
+                        .iter()
+                        .take_while(|event| event.name() != "v1.PlaceRemoved"),
+                )?
+            }
+        };
         self.hydrate(&mut held);
-        held.place.id = place_id_of(&held);
+        if held.place.materials.is_read() {
+            held.place.id = place_id_of(&held);
+        }
         Some(held)
     }
 
@@ -718,9 +726,10 @@ impl Engine {
     /// committing nothing: where `undo` says its launch is undone, a
     /// standing role's checkouts made so far and what stands at its
     /// location removed by the place seam, with no teardown and no branch,
-    /// or another place's worktree and branch; then its own folder in
-    /// flume's store. Each is removed again, finding nothing, where a
-    /// restart runs it again.
+    /// or another place's worktree and branch. Each is removed again,
+    /// finding nothing, where a restart runs it again. The place's own
+    /// folder, whose materials name it, stays until its removal from the
+    /// tables, so a restart still finds the place while its removal runs.
     pub(crate) fn run_remove(&self, held: &HeldState, key: &str, undo: bool) -> Outcome {
         let place = &held.place;
         if undo && !base_place(&place.materials.kind) {
@@ -760,18 +769,14 @@ impl Engine {
                     .remove_branch(&place.materials.repository, &place.branch, &place.base);
             }
         }
-        if let Some(id) = held.store_id() {
-            if let Err(why) = self.store.remove(id) {
-                self.log(&format!("the folder of {} was kept: {why}", place.id));
-            }
-        }
         Outcome::of(key, Commit::of("v1.PlaceRemoved"))
     }
 
     /// Concludes the removal `outcome` of the place: `PlaceRemoved`,
-    /// naming it, committed alone, nothing of the place read after it, and
-    /// every record of its ends' deliveries let go of; or its failure
-    /// committed and logged, the place left as it stood.
+    /// naming it, committed alone, nothing of the place read after it;
+    /// then its own folder, which only flume's store reads, removed with
+    /// it, and every record of its ends' deliveries let go of; or its
+    /// failure committed and logged, the place left as it stood.
     pub(crate) fn conclude_removal(&self, place: &PlaceId, outcome: Outcome) -> bool {
         let Some(before) = self.held(place) else {
             return false;
@@ -800,6 +805,9 @@ impl Engine {
             .is_err()
         {
             return false;
+        }
+        if let Err(why) = self.store.remove(id) {
+            self.log(&format!("the folder of {place} was kept: {why}"));
         }
         self.let_go_of(&before);
         true

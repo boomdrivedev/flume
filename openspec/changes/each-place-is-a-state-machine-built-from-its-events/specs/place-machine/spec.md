@@ -53,7 +53,7 @@ A request that no transition of the place's state takes SHALL be refused, naming
 
 ### Requirement: Each request carries an id and is committed once
 
-Each request SHALL carry an id that its command makes. A request whose id the place's events already hold SHALL be answered as the first was and SHALL commit nothing.
+Each request SHALL carry an id that its command makes. A request whose id the place's events already hold, the place standing, tidied or removed, SHALL be answered as the first was, from the outcomes its events hold, and SHALL commit nothing.
 
 #### Scenario: One retry asked twice
 
@@ -64,6 +64,11 @@ Each request SHALL carry an id that its command makes. A request whose id the pl
 
 - **WHEN** one launch is asked of the core twice under one id over the fakes, and a launch whose make the fake place refuses is asked twice under another
 - **THEN** the first launch commits one request, the fake place makes one place and the two answers are equal; the second launch's two refusals are equal, and its place's events are the same after the second
+
+#### Scenario: Requests asked again once their place is removed
+
+- **WHEN** a drop removes a place over the fakes, and the drop and the place's launch are each asked again under their ids
+- **THEN** each commits nothing and makes nothing, the drop's two answers are equal, and the launch is answered launched
 
 #### Scenario: One stop-short asked twice
 

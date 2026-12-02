@@ -609,6 +609,9 @@ impl DriveStore for Mirror {
     fn events(&self, place: &str) -> Result<Vec<Event>, String> {
         self.drive.events(place)
     }
+    fn asked(&self, request: &str) -> Result<Option<String>, String> {
+        self.drive.asked(request)
+    }
 }
 
 #[tokio::test(start_paused = true)]

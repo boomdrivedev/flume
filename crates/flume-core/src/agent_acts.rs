@@ -138,7 +138,7 @@ impl Engine {
         }) {
             return Answer::refused(why);
         }
-        self.acted(Act::Needs, &id)
+        stopped_short(&id)
     }
 
     /// Whether the terminal the start opened its agent in hands a running
@@ -332,4 +332,16 @@ fn group_words(group: &GroupHeld, change: Option<&ChangeRead>, path: &str) -> St
     format!(
         "tasks ticked: every task of your task group, {named}, of the change {path} ticked, in a commit made since the stage started{left}"
     )
+}
+
+/// A stop-short's answer: taken, of the place `id`. It gives no status,
+/// so the stop-short asked again under its id is answered as the first
+/// was.
+pub(crate) fn stopped_short(id: &PlaceId) -> Answer {
+    Answer::Acted {
+        act: Act::Needs,
+        place: id.clone(),
+        status: None,
+        tidy: None,
+    }
 }

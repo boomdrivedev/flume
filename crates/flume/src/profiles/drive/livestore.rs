@@ -56,6 +56,7 @@ enum Ask {
     Places(oneshot::Sender<Result<Vec<HeldState>, String>>),
     At(String, oneshot::Sender<Result<Option<String>, String>>),
     Events(String, oneshot::Sender<Result<Vec<Event>, String>>),
+    Asked(String, oneshot::Sender<Result<Option<String>, String>>),
     Subscribe(mpsc::UnboundedSender<Vec<String>>),
     Close(oneshot::Sender<()>),
 }
@@ -181,6 +182,11 @@ impl DriveStore for LiveStoreDrive {
         self.ask(|answer| Ask::Events(place, answer))
     }
 
+    fn asked(&self, request: &str) -> Result<Option<String>, String> {
+        let request = request.to_string();
+        self.ask(|answer| Ask::Asked(request, answer))
+    }
+
     /// Holds each event to its version's JSON Schema, then commits them:
     /// an event that fails it refuses the commit whole, before the store
     /// is asked
@@ -220,6 +226,9 @@ async fn own(
             }
             Some(Ask::At(location, answer)) => {
                 let _ = answer.send(at(&store, &location));
+            }
+            Some(Ask::Asked(request, answer)) => {
+                let _ = answer.send(place_asked(&store, &request));
             }
             Some(Ask::Events(id, answer)) => {
                 let _ = answer.send(events(&store, &id));
@@ -1321,6 +1330,21 @@ fn at(store: &Store, location: &str) -> Result<Option<String>, String> {
 }
 
 /// Each event of the place `id`, in the order committed.
+/// The id of the place whose events hold the request `request`, a removed
+/// place's too, where one does.
+fn place_asked(store: &Store, request: &str) -> Result<Option<String>, String> {
+    Ok(rows(
+        store,
+        r#"select "place" from "events" where json_extract("args", '$.request') = ?
+           order by "global", "client" limit 1"#,
+        &[text(request)],
+    )?
+    .first()
+    .and_then(|row| row.get("place"))
+    .and_then(Value::as_str)
+    .map(str::to_string))
+}
+
 fn events(store: &Store, id: &str) -> Result<Vec<Event>, String> {
     rows(
         store,

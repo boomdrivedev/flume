@@ -34,4 +34,9 @@ pub trait DriveStore: Send + Sync {
     /// Each event of the place `place`, in the order committed, a removed
     /// place's too; or why the store cannot be read.
     fn events(&self, place: &str) -> Result<Vec<Event>, String>;
+
+    /// The id of the place whose events hold the request `request`, a
+    /// removed place's too, where one does; or why the store cannot be
+    /// read.
+    fn asked(&self, request: &str) -> Result<Option<String>, String>;
 }

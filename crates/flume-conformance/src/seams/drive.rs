@@ -133,6 +133,11 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             run: a_place_removed::<H>,
         },
         Scenario {
+            name: "drive store: a request found by its id, its place removed, and none for an id no event holds",
+            cites: &["102", "103"],
+            run: a_request_found_by_its_id::<H>,
+        },
+        Scenario {
             name: "drive store: a side effect open until its outcome",
             cites: &["74", "75", "103"],
             run: a_side_effect_open::<H>,
@@ -251,6 +256,28 @@ fn a_place_removed<H: DriveStoreHarness>(harness: &H) -> Outcome {
         events(&*store, PLACE)?,
         vec![launched(PLACE, None), removed(PLACE)],
         "the removed place's events, kept"
+    );
+    Ok(())
+}
+
+fn a_request_found_by_its_id<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let launch = launched(PLACE, None);
+    let request = launch.json()["request"]
+        .as_str()
+        .ok_or("the launch's request names no id")?
+        .to_string();
+    store.commit(&[launch])?;
+    store.commit(&[removed(PLACE)])?;
+    ensure_eq!(
+        store.asked(&request)?,
+        Some(PLACE.to_string()),
+        "the place whose events hold the request, removed"
+    );
+    ensure_eq!(
+        store.asked(&"f".repeat(32))?,
+        None,
+        "the place of a request no event holds"
     );
     Ok(())
 }

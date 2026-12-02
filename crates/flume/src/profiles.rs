@@ -116,6 +116,10 @@ pub mod drive {
         fn events(&self, _: &str) -> Result<Vec<flume_seams::Event>, String> {
             Ok(vec![])
         }
+
+        fn asked(&self, _: &str) -> Result<Option<String>, String> {
+            Ok(None)
+        }
     }
 }
 

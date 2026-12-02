@@ -379,6 +379,19 @@ impl DriveStore for FakeDriveStore {
         }
     }
 
+    fn asked(&self, request: &str) -> Result<Option<String>, String> {
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(state
+            .events
+            .iter()
+            .find(|event| event.json()["request"] == serde_json::json!(request))
+            .and_then(Event::place)
+            .map(str::to_string))
+    }
+
     fn place(&self, place: &str) -> Result<Option<HeldState>, String> {
         self.log.push(format!("place {place}"));
         let mut state = lock(&self.state);

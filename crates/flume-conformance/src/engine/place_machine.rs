@@ -66,6 +66,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: one_launch_asked_twice,
         },
         Scenario {
+            name: "place machine: a drop and the place's launch, each asked again under its id once the drop removed the place, commit nothing and make nothing, the drop answered as the first was and the launch launched",
+            cites: &[],
+            run: requests_asked_again_once_their_place_is_removed,
+        },
+        Scenario {
             name: "place machine: one stop-short asked twice under one id commits one stop-short and answers alike",
             cites: &["41", "49", "75"],
             run: one_stop_short_asked_twice,
@@ -999,6 +1004,45 @@ fn one_launch_asked_twice(_: &()) -> Outcome {
     Ok(())
 }
 
+fn requests_asked_again_once_their_place_is_removed(_: &()) -> Outcome {
+    let world = World::new();
+    let launching = asked(
+        16,
+        Request::Launch(Box::new(launch("fix", "one", Some("x")))),
+    );
+    launched(&world.engine.ask(&launching))?;
+    let id = World::id("fix", "one");
+    let store = world.store_id(&id);
+    let dropping = asked(
+        17,
+        Request::Drop {
+            place: id.clone(),
+            force: true,
+        },
+    );
+    let first = world.engine.ask(&dropping);
+    ensure!(first.refusal().is_none(), "the drop: {first:?}");
+    ensure!(world.held(&id).is_none(), "the place stands once dropped");
+    let before = world.drive.names(&store);
+    let makes = world.place.log.count("make");
+    let second = world.engine().ask(&dropping);
+    ensure_eq!(second, first, "the drop's two answers");
+    let again = world.engine().ask(&launching);
+    // Launched, its place named as it stands now, tidied.
+    ensure!(
+        matches!(&again, flume_core::Answer::Launched { place } if place.place.0.starts_with(&id.0)),
+        "the launch asked again once its place was removed: {again:?}"
+    );
+    ensure_eq!(
+        world.drive.names(&store),
+        before,
+        "the removed place's events"
+    );
+    ensure_eq!(world.place.log.count("make"), makes, "the makes");
+    ensure!(world.held(&id).is_none(), "a place launched again");
+    Ok(())
+}
+
 fn one_stop_short_asked_twice(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_begun(&world, "one")?;
@@ -1025,18 +1069,11 @@ fn one_stop_short_asked_twice(_: &()) -> Outcome {
     ensure!(first.refusal().is_none(), "the stop-short: {first:?}");
     let before = names(&world, &id);
     let second = world.engine().ask(&ask);
-    // Each answers the stop-short acted on the place, its status as it
-    // then stands.
-    let acted = |answer: &flume_core::Answer| match answer {
-        flume_core::Answer::Acted { act, place, .. } => Some((*act, place.clone())),
-        _ => None,
-    };
-    ensure_eq!(
-        acted(&second),
-        Some((flume_core::Act::Needs, id.clone())),
-        "the second answer"
+    ensure!(
+        matches!(&second, flume_core::Answer::Acted { act: flume_core::Act::Needs, place, .. } if *place == id),
+        "the second answer: {second:?}"
     );
-    ensure_eq!(acted(&first), acted(&second), "the two answers");
+    ensure_eq!(second, first, "the two answers");
     ensure_eq!(names(&world, &id), before, "the place's events");
     ensure_eq!(
         before
@@ -1554,8 +1591,8 @@ fn a_restart_while_a_launch_is_undone(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     launch_died(&world, &id);
     let store = world.store_id(&id);
-    // flume stops after the worktree, the branch and the folder were
-    // removed and before the removal was committed.
+    // flume stops after the worktree and the branch were removed and
+    // before the removal was committed; the place's own folder stays.
     world
         .drive
         .refuse_next_named("v1.PlaceRemoved", "flume host stopped");
@@ -1567,9 +1604,21 @@ fn a_restart_while_a_launch_is_undone(_: &()) -> Outcome {
         !world.place.exists(&id.0),
         "the worktree after the first run"
     );
+    ensure_eq!(world.store.log.count("remove"), 0, "the folder's removals");
+    // flume host, as it starts, finds each place with an effect open by
+    // what its tables and its folder hold.
+    world.host.restart();
+    let opened: Vec<PlaceId> = world
+        .engine()
+        .every_place()
+        .into_iter()
+        .filter(|held| !held.effects.is_empty())
+        .map(|held| held.place.id)
+        .collect();
+    ensure_eq!(opened, vec![id.clone()], "the places a restart finds open");
     run_again_once(&world, &id, &store, &key, "v1.PlaceRemoved")?;
     ensure!(world.held(&id).is_none(), "the undone place stands");
-    ensure_eq!(world.store.log.count("remove"), 2, "the folder's removals");
+    ensure_eq!(world.store.log.count("remove"), 1, "the folder's removals");
     Ok(())
 }
 
