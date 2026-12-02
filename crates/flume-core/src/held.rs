@@ -542,9 +542,14 @@ impl Engine {
             add(fact, &mut next, &mut events)?;
         }
         let signals = self.trace(Some(read), &next);
-        self.drive
-            .commit(&events)
-            .map_err(|why| self.refused(&why))?;
+        // A refused commit names the place it was of, whatever the store's
+        // words, so one refused place's answer names it and no other.
+        self.drive.commit(&events).map_err(|why| {
+            self.refused(&format!(
+                "{why}: flume's store refused a commit of the place {}",
+                read.place.id
+            ))
+        })?;
         self.hand_on(signals);
         Ok(next)
     }

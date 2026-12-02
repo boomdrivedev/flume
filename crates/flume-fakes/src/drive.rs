@@ -348,10 +348,7 @@ impl DriveStore for FakeDriveStore {
             });
         let told = events.iter().find_map(|event| {
             let place = event.place()?;
-            state
-                .refuse_place
-                .get(place)
-                .map(|words| format!("{words}: a commit of the place {place}"))
+            state.refuse_place.get(place).cloned()
         });
         let scripted = named
             .or_else(|| state.refuse_next.take())

@@ -3492,7 +3492,7 @@ fn a_kept_document_not_written(_: &()) -> Outcome {
     let refused = format!("the place {id} was not removed: the disk is full");
     let log = logged(&world, "the place ");
     ensure!(
-        !log.is_empty() && log.iter().all(|line| *line == refused),
+        !log.is_empty() && log.iter().all(|line| line.starts_with(&refused)),
         "the log: {log:?}"
     );
     let keys: Vec<Option<String>> = ["stage/code/1/delivered", "submission/1/landed"]

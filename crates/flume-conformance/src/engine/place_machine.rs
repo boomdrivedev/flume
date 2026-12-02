@@ -2205,7 +2205,7 @@ fn a_refused_place_before_a_good_one(_: &()) -> Outcome {
     let refused_answer = world.answered(world.engine.retry(&first, Retry::Current, None, false));
     let reason = refused(&refused_answer)?;
     ensure!(
-        reason.contains(&world.store_id(&first)),
+        reason.contains(&first.0),
         "the refusal names not the first place: {reason}"
     );
     ensure!(
