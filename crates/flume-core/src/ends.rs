@@ -14,7 +14,7 @@
 //! A place whose work is over and whose worktree is gone is kept tidied
 //! in flume's tables, apart from a live place's, while an end of it
 //! stands pending, and it goes once every end is delivered or its caller
-//! drops it (3, 62).
+//! drops it.
 
 use crate::answer::and_list;
 use crate::prompt::group_name;
@@ -175,7 +175,7 @@ impl Engine {
     /// under its location and the tidy's time while an end of it stands
     /// pending, naming the recipients it waits on; none kept where nothing
     /// is pending; or why it could not be committed, so the tidy keeps the
-    /// place and no pending end is left with none (43, 62, 129; weir I9).
+    /// place and no pending end is left with none.
     pub(crate) fn keep_for_ends(
         &self,
         held: &HeldState,
@@ -244,7 +244,7 @@ impl Engine {
     /// The places a place's name reads, as status and the inbox read
     /// them: its live place, else those kept tidied for it,
     /// `<location>@<at>` naming one; none where flume's store holds none
-    /// under the name (43, 62; core.14).
+    /// under the name.
     pub(crate) fn documents_of(&self, id: &PlaceId) -> Vec<HeldState> {
         if let Some(read) = self.held(id) {
             return vec![read];

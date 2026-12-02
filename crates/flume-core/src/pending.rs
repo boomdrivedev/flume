@@ -47,12 +47,11 @@ pub(crate) enum Pending {
     /// It is a base place, forecast at each settle (202, 203).
     Base,
     /// A time it waits on has come: the move it waits on its caller for
-    /// waited its stall's bound, or a hold on that move passed its bound
-    /// (130).
+    /// waited its stall's bound, or a hold on that move passed its bound.
     Time,
     /// An end of it waits to be handed on by its place's settle: an end
     /// with recipients whose delivery the host's deliveries do not hold
-    /// yet (43).
+    /// yet.
     Handing,
     /// It waits on nothing: a live place whose move, read again, waits on
     /// no caller and no room, so a step is the settle's to take.

@@ -817,7 +817,7 @@ fn a_statechart_kind() {
 fn a_statechart_places_held_state() {
     // A statechart place's held state, its engine state, an answer, a
     // stage's entry and two sessions held as its stages, reads back as
-    // written (21, 103, 176, 177).
+    // written.
     let mut chart = held();
     chart.place.kind = KindHeld::of(&statechart_kind(), None);
     let session = |n: u32, file: &str| {
@@ -1029,7 +1029,7 @@ fn a_moves_words() {
 fn a_held_state() {
     round_trips(held());
     // The address the launch read from its clone's origin reads back, and
-    // a place with none is named by its folder (8, 143, C.7).
+    // a place with none is named by its folder.
     let json = serde_json::to_value(held()).expect("held state as JSON");
     assert_eq!(json["place"]["address"], "acme/acme");
     assert_eq!(
@@ -1115,7 +1115,7 @@ fn a_held_state_with_a_stream_an_account_and_a_record() {
 fn a_held_state_with_where_its_recipients_came_from() {
     // Each of the five a launch takes its recipients from reads back
     // unchanged, the answerer with its source and the standing agent
-    // with its name and source (7, 132, 193).
+    // with its name and source.
     for from in [
         RecipientsFrom::Launch,
         RecipientsFrom::Environment,
@@ -1735,7 +1735,7 @@ fn a_lost_conversations_wait_and_conversation() {
         stage["start"]["conversation"],
         serde_json::json!({"from": 1, "cause": "lost", "carried": true})
     );
-    // A spent start's wait and conversation write no cause (core.14).
+    // A spent start's wait and conversation write no cause.
     let spent = serde_json::to_value(held()).expect("held state as JSON");
     assert!(spent["stages"][0]["room"]["carry"].get("cause").is_none());
     assert!(spent["stages"][0]["start"]["conversation"]
@@ -2591,7 +2591,7 @@ fn an_answer_being_taken() {
     // The seam-contracts spec's "A claim read back": a stop-short's end
     // claimed by an answer being handed to its session:
     // who gives it, the key it named, when and until when, each read back
-    // as written (42, 75).
+    // as written.
     let mut state = two_answers();
     state.ends[1].answer = None;
     state.ends[1].claim = Some(AnswerClaim {
@@ -3962,7 +3962,7 @@ fn a_stage_that_hibernates_and_its_hibernate_time() {
 fn a_held_state_with_where_its_kind_came_from() {
     // A held state whose kind came from the host's source acme, with its
     // file, its kind's directory, its hash and the host's lock, reads back
-    // as written (19, 21; core.14).
+    // as written.
     let state = held();
     round_trips(state.clone());
     let json = serde_json::to_value(&state).expect("held state as JSON");
@@ -4303,7 +4303,7 @@ fn an_identity_a_secret_and_a_stop_short() {
         ..StageEnd::default()
     });
     // A stop-short naming a role keeps its address whole, and one naming
-    // none writes none (41, 132).
+    // none writes none.
     round_trips(StageEnd {
         words: Some("which queue is deployed?".into()),
         needs: Some(StopKind::NeedsAnswer),
@@ -5050,7 +5050,7 @@ fn a_view_a_window_and_a_stream() {
     // command needing a variable, attach's and show's answers, each view,
     // a stream's display from each source, a stream with its four keys
     // and a start with its terminal read back unchanged, and a stream
-    // written before reading with none (143, 187, 188, 190).
+    // written before reading with none.
     let command = ViewCommand {
         program: "/bin/terminal".into(),
         arguments: vec!["session".into(), "attach".into(), "work".into()],
@@ -5144,7 +5144,7 @@ fn a_view_a_window_and_a_stream() {
         assert!(!written.contains(key), "{written} gives no {key}");
     }
 
-    // A start holds the terminal its agent opened in (56, 190).
+    // A start holds the terminal its agent opened in.
     let state = held();
     let json = serde_json::to_value(&state).expect("held state as JSON");
     assert_eq!(
