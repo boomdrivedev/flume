@@ -81,15 +81,18 @@ printf '[profiles]\nplace = "git-worktree"\n' >"$repo/.config/flume.toml"
 git -C "$repo" add -A
 git -C "$repo" commit --quiet -m "the binding"
 # The host's resident for the state folder $XDG_STATE_HOME names, as its
-# service manager runs it, which answers every command; read once its
-# first settle has ended, so it writes nothing after.
+# service manager runs it, which answers every command: asked nothing
+# until it serves its socket, so no command finds none and starts its own
+# on this bare install (the-service-manager-starts-each-resident), and
+# read once its first settle has ended, so it writes nothing after.
 resident() {
   local log
   log=$scratch/host-${#residents[@]}.log
   "$flume" host --every 1h 2>"$log" &
   residents+=($!)
   for _ in $(seq 1 600); do
-    (cd "$repo" && "$flume" status --json 2>/dev/null) |
+    grep -q "serves status and each command's act on" "$log" 2>/dev/null &&
+      (cd "$repo" && "$flume" status --json 2>/dev/null) |
       jq -e '.status.host | .watch_ended != null and .watch_ended >= .watch_settled' >/dev/null 2>&1 && return
     sleep 0.1
   done
