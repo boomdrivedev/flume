@@ -1000,6 +1000,18 @@ impl Engine {
     /// carry has the agent profile's live asked again, passed over while it
     /// runs and claimed, room allowing, once it reads none (49, 207).
     pub(crate) fn start_waiting(&self) {
+        self.start_waiting_from(None, true);
+    }
+
+    /// [`Engine::start_waiting`], run by a settle of the place `own`: under
+    /// flume host, each other place's stage that the queue reaches is that
+    /// place's own to claim and to read again, in its own task, which is
+    /// sent a start of what waits there where `nudges`, its room counted
+    /// taken here meanwhile; where no task runs, or no place is `own`, every
+    /// stage is claimed here (`flume-host-decides-each-places-events-in-turn`).
+    pub(crate) fn start_waiting_from(&self, own: Option<&PlaceId>, nudges: bool) {
+        let apart = self.elsewhere.is_some() && own.is_some();
+        let mine = |place: &PlaceId| !apart || Some(place) == own;
         let any = self.read_every().iter().any(|read| {
             read.stages
                 .iter()
@@ -1008,14 +1020,24 @@ impl Engine {
         if !any {
             return;
         }
-        let claims: Vec<_> = {
+        let (claims, others): (Vec<_>, Vec<_>) = {
             let _room = self.host.room();
             let mut queue = self.queue();
             let (mut runs, refused): (Vec<_>, Vec<_>) = std::mem::take(&mut queue.waiting)
                 .into_iter()
                 .partition(|waiting| waiting.runs(&queue));
             let mut claims = vec![];
-            let mut claim = |queue: &mut Queue, waiting: Waiting| {
+            let mut others: Vec<PlaceId> = vec![];
+            let mut claim = |queue: &mut Queue, waiting: Waiting, wants_room: bool| {
+                if !mine(&waiting.place) {
+                    if wants_room {
+                        queue.take(&waiting.stream, waiting.label.as_deref());
+                    }
+                    if !others.contains(&waiting.place) {
+                        others.push(waiting.place);
+                    }
+                    return;
+                }
                 if let Ok(claim) = self.claim(
                     &waiting.place,
                     waiting.index,
@@ -1030,13 +1052,19 @@ impl Engine {
                 }
             };
             for waiting in refused {
-                claim(&mut queue, waiting);
+                claim(&mut queue, waiting, false);
             }
             // A stage waiting on a process that runs the conversation its
             // start would carry is read again at each settle, whatever
-            // room the host has, and passed over while it runs (49, 207).
+            // room the host has, and passed over while it runs (49, 207);
+            // another place's, in its own task.
+            let mut read_there: Vec<PlaceId> = vec![];
             for waiting in runs.iter_mut().filter(|waiting| waiting.session) {
-                waiting.session = self.session_again(waiting, &queue);
+                if mine(&waiting.place) {
+                    waiting.session = self.session_again(waiting, &queue);
+                } else {
+                    read_there.push(waiting.place.clone());
+                }
             }
             while queue.room() != Some(0) {
                 runs = queue.ordered(runs);
@@ -1047,27 +1075,32 @@ impl Engine {
                     break;
                 };
                 let waiting = runs.remove(at);
-                claim(&mut queue, waiting);
+                claim(&mut queue, waiting, true);
             }
-            claims
+            for place in read_there {
+                if !others.contains(&place) {
+                    others.push(place);
+                }
+            }
+            (claims, others)
         };
         // Each start opens in its own place's task where flume host runs
         // one, so no other task decides its events
         // (`flume-host-decides-each-places-events-in-turn`).
         for (place, claim) in claims {
-            match &self.elsewhere {
-                Some(elsewhere) => {
-                    let location = place.0.clone();
-                    elsewhere.open_in(
-                        &location,
-                        Box::new(move |engine: &Engine| {
-                            engine.open(&place, claim);
-                        }),
-                    );
-                }
-                None => {
-                    self.open(&place, claim);
-                }
+            let at = place.clone();
+            self.in_its_task(&at, move |engine: &Engine| {
+                engine.open(&place, claim);
+            });
+        }
+        // Each other place the queue reaches starts what waits there in its
+        // own task, sending no other place a start in turn.
+        if nudges {
+            for place in others {
+                let at = place.clone();
+                self.in_its_task(&at, move |engine: &Engine| {
+                    engine.start_waiting_from(Some(&place), false);
+                });
             }
         }
     }

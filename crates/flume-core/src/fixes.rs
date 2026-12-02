@@ -418,16 +418,31 @@ impl Engine {
         true
     }
 
-    /// Writes how the fix `held` ended onto its base place's fixes, by
-    /// compare-and-set, once its work is over: landed with its commit, or
-    /// dropped, the base place then waiting on its caller with words
-    /// naming the fix; a base place whose document is gone takes nothing.
-    /// True once written or nothing is to be written, so the fix is tidied
-    /// only after (63, 75, 130, 203).
+    /// Writes how the fix `held` ended onto its base place's fixes, in the
+    /// base place's own task, once its work is over: landed with its
+    /// commit, or dropped, the base place then waiting on its caller with
+    /// words naming the fix; a base place that is gone takes nothing. True
+    /// once written or nothing is to be written, so the fix is tidied only
+    /// after; under flume host the base place's task, once it wrote it,
+    /// tidies the fix in the fix's own task (63, 75, 130, 203;
+    /// `flume-host-decides-each-places-events-in-turn`).
     pub(crate) fn fix_ended(&self, held: &HeldState, over: &Over) -> bool {
-        let Some(of) = &held.place.fix_of else {
+        let Some(of) = held.place.fix_of.clone() else {
             return true;
         };
+        let fix = held.place.id.clone();
+        let live = |engine: &Engine| {
+            engine.held(&of.place).is_some_and(|base| {
+                base.fixes.iter().any(|ended| {
+                    ended.number == of.number
+                        && *ended.place == fix
+                        && ended.ended == FixEnded::Live
+                })
+            })
+        };
+        if !live(self) {
+            return true;
+        }
         let ended = match over {
             Over::Landed { commit } => FixEnded::Landed {
                 commit: commit.clone(),
@@ -435,20 +450,37 @@ impl Engine {
             Over::Dropped | Over::Done => FixEnded::Dropped,
         };
         let short = held.place.short();
-        let id = &held.place.id;
-        let written = self.act_on(&of.place, |base| {
-            let live = base.fixes.iter().any(|fix| {
-                fix.number == of.number && *fix.place == *id && fix.ended == FixEnded::Live
+        let base = of.place.clone();
+        let (at, tidied) = (fix.clone(), fix.clone());
+        let written = of.clone();
+        let here = self.in_its_task(&base, move |engine: &Engine| {
+            engine.write_fix_ended(&written, &at, &short, &ended);
+            if engine.elsewhere.is_some() {
+                let fix = tidied.clone();
+                engine.in_its_task(&tidied, move |engine: &Engine| {
+                    engine.tidy_place(&fix, &mut crate::Tidied::default());
+                });
+            }
+        });
+        here && !live(self)
+    }
+
+    /// Commits onto the base place `of` names how its fix `fix`, named
+    /// `short`, ended, where its base place still holds it live.
+    fn write_fix_ended(&self, of: &FixOf, fix: &PlaceId, short: &str, ended: &FixEnded) {
+        self.act_on(&of.place, |base| {
+            let live = base.fixes.iter().any(|held| {
+                held.number == of.number && *held.place == *fix && held.ended == FixEnded::Live
             });
             if !live {
                 return ((), vec![]);
             }
             let mut fact = Commit::of("v1.FixEnded").with("number", of.number);
-            fact = match &ended {
+            fact = match ended {
                 FixEnded::Landed { commit } => fact.with("ended", "landed").with("commit", commit),
                 _ => fact.with("ended", "dropped"),
             };
-            if ended == FixEnded::Dropped && base.phase == Phase::Live {
+            if *ended == FixEnded::Dropped && base.phase == Phase::Live {
                 fact = fact.with(
                     "waiting",
                     format!(
@@ -459,7 +491,6 @@ impl Engine {
             }
             ((), vec![fact])
         });
-        written.is_some() || self.held(&of.place).is_none()
     }
 }
 

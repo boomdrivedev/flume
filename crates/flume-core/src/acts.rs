@@ -145,11 +145,20 @@ impl Engine {
     /// first; none where the agent is not so (31, 35, 50, 51).
     fn working(&self, id: &PlaceId, at: Option<usize>) -> Option<String> {
         let read = self.held(id)?;
-        self.begun_after(id, at.filter(|_| read.chart.is_some()));
-        let read = self.held(id)?;
+        // A stage read never begun whose agent has since said it started,
+        // or received its prompt, is working: read here, and committed by
+        // no guard before the retry is taken.
+        let begun = self.begun_reading(&read, at.filter(|_| read.chart.is_some()));
         let (index, start) = live_at(&read, at)?;
         let stage = &read.stages[index];
-        let what = match stage.state {
+        let state = match &begun {
+            Some(begun) if begun.identity == start.identity => match begun.received {
+                Some(_) => StageState::Begun,
+                None => StageState::Started,
+            },
+            _ => stage.state,
+        };
+        let what = match state {
             StageState::Started => "said it started",
             StageState::Begun => "has begun",
             _ => return None,

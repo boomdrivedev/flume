@@ -36,7 +36,15 @@ impl Engine {
                 if self.held(id).is_none() && !tidy.removed.contains(id) {
                     return Answer::refused(format!("no place {id} stands on this host"));
                 }
-                if self.held(id).is_some() {
+                // A tidy of a place whose work is not over takes no
+                // transition, and commits nothing.
+                let over = self.held(id).is_some_and(|read| {
+                    matches!(
+                        read.phase,
+                        Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }
+                    )
+                });
+                if over {
                     if let Err(why) = self.commit_request(id, Commit::of("v1.TidyAsked")) {
                         return Answer::refused(why);
                     }
@@ -88,6 +96,16 @@ impl Engine {
                 return false;
             }
         };
+        // A place is tidied only once no other side effect of it is open,
+        // so none is left with no outcome: each runs again first, in the
+        // place's reaction.
+        if held
+            .effects
+            .values()
+            .any(|effect| effect.act != EffectAct::Tidy)
+        {
+            return false;
+        }
         // A base place's fix writes how it ended onto its base place before
         // anything of it is removed, so its end is never lost (203).
         if !self.fix_ended(&held, &over) {
@@ -156,7 +174,7 @@ impl Engine {
             // through the place seam, and removed with no teardown (65,
             // 193; core.18).
             if place.standing_role() {
-                if let Some(why) = self.checkouts_kept(place, bound.place.as_ref()) {
+                if let Some(why) = checkouts_held(place, bound.place.as_ref()) {
                     return self.keep(id, why, tidied);
                 }
             }
@@ -188,11 +206,19 @@ impl Engine {
             let Some(key) = self.tidy_effect(id) else {
                 return false;
             };
-            if read.is_some() {
-                if let Removed::Refused { step, words } = bound.place.remove(&at) {
-                    self.fail(id, &key, &words, vec![]);
-                    return self.keep(id, Kept::Teardown { step, words }, tidied);
-                }
+            let removed = if place.standing_role() {
+                bound.place.remove_checkouts(
+                    &place.materials.location,
+                    &crate::standing_role::checkouts(place),
+                )
+            } else if read.is_some() {
+                bound.place.remove(&at)
+            } else {
+                Removed::Removed
+            };
+            if let Removed::Refused { step, words } = removed {
+                self.fail(id, &key, &words, vec![]);
+                return self.keep(id, Kept::Teardown { step, words }, tidied);
             }
             let now = self.host.now();
             self.act_on(id, |_| {
@@ -203,6 +229,11 @@ impl Engine {
                         .with("gone_at", now)],
                 )
             });
+        }
+        // A place read gone takes its first step at its branch, so its tidy
+        // begins here, before that step.
+        if self.tidy_effect(id).is_none() {
+            return false;
         }
         // A standing role's place has no branch: none is removed or kept
         // for it (193; core.5).
@@ -298,46 +329,6 @@ impl Engine {
         true
     }
 
-    /// Why the standing role's place `place` is kept, its checkouts read
-    /// through the place seam `seam`: one that cannot be read, named; any
-    /// holding a change not committed, a file neither committed nor
-    /// ignored, or a lock, its paths given under its checkout's folder; or
-    /// the seam's refusal to remove them, with its words. None where every
-    /// checkout and what stands at the location were removed, with no
-    /// teardown and no branch (62, 65, 81, 193; core.18).
-    pub(crate) fn checkouts_kept(&self, place: &PlaceRecord, seam: &dyn Place) -> Option<Kept> {
-        let mut held = Holds::default();
-        for checkout in &place.checkouts {
-            let under = |path: &String| format!("{}/{path}", checkout.folder);
-            match seam.read(&checkout.place_ref(&place.materials.location)) {
-                PlaceRead::CouldNotRead { reason } => {
-                    return Some(Kept::Unreadable {
-                        reason: format!("the checkout {}: {reason}", checkout.folder),
-                    })
-                }
-                PlaceRead::Live { holds, .. } => {
-                    held.uncommitted.extend(holds.uncommitted.iter().map(under));
-                    held.untracked.extend(holds.untracked.iter().map(under));
-                    if let Some(lock) = holds.lock {
-                        held.lock
-                            .get_or_insert(format!("{}: {lock}", checkout.folder));
-                    }
-                }
-                PlaceRead::Gone => {}
-            }
-        }
-        if held.any() {
-            return Some(Kept::Holds { holds: held.into() });
-        }
-        match seam.remove_checkouts(
-            &place.materials.location,
-            &crate::standing_role::checkouts(place),
-        ) {
-            Removed::Removed => None,
-            Removed::Refused { step, words } => Some(Kept::Teardown { step, words }),
-        }
-    }
-
     /// The key of the place's tidy, begun now where none is open.
     fn tidy_effect(&self, id: &PlaceId) -> Option<String> {
         let held = self.held(id)?;
@@ -373,4 +364,34 @@ fn last_conversation(held: &HeldState) -> Option<&StartHeld> {
         .filter(|(index, _)| held.declared(*index).conversation)
         .filter_map(|(_, stage)| stage.start.as_ref())
         .max_by_key(|start| start.started_at)
+}
+
+/// Why the standing role's place `place` is kept, its checkouts read
+/// through the place seam `seam`: one that cannot be read, named; any
+/// holding a change not committed, a file neither committed nor ignored, or
+/// a lock, its paths given under its checkout's folder. None where nothing
+/// keeps it, so its tidy removes every checkout and what stands at the
+/// location, with no teardown and no branch (62, 65, 81, 193; core.18).
+fn checkouts_held(place: &PlaceRecord, seam: &dyn Place) -> Option<Kept> {
+    let mut held = Holds::default();
+    for checkout in &place.checkouts {
+        let under = |path: &String| format!("{}/{path}", checkout.folder);
+        match seam.read(&checkout.place_ref(&place.materials.location)) {
+            PlaceRead::CouldNotRead { reason } => {
+                return Some(Kept::Unreadable {
+                    reason: format!("the checkout {}: {reason}", checkout.folder),
+                })
+            }
+            PlaceRead::Live { holds, .. } => {
+                held.uncommitted.extend(holds.uncommitted.iter().map(under));
+                held.untracked.extend(holds.untracked.iter().map(under));
+                if let Some(lock) = holds.lock {
+                    held.lock
+                        .get_or_insert(format!("{}: {lock}", checkout.folder));
+                }
+            }
+            PlaceRead::Gone => {}
+        }
+    }
+    held.any().then(|| Kept::Holds { holds: held.into() })
 }

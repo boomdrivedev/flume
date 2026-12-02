@@ -22,6 +22,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_base_place_launched_on_main,
         },
         Scenario {
+            name: "base places: under flume host a fix's end is written onto its base place in the base place's own task, the fix's settle committing nothing of the base place, and the fix is tidied in its own task once it is written",
+            cites: &["63", "203"],
+            run: a_fixs_end_written_in_its_base_places_task,
+        },
+        Scenario {
             name: "base places: a base place's launch the merge queue refuses its branch is refused with its words, leaving nothing",
             cites: &["2", "8", "205"],
             run: the_merge_queue_refuses_the_branch,
@@ -1010,11 +1015,21 @@ fn a_drop_while_a_change_works(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring(&world)?;
     change_working(&world, "one", "train/spring")?;
-    let reason = refused(&world.engine().drop_place(&spring, false))?;
+    // Asked of the core as a command asks it: refused, and committing
+    // nothing of the base place.
+    let events = world.version(&spring);
+    let reason = refused(&world.engine().ask(&flume_core::Asked {
+        id: format!("{:032x}", 1),
+        request: flume_core::Request::Drop {
+            place: spring.clone(),
+            force: false,
+        },
+    }))?;
     ensure!(
         reason.contains(&World::id("change", "one").to_string()),
         "the refusal names no change: {reason}"
     );
+    ensure_eq!(world.version(&spring), events, "the base place's events");
     ensure_eq!(
         world.held(&spring).map(|held| held.phase),
         Some(Phase::Live),
@@ -1519,6 +1534,63 @@ fn mend_lands(world: &World, number: u32) -> Result<(), String> {
         "mend--{name} did not land and go: {:?}",
         world.held(&fix).map(|held| held.phase)
     );
+    Ok(())
+}
+
+fn a_fixs_end_written_in_its_base_places_task(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    world.engine().settle(None);
+    let fix = mend_fix(1);
+    world.settle(&fix);
+    world.commit("mend/spring-1", &["README.md"]);
+    world
+        .agent
+        .set_own_work(&World::identity("mend", "spring-1", "code", 1), Reading::No);
+    let tasks = Arc::new(OtherTasks::default());
+    let events = world.version(&spring);
+    world
+        .engine()
+        .with_elsewhere(tasks.clone())
+        .settle(Some(&fix));
+    ensure_eq!(
+        world.version(&spring),
+        events,
+        "the base place's events after its fix's settle"
+    );
+    ensure!(
+        world.held(&fix).is_some(),
+        "the fix was tidied before its end was written"
+    );
+    ensure_eq!(
+        tasks.locations(),
+        vec![spring.0.clone()],
+        "the tasks sent work"
+    );
+    // The base place's task writes the fix's end, and sends the fix's own
+    // task its tidy.
+    let theirs = Arc::new(OtherTasks::default());
+    tasks.run(&world.engine().with_elsewhere(theirs.clone()));
+    ensure!(
+        matches!(
+            world.held(&spring).ok_or("no base place")?.fixes.as_slice(),
+            [BaseFix {
+                number: 1,
+                ended: FixEnded::Landed { .. },
+                ..
+            }]
+        ),
+        "the base place's fixes"
+    );
+    ensure_eq!(
+        theirs.locations(),
+        vec![fix.0.clone()],
+        "the tasks sent work"
+    );
+    theirs.run(&world.engine());
+    ensure!(world.held(&fix).is_none(), "the fix once tidied");
     Ok(())
 }
 

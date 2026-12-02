@@ -371,7 +371,7 @@ impl Engine {
         self.hand_batches(Some(id));
         self.wake_roles(id);
         self.show(id);
-        self.start_waiting();
+        self.start_waiting_from(Some(id), true);
         tidied
     }
 
@@ -417,39 +417,54 @@ impl Engine {
     /// (190). A clue is display only: one that fails is logged and fails
     /// nothing, and nothing reads one back (139).
     fn show(&self, id: &PlaceId) {
-        let Some(read) = self.held(id) else {
+        let Some(held) = self.held(id) else {
             return;
         };
-        let held = read;
-        let group = self.current_group(&held);
-        let Some(mut clues) = self.clues(&held, None, group.as_ref()) else {
+        let Some((_, key)) = self.clues_now(&held) else {
             return;
         };
+        if held.shown.as_ref() == Some(&key) {
+            return;
+        }
+        let shown = self.effect(id, EffectAct::Show, |effect| self.run_show(&held, effect));
+        if let Err(reason) = shown {
+            self.log(&format!("the clues of {id} did not show: {reason}"));
+        }
+    }
+
+    /// The place's clues as they stand now, and the key that names them.
+    fn clues_now(&self, held: &HeldState) -> Option<(Clues, String)> {
+        let group = self.current_group(held);
+        let mut clues = self.clues(held, None, group.as_ref())?;
         clues.base = self.base_count(&held.place);
-        clues.line = self.line_of(&held, None).short;
-        let place = &held.place;
+        clues.line = self.line_of(held, None).short;
         let key = format!(
             "{} · {}; {}; {}",
             clues.stage, clues.state, clues.line, clues.base
         );
-        if held.shown.as_ref() == Some(&key) {
-            return;
-        }
-        let shown = self.effect(id, EffectAct::Show, |effect| {
-            let shown = match self.place_terminal(&held) {
-                Ok(terminal) => terminal.show(&place.place_ref(), &clues),
-                Err(reason) => Shown::Failed { reason },
-            };
-            match shown {
-                Shown::Failed { reason } => crate::machine::Outcome::failed(effect, reason),
-                Shown::Shown | Shown::ShowsNone => crate::machine::Outcome::of(
-                    effect,
-                    Commit::of("v1.CluesShown").with("key", &key),
-                ),
+        Some((clues, key))
+    }
+
+    /// The effect `effect`, the place's clues shown in its terminal as
+    /// they stand now: its outcome, the clues' key shown, or the
+    /// terminal's failure. Run again after a restart, it shows the clues
+    /// again.
+    pub(crate) fn run_show(&self, held: &HeldState, effect: &str) -> crate::machine::Outcome {
+        let Some((clues, key)) = self.clues_now(held) else {
+            return crate::machine::Outcome::failed(
+                effect,
+                format!("the place {} has no clues to show", held.place.id),
+            );
+        };
+        let shown = match self.place_terminal(held) {
+            Ok(terminal) => terminal.show(&held.place.place_ref(), &clues),
+            Err(reason) => Shown::Failed { reason },
+        };
+        match shown {
+            Shown::Failed { reason } => crate::machine::Outcome::failed(effect, reason),
+            Shown::Shown | Shown::ShowsNone => {
+                crate::machine::Outcome::of(effect, Commit::of("v1.CluesShown").with("key", &key))
             }
-        });
-        if let Err(reason) = shown {
-            self.log(&format!("the clues of {id} did not show: {reason}"));
         }
     }
 
@@ -463,6 +478,10 @@ impl Engine {
         };
         let held = read;
         match &held.phase {
+            // A make, a branch's open or an undo's close begun runs again,
+            // in the place's reaction, after a restart; only a launch whose
+            // command died before any began is undone.
+            Phase::Making { .. } if making(&held) => return false,
             Phase::Making { by } => return !self.host.alive(by) && self.undo(&held),
             Phase::Over { .. } | Phase::Gone { .. } => return self.tidy_place(id, tidied),
             Phase::Tidied { .. } => return self.settle_tidied(id),
@@ -640,6 +659,15 @@ impl Engine {
                         place.branch, place.id
                     ));
                 }
+                // A close whose outcome is not committed stays open, and
+                // the place stays for its reaction to run it again.
+                if self.held(&place.id).is_some_and(|held| {
+                    held.effects
+                        .values()
+                        .any(|effect| matches!(effect.act, EffectAct::CloseBranch { .. }))
+                }) {
+                    return false;
+                }
             }
             return self.remove_place(&place.id);
         }
@@ -654,4 +682,16 @@ impl Engine {
             .remove_branch(&place.materials.repository, &place.branch, &place.base);
         self.remove_place(&place.id)
     }
+}
+
+/// Whether the place's make, its branch's open, or an undo's close of its
+/// branch is begun and not yet ended, so its reaction runs it again rather
+/// than undoing its launch once more.
+fn making(held: &HeldState) -> bool {
+    held.effects.values().any(|effect| {
+        matches!(
+            effect.act,
+            EffectAct::Make | EffectAct::OpenBranch { .. } | EffectAct::CloseBranch { .. }
+        )
+    })
 }

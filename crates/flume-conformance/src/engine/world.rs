@@ -927,3 +927,60 @@ pub fn answered_by(engine: &Engine, answer: Answer) -> Answer {
     }
     engine.awaited(place, effect, *act).unwrap_or(answer)
 }
+
+/// Work sent to another place's task under flume host, a work for each,
+/// as an act of one place sends it: kept by that place's location, to
+/// run once the test says, so a test sees that the act committed nothing
+/// of the other place (`flume-host-decides-each-places-events-in-turn`).
+#[derive(Default)]
+pub struct OtherTasks {
+    sent: std::sync::Mutex<Vec<OtherWork>>,
+}
+
+/// One work sent to the task of the place at its location.
+type OtherWork = (String, Box<dyn FnOnce(&Engine) + Send>);
+
+impl OtherTasks {
+    /// The location of each place a work was sent to, in the order sent.
+    pub fn locations(&self) -> Vec<String> {
+        self.sent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .map(|(location, _)| location.clone())
+            .collect()
+    }
+
+    /// Runs each work sent, in the order sent, over `engine`, and keeps
+    /// none.
+    pub fn run(&self, engine: &Engine) {
+        let sent = std::mem::take(
+            &mut *self
+                .sent
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        for (_, work) in sent {
+            work(engine);
+        }
+    }
+}
+
+impl flume_core::Elsewhere for OtherTasks {
+    fn make_place(
+        &self,
+        _: &Launch,
+        _: Option<&str>,
+        _: Option<&FixOf>,
+        _: Option<&[CheckoutHeld]>,
+    ) -> Result<HeldState, String> {
+        Err("no place is made in another task here".into())
+    }
+
+    fn open_in(&self, location: &str, open: Box<dyn FnOnce(&Engine) + Send>) {
+        self.sent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((location.to_string(), open));
+    }
+}

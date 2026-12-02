@@ -38,8 +38,18 @@ A request that no transition of the place's state takes SHALL be refused, naming
 
 #### Scenario: A drop repeated
 
-- **WHEN** a place is dropped and the drop is asked again
-- **THEN** the second answers as the first did, and the fake drive store takes no event for it
+- **WHEN** a place whose worktree holds work is dropped, its tidy keeping it, and the drop is asked again
+- **THEN** the second answers as the first did, its status and its tidy among it, and the fake drive store takes no event for it
+
+#### Scenario: A tidy of a live place
+
+- **WHEN** a tidy of one live place is asked of the core
+- **THEN** its answer names the place not over, and the fake drive store takes no event
+
+#### Scenario: A retry of a working stage
+
+- **WHEN** a retry of a stage whose agent has begun is asked of the core
+- **THEN** it is refused naming the agent and its stop, and the fake drive store takes no event, not even what the retry's guard read of the agent
 
 ### Requirement: Each request carries an id and is committed once
 
@@ -57,7 +67,7 @@ Each side effect of a place, such as making its worktree, running its readiness,
 #### Scenario: A make that fails
 
 - **WHEN** the fake place refuses make because the location already exists
-- **THEN** the launch is refused naming the location, and the place's events are its request, the make begun and the make's failure, in that order
+- **THEN** the launch is refused naming the location, and the place's events are its request, the make begun, the make's failure, the place gone and its trace's end, in that order
 
 #### Scenario: An agent started
 
@@ -72,6 +82,11 @@ A side effect whose beginning is committed and whose outcome is not SHALL run ag
 
 - **WHEN** the fake terminal opened a start's agent and the core was rebuilt over the same fake drive store before the outcome was committed, and the core then reacts to the place
 - **THEN** it commits the agent started under the start's identity, and the fake terminal opens no second agent
+
+#### Scenario: Each kind of side effect open at a restart
+
+- **WHEN** the core is rebuilt over the same fake drive store with a place's make, readiness, agent's close, hand, confirm, clues' show, branch's open, undo's close of its branch or tidy begun and its outcome not committed, and the core then reacts to the place
+- **THEN** the effect runs again, taking what its first run did, its outcome naming its key is committed once, and no effect of the place is left open
 
 ### Requirement: The machine reacts to each change of a place
 

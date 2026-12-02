@@ -107,7 +107,7 @@ impl Engine {
     /// Runs `run`, the side effect `act` of the place, at once: begun with
     /// its event, run, and its outcome concluded against the place's state;
     /// the words of its failure where it failed, or of the store refusing
-    /// its beginning.
+    /// its beginning or its outcome.
     pub(crate) fn effect(
         &self,
         place: &PlaceId,
@@ -121,9 +121,14 @@ impl Engine {
         })?;
         let outcome = run(&key);
         let failed = outcome.failure();
-        self.conclude(place, outcome);
+        let concluded = self.conclude(place, outcome);
         match failed {
             Some(words) => Err(words),
+            // An outcome the store refused leaves the effect open, for the
+            // place's reaction to run again.
+            None if !concluded => Err(self.take_refusal().unwrap_or_else(|| {
+                format!("the outcome of the {word} of {place} was not committed")
+            })),
             None => Ok(()),
         }
     }

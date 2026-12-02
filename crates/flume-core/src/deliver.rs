@@ -292,43 +292,14 @@ impl Engine {
     /// It reads the stage at `at`, else the current stage: a session of a
     /// statechart kind's stage among them (175).
     pub(crate) fn begun_after(&self, id: &PlaceId, at: Option<usize>) -> bool {
-        let Some(read) = self.held(id) else {
+        let Some(held) = self.held(id) else {
             return false;
         };
-        let held = read;
-        let Some(index) = at.or(held.current) else {
+        let Some(Begun { identity, received }) = self.begun_reading(&held, at) else {
             return false;
         };
-        let stage = &held.stages[index];
-        if stage.state != StageState::NeverBegun {
-            return false;
-        }
-        let Some(start) = stage.start.clone().filter(|start| start.live) else {
-            return false;
-        };
-        if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
-            return false;
-        }
-        let Some(agent) = self.agent(&start.program) else {
-            return false;
-        };
-        let folder = self.folder(id);
-        let identity = &start.identity;
-        if agent.started_without(&folder, identity).is_some() {
-            return false;
-        }
-        let received = match agent.received(&folder, identity, &start.prompt.text) {
-            Received::Received { record } => Some(record),
-            _ => None,
-        };
-        if received.is_none()
-            && !(start.prompt.sendings.is_empty()
-                && agent.started(&folder, identity) == Reading::Yes)
-        {
-            return false;
-        }
         self.act_on(id, |held| {
-            let Some(index) = held.index_of(identity) else {
+            let Some(index) = held.index_of(&identity) else {
                 return (false, vec![]);
             };
             let stage = &held.stages[index];
@@ -346,6 +317,40 @@ impl Engine {
             (true, vec![fact])
         })
         .unwrap_or(false)
+    }
+
+    /// What [`Engine::begun_after`] reads of the stage at `at`, else the
+    /// current stage, of the place `held`, committing nothing: the live
+    /// start of a stage read never begun whose agent has since said it
+    /// started, before any sending, or received its prompt; none where it
+    /// has done neither.
+    pub(crate) fn begun_reading(&self, held: &HeldState, at: Option<usize>) -> Option<Begun> {
+        let index = at.or(held.current)?;
+        let stage = held.stages.get(index)?;
+        if stage.state != StageState::NeverBegun {
+            return None;
+        }
+        let start = stage.start.clone().filter(|start| start.live)?;
+        if start.opening.as_ref().is_some_and(|by| self.host.alive(by)) {
+            return None;
+        }
+        let agent = self.agent(&start.program)?;
+        let folder = self.folder(&held.place.id);
+        let identity = start.identity.clone();
+        if agent.started_without(&folder, &identity).is_some() {
+            return None;
+        }
+        let received = match agent.received(&folder, &identity, &start.prompt.text) {
+            Received::Received { record } => Some(record),
+            _ => None,
+        };
+        if received.is_none()
+            && !(start.prompt.sendings.is_empty()
+                && agent.started(&folder, &identity) == Reading::Yes)
+        {
+            return None;
+        }
+        Some(Begun { identity, received })
     }
 
     /// The start under `identity` reported never begun at once, the
@@ -404,4 +409,12 @@ fn shown(screen: &str) -> String {
         .join("\n")
         .trim_matches('\n')
         .to_string()
+}
+
+/// A stage read never begun whose agent has since said it started, or
+/// received its prompt: its start's identity, and the record of its
+/// prompt's receipt where it received it.
+pub(crate) struct Begun {
+    pub identity: Identity,
+    pub received: Option<String>,
 }

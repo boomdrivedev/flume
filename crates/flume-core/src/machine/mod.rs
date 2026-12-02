@@ -232,9 +232,18 @@ pub fn decide(state: &HeldState, asked: &Asked) -> Result<Decided, Refused> {
                 state.place.id
             )))
         }
+        // A drop of a tidied place is its act's: it removes the place once
+        // no end of it stands pending, and is refused, committing nothing,
+        // while one does.
+        Request::Drop { .. } if matches!(state.phase, Phase::Tidied { .. }) => {
+            return Ok(Decided::Act)
+        }
         // The work already over: the drop or the done answers as the first
         // did, committing nothing.
         Request::Drop { .. } | Request::Done { .. } if over(state) => return Ok(Decided::Taken),
+        // A tidy of a place whose work is not over takes no transition: its
+        // act names the place not over, and nothing is committed.
+        Request::Tidy { .. } if !over(state) => return Ok(Decided::Act),
         Request::Retry { .. }
         | Request::Hold { .. }
         | Request::Answer { .. }
@@ -481,12 +490,26 @@ impl Engine {
     pub fn answer_of(&self, request: &Request) -> Answer {
         match request.place() {
             Some(place) => match self.held(place) {
+                // A drop or a done of a place whose work is over answers as
+                // the first did: its status, and why its tidy kept it.
                 Some(state) if matches!(request, Request::Drop { .. } | Request::Done { .. }) => {
+                    let kept = match &state.phase {
+                        Phase::Over {
+                            kept: Some(why), ..
+                        } => vec![crate::KeptPlace {
+                            place: place.clone(),
+                            why: why.clone(),
+                        }],
+                        _ => vec![],
+                    };
                     Answer::Acted {
                         act: request.act(),
                         place: place.clone(),
                         status: Some(self.place_status(&state)),
-                        tidy: Some(crate::Tidied::default()),
+                        tidy: Some(crate::Tidied {
+                            kept,
+                            ..crate::Tidied::default()
+                        }),
                     }
                 }
                 _ => self.acted(request.act(), place),
@@ -530,8 +553,15 @@ impl Engine {
         };
         for (key, open) in &state.effects {
             match open.act {
+                // A make run again goes on as its launch would have.
                 EffectAct::Make => {
-                    let _ = self.make_effect(place, key);
+                    if self.make_effect(place, key).is_ok() {
+                        let _ = if state.place.standing_role() {
+                            self.role_after_make(place)
+                        } else {
+                            self.ready_after_make(place)
+                        };
+                    }
                 }
                 EffectAct::LaunchFix { number, .. } => self.launch_fix(place, number, None),
                 EffectAct::Tidy => {
@@ -645,13 +675,8 @@ impl Engine {
                     ),
                 }
             }
-            other => Outcome::failed(
-                key,
-                format!(
-                    "flume stopped before its {} ended, and runs it again at no restart",
-                    other.word()
-                ),
-            ),
+            EffectAct::Show => self.run_show(&state, key),
+            EffectAct::OpenBranch { branch } => self.run_open_branch(&state, key, &branch),
         })
     }
 

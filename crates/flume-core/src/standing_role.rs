@@ -167,6 +167,16 @@ impl Engine {
             self.remove_place(id);
             return Err(reason);
         }
+        self.role_after_make(id)
+    }
+
+    /// What follows the make of the standing role's place `id`, at its
+    /// wake, and where its reaction ran an open make again after a
+    /// restart: with no readiness run, its first stage started unless a
+    /// hold or its stage waits; the place as it then stands.
+    pub(crate) fn role_after_make(&self, id: &PlaceId) -> Result<HeldState, String> {
+        let gone = || format!("the place {id} was removed while it was woken");
+        let held = self.held(id).ok_or_else(gone)?;
         let first = &held.place.materials.kind.stages[0];
         if held.hold_on(&first.name).is_some() || first.waits {
             self.act_on(id, |held| {
@@ -175,8 +185,7 @@ impl Engine {
         } else {
             self.start_stage(id, 0, None);
         }
-        self.held(id)
-            .ok_or_else(|| format!("the place {id} was removed while it was woken"))
+        self.held(id).ok_or_else(gone)
     }
 
     /// The make of the standing role's place `id`, begun as the effect
@@ -196,8 +205,20 @@ impl Engine {
         };
         let location = &held.place.materials.location;
         let made = seam.make_checkouts(location, &checkouts(&held.place));
+        // Run again after a restart, every checkout the first run made
+        // stands at the location, and is taken as made.
+        let standing = || {
+            !held.place.checkouts.is_empty()
+                && held.place.checkouts.iter().all(|checkout| {
+                    matches!(
+                        seam.read(&checkout.place_ref(location)),
+                        PlaceRead::Live { .. }
+                    )
+                })
+        };
         let refused = match made {
             MakeOutcome::Made => None,
+            MakeOutcome::LocationExists if standing() => None,
             MakeOutcome::LocationExists => Some(format!("something already stands at {location}")),
             MakeOutcome::BranchExists => Some(format!(
                 "the checkouts at {location} could not be made: the place seam named a branch, and \

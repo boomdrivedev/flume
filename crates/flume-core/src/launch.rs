@@ -655,6 +655,27 @@ impl Engine {
         }
     }
 
+    /// Runs `work` on the place `place`, another than the one the calling
+    /// act decides, in that place's own task where flume host runs one,
+    /// after the work before it there, returning at once; here where none
+    /// runs, true then (`flume-host-decides-each-places-events-in-turn`).
+    pub(crate) fn in_its_task(
+        &self,
+        place: &PlaceId,
+        work: impl FnOnce(&Engine) + Send + 'static,
+    ) -> bool {
+        match &self.elsewhere {
+            Some(elsewhere) => {
+                elsewhere.open_in(&place.0, Box::new(work));
+                false
+            }
+            None => {
+                work(self);
+                true
+            }
+        }
+    }
+
     /// The location of the place `launch` makes, by the place seam its
     /// repository binds and the kind's name as the kinds seam reads it: the
     /// key of the task flume host makes it in.
@@ -1020,7 +1041,20 @@ impl Engine {
             .begin(&id, EffectAct::Make, vec![])
             .ok_or_else(|| self.refusal_of(&id))?;
         self.make_effect(&id, &make)?;
+        self.ready_after_make(&id)
+    }
+
+    /// What follows the make of the place `id`, at its launch, and where
+    /// its reaction ran an open make again after a restart: its readiness,
+    /// then its first stage; the place as it then stands.
+    pub(crate) fn ready_after_make(&self, id: &PlaceId) -> Result<HeldState, String> {
+        let id = id.clone();
         let gone = || format!("the place {id} was removed while it was launched");
+        let held = self.held(&id).ok_or_else(gone)?;
+        let Ok(bound) = self.bound(&held.place) else {
+            return self.held(&id).ok_or_else(gone);
+        };
+        let (place_seam, base_revision) = (bound.place, held.place.base_revision.clone());
         // Under flume host the readiness runs beside the place's task,
         // which is free to take a stop meanwhile, and its conclusion
         // starts the first stage, or a statechart place's first tick.

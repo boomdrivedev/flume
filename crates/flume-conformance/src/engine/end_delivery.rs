@@ -874,8 +874,25 @@ fn dropped_while_pending(_: &()) -> Outcome {
     let id = landed_with(&world, "one", &["boomdrive"])?;
     let before = tidied(&world);
     ensure_eq!(before.len(), 1, "tidied documents");
-    let answer = world.engine().drop_place(&id, false);
+    // Asked of the core as a command asks it: refused, and committing
+    // nothing.
+    let drop = |n: u32| {
+        world.engine().ask(&flume_core::Asked {
+            id: format!("{n:032x}"),
+            request: flume_core::Request::Drop {
+                place: id.clone(),
+                force: false,
+            },
+        })
+    };
+    let commits = world.drive.taken().len();
+    let answer = drop(1);
     let reason = refused(&answer)?;
+    ensure_eq!(
+        world.drive.taken().len(),
+        commits,
+        "the commits taken for the refused drop"
+    );
     ensure!(
         reason.contains("boomdrive") && reason.contains("flume confirm"),
         "the drop's refusal: {reason}"
@@ -895,7 +912,7 @@ fn dropped_while_pending(_: &()) -> Outcome {
     );
     // Once boomdrive confirms them, the drop takes the document away.
     world.confirm_every("boomdrive");
-    let answer = world.engine().drop_place(&id, false);
+    let answer = drop(2);
     ensure!(
         answer.refusal().is_none(),
         "the drop once confirmed: {answer:?}"

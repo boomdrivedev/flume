@@ -46,12 +46,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: done_of_a_place_that_lands,
         },
         Scenario {
-            name: "place machine: each request its guard or its act refuses is refused naming why, and the drive store takes no event: a retry naming no stage, a resume of no hibernating stage, and a message, a hold, a priority, a finish and a resume once the place's work is over",
+            name: "place machine: each request its guard or its act refuses is refused naming why, and the drive store takes no event: a retry naming no stage, a resume of no hibernating stage, a retry of a stage whose agent has begun, a tidy of a live place, which names it not over, and a message, a hold, a priority, a finish and a resume once the place's work is over",
             cites: &["49", "52", "53", "75"],
             run: requests_refused,
         },
         Scenario {
-            name: "place machine: a drop repeated answers as the first did, and the drive store takes no event for it",
+            name: "place machine: a drop repeated of a place its tidy kept answers as the first did, its status and its tidy among it, and the drive store takes no event for it",
             cites: &["52", "63", "75"],
             run: a_drop_repeated,
         },
@@ -74,6 +74,56 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "place machine: a submit open after a restart is run again by the place's reaction, its effect run beside the task committing nothing, and its submission taken once",
             cites: &["74", "77"],
             run: a_restart_while_a_submit_runs,
+        },
+        Scenario {
+            name: "place machine: a make open at a restart runs again in the place's reaction, takes the worktree its first run made, commits the place made once, and the launch goes on to its first stage",
+            cites: &["74", "76", "77"],
+            run: a_restart_while_a_make_runs,
+        },
+        Scenario {
+            name: "place machine: a readiness open at a restart runs again, commits the readiness run once, and its conclusion starts the first stage",
+            cites: &["12", "74", "77"],
+            run: a_restart_while_a_readiness_runs,
+        },
+        Scenario {
+            name: "place machine: an agent's close open at a restart runs again, the terminal taking the agent gone as closed, and commits the agent closed once",
+            cites: &["74", "77"],
+            run: a_restart_while_an_agent_closes,
+        },
+        Scenario {
+            name: "place machine: a hand open at a restart runs again, reads the words received, types nothing more, and commits the words handed once",
+            cites: &["74", "77"],
+            run: a_restart_while_words_are_handed,
+        },
+        Scenario {
+            name: "place machine: a confirm open at a restart runs again and commits the outcome confirmed once",
+            cites: &["74", "77", "117"],
+            run: a_restart_while_an_outcome_is_confirmed,
+        },
+        Scenario {
+            name: "place machine: the clues' show open at a restart shows them again and commits the clues shown once",
+            cites: &["74", "77", "139"],
+            run: a_restart_while_clues_show,
+        },
+        Scenario {
+            name: "place machine: a base place's branch's open at a restart runs again, takes the branch its first run made, and commits the branch opened once, the place live",
+            cites: &["74", "77", "205"],
+            run: a_restart_while_a_branch_opens,
+        },
+        Scenario {
+            name: "place machine: an undo's close of a base place's branch open at a restart runs again, commits the branch closed once, and the place is removed once no effect of it is open",
+            cites: &["74", "77", "206"],
+            run: a_restart_while_a_branch_closes,
+        },
+        Scenario {
+            name: "place machine: a tidy open at a restart runs again in the place's reaction, each step finding what is gone, and commits the place tidied once",
+            cites: &["62", "74", "77"],
+            run: a_restart_while_a_tidy_runs,
+        },
+        Scenario {
+            name: "place machine: under flume host a settle of one place commits nothing of another: the room it frees is claimed by the waiting place in that place's own task",
+            cites: &["70", "75"],
+            run: a_start_claimed_in_its_own_task,
         },
         Scenario {
             name: "place machine: under flume host a launch's readiness runs beside the place's task: the launch awaits it, a hold asked meanwhile is taken and holds the first stage, and the launch is answered once the readiness is concluded",
@@ -365,6 +415,38 @@ fn requests_refused(_: &()) -> Outcome {
         "has no stage nonesuch",
     )?;
     refuses(Request::Resume { place: id.clone() }, "")?;
+    // A retry of the stage whose agent has begun is refused by its act's
+    // guard, which commits nothing it read.
+    refuses(
+        Request::Retry {
+            place: id.clone(),
+            target: Retry::Current,
+            words: None,
+            force: false,
+            answering: Default::default(),
+        },
+        "has begun",
+    )?;
+    // A tidy of a place whose work is not over takes no transition: it
+    // names the place not over, and commits nothing.
+    let before = world.drive.names(&store).len();
+    let tidy = world.engine.ask(&asked(
+        30,
+        Request::Tidy {
+            place: Some(id.clone()),
+        },
+    ));
+    match &tidy {
+        flume_core::Answer::Tidied { tidy } => {
+            ensure_eq!(tidy.not_over, vec![id.clone()], "the places named not over")
+        }
+        other => return Err(format!("the tidy of a live place: {other:?}")),
+    }
+    ensure_eq!(
+        world.drive.names(&store).len(),
+        before,
+        "the events after a tidy of a live place"
+    );
     let dropped = world.engine.ask(&asked(
         40,
         Request::Drop {
@@ -423,8 +505,15 @@ fn a_drop_repeated(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
     let id = fix_begun(&world, "one")?;
-    // A place whose end stands pending is kept tidied, so the second drop
-    // reads it.
+    // The place's worktree holds work, so its tidy keeps it over and the
+    // second drop reads it as the first left it.
+    world.place.set_holds(
+        &id.0,
+        Holds {
+            untracked: vec!["scratch.txt".into()],
+            ..Holds::default()
+        },
+    );
     let drop = |n| {
         world.engine.ask(&asked(
             n,
@@ -436,18 +525,23 @@ fn a_drop_repeated(_: &()) -> Outcome {
     };
     let first = drop(9);
     ensure!(first.refusal().is_none(), "the drop was refused: {first:?}");
+    ensure!(
+        matches!(
+            &first,
+            flume_core::Answer::Acted {
+                tidy: Some(tidy),
+                ..
+            } if tidy.kept.len() == 1
+        ),
+        "the first drop's tidy kept no place: {first:?}"
+    );
+    let events = world.version(&id);
     let commits = world.drive.taken().len();
     let second = drop(10);
-    // The second answers as the first did: the same act on the same
-    // place.
-    let acted = |answer: &flume_core::Answer| match answer {
-        flume_core::Answer::Acted { act, place, .. } => Some((*act, place.clone())),
-        _ => None,
-    };
-    ensure!(
-        acted(&first).is_some() && acted(&second) == acted(&first),
-        "the second answer as the first: {second:?} after {first:?}"
-    );
+    // The second answers as the first did, its status and its tidy among
+    // it, and commits nothing.
+    ensure_eq!(second, first, "the second answer");
+    ensure_eq!(world.version(&id), events, "the place's events");
     ensure_eq!(
         world.drive.taken().len(),
         commits,
@@ -694,6 +788,321 @@ fn a_restart_while_an_agent_starts(_: &()) -> Outcome {
         "an effect left open"
     );
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    Ok(())
+}
+
+/// The key of the place's open effect that `of` picks.
+fn open_effect(
+    world: &World,
+    id: &PlaceId,
+    of: impl Fn(&EffectAct) -> bool,
+) -> Result<String, String> {
+    let held = world.held(id).ok_or("no place")?;
+    held.effects
+        .iter()
+        .find(|(_, effect)| of(&effect.act))
+        .map(|(key, _)| key.clone())
+        .ok_or_else(|| format!("no such effect open: {:?}", held.effects))
+}
+
+/// flume host restarts and reacts to the place, whose events are kept by
+/// its id in the store `store`: the outcome `name` of the effect `key` is
+/// committed once, naming it, and no effect of the place is left open.
+fn run_again_once(world: &World, id: &PlaceId, store: &str, key: &str, name: &str) -> Outcome {
+    world.host.restart();
+    world.drive_place(id);
+    let ended: Vec<&str> = world
+        .drive
+        .events(store)?
+        .iter()
+        .filter(|event| event.json()["effect"] == json!(key))
+        .map(Event::name)
+        .filter(|ended| *ended != "v1.EffectBegun")
+        .collect();
+    ensure_eq!(
+        ended,
+        vec![name],
+        format!("the outcome of {key}: {:?}", world.drive.names(store))
+    );
+    ensure!(
+        world.held(id).is_none_or(|held| held.effects.is_empty()),
+        "an effect left open: {:?}",
+        world.held(id).map(|held| held.effects)
+    );
+    Ok(())
+}
+
+fn a_restart_while_a_make_runs(_: &()) -> Outcome {
+    let world = World::new();
+    // flume stops after the place seam made the worktree and before the
+    // place made was committed.
+    world
+        .drive
+        .refuse_next_named("v1.PlaceMade", "flume host stopped");
+    refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    let key = open_effect(&world, &id, |act| *act == EffectAct::Make)?;
+    let store = world.store_id(&id);
+    run_again_once(&world, &id, &store, &key, "v1.PlaceMade")?;
+    ensure_eq!(
+        world.held(&id).map(|held| held.phase),
+        Some(Phase::Live),
+        "the place once its make ran again"
+    );
+    ensure!(world.place.exists(&id.0), "no worktree stands");
+    ensure!(
+        !world.drive.names(&store).contains(&"v1.PlaceRemoved"),
+        "the place was undone"
+    );
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    Ok(())
+}
+
+fn a_restart_while_a_readiness_runs(_: &()) -> Outcome {
+    let world = World::new();
+    let engine = world.engine().with_tasks();
+    let answer = engine.launch(&launch("fix", "one", Some("x")));
+    let flume_core::Answer::Awaiting { place, effect, .. } = answer else {
+        return Err(format!(
+            "the launch did not await its readiness: {answer:?}"
+        ));
+    };
+    let store = world.store_id(&place);
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened before");
+    run_again_once(&world, &place, &store, &effect, "v1.ReadinessRan")?;
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    ensure!(
+        world
+            .stage_state(&place, "code")
+            .is_some_and(|state| state != StageState::NotReached),
+        "code once the readiness ran again: {:?}",
+        world.stage_state(&place, "code")
+    );
+    Ok(())
+}
+
+fn a_restart_while_an_agent_closes(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let store = world.store_id(&id);
+    // flume stops after the terminal closed the agent and before the
+    // agent closed was committed.
+    world
+        .drive
+        .refuse_next_named("v1.AgentClosed", "flume host stopped");
+    world.engine.stop(&id, true);
+    let key = open_effect(&world, &id, |act| matches!(act, EffectAct::Close { .. }))?;
+    run_again_once(&world, &id, &store, &key, "v1.AgentClosed")
+}
+
+fn a_restart_while_words_are_handed(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let store = world.store_id(&id);
+    let answer = world.engine.message(&id, "go on", None);
+    let flume_core::Answer::Awaiting { effect, .. } = answer else {
+        return Err(format!("the message did not await its hand: {answer:?}"));
+    };
+    // flume stops after the words were typed and before their hand was
+    // committed.
+    let sends = world.terminal.log.count("send");
+    world
+        .drive
+        .refuse_next_named("v1.WordsHanded", "flume host stopped");
+    let engine = world.engine();
+    let outcome = engine
+        .run_effect(&id, &effect)
+        .ok_or("the hand gave no outcome")?;
+    ensure!(!engine.conclude(&id, outcome), "the hand was concluded");
+    let typed = world.terminal.log.count("send");
+    ensure!(typed > sends, "the words were not typed");
+    run_again_once(&world, &id, &store, &effect, "v1.WordsHanded")?;
+    ensure_eq!(
+        world.terminal.log.count("send"),
+        typed,
+        "the words typed once run again"
+    );
+    Ok(())
+}
+
+fn a_restart_while_an_outcome_is_confirmed(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let mut fix = launch("fix", "one", Some("x"));
+    fix.recipients = vec!["ops".into()];
+    launched(&world.engine.launch(&fix))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let store = world.store_id(&id);
+    // flume stops after the merge queue took the confirm and before it
+    // was committed.
+    world
+        .drive
+        .refuse_next_named("v1.OutcomeConfirmed", "flume host stopped");
+    world
+        .queue
+        .decide(REPOSITORY, "fix/one", flume_fakes::Plan::Land);
+    world.settle(&id);
+    let key = open_effect(&world, &id, |act| matches!(act, EffectAct::Confirm { .. }))?;
+    run_again_once(&world, &id, &store, &key, "v1.OutcomeConfirmed")
+}
+
+fn a_restart_while_clues_show(_: &()) -> Outcome {
+    let world = World::new();
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    let store = world.store_id(&id);
+    // flume stops after the terminal showed the clues and before they
+    // were committed shown.
+    world
+        .drive
+        .refuse_next_named("v1.CluesShown", "flume host stopped");
+    world.settle(&id);
+    let key = open_effect(&world, &id, |act| *act == EffectAct::Show)?;
+    let shows = world.terminal.log.count("show");
+    run_again_once(&world, &id, &store, &key, "v1.CluesShown")?;
+    ensure!(
+        world.terminal.log.count("show") > shows,
+        "the clues were not shown again"
+    );
+    Ok(())
+}
+
+fn a_restart_while_a_branch_opens(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("train", true, vec![])]);
+    // flume stops after the merge queue opened the branch and before the
+    // branch opened was committed.
+    world
+        .drive
+        .refuse_next_named("v1.BranchOpened", "flume host stopped");
+    let mut spring = launch("train", "spring", None);
+    spring.recipients = vec!["ops".into()];
+    let _ = world.engine.launch(&spring);
+    let id = World::id("train", "spring");
+    let key = open_effect(&world, &id, |act| {
+        matches!(act, EffectAct::OpenBranch { .. })
+    })?;
+    let store = world.store_id(&id);
+    run_again_once(&world, &id, &store, &key, "v1.BranchOpened")?;
+    ensure_eq!(
+        world.held(&id).map(|held| held.phase),
+        Some(Phase::Live),
+        "the base place once its open ran again"
+    );
+    Ok(())
+}
+
+fn a_restart_while_a_branch_closes(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![kind("train", true, vec![])]);
+    // The launch's command stops after its request and before its open
+    // began, and flume stops again after the undo's close and before the
+    // branch closed was committed.
+    world
+        .drive
+        .refuse_next_named("v1.EffectBegun", "flume host stopped");
+    let mut spring = launch("train", "spring", None);
+    spring.recipients = vec!["ops".into()];
+    refused(&world.engine.launch(&spring))?;
+    let id = World::id("train", "spring");
+    let store = world.store_id(&id);
+    ensure!(
+        world.held(&id).is_some_and(|held| held.effects.is_empty()),
+        "the launch began an effect"
+    );
+    world
+        .drive
+        .refuse_next_named("v1.BranchClosed", "flume host stopped");
+    world.host.restart();
+    world.engine().react(&id);
+    let key = open_effect(&world, &id, |act| {
+        matches!(act, EffectAct::CloseBranch { .. })
+    })?;
+    world.drive_place(&id);
+    let closed: Vec<Value> = world
+        .drive
+        .events(&store)?
+        .iter()
+        .filter(|event| event.name() == "v1.BranchClosed" && event.json()["effect"] == json!(key))
+        .map(Event::json)
+        .collect();
+    ensure_eq!(closed.len(), 1, "the close begun before the restart, ended");
+    ensure!(world.held(&id).is_none(), "the place once undone");
+    let names = world.drive.names(&store);
+    let begun = names.iter().filter(|n| **n == "v1.EffectBegun").count();
+    let ended = names
+        .iter()
+        .filter(|n| matches!(**n, "v1.BranchClosed" | "v1.EffectFailed"))
+        .count();
+    ensure_eq!(ended, begun, format!("each effect begun ended: {names:?}"));
+    Ok(())
+}
+
+fn a_restart_while_a_tidy_runs(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let store = world.store_id(&id);
+    // flume stops after the tidy's steps and before the place tidied was
+    // committed.
+    world
+        .drive
+        .refuse_next_named("v1.PlaceTidied", "flume host stopped");
+    world.engine.drop_place(&id, true);
+    let key = open_effect(&world, &id, |act| *act == EffectAct::Tidy)?;
+    run_again_once(&world, &id, &store, &key, "v1.PlaceTidied")?;
+    ensure!(!world.place.exists(&id.0), "the worktree stands");
+    Ok(())
+}
+
+fn a_start_claimed_in_its_own_task(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let one = World::id("fix", "one");
+    world.settle(&one);
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    let two = World::id("fix", "two");
+    ensure_eq!(
+        world.stage_state(&two, "code"),
+        Some(StageState::WaitingForRoom),
+        "two's code before one lands"
+    );
+    deliver_fix(&world, &one);
+    let tasks = Arc::new(OtherTasks::default());
+    let engine = world.engine().with_elsewhere(tasks.clone());
+    let events = world.version(&two);
+    engine.settle(Some(&one));
+    ensure!(world.held(&one).is_none(), "the landed place is kept");
+    ensure_eq!(
+        world.version(&two),
+        events,
+        "two's events after one's settle"
+    );
+    ensure!(
+        tasks.locations().contains(&two.0),
+        "two's task was sent nothing: {:?}",
+        tasks.locations()
+    );
+    // two's own task claims the room, and its start opens there.
+    let theirs = Arc::new(OtherTasks::default());
+    tasks.run(&world.engine().with_elsewhere(theirs.clone()));
+    theirs.run(&world.engine());
+    ensure!(
+        world
+            .stage_state(&two, "code")
+            .is_some_and(StageState::running),
+        "two's code once its task claimed the room: {:?}",
+        world.stage_state(&two, "code")
+    );
     Ok(())
 }
 

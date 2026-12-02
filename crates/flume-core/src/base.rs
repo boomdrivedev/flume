@@ -145,6 +145,40 @@ impl Engine {
             .ok_or_else(|| format!("the place {id} was removed while it was launched"))
     }
 
+    /// The open of the base place `held`'s branch `branch`, begun as the
+    /// effect `key`, run again after a restart: the merge queue's open, or,
+    /// where it refuses since the branch the first run made stands, that
+    /// branch at its head taken as made; its outcome, which commits
+    /// nothing here (every-act-of-flume-is-safe-to-repeat).
+    pub(crate) fn run_open_branch(
+        &self,
+        held: &HeldState,
+        key: &str,
+        branch: &str,
+    ) -> crate::machine::Outcome {
+        let place = &held.place;
+        let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) else {
+            return crate::machine::Outcome::failed(
+                key,
+                format!("{} binds no merge queue", place.id),
+            );
+        };
+        let repository = &place.materials.repository;
+        match queue.open(repository, branch, &place.base) {
+            BranchOpened::Made { revision } => crate::machine::Outcome::of(
+                key,
+                Commit::of("v1.BranchOpened").with("revision", &revision),
+            ),
+            BranchOpened::Refused { reason } => match self.history.head(repository, branch) {
+                Some(revision) => crate::machine::Outcome::of(
+                    key,
+                    Commit::of("v1.BranchOpened").with("revision", &revision),
+                ),
+                None => crate::machine::Outcome::failed(key, reason),
+            },
+        }
+    }
+
     /// The settle's forecast of a base place whose kind names a fix, once
     /// at each settle of it: asked of the merge queue while it is live, no
     /// fix of its is written live, no place on its branch is being made or
