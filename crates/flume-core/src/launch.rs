@@ -1028,7 +1028,7 @@ impl Engine {
         }
         // The launch's request, committed before anything acts on it
         // (an-act-is-done-only-after-its-event-is-committed).
-        self.ask_launch(&held)?;
+        self.ask_launch(&held, launch)?;
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
             return self.open_base_place(&held, queue.as_ref());
         }

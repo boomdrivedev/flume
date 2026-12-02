@@ -273,7 +273,11 @@ impl Engine {
     /// it: its trace, its place's span and the launch's time named, its
     /// materials written, and its `LaunchAsked` committed; or why not, a
     /// place standing at its location or the store refusing the commit.
-    pub fn ask_launch(&self, state: &HeldState) -> Result<(), String> {
+    pub fn ask_launch(
+        &self,
+        state: &HeldState,
+        launch: &flume_seams::Launch,
+    ) -> Result<(), String> {
         if self
             .held(&state.place.id)
             .is_some_and(|held| !matches!(held.phase, Phase::Gone { .. } | Phase::Tidied { .. }))
@@ -290,19 +294,17 @@ impl Engine {
         let signals = self.trace(None, &first);
         let id = first.store_id().unwrap_or_default().to_string();
         let request = self.asked_id().unwrap_or_else(|| request_id(&id, 0));
-        let mut launch = Commit::of("v1.LaunchAsked")
-            .with("request", request)
-            .with("by", launched_by(&first))
-            .with("record", &first.place)
-            .with("priority", first.priority)
-            .with("stall_after", first.stall_after)
-            .with_some("role", first.role.as_ref())
-            .with("trace", &first.trace)
-            .with_some("before", first.submission.before.as_ref())
-            .with_some("chart", first.chart.as_ref());
-        if !first.holds.is_empty() {
-            launch = launch.with("holds", &first.holds);
-        }
+        // The launch's request, as the machine decides it from the place
+        // its act resolved.
+        let asked = crate::Asked {
+            id: request,
+            request: crate::Request::Launch(Box::new(launch.clone())),
+        };
+        let launch = match crate::machine::decide(&first, &asked, &crate::Readings::default()) {
+            Ok(crate::machine::Decided::Commit(event)) => event,
+            Ok(_) => return Err(format!("the place {} already stands", state.place.id)),
+            Err(crate::Refused(why)) => return Err(why),
+        };
         self.write_named(&id, &launch.materials)?;
         let launch = place_event(launch.name, &id, self.host.now(), launch.fields)?;
         self.drive
@@ -333,6 +335,24 @@ impl Engine {
             return Ok(());
         }
         self.commit_facts(&read, vec![commit]).map(|_| ())
+    }
+
+    /// Commits the request `commit` of the place, the whole of its act: the
+    /// asked request's event, which the machine decided before the act,
+    /// where it waits, else `commit`; nothing where the place holds the
+    /// asked request's id already.
+    pub(crate) fn commit_whole_request(
+        &self,
+        place: &PlaceId,
+        commit: Commit,
+    ) -> Result<(), String> {
+        let read = self
+            .held(place)
+            .ok_or_else(|| format!("no place {place} stands on this host"))?;
+        if read.store_id().is_some_and(|id| self.pends(id)) {
+            return self.commit_facts(&read, vec![]).map(|_| ());
+        }
+        self.commit_request(place, commit)
     }
 
     /// Keeps `event`, the asked request's of the place `id`, for the act's
@@ -701,14 +721,6 @@ pub(crate) fn place_id_of(held: &HeldState) -> PlaceId {
 fn tidied_name(place: &PlaceId) -> Option<(&str, Seconds)> {
     let (location, at) = place.0.rsplit_once('@')?;
     Some((location, at.parse().ok()?))
-}
-
-/// The command a launch's request names, as its making does.
-fn launched_by(held: &HeldState) -> String {
-    match &held.phase {
-        Phase::Making { by } => by.clone(),
-        _ => String::new(),
-    }
 }
 
 /// A request's id where no command gave one: the SHA-256 of the place's id

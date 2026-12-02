@@ -402,10 +402,14 @@ fn requests_refused(_: &()) -> Outcome {
             .refusal()
             .ok_or_else(|| format!("{why}: taken: {answer:?}"))?;
         ensure!(reason.contains(why), "the refusal's words: {reason}");
+        let names = world.drive.names(&store);
         ensure_eq!(
-            world.drive.names(&store).len(),
+            names.len(),
             before,
-            format!("the events after a request refused for {why}")
+            format!(
+                "the events after a request refused for {why}: {:?}",
+                &names[before.min(names.len())..]
+            )
         );
         Ok(())
     };

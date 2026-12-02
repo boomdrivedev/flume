@@ -519,133 +519,24 @@ impl Engine {
     /// alone (47, 49, 52, 130; core.24).
     pub fn hold(&self, place: &PlaceId, on: HoldOn, words: &str, bound: Option<Seconds>) -> Answer {
         self.settle_attended();
-        let now = self.host.now();
-        let refused = self.act_on(place, |held| {
-            let asked = hold_asked(&on).with("words", words);
-            if held.phase != Phase::Live {
-                return (Some(format!("the work of the place {place} is over")), vec![]);
-            }
-            if on == HoldOn::Waiting {
-                let on_branch = self.on_branch_count(held);
-                return match hold_waiting(held, on_branch, place, now) {
-                    Ok(waiting) => (
-                        None,
-                        vec![asked.with_some("bound", bound).with("waiting", waiting)],
-                    ),
-                    Err(reason) => (Some(reason), vec![]),
-                };
-            }
-            if bound.is_some() {
-                return (
-                    Some("a bound is given only to a hold on the move the place waits on".into()),
-                    vec![],
-                );
-            }
-            let index = match &on {
-                HoldOn::Stage { stage } => {
-                    match held.stages.iter().position(|held| &held.name == stage) {
-                        Some(index) => Some(index),
-                        // A statechart kind's stage by its path holds each of
-                        // its sessions not yet started (47, 175).
-                        None if crate::chart::is_chart_stage(held, stage) => None,
-                        None => {
-                            return (
-                                Some(format!("the place {place} has no stage {stage}")),
-                                vec![],
-                            )
-                        }
-                    }
-                }
-                HoldOn::Submission if !held.place.materials.kind.lands => {
-                    return (
-                        Some(format!(
-                            "the place {place}'s kind does not land, so it has no submission"
-                        )),
-                        vec![],
-                    )
-                }
-                HoldOn::Submission | HoldOn::Waiting => None,
-            };
-            if let Some(hold) = held.holds.iter().find(|hold| hold.on == on) {
-                let what = match &on {
-                    HoldOn::Stage { stage } => format!("the stage {stage}"),
-                    HoldOn::Submission => "the submission".into(),
-                    HoldOn::Waiting => "the move it waits on".into(),
-                };
-                return (
-                    Some(format!(
-                        "{what} of the place {place} is on hold already, since {}",
-                        hold.since
-                    )),
-                    vec![],
-                );
-            }
-            let mut on_hold = vec![];
-            match index {
-                Some(index) => {
-                    let repeats = held.declared(index).repeats;
-                    let stage = &held.stages[index];
-                    let unstarted = matches!(
-                        stage.state,
-                        StageState::NotReached
-                            | StageState::OnHold
-                            | StageState::WaitingForRoom
-                            | StageState::WaitingOnReadiness
-                    );
-                    let next_repetition = repeats
-                        && (stage.state.running() || stage.state == StageState::Repeating);
-                    let current = held.current == Some(index) || held.chart.is_some();
-                    if current && !unstarted && !next_repetition {
-                        return (
-                            Some(format!(
-                                "the stage {} of the place {place} has started; a hold is put on a stage not started, or on a repeating stage's next repetition while one runs",
-                                stage.name
-                            )),
-                            vec![],
-                        );
-                    }
-                    if stage.state == StageState::WaitingForRoom {
-                        on_hold.push(index);
-                    }
-                }
-                None if matches!(on, HoldOn::Stage { .. }) => {
-                    let HoldOn::Stage { stage: path } = &on else {
-                        unreachable!("matched above");
-                    };
-                    for (index, _) in held.stages.iter().enumerate().filter(|(_, stage)| {
-                        stage.state == StageState::WaitingForRoom
-                            && stage
-                                .session
-                                .as_ref()
-                                .is_some_and(|session| &session.stage == path)
-                    }) {
-                        on_hold.push(index);
-                    }
-                }
-                None => {
-                    let submission = &held.submission;
-                    if submission.submits > 0 && submission.verdict.is_none() {
-                        return (
-                            Some(format!(
-                                "the submission of the place {place} is made and not yet decided"
-                            )),
-                            vec![],
-                        );
-                    }
-                }
-            }
-            let asked = if on_hold.is_empty() {
-                asked
-            } else {
-                asked.with("held", on_hold)
-            };
-            (None, vec![asked])
-        });
-        match refused {
-            None => Answer::refused(format!("no place {place} stands on this host")),
-            Some(Some(reason)) => Answer::refused(reason),
-            Some(None) => self.acted(Act::Hold, place),
+        let Some(read) = self.held(place) else {
+            return Answer::refused(format!("no place {place} stands on this host"));
+        };
+        let readings = crate::Readings {
+            now: self.host.now(),
+            on_branch: self.on_branch_count(&read),
+            ..crate::Readings::default()
+        };
+        // The hold's event, as the machine decides it from the place and
+        // what was read.
+        let asked = match crate::machine::requests::hold(&read, &on, words, bound, &readings) {
+            Ok(asked) => asked,
+            Err(crate::Refused(why)) => return Answer::refused(why),
+        };
+        if let Err(why) = self.commit_whole_request(place, asked) {
+            return Answer::refused(why);
         }
+        self.acted(Act::Hold, place)
     }
 
     /// Ends the place's agent and nothing else: the stage neither ends nor
@@ -868,61 +759,17 @@ impl Engine {
     /// when, where one is not yet applied.
     pub fn answer_decision(&self, place: &PlaceId, region: &str, answer: &str, by: &str) -> Answer {
         self.settle_attended();
-        let now = self.host.now();
-        let _ = now;
-        let refused = self.act_on(place, |held| {
-            if held.phase != Phase::Live {
-                return (Some(format!("the work of the place {place} is over")), vec![]);
-            }
-            if held.chart.is_none() {
-                return (Some(format!(
-                    "the place {place}'s kind is no statechart kind, so it has no decision"
-                )), vec![]);
-            }
-            if crate::chart::decision_at(held, region).is_none() {
-                let standing: Vec<String> = held
-                    .chart
-                    .iter()
-                    .flat_map(|chart| &chart.decisions)
-                    .map(|decision| decision.region.clone())
-                    .collect();
-                return (Some(format!(
-                    "the region {region} of the place {place} carries no decision standing; {}",
-                    if standing.is_empty() {
-                        "none stands".to_string()
-                    } else {
-                        format!("one stands at {}", and_list(standing))
-                    }
-                )), vec![]);
-            }
-            let Some(chart) = held.chart.as_ref() else {
-                return (None, vec![]);
-            };
-            if let Some(taken) = crate::chart::unapplied(chart, region) {
-                return (Some(format!(
-                    "the decision at {region} of the place {place} was answered {} by {} at {}, and the next settle applies it; an answer is taken once",
-                    taken.answer, taken.by, taken.at
-                )), vec![]);
-            }
-            let n = 1 + chart
-                .answers
-                .iter()
-                .filter(|given| given.region == region)
-                .count();
-            (
-                None,
-                vec![Commit::of("v1.AnswerGiven")
-                    .with("question", region)
-                    .with("words", answer)
-                    .with("by", by)
-                    .with("id", format!("{region}#{n}"))],
-            )
-        });
-        match refused {
-            None => Answer::refused(format!("no place {place} stands on this host")),
-            Some(Some(reason)) => Answer::refused(reason),
-            Some(None) => self.acted(Act::Decide, place),
+        let Some(read) = self.held(place) else {
+            return Answer::refused(format!("no place {place} stands on this host"));
+        };
+        let given = match crate::machine::requests::answer(&read, region, answer, by) {
+            Ok(given) => given,
+            Err(crate::Refused(why)) => return Answer::refused(why),
+        };
+        if let Err(why) = self.commit_whole_request(place, given) {
+            return Answer::refused(why);
         }
+        self.acted(Act::Decide, place)
     }
 
     /// Hands the agent of the place's current stage `words` as a prompt
@@ -1298,25 +1145,6 @@ fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
     }
 }
 
-/// Holds the move the place waits on its caller for with `words`, for
-/// `bound` where given, in place of any hold on it before, lapsed or not,
-/// the place no longer stalled; refused, naming the place, where it waits
-/// on no move of its caller's (130).
-fn hold_waiting(
-    held: &HeldState,
-    on_branch: Option<usize>,
-    place: &PlaceId,
-    now: Seconds,
-) -> Result<Waiting, String> {
-    let Some(mut waiting) = crate::held::waiting_read(held, on_branch, Some(now)) else {
-        return Err(format!(
-            "the place {place} waits on no move of its caller's"
-        ));
-    };
-    waiting.stalled = false;
-    Ok(waiting)
-}
-
 /// The live start of the stage at `at` of a statechart place, a
 /// session's; else the place's live start, a simple kind's place's one
 /// (30, 175; core.10).
@@ -1328,18 +1156,6 @@ fn live_at(held: &HeldState, at: Option<usize>) -> Option<(usize, &StartHeld)> {
             .filter(|start| start.live)
             .map(|start| (at, start)),
         _ => held.live_start(),
-    }
-}
-
-/// The request of a hold, by what it holds: a stage by its name, the
-/// submission, or the move the place waits on.
-fn hold_asked(on: &HoldOn) -> Commit {
-    match on {
-        HoldOn::Stage { stage } => Commit::of("v1.HoldAsked")
-            .with("on", "stage")
-            .with("stage", stage),
-        HoldOn::Submission => Commit::of("v1.HoldAsked").with("on", "submission"),
-        HoldOn::Waiting => Commit::of("v1.HoldAsked").with("on", "waiting"),
     }
 }
 

@@ -9,10 +9,10 @@
 //! answer where its start's terminal hands a running agent words (131,
 //! 198).
 
-use crate::prompt::{addressed, group_text, listed_names};
+use crate::prompt::group_text;
 use crate::reading::find_group;
 use crate::start::Starts;
-use crate::{Act, Answer, Commit, Engine, KEEP_OPEN};
+use crate::{Act, Answer, Engine, KEEP_OPEN};
 use flume_seams::*;
 
 impl Engine {
@@ -94,29 +94,7 @@ impl Engine {
         let start = held.stages[index].start.clone().expect("a live start");
         let agent = self.agent(&start.program);
         let folder = self.folder(&held.place.id);
-        if self.state_of(agent.as_deref(), &folder, &start) == AgentState::Stopped {
-            return Answer::refused(format!("the agent {identity} is not live"));
-        }
-        let stream = &held.place.stream.name;
-        let addressee = to.map(|to| addressed(to, stream));
-        if let Some(addressee) = &addressee {
-            if !start.may_name.contains(addressee) {
-                let to = to.unwrap_or_default();
-                return Answer::refused(if start.may_name.is_empty() {
-                    format!(
-                        "the stop-short names `{to}`, and its prompt listed no role it may name: stop short naming none"
-                    )
-                } else {
-                    format!(
-                        "the stop-short names `{to}`, which its prompt did not list: it may name {}, or none",
-                        listed_names(&start.may_name, stream)
-                    )
-                });
-            }
-        }
-        if !held.stages[index].state.running() {
-            return Answer::refused(format!("the stage of {identity} is not running"));
-        }
+        let live = self.state_of(agent.as_deref(), &folder, &start) != AgentState::Stopped;
         let id = held.place.id.clone();
         let made = self.stage_made(&held, &start);
         // Found work from a statechart kind's session ends its stage, sent
@@ -129,7 +107,7 @@ impl Engine {
         // settle may yet have read received: its receipt is read from the
         // agent now and recorded with the end, so its deliver part takes
         // the answer it is kept open for (38, 42, 215).
-        let receipt = agent
+        let record = agent
             .as_deref()
             .filter(|_| start.prompt.received_at.is_none())
             .and_then(
@@ -138,20 +116,28 @@ impl Engine {
                     _ => None,
                 },
             );
-        // The agent's request, committed before anything acts on it, its
-        // stage ended short with its words, the lines it made, its group
-        // and until when it is kept open.
-        let made: flume_seams::Material<Vec<Made>> = made.into();
-        let said = Commit::of("v1.NeedsSaid")
-            .of_start(&held, index)
-            .with("words", words)
-            .with("needs", kind)
-            .with_some("addressee", addressee.as_ref())
-            .with("made", &made)
-            .with_some("group", start.group.as_ref())
-            .with_some("open_until", open_until)
-            .with_some("record", receipt.as_ref());
-        if let Err(why) = self.commit_request(&id, said) {
+        let read = crate::StopShortRead {
+            live,
+            made: made.into(),
+            open_until,
+            record,
+        };
+        // The agent's request, as the machine decides it from the place
+        // and what was read of its agent: its stage ended short with its
+        // words, the lines it made, its group and until when it is kept
+        // open.
+        let saying = crate::machine::requests::Said {
+            identity,
+            secret,
+            words,
+            kind,
+            to,
+        };
+        let said = match crate::machine::requests::stop_short(&held, index, &saying, &read) {
+            Ok(said) => said,
+            Err(crate::Refused(why)) => return Answer::refused(why),
+        };
+        if let Err(why) = self.commit_whole_request(&id, said) {
             return Answer::refused(why);
         }
         self.acted(Act::Needs, &id)

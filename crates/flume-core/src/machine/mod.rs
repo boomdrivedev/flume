@@ -24,6 +24,9 @@ use flume_seams::{
 use serde_json::Value;
 
 pub use flume_seams::Effect;
+pub use requests::{Readings, StopShortRead};
+
+pub(crate) mod requests;
 
 /// A request of a caller or an agent, as its command asks it.
 #[derive(Clone, Debug)]
@@ -180,10 +183,9 @@ impl Request {
             } => Commit::of("v1.MessageAsked")
                 .with("words", words)
                 .with("by", &answering.by),
-            // A hold, a priority and a decision's answer are committed by
-            // their acts, once their guards take them, with every fact of
-            // what they hold, set and answer; a stop-short and a launch
-            // likewise.
+            // A hold, a priority, a decision's answer, a stop-short and a
+            // launch are decided from what their acts read
+            // (`requests`).
             Request::Answer { .. }
             | Request::Hold { .. }
             | Request::Priority { .. }
@@ -211,7 +213,7 @@ pub enum Decided {
 /// place's state, where no transition takes it; and otherwise its event,
 /// committed before anything acts on it
 /// (every-act-of-flume-is-safe-to-repeat).
-pub fn decide(state: &HeldState, asked: &Asked) -> Result<Decided, Refused> {
+pub fn decide(state: &HeldState, asked: &Asked, readings: &Readings) -> Result<Decided, Refused> {
     if state.holds_request(&asked.id) {
         return Ok(Decided::Taken);
     }
@@ -282,9 +284,53 @@ pub fn decide(state: &HeldState, asked: &Asked) -> Result<Decided, Refused> {
         }
         _ => {}
     }
-    Ok(match asked.request.event(state) {
+    // The requests whose acts read the world first take what they read.
+    let event = match &asked.request {
+        Request::Hold {
+            on, words, bound, ..
+        } => Some(requests::hold(state, on, words, *bound, readings)?),
+        Request::Priority { priority, .. } => match requests::priority(state, *priority)? {
+            Some(event) => Some(event),
+            None => return Ok(Decided::Taken),
+        },
+        Request::Answer {
+            region, answer, by, ..
+        } => Some(requests::answer(state, region, answer, by)?),
+        Request::Needs {
+            identity,
+            secret,
+            words,
+            kind,
+            to,
+        } => match (&readings.stop_short, live_index(state, identity)) {
+            (Some(read), Some(index)) => {
+                let said = requests::Said {
+                    identity,
+                    secret,
+                    words,
+                    kind: *kind,
+                    to: to.as_deref(),
+                };
+                Some(requests::stop_short(state, index, &said, read)?)
+            }
+            _ => None,
+        },
+        Request::Launch(_) => Some(requests::launch(state, &asked.id)),
+        _ => asked.request.event(state),
+    };
+    Ok(match event {
         Some(event) => Decided::Commit(event.with("request", &asked.id)),
         None => Decided::Act,
+    })
+}
+
+/// The index of the stage whose live start's agent is `identity`.
+fn live_index(state: &HeldState, identity: &str) -> Option<usize> {
+    state.stages.iter().position(|stage| {
+        stage
+            .start
+            .as_ref()
+            .is_some_and(|start| start.live && start.identity.to_string() == identity)
     })
 }
 
@@ -387,7 +433,12 @@ impl Engine {
                 self.held(&tidied)
             };
             if let Some(state) = self.held(place).or_else(tidied) {
-                match decide(&state, asked) {
+                let readings = Readings {
+                    now: self.host.now(),
+                    on_branch: self.on_branch_count(&state),
+                    ..Readings::default()
+                };
+                match decide(&state, asked, &readings) {
                     Err(Refused(why)) => return Answer::refused(why),
                     Ok(Decided::Taken) => return self.answer_of(&asked.request),
                     // Its event is carried by the act's first commit of the

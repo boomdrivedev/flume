@@ -71,7 +71,7 @@ pub use fixes::cause_words;
 pub use held::{location_digest, Commit};
 pub use kinds_lock::{KindsLock, LockOf};
 pub use line::NOT_ITS_AGENT;
-pub use machine::{Asked, Outcome, Refused, Request};
+pub use machine::{Asked, Outcome, Readings, Refused, Request, StopShortRead};
 pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};

@@ -22,8 +22,8 @@ use crate::answer::and_list;
 use crate::live::waits_on_session;
 use crate::spent::account_document;
 use crate::{
-    AccountStatus, Act, Answer, Commit, Engine, HostStatus, LabelStatus, PoolStatus, Queued,
-    Reserves, RoomWanted, StreamStatus, TitleFrom, TitleHeld,
+    AccountStatus, Act, Answer, Engine, HostStatus, LabelStatus, PoolStatus, Queued, Reserves,
+    RoomWanted, StreamStatus, TitleFrom, TitleHeld,
 };
 use flume_seams::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1257,23 +1257,14 @@ impl Engine {
         let Some(read) = self.held(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
         };
-        if read.phase != Phase::Live {
-            return Answer::refused(format!("the work of the place {place} is over"));
-        }
-        let set = self.act_on(place, |held| {
-            if held.phase != Phase::Live {
-                return (false, vec![]);
+        match crate::machine::requests::priority(&read, priority) {
+            Err(crate::Refused(why)) => return Answer::refused(why),
+            Ok(Some(given)) => {
+                if let Err(why) = self.commit_whole_request(place, given) {
+                    return Answer::refused(why);
+                }
             }
-            if held.priority == priority {
-                return (true, vec![]);
-            }
-            (
-                true,
-                vec![Commit::of("v1.PriorityAsked").with("given", priority)],
-            )
-        });
-        if set != Some(true) {
-            return Answer::refused(format!("the work of the place {place} is over"));
+            Ok(None) => {}
         }
         self.acted(Act::Priority, place)
     }
