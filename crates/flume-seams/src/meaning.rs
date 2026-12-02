@@ -254,6 +254,24 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             vec![Op::drop(Part::Place("holds"), &[], &matching)]
         }
         E::PriorityAsked(e) => vec![place("priority", e.given)],
+        E::RetryAsked(e) => asked(
+            "retry",
+            &e.request,
+            to_json(&e.stage),
+            to_json(&e.words),
+            &e.by,
+            &e.key,
+            at,
+        ),
+        E::MessageAsked(e) => asked(
+            "message",
+            &e.request,
+            Value::Null,
+            to_json(&e.words),
+            &e.by,
+            &e.key,
+            at,
+        ),
         E::AnswerTaken(e) => vec![
             Op::set(Part::End(e.key.to_string()), &["answer"], &e.answer),
             Op::set(Part::End(e.key.to_string()), &["claim"], Value::Null),
@@ -370,6 +388,7 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
                 waiting: Some(words(&e.waiting)),
             },
             submission(&["landing_refused"], true),
+            submission(&["decided"], Value::Null),
         ],
         E::LandingRetaken(_) => vec![
             submission(&["landing_refused"], false),
@@ -393,6 +412,34 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             }
             ops.push(submission(&["id"], &e.id));
             ops.push(submission(&["request"], &e.submission_request));
+            // The outcome decided at once, which the submit's conclusion,
+            // or a settle after a restart, acts on.
+            let mut decided = Map::new();
+            if let Some(verdict) = &e.decided {
+                decided.insert(
+                    "verdict".into(),
+                    held_form("v1.Submitted", "decided", verdict),
+                );
+            }
+            if let Some(onto) = &e.onto {
+                decided.insert("onto".into(), to_json(onto));
+            }
+            if let Some(held) = &e.held {
+                decided.insert("held".into(), to_json(held));
+            }
+            if !decided.is_empty() {
+                if let Some(confirm) = &e.confirm {
+                    decided.insert("confirm".into(), to_json(confirm));
+                }
+            }
+            ops.push(submission(
+                &["decided"],
+                if decided.is_empty() {
+                    Value::Null
+                } else {
+                    Value::Object(decided)
+                },
+            ));
             if let Some(before) = &e.before {
                 ops.push(submission(&["before"], before));
             }
@@ -401,6 +448,7 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
         E::SubmissionDecided(e) => {
             let mut ops = vec![
                 submission(&["landing_refused"], false),
+                submission(&["decided"], Value::Null),
                 submission(
                     &["verdict"],
                     held_form("v1.SubmissionDecided", "verdict", &e.verdict),
@@ -769,6 +817,7 @@ fn effect_begun(e: &flume_events::v1::EffectBegun) -> Vec<Op> {
             }
             ops.push(submission(&["request"], Value::Null));
             ops.push(submission(&["verdict"], Value::Null));
+            ops.push(submission(&["decided"], Value::Null));
             ops.push(Op::SubmissionWaiting { waiting: None });
             ops.push(submission(&["landing_refused"], false));
             ops
@@ -840,4 +889,39 @@ fn chart_ticked(e: &flume_events::v1::ChartTicked) -> Vec<Op> {
         }
     }
     ops
+}
+
+/// A retry or a message asked, as the place's state holds it: the last
+/// asked of its act and stage, in the place of any asked before.
+fn asked(
+    act: &str,
+    request: impl Serialize,
+    stage: Value,
+    words: Value,
+    by: &Option<String>,
+    key: &Option<String>,
+    at: Seconds,
+) -> Vec<Op> {
+    let mut held = Map::new();
+    held.insert("request".into(), to_json(request));
+    held.insert("act".into(), json!(act));
+    held.insert("stage".into(), stage.clone());
+    if !words.is_null() {
+        held.insert("words".into(), words);
+    }
+    if let Some(by) = by {
+        held.insert("by".into(), json!(by));
+    }
+    if let Some(key) = key {
+        held.insert("key".into(), json!(key));
+    }
+    held.insert("at".into(), json!(at));
+    vec![
+        Op::drop(
+            Part::Place("asked"),
+            &[],
+            &[(&["act"], json!(act)), (&["stage"], stage)],
+        ),
+        Op::push(Part::Place("asked"), &[], Value::Object(held)),
+    ]
 }

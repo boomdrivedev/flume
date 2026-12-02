@@ -361,6 +361,7 @@ fn places_table() -> Table {
         .column(maybe_json("trace"))
         .column(json("waits"))
         .column(maybe_json("chart"))
+        .column(json("asked"))
 }
 
 fn stages_table() -> Table {
@@ -612,9 +613,9 @@ fn place_statements(event: &Event, log: Seq) -> Made {
                 r#"insert or ignore into "places" ("id", "location", "record", "phase", "readiness",
                      "current", "submission", "failures", "priority", "shown", "role", "holds",
                      "waiting", "stall_after", "unwoken", "moves", "unsettled", "uncarried",
-                     "terminals", "forecast", "fixes", "trace", "waits", "chart")
+                     "terminals", "forecast", "fixes", "trace", "waits", "chart", "asked")
                    select ?, ?, ?, ?, '{"steps":[]}', null, ?, '[]', ?, null, ?, ?, null, ?,
-                     '{}', '[]', '[]', '[]', '[]', null, '[]', ?, '[]', ? where 1"#,
+                     '{}', '[]', '[]', '[]', '[]', null, '[]', ?, '[]', ?, '[]' where 1"#,
                 vec![
                     text(&place),
                     text(&location),
@@ -1239,6 +1240,7 @@ fn place(store: &Store, id: &str) -> Result<Option<HeldState>, String> {
         "trace",
         "waits",
         "chart",
+        "asked",
     ] {
         held.insert(name.into(), column_json(&row, name)?);
     }

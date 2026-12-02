@@ -783,21 +783,11 @@ pub struct CheckoutsMoved {
     pub moves: ::std::vec::Vec<CheckoutMove>,
     pub place: PlaceId,
 }
-///The request a close of an agent serves, which its conclusion reads to take the next step. A retry's names the retry's own facts: the stage it names, none for the submission, its words, who gave them, the key they name and when.
+///Why a close of an agent began, as a reason only. Its conclusion reads the request's own facts from the place's state, a retry's from its RetryAsked, and takes the next step for the state the place is in.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct CloseFor {
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub at: ::std::option::Option<Seconds>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub by: ::std::option::Option<::std::string::String>,
     pub is: CloseForIs,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub key: ::std::option::Option<::std::string::String>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub stage: ::std::option::Option<::std::string::String>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub words: ::std::option::Option<Words>,
 }
 ///`CloseForIs`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -1005,8 +995,6 @@ pub enum Effect {
     },
     #[serde(rename = "hand")]
     Hand {
-        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        answer: ::std::option::Option<AnswerHeld>,
         at: Seconds,
         #[serde(deserialize_with = "::std::option::Option::deserialize")]
         end: ::std::option::Option<::std::string::String>,
@@ -1905,7 +1893,7 @@ pub struct LiveProcess {
     pub pid: i64,
     pub started: Seconds,
 }
-///A caller asked flume to hand words to a place's agent.
+///A caller asked flume to hand words to a place's agent, with who gave them and the key of the stop-short they answer.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -1919,6 +1907,8 @@ pub struct MessageAsked {
     pub at: Time,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub by: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub key: ::std::option::Option<::std::string::String>,
     pub lease: Lease,
     pub place: PlaceId,
     pub request: RequestId,
@@ -2473,17 +2463,13 @@ pub struct ReadyStep {
     pub step: ::std::string::String,
     pub words: Words,
 }
-///What follows a readiness an act began beside the place's task, once it is concluded: the launch's first stage, or the retry of the stage at its index with the retry's words, carrying the conversation of the start lost where one was lost.
+///What follows a readiness an act began beside the place's task, once it is concluded: the launch's first stage, or the stage a retry asked to start, named by the retry. Its conclusion reads the retry's words from its RetryAsked in the place's state.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct ReadyThen {
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub index: ::std::option::Option<i64>,
     pub is: ReadyThenIs,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub lost: ::std::option::Option<Identity>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub words: ::std::option::Option<Words>,
+    pub stage: ::std::option::Option<::std::string::String>,
 }
 ///`ReadyThenIs`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2604,7 +2590,7 @@ pub enum ResumeHeldBy {
     #[serde(rename = "delivery")]
     Delivery,
 }
-///A caller asked a retry of a stage, or of the submission where it names none, with its words.
+///A caller asked a retry of a stage, or of the submission where it names none, with its words, who gave them and the key of the stop-short they answer.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -2616,6 +2602,10 @@ pub enum ResumeHeldBy {
 #[serde(deny_unknown_fields)]
 pub struct RetryAsked {
     pub at: Time,
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub by: ::std::option::Option<::std::string::String>,
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub key: ::std::option::Option<::std::string::String>,
     pub lease: Lease,
     pub place: PlaceId,
     pub request: RequestId,
@@ -3519,7 +3509,7 @@ pub struct SubmissionWaits {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub waiting: ::std::option::Option<Words>,
 }
-///The place was submitted to the merge queue: the submission's id and request, the one it follows, or the merge queue's refusal and what the place now waits on.
+///The place was submitted to the merge queue: the submission's id and request, the one it follows, the outcome the merge queue decided at once with the key its confirm names, or the merge queue's refusal and what the place now waits on.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -3533,12 +3523,24 @@ pub struct Submitted {
     pub at: Time,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub before: ::std::option::Option<::std::string::String>,
+    ///The key the confirm of the outcome decided at once names.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub confirm: ::std::option::Option<::std::string::String>,
+    ///The outcome the merge queue decided at once for the submission, which flume acts on once the submit is concluded.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub decided: ::std::option::Option<Verdict>,
     ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub effect: ::std::option::Option<EffectKey>,
+    ///The merge queue's words where it decided at once to hold the submission's landing.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub held: ::std::option::Option<Words>,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub id: ::std::option::Option<::std::string::String>,
     pub lease: Lease,
+    ///The base's revision the merge queue tested a conflict it decided at once against.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub onto: ::std::option::Option<Revision>,
     pub place: PlaceId,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub refused: ::std::option::Option<Words>,
@@ -4378,37 +4380,7 @@ impl ::livestore_schema::SchemaType for CheckoutMove {
 impl ::livestore_schema::SchemaType for CloseFor {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
-            (
-                "at",
-                <::std::option::Option<
-                    Seconds,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "by",
-                <::std::option::Option<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
             ("is", <CloseForIs as ::livestore_schema::SchemaType>::schema()),
-            (
-                "key",
-                <::std::option::Option<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "stage",
-                <::std::option::Option<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "words",
-                <::std::option::Option<
-                    Words,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
         ])
     }
 }
@@ -4614,12 +4586,6 @@ impl ::livestore_schema::SchemaType for Effect {
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("act", ::livestore_schema::value_schema::literal("hand")),
-                (
-                    "answer",
-                    <::std::option::Option<
-                        AnswerHeld,
-                    > as ::livestore_schema::SchemaType>::schema(),
-                ),
                 ("at", <Seconds as ::livestore_schema::SchemaType>::schema()),
                 (
                     "end",
@@ -5498,21 +5464,11 @@ impl ::livestore_schema::SchemaType for ReadyStep {
 impl ::livestore_schema::SchemaType for ReadyThen {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
-            (
-                "index",
-                <::std::option::Option<i64> as ::livestore_schema::SchemaType>::schema(),
-            ),
             ("is", <ReadyThenIs as ::livestore_schema::SchemaType>::schema()),
             (
-                "lost",
+                "stage",
                 <::std::option::Option<
-                    Identity,
-                > as ::livestore_schema::SchemaType>::schema(),
-            ),
-            (
-                "words",
-                <::std::option::Option<
-                    Words,
+                    ::std::string::String,
                 > as ::livestore_schema::SchemaType>::schema(),
             ),
         ])

@@ -524,6 +524,7 @@ pub(crate) fn held() -> HeldState {
         current: Some(0),
         submission: SubmissionHeld {
             back: None,
+            decided: None,
             due: true,
             submits: 2,
             submitting: true,
@@ -616,6 +617,7 @@ pub(crate) fn held() -> HeldState {
         chart: None,
         effects: BTreeMap::new(),
         requests: BTreeMap::new(),
+        asked: vec![],
     }
 }
 

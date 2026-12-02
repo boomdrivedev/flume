@@ -802,9 +802,6 @@
             "offered": {
               "type": "boolean"
             },
-            "answer": {
-              "$ref": "#/$defs/answer_held"
-            },
             "key": {
               "$ref": "#/$defs/effect_key"
             }
@@ -1894,7 +1891,7 @@
       }
     },
     "close_for": {
-      "description": "The request a close of an agent serves, which its conclusion reads to take the next step. A retry's names the retry's own facts: the stage it names, none for the submission, its words, who gave them, the key they name and when.",
+      "description": "Why a close of an agent began, as a reason only. Its conclusion reads the request's own facts from the place's state, a retry's from its RetryAsked, and takes the next step for the state the place is in.",
       "type": "object",
       "additionalProperties": false,
       "required": ["is"],
@@ -1918,29 +1915,11 @@
             "foreign",
             "send-back"
           ]
-        },
-        "stage": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "words": {
-          "$ref": "#/$defs/words"
-        },
-        "by": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "key": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "at": {
-          "$ref": "#/$defs/seconds"
         }
       }
     },
     "ready_then": {
-      "description": "What follows a readiness an act began beside the place's task, once it is concluded: the launch's first stage, or the retry of the stage at its index with the retry's words, carrying the conversation of the start lost where one was lost.",
+      "description": "What follows a readiness an act began beside the place's task, once it is concluded: the launch's first stage, or the stage a retry asked to start, named by the retry. Its conclusion reads the retry's words from its RetryAsked in the place's state.",
       "type": "object",
       "additionalProperties": false,
       "required": ["is"],
@@ -1949,15 +1928,9 @@
           "type": "string",
           "enum": ["launch", "retry"]
         },
-        "index": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "words": {
-          "$ref": "#/$defs/words"
-        },
-        "lost": {
-          "$ref": "#/$defs/identity"
+        "stage": {
+          "type": "string",
+          "maxLength": 300
         }
       }
     },

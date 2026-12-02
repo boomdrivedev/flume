@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 /// and the path to it in that field.
 const HELD: &[(&str, &str, &[&str])] = &[
     ("v1.SubmissionDecided", "verdict", &[]),
+    ("v1.Submitted", "decided", &[]),
     ("v1.PlaceKept", "kept", &[]),
     ("v1.TidyEnded", "kept", &[]),
     ("v1.ForecastRead", "forecast", &["forecast"]),

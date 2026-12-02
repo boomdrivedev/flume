@@ -28,7 +28,7 @@ pub enum Part {
 
 /// The fields of a place's state that a [`Part::Place`] step names, as
 /// [`HeldState`] writes them; each is a column of the store's place.
-pub const PLACE_FIELDS: [&str; 21] = [
+pub const PLACE_FIELDS: [&str; 22] = [
     "phase",
     "readiness",
     "current",
@@ -50,6 +50,7 @@ pub const PLACE_FIELDS: [&str; 21] = [
     "trace",
     "waits",
     "chart",
+    "asked",
 ];
 
 /// One step of an event's meaning.
@@ -191,7 +192,7 @@ pub fn to_json(value: impl Serialize) -> Value {
 pub fn empty_of(field: &str) -> Value {
     match field {
         "failures" | "holds" | "moves" | "unsettled" | "uncarried" | "terminals" | "fixes"
-        | "waits" => Value::Array(vec![]),
+        | "waits" | "asked" => Value::Array(vec![]),
         "unwoken" => Value::Object(Map::new()),
         _ => Value::Null,
     }
@@ -360,6 +361,7 @@ impl HeldState {
             "trace" => trace,
             "waits" => waits,
             "chart" => chart,
+            "asked" => asked,
         }
     }
 
@@ -399,6 +401,7 @@ impl HeldState {
             "trace" => trace,
             "waits" => waits,
             "chart" => chart,
+            "asked" => asked,
         }
     }
 }

@@ -121,6 +121,30 @@ pub struct HeldState {
     /// name, so a request asked again commits nothing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub requests: BTreeMap<String, String>,
+    /// Each retry and message asked of the place, the last asked of each
+    /// act and stage, as its request's event holds it: what a conclusion
+    /// reads of the request it serves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<AskedHeld>,
+}
+
+/// A retry or a message a caller asked of a place, as its request's event
+/// holds it: its request, its act, the stage it names, none for a message
+/// and for a retry of the submission, its words, who gave them, the key of
+/// the stop-short they answer and when it was asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedHeld {
+    pub request: String,
+    pub act: Act,
+    #[serde(default)]
+    pub stage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<EndKey>,
+    pub at: Seconds,
 }
 
 /// A side effect of a place as the machine begins it: what it acts on, by
@@ -157,8 +181,8 @@ pub enum EffectAct {
     },
     /// Hand `words` to a start's agent, given at `at` and handed by
     /// `until`, by the profile's take where `offered`; an answer to the
-    /// stop-short whose end's key `end` names, recorded as `answer` once
-    /// received, where it answers one.
+    /// stop-short whose end's key `end` names, where it answers one, whose
+    /// answer its conclusion reads from the request that asked it.
     Hand {
         stage: String,
         start: u32,
@@ -167,8 +191,6 @@ pub enum EffectAct {
         at: Seconds,
         until: Seconds,
         offered: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        answer: Option<AnswerHeld>,
     },
     /// Submit the place to the merge queue, its submit's number.
     Submit { submit: u32 },
@@ -186,31 +208,20 @@ pub enum EffectAct {
     Tidy,
 }
 
-/// The request a close of an agent serves, which its conclusion reads to
-/// take the next step: a caller's stop, drop, done, finish or retry, a
-/// tidy, a delivered end, a hibernation, a let-go, a spent account, an
-/// uncarried or unsettled start, a statechart session ended, a foreign
-/// agent ended or a send-back. A retry's names the retry's own facts: the
-/// stage it names, none for the submission, its words, who gave them, the
-/// key they name and when.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Why a close of an agent began, as a reason only: a caller's stop,
+/// drop, done, finish or retry, a tidy, a delivered end, a hibernation, a
+/// let-go, a spent account, an uncarried or unsettled start, a statechart
+/// session ended, a foreign agent ended or a send-back. Its conclusion
+/// reads the request's own facts from the place's state, a retry's from
+/// its `RetryAsked`, and takes the next step for the state the place is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "kebab-case")]
 pub enum CloseFor {
     Stop,
     Drop,
     Done,
     Finish,
-    Retry {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        stage: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        words: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        by: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        key: Option<EndKey>,
-        at: Seconds,
-    },
+    Retry,
     Tidy,
     Delivered,
     Hibernation,
@@ -224,20 +235,14 @@ pub enum CloseFor {
 }
 
 /// What follows a readiness an act began beside the place's task, once it
-/// is concluded: the launch's first stage, or the retry of the stage at
-/// `index` with the retry's words, carrying the conversation of the start
-/// `lost` where one was lost.
+/// is concluded: the launch's first stage, or the stage a retry asked to
+/// start, whose words its conclusion reads from the retry's `RetryAsked`
+/// in the place's state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub enum ReadyThen {
     Launch,
-    Retry {
-        index: usize,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        words: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        lost: Option<Identity>,
-    },
+    Retry { stage: String },
 }
 
 impl EffectAct {
@@ -2650,6 +2655,26 @@ pub struct SubmissionHeld {
     /// before (112, 130; core.58).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub landing_refused: bool,
+    /// The outcome the merge queue decided at once for the last submit,
+    /// as its `Submitted` holds it, until flume acts on it; none for an
+    /// open or a refused submission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided: Option<DecidedHeld>,
+}
+
+/// The outcome the merge queue decided at once for a submit: its verdict,
+/// the base's revision it tested a conflict against, or its words where it
+/// holds the landing; and the key its confirm names.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecidedHeld {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onto: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<String>,
 }
 
 impl SubmissionHeld {

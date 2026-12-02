@@ -824,6 +824,7 @@ pub(crate) mod tests {
             chart: None,
             effects: BTreeMap::new(),
             requests: BTreeMap::new(),
+            asked: vec![],
         }
     }
 

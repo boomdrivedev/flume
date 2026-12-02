@@ -20,7 +20,6 @@ pub(crate) struct Hand {
     at: Seconds,
     until: Seconds,
     offered: bool,
-    answer: Option<AnswerHeld>,
 }
 
 impl Hand {
@@ -35,7 +34,6 @@ impl Hand {
                 at,
                 until,
                 offered,
-                answer,
             } => Some(Hand {
                 stage: stage.clone(),
                 start: *start,
@@ -44,7 +42,6 @@ impl Hand {
                 at: *at,
                 until: *until,
                 offered: *offered,
-                answer: answer.clone(),
             }),
             _ => None,
         }
@@ -78,8 +75,9 @@ impl Hand {
 
 impl Engine {
     /// Begins handing `words` to the agent of `start`, within `bound`, ten
-    /// minutes where none is given, given by `by`; where `answer` names
-    /// one, as the answer to the stop-short whose end's key it names. It is
+    /// minutes where none is given, given by `by`; where `end` names one,
+    /// as the answer to the stop-short whose end's key it is, which its
+    /// conclusion records from the request that asked it. It is
     /// refused, with nothing typed, while the agent asks a person or is not
     /// live. Its beginning marks the start handing, so no settle hibernates
     /// the agent while it stands, and offers the words where the agent's
@@ -92,7 +90,7 @@ impl Engine {
         words: &str,
         bound: Option<Seconds>,
         by: Option<&str>,
-        answer: Option<(String, AnswerHeld)>,
+        end: Option<String>,
     ) -> Result<(String, Seconds), String> {
         let identity = &start.identity;
         let Some(agent) = self.agent(&start.program) else {
@@ -143,10 +141,6 @@ impl Engine {
                 },
             ));
         }
-        let (end, answer) = match answer {
-            Some((end, answer)) => (Some(end), Some(answer)),
-            None => (None, None),
-        };
         let act = EffectAct::Hand {
             stage: read.stages[index].name.clone(),
             start: start.n,
@@ -155,7 +149,6 @@ impl Engine {
             at,
             until,
             offered,
-            answer,
         };
         let key = self.begin(place, act, facts).ok_or_else(|| {
             self.take_refusal()
@@ -396,8 +389,8 @@ impl Engine {
             let handed = outcome.received();
             let mut commit = outcome.into_commit();
             if let Some(handed) = handed {
-                if let Some(answer) = &hand.answer {
-                    match answer_facts(held, hand, answer, handed) {
+                if hand.end.is_some() {
+                    match answer_facts(held, hand, handed) {
                         Some(facts) => ending.extend(facts),
                         None => {
                             commit = Commit::of("v1.EffectFailed").with(
@@ -586,9 +579,7 @@ impl Engine {
         let open = read.effects.iter().find_map(|(key, effect)| {
             Hand::of(&effect.act)
                 .filter(|hand| {
-                    hand.answer.is_some()
-                        && hand.start == n
-                        && hand.stage == read.stages[index].name
+                    hand.end.is_some() && hand.start == n && hand.stage == read.stages[index].name
                 })
                 .map(|hand| (key.clone(), hand))
         });
@@ -599,15 +590,12 @@ impl Engine {
     }
 }
 
-/// The facts of `answer` handed as `handed`, recorded on the stop-short
-/// `hand` answers: none where the place moved on, its stage no longer ended
-/// short under the hand's start, or the stop-short holds an answer.
-fn answer_facts(
-    held: &HeldState,
-    hand: &Hand,
-    answer: &AnswerHeld,
-    handed: Handed,
-) -> Option<Vec<Commit>> {
+/// The facts of the answer `hand` handed as `handed`, recorded on the
+/// stop-short it answers: the answer as the request that asked it holds
+/// it, the retry of its stage or the message asked last; none where the
+/// place moved on, its stage no longer ended short under the hand's start,
+/// or the stop-short holds an answer.
+fn answer_facts(held: &HeldState, hand: &Hand, handed: Handed) -> Option<Vec<Commit>> {
     let index = held
         .stages
         .iter()
@@ -640,14 +628,23 @@ fn answer_facts(
         .iter()
         .rev()
         .find(|held| held.answer.is_none() && held.of.end_key().to_string() == end)?;
+    let asked = held.asked.iter().rev().find(|asked| match asked.act {
+        Act::Retry => asked.stage.as_deref() == Some(hand.stage.as_str()),
+        Act::Message => true,
+        _ => false,
+    })?;
     let mut facts = vec![
         Commit::of("v1.AnswerTaken")
             .with("key", recorded.of.end_key().to_string())
             .with(
                 "answer",
                 AnswerHeld {
+                    words: asked.words.clone().unwrap_or_default(),
+                    act: asked.act,
+                    at: asked.at,
                     session: Some(handed),
-                    ..answer.clone()
+                    by: asked.by.clone(),
+                    key: asked.key.clone(),
                 },
             ),
         Commit::of("v1.AgentAnswered")

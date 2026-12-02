@@ -81,9 +81,9 @@ impl Engine {
             return;
         };
         match serves {
-            CloseFor::Stop | CloseFor::Drop | CloseFor::Done | CloseFor::Retry { .. } => {
+            CloseFor::Stop | CloseFor::Drop | CloseFor::Done | CloseFor::Retry => {
                 self.ended_by_caller(place, &start.identity);
-                self.caller_step(place, serves, None);
+                self.caller_step(place, serves, Some(stage));
             }
             CloseFor::Finish => self.finished(place, &start),
             CloseFor::Delivered => self.delivered_closed(place, &start),
@@ -187,7 +187,7 @@ impl Engine {
     /// place settled, so its tidy begins, and a retry's stage started; a
     /// retry of a conversation reported lost carries the conversation of
     /// the start `lost`.
-    pub(crate) fn caller_step(&self, place: &PlaceId, serves: &CloseFor, lost: Option<Identity>) {
+    pub(crate) fn caller_step(&self, place: &PlaceId, serves: &CloseFor, closed: Option<&str>) {
         match serves {
             CloseFor::Stop => {
                 // An agent kept open whose close read hibernated, not yet
@@ -208,8 +208,8 @@ impl Engine {
                 }
                 self.settle_place(place);
             }
-            CloseFor::Retry { .. } => {
-                self.retried(place, serves, lost);
+            CloseFor::Retry => {
+                self.retried(place, closed, None);
             }
             _ => {}
         }

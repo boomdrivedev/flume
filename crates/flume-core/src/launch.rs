@@ -1053,6 +1053,7 @@ impl Engine {
             chart,
             effects: BTreeMap::new(),
             requests: BTreeMap::new(),
+            asked: vec![],
         };
         let programs = kind
             .stages

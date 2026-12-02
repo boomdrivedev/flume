@@ -399,12 +399,27 @@ impl Engine {
             Submitted::Requested { request } => {
                 Outcome::of(key, submitted(None, Some(request), before, None))
             }
+            // The outcome decided at once rides in the submit's own
+            // outcome, which its conclusion, or a settle after a restart,
+            // reads from the place's state and acts on.
             Submitted::Decided {
                 submission,
                 outcome,
                 key: confirm,
-            } => Outcome::of(key, submitted(Some(&submission), None, before, None))
-                .decided(outcome, confirm),
+            } => {
+                let commit = submitted(Some(&submission), None, before, None);
+                let commit = match outcome {
+                    SubmissionOutcome::Held { words } => commit.with("held", words),
+                    SubmissionOutcome::Conflict { ref base, .. } => {
+                        let onto = base.clone();
+                        commit
+                            .with_some("decided", verdict_of(outcome))
+                            .with("onto", onto)
+                    }
+                    outcome => commit.with_some("decided", verdict_of(outcome)),
+                };
+                Outcome::of(key, commit.with_some("confirm", confirm))
+            }
             Submitted::Refused { reason } => {
                 Outcome::of(key, submitted(None, None, before, Some(reason)))
             }
@@ -450,6 +465,36 @@ impl Engine {
     /// bound and never sends back over the fix round's agent (74, 75).
     pub(crate) fn verdict(&self, id: &PlaceId, verdict: Verdict) {
         self.verdict_at(id, verdict, None, || false);
+    }
+
+    /// Acts on the outcome the merge queue decided at once for the place's
+    /// last submit, as its `Submitted` holds it in the place's state, and
+    /// confirms it once acted on: at the submit's conclusion, or at a
+    /// settle after a restart that came between them. True once the
+    /// place's state holds what it decided.
+    pub(crate) fn decided_outcome(&self, id: &PlaceId) -> bool {
+        let Some(decided) = self.held(id).and_then(|held| held.submission.decided) else {
+            return false;
+        };
+        let confirm = || {
+            decided
+                .confirm
+                .as_ref()
+                .is_some_and(|key| self.confirm_outcome(id, key).is_ok())
+        };
+        match (&decided.held, &decided.verdict) {
+            (Some(words), _) => {
+                let held = self.hold_landing(id, words).is_some();
+                if held {
+                    confirm();
+                }
+                held
+            }
+            (None, Some(verdict)) => {
+                self.verdict_at(id, verdict.clone(), decided.onto.clone(), confirm)
+            }
+            (None, None) => false,
+        }
     }
 
     /// Acts on an outcome of the place's submission as [`Engine::verdict`]

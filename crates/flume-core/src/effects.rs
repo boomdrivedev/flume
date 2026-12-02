@@ -36,9 +36,12 @@ impl Engine {
                     None
                 }
             }
-            Some(ReadyThen::Retry { index, .. }) => {
-                failed.then_some((*index, StageState::WaitingOnReadiness))
-            }
+            Some(ReadyThen::Retry { stage }) => held
+                .stages
+                .iter()
+                .position(|held| &held.name == stage)
+                .filter(|_| failed)
+                .map(|index| (index, StageState::WaitingOnReadiness)),
             None => {
                 let index = held.current.unwrap_or(0);
                 let unstarted = held.stages.get(index).is_some_and(|stage| {
@@ -90,14 +93,21 @@ impl Engine {
                 }
                 None
             }
-            ReadyThen::Retry { index, words, lost } => {
-                let stage = held.stages.get(*index)?;
+            ReadyThen::Retry { stage: name } => {
+                let index = held.stages.iter().position(|stage| &stage.name == name)?;
+                let stage = &held.stages[index];
                 let reached = matches!(stage.state, StageState::Stopped | StageState::OnHold)
                     || stage.start.as_ref().is_some_and(|start| start.live);
                 if reached {
                     return None;
                 }
-                Some(self.retry_start(place, *index, words.clone(), lost.clone()))
+                // The retry's words, from its `RetryAsked`, after the
+                // question its stop-short asked.
+                let words = crate::acts::asked_retry(&held, Some(name))
+                    .and_then(|retry| retry.words.clone());
+                let words = crate::acts::answered(stage, words);
+                let lost = crate::acts::lost_at(&held, index);
+                Some(self.retry_start(place, index, words, lost))
             }
         }
     }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The place was submitted to the merge queue: the submission's id and request, the one it follows, or the merge queue's refusal and what the place now waits on.",
+  "description": "The place was submitted to the merge queue: the submission's id and request, the one it follows, the outcome the merge queue decided at once with the key its confirm names, or the merge queue's refusal and what the place now waits on.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
@@ -39,6 +39,24 @@
     },
     "waiting": {
       "$ref": "shared.schema.json#/$defs/words"
+    },
+    "decided": {
+      "$ref": "shared.schema.json#/$defs/verdict",
+      "description": "The outcome the merge queue decided at once for the submission, which flume acts on once the submit is concluded."
+    },
+    "onto": {
+      "$ref": "shared.schema.json#/$defs/revision",
+      "description": "The base's revision the merge queue tested a conflict it decided at once against."
+    },
+    "held": {
+      "$ref": "shared.schema.json#/$defs/words",
+      "description": "The merge queue's words where it decided at once to hold the submission's landing."
+    },
+    "confirm": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "description": "The key the confirm of the outcome decided at once names."
     }
   },
   "examples": [

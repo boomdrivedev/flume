@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A caller asked a retry of a stage, or of the submission where it names none, with its words.",
+  "description": "A caller asked a retry of a stage, or of the submission where it names none, with its words, who gave them and the key of the stop-short they answer.",
   "x-permission": "fw.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "at", "request", "stage", "words"],
+  "required": ["place", "lease", "at", "request", "stage", "words", "by", "key"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -25,6 +25,14 @@
     "words": {
       "type": ["string", "null"],
       "maxLength": 100000
+    },
+    "by": {
+      "type": ["string", "null"],
+      "maxLength": 300
+    },
+    "key": {
+      "type": ["string", "null"],
+      "maxLength": 400
     }
   },
   "examples": [
@@ -34,7 +42,9 @@
       "at": "2026-11-30T09:41:00Z",
       "request": "00000000000000000000000000000002",
       "stage": "code",
-      "words": "Keep the store's rules."
+      "words": "Keep the store's rules.",
+      "by": "east/ops",
+      "key": "stage/code/1/ended-short"
     }
   ]
 }

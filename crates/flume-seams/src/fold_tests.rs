@@ -496,6 +496,104 @@ fn the_fold_keeps_each_request_and_its_id() {
 }
 
 #[test]
+fn the_fold_keeps_each_retry_and_message_asked_for_its_conclusions() {
+    // A retry and a message asked stand in the place's state as their
+    // events hold them, the last asked of each act and stage, so an
+    // effect's conclusion reads the request it serves from the state.
+    let mut events = started();
+    events.push(event(
+        "v1.RetryAsked",
+        LAUNCHED + 20,
+        json!({
+            "request": request(2),
+            "stage": "code",
+            "words": "Use main.",
+            "by": "east/ops",
+            "key": "stage/code/1/ended-short",
+        }),
+    ));
+    events.push(event(
+        "v1.RetryAsked",
+        LAUNCHED + 21,
+        json!({ "request": request(3), "stage": null, "words": null, "by": null, "key": null }),
+    ));
+    events.push(event(
+        "v1.MessageAsked",
+        LAUNCHED + 22,
+        json!({ "request": request(4), "words": "The base moved.", "by": null, "key": null }),
+    ));
+    let held = HeldState::of(&events).expect("a place");
+    assert_eq!(
+        held.asked,
+        vec![
+            AskedHeld {
+                request: request(2),
+                act: Act::Retry,
+                stage: Some("code".into()),
+                words: Some("Use main.".into()),
+                by: Some("east/ops".into()),
+                key: Some("stage/code/1/ended-short".parse().expect("an end's key")),
+                at: LAUNCHED + 20,
+            },
+            AskedHeld {
+                request: request(3),
+                act: Act::Retry,
+                stage: None,
+                words: None,
+                by: None,
+                key: None,
+                at: LAUNCHED + 21,
+            },
+            AskedHeld {
+                request: request(4),
+                act: Act::Message,
+                stage: None,
+                words: Some("The base moved.".into()),
+                by: None,
+                key: None,
+                at: LAUNCHED + 22,
+            },
+        ]
+    );
+    // A retry of the same stage asked again stands in the place of the
+    // first; one whose id the place holds changes nothing.
+    events.push(event(
+        "v1.RetryAsked",
+        LAUNCHED + 23,
+        json!({ "request": request(5), "stage": "code", "words": "Use the bolt.", "by": null, "key": null }),
+    ));
+    events.push(event(
+        "v1.RetryAsked",
+        LAUNCHED + 24,
+        json!({ "request": request(5), "stage": "code", "words": "Ignored.", "by": null, "key": null }),
+    ));
+    let again = HeldState::of(&events).expect("a place");
+    let retries: Vec<_> = again
+        .asked
+        .iter()
+        .map(|asked| {
+            (
+                asked.request.clone(),
+                asked.stage.clone(),
+                asked.words.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        retries,
+        vec![
+            (request(3), None, None),
+            (request(4), None, Some("The base moved.".into())),
+            (
+                request(5),
+                Some("code".into()),
+                Some("Use the bolt.".into())
+            ),
+        ]
+    );
+}
+
+#[test]
 fn the_fold_gives_a_submission_its_ends_and_their_deliveries() {
     // A submit begun sends the submission; its outcome counts it and keeps
     // its id.

@@ -272,10 +272,22 @@ impl Engine {
             }
         }
         // The retry's request, committed before anything acts on it
-        // (an-act-is-done-only-after-its-event-is-committed).
+        // (an-act-is-done-only-after-its-event-is-committed), and as the
+        // act holds it until its first commit.
+        let request = AskedHeld {
+            request: self.asked_id().unwrap_or_default(),
+            act: Act::Retry,
+            stage: index.map(|index| held.stages[index].name.clone()),
+            words: words.clone(),
+            by: answering.by.clone(),
+            key: answering.key.clone(),
+            at: self.host.now(),
+        };
         let asked = Commit::of("v1.RetryAsked")
-            .with("stage", index.map(|index| held.stages[index].name.clone()))
-            .with("words", &words);
+            .with("stage", &request.stage)
+            .with("words", &words)
+            .with("by", &answering.by)
+            .with("key", answering.key.as_ref().map(ToString::to_string));
         if let Err(why) = self.commit_request(place, asked) {
             return Answer::refused(why);
         }
@@ -311,57 +323,49 @@ impl Engine {
         // ended, an agent the terminal brought back in its pane, and any
         // process that runs its session, left as they are (30, 49, 77,
         // 198; core.10).
-        let lost = index
-            .filter(|&index| held.declared(index).conversation && carries_lost(&held.stages[index]))
-            .and_then(|index| held.stages[index].start.as_ref())
-            .map(|start| start.identity.clone());
-        // The retry as its request gave it, which the step after its
-        // agent's close reads.
-        let serves = CloseFor::Retry {
-            stage: index.map(|index| held.stages[index].name.clone()),
-            words,
-            by: answering.by.clone(),
-            key: answering.key.clone(),
-            at: self.host.now(),
-        };
-        if lost.is_none() {
-            match self.end_agent_at(place, index, force, serves.clone()) {
+        // The close's conclusion reads the retry from its `RetryAsked`.
+        if index.and_then(|index| lost_at(&held, index)).is_none() {
+            match self.end_agent_at(place, index, force, CloseFor::Retry) {
                 Ok(Some(closing)) => return self.awaiting(place, &closing, Act::Retry),
                 Ok(None) => {}
                 Err(reason) => return Answer::refused(reason),
             }
         }
-        self.retried(place, &serves, lost)
+        self.retried(place, None, Some(request))
     }
 
-    /// The retry `serves` once the place's agent is ended, or where none
-    /// was live or a lost conversation's retry ends none: the holds it ends
-    /// lifted, and the answer a fresh agent will carry recorded on the
-    /// stop-short it answers; then the place's head submitted again, where
-    /// it names the submission, or its stage started with its words after
-    /// the question its stop-short asked, its readiness run first beside
-    /// the place's task where it waits on it, carrying the conversation of
-    /// the start `lost` where one was lost; the retry's answer.
+    /// The retry `asked`, as its act holds it, once its agent is ended or
+    /// where none was live or a lost conversation's retry ends none; or,
+    /// at a close's conclusion, the retry asked last of the place, read
+    /// from its `RetryAsked` in the place's state: of the stage whose agent
+    /// was `closed`, or of the submission. The holds
+    /// it ends lifted, and the answer a fresh agent will carry recorded on
+    /// the stop-short it answers; then the place's head submitted again,
+    /// where it names the submission, or its stage started with its words
+    /// after the question its stop-short asked, its readiness run first
+    /// beside the place's task where it waits on it, carrying the
+    /// conversation of a lost start; the retry's answer.
     pub(crate) fn retried(
         &self,
         place: &PlaceId,
-        serves: &CloseFor,
-        lost: Option<Identity>,
+        closed: Option<&str>,
+        asked: Option<AskedHeld>,
     ) -> Answer {
-        let CloseFor::Retry {
+        let Some(held) = self.held(place) else {
+            return Answer::refused(format!("no place {place} stands on this host"));
+        };
+        let Some(AskedHeld {
             stage,
             words,
             by,
             key,
             at,
-        } = serves
+            ..
+        }) = asked.or_else(|| asked_retry(&held, closed).cloned())
         else {
             return self.acted(Act::Retry, place);
         };
-        let Some(held) = self.held(place) else {
-            return Answer::refused(format!("no place {place} stands on this host"));
-        };
-        let index = match stage {
+        let index = match &stage {
             Some(name) => match held.stages.iter().position(|stage| &stage.name == name) {
                 Some(index) => Some(index),
                 None => return Answer::refused(format!("the place {place} has no stage {name}")),
@@ -383,7 +387,7 @@ impl Engine {
                 AnswerHeld {
                     words: words.clone(),
                     act: Act::Retry,
-                    at: *at,
+                    at,
                     session: None,
                     by: by.clone(),
                     key: key.clone(),
@@ -424,12 +428,9 @@ impl Engine {
         } else {
             index == 0
         };
-        let words = answered(&held.stages[index], words.clone());
         if unready && held.readiness.failed().is_some() {
             let then = ReadyThen::Retry {
-                index,
-                words: words.clone(),
-                lost: lost.clone(),
+                stage: held.stages[index].name.clone(),
             };
             // The readiness runs beside the place's task, which is free to
             // take a stop meanwhile, and its conclusion starts the stage; the
@@ -440,7 +441,8 @@ impl Engine {
             };
             return self.awaiting(place, &ready, Act::Retry);
         }
-        self.retry_start(place, index, words, lost)
+        let words = answered(&held.stages[index], words);
+        self.retry_start(place, index, words, lost_at(&held, index))
     }
 
     /// The rest of a retry of the place's stage at `index`, its readiness
@@ -712,7 +714,7 @@ impl Engine {
             };
             // The step after the close puts the place's work over and
             // settles it, so its tidy begins; the answer awaits its report.
-            match self.end_agent(place, force, serves.clone()) {
+            match self.end_agent(place, force, serves) {
                 Err(reason) => return Answer::refused(reason),
                 Ok(Some(closing)) => return self.awaiting_traced(place, &closing, act, trace),
                 Ok(None) => self.caller_step(place, &serves, None),
@@ -868,7 +870,8 @@ impl Engine {
         }
         let asked = Commit::of("v1.MessageAsked")
             .with("words", words)
-            .with("by", &answering.by);
+            .with("by", &answering.by)
+            .with("key", answering.key.as_ref().map(ToString::to_string));
         if let Err(why) = self.commit_request(place, asked) {
             return Answer::refused(why);
         }
@@ -955,7 +958,7 @@ impl Engine {
 /// A retry's words for a stage: where the stage ended short, the
 /// question its agent stopped with, then the retry's words as the answer
 /// (42, 49, core.27).
-fn answered(stage: &StageHeld, words: Option<String>) -> Option<String> {
+pub(crate) fn answered(stage: &StageHeld, words: Option<String>) -> Option<String> {
     let question = stage
         .end
         .as_ref()
@@ -1159,6 +1162,30 @@ impl Engine {
 /// an answer handed to a session give them (42, 49).
 pub(crate) fn asked(question: &str, answer: &str) -> String {
     format!("The question: {question}\n\nThe answer: {answer}")
+}
+
+/// The retry asked last of `held`, as its `RetryAsked` holds it. A
+/// simple kind's place has one live agent, which a retry of any stage
+/// ends; a statechart place's sessions stand side by side, so of those
+/// the retry of the session `closed` names, or of the submission.
+pub(crate) fn asked_retry<'a>(held: &'a HeldState, closed: Option<&str>) -> Option<&'a AskedHeld> {
+    let closed = closed.filter(|_| held.chart.is_some());
+    held.asked.iter().rev().find(|asked| {
+        asked.act == Act::Retry
+            && closed
+                .is_none_or(|closed| asked.stage.as_deref().is_none_or(|stage| stage == closed))
+    })
+}
+
+/// The start of the stage at `index` of `held` whose conversation a retry
+/// carries, its conversation reported lost, or its agent kept open for its
+/// answer lost with its terminal or its host; none for any other (30, 49,
+/// 77, 198; core.10).
+pub(crate) fn lost_at(held: &HeldState, index: usize) -> Option<Identity> {
+    (held.declared(index).conversation && carries_lost(&held.stages[index]))
+        .then(|| held.stages[index].start.as_ref())
+        .flatten()
+        .map(|start| start.identity.clone())
 }
 
 /// Whether a retry of a conversation's stage carries its last start's

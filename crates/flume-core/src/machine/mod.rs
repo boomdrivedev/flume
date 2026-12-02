@@ -155,7 +155,12 @@ impl Request {
                 .map(|stage| stage.name.clone())
         };
         Some(match self {
-            Request::Retry { target, words, .. } => {
+            Request::Retry {
+                target,
+                words,
+                answering,
+                ..
+            } => {
                 // A stage named by the retry is its own, a statechart stage
                 // named by its path among them.
                 let named = match target {
@@ -166,6 +171,8 @@ impl Request {
                 Commit::of("v1.RetryAsked")
                     .with("stage", named)
                     .with("words", words)
+                    .with("by", &answering.by)
+                    .with("key", answering.key.as_ref().map(ToString::to_string))
             }
             Request::Stop { .. } => Commit::of("v1.StopAsked").with("stage", stage(state.current)),
             Request::Finish { .. } => {
@@ -184,7 +191,8 @@ impl Request {
                 words, answering, ..
             } => Commit::of("v1.MessageAsked")
                 .with("words", words)
-                .with("by", &answering.by),
+                .with("by", &answering.by)
+                .with("key", answering.key.as_ref().map(ToString::to_string)),
             // A hold, a priority, a decision's answer, a stop-short and a
             // launch are decided from what their acts read
             // (`requests`).
@@ -350,9 +358,6 @@ pub struct Outcome {
     /// The events committed beside its outcome, as a make that failed
     /// leaves its place gone.
     facts: Vec<Commit>,
-    /// The outcome the merge queue decided at once for a submit, and the
-    /// key its confirm names, acted on once the submit is concluded.
-    decided: Option<(flume_seams::SubmissionOutcome, Option<String>)>,
 }
 
 impl Outcome {
@@ -364,19 +369,7 @@ impl Outcome {
             only_untaken: false,
             received: None,
             facts: vec![],
-            decided: None,
         }
-    }
-
-    /// The outcome, the merge queue having decided `outcome` at once, its
-    /// confirm naming `key`.
-    pub(crate) fn decided(
-        mut self,
-        outcome: flume_seams::SubmissionOutcome,
-        key: Option<String>,
-    ) -> Outcome {
-        self.decided = Some((outcome, key));
-        self
     }
 
     /// The outcome, `fact` committed beside it.
@@ -770,10 +763,11 @@ impl Engine {
                 stage,
                 start,
                 serves,
-            }) => Some((stage.clone(), *start, serves.clone())),
+            }) => Some((stage.clone(), *start, *serves)),
             _ => None,
         };
         let tidied = act.as_ref() == Some(&EffectAct::Tidy);
+        let submitted = matches!(act, Some(EffectAct::Submit { .. }));
         // A start whose agent opened is sent its prompt at once where it
         // said it started and waits, its receipt read by the settles after.
         let opened_agent = matches!(act, Some(EffectAct::Start { .. }))
@@ -787,7 +781,6 @@ impl Engine {
         };
         let failed = outcome.failure().is_some();
         let goes_on = !failed && outcome.commit.field("state").is_none();
-        let decided = outcome.decided.clone();
         let (commit, facts) = outcome.into_parts();
         let ended = self.end_effect(place, &key, commit, facts).is_some();
         // A base place whose branch the merge queue would not open never
@@ -806,14 +799,11 @@ impl Engine {
         {
             self.remove_place(place);
         }
-        // A submit the merge queue decided at once acts on its outcome, and
-        // confirms it once acted on.
-        if let (true, Some((decided, confirm))) = (ended, decided) {
-            self.outcome(place, decided, || {
-                confirm
-                    .as_ref()
-                    .is_some_and(|key| self.confirm_outcome(place, key).is_ok())
-            });
+        // A submit the merge queue decided at once acts on its outcome, read
+        // from its `Submitted` in the place's state, and confirms it once
+        // acted on.
+        if ended && submitted {
+            self.decided_outcome(place);
         }
         // A make goes on as its launch: a standing role's checkouts made
         // start its first stage, any other place's make its readiness; a

@@ -241,5 +241,6 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         chart: None,
         effects: BTreeMap::new(),
         requests: BTreeMap::new(),
+        asked: vec![],
     }
 }

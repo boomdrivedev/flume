@@ -936,10 +936,7 @@ pub fn answered_by(engine: &Engine, answer: Answer) -> Answer {
     let answers = engine.held(place).is_some_and(|state| {
         matches!(
             state.effects.get(effect).map(|open| &open.act),
-            Some(flume_seams::EffectAct::Hand {
-                answer: Some(_),
-                ..
-            })
+            Some(flume_seams::EffectAct::Hand { end: Some(_), .. })
         )
     });
     for _ in 0..4 {

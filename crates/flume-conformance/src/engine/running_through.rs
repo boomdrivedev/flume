@@ -75,6 +75,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_conflict_at_submit,
         },
         Scenario {
+            name: "fix round: a conflict the merge queue answers at submit is held in the submit's outcome, so where flume host stops before its verdict is written, the place's reaction after the restart reads it from the place's state, acts on it once, confirms it once and starts code again",
+            cites: &["112", "133", "131"],
+            run: a_conflict_at_submit_read_from_the_state,
+        },
+        Scenario {
             name: "fix round: a conflict the merge queue answers at submit, and one its inbox gives, is confirmed once the place's state holds it and before code starts again, so no reader between flume's writes finds code begun again while the merge queue still owes the outcome",
             cites: &["133", "112", "75", "131"],
             run: a_conflict_is_confirmed_before_code_starts_again,
@@ -637,6 +642,103 @@ fn a_conflict_at_submit(_: &()) -> Outcome {
         world.held(&id).map(|held| held.submission.send_backs),
         Some(1),
         "goings-back once the next settle read the queue"
+    );
+    Ok(())
+}
+
+fn a_conflict_at_submit_read_from_the_state(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_begun(&world, "one")?;
+    let location = world
+        .held(&id)
+        .ok_or("no place")?
+        .place
+        .materials
+        .location
+        .clone();
+    world.commit("main", &["src/lib.rs"]);
+    world.queue.plan_submits(vec![Plan::ConflictAtSubmit(
+        vec!["src/lib.rs".into()],
+        "conflict on main: src/lib.rs".into(),
+    )]);
+    deliver_fix(&world, &id);
+    world.queue.log.clear();
+    // flume host's engine settles the place until its submit is open.
+    let engine = world.host_engine();
+    engine.settle(Some(&id));
+    let mut submit = None;
+    for _ in 0..12 {
+        let held = world.held(&id).ok_or("no place")?;
+        if let Some((key, _)) = held
+            .effects
+            .iter()
+            .find(|(_, open)| matches!(open.act, EffectAct::Submit { .. }))
+        {
+            submit = Some(key.clone());
+            break;
+        }
+        let Some(key) = held.effects.keys().next().cloned() else {
+            engine.react(&id);
+            continue;
+        };
+        let outcome = engine
+            .run_effect(&id, &key)
+            .ok_or("an effect gave no outcome")?;
+        engine.conclude(&id, outcome);
+    }
+    let submit = submit.ok_or("the place's submit never began")?;
+    // The submit's outcome is committed, and flume host stops before the
+    // verdict it decided is written.
+    let outcome = engine
+        .run_effect(&id, &submit)
+        .ok_or("the submit gave no outcome")?;
+    world
+        .drive
+        .refuse_next_named("v1.SubmissionDecided", "flume host stopped");
+    engine.conclude(&id, outcome);
+    let decided = world
+        .held(&id)
+        .ok_or("no place")?
+        .submission
+        .decided
+        .ok_or("the place's state holds no outcome decided at once")?;
+    ensure!(
+        matches!(decided.verdict, Some(Verdict::Conflict { .. })) && decided.confirm.is_some(),
+        "the outcome decided at once: {decided:?}"
+    );
+    ensure_eq!(
+        world.queue.log.count("confirm"),
+        0,
+        "the confirms before the restart"
+    );
+    // flume host starts again and reacts to the place: the outcome, read
+    // from the place's state, is acted on once and confirmed once.
+    world.host.restart();
+    world.drive_place(&id);
+    let store = world.store_id(&id);
+    let decided_count = world
+        .drive
+        .events(&store)?
+        .iter()
+        .filter(|event| event.name() == "v1.SubmissionDecided")
+        .count();
+    ensure_eq!(decided_count, 1, "the verdicts written");
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    let code = World::identity("fix", "one", "code", 2);
+    ensure!(
+        world.prompt(&id, &code).is_some(),
+        "code did not start again"
+    );
+    ensure_eq!(world.queue.log.count("confirm"), 1, "the confirms");
+    ensure_eq!(
+        world.queue.pending(&location),
+        vec![],
+        "the outcomes the merge queue still owes"
+    );
+    ensure_eq!(
+        world.held(&id).map(|held| held.submission.decided),
+        Some(None),
+        "the outcome decided at once, once acted on"
     );
     Ok(())
 }

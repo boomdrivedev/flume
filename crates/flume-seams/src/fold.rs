@@ -305,6 +305,7 @@ impl HeldState {
             chart: asked.chart,
             effects: BTreeMap::new(),
             requests: BTreeMap::from([(asked.request, event.name().to_string())]),
+            asked: vec![],
         };
         Some(held)
     }

@@ -531,6 +531,11 @@ impl Engine {
         if self.start_sent_back(id) {
             return true;
         }
+        // An outcome the merge queue decided at once for the last submit,
+        // which a restart left unacted on.
+        if held.submission.decided.is_some() && self.decided_outcome(id) {
+            return true;
+        }
         if self.submission(&held) {
             return true;
         }

@@ -66,9 +66,9 @@ impl Engine {
     /// on its stop-short before anything is typed, so a second answer at
     /// once finds the claim and is refused with nothing typed; the hand
     /// then begins, and its conclusion, once the agent read it received,
-    /// records it on the stop-short's end with `act`, when it was sent and
-    /// received, and who gave it and the key it named as `answering` names
-    /// them, raises its start's count of answers, carries the stage on
+    /// records it on the stop-short's end as the request that asked it
+    /// holds it, its act, words, giver, key and time, with how it was
+    /// received, raises its start's count of answers, carries the stage on
     /// under the same start and ends each hold on the stage. Refused with
     /// the hand's words, the claim let go and nothing recorded, where the
     /// agent does not take it, or where it was let go otherwise before the
@@ -82,7 +82,6 @@ impl Engine {
         bound: Option<Seconds>,
         answering: &Answering,
     ) -> Answer {
-        let at = self.host.now();
         let question = kept.end.words.clone().unwrap_or_default();
         let key = EndKey::Stage {
             stage: kept.stage.clone(),
@@ -94,21 +93,13 @@ impl Engine {
             Ok(claimed) => claimed,
             Err(reason) => return Answer::refused(reason),
         };
-        let answer = AnswerHeld {
-            words: words.to_string(),
-            act,
-            at,
-            session: None,
-            by: answering.by.clone(),
-            key: answering.key.clone(),
-        };
         match self.begin_hand(
             id,
             &kept.start,
             &asked(&question, words),
             bound,
             answering.by.as_deref(),
-            Some((key.to_string(), answer)),
+            Some(key.to_string()),
         ) {
             Ok((effect, until)) => {
                 claimed.stand();
