@@ -206,7 +206,7 @@ answer may take the stop-short.
 ### Requirement: The types of a forecast and a base place's fixes
 
 `flume-seams` SHALL hold `Forecast`, the kind's fix kind and its bound
-on `Kind`, `FixKind` and `FixOf` on `PlaceRecord`, `ForecastHeld` and
+on `Kind`, `FixKind` in `Materials`, `FixOf` on `PlaceRecord`, `ForecastHeld` and
 `BaseFix` with `FixCause` and `FixEnded` on `HeldState`, and
 `RecipientsFrom::BasePlace`, each written and read back by its round
 trip, a kind written before reading as naming no fix kind.

@@ -376,7 +376,7 @@ Each place:
 | `identity` | the kind's identity as its launch read it, as `acme/review@2`; none for a place an earlier release launched |
 | `kind_from` | where the kind came from, as its launch read it, each field given only where it applies. `identity` gives its `source`, `name`, `version` and `spelled`, and `source` the source's name. A source the host declares gives `source_file` and `kind_dir`, the package's directory. The repository's gives `declaration_file`, `.config/flume.toml`, and `revision`, the base's, and a launch's `declaration_file`, the file's path. A package gives `hash`, and `lock_file`, the lock that recorded it: the repository's where it does, else the host's |
 | `name`, `branch`, `base`, `mark` | as the launch gave them |
-| `token` | eight hex characters the place's launch took, by which its ends' deliveries are keyed, so two launches of one place never share a key; a record an earlier release wrote is given one by its first settle |
+| `token` | eight hex characters the place's launch took, by which its ends' deliveries are keyed, so two launches of one place never share a key; it is the launch's request's alone, and no later act gives a place one |
 | `lands` | whether the kind lands |
 | `phase` | `live`, or `tidied` with when and why: `landed` with its commit, `dropped` or `done`, and `pending_for`, the recipients an end of it is pending for. A place whose work is over that still stands is `over`, with why and `kept`, what keeps it: among them `session_runs`, kept while its session runs, each process that runs its conversation in `processes`, by its `pid` and `started`, or `unread`, what flume could not read |
 | `readiness` | each readiness step, whether it passed and what it printed |

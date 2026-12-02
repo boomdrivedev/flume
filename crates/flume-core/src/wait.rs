@@ -4,14 +4,12 @@
 //! that stage's current start or that submission pending for the
 //! recipient, recording it delivered by the wait; answers one already
 //! delivered as a read, delivering nothing again; and otherwise follows
-//! the host's state until such an end comes or its timeout passes. While
-//! a caller keeps watch over the host it reads the store alone, and the
-//! caller's settles move the place; while none does it settles the
-//! places where something is pending before each reading after its
-//! first, whatever terminal the host binds, as every acting command does
-//! (225),
-//! the first reading answering at once an end that stands pending
-//! before a settle could deliver it by notice and tidy its place away. The inbox gives
+//! the host's state until such an end comes or its timeout passes. It
+//! reads the store alone and settles nothing, whether or not a caller
+//! keeps watch over the host: flume host settles each place in its own
+//! task, and the wait's first reading answers at once an end that stands
+//! pending before a settle could deliver it by notice and tidy its place
+//! away. The inbox gives
 //! every end pending for a recipient, of every place on the host, a
 //! tidied place's kept document among them, or, naming a place, of the
 //! documents status reads under that name alone, and records each
@@ -64,13 +62,11 @@ impl Engine {
     }
 
     /// Waits on the place's stage or submission as `recipient`, for up to
-    /// `timeout` where one is given; where no caller keeps watch, each
-    /// reading after the first follows a settle of the places where
-    /// something is pending, which hands on no reading of the host. Under
-    /// flume host, which runs a wait beside the places' tasks, a wait reads
-    /// alone and commits nothing, since flume host settles each place in
-    /// its own task
-    /// (`flume-host-decides-each-places-events-in-turn`).
+    /// `timeout` where one is given, reading the host's state again every
+    /// [`WAIT_POLL`]. flume host runs a wait beside the places' tasks, so a
+    /// wait reads alone, settles nothing and commits nothing, whether or
+    /// not a caller keeps watch; flume host settles each place in its own
+    /// task (`flume-host-decides-each-places-events-in-turn`).
     pub fn wait(
         &self,
         place: &PlaceId,
