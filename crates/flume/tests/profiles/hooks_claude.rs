@@ -517,14 +517,22 @@ fn the_started_and_received_acks() {
     // An ack without the start's secret is refused, and writes nothing.
     let mut wrong = agent.env();
     wrong[1].1 = "not-the-secret".into();
-    let before = host.state();
+    // What an ack writes is the agent's record, in its place's folder;
+    // flume host's own effects, such as the clues it shows, run beside.
+    let records = || {
+        host.state()
+            .into_iter()
+            .filter(|(path, _)| path.components().any(|part| part.as_os_str() == "claude"))
+            .collect::<Vec<_>>()
+    };
+    let before = records();
     host.hook_in(
         &agent,
         "user-prompt-submit",
         json!({ "prompt": "x" }),
         &wrong,
     );
-    assert_eq!(host.state(), before, "an ack without the secret wrote");
+    assert_eq!(records(), before, "an ack without the secret wrote");
     let refused = host.flume(&["ack", "received", "--digest", "abc"], &[], "");
     assert_eq!(refused.code, 1, "{}", refused.out);
 }
