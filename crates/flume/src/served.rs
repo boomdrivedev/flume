@@ -125,11 +125,16 @@ impl Unanswered {
 /// The place a client asks flume host to settle, by its location, and
 /// whether its agent's own quiet asks it, so flume host first reads the
 /// agent until it is quiet (121).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settling {
     pub place: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub on_quiet: bool,
+    /// The place at its repository's `places` folder that its name may
+    /// name instead, which flume host takes where its store holds no
+    /// place at `place` and one there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub or: Option<String>,
 }
 
 /// How long flume host, or `flume settle --on-quiet`, reads a place's
@@ -147,6 +152,11 @@ pub const QUIET_EVERY: Duration = Duration::from_secs(1);
 pub struct Asked {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
+    /// The place at its repository's `places` folder that its name may
+    /// name instead, which flume host takes where its store holds no
+    /// place at `place` and one there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub or: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub line: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -476,6 +486,13 @@ pub trait Settles: Send + Sync + 'static {
     /// Settles the place, as its agent's own quiet starts a settle where
     /// `on_quiet` (121, 212).
     fn settle(&self, place: &str, on_quiet: bool) -> impl Future<Output = ()> + Send;
+    /// The place `settling` names, as flume's store reads it: the place at
+    /// its repository's `places` folder only where the store holds none at
+    /// the location and one there.
+    fn resolve(&self, settling: &Settling) -> impl Future<Output = String> + Send {
+        let place = settling.place.clone();
+        async move { place }
+    }
 }
 
 /// How flume host answers a `store` ask.
@@ -630,9 +647,13 @@ impl Acts for CoreReads {
             return document_of(&crate::resident::round(&self.core, &self.lanes, bound).await);
         }
         let placed = acting.clone();
+        let lanes_core = self.core.clone();
         let (lane, alone, wakes) = tokio::task::spawn_blocking(move || {
+            // The place's name resolved by flume's store, so its act runs
+            // in the task its reactions run in.
+            let held = |place: &PlaceId| lanes_core().is_ok_and(|core| core.held(place).is_some());
             (
-                crate::commands::lane_of(&placed),
+                crate::commands::lane_of(&placed, &held),
                 crate::commands::reads_alone(&placed),
                 crate::commands::wakes_its_place(&placed),
             )
@@ -705,6 +726,20 @@ impl Reads for CoreReads {
 }
 
 impl Settles for CoreReads {
+    async fn resolve(&self, settling: &Settling) -> String {
+        let core = self.core.clone();
+        let (place, or) = (
+            PlaceId::new(&settling.place),
+            settling.or.as_deref().map(PlaceId::new),
+        );
+        tokio::task::spawn_blocking(move || {
+            let held = |place: &PlaceId| core().is_ok_and(|core| core.held(place).is_some());
+            crate::commands::place::resolved(place, or, &held).0
+        })
+        .await
+        .unwrap_or_else(|_| settling.place.clone())
+    }
+
     async fn quiet(&self, place: &str) -> bool {
         let core = self.core.clone();
         let place = PlaceId::new(place);
@@ -738,7 +773,14 @@ impl Settles for CoreReads {
 
 /// `asked`'s status from the core `build` gives, as its JSON.
 pub fn read_core(build: &dyn Fn() -> Result<Engine, String>, asked: &Asked) -> String {
-    let place = asked.place.as_deref().map(PlaceId::new);
+    let held = |place: &PlaceId| build().is_ok_and(|core| core.held(place).is_some());
+    let place = asked.place.as_deref().map(|place| {
+        crate::commands::place::resolved(
+            PlaceId::new(place),
+            asked.or.as_deref().map(PlaceId::new),
+            &held,
+        )
+    });
     if asked.line && !asked.repositories.is_empty() {
         return Answer::refused(
             "a status of lines names no repository: ask the repositories without line",
@@ -867,6 +909,11 @@ async fn connection<R: Reads + Settles + Stores + Acts>(
         Ask::Settle(settling) => {
             send(&mut writer, &json!({ "taken": true })).await?;
             drop(writer);
+            let settling = Settling {
+                place: reads.resolve(&settling).await,
+                or: None,
+                ..settling
+            };
             settle_asked(reads, &settling, &stop).await;
             Ok(())
         }
@@ -1463,7 +1510,7 @@ mod tests {
         let socket = served.socket.clone();
         let asked = Settling {
             place: "/p".into(),
-            on_quiet: false,
+            ..Settling::default()
         };
         tokio::task::spawn_blocking(move || settle_at(&socket, &asked))
             .await

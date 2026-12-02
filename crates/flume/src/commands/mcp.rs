@@ -232,18 +232,25 @@ fn act(
 /// (flume-host-serves-status-and-its-subscription-on-its-socket).
 fn status(arguments: &Value, repository: Option<&Path>) -> Value {
     let answer = (|| -> Result<Answer, String> {
+        // flume host chooses between the places the name may name, by its
+        // store.
         let named = arguments["place"]
             .as_str()
             .filter(|place| !place.is_empty())
-            .map(|place| place::place(place, repository, &|_| false))
+            .map(|place| place::candidates(place, repository))
             .transpose()?;
         let repositories = if arguments["binding"].as_bool() == Some(true) {
             vec![place::repository(repository)?]
         } else {
             vec![]
         };
+        let (place, or) = match named {
+            Some((place, or)) => (Some(place.0), or.map(|or| or.0)),
+            None => (None, None),
+        };
         Ok(crate::served::status(&crate::served::Asked {
-            place: named.map(|place| place.0),
+            place,
+            or,
             line: false,
             repositories,
         }))

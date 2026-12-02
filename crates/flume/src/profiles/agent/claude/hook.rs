@@ -391,6 +391,7 @@ fn began_otherwise(
             &crate::served::Settling {
                 place: place.clone(),
                 on_quiet: false,
+                or: None,
             },
         );
     }
@@ -650,6 +651,7 @@ fn stop(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
             &crate::served::Settling {
                 place: place.clone(),
                 on_quiet: true,
+                or: None,
             },
         );
     }

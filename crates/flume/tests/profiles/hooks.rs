@@ -1024,7 +1024,7 @@ impl Host {
         let asked = flume::served::Asked {
             place: Some(place.into()),
             line: true,
-            repositories: vec![],
+            ..flume::served::Asked::default()
         };
         let answer: Value =
             serde_json::from_str(&flume::served::read_core(&|| Ok(self.engine()), &asked))

@@ -80,18 +80,46 @@ pub fn place(
     repository_given: Option<&Path>,
     held: &dyn Fn(&PlaceId) -> bool,
 ) -> Result<PlaceId, String> {
+    let (place, inside) = candidates(named, repository_given)?;
+    Ok(resolved(place, inside, held))
+}
+
+/// The places `named` may name, as [`place`] reads them, before flume's
+/// store is read: the location the place profile makes, and the one at
+/// `<repository>/places/<kind>--<name>` where it differs, which a command
+/// sends flume host for it to choose between by its store.
+pub fn candidates(
+    named: &str,
+    repository_given: Option<&Path>,
+) -> Result<(PlaceId, Option<PlaceId>), String> {
     if named.contains('/') {
         let path = absolute(Path::new(named))?;
-        return Ok(PlaceId::new(settled(&path).to_string_lossy().into_owned()));
+        let place = PlaceId::new(settled(&path).to_string_lossy().into_owned());
+        return Ok((place, None));
     }
     let repository = repository(repository_given)?;
     let own = config::flume_data().ok();
     let place = PlaceId::new(git_worktree::location(&repository, named, own.as_deref())?);
     let inside = PlaceId::new(format!("{repository}/places/{named}"));
-    if place != inside && !held(&place) && held(&inside) {
-        return Ok(inside);
+    Ok(if place == inside {
+        (place, None)
+    } else {
+        (place, Some(inside))
+    })
+}
+
+/// Of the place `place` and the one at its repository's `places` folder
+/// `inside`, the one flume's store holds a place at, as `held` reads it:
+/// `inside` only where the store holds none at `place` and one there.
+pub fn resolved(
+    place: PlaceId,
+    inside: Option<PlaceId>,
+    held: &dyn Fn(&PlaceId) -> bool,
+) -> PlaceId {
+    match inside {
+        Some(inside) if !held(&place) && held(&inside) => inside,
+        _ => place,
     }
-    Ok(place)
 }
 
 /// The base a launch naming none is cut from: the repository's default
@@ -122,5 +150,53 @@ fn settled(path: &Path) -> PathBuf {
     match (path.parent(), path.file_name()) {
         (Some(parent), Some(name)) => settled(parent).join(name),
         _ => path.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flume_host_chooses_the_place_its_store_holds() {
+        // A command sends both places a name may name, and flume host
+        // takes the one inside the repository only where its store holds
+        // none at the place profile's location and one there
+        // (each-command-of-flume-asks-flume-host).
+        let place = PlaceId::new("/data/flume/places/abc/change--one");
+        let inside = PlaceId::new("/repository/places/change--one");
+        let at =
+            |held: &'static [&'static str]| move |place: &PlaceId| held.contains(&place.0.as_str());
+        assert_eq!(
+            resolved(place.clone(), Some(inside.clone()), &at(&[])),
+            place,
+            "where the store holds neither"
+        );
+        assert_eq!(
+            resolved(
+                place.clone(),
+                Some(inside.clone()),
+                &at(&["/repository/places/change--one"])
+            ),
+            inside,
+            "where the store holds the one inside alone"
+        );
+        assert_eq!(
+            resolved(
+                place.clone(),
+                Some(inside.clone()),
+                &at(&[
+                    "/repository/places/change--one",
+                    "/data/flume/places/abc/change--one"
+                ])
+            ),
+            place,
+            "where the store holds both"
+        );
+        assert_eq!(
+            resolved(place.clone(), None, &at(&[])),
+            place,
+            "a location named whole"
+        );
     }
 }

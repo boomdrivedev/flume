@@ -743,11 +743,14 @@ fn asking(cli: Cli, env: &Env<'_>) -> Outcome {
             every: None,
         } = &cli.command
         {
-            let place = place::place(place, cli.repository.as_deref(), &|_| false)
+            // flume host chooses between the places the name may name, by
+            // its store.
+            let (place, or) = place::candidates(place, cli.repository.as_deref())
                 .map_err(crate::served::Unanswered::Refused)?;
             crate::served::settle(&crate::served::Settling {
                 place: place.0,
                 on_quiet: true,
+                or: or.map(|or| or.0),
             })
             .map_err(crate::served::Unanswered::NoHost)?;
             return Ok(Outcome {
@@ -858,12 +861,12 @@ pub fn answered(line: &Value, json: bool) -> Outcome {
 /// The place an act of `acting` is of, by its location, in which flume
 /// host's task for that place runs it: none for an act of no one place,
 /// which runs beside every place's.
-pub fn lane_of(acting: &crate::served::Acting) -> Option<String> {
+pub fn lane_of(acting: &crate::served::Acting, held: &dyn Fn(&PlaceId) -> bool) -> Option<String> {
     let cli: Cli = serde_json::from_value(acting.act.clone()).ok()?;
     let caller = caller_of(acting);
     crate::host::as_caller(caller, || {
         let given = cli.repository.as_deref();
-        let named = |place: &str| place::place(place, given, &|_| false).ok();
+        let named = |place: &str| place::place(place, given, held).ok();
         let agents = || {
             acting
                 .env
@@ -1287,14 +1290,23 @@ fn act(
             line,
             binding,
         } => {
-            let place = maybe(place)?;
+            // flume host chooses between the places the name may name, by
+            // its store, so a status reads no store here.
+            let (place, or) = match place {
+                Some(place) => {
+                    let (place, or) = place::candidates(place, given)?;
+                    (Some(place.0), or.map(|or| or.0))
+                }
+                None => (None, None),
+            };
             let repositories = if *binding {
                 vec![place::repository(given)?]
             } else {
                 vec![]
             };
             crate::served::status(&crate::served::Asked {
-                place: place.map(|place| place.0),
+                place,
+                or,
                 line: *line,
                 repositories,
             })
