@@ -21,6 +21,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s39_started_then_prompted,
         },
         Scenario {
+            name: "start: the folder-trust question its program asks once its open returned is answered beside the place's task, begun with its event and ended with TrustAnswered, once a start",
+            cites: &["34", "35", "74"],
+            run: trust_asked_after_the_open,
+        },
+        Scenario {
             name: "start: held at a dialog its program shows a person, the place waits on a person with the dialog's words, never begun at no limit and stalled; once answered, the agent says it started and is sent its prompt",
             cites: &["S40", "34", "35", "37", "44", "56", "130", "136"],
             run: s40_held_at_a_dialog,
@@ -242,6 +247,59 @@ fn s39_started_then_prompted(_: &()) -> Outcome {
         agent_status(&world, &id)?.screen,
         None,
         "the screen once the stage has begun"
+    );
+    Ok(())
+}
+
+fn trust_asked_after_the_open(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.set_started(&code, Reading::No);
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    // The program asks once the open returned, before it says it started.
+    world.terminal.asks_trust(&code);
+    world.settle(&id);
+    ensure_eq!(world.terminal.log.count("answer_trust"), 1, "answers typed");
+    let store = world.store_id(&id);
+    let events = world.drive.events(&store)?;
+    let key = events
+        .iter()
+        .find_map(|event| match event {
+            Event::EffectBegun(begun) => match &begun.effect {
+                v1::Effect::Trust { key, .. } => Some(key.to_string()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .ok_or("no trust answer begun")?;
+    let ended: Vec<&str> = events
+        .iter()
+        .filter(|event| event.json()["effect"] == serde_json::json!(key))
+        .map(Event::name)
+        .collect();
+    ensure_eq!(ended, vec!["v1.TrustAnswered"], "the answer's outcome");
+    ensure!(
+        world
+            .held(&id)
+            .and_then(|held| held.stages[0].start.clone())
+            .is_some_and(|start| start.trusted.is_some()),
+        "the start holds no answer"
+    );
+    // The question shown again is not answered again: a start answers it
+    // once.
+    world.terminal.asks_trust(&code);
+    world.host.advance(10);
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.log.count("answer_trust"),
+        1,
+        "answers typed, the question shown again"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Starting),
+        "the code stage"
     );
     Ok(())
 }

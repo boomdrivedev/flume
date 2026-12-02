@@ -133,6 +133,12 @@ impl AgentOn<'_> {
             .is_ok_and(|terminal| terminal.answer_trust(self.identity))
     }
 
+    pub fn shows_trust(&self) -> bool {
+        self.terminal
+            .as_ref()
+            .is_ok_and(|terminal| terminal.shows_trust(self.identity))
+    }
+
     pub fn close(&self) -> Closed {
         match &self.terminal {
             Ok(terminal) => terminal.close(self.identity),

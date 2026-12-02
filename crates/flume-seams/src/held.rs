@@ -206,6 +206,9 @@ pub enum EffectAct {
         start: u32,
         sending: u32,
     },
+    /// Answer the folder-trust question the agent of a start's program
+    /// asked once its open returned, a start's one answer.
+    Trust { stage: String, start: u32 },
     /// Ask the merge queue to open a base place's branch.
     OpenBranch { branch: String },
     /// Ask the merge queue to close a base place's branch.
@@ -265,6 +268,7 @@ impl EffectAct {
             EffectAct::LaunchFix { .. } => "launch-fix",
             EffectAct::Show => "show",
             EffectAct::Prompt { .. } => "prompt",
+            EffectAct::Trust { .. } => "trust",
             EffectAct::OpenBranch { .. } => "open-branch",
             EffectAct::CloseBranch { .. } => "close-branch",
             EffectAct::Tidy => "tidy",
@@ -2250,6 +2254,12 @@ pub struct StartHeld {
     /// it: the place waits on a person while it shows (34, 35).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialog: Option<Dialog>,
+    /// When flume answered the folder-trust question the agent's program
+    /// asked once its open returned, where it did: a start answers it
+    /// once, and a question shown again is a dialog a person answers (34,
+    /// 35).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trusted: Option<Seconds>,
     /// For a start after its stage's agent stopped at its account's usage
     /// limit, or after a caller's retry of a conversation reported lost,
     /// whether it carries that agent's conversation, or why not; none for

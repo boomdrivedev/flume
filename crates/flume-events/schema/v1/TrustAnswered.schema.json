@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "flume answered the folder-trust question an agent's program asked once its open returned: the outcome of the trust answer begun beside the place's task.",
+  "x-permission": "fw.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "at", "effect", "index", "stage", "start", "answered"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "effect": {
+      "$ref": "shared.schema.json#/$defs/effect_key",
+      "description": "The trust answer whose outcome this is."
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The stage, by its index."
+    },
+    "stage": {
+      "type": "string",
+      "maxLength": 300,
+      "minLength": 1,
+      "description": "The stage's name."
+    },
+    "start": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The start's number."
+    },
+    "answered": {
+      "type": "boolean",
+      "description": "Whether the terminal answered the question, which its screen showed as the answer was typed."
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "at": "2026-11-30T09:40:00Z",
+      "effect": "trust/12",
+      "index": 0,
+      "stage": "code",
+      "start": 1,
+      "answered": true
+    }
+  ]
+}

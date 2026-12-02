@@ -143,6 +143,7 @@ pub fn meaning(event: &Event, at: Seconds) -> Vec<Op> {
             &["start", "prompt", "sendings"],
             at,
         )],
+        E::TrustAnswered(e) => vec![start(e.index, &["trusted"], at)],
         E::AgentAsking(e) => vec![start(e.index, &["asking_since"], &e.since)],
         // A new head reads the agent's quiet again from then.
         E::HeadMoved(e) => vec![

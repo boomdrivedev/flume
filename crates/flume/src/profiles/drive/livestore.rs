@@ -1092,6 +1092,7 @@ pub fn schema() -> Arc<Schema> {
         AgentPastLimit,
         StageStuck,
         PromptSent,
+        TrustAnswered,
         AgentReady,
         AgentDialog,
         AgentGone,

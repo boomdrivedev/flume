@@ -102,6 +102,7 @@ pub fn is_outcome(name: &str) -> bool {
             | "v1.FixLaunched"
             | "v1.CluesShown"
             | "v1.PromptSent"
+            | "v1.TrustAnswered"
             | "v1.BranchOpened"
             | "v1.BranchClosed"
             | "v1.TidyEnded"

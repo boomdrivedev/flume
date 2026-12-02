@@ -1044,6 +1044,10 @@ impl Terminal for Counted {
         self.call().answer_trust(agent)
     }
 
+    fn shows_trust(&self, agent: &Identity) -> bool {
+        self.call().shows_trust(agent)
+    }
+
     fn close(&self, agent: &Identity) -> Closed {
         self.call().close(agent)
     }

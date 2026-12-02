@@ -355,6 +355,7 @@ fn a_places_life() -> Vec<Event> {
         "AgentReady",
         "PromptReceived",
         "PromptSent",
+        "TrustAnswered",
         "AgentAsking",
         "HeadMoved",
         "AgentQuiet",

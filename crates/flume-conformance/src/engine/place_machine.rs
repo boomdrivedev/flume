@@ -111,6 +111,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_restart_while_a_prompt_is_sent,
         },
         Scenario {
+            name: "place machine: a trust answer open at a restart runs again, types nothing where the question shows no more, and commits the answer once",
+            cites: &["34", "35", "74", "77"],
+            run: a_restart_while_trust_is_answered,
+        },
+        Scenario {
             name: "place machine: a confirm open at a restart runs again and commits the outcome confirmed once",
             cites: &["74", "77", "117"],
             run: a_restart_while_an_outcome_is_confirmed,
@@ -1503,6 +1508,38 @@ fn a_restart_while_a_prompt_is_sent(_: &()) -> Outcome {
         world.terminal.log.count("send"),
         typed,
         "the prompt typed once, run again"
+    );
+    Ok(())
+}
+
+fn a_restart_while_trust_is_answered(_: &()) -> Outcome {
+    let world = World::new();
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.set_started(&code, Reading::No);
+    world.terminal.asks_trust(&code);
+    let engine = world.host_engine();
+    let id = launched_to(&engine, |act| matches!(act, EffectAct::Trust { .. }))?;
+    let store = world.store_id(&id);
+    let key = open_effect(&world, &id, |act| matches!(act, EffectAct::Trust { .. }))?;
+    // flume stops after the terminal answered and before the answer was
+    // committed.
+    world
+        .drive
+        .refuse_next_named("v1.TrustAnswered", "flume host stopped");
+    let outcome = engine
+        .run_effect(&id, &key)
+        .ok_or("the answer gave no outcome")?;
+    ensure!(!engine.conclude(&id, outcome), "the answer was concluded");
+    ensure_eq!(
+        world.terminal.log.count("answer_trust"),
+        1,
+        "answers before"
+    );
+    run_again_once(&world, &id, &store, &key, "v1.TrustAnswered")?;
+    ensure_eq!(
+        world.terminal.log.count("answer_trust"),
+        1,
+        "the question answered once, run again"
     );
     Ok(())
 }

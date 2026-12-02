@@ -99,10 +99,11 @@ impl Engine {
                     continue;
                 }
                 // The program may ask whether it may work in the place
-                // after the open returned: the terminal answers it where
-                // it shows it now (34, 35).
-                let answered =
-                    stage.state == StageState::Starting && self.agent_on(&start).answer_trust();
+                // after the open returned: where the terminal shows it now,
+                // its answer runs beside the place's task, once a start
+                // (34, 35).
+                let answered = stage.state == StageState::Starting
+                    && self.trust(id, &held, &stage.name, &start);
                 let stopped =
                     self.state_of(Some(agent.as_ref()), &folder, &start) == AgentState::Stopped;
                 // Any other question it shows a person holds the start,
@@ -253,6 +254,50 @@ impl Engine {
                 ),
             ),
         }
+    }
+
+    /// Whether the folder-trust question the agent of `start`, of the
+    /// stage `stage`, shows is being answered: its answer begun, where the
+    /// terminal shows it now and the start has not answered it, or open.
+    /// A start answers it once; a question shown again is a dialog (34,
+    /// 35).
+    fn trust(&self, id: &PlaceId, held: &HeldState, stage: &str, start: &StartHeld) -> bool {
+        let act = EffectAct::Trust {
+            stage: stage.to_string(),
+            start: start.n,
+        };
+        if held.effects.values().any(|open| open.act == act) {
+            return true;
+        }
+        if start.trusted.is_some() || !self.agent_on(start).shows_trust() {
+            return false;
+        }
+        self.effect(id, act).is_ok()
+    }
+
+    /// Runs the trust answer `key` to the agent of the start `n` of the
+    /// stage `stage` beside the place's task, committing nothing: the
+    /// terminal answers the question where its screen shows it, and types
+    /// nothing where it shows it no more, as after a restart; its
+    /// `TrustAnswered` (34, 35).
+    pub(crate) fn run_trust(&self, held: &HeldState, key: &str, stage: &str, n: u32) -> Outcome {
+        let id = &held.place.id;
+        let Some((index, start)) = held.stages.iter().enumerate().find_map(|(index, held)| {
+            (held.name == stage)
+                .then(|| held.start.clone())
+                .flatten()
+                .filter(|start| start.n == n)
+                .map(|start| (index, start))
+        }) else {
+            return Outcome::failed(key, format!("the stage {stage} of {id} holds no start {n}"));
+        };
+        let answered = self.agent_on(&start).answer_trust();
+        Outcome::of(
+            key,
+            Commit::of("v1.TrustAnswered")
+                .of_start(held, index)
+                .with("answered", answered),
+        )
     }
 
     /// The prompt of the start `n` of the stage `stage` the terminal would

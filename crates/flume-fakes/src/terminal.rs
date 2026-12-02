@@ -73,6 +73,9 @@ struct TerminalState {
     open_refusal: Option<String>,
     close_refused: BTreeSet<String>,
     sent: Vec<(String, String)>,
+    /// The agents whose screens show the folder-trust question their open
+    /// was given, by key, until it is answered.
+    trust_asked: BTreeSet<String>,
     session: Option<String>,
     opens_as: OpensAs,
     /// The tabs made, oldest first, each a place's in one session.
@@ -249,6 +252,7 @@ impl FakeTerminal {
                 open_refusal: None,
                 close_refused: BTreeSet::new(),
                 sent: vec![],
+                trust_asked: BTreeSet::new(),
                 session: None,
                 opens_as: OpensAs::Running,
                 tabs: vec![],
@@ -354,6 +358,13 @@ impl FakeTerminal {
     /// read asking, as a terminal reads a program held at its question.
     pub fn hold_opens(&self, screen: &str) {
         lock(&self.state).opens_as = OpensAs::Held(screen.into());
+    }
+
+    /// The agent `agent`'s program asks the folder-trust question its open
+    /// was given, after the open returned: its screen shows it until it is
+    /// answered (34, 35).
+    pub fn asks_trust(&self, agent: &Identity) {
+        lock(&self.state).trust_asked.insert(agent.to_string());
     }
 
     /// Every open from now finds its program did not come up within the
@@ -935,6 +946,22 @@ impl Terminal for FakeTerminal {
                 })
                 .collect(),
         }
+    }
+
+    /// Read as a terminal reads it from its screen, asking nothing, so
+    /// nothing is logged.
+    fn shows_trust(&self, agent: &Identity) -> bool {
+        lock(&self.state).trust_asked.contains(&agent.to_string())
+    }
+
+    /// Logged only where the screen shows the question, as an answer is
+    /// typed only there.
+    fn answer_trust(&self, agent: &Identity) -> bool {
+        let answered = lock(&self.state).trust_asked.remove(&agent.to_string());
+        if answered {
+            self.log.push(format!("answer_trust {agent}"));
+        }
+        answered
     }
 
     fn screen(&self, agent: &Identity) -> Option<String> {

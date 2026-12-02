@@ -1024,6 +1024,8 @@ pub enum Effect {
         stage: ::std::string::String,
         start: i64,
     },
+    #[serde(rename = "trust")]
+    Trust { key: EffectKey, stage: ::std::string::String, start: i64 },
     #[serde(rename = "open-branch")]
     OpenBranch { branch: ::std::string::String, key: EffectKey },
     #[serde(rename = "close-branch")]
@@ -3284,6 +3286,9 @@ pub struct StartHeld {
     pub started_at: Seconds,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub terminal: ::std::option::Option<ProfileHeld>,
+    ///When flume answered the folder-trust question the agent's program asked once its open returned, where it did: a start's one answer.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub trusted: ::std::option::Option<Seconds>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
 }
@@ -3681,6 +3686,31 @@ pub struct TraceHeld {
     pub from: Seconds,
     pub span: SpanId,
     pub trace: ::std::string::String,
+}
+///flume answered the folder-trust question an agent's program asked once its open returned: the outcome of the trust answer begun beside the place's task.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.TrustAnswered")]
+#[serde(deny_unknown_fields)]
+pub struct TrustAnswered {
+    ///Whether the terminal answered the question, which its screen showed as the answer was typed.
+    pub answered: bool,
+    pub at: Time,
+    ///The trust answer whose outcome this is.
+    pub effect: EffectKey,
+    ///The stage, by its index.
+    pub index: i64,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The stage's name.
+    pub stage: ::std::string::String,
+    ///The start's number.
+    pub start: i64,
 }
 ///A checkout's move not made.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -4647,6 +4677,15 @@ impl ::livestore_schema::SchemaType for Effect {
                 ("act", ::livestore_schema::value_schema::literal("prompt")),
                 ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
                 ("sending", <i64 as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "stage",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+                ("start", <i64 as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("act", ::livestore_schema::value_schema::literal("trust")),
+                ("key", <EffectKey as ::livestore_schema::SchemaType>::schema()),
                 (
                     "stage",
                     <::std::string::String as ::livestore_schema::SchemaType>::schema(),
@@ -6234,6 +6273,12 @@ impl ::livestore_schema::SchemaType for StartHeld {
                 "terminal",
                 <::std::option::Option<
                     ProfileHeld,
+                > as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "trusted",
+                <::std::option::Option<
+                    Seconds,
                 > as ::livestore_schema::SchemaType>::schema(),
             ),
             (

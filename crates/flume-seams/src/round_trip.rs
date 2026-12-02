@@ -476,6 +476,7 @@ pub(crate) fn held() -> HeldState {
                     words: "New MCP server found in .mcp.json: docs".into(),
                     since: 6,
                 }),
+                trusted: Some(7),
                 conversation: Some(Conversation {
                     from: 1,
                     cause: CarryCause::Spent,

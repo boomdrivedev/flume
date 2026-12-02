@@ -2072,6 +2072,23 @@ impl Terminal for Rex {
         asks(&screen, &trust) && matches!(self.trust(&located, &trust, screen), Trusted::Answered)
     }
 
+    /// Whether the block's screen shows the folder-trust question the open
+    /// was given now, typing nothing (34).
+    fn shows_trust(&self, agent: &Identity) -> bool {
+        let Some(record) = read_json(&self.agent_record(agent)) else {
+            return false;
+        };
+        let Some(trust) = serde_json::from_value::<FolderTrust>(record["trust"].clone()).ok()
+        else {
+            return false;
+        };
+        let Some(located) = located_in(&record) else {
+            return false;
+        };
+        self.visible(&located)
+            .is_ok_and(|screen| asks(&screen, &trust))
+    }
+
     fn close(&self, agent: &Identity) -> Closed {
         let Some(located) = self.located(agent) else {
             if self.agent_state(agent) == AgentState::Stopped {

@@ -955,6 +955,7 @@ impl Engine {
                 may_name: listed.iter().map(|role| role.address.clone()).collect(),
                 opening: Some(self.host.command()),
                 dialog: None,
+                trusted: None,
                 conversation: conversation.clone(),
                 session: opens_in.clone(),
                 label: label.clone(),

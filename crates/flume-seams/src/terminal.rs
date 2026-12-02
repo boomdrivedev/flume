@@ -571,6 +571,14 @@ pub trait Terminal: Send + Sync {
         false
     }
 
+    /// Whether the agent's screen shows the folder-trust question the
+    /// open was given now, read and answered nothing, so its answer is
+    /// begun only where it shows. A terminal that reads no screen shows
+    /// none (34, 35).
+    fn shows_trust(&self, _agent: &crate::Identity) -> bool {
+        false
+    }
+
     /// The agent's end (97).
     fn close(&self, agent: &crate::Identity) -> Closed;
 

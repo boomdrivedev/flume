@@ -117,6 +117,7 @@ fn version_one_holds_each_event_with_its_permission() {
         "AgentDialog",
         "AgentReady",
         "PromptSent",
+        "TrustAnswered",
         "AgentAsking",
         "HeadMoved",
         "AgentQuiet",

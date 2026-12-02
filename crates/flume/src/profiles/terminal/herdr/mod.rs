@@ -2260,6 +2260,18 @@ impl Terminal for Herdr {
         matches!(self.trust(&pane, &trust, false), Trusted::Answered)
     }
 
+    /// Whether the pane's screen shows the folder-trust question the open
+    /// was given now, typing nothing (34; record 0018).
+    fn shows_trust(&self, agent: &Identity) -> bool {
+        let Some(trust) = self.kept(agent).and_then(|kept| kept.trust) else {
+            return false;
+        };
+        let Found::At(pane) = self.found(agent) else {
+            return false;
+        };
+        asks(&self.visible(&pane), &trust)
+    }
+
     fn close(&self, agent: &Identity) -> Closed {
         let pane = match self.found(agent) {
             Found::At(pane) => pane,

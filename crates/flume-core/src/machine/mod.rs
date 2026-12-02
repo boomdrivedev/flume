@@ -683,6 +683,7 @@ impl Engine {
                 self.run_hand(place, key, &hand)
             }
             EffectAct::Prompt { stage, start, .. } => self.run_prompt(&state, key, &stage, start),
+            EffectAct::Trust { stage, start } => self.run_trust(&state, key, &stage, start),
             EffectAct::Confirm { submission } => {
                 match self
                     .bound(&state.place)

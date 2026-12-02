@@ -888,6 +888,7 @@ pub(crate) mod tests {
             may_name: vec![],
             opening: None,
             dialog: None,
+            trusted: None,
             conversation: None,
             session: None,
             label: None,

@@ -904,6 +904,27 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["act", "stage", "start", "key"],
+          "properties": {
+            "act": {
+              "const": "trust"
+            },
+            "stage": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "key": {
+              "$ref": "#/$defs/effect_key"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["act", "branch", "key"],
           "properties": {
             "act": {
@@ -2623,6 +2644,10 @@
         },
         "dialog": {
           "$ref": "#/$defs/dialog"
+        },
+        "trusted": {
+          "$ref": "#/$defs/seconds",
+          "description": "When flume answered the folder-trust question the agent's program asked once its open returned, where it did: a start's one answer."
         },
         "conversation": {
           "$ref": "#/$defs/conversation"

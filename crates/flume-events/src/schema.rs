@@ -98,6 +98,7 @@ files! {
         "PriorityAsked.schema.json",
         "PromptReceived.schema.json",
         "PromptSent.schema.json",
+        "TrustAnswered.schema.json",
         "ReadinessRan.schema.json",
         "ResumeAsked.schema.json",
         "RetryAsked.schema.json",
