@@ -1103,6 +1103,10 @@ fn two_answers_to_one_key_at_once(_: &()) -> Outcome {
         reason.contains("is being taken") && reason.contains("east/ops"),
         "the refusal names not the answer being taken by east/ops: {reason}"
     );
+    ensure!(
+        reason.contains(&format!("given by east/ops at {at}")),
+        "the refusal names not when east/ops claimed it, {at}: {reason}"
+    );
     ensure_eq!(
         world.terminal.sent_to(&construct(1))[sent..].to_vec(),
         vec![asked(READ)],

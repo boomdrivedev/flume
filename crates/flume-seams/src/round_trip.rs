@@ -2235,7 +2235,9 @@ fn a_profile_that_names_no_deliver_offers_none() {
 #[test]
 fn a_start_with_messages_waiting_round_trips() {
     // The seam-contracts spec's "The fake agent's deliver" (75, 215): a
-    // start holding one message taken and one waiting reads back equal.
+    // start holding one message taken and one waiting reads back equal;
+    // the fake agent's deliver answering offered once set to is flume-fakes'
+    // `the_fake_agents_deliver`.
     let mut state = held();
     let start = state.stages[0].start.as_mut().expect("the fixture's start");
     start.messages = vec![

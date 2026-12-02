@@ -157,6 +157,19 @@ fn a_scripted_teardown_refusal_and_an_unreadable_place() {
 }
 
 #[test]
+fn the_fake_agents_deliver() {
+    // The seam-contracts delta's "The fake agent's deliver": the fake agent
+    // offers no deliver part until it is set to, and then answers offered.
+    // A start's messages read back equal in flume-seams' round trip
+    // `a_start_with_messages_waiting_round_trips`.
+    let host = Arc::new(FakeHost::default());
+    let agent = FakeAgent::new(Arc::new(FakeTerminal::new(host)));
+    assert_eq!(agent.deliver(), Offered::NotOffered, "before it is set");
+    agent.offer_deliver();
+    assert_eq!(agent.deliver(), Offered::Offered, "once set to offer it");
+}
+
+#[test]
 fn the_agents_answers_are_settable_unknowns_among_them() {
     let host = Arc::new(FakeHost::default());
     let terminal = Arc::new(FakeTerminal::new(host.clone()));

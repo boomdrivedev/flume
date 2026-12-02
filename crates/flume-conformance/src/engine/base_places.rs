@@ -212,6 +212,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_launch_that_died_between_its_writing_and_its_making,
         },
         Scenario {
+            name: "base places: a fix's launch run again after a restart, its place made by the first run, is refused since the place stands and takes that place as the fix, its launch committed once and the base place holding one fix",
+            cites: &["17", "74", "203"],
+            run: a_fixs_launch_run_again_takes_its_place,
+        },
+        Scenario {
             name: "base places: a dropped fix leaves its base place waiting on its caller with words naming it dropped, and three settles of the same forecast launch nothing more; once main moves and the forecast conflicts there, the next settle launches mend--spring-2",
             cites: &["63", "75", "130", "203"],
             run: a_fix_dropped,
@@ -2003,6 +2008,72 @@ fn a_launch_that_died_between_its_writing_and_its_making(_: &()) -> Outcome {
         !held.effects.contains_key("launch-fix/90"),
         "the fix's launch left its effect open: {:?}",
         held.effects
+    );
+    Ok(())
+}
+
+fn a_fixs_launch_run_again_takes_its_place(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.commit("main", &["README.md"]);
+    forecast_conflict(&world, &[])?;
+    let store = world.store_id(&spring);
+    // The fix's launch makes its place, and flume stops before the fix
+    // launched was committed.
+    world
+        .drive
+        .refuse_next_named("v1.FixLaunched", "flume host stopped");
+    world.engine().settle(None);
+    let held = world.held(&spring).ok_or("no base place")?;
+    let key = held
+        .effects
+        .iter()
+        .find(|(_, open)| matches!(open.act, EffectAct::LaunchFix { .. }))
+        .map(|(key, _)| key.clone())
+        .ok_or_else(|| format!("no fix's launch open: {:?}", held.effects))?;
+    let fix = world
+        .held(&mend_fix(1))
+        .ok_or("the fix's place stands not")?;
+    let makes = || {
+        world
+            .place
+            .log
+            .of("make")
+            .iter()
+            .filter(|call| call.ends_with(&mend_fix(1).0))
+            .count()
+    };
+    ensure_eq!(makes(), 1, "the fix's makes before the restart");
+    // flume host restarts, and the place's reaction runs the fix's launch
+    // again: refused since its place stands, it takes that place as the
+    // fix.
+    world.host.restart();
+    world.drive_place(&spring);
+    let launched: Vec<&str> = world
+        .drive
+        .events(&store)?
+        .iter()
+        .filter(|event| event.json()["effect"] == serde_json::json!(key))
+        .map(Event::name)
+        .collect();
+    ensure_eq!(
+        launched,
+        vec!["v1.FixLaunched"],
+        "the fix's launch's outcome"
+    );
+    ensure_eq!(makes(), 1, "the fix's makes once its launch ran again");
+    let held = world.held(&spring).ok_or("no base place")?;
+    ensure_eq!(held.fixes.len(), 1, "the fixes the base place holds");
+    ensure_eq!(held.fixes[0].ended, FixEnded::Live, "the fix's end");
+    ensure!(
+        held.effects.is_empty(),
+        "an effect left open: {:?}",
+        held.effects
+    );
+    ensure_eq!(
+        world.held(&mend_fix(1)).and_then(|held| held.trace),
+        fix.trace,
+        "the fix's place, taken as the fix"
     );
     Ok(())
 }

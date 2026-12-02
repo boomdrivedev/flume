@@ -570,7 +570,18 @@ fn a_message_is_handed_while_the_agents_hooks_go_over_the_socket() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("the message runs");
+    let message = std::cell::RefCell::new(message);
     let taken = within(Duration::from_secs(20), || {
+        // The message's hand runs until the agent takes the words, so the
+        // message stands unanswered at each deliver hook before the take.
+        assert!(
+            message
+                .borrow_mut()
+                .try_wait()
+                .expect("the message's state")
+                .is_none(),
+            "the message was answered before the agent took its words"
+        );
         let asked = std::time::Instant::now();
         let ran = host.hook(&agent, "deliver", json!({}));
         assert!(
@@ -590,7 +601,6 @@ fn a_message_is_handed_while_the_agents_hooks_go_over_the_socket() {
         "the received ack waited {:?} behind the message",
         acked.elapsed()
     );
-    let message = std::cell::RefCell::new(message);
     let answered = within(Duration::from_secs(30), || {
         message
             .borrow_mut()

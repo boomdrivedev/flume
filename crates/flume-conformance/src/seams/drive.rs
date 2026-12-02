@@ -323,11 +323,13 @@ fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
 }
 
 fn opened_again<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    // The places committed out of the order of their ids, so the store
+    // gives them in that order of its own.
     harness.seam().commit(&[
+        launched(OTHER, Some("F1")),
         launched(PLACE, None),
         make_begun(PLACE),
         made(PLACE),
-        launched(OTHER, Some("F1")),
     ])?;
     let before = places(&*harness.seam())?;
     let before_events = events(&*harness.seam(), PLACE)?;

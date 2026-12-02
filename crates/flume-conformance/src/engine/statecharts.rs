@@ -18,7 +18,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_statechart_kind_launched,
         },
         Scenario {
-            name: "statechart: a place settled twice with nothing changed ticks once to start its stage's session, then fires nothing and performs no effect",
+            name: "statechart: a place settled twice with nothing changed ticks once to start its stage's session, committing its tick and then the session's start begun, then fires nothing and performs no effect",
             cites: &["74", "176"],
             run: one_tick_over_one_head,
         },
@@ -281,6 +281,48 @@ fn one_tick_over_one_head(_: &()) -> Outcome {
     let id = World::id("one", "a");
     let first = world.held(&id).ok_or("the place holds no state")?;
     ensure_eq!(first.stages.len(), 1, "sessions after the launch's tick");
+    // The launch's tick commits its `ChartTicked`, the session its stage's
+    // entry adds among it, and then begins each effect it planned, the
+    // session's start, with an `EffectBegun`.
+    let committed = world.drive.events(&world.store_id(&id))?;
+    let ticks: Vec<usize> = committed
+        .iter()
+        .enumerate()
+        .filter(|(_, event)| event.name() == "v1.ChartTicked")
+        .map(|(at, _)| at)
+        .collect();
+    let [ticked] = ticks[..] else {
+        return Err(format!("the launch's ticks: {ticks:?}"));
+    };
+    let added: Vec<String> = committed[ticked].json()["stages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|stage| stage["name"].as_str().map(str::to_string))
+        .collect();
+    ensure_eq!(
+        added,
+        vec!["main.work#1/1".to_string()],
+        "the sessions the tick committed"
+    );
+    let begun: Vec<String> = committed
+        .iter()
+        .filter(|event| {
+            event.name() == "v1.EffectBegun" && event.json()["effect"]["act"] == "start"
+        })
+        .filter_map(|event| event.json()["effect"]["stage"].as_str().map(str::to_string))
+        .collect();
+    ensure_eq!(begun, vec!["main.work#1/1".to_string()], "the starts begun");
+    let start = committed
+        .iter()
+        .position(|event| {
+            event.name() == "v1.EffectBegun" && event.json()["effect"]["act"] == "start"
+        })
+        .ok_or("no start begun")?;
+    ensure!(
+        ticked < start,
+        "the session's start was begun before the tick that planned it"
+    );
     let mut events = 0;
     for settle in 1..=2 {
         world.settle(&id);

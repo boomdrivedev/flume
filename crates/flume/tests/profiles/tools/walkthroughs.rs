@@ -1167,10 +1167,10 @@ fn first(events: &[(String, Value)], name: &str, holds: impl Fn(&Value) -> bool)
 fn a_fixs_events_are_in_the_order_flume_made_them() {
     // The drive-stores spec's "Through a fix's life on a real host": once
     // a fix's submission landed, `flume store --json` gives its events in
-    // the order flume made them: its launch's request first, the make begun
-    // before the place made, each start begun before its agent started, the
-    // submission begun before it was taken, and the landing after it
-    // (each-place-is-a-state-machine-built-from-its-events).
+    // the order flume made them: its launch's request first, then the make
+    // begun and the place made, each start begun before its agent started,
+    // the submission begun before it was taken, and the landing after each
+    // of them (each-place-is-a-state-machine-built-from-its-events).
     let walk = Walk::new("walk-store");
     let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
     let agent = walk.start_agent(
@@ -1186,15 +1186,23 @@ fn a_fixs_events_are_in_the_order_flume_made_them() {
     until_landed(&walk, &place);
     let events = events_of(&walk, &place);
     let names: Vec<&str> = events.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names.first(), Some(&"v1.LaunchAsked"), "{names:?}");
     fn begun(act: &'static str) -> impl Fn(&Value) -> bool {
         move |event| event["effect"]["act"] == act
     }
-    let make = first(&events, "v1.EffectBegun", begun("make"));
-    let made = first(&events, "v1.PlaceMade", |_| true);
+    // The launch's request, then the make begun, then the place made, with
+    // nothing between them.
+    assert_eq!(
+        names.get(..3),
+        Some(&["v1.LaunchAsked", "v1.EffectBegun", "v1.PlaceMade"][..]),
+        "{names:?}"
+    );
     assert!(
-        make < made,
-        "the make begun before the place made: {names:?}"
+        begun("make")(&events[1].1),
+        "the make begun second: {names:?}"
+    );
+    assert_eq!(
+        events[2].1["effect"], events[1].1["effect"]["key"],
+        "the place made by the make begun: {names:?}"
     );
     let mut starts = 0;
     for (at, (name, event)) in events.iter().enumerate() {
@@ -1218,9 +1226,11 @@ fn a_fixs_events_are_in_the_order_flume_made_them() {
         submit < submitted,
         "the submission begun before it was taken: {names:?}"
     );
-    // The landing, the work over by its landing, last of the events the
-    // scenario names: the request, the make, each start and the submission
-    // begun, the place made, each agent started and the submission taken.
+    // The landing, the work over by its landing, after each of the events
+    // the scenario names: the request, the make, each start and the
+    // submission begun, the place made, each agent started and the
+    // submission taken. The landing's own confirm and the place's tidy
+    // follow it.
     let landed = first(&events, "v1.WorkOver", |event| event["over"] == "landed");
     let named = |(name, event): &(String, Value)| match name.as_str() {
         "v1.EffectBegun" => ["make", "start", "submit"]
