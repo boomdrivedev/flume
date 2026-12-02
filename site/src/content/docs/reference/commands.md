@@ -87,13 +87,15 @@ Where the connection ends before the answer, the command says that it
 does not know whether flume host took the request, and that `flume
 status` gives the place.
 
-**Settling first.** Every command that acts, `launch`, `message`,
+**Settling as it acts.** Every command that acts, `launch`, `message`,
 `hold`, `retry`, `stop`, `finish`, `drop`, `done`, `hibernate`,
-`resume`, `priority`, `tidy`, `wait`, `inbox` and `wake`, settles the
-places on the host where something is pending first, unless a caller
-keeps watch over the host with `flume settle --every`. A place that
-waits only on an answer, its caller's word or a drop is not read then;
-the command that acts on it settles it.
+`resume`, `priority`, `tidy`, `inbox` and `wake`, sends each place on
+the host where something is pending a settle before it acts, unless a
+caller keeps watch over the host with `flume settle --every`. Each
+settle runs in its place's own task, after the work before it there and
+beside the command's act. A place that waits only on an answer, its
+caller's word or a drop is not read then; the command that acts on it
+settles it. `flume wait` settles nothing.
 `flume status`, `flume list`, `flume prompt`, `flume store` and
 `flume mcp` only read, `flume status --line` and `flume hook status-line` among
 them. `flume open` and `flume relay` settle nothing, and `flume kinds

@@ -498,8 +498,9 @@ fn a_caller_under_a_streams_terminal(_: &()) -> Outcome {
 
 /// The stream-terminals spec's "Two terminals and no watch": no caller
 /// keeps watch, the host's terminal is `fake` and `trial`'s `other`; a
-/// caller's act settles the places where something is pending first under
-/// either, and a wait settles nothing.
+/// caller's act sends each place where something is pending a settle in
+/// its own task, under either terminal, each settled once the act is
+/// answered, and a wait settles nothing.
 fn two_terminals_and_no_watch(_: &()) -> Outcome {
     let world = World::new();
     let other = work_and_trial(&world);
@@ -511,6 +512,11 @@ fn two_terminals_and_no_watch(_: &()) -> Outcome {
         ..launch("fix", "one", Some("x"))
     }))?;
     let trial = fix_on(&world, "trial", "two")?;
+    let three = World::id("fix", "three");
+    launched(&world.engine.launch(&Launch {
+        stream: Some("work".into()),
+        ..launch("fix", "three", Some("x"))
+    }))?;
     world
         .terminal
         .kill(&World::identity("fix", "one", "code", 1));
@@ -532,6 +538,9 @@ fn two_terminals_and_no_watch(_: &()) -> Outcome {
         "the stage once the wait read it"
     );
     other.kill(&trial);
+    world
+        .terminal
+        .kill(&World::identity("fix", "three", "code", 1));
     let two = World::id("fix", "two");
     ensure_eq!(
         world.status(&two)?.stages[0].state,
@@ -546,7 +555,12 @@ fn two_terminals_and_no_watch(_: &()) -> Outcome {
     ensure_eq!(
         world.status(&two)?.stages[0].state,
         StageState::Lost,
-        "the trial stage, under other, once a command acted, settling the places where something is pending first"
+        "the trial stage, under other, once a command acted"
+    );
+    ensure_eq!(
+        world.stage_state(&three, "code"),
+        Some(StageState::Lost),
+        "fix--three's stage, under fake, once a command acted"
     );
     Ok(())
 }

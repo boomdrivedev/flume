@@ -18,7 +18,6 @@ use crate::hibernate::hibernation_claimed;
 use crate::pending::{pending, waits_on_a_wake};
 use crate::{Answer, Commit, Engine, Tidied};
 use flume_seams::*;
-use std::sync::{Arc, Mutex};
 
 /// How many steps one settle of a place takes at most.
 const STEPS: usize = 64;
@@ -283,8 +282,9 @@ impl Engine {
 
     /// Settles the places where something is pending: every place's state
     /// read once, the host's deliveries once and the clock once, each place
-    /// where something is pending settled as [`Engine::settle_place`]
-    /// settles it, reading nothing of any other, neither its merge queue,
+    /// where something is pending sent a settle, as [`Engine::settle_place`]
+    /// settles it, in its own task, which runs it after the work before it
+    /// there and beside this act, reading nothing of any other, neither its merge queue,
     /// its terminal nor its agent; then the stages waiting for room the
     /// host now has started, whether or not a place was pending, every
     /// done delivery whose place has no state let go of, and the host's
@@ -292,10 +292,8 @@ impl Engine {
     /// deliveries and the recipients a delivery is pending for; and last
     /// the wake step of each place it did not read whose end stands
     /// pending for a role's address nothing handed it to, which reads the
-    /// host's roles and none of the place's seams. Gives the places it
-    /// settled and what its tidies did (43, 62, 70, 119, 132, 208, 214,
-    /// 225; core.62).
-    pub(crate) fn settle_pending(&self) -> (Vec<PlaceId>, Tidied) {
+    /// host's roles and none of the place's seams.
+    pub(crate) fn settle_pending(&self) {
         let every = self.read_every();
         let owing = self.owing();
         let now = self.host.now();
@@ -307,14 +305,12 @@ impl Engine {
                 unread.push(read.place.id);
             }
         }
-        // Each place settles in its own task, where flume host runs one,
-        // and what its tidy did is gathered where it settles here.
-        let tidy = Arc::new(Mutex::new(Tidied::default()));
+        // Each place settles in its own task, after the work before it
+        // there, beside the act that sent it.
         for id in &places {
-            let (at, gathered) = (id.clone(), tidy.clone());
+            let at = id.clone();
             self.in_its_task(id, move |engine: &Engine| {
-                let tidied = engine.settle_place(&at);
-                crate::lock(&gathered).add(tidied);
+                engine.settle_place(&at);
             });
         }
         self.start_waiting();
@@ -325,8 +321,6 @@ impl Engine {
         // batches were handed, as a place's settle wakes after it hands,
         // each in its own task.
         self.wake_each(&unread);
-        let tidy = std::mem::take(&mut *crate::lock(&tidy));
-        (places, tidy)
     }
 
     /// The wake step of each of `places`, in the place's own task.
@@ -353,15 +347,14 @@ impl Engine {
     }
 
     /// Where no caller keeps watch over the host, every command of
-    /// flume's that acts on places settles the places where something is
-    /// pending first, whatever terminals it binds, handing on no reading
-    /// of the host (119, 190, 208, 220, 225, I8); where one keeps watch
+    /// flume's that acts on places sends each place where something is
+    /// pending a settle in its own task before it acts, whatever terminals
+    /// it binds, handing on no reading of the host; where one keeps watch
     /// its settles settle them.
-    pub(crate) fn settle_attended(&self) -> Tidied {
+    pub(crate) fn settle_attended(&self) {
         if self.attended() {
-            return self.aside(|| self.settle_pending().1);
+            self.aside(|| self.settle_pending());
         }
-        Tidied::default()
     }
 
     /// Settles one place, a base place forecast once its steps are taken,

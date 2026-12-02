@@ -682,7 +682,7 @@ impl Engine {
 
     fn give_up(&self, place: &PlaceId, force: bool, act: Act, over: Over) -> Answer {
         let mut tidy = Tidied::default();
-        tidy.add(self.settle_attended());
+        self.settle_attended();
         let Some(read) = self.held(place) else {
             return Answer::Acted {
                 act,

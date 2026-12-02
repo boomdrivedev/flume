@@ -175,10 +175,10 @@ $ flume wait fix--the-parser-reads-tabs --submission --recipient me --confirm
 It exits `0` for a stage delivered or finished or a submission landed,
 `2` for any other end, and `3` for still waiting when the timeout
 passes. flume keys a wait by the place, never by a process or a pane, so
-a caller whose session restarted waits again and loses nothing. While
-a caller keeps watch over the host, `flume settle --every`, the wait
-only reads; while none does, it settles the places where something is
-pending before each reading after its first.
+a caller whose session restarted waits again and loses nothing. The
+wait only reads, and settles nothing: the places move at the settles
+of a caller's watch, `flume settle --every`, or, while none keeps
+watch, at the settles each command that acts sends them.
 
 ## flume inbox
 

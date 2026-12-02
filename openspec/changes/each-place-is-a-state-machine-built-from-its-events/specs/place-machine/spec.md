@@ -132,7 +132,7 @@ Every side effect of a place SHALL run beside the place's task, commit nothing t
 
 ### Requirement: A close names the request it serves
 
-A close's beginning SHALL name its stage, its start and the request it serves, and a retry's SHALL name the retry's own facts. `AgentClosed` SHALL name the effect alone, and the close's conclusion SHALL take the step for that request. A close of an agent whose open runs SHALL run once the open has ended (`a-side-effect-that-commits-as-it-runs-runs-again-in-its-places-task`).
+A close's beginning SHALL name its stage, its start and why it began, as a reason alone: a retry's names none of the retry's words. `AgentClosed` SHALL name the effect alone, and the close's conclusion SHALL read the request it serves from the place's state, a retry's stage, words, giver and key from its `RetryAsked`, and take the step for it. A close of an agent whose open runs SHALL run once the open has ended (`a-side-effect-that-commits-as-it-runs-runs-again-in-its-places-task`).
 
 #### Scenario: A stop's close beside the task
 

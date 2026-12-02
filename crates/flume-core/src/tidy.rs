@@ -41,8 +41,9 @@ impl Engine {
             }
             return self.tidy_answered(tidy);
         };
-        let mut tidy = self.settle_attended();
-        if self.held(id).is_none() && !tidy.removed.contains(id) {
+        self.settle_attended();
+        let mut tidy = Tidied::default();
+        if self.held(id).is_none() {
             return Answer::refused(format!("no place {id} stands on this host"));
         }
         // A tidy of a place whose work is not over takes no transition,
@@ -67,11 +68,12 @@ impl Engine {
         self.tidy_answered(tidy)
     }
 
-    /// Begins a tidy of every place on the host, alone on the host: the
-    /// places a caller attends settled, and each place on the host, which
-    /// the round tidies each in its own task; what the settles tidied.
+    /// Begins a tidy of every place on the host, alone on the host: each
+    /// place a caller attends sent its settle, and each place on the host,
+    /// which the round tidies each in its own task.
     pub fn tidy_begun(&self) -> (Vec<PlaceId>, Tidied) {
-        let tidy = self.settle_attended();
+        self.settle_attended();
+        let tidy = Tidied::default();
         let places = self
             .read_every()
             .into_iter()
