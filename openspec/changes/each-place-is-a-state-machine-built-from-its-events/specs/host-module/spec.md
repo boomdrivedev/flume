@@ -7,10 +7,7 @@ a primary user whose home is set. On NixOS it SHALL write the file of
 `services.flume.user`, a user `users.users` declares, and do nothing in
 any other user's activation. Where it installs a package, each SHALL
 declare `flume-host` for that user alone, running the package's `flume
-host`, kept running (record 0082; core.13), and SHALL set
-`settings.host.managed` to `true` by default, so a command that finds no
-flume host refuses naming the service manager and starts none
-(`the-service-manager-starts-each-resident`).
+host`, kept running (`the-service-manager-starts-each-resident`).
 
 #### Scenario: Enabled on nix-darwin
 
@@ -31,3 +28,14 @@ flume host refuses naming the service manager and starts none
 
 - **WHEN** `nix:test` evaluates a nix-darwin system, and a NixOS system, each with `services.flume.package` null
 - **THEN** neither declares a launchd agent or a unit for flume, and neither file says `[host] managed`
+
+## ADDED Requirements
+
+### Requirement: The file says the service manager keeps flume host
+
+Where the module declares `flume-host`, it SHALL set `settings.host.managed` to `true` by default, so the file it writes says `[host] managed = true`, and a command that finds no flume host refuses, naming the service manager, and starts none (`the-service-manager-starts-each-resident`). Where it installs no package, the file SHALL say no `[host] managed`.
+
+#### Scenario: A module that runs flume host
+
+- **WHEN** `nix:test` evaluates a nix-darwin system and a NixOS system, each with `services.flume.enable` set and a package
+- **THEN** each file the module writes says `[host] managed = true`

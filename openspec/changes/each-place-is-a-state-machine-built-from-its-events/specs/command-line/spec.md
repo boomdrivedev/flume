@@ -21,7 +21,7 @@ The binary SHALL offer `launch`, `status`, `list`, `prompt`, `message`, `hiberna
 
 ### Requirement: store asks flume host for flume's store
 
-`flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket for flume's store and print its document: the store's id, and each place that its tables hold with its state and its events in the order committed. The command SHALL build no core and open no store. Where no `flume host` answers, it SHALL start one on a bare install and then ask it, and SHALL be refused, naming the socket and the host's service manager, where the host's settings say that the service manager keeps flume host (`reads-go-through-the-resident`, `the-service-manager-starts-each-resident`).
+`flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket for flume's store and print its document: the store's id, and each place that its tables hold with its state and its events in the order committed. The command SHALL build no core and open no store, and where no `flume host` answers it SHALL do as each command that asks flume host does (`reads-go-through-the-resident`).
 
 #### Scenario: Asked through the resident
 
