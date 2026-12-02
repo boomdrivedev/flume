@@ -792,9 +792,33 @@ impl Engine {
                         );
                     }
                 }
-                bound
-                    .place
-                    .remove_branch(&place.materials.repository, &place.branch, &place.base);
+                // A branch that holds commits its base lacks is kept, and
+                // said so; one git would not remove fails the removal, which
+                // a round runs again.
+                match bound.place.remove_branch(
+                    &place.materials.repository,
+                    &place.branch,
+                    &place.base,
+                ) {
+                    flume_seams::BranchRemoved::Refused { reason } => {
+                        return Outcome::failed(
+                            key,
+                            format!(
+                                "the branch {} of {}, whose launch died, was kept: {reason}",
+                                place.branch,
+                                place.short()
+                            ),
+                        );
+                    }
+                    flume_seams::BranchRemoved::Kept { commits } => self.log(&format!(
+                        "the branch {} of {}, whose launch died, was kept: it holds {} commit{} its base lacks",
+                        place.branch,
+                        place.short(),
+                        commits.len(),
+                        if commits.len() == 1 { "" } else { "s" }
+                    )),
+                    flume_seams::BranchRemoved::Removed | flume_seams::BranchRemoved::Gone => {}
+                }
             }
         }
         Outcome::of(key, Commit::of("v1.PlaceRemoved"))

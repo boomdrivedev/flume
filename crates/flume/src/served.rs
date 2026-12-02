@@ -181,7 +181,7 @@ pub fn socket_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, St
             .map(|dir| format!(" at {}", dir.join(format!("host-{}.sock", key(&resolved_as_made(&state)))).display()))
             .unwrap_or_default();
         format!(
-            "flume host answers on no socket{would}: flume's state folder {} is not there ({error}), so flume host has never run as this user; the host's service manager runs flume host",
+            "flume host answers on no socket{would}: flume's state folder {} is not there ({error}), so flume host has never run as this user",
             state.display()
         )
     })?;
@@ -246,7 +246,7 @@ fn key(folder: &Path) -> String {
 /// The words a client gives where no flume host answers on `socket`.
 pub(crate) fn unanswered(socket: &Path, error: impl std::fmt::Display) -> String {
     format!(
-        "flume host answers on no socket at {} ({error}); the host's service manager runs flume host",
+        "flume host answers on no socket at {} ({error})",
         socket.display()
     )
 }
@@ -753,7 +753,8 @@ impl Acts for CoreReads {
         // A tidy of every place runs as a round too: each place's tidy in
         // that place's task, its answer read once each tidy has ended.
         if crate::commands::tidies_every_place(&acting) {
-            let answer = crate::resident::tidy_round(&self.core, &self.lanes).await;
+            let answer =
+                crate::resident::tidy_round(&self.core, &self.lanes, &acting.request).await;
             return self.awaited(document_of(&answer)).await;
         }
         let placed = acting.clone();
@@ -1228,7 +1229,12 @@ pub fn watch_state(
             let in_stores = roots
                 .iter()
                 .any(|root| path.starts_with(root.join(crate::profiles::DRIVE_STORES)));
-            name != "flume.log" && !name.ends_with(".lock") && !in_stores
+            // flume's logs, flume host's among them, tell nothing a status
+            // reads.
+            let log = name == "flume.log"
+                || name == crate::reach::LOG
+                || name == crate::reach::LOG_BEFORE;
+            !log && !name.ends_with(".lock") && !in_stores
         });
         if counts {
             changed.send_modify(|moves| *moves = moves.wrapping_add(1));
@@ -1394,7 +1400,9 @@ mod tests {
             "{words} names no {}",
             socket.display()
         );
-        assert!(words.contains("service manager"), "{words}");
+        // Where the service manager keeps flume host is the managed
+        // refusal's to say, so this one never does.
+        assert!(!words.contains("service manager"), "{words}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1540,7 +1548,7 @@ mod tests {
         let socket = scratch("none").join("host.sock");
         let words = status_at(&socket, &Asked::default()).unwrap_err();
         assert!(words.contains(&socket.display().to_string()), "{words}");
-        assert!(words.contains("service manager runs flume host"), "{words}");
+        assert!(!words.contains("service manager"), "{words}");
     }
 
     #[tokio::test(start_paused = true)]

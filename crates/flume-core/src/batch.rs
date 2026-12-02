@@ -270,7 +270,7 @@ impl Engine {
     pub(crate) fn hand_batches(&self, place: Option<&PlaceId>) {
         let recipients: Vec<String> = match place {
             Some(id) => {
-                let Some(held) = self.with_token(id) else {
+                let Some(held) = self.held(id) else {
                     return;
                 };
                 self.record_deliveries(std::slice::from_ref(&held));
@@ -301,33 +301,31 @@ impl Engine {
         // refused tries once more; after its second refusal the reactions
         // hand that recipient nothing, so a send that keeps being refused is
         // not begun again at once, and a round of settles hands it.
-        let refused = match place {
-            Some(id) if self.reacting.load(std::sync::atomic::Ordering::SeqCst) => {
-                self.refused_twice(id)
-            }
-            _ => None,
-        };
+        let reacting = self.reacting.load(std::sync::atomic::Ordering::SeqCst);
         let mut standing = None;
         for recipient in recipients {
-            if refused.as_deref() == Some(recipient.as_str()) {
+            if place.is_some_and(|id| reacting && self.refused_twice(id, &recipient)) {
                 continue;
             }
             self.hand_batch(&recipient, &mut standing, place);
         }
     }
 
-    /// The recipient whose batch's last two sends from the place were
-    /// both refused, as its last two `BatchHanded` say, where they say so.
-    fn refused_twice(&self, id: &PlaceId) -> Option<String> {
-        let held = self.held(id)?;
-        let events = self.drive.events(held.store_id()?).ok()?;
-        let mut ended = events.iter().rev().filter_map(|event| match event {
-            Event::BatchHanded(ended) => Some(ended),
+    /// Whether the last two sends of `recipient`'s batch from the place
+    /// were both refused, as that recipient's last two `BatchHanded` of
+    /// the place say, whatever came after them.
+    fn refused_twice(&self, id: &PlaceId, recipient: &str) -> bool {
+        let Some(events) = self
+            .held(id)
+            .and_then(|held| self.drive.events(held.store_id()?).ok())
+        else {
+            return false;
+        };
+        let mut sends = events.iter().rev().filter_map(|event| match event {
+            Event::BatchHanded(ended) if *ended.recipient == *recipient => Some(ended.handed),
             _ => None,
         });
-        let (last, before) = (ended.next()?, ended.next()?);
-        (!last.handed && !before.handed && last.recipient == before.recipient)
-            .then(|| last.recipient.to_string())
+        matches!((sends.next(), sends.next()), (Some(false), Some(false)))
     }
 
     /// Whether a batch is pending for `recipient`: a delivery owed to it,

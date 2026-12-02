@@ -407,7 +407,7 @@ pub struct AgentStarted {
     ///The side effect whose outcome this is, where one was begun.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub effect: ::std::option::Option<EffectKey>,
-    ///The start check's digest, keyed by the start's secret, of each variable the start's run resolved for its agent, by the variable's name: never a value.
+    ///The start check's digest, keyed by the start's secret, of each variable the start's run resolved for its agent, by the variable's name: its HMAC-SHA256 in 64 hexadecimal digits, never a value.
     #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
     pub env: ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
     ///The stage, by its index.

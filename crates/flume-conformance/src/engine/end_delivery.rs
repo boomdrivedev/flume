@@ -677,8 +677,8 @@ fn deliveries_read(world: &World) -> usize {
 /// hands over every end, reading the host's deliveries whole once, not
 /// once for each place or each act; the watch's next settle, nothing
 /// written since, reads them whole none; and after another command
-/// confirms an end, the next reads them whole once and sends nothing
-/// again (43, 75, 225).
+/// confirms an end, the next reads them whole none, holding what the
+/// confirm wrote, and sends nothing again.
 fn a_watch_reads_the_deliveries_once(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Asking);

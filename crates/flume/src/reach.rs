@@ -132,7 +132,7 @@ fn connect_in(
     let settings = crate::host::config::config_file_in(var)?;
     if crate::host::config::managed(&settings) {
         return Err(format!(
-            "{words} ([host] {} in {})",
+            "{words}; the host's service manager runs flume host ([host] {} in {})",
             crate::host::config::MANAGED,
             settings.display()
         ));

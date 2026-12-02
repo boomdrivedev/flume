@@ -2,11 +2,12 @@
 //! place's kind names the kind its fixes run as, a forecast in conflict
 //! with its base itself, or a failed or conflicting submission of it,
 //! launches a place of that kind on its branch inside the settle that
-//! reads it, with no caller's word (1, I6). The fix is written onto the
-//! base place by compare-and-set before it is launched, by its number,
-//! name, place, cause and when, so a settle that finds one written with
-//! no place standing for it launches it, and a launch refused because the
-//! fix's place now stands takes that place as the fix (17, 74, 75). Each
+//! reads it, with no caller's word (1, I6). The fix is committed onto the
+//! base place before it is launched, by its number, name, place, cause
+//! and when, and its launch is a side effect beside the base place's task,
+//! so a settle that finds one written with no place standing for it
+//! launches it, and a launch run again that finds the fix's place standing
+//! takes that place as the fix once its make has ended (17, 74, 75). Each
 //! forecast, by its head and base's revision, and each submission is acted
 //! on once; while a fix is live none is forecast or launched; every fix,
 //! a refused launch among them, counts toward its kind's bound, flume's
@@ -16,8 +17,8 @@
 //! `<base place's name>-<n>`, in its stream, at its priority, serving the
 //! intent its launch named, delivering to its recipients, its brief one
 //! line saying what it is for over the merge queue's words whole (43, 70,
-//! 143, 147, 202; core.36). How it ended is written onto its base place
-//! by its own settle before it is tidied, so a fix's end is never lost
+//! 143, 147, 202; core.36). How it ended is committed onto its base place,
+//! in the base place's task, before the fix is tidied, so a fix's end is never lost
 //! and every fix written live whose place does not stand is one not yet
 //! launched (63, 75). flume decides nothing of what a fix does: its kind
 //! decides, and the merge queue's words (I6).

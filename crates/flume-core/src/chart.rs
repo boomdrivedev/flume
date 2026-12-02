@@ -2,11 +2,11 @@
 //! place under a statechart kind steps its sessions as a simple kind's
 //! current stage is stepped, then reads the place's branch's head once,
 //! serves every evidence the statechart and the stage template read at
-//! it, ticks the statechart once on the family's engine, and in one write
-//! by compare-and-set holds the next state with each effect the tick
-//! planned performed: `start_sessions` records its stage's entry and the
-//! entry's sessions, each held as a stage of the place, and each is
-//! started as any stage is. flume moves no region of its own: the engine
+//! it, ticks the statechart once on the family's engine, and commits the
+//! tick in the place's task as `ChartTicked`, holding the next state with
+//! each effect the tick planned performed: `start_sessions` records its
+//! stage's entry and the entry's sessions, each held as a stage of the
+//! place, and each is started as any stage is. flume moves no region of its own: the engine
 //! decides every transition, and an effect whose proof the evidence
 //! holds is planned no more, so a settle repeated performs nothing twice.
 
@@ -125,7 +125,7 @@ impl Engine {
     /// The statechart's one tick: its held text and the stage template's
     /// read back through the kinds seam, the head read once, the evidence
     /// served at it, the engine's tick run over the held state, and, where
-    /// anything fired, the next state written by compare-and-set with
+    /// anything fired, the next state committed as `ChartTicked` with
     /// `start_sessions` performed for each stage it was planned at, then
     /// each session it recorded started (74, 75, 175, 176, 178); whether
     /// the run is over held, a run turned over submitted or ended, and a

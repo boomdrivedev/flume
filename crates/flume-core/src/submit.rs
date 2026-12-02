@@ -232,7 +232,7 @@ impl Engine {
 
     /// The place's submission read held, its landing refused by the forge
     /// with `words`: the place waits on its caller to retry its kind's fix
-    /// round with them, written once by compare-and-set while the place
+    /// round with them, committed once, in the place's task, while the place
     /// waits on that submission alone, its words and since standing as
     /// first written; nothing is started, launched, counted or decided
     /// for it (112, 130, 133; core.16, core.58). True when it was written

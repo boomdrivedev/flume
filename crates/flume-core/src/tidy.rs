@@ -36,8 +36,9 @@ impl Engine {
     pub fn tidy(&self, place: Option<&PlaceId>) -> Answer {
         let Some(id) = place else {
             let (places, mut tidy) = self.tidy_begun();
+            let request = self.asked_id();
             for id in &places {
-                tidy.add(self.tidy_in_round(id));
+                tidy.add(self.tidy_in_round(id, request.as_deref()));
             }
             return self.tidy_answered(tidy);
         };
@@ -59,7 +60,7 @@ impl Engine {
                 return Answer::refused(why);
             }
         }
-        tidy.add(self.tidy_in_round(id));
+        tidy.add(self.tidy_in_round(id, None));
         tidy.removed.retain(|removed| removed == id);
         tidy.kept.retain(|kept| &kept.place == id);
         tidy.branches_kept.retain(|kept| &kept.place == id);
@@ -83,10 +84,24 @@ impl Engine {
     }
 
     /// The place's part of a tidy, in its task: settled where its work is
-    /// over, so its tidy begins, and named where its work is not over.
-    pub fn tidy_in_round(&self, id: &PlaceId) -> Tidied {
-        match self.held(id).map(|read| read.phase) {
-            Some(Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }) => {
+    /// over, so its tidy begins, and named where its work is not over. A
+    /// tidy of every place, asked as `request`, commits its `TidyAsked` on
+    /// each place whose work is over before anything acts on it, once.
+    pub fn tidy_in_round(&self, id: &PlaceId, request: Option<&str>) -> Tidied {
+        match self.held(id) {
+            Some(held)
+                if matches!(
+                    held.phase,
+                    Phase::Over { .. } | Phase::Gone { .. } | Phase::Tidied { .. }
+                ) =>
+            {
+                if let Some(request) = request.filter(|request| !held.holds_request(request)) {
+                    let asked = Commit::of("v1.TidyAsked").with("request", request);
+                    if let Err(why) = self.commit_facts(&held, vec![asked]) {
+                        self.log(&format!("the tidy of {id} was not asked: {why}"));
+                        return Tidied::default();
+                    }
+                }
                 self.settle_place(id)
             }
             Some(_) => Tidied {

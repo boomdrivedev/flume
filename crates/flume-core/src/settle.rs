@@ -705,12 +705,20 @@ impl Engine {
     /// does not, so a removal that keeps failing is not begun again at
     /// once.
     fn removal_failed(&self, held: &HeldState) -> bool {
-        held.store_id()
-            .and_then(|id| self.drive.events(id).ok())
-            .and_then(|events| events.last().cloned())
-            .is_some_and(|event| {
-                matches!(&event, Event::EffectFailed(failed) if failed.effect.starts_with("remove/"))
+        let Some(events) = held.store_id().and_then(|id| self.drive.events(id).ok()) else {
+            return false;
+        };
+        // The place's last removal, begun or ended, whatever came after it:
+        // failed where its outcome is a failure and none was begun since.
+        events
+            .iter()
+            .rev()
+            .find_map(|event| match event {
+                Event::EffectFailed(failed) if failed.effect.starts_with("remove/") => Some(true),
+                Event::EffectBegun(_) if event.json()["effect"]["act"] == "remove" => Some(false),
+                _ => None,
             })
+            .unwrap_or(false)
     }
 }
 

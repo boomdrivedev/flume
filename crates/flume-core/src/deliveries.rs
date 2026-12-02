@@ -320,13 +320,6 @@ pub(crate) fn token(secret: &Secret) -> String {
 }
 
 impl Engine {
-    /// The place's state, holding the token its launch's request named:
-    /// what its launch fixed is its request's alone, so no later act gives
-    /// it one; none where the place stands nowhere.
-    pub(crate) fn with_token(&self, id: &PlaceId) -> Option<HeldState> {
-        self.held(id)
-    }
-
     /// Records, through weir's `record`, the delivery of each end of
     /// `places` that has a recipient and no record: under its key, its
     /// readers the end's recipients, its message the end's notice as the
@@ -437,7 +430,7 @@ impl Engine {
             .into_iter()
             .filter_map(|held| match held.place.token {
                 Some(_) => Some(held),
-                None => self.with_token(&held.place.id),
+                None => self.held(&held.place.id),
             })
             .collect();
         self.record_deliveries(&places);

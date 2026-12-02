@@ -93,18 +93,16 @@ pub struct HeldState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forecast: Option<ForecastHeld>,
     /// For a base place, each fix flume launched for it, in order of its
-    /// number, each written before its launch and its end written by the
-    /// fix's own settle; none for any other place, and in a held state
-    /// written before (203).
+    /// number, each committed before its launch and its end committed in
+    /// the base place's task once the fix's work is over; none for any
+    /// other place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fixes: Vec<BaseFix>,
-    /// The place's trace and its own span, named at its launch, or at the
-    /// first write of a document written before; none until then (217).
+    /// The place's trace and its own span, named by its launch's request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<TraceHeld>,
-    /// Each wait of the place a write read open, with its span, from the
-    /// write that first read it to the one that read it ended; none while
-    /// it waits on nothing, and in a document written before (217).
+    /// Each wait of the place open, with its span, from the event that
+    /// opened it to the one that ended it; none while it waits on nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<WaitHeld>,
     /// For a place of a statechart kind, what the engine holds of it, the

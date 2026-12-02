@@ -27,7 +27,6 @@ use serde_json::{Map, Value};
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -45,9 +44,6 @@ pub const CLIENT_ID: &str = "client-id";
 
 /// The session the store's one client opens.
 const SESSION: &str = "flume-host";
-
-/// How long a commit waits for the leader to take its events.
-const TAKEN_WITHIN: Duration = Duration::from_secs(30);
 
 /// One ask of the task that owns the store.
 enum Ask {
@@ -210,7 +206,10 @@ async fn own(
     lock: File,
 ) {
     loop {
+        // A stop comes before any ask waiting beside it: an ask sent once
+        // the store is stopped is refused, never answered.
         let ask = tokio::select! {
+            biased;
             _ = stop.cancelled() => break,
             ask = asked.recv() => ask,
         };
@@ -292,7 +291,9 @@ fn client_id(path: &Path) -> Result<String, String> {
 
 /// Commits `events` in one batch, all or none, and waits on the store's
 /// sync states until the leader took them, so a commit answered is kept
-/// in the store's folder.
+/// in the store's folder. The session's store took them once its commit
+/// returns, so the wait has no bound short of the store's shutdown: a
+/// commit is never answered refused that the store goes on to keep.
 async fn commit(store: &Store, events: &[Event]) -> Result<(), String> {
     let inputs: Vec<_> = events.iter().map(Event::input).collect();
     let processor = store.sync_processor();
@@ -308,23 +309,12 @@ async fn commit(store: &Store, events: &[Event]) -> Result<(), String> {
     if processor.sync_state().upstream_head.compare(&head).is_ge() {
         return Ok(());
     }
-    let waited = tokio::time::timeout(TAKEN_WITHIN, async {
-        while let Some(state) = states.next().await {
-            if state.upstream_head.compare(&head).is_ge() {
-                return true;
-            }
+    while let Some(state) = states.next().await {
+        if state.upstream_head.compare(&head).is_ge() {
+            return Ok(());
         }
-        false
-    })
-    .await;
-    match waited {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("LiveStore's store shut down before its leader took the commit".into()),
-        Err(_) => Err(format!(
-            "LiveStore's leader did not take the commit within {} seconds",
-            TAKEN_WITHIN.as_secs()
-        )),
     }
+    Err("LiveStore's store shut down before its leader took the commit".into())
 }
 
 // ---- the store's tables, and what each event makes of them ----
@@ -339,8 +329,9 @@ async fn commit(store: &Store, events: &[Event]) -> Result<(), String> {
 // launch's request makes the place once, a request whose id the place
 // holds, a side effect begun whose key is open and an outcome whose key is
 // not change nothing, a stage that enters a state stands in it since the
-// event, and a place's removal deletes its rows from every table but
-// `events`.
+// event, and a place's removal deletes its rows from `places`, `stages`,
+// `ends`, `effects` and `requests`, and keeps its `events` and its row of
+// `changes`.
 
 fn places_table() -> Table {
     let json = |name: &str| Column::text(name);

@@ -810,7 +810,7 @@ impl Engine {
     }
 
     /// Answers the decision standing at `region` of a statechart place
-    /// with `answer`, given by `by`: taken by compare-and-set only while a
+    /// with `answer`, given by `by`: taken, in the place's task, only while a
     /// decision stands there and no answer given it is unapplied, recorded
     /// as `<region>#<n>` with who gave it and when, and given to the tick
     /// of the next settle, which applies it once (74, 130, 176; core.54).
@@ -1042,8 +1042,8 @@ fn keyed(
 /// answer may take the stop-short (38, 53, 75).
 const CLAIM_PAST_HAND: Seconds = 5 * 60;
 
-/// A claim on the answer to a stop-short, taken by compare-and-set on its
-/// end before the answer's words are typed or a fresh agent is started to
+/// A claim on the answer to a stop-short, committed on its end, in the
+/// place's task, before the answer's words are typed or a fresh agent is started to
 /// carry them; let go when dropped where the answer was not recorded,
 /// which clears it (42, 53, 75).
 pub(crate) struct Claimed<'a> {

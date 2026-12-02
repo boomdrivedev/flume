@@ -11,7 +11,7 @@
 //! Nothing counts a start, a retry or a going back (48).
 //!
 //! One step, used by a settle and by the caller's act: the hibernation
-//! is claimed on the start in one compare-and-set write before the agent
+//! is claimed on the start, committed in the place's task, before the agent
 //! is closed, so two settles at once close it once and record it once;
 //! the agent is then closed, a close the terminal refuses a failed end
 //! and the claim let go; and the start is then read not live in one more

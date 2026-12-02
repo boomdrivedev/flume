@@ -68,14 +68,17 @@ struct Harness {
     runtime: Handle,
     tasks: TaskTracker,
     drive: Mutex<Option<Arc<LiveStoreDrive>>>,
+    /// Stops the open store's task, as flume host's stop does.
+    stop: Mutex<CancellationToken>,
 }
 
 impl Harness {
     fn new(runtime: &Handle, tasks: &TaskTracker) -> Harness {
         let scratch = Scratch::new("drive-livestore");
         let state = scratch.path("state/flume");
+        let stop = CancellationToken::new();
         let drive = runtime
-            .block_on(open(&state, tasks, CancellationToken::new()))
+            .block_on(open(&state, tasks, stop.clone()))
             .expect("the store opens");
         Harness {
             _scratch: scratch,
@@ -83,6 +86,7 @@ impl Harness {
             runtime: runtime.clone(),
             tasks: tasks.clone(),
             drive: Mutex::new(Some(drive)),
+            stop: Mutex::new(stop),
         }
     }
 }
@@ -96,10 +100,16 @@ impl DriveStoreHarness for Harness {
             .expect("the store is open")
     }
 
-    /// A store of LiveStore's refuses no commit its schema takes, and the
-    /// profile has no mode that refuses one for a test.
-    fn refuse_commits(&self, _refuse: bool) -> bool {
-        false
+    /// A store of LiveStore's refuses every commit once its task is
+    /// stopped, as flume host's stop stops it, and takes them again once
+    /// it is opened again; the profile has no mode for a test.
+    fn refuse_commits(&self, refuse: bool) -> bool {
+        if refuse {
+            self.stop.lock().expect("the store's stop").cancel();
+        } else {
+            self.open_again();
+        }
+        true
     }
 
     fn open_again(&self) {
@@ -111,10 +121,12 @@ impl DriveStoreHarness for Harness {
         // store opens again within moments. It fails only at a limit that
         // no load reaches (a-gate-test-asserts-no-real-time-bound).
         let until = std::time::Instant::now() + std::time::Duration::from_secs(600);
+        let stop = CancellationToken::new();
+        *self.stop.lock().expect("the store's stop") = stop.clone();
         let opened = loop {
             match self
                 .runtime
-                .block_on(open(&self.state, &self.tasks, CancellationToken::new()))
+                .block_on(open(&self.state, &self.tasks, stop.clone()))
             {
                 Err(why) if why.contains("another leader") && std::time::Instant::now() < until => {
                     std::thread::sleep(std::time::Duration::from_millis(20));

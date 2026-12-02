@@ -51,9 +51,9 @@
       "type": "object",
       "additionalProperties": {
         "type": "string",
-        "maxLength": 100
+        "pattern": "^[0-9a-f]{64}$"
       },
-      "description": "The start check's digest, keyed by the start's secret, of each variable the start's run resolved for its agent, by the variable's name: never a value."
+      "description": "The start check's digest, keyed by the start's secret, of each variable the start's run resolved for its agent, by the variable's name: its HMAC-SHA256 in 64 hexadecimal digits, never a value."
     }
   },
   "examples": [

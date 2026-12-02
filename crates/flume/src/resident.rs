@@ -258,7 +258,7 @@ pub async fn round(core: &Core, lanes: &Arc<Lanes>, bound: Option<Seconds>) -> A
 /// each place's part of it in that place's task, all at once, and ended
 /// alone on the host, which gives its report or its answer awaiting the
 /// tidies it began.
-pub async fn tidy_round(core: &Core, lanes: &Arc<Lanes>) -> Answer {
+pub async fn tidy_round(core: &Core, lanes: &Arc<Lanes>, request: &str) -> Answer {
     let begun = core.clone();
     let begun = lanes
         .on_host(Box::new(move || {
@@ -273,13 +273,13 @@ pub async fn tidy_round(core: &Core, lanes: &Arc<Lanes>) -> Answer {
         };
     let mut tidies = tokio::task::JoinSet::new();
     for id in places {
-        let (core, lanes) = (core.clone(), lanes.clone());
+        let (core, lanes, request) = (core.clone(), lanes.clone(), request.to_string());
         tidies.spawn(async move {
             lanes
                 .on_place(
                     id.0.clone(),
                     Box::new(move || {
-                        let tidy = core().map(|core| core.tidy_in_round(&id));
+                        let tidy = core().map(|core| core.tidy_in_round(&id, Some(&request)));
                         serde_json::to_value(tidy.unwrap_or_default()).unwrap_or(Value::Null)
                     }),
                 )
@@ -331,6 +331,13 @@ pub trait Machine: Send + Sync + 'static {
     /// outcome not committed, as a restart leaves one.
     fn opened(&self) -> Vec<String>;
 }
+
+/// How many reactions a place's task runs in a row, with no act, outcome
+/// or other item between them, before it takes its reaction as never
+/// coming to rest: each reaction that commits wakes the next, and one at
+/// rest commits nothing. The next other item, a round's settle among them,
+/// lets it react again.
+pub const RESTLESS: usize = 32;
 
 /// How long a wait on a place's events goes with no event of the place
 /// before it reads the place again: the backstop of
@@ -772,6 +779,8 @@ async fn run_lane(
     // reaction since its run began asks it to run again where it gives no
     // outcome, as where it waited on another place's commit.
     let running = Arc::new(std::sync::Mutex::new(BTreeMap::<String, bool>::new()));
+    // The reactions run in a row with no other item between them.
+    let mut restless = 0usize;
     loop {
         let taken = tokio::select! {
             _ = stop.cancelled() => break,
@@ -779,6 +788,10 @@ async fn run_lane(
                 Some(taken) => taken,
                 None => break,
             },
+        };
+        restless = match &taken {
+            Inbox::Changed => restless.saturating_add(1),
+            _ => 0,
         };
         // Each item takes the host's turn, which its blocking call holds and
         // lets go of while it waits on another place's task.
@@ -805,6 +818,14 @@ async fn run_lane(
                         .await
                         .unwrap_or_else(|_| stopped());
                     let _ = answer.send(line);
+                }
+                Inbox::Changed if restless > RESTLESS => {
+                    changed.store(false, std::sync::atomic::Ordering::SeqCst);
+                    if restless == RESTLESS + 1 {
+                        eprintln!(
+                            "flume host: the reaction of {place} never came to rest; it reacts again after its next act, outcome or round"
+                        );
+                    }
                 }
                 Inbox::Changed => {
                     changed.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -1523,6 +1544,74 @@ mod tests {
         );
     }
 
+    /// A machine whose every reaction commits, as one that never comes to
+    /// rest: each reaction wakes the place's task again.
+    struct Restless {
+        lanes: std::sync::OnceLock<std::sync::Weak<Lanes>>,
+        reacted: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Machine for Restless {
+        fn opened(&self) -> Vec<String> {
+            vec![]
+        }
+        fn place_of(&self, id: &str) -> Option<String> {
+            Some(id.to_string())
+        }
+        fn react(&self, place: &str) -> Vec<String> {
+            self.reacted
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some(lanes) = self.lanes.get().and_then(std::sync::Weak::upgrade) {
+                lanes.committed(place);
+            }
+            vec![]
+        }
+        fn run_effect(&self, _: &str, _: &str) -> Option<Outcome> {
+            None
+        }
+        fn conclude(&self, _: &str, _: Outcome) {}
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reaction_that_never_comes_to_rest_is_stopped() {
+        // A place whose every reaction commits reacts RESTLESS times and a
+        // little more, then waits for its next other item, which lets it
+        // react again: the task never spins.
+        use std::sync::atomic::Ordering::SeqCst;
+        let machine = Arc::new(Restless {
+            lanes: std::sync::OnceLock::new(),
+            reacted: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let tasks = TaskTracker::new();
+        let stop = CancellationToken::new();
+        let lanes = Arc::new(Lanes::new(
+            machine.clone(),
+            tasks.clone(),
+            stop.child_token(),
+        ));
+        let _ = machine.lanes.set(Arc::downgrade(&lanes));
+        lanes.committed("/a");
+        // A minute of the paused clock passes only once every task waits.
+        sleep(MINUTE).await;
+        let reacted = machine.reacted.load(SeqCst);
+        assert!(
+            (RESTLESS..=RESTLESS + 2).contains(&reacted),
+            "reactions in a row: {reacted}"
+        );
+        // An act of the place lets it react again, as far again.
+        lanes.on_place("/a".into(), Box::new(|| Value::Null)).await;
+        lanes.committed("/a");
+        sleep(MINUTE).await;
+        let again = machine.reacted.load(SeqCst) - reacted;
+        assert!(
+            (RESTLESS..=RESTLESS + 2).contains(&again),
+            "reactions after the act: {again}"
+        );
+        stop.cancel();
+        tasks.close();
+        tasks.wait().await;
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_stop_and_a_retry_at_once_leave_one_agent() {
         // place-machine, "A stop and a retry at once": a stop and a retry
@@ -1762,7 +1851,7 @@ mod tests {
             }
             let round = tokio::spawn({
                 let (core, lanes) = (core.clone(), lanes.clone());
-                async move { tidy_round(&core, &lanes).await }
+                async move { tidy_round(&core, &lanes, &format!("{:032x}", 7)).await }
             });
             settle_down().await;
             let seen = tokio::spawn({
@@ -1797,6 +1886,21 @@ mod tests {
             "two's tidies begun when its item ran"
         );
         assert_eq!(tidies(&two), before + 1, "two's tidies begun by the round");
+        // The round's request is committed on each place it tidies, once.
+        for id in [&one, &two] {
+            let store = world.store_id(id);
+            let asked = world
+                .drive
+                .events(&store)
+                .expect("the store reads")
+                .iter()
+                .filter(|event| {
+                    event.name() == "v1.TidyAsked"
+                        && event.json()["request"] == serde_json::json!(format!("{:032x}", 7))
+                })
+                .count();
+            assert_eq!(asked, 1, "the round's TidyAsked on {id}");
+        }
         // Each tidy the round began runs beside its place's task and ends.
         for id in [&one, &two] {
             world.drive_place(id);
