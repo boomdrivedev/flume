@@ -273,6 +273,9 @@ pub trait Machine: Send + Sync + 'static {
     fn run_effect(&self, place: &str, key: &str) -> Option<Outcome>;
     /// The outcome of an effect committed against the place's state.
     fn conclude(&self, place: &str, outcome: Outcome);
+    /// Each place, by its location, with a side effect open: begun, its
+    /// outcome not committed, as a restart leaves one.
+    fn opened(&self) -> Vec<String>;
 }
 
 /// flume host's runs of a make of another place, in that place's own task,
@@ -370,6 +373,19 @@ impl flume_core::Elsewhere for InTask {
 pub struct CoreMachine(pub Core);
 
 impl Machine for CoreMachine {
+    fn opened(&self) -> Vec<String> {
+        (self.0)().map_or_else(
+            |_| vec![],
+            |core| {
+                core.every_place()
+                    .into_iter()
+                    .filter(|held| !held.effects.is_empty())
+                    .map(|held| held.place.id.0)
+                    .collect()
+            },
+        )
+    }
+
     fn place_of(&self, id: &str) -> Option<String> {
         let core = (self.0)().ok()?;
         core.place_of_store_id(id).map(|place| place.0)
@@ -720,6 +736,19 @@ impl Drop for Sent {
 /// whoever committed it, the place found by its id in the store; and moves
 /// `moved` at each, so the subscriptions to status read again, until `stop`
 /// is cancelled.
+/// Wakes the task of each place with a side effect open, as flume host
+/// starts: its reaction runs each such effect again, though nothing of the
+/// place changes, since the store's subscription tells only of the changes
+/// after it (`flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages`).
+pub async fn wake_opened(lanes: &Lanes, machine: Arc<dyn Machine>) {
+    let opened = tokio::task::spawn_blocking(move || machine.opened())
+        .await
+        .unwrap_or_default();
+    for place in opened {
+        lanes.changed(&place);
+    }
+}
+
 pub async fn follow(
     mut changes: crate::profiles::Changes,
     lanes: Arc<Lanes>,
@@ -849,10 +878,12 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         tasks.spawn(follow(
             changes,
             lanes.clone(),
-            machine,
+            machine.clone(),
             changed.clone(),
             stop.clone(),
         ));
+        // An effect a restart left open runs again at once.
+        wake_opened(&lanes, machine).await;
         tasks.spawn(crate::served::serve(
             listener,
             Arc::new(crate::served::CoreReads::new(
