@@ -1179,11 +1179,17 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     // The drive-stores spec's "Through a fix's life on a real host": after
     // each step of a fix until it lands, `flume store --json` and `flume
     // status --json` give the same places by their store_id with the same
-    // facts, each stage's runs and their ends among them
+    // facts, each stage's runs and their ends among them, and each
+    // question, the wait on its held submission's among them
     // (a-place-is-named-in-flumes-store-by-its-trace,
-    // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+    // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone,
+    // each-wait-of-a-place-on-its-caller-is-one-question).
     let walk = Walk::new("walk-store");
-    let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
+    let place = walk.launch(
+        "fix",
+        "one",
+        &["--brief", "fix the parser", "--hold-submission"],
+    );
     agree(&walk, "after the launch");
     let id = walk.status(&place)["store_id"]
         .as_str()
@@ -1220,7 +1226,19 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     let ran = finish(agent);
     assert_eq!(ran.code, 0, "the stand-in: {}", ran.out);
     walk.settle(&place);
-    agree(&walk, "once code delivered and the place was submitted");
+    agree(&walk, "once code delivered and its submission was held");
+    let (store, _) = store_and_status(&walk);
+    let waits: Vec<&str> = store
+        .iter()
+        .flat_map(|stored| &stored.questions)
+        .map(|question| question.key.as_str())
+        .filter(|key| key.starts_with("wait/on_hold/submission/"))
+        .collect();
+    assert_eq!(waits.len(), 1, "the held submission's question: {store:?}");
+
+    walk.flume(&["retry", &place, "--submission"]);
+    walk.settle(&place);
+    agree(&walk, "once its submission was retried");
 
     until_landed(&walk, &place);
     agree(&walk, "once it landed and was tidied");
