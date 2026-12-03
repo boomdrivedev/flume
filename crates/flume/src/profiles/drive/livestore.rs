@@ -1,8 +1,10 @@
 //! The drive store seam through LiveStore's Rust client
 //! (the-shared-framework-is-livestore-and-effect): flume's store as
-//! weir-resident opens a tool's store for a drive, the store `flume` of the
-//! drive `local` in `stores/flume_local/` of flume's state folder, with no
-//! sync backend, its tables made from the events by flume's materializers.
+//! weir-resident opens a tool's store for a drive, the store `flume` of a
+//! drive in `stores/flume_<drive>/` of flume's state folder, synced with
+//! the cloud where the `host.toml` it was opened with names the drive and
+//! with no backend otherwise, its tables made from the events by flume's
+//! materializers.
 //! weir-resident keeps its folder, its one leader's lock, its client id and
 //! its end (a-tool-opens-its-store-for-a-drive-through-weir-resident). This
 //! is the one module of flume that names LiveStore's store.
@@ -70,6 +72,13 @@ impl LiveStoreDrive {
             .watch(moves)
             .map(|watch| MovesWait { watch })
             .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
+    }
+
+    /// The store's backend, as weir-resident gave it at the opening, fixed
+    /// for as long as the store is open
+    /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+    pub fn backend(&self) -> &weir_resident::sync::Backend {
+        self.open.backend()
     }
 
     /// LiveStore's store, or the words that it is shut.

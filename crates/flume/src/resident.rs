@@ -565,7 +565,14 @@ impl Keeps for DriveLead {
     async fn open(&self) -> Result<(), String> {
         let _one = self.opening.lock().await;
         if self.opened.open().is_none() {
-            match crate::profiles::drive_store(&self.state, &self.tasks).await {
+            match crate::profiles::drive_store(
+                &self.state,
+                flume_core::drive::LOCAL_DRIVE,
+                None,
+                &self.tasks,
+            )
+            .await
+            {
                 Ok(opened) => {
                     let opened = Arc::new(opened);
                     *self.drive.lock().await = Some(opened.clone());
@@ -1417,9 +1424,14 @@ mod tests {
             // Another process holds the store's folder, opened through
             // weir-resident as flume host opens it: flume host does not
             // start, its words name the folder, and it binds no socket.
-            let _held = crate::profiles::drive_store(kit.state(), kit.tasks())
-                .await
-                .expect("the test holds the store");
+            let _held = crate::profiles::drive_store(
+                kit.state(),
+                flume_core::drive::LOCAL_DRIVE,
+                None,
+                kit.tasks(),
+            )
+            .await
+            .expect("the test holds the store");
             let socket = kit.state().join("host.sock");
             let tasks = kit.tasks().scope();
             let refused = serves(
