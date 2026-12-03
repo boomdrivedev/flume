@@ -56,6 +56,24 @@ flume host SHALL open the store of a drive other than `local` with the first `ho
 - **WHEN** the same unit test gives a `host.toml` that does not read beside one that reads and names another drive, and asks the opening of a drive that neither names
 - **THEN** the opening is refused, its words naming the file that does not read
 
+### Requirement: One run reads each store once
+
+One run of flume host's SHALL read each store's places once, and every place's document once, and split the places by their drive.
+
+#### Scenario: One run reads each store once
+
+- **WHEN** a place of an attached drive and a place of `local` each wait on an answer over the fakes, and the core brings both fake stores into line in one run
+- **THEN** the run commits each place's question, and reads each fake store's places once
+
+### Requirement: A drive's store that does not open holds back no other
+
+The store of a drive other than `local` that does not open SHALL stay closed with its words, and SHALL hold back no other store. flume host SHALL open it again at each run of the lead and at each ask that names its drive (`places-are-independent`).
+
+#### Scenario: A store that does not open holds back no other
+
+- **WHEN** the unit test `a_drives_store_that_does_not_open_holds_back_no_other` opens flume host's stores through its lead over a held place of a drive, while the one `host.toml` does not read, and then removes the file
+- **THEN** the store of `local` opens and the drive's store stays closed, the lead's words and its document name the drive's store and the file, a read of the drive's store is refused naming the drive, and the run after the file goes opens the drive's store
+
 ## MODIFIED Requirements
 
 ### Requirement: A host that is not attached serves one drive, local
@@ -78,7 +96,7 @@ flume host SHALL be the one process of flume's that opens a drive's store, throu
 
 ### Requirement: flume host brings the store into line at each change it learns of
 
-flume host SHALL bring each store into line with the held places of its drive once its stores are open at its start, after each watch's settle, at each event in flume's state folder and at each `read` ask, one run at a time, each store in order of its drive's id. One run SHALL read each store's places once, and every place's document once, and split the places by their drive. Each commit refused SHALL be said in a line of its own of flume host's, naming its store and its place, and tried again at the next run.
+flume host SHALL bring each store into line with the held places of its drive once its stores are open at its start, after each watch's settle, at each event in flume's state folder and at each `read` ask, one run at a time, each store in order of its drive's id. Each commit refused SHALL be said in a line of its own of flume host's, naming its store and its place, and tried again at the next run.
 
 #### Scenario: A launch heard by flume host
 
@@ -90,11 +108,6 @@ flume host SHALL bring each store into line with the held places of its drive on
 - **WHEN** the fake drive store refuses a commit, and the core brings it into line again once it takes commits
 - **THEN** the first answer names the refusal, and the second commits what the first did not
 
-#### Scenario: One run reads each store once
-
-- **WHEN** a place of an attached drive and a place of `local` each wait on an answer over the fakes, and the core brings both fake stores into line in one run
-- **THEN** the run commits each place's question, and reads each fake store's places once
-
 #### Scenario: Each drive's places
 
 - **WHEN** a place of an attached drive and a place of `local` each wait on an answer over the fakes, and the core brings each fake store into line
@@ -102,7 +115,7 @@ flume host SHALL bring each store into line with the held places of its drive on
 
 ### Requirement: flume host opens its store before it serves
 
-flume host SHALL take its lock, open the store of each drive that it serves, and only then bind its socket, so no ask reaches it before its stores are open. The store of `local` that does not open SHALL refuse flume host's start, naming why, with no socket bound, and the host's service manager starts it again. The store of another drive that does not open SHALL stay closed with its words, SHALL hold back no other store, and SHALL be opened again at each run of the lead and at each ask that names its drive (`flume-host-opens-its-store-before-it-binds-its-socket`, `places-are-independent`, `one-resident-per-tool`, `the-service-manager-starts-each-resident`).
+flume host SHALL take its lock, open the store of each drive that it serves, and only then bind its socket, so no ask reaches it before its stores are open. The store of `local` that does not open SHALL refuse flume host's start, naming why, with no socket bound, and the host's service manager starts it again (`flume-host-opens-its-store-before-it-binds-its-socket`, `one-resident-per-tool`, `the-service-manager-starts-each-resident`).
 
 #### Scenario: A commit at once
 
@@ -113,11 +126,6 @@ flume host SHALL take its lock, open the store of each drive that it serves, and
 
 - **WHEN** the unit test `a_store_that_does_not_open_refuses_flume_hosts_start` starts flume host in the kit while another opening holds the folder of the store of `local`
 - **THEN** flume host's start is refused, its words naming the folder, and no socket is bound
-
-#### Scenario: A store that does not open holds back no other
-
-- **WHEN** the unit test `a_drives_store_that_does_not_open_holds_back_no_other` opens flume host's stores through its lead over a held place of a drive, while the one `host.toml` does not read, and then removes the file
-- **THEN** the store of `local` opens and the drive's store stays closed, the lead's words and its document name the drive's store and the file, a read of the drive's store is refused naming the drive, and the run after the file goes opens the drive's store
 
 #### Scenario: Two drives end to end
 
