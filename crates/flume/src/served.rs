@@ -45,7 +45,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 use tokio::time::{sleep, timeout, Instant};
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
+use weir_resident::tasks::Tasks;
 
 /// The variable the tests and a host name the user's own directory in,
 /// which flume host's socket is in.
@@ -290,34 +290,34 @@ pub trait Stores: Send + Sync + 'static {
 }
 
 /// The reads and settles of the host's own core: each builds the core
-/// afresh on tokio's blocking pool, as a settle does, and asks it status
-/// or a settle (a-residents-core-stays-synchronous-behind-a-tokio-edge);
-/// and a `store` ask handed to the task that leads flume's store.
+/// afresh through [`Tasks::core`], as a settle does, and asks it status or
+/// a settle (a-residents-core-stays-synchronous-behind-a-tokio-edge); and
+/// a `store` ask handed to the task that leads flume's store.
 pub struct CoreReads {
     build: crate::commands::Build,
-    store: Option<tokio::sync::mpsc::UnboundedSender<crate::resident::StoreAsk>>,
+    tasks: Tasks,
+    store: tokio::sync::mpsc::UnboundedSender<crate::resident::StoreAsk>,
 }
 
 impl CoreReads {
-    pub fn new(build: crate::commands::Build) -> CoreReads {
-        CoreReads { build, store: None }
-    }
-
-    /// The core's reads, with each `store` ask handed to `store`.
+    /// The core's reads on `tasks`, with each `store` ask handed to
+    /// `store`.
     pub fn with_store(
         build: crate::commands::Build,
+        tasks: Tasks,
         store: tokio::sync::mpsc::UnboundedSender<crate::resident::StoreAsk>,
     ) -> CoreReads {
         CoreReads {
             build,
-            store: Some(store),
+            tasks,
+            store,
         }
     }
 }
 
 impl Stores for CoreReads {
     async fn store(&self) -> Result<String, String> {
-        let asks = self.store.as_ref().ok_or("flume host leads no store")?;
+        let asks = &self.store;
         let (answer, answered) = tokio::sync::oneshot::channel();
         asks.send(answer)
             .map_err(|_| "flume host's store is no longer led".to_string())?;
@@ -331,11 +331,7 @@ impl Reads for CoreReads {
     async fn read(&self, asked: &Asked) -> String {
         let build = self.build.clone();
         let asked = asked.clone();
-        tokio::task::spawn_blocking(move || read_core(&*build, &asked))
-            .await
-            .unwrap_or_else(|error| {
-                Answer::refused(format!("the status's task ended: {error}")).to_json()
-            })
+        self.tasks.core(move || read_core(&*build, &asked)).await
     }
 }
 
@@ -343,27 +339,26 @@ impl Settles for CoreReads {
     async fn quiet(&self, place: &str) -> bool {
         let build = self.build.clone();
         let place = PlaceId::new(place);
-        tokio::task::spawn_blocking(move || {
-            build().map_or(true, |core| crate::commands::quiet(&core, &place))
-        })
-        .await
-        .unwrap_or(true)
+        self.tasks
+            .core(move || build().map_or(true, |core| crate::commands::quiet(&core, &place)))
+            .await
     }
 
     async fn settle(&self, place: &str, on_quiet: bool) {
         let build = self.build.clone();
         let place = PlaceId::new(place);
-        let _ = tokio::task::spawn_blocking(move || {
-            let Ok(core) = build() else {
-                return;
-            };
-            if on_quiet {
-                core.settle_on_quiet(&place);
-            } else {
-                core.settle(Some(&place));
-            }
-        })
-        .await;
+        self.tasks
+            .core(move || {
+                let Ok(core) = build() else {
+                    return;
+                };
+                if on_quiet {
+                    core.settle_on_quiet(&place);
+                } else {
+                    core.settle(Some(&place));
+                }
+            })
+            .await;
     }
 }
 
@@ -416,19 +411,21 @@ pub fn bind(socket: &Path) -> Result<UnixListener, String> {
     })
 }
 
-/// Serves `listener` until `stop` is cancelled: each connection on a task
-/// of its own, a subscription read again at each move of `changed`, the
-/// moves that come within [`GATHER`] of the first making one read, and a
-/// settle asked run on its connection's task. It ends once every
-/// connection's task has (workers-end-with-their-owner).
+/// Serves `listener` until the token of `tasks` is cancelled: each
+/// connection on a task of its own, on a scope of `tasks`, a subscription
+/// read again at each move of `changed`, the moves that come within
+/// [`GATHER`] of the first making one read, and a settle asked run on its
+/// connection's task. It ends once every connection's task has
+/// (workers-end-with-their-owner).
 pub async fn serve<R: Reads + Settles + Stores>(
     listener: UnixListener,
     reads: Arc<R>,
     changed: watch::Receiver<u64>,
-    stop: CancellationToken,
+    tasks: &Tasks,
     say: Say,
 ) {
-    let tasks = TaskTracker::new();
+    let connections = tasks.scope();
+    let stop = tasks.token().clone();
     loop {
         tokio::select! {
             _ = stop.cancelled() => break,
@@ -436,9 +433,8 @@ pub async fn serve<R: Reads + Settles + Stores>(
                 Ok((stream, _)) => {
                     let reads = reads.clone();
                     let changed = changed.clone();
-                    let stop = stop.clone();
                     let say = say.clone();
-                    tasks.spawn(async move {
+                    connections.spawn(move |stop| async move {
                         if let Err(words) = connection(stream, &*reads, changed, stop).await {
                             say(&format!("a client's connection ended: {words}"));
                         }
@@ -448,8 +444,7 @@ pub async fn serve<R: Reads + Settles + Stores>(
             },
         }
     }
-    tasks.close();
-    tasks.wait().await;
+    connections.stop().await;
 }
 
 /// One client's connection: its hello, then its one ask.
@@ -695,14 +690,12 @@ mod tests {
         let held = Arc::new(Held::default());
         *held.answer.lock().unwrap() = r#"{"status":{"n":1}}"#.into();
         let (changed, following) = watch::channel(0);
-        let stop = CancellationToken::new();
-        let handle = tokio::spawn(serve(
-            listener,
-            held.clone(),
-            following,
-            stop.clone(),
-            quiet(),
-        ));
+        let tasks = Tasks::new();
+        let stop = tasks.token().clone();
+        let reads = held.clone();
+        let handle = tokio::spawn(async move {
+            serve(listener, reads, following, &tasks, quiet()).await;
+        });
         Served {
             socket,
             held,
