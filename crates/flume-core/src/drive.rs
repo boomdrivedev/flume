@@ -67,10 +67,52 @@ pub fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
     })
 }
 
-/// The question of a stop-short that needs an answer, by its end's key,
-/// with the answer flume took for it, its id, time and moves not yet
-/// given; none for every other end.
-pub fn stop_short_question(end: &EndHeld) -> Option<QuestionFacts> {
+/// What a question of a place is, as its held state gives it: a
+/// stop-short that needs an answer, of its stage, by its end's key; a
+/// decision of a statechart place, at its region; or any other wait on the
+/// place's caller (each-wait-of-a-place-on-its-caller-is-one-question).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asked {
+    StopShort { stage: String, key: EndKey },
+    Decision { region: String },
+    Wait,
+}
+
+/// A question of a place as its held state gives it: what it is, and its
+/// facts as the store holds them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldQuestion {
+    pub asked: Asked,
+    pub facts: QuestionFacts,
+}
+
+/// The question `key` of the place `place`, first read at `at`, with its
+/// id and time, its stage, words and addressee, and its answer; no move
+/// and no hold yet.
+fn question_of(
+    place: &str,
+    key: String,
+    at: Seconds,
+    (stage, words, addressee): (Option<String>, Option<String>, Option<String>),
+    answer: Option<AnswerFacts>,
+) -> QuestionFacts {
+    QuestionFacts {
+        id: question_id_of(place, &key, at),
+        key,
+        stage,
+        words,
+        addressee,
+        asked_at: rfc3339_of(at),
+        moves: vec![],
+        hold: None,
+        answer,
+    }
+}
+
+/// The question of a stop-short that needs an answer, of the place
+/// `place`, by its end's key, read when the end was, with the answer flume
+/// took for it; none for every other end.
+pub fn stop_short_question(place: &str, end: &EndHeld) -> Option<HeldQuestion> {
     let EndOf::Stage {
         stage,
         state: StageState::EndedShort,
@@ -83,20 +125,28 @@ pub fn stop_short_question(end: &EndHeld) -> Option<QuestionFacts> {
     if read.needs != Some(StopKind::NeedsAnswer) {
         return None;
     }
-    Some(QuestionFacts {
-        key: end.of.end_key().to_string(),
-        id: String::new(),
-        asked_at: String::new(),
-        moves: vec![],
-        hold: None,
-        stage: Some(stage.clone()),
-        words: read.words.clone(),
-        addressee: read.addressee.clone(),
-        answer: end.answer.as_ref().map(|answer| AnswerFacts {
+    let key = end.of.end_key();
+    let facts = question_of(
+        place,
+        key.to_string(),
+        end.read_at,
+        (
+            Some(stage.clone()),
+            read.words.clone(),
+            read.addressee.clone(),
+        ),
+        end.answer.as_ref().map(|answer| AnswerFacts {
             words: answer.words.clone(),
             by: answer.by.clone(),
             at: rfc3339_of(answer.at),
         }),
+    );
+    Some(HeldQuestion {
+        asked: Asked::StopShort {
+            stage: stage.clone(),
+            key,
+        },
+        facts,
     })
 }
 
@@ -110,36 +160,48 @@ fn decision_words(decision: &DecisionHeld) -> String {
     }
 }
 
-/// The questions of a statechart place's decisions: each answer given, by
-/// its id `<region>#<n>`, with its answer; and each decision standing that
-/// waits on an answer, by the id its answer will take; their ids, times and
-/// moves not yet given. A decision standing
+/// The questions of a statechart place's decisions, of the place `place`
+/// launched at `launched`: each answer given, by its id `<region>#<n>`,
+/// with its answer; and each decision standing that waits on an answer, by
+/// the id its answer will take. A decision's time is its since while it
+/// stands, and its answer's once it stands no longer. A decision standing
 /// whose answer is given and not yet applied is the question of that
-/// answer, its words the decision's (a-persons-decision-is-kept-by-the-tool-that-asks).
+/// answer, its words the decision's
+/// (a-persons-decision-is-kept-by-the-tool-that-asks).
 pub fn decision_questions(
+    place: &str,
+    launched: Seconds,
     decisions: &[DecisionHeld],
     answers: &[AnswerGiven],
     applied: &dyn Fn(&AnswerGiven) -> bool,
-) -> Vec<QuestionFacts> {
+) -> Vec<HeldQuestion> {
     let standing = |region: &str| decisions.iter().find(|decision| decision.region == region);
-    let mut questions: Vec<QuestionFacts> = answers
+    let mut questions: Vec<HeldQuestion> = answers
         .iter()
         .map(|given| {
             let waiting = (!applied(given)).then(|| standing(&given.region)).flatten();
-            QuestionFacts {
-                key: given.id.clone(),
-                id: String::new(),
-                asked_at: String::new(),
-                moves: vec![],
-                hold: None,
-                stage: waiting.map(|decision| decision.state.clone()),
-                words: waiting.map(decision_words),
-                addressee: None,
-                answer: Some(AnswerFacts {
-                    words: given.answer.clone(),
-                    by: Some(given.by.clone()),
-                    at: rfc3339_of(given.at),
-                }),
+            let at = waiting
+                .and_then(|decision| decision.since)
+                .unwrap_or(given.at);
+            HeldQuestion {
+                asked: Asked::Decision {
+                    region: given.region.clone(),
+                },
+                facts: question_of(
+                    place,
+                    given.id.clone(),
+                    at,
+                    (
+                        waiting.map(|decision| decision.state.clone()),
+                        waiting.map(decision_words),
+                        None,
+                    ),
+                    Some(AnswerFacts {
+                        words: given.answer.clone(),
+                        by: Some(given.by.clone()),
+                        at: rfc3339_of(given.at),
+                    }),
+                ),
             }
         })
         .collect();
@@ -154,16 +216,21 @@ pub fn decision_questions(
             .iter()
             .filter(|given| given.region == decision.region)
             .count();
-        questions.push(QuestionFacts {
-            key: format!("{}#{n}", decision.region),
-            id: String::new(),
-            asked_at: String::new(),
-            moves: vec![],
-            hold: None,
-            stage: Some(decision.state.clone()),
-            words: Some(decision_words(decision)),
-            addressee: None,
-            answer: None,
+        questions.push(HeldQuestion {
+            asked: Asked::Decision {
+                region: decision.region.clone(),
+            },
+            facts: question_of(
+                place,
+                format!("{}#{n}", decision.region),
+                decision.since.unwrap_or(launched),
+                (
+                    Some(decision.state.clone()),
+                    Some(decision_words(decision)),
+                    None,
+                ),
+                None,
+            ),
         });
     }
     questions
@@ -207,21 +274,20 @@ pub fn wait_words(on: &WaitingOn) -> String {
     words.chars().take(WORDS).collect()
 }
 
-/// The question of the wait `on`, a wait that is neither a stop-short's
-/// nor a decision's, by its key, with its words and its stage and none
-/// addressed, its id, time and moves not yet given; none where flume has
-/// not read when it began.
-pub fn wait_question(on: &WaitingOn) -> Option<QuestionFacts> {
-    Some(QuestionFacts {
-        key: wait_key(on)?,
-        id: String::new(),
-        stage: on.stage.clone(),
-        words: Some(wait_words(on)),
-        addressee: None,
-        asked_at: String::new(),
-        moves: vec![],
-        hold: None,
-        answer: None,
+/// The question of the wait `on` of the place `place`, a wait that is
+/// neither a stop-short's nor a decision's, by its key, with its words and
+/// its stage and none addressed, first read at its since; none where flume
+/// has not read when it began.
+pub fn wait_question(place: &str, on: &WaitingOn) -> Option<HeldQuestion> {
+    Some(HeldQuestion {
+        asked: Asked::Wait,
+        facts: question_of(
+            place,
+            wait_key(on)?,
+            on.since?,
+            (on.stage.clone(), Some(wait_words(on)), None),
+            None,
+        ),
     })
 }
 
@@ -278,26 +344,15 @@ pub fn question_id_of(place: &str, key: &str, at: Seconds) -> String {
     run_id_of(&format!("{place}\n{key}"), at)
 }
 
-/// `question` given its id and its time, `at`, as the place `place` asks
-/// it.
-fn asked(mut question: QuestionFacts, place: &str, at: Seconds) -> QuestionFacts {
-    question.id = question_id_of(place, &question.key, at);
-    question.asked_at = rfc3339_of(at);
-    question
-}
-
-/// The region a decision's question names, by its key `<region>#<n>`.
-fn region_of(key: &str) -> &str {
-    key.rsplit_once('#').map_or(key, |(region, _)| region)
-}
-
-/// Each question of a place, as its held state gives them, with its id,
-/// its time and the moves it takes now: each stop-short that needs an
-/// answer, by its end's key; each decision of a statechart place, by its
-/// id; and the move the place waits on its caller for, where it is
-/// neither, by its wait's key. A stall is its wait's question
-/// (each-wait-of-a-place-on-its-caller-is-one-question).
-fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<QuestionFacts> {
+/// Each question of a place whose id in flume's store is `place`, launched
+/// at `launched`, as its held state gives them, with what it is, its id,
+/// its time, the moves it takes now and the hold on it: each stop-short
+/// that needs an answer, by its end's key; each decision of a statechart
+/// place, by its id; and the move the place waits on its caller for,
+/// where it is neither, by its wait's key. A stall is its wait's question,
+/// and the hold on the waiting move is the hold of the question the place
+/// waits on (each-wait-of-a-place-on-its-caller-is-one-question).
+pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<HeldQuestion> {
     let live = held.phase == Phase::Live;
     let waiting = held
         .waiting
@@ -318,59 +373,57 @@ fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Questio
     let mut questions = vec![];
     let mut waits_asked = false;
     for end in &held.ends {
-        let Some(question) = stop_short_question(end) else {
+        let Some(mut question) = stop_short_question(place, end) else {
             continue;
         };
-        let open = live && question.answer.is_none();
+        let open = live && question.facts.answer.is_none();
         // The stop-short the place waits on is its wait's question, though
         // answered, which then takes no move.
         let waited = live && waited_end.as_ref() == Some(&end.of.end_key());
         waits_asked |= waited;
-        let mut question = asked(question, place, end.read_at);
-        question.moves = moves_now(open, waited, waiting.filter(|_| waited), holding);
+        question.facts.moves = moves_now(open, waited, waiting.filter(|_| waited), holding);
         if waited {
-            question.hold.clone_from(&hold);
+            question.facts.hold.clone_from(&hold);
         }
         questions.push(question);
     }
     if let Some(chart) = &held.chart {
         let applied = |given: &AnswerGiven| chart.state.applied.contains(&given.id);
-        for question in decision_questions(&chart.decisions, &chart.answers, &applied) {
-            let region = region_of(&question.key).to_string();
-            let open = live && question.answer.is_none();
+        for mut question in
+            decision_questions(place, launched, &chart.decisions, &chart.answers, &applied)
+        {
+            let Asked::Decision { region } = &question.asked else {
+                continue;
+            };
+            let open = live && question.facts.answer.is_none();
             let waited = waiting.filter(|on| {
                 on.why == Waits::Decision && on.stage.as_deref() == Some(region.as_str())
             });
             waits_asked |= waited.is_some();
-            // A decision's time is its since while it stands, and its
-            // answer's once it stands no longer.
-            let since = question
-                .stage
-                .as_ref()
-                .and_then(|_| chart.decisions.iter().find(|held| held.region == region))
-                .and_then(|decision| decision.since);
-            let given = chart
-                .answers
-                .iter()
-                .find(|given| given.id == question.key)
-                .map(|given| given.at);
-            let mut question = asked(question, place, since.or(given).unwrap_or(launched));
-            question.moves = moves_now(open, open, waited, holding);
+            question.facts.moves = moves_now(open, open, waited, holding);
             if waited.is_some() {
-                question.hold.clone_from(&hold);
+                question.facts.hold.clone_from(&hold);
             }
             questions.push(question);
         }
     }
     if let Some(on) = waiting.filter(|_| !waits_asked) {
-        if let (Some(question), Some(since)) = (wait_question(on), on.since) {
-            let mut question = asked(question, place, since);
-            question.moves = moves_now(true, false, Some(on), holding);
-            question.hold = hold;
+        if let Some(mut question) = wait_question(place, on) {
+            question.facts.moves = moves_now(true, false, Some(on), holding);
+            question.facts.hold = hold;
             questions.push(question);
         }
     }
     questions
+}
+
+/// Each question of the place `held`, as [`questions_of`] gives them under
+/// its id in flume's store; none for a document that names no trace.
+pub fn held_questions(held: &HeldState) -> Vec<HeldQuestion> {
+    held.trace
+        .as_ref()
+        .map(|trace| questions_of(held, &trace.trace, trace.from))
+        .unwrap_or_default()
 }
 
 /// What the store holds of a place, as its held state gives it: its id,
@@ -395,9 +448,11 @@ pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
     };
     let mut facts = PlaceFacts::launched(&trace.trace, None, launch);
     facts.ended = ended_of_phase(&held.phase);
-    facts.questions = by_key(questions_of(held, &trace.trace, trace.from), |question| {
-        &question.key
-    });
+    let questions = held_questions(held)
+        .into_iter()
+        .map(|question| question.facts)
+        .collect();
+    facts.questions = by_key(questions, |question| &question.key);
     Some(facts)
 }
 

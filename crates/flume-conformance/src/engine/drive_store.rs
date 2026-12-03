@@ -296,23 +296,13 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
         .collect();
     stages.sort_by(|a, b| a.name.cmp(&b.name));
     facts.stages = stages;
-    let mut questions: Vec<QuestionFacts> = status
+    // Status gives no launch's time, and the agreement reads no question's
+    // id or time, so a decision with no since is read at 0.
+    let mut questions: Vec<drive::HeldQuestion> = status
         .ends
         .iter()
-        .filter_map(|end| drive::stop_short_question(&end.end))
+        .filter_map(|end| drive::stop_short_question(id, &end.end))
         .collect();
-    // The move the place waits on is its own question where it is neither
-    // a stop-short's waiting on its answer nor a decision's.
-    let waited_stop_short = |question: &QuestionFacts, on: &WaitingOn| {
-        on.why == Waits::Answer && question.answer.is_none() && question.stage == on.stage
-    };
-    let wait = status.waiting_on.as_ref().filter(|on| match on.why {
-        Waits::Answer => !questions
-            .iter()
-            .any(|question| waited_stop_short(question, on)),
-        Waits::Decision => false,
-        _ => true,
-    });
     if let Some(chart) = &status.statechart {
         let answers: Vec<AnswerGiven> = chart
             .answers
@@ -326,11 +316,27 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
                 .any(|answer| answer.given.id == given.id && answer.applied)
         };
         questions.extend(drive::decision_questions(
+            id,
+            0,
             &chart.decisions,
             &answers,
             &applied,
         ));
     }
+    // The question the place waits on: the stop-short or the decision it
+    // waits on, open; else the wait's own.
+    let waited = |question: &drive::HeldQuestion, on: &WaitingOn| {
+        question.facts.answer.is_none()
+            && match &question.asked {
+                drive::Asked::StopShort { stage, .. } => {
+                    on.why == Waits::Answer && on.stage.as_ref() == Some(stage)
+                }
+                drive::Asked::Decision { region } => {
+                    on.why == Waits::Decision && on.stage.as_ref() == Some(region)
+                }
+                drive::Asked::Wait => false,
+            }
+    };
     // The hold on the waiting move, as status gives it, is the hold of the
     // question the place waits on.
     let hold = status
@@ -343,22 +349,25 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
         .iter()
         .any(|hold| hold.on == HoldOn::Waiting && hold.lapsed.is_none());
     if let Some(on) = &status.waiting_on {
-        let region = |key: &str| key.rsplit_once('#').map(|(region, _)| region.to_string());
+        let mut asked = false;
         for question in &mut questions {
-            let decided = on.why == Waits::Decision
-                && question.answer.is_none()
-                && region(&question.key) == on.stage;
-            if decided || waited_stop_short(question, on) {
-                question.hold.clone_from(&hold);
+            if waited(question, on) {
+                question.facts.hold.clone_from(&hold);
+                asked = true;
             }
         }
+        if !asked && on.why != Waits::Decision {
+            questions.extend(drive::wait_question(id, on).map(|mut question| {
+                question.facts.moves = drive::moves_now(true, false, Some(on), holding);
+                question.facts.hold = hold;
+                question
+            }));
+        }
     }
-    questions.extend(wait.and_then(|on| {
-        let mut question = drive::wait_question(on)?;
-        question.moves = drive::moves_now(true, false, Some(on), holding);
-        question.hold = hold;
-        Some(question)
-    }));
+    let questions = questions
+        .into_iter()
+        .map(|question| question.facts)
+        .collect();
     facts.questions = drive::by_key(questions, |question| &question.key);
     Some(facts)
 }

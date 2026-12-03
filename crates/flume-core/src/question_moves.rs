@@ -6,7 +6,7 @@
 //! flume-host-does-a-members-move-once-while-its-question-takes-it,
 //! an-act-is-done-only-after-its-event-is-committed).
 
-use crate::drive::{facts_of_held, phase_rank};
+use crate::drive::{held_questions, phase_rank, Asked, HeldQuestion};
 use crate::launch::and_list;
 use crate::{Answer, Answering, Engine, Retry, Step};
 use flume_seams::*;
@@ -35,44 +35,6 @@ fn not_done(words: String) -> Outcome {
     }
 }
 
-/// What a question of a place is, by its key, as its held state gives it.
-enum Asked {
-    /// A stop-short that needs an answer, of the stage, by its end's key.
-    StopShort { stage: String, key: EndKey },
-    /// A decision of a statechart place, at the region.
-    Decision { region: String },
-    /// Any other wait on the place's caller.
-    Wait,
-}
-
-/// What the question `key` of `held` is.
-fn asked_of(held: &HeldState, key: &str) -> Asked {
-    for end in &held.ends {
-        let end_key = end.of.end_key();
-        if end_key.to_string() == key {
-            if let EndOf::Stage { stage, .. } = &end.of {
-                return Asked::StopShort {
-                    stage: stage.clone(),
-                    key: end_key,
-                };
-            }
-        }
-    }
-    if let (Some(chart), Some((region, _))) = (&held.chart, key.rsplit_once('#')) {
-        if chart
-            .decisions
-            .iter()
-            .any(|decision| decision.region == region)
-            || chart.answers.iter().any(|given| given.id == key)
-        {
-            return Asked::Decision {
-                region: region.to_string(),
-            };
-        }
-    }
-    Asked::Wait
-}
-
 /// Why a move's words do not fit it: `answer` and `hold` take words, and
 /// `retry` and `drop` take none; none where they fit.
 fn unfit(made: &MoveFacts) -> Option<String> {
@@ -87,6 +49,25 @@ fn unfit(made: &MoveFacts) -> Option<String> {
             made.r#move, made.id
         )),
         _ => None,
+    }
+}
+
+/// The question `key` of `held`, where it takes the move `made` now; or
+/// why not, naming the moves it takes now, or that it takes none
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+pub(crate) fn taking(held: &HeldState, key: &str, made: &str) -> Result<HeldQuestion, String> {
+    let asked = held_questions(held)
+        .into_iter()
+        .find(|asked| asked.facts.key == key);
+    match asked {
+        Some(asked) if asked.facts.moves.iter().any(|takes| takes == made) => Ok(asked),
+        Some(asked) if !asked.facts.moves.is_empty() => Err(format!(
+            "the question {key} takes {} now, and no {made}",
+            and_list(asked.facts.moves)
+        )),
+        _ => Err(format!(
+            "the question {key} takes no move now, so it takes no {made}"
+        )),
     }
 }
 
@@ -255,31 +236,11 @@ impl Engine {
         if let Some(words) = unfit(made) {
             return Ok(not_done(words));
         }
-        let now: Vec<String> = facts_of_held(&held)
-            .and_then(|facts| {
-                facts
-                    .questions
-                    .into_iter()
-                    .find(|asked| asked.key == question.key)
-            })
-            .map(|asked| asked.moves)
-            .unwrap_or_default();
-        if !now.contains(&made.r#move) {
-            return Ok(not_done(if now.is_empty() {
-                format!(
-                    "the question {} takes no move now, so it takes no {}",
-                    question.key, made.r#move
-                )
-            } else {
-                format!(
-                    "the question {} takes {} now, and no {}",
-                    question.key,
-                    and_list(now),
-                    made.r#move
-                )
-            }));
-        }
-        let answer = self.act_of_move(&held, &question.key, made);
+        let asked = match taking(&held, &question.key, &made.r#move) {
+            Ok(asked) => asked,
+            Err(words) => return Ok(not_done(words)),
+        };
+        let answer = self.act_of_move(&held, &asked, made);
         Ok(match answer.refusal() {
             None => Outcome::Answered {
                 done: true,
@@ -290,31 +251,33 @@ impl Engine {
     }
 
     /// The act that flume's own command runs for the move `made` on the
-    /// question `key` of `held`, given by the move's member: an answer to
+    /// question `asked` of `held`, given by the move's member: an answer to
     /// a stop-short as `flume retry --words --answers`, an answer to a
     /// decision as `flume answer`, a retry of the waiting move's stage or
     /// submission as `flume retry`, a hold of the waiting move as `flume
     /// hold --waiting`, and a drop as `flume drop`, unforced.
-    fn act_of_move(&self, held: &HeldState, key: &str, made: &MoveFacts) -> Answer {
+    fn act_of_move(&self, held: &HeldState, asked: &HeldQuestion, made: &MoveFacts) -> Answer {
         let place = &held.place.id;
         let words = made.words.clone().unwrap_or_default();
         match made.r#move.as_str() {
-            "answer" => match asked_of(held, key) {
+            "answer" => match &asked.asked {
                 Asked::StopShort { stage, key } => self.retry_answering(
                     place,
-                    Retry::Stage(stage),
+                    Retry::Stage(stage.clone()),
                     Some(words),
                     false,
                     &Answering {
-                        key: Some(key),
+                        key: Some(key.clone()),
                         by: Some(made.by.clone()),
                         made: Some(made.id.clone()),
                     },
                 ),
                 Asked::Decision { region } => {
-                    self.answer_decision_made(place, &region, &words, &made.by, Some(&made.id))
+                    self.answer_decision_made(place, region, &words, &made.by, Some(&made.id))
                 }
-                Asked::Wait => Answer::refused(format!("the question {key} takes no answer")),
+                Asked::Wait => {
+                    Answer::refused(format!("the question {} takes no answer", asked.facts.key))
+                }
             },
             "retry" => {
                 let target = match held.waiting.as_ref().and_then(|waiting| {

@@ -254,8 +254,8 @@ fn the_lead_makes_nothing_for_a_place_the_store_lacks() {
     let mut place = facts(ONE);
     place.questions.push(QuestionFacts {
         key: "stage/code/1/ended-short".into(),
-        id: String::new(),
-        asked_at: String::new(),
+        id: question_id_of(ONE, "stage/code/1/ended-short", SINCE),
+        asked_at: rfc3339_of(SINCE),
         moves: vec![],
         hold: None,
         stage: Some("code".into()),
@@ -743,6 +743,42 @@ fn a_hold_on_a_question_is_an_event_of_its_own() {
             .map(|hold| hold.words.as_str()),
         Some("on the person's desk")
     );
+}
+
+#[test]
+fn a_question_is_built_with_what_it_is() {
+    // A stop-short's question names its stage and its end's key; a wait's
+    // names neither; each holds its id and its time from the start.
+    let document = stopped_short();
+    let asked = held_questions(&document);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(
+        asked[0].asked,
+        Asked::StopShort {
+            stage: "code".into(),
+            key: "stage/code/1/ended-short".parse().expect("a key"),
+        }
+    );
+    assert_eq!(
+        (asked[0].facts.id.clone(), asked[0].facts.asked_at.clone()),
+        (
+            question_id_of(ONE, "stage/code/1/ended-short", SINCE),
+            rfc3339_of(SINCE)
+        )
+    );
+    let mut lost = waiting(Waits::Lost, None);
+    lost.stages[0].state = StageState::Lost;
+    assert_eq!(
+        held_questions(&lost)
+            .into_iter()
+            .map(|question| question.asked)
+            .collect::<Vec<_>>(),
+        vec![Asked::Wait]
+    );
+    // A document that names no trace has no question.
+    let mut untraced = stopped_short();
+    untraced.trace = None;
+    assert_eq!(held_questions(&untraced), vec![]);
 }
 
 #[test]
