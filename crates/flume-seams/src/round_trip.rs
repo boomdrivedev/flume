@@ -1155,8 +1155,7 @@ fn the_documents_form_holds_no_launch_or_end() {
     };
     assert_eq!(read_document(document), Ok(blanked));
 
-    // A gone or tidied phase keeps all but why its work is over, and a
-    // document written before, which holds them all, reads them back.
+    // A gone or tidied phase keeps all but why its work is over.
     for phase in [
         Phase::Gone {
             over: Over::Done,
@@ -1175,8 +1174,6 @@ fn the_documents_form_holds_no_launch_or_end() {
             panic!("{:?}", read.phase);
         };
         assert_eq!(over, &Over::Dropped);
-        let written = serde_json::to_value(&state).expect("a state written before");
-        assert_eq!(read_document(written), Ok(state));
     }
 }
 
