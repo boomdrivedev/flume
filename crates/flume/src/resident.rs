@@ -56,7 +56,8 @@ pub const GATHER: Duration = Duration::from_secs(2);
 /// again, and a client is answered a refusal. Each call builds the core
 /// afresh from the held state, so a panic leaves nothing in flume host
 /// that a later call reads, and flume host serves on rather than ending
-/// every client's subscription, as sluice host says its worker's panic.
+/// every client's subscription, as the merge queue's resident says its
+/// worker's panic.
 pub async fn core<T: Send + 'static>(
     tasks: &Tasks,
     call: impl FnOnce() -> T + Send + 'static,
