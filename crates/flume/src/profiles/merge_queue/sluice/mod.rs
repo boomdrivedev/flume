@@ -1,15 +1,19 @@
 //! The merge-queue profile over sluice (C.6; design 13), every command
-//! and field it reads checked against the sluice the tree pins, 0.110.0.
+//! and field it reads checked against the sluice the tree pins, 0.115.1.
 //!
-//! submit is `sluice submit <base> --no-wait --json` in the place, with
+//! submit is `sluice submit <base> --drive <drive> --no-wait --json` in
+//! the place, `<drive>` the place's drive, `local` among them, so sluice
+//! keeps the submission in its store of that drive
+//! (a-submissions-drive-is-the-one-its-caller-names), with
 //! every multiplexer's session stripped from its environment, so sluice
 //! records the place's worktree as the submitter, pushes into no pane and
 //! answers at once; never `--check` to a submit, never `wt submit` (111,
 //! 113, 117, core.6). Before each submit, a place's from its worktree and
 //! a base place's by name, the profile reads the sluice it runs by `sluice
 //! --version`, in the directory the submit runs in: where that names a
-//! release before [`MERGES_BY_ITSELF`], the first whose own host process
-//! moves its queues, or names no release, as a build of sluice's main says
+//! release before [`LEAST_RELEASE`], the first that takes a submission's
+//! drive, whose own host process moves its queues as every release from
+//! 0.97.0 does, or names no release, as a build of sluice's main says
 //! 0.0.0, it runs no `sluice submit` and answers the submit refused, its
 //! words naming what sluice said and the release flume needs (111, 112,
 //! 203, C.6's submit and version rows; sluice 135; record 0080). Where sluice finds the submission decided as it takes it in,
@@ -112,14 +116,16 @@
 //! on exit 1 naming the branch itself, and kept in sluice's words
 //! otherwise, an `into` sluice cannot find among it, since the branch
 //! stands then (205, 206; sluice 104, 105). A base place's branch is
-//! submitted by name, `sluice submit <base> --head <branch> --no-wait
-//! --json` run in the repository, answered as any submit; sluice records
+//! submitted by name, `sluice submit <base> --head <branch> --drive
+//! <drive> --no-wait --json` run in the repository, answered as any
+//! submit; sluice records
 //! the branch as the entry's `from.head`, so read-submission reads its
 //! outcome, and no inbox runs for it (99, 133, 203; sluice 124). A base
 //! place's branch is forecast by the same command with `--check` in
-//! place of `--no-wait`, run in the repository, which forms the
-//! candidate sluice forms for a head not yet submitted, behind every entry
-//! already submitted, and submits nothing; [`forecast_of`] reads its
+//! place of `--no-wait` and with no drive, run in the repository, which
+//! forms the candidate sluice forms for a head not yet submitted, behind
+//! every entry already submitted, and submits nothing; [`forecast_of`]
+//! reads its
 //! answer (203, 210, C.6; sluice 64, 65).
 
 pub mod ask;
@@ -148,10 +154,13 @@ pub const POLICY: &str = ".config/sluice.toml";
 pub const HELD_UNSAID: &str =
     "the forge refused its landing; sluice's record gives none of its words";
 
-/// The first sluice release whose own host process moves its queues, so
-/// work submitted to it is merged by itself: flume hands no work to an
-/// earlier one (sluice 135; sluice record 0093; record 0080).
-pub const MERGES_BY_ITSELF: (u64, u64, u64) = (0, 97, 0);
+/// The first sluice release whose submit takes the submission's drive,
+/// `--drive`, which also merges work by itself, as every release from
+/// 0.97.0 does with its own host process: flume hands no work to an
+/// earlier one, so this one least release stands for both
+/// (a-submissions-drive-is-the-one-its-caller-names; sluice 135; sluice
+/// record 0093; record 0080).
+pub const LEAST_RELEASE: (u64, u64, u64) = (0, 114, 0);
 
 /// The release a `sluice --version` that exited 0 names on `line`, its
 /// first line, as sluice wrote it and read part by part: the line, trimmed,
@@ -306,18 +315,19 @@ impl Sluice {
         })
     }
 
-    /// Whether the sluice run in `dir` merges work by itself: where
-    /// `sluice --version` names a release from [`MERGES_BY_ITSELF`] on, and
-    /// otherwise the words a submit is refused with, what sluice said and
-    /// the release flume needs (C.6; sluice 135; record 0080).
+    /// Whether the sluice run in `dir` takes a submission's drive and
+    /// merges work by itself: where `sluice --version` names a release
+    /// from [`LEAST_RELEASE`] on, and otherwise the words a submit is
+    /// refused with, what sluice said and the release flume needs (C.6;
+    /// sluice 135; record 0080).
     fn merges_by_itself(&self, dir: &Path) -> Result<(), String> {
         let said = match self.exited(dir, &["--version"]) {
             Ok((Some(0), stdout, _)) => {
                 let line = stdout.lines().next().unwrap_or_default();
                 match release(line) {
-                    Some((_, release)) if release >= MERGES_BY_ITSELF => return Ok(()),
+                    Some((_, release)) if release >= LEAST_RELEASE => return Ok(()),
                     Some((version, _)) => {
-                        format!("sluice {version} is too old to merge this work by itself")
+                        format!("sluice {version} is too old to be handed this work")
                     }
                     None => format!("sluice --version said \"{line}\", which names no release"),
                 }
@@ -332,9 +342,9 @@ impl Sluice {
             }
             Err(reason) => format!("sluice --version gave no release: {reason}"),
         };
-        let (major, minor, patch) = MERGES_BY_ITSELF;
+        let (major, minor, patch) = LEAST_RELEASE;
         Err(format!(
-            "{said}; flume needs sluice {major}.{minor}.{patch} or later, the first release whose own process moves its queues"
+            "{said}; flume needs sluice {major}.{minor}.{patch} or later, the first release that takes a submission's drive"
         ))
     }
 
@@ -889,6 +899,9 @@ impl MergeQueue for Sluice {
         // A base place's branch is submitted by name from the repository,
         // which holds no worktree of it, and every other place from its
         // worktree (203; sluice 124).
+        // Each submission names the place's drive, `local` among them, so
+        // sluice keeps it in its store of that drive
+        // (a-submissions-drive-is-the-one-its-caller-names).
         let git = Git::at(&place.repository);
         let (dir, args) = match head {
             SubmitHead::Branch { branch, .. } => (
@@ -898,13 +911,22 @@ impl MergeQueue for Sluice {
                     place.base.as_str(),
                     "--head",
                     branch.as_str(),
+                    "--drive",
+                    place.drive.as_str(),
                     "--no-wait",
                     "--json",
                 ],
             ),
             SubmitHead::Worktree { .. } => (
                 Path::new(&place.location),
-                vec!["submit", place.base.as_str(), "--no-wait", "--json"],
+                vec![
+                    "submit",
+                    place.base.as_str(),
+                    "--drive",
+                    place.drive.as_str(),
+                    "--no-wait",
+                    "--json",
+                ],
             ),
         };
         // No work is handed to a sluice too old to merge it by itself, its
@@ -1308,7 +1330,7 @@ mod tests {
     #[test]
     fn a_step_runs_no_sluice_and_says_the_queue_moves_on_its_own() {
         // 125, C.6: step is nothing, and no call of sluice's is made.
-        let (seam, ran) = stand_in("sluice 0.112.0", 0);
+        let (seam, ran) = stand_in("sluice 0.115.1", 0);
         assert_eq!(seam.step("/r", "main"), Stepped::MovesOnItsOwn);
         assert!(ran_lines(&ran).is_empty(), "a sluice command was run");
     }
@@ -1358,8 +1380,8 @@ mod tests {
     #[test]
     fn a_sluice_before_its_host_process_is_handed_no_work() {
         // C.6; sluice 135; record 0080: a sluice before 0.97.0 has no host
-        // process to move its queues, so neither a place's submit nor a
-        // base place's by name is handed to it.
+        // process to move its queues, and takes no drive, so neither a
+        // place's submit nor a base place's by name is handed to it.
         let scratch = scratch("too-old");
         let (seam, ran) = stand_in("sluice 0.95.1", 0);
         let place = a_place(&scratch);
@@ -1371,7 +1393,7 @@ mod tests {
             assert_eq!(
                 seam.submit(&place, &head),
                 Submitted::Refused {
-                    reason: "sluice 0.95.1 is too old to merge this work by itself; flume needs sluice 0.97.0 or later, the first release whose own process moves its queues".into(),
+                    reason: "sluice 0.95.1 is too old to be handed this work; flume needs sluice 0.114.0 or later, the first release that takes a submission's drive".into(),
                 },
                 "{head:?}"
             );
@@ -1391,7 +1413,7 @@ mod tests {
         let scratch = scratch("no-release");
         let says = [
             ("sluice 0.0.0", 0, "sluice 0.0.0"),
-            ("sluice 0.97.0-rc.1", 0, "sluice 0.97.0-rc.1"),
+            ("sluice 0.114.0-rc.1", 0, "sluice 0.114.0-rc.1"),
             ("sluice", 0, "said \"sluice\""),
             ("", 64, "it said nothing"),
         ];
@@ -1403,7 +1425,33 @@ mod tests {
                 panic!("{line:?} exiting {code} was handed the work");
             };
             assert!(
-                reason.contains(named) && reason.contains("0.97.0"),
+                reason.contains(named) && reason.contains("0.114.0"),
+                "{line:?}: {reason}"
+            );
+            let ran_lines = ran_lines(&ran);
+            assert!(
+                !ran_lines.iter().any(|line| line.starts_with("submit")),
+                "{line:?} was handed the work: {ran_lines:?}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    /// merge-queue-profile's "A sluice that takes no drive": a sluice that
+    /// merges by itself and takes no drive, from 0.97.0 to before 0.114.0,
+    /// is handed no work.
+    #[test]
+    fn a_sluice_that_takes_no_drive_is_handed_no_work() {
+        let scratch = scratch("no-drive");
+        for (n, line) in ["sluice 0.97.0", "sluice 0.113.0"].into_iter().enumerate() {
+            let at = scratch.join(n.to_string());
+            let (seam, ran) = stand_in(line, 0);
+            let Submitted::Refused { reason } = seam.submit(&a_place(&at), &from_its_worktree())
+            else {
+                panic!("{line:?} was handed the work");
+            };
+            assert!(
+                reason.contains(line) && reason.contains("0.114.0"),
                 "{line:?}: {reason}"
             );
             let ran_lines = ran_lines(&ran);
@@ -1418,9 +1466,9 @@ mod tests {
     #[test]
     fn a_sluice_with_its_host_process_is_handed_the_work() {
         // 111, C.6: a release is compared part by part as numbers, so
-        // 0.100.0 and 1.0.0 are each later than 0.97.0.
+        // 0.115.1 and 1.0.0 are each later than 0.114.0.
         let scratch = scratch("handed");
-        for (n, line) in ["sluice 0.97.0", "sluice 0.100.0", "sluice 1.0.0"]
+        for (n, line) in ["sluice 0.114.0", "sluice 0.115.1", "sluice 1.0.0"]
             .into_iter()
             .enumerate()
         {
@@ -1434,10 +1482,39 @@ mod tests {
             assert_eq!(submission.id, "7", "{line:?}");
             assert_eq!(
                 ran_lines(&ran),
-                vec!["submit main --no-wait --json"],
+                vec!["submit main --drive local --no-wait --json"],
                 "{line:?}"
             );
         }
+        let _ = std::fs::remove_dir_all(scratch);
+    }
+
+    /// merge-queue-profile's "A submission names its place's drive": a
+    /// place of `drv-a`, then one of `local`, each submit naming its drive.
+    #[test]
+    fn a_submission_names_its_places_drive() {
+        let scratch = scratch("drive");
+        let (seam, ran) = stand_in("sluice 0.115.1", 0);
+        let attached = PlaceRef {
+            drive: "drv-a".into(),
+            ..a_place(&scratch.join("a"))
+        };
+        for place in [attached, a_place(&scratch.join("b"))] {
+            assert!(
+                matches!(
+                    seam.submit(&place, &from_its_worktree()),
+                    Submitted::Submitted { .. }
+                ),
+                "{place:?}"
+            );
+        }
+        assert_eq!(
+            ran_lines(&ran),
+            vec![
+                "submit main --drive drv-a --no-wait --json",
+                "submit main --drive local --no-wait --json",
+            ]
+        );
         let _ = std::fs::remove_dir_all(scratch);
     }
 
