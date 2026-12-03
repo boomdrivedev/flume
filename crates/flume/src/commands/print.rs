@@ -4563,6 +4563,7 @@ mod tests {
         PlaceStatus {
             place: PlaceId::new("/d/places/1/fix--one"),
             store_id: Some("0af7651916cd43dd8448eb211c80319c".into()),
+            drive: "local".into(),
             repository: "/r".into(),
             address: None,
             kind: "fix".into(),
