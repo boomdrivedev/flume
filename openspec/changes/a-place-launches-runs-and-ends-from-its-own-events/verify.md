@@ -2,46 +2,63 @@
 
 The verify stage of `a-place-launches-runs-and-ends-from-its-own-events`,
 on `change/a-place-launches-runs-and-ends-from-its-own-events` at
-`c109a0c1`, cut from `main` at `96b60915`.
+`1d0738a7`, which merges `main` at `746ead8a` (sluice 0.112.4 in
+`devenv.nix`) and nothing else.
 
-**Outcome: not archived.** The whole checks did not run: the sluice
-that the tree pins refuses the host's sluice configuration, so no task
-ran and no result was recorded. OpenSpec reads every task done and the
-change valid, and each requirement and scenario of the delta specs has
-a test or a scenario in the tree that holds it. The change is
-unarchived until the whole checks run and pass.
+**Outcome: not archived.** The whole checks fail: three walkthroughs of
+`flume:tools` find a launch refused because flume host has not opened
+its store yet. OpenSpec reads every task done and the change valid, and
+each requirement and scenario of the delta specs has a test or a
+scenario in the tree that holds it. The change goes back to its code
+stage.
 
 ## The whole checks
 
-`devenv shell -- sluice exec main` ran once, at `c109a0c1`, and exited
-3 before it ran any task:
+`devenv shell -- sluice exec main` ran once, at `1d0738a7`, and exited
+1. Of 27 tasks, 26 passed and `flume:tools` failed: 149 passed and 3
+failed. sluice recorded 26 results under their keys for `1d0738a`.
+
+The three failures, each in its own words:
 
 ```text
-sluice: reading ~/.config/sluice/config.toml: TOML parse error at line 25, column 2
-   |
-25 | [daemon]
-   |  ^^^^^^
-unknown field `daemon`, expected one of `runs`, `forge`, `signing`, `peers`, `deliveries`, `caches`, `telemetry`, `aws`
+---- open::s91_a_stream_under_the_printed_command_beside_one_under_herdr stdout ----
+thread 'open::s91_a_stream_under_the_printed_command_beside_one_under_herdr' panicked at crates/flume/tests/profiles/tools/walk.rs:557:9:
+flume launch --kind fix --name one --brief fix the parser --stream w refused: {"refused":{"refusal":{"reason":"flume's store flume_local refused the place …/flume-test-s91-97287-24/home/data/flume/places/51312f700fb5/fix--one: flume host refused the ask: flume's store is not open: flume host has not opened it yet"}}}
+
+---- open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one stdout ----
+thread 'open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one' panicked at crates/flume/tests/profiles/tools/walk.rs:557:9:
+flume launch --kind fix --name one --brief write the notes refused: {"refused":{"refusal":{"reason":"flume's store flume_local refused the place …/flume-test-open-s104-97287-25/home/data/flume/places/8e092c24b704/fix--one: flume host refused the ask: flume's store is not open: flume host has not opened it yet"}}}
+
+---- open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers stdout ----
+thread 'open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers' panicked at crates/flume/tests/profiles/tools/walk.rs:557:9:
+flume launch --kind fix --name one --brief write the notes refused: {"refused":{"refusal":{"reason":"flume's store flume_local refused the place …/flume-test-open-s105-spent-97287-27/home/data/flume/places/dfe790717d8b/fix--one: flume host refused the ask: flume's store is not open: flume host has not opened it yet"}}}
 ```
 
-The shell's sluice is the tree's pin, `sluiceVersion = "0.110.0"` in
-`devenv.nix`, the same on `main` at `96b60915`. The host's own sluice
-is 0.112.4, and the host's configuration holds `[daemon] managed =
-true`, which 0.110.0 does not know. `devenv.nix` says of the pin: "an
-older release refuses a key it does not know, and no place's checks
-run". That is the case on this host, for this branch and for `main`.
+The refusal is `resident::Opened`'s default, "flume host has not opened
+it yet" (`crates/flume/src/resident.rs`), which `Shut` answers until
+the lead opens the store. A launch commits `PlaceLaunched` through
+flume host before it makes anything, so a launch that reaches flume
+host's socket after it serves and before its store is open is refused.
+Each of the three walkthroughs launches its first place through the
+binary on a host whose flume host was just served.
 
-The failure is in no file that this change touches, and the change's
-code stage cannot fix it within the change. Either the pin moves to a
-release that reads the host's configuration, through its own change on
-`main`, or the host's configuration drops the key. The checks were not
-run a second time, and not with the host's sluice outside the shell,
-since the repository's instructions run every tool through
-`devenv shell`.
+The other tasks passed, 1,092 tests among them outside `flume:tools`:
+`flume:test` (436 unit tests and every integration suite),
+`conformance:test` (`the_drive_store_agrees_with_status` and
+`the_engine_passes_its_scenarios` among them), `core:test`,
+`seams:test`, `fakes:test`, `events:test`, `conformance:coverage`,
+`plugin-claude:test`, `nix:test`, `nix:typecheck`, `site:install`,
+`site:build`, `root:changes`, `root:format`, and each crate's format
+and lint. In `flume:tools`, `a_fixs_store_agrees_with_status_as_it_lands`
+passed.
+
+sluice also noted that its sandbox refused 22 writes by bun under
+`~/Library/Caches/bun/`. No task failed for it: `site:install` and
+`site:build` passed.
 
 ## OpenSpec
 
-Each command ran in the devenv shell.
+Each command ran in the devenv shell, at `1d0738a7`.
 
 - `openspec instructions apply --change a-place-launches-runs-and-ends-from-its-own-events --json`:
   `state: all_done`, 29 of 29 tasks complete.
@@ -51,8 +68,12 @@ Each command ran in the devenv shell.
 ## Requirements and scenarios against the work
 
 Each scenario that the delta specs name has a test or a scenario in the
-tree that holds it. None of them ran in this stage, since the whole
-checks did not run.
+tree that holds it, and each passed in the whole checks. The three
+walkthroughs that failed are none of these, but each launches a place,
+which "A launch commits its place before it makes anything" in the
+`drive-stores` delta governs: a launch is refused with the store's
+words where the store refuses the commit, and these walkthroughs launch
+before flume host's store is open.
 
 ### command-line
 
