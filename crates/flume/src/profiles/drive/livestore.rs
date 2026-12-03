@@ -237,8 +237,9 @@ fn stage_ends_table() -> Table {
 }
 
 /// Each question of a place, by its key, with its id, unique, its stage,
-/// words and addressee as it was asked, its time, its moves now as JSON
-/// text, the last hold put on it, and the answer flume took
+/// words and addressee, as it was asked or as its words changed since, its
+/// time, its moves now as JSON text, the last hold put on it and when that
+/// hold ended, and the answer flume took
 /// (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
 fn questions_table() -> Table {
     Table::new("questions")
@@ -253,6 +254,7 @@ fn questions_table() -> Table {
         .column(Column::text("hold_words").nullable())
         .column(Column::text("hold_by").nullable())
         .column(Column::text("hold_at").nullable())
+        .column(Column::text("hold_ended_at").nullable())
         .column(Column::text("answer_words").nullable())
         .column(Column::text("answer_by").nullable())
         .column(Column::text("answer_at").nullable())
@@ -483,10 +485,11 @@ pub fn schema() -> Arc<Schema> {
             )])
         })
         // A hold on a question sets its row's hold, by the question's id,
-        // in place of any before.
+        // in place of any before, standing.
         .materialize::<v1::QuestionHeld, _>(|e, _| -> Made {
             Ok(vec![statement(
-                r#"update "questions" set "hold_words" = ?, "hold_by" = ?, "hold_at" = ?
+                r#"update "questions" set "hold_words" = ?, "hold_by" = ?, "hold_at" = ?,
+                     "hold_ended_at" = null
                    where "id" = ? and "place" = ?"#,
                 vec![
                     text(&e.words),
@@ -495,6 +498,23 @@ pub fn schema() -> Arc<Schema> {
                     text(&e.question),
                     text(&e.place),
                 ],
+            )])
+        })
+        // The end of a question's hold sets when it ended, by the
+        // question's id, where a hold stands.
+        .materialize::<v1::QuestionHoldEnded, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"update "questions" set "hold_ended_at" = ?
+                   where "id" = ? and "place" = ? and "hold_at" is not null
+                     and "hold_ended_at" is null"#,
+                vec![text(&e.at), text(&e.question), text(&e.place)],
+            )])
+        })
+        // A change of a question's words sets its row's words, by its id.
+        .materialize::<v1::QuestionWordsChanged, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"update "questions" set "words" = ? where "id" = ? and "place" = ?"#,
+                vec![text(&e.words), text(&e.question), text(&e.place)],
             )])
         })
         // A change of a question's moves sets its row's moves, by its id.
@@ -775,6 +795,7 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
                     words,
                     by: field(question, "hold_by"),
                     at,
+                    ended: field(question, "hold_ended_at"),
                 }),
                 _ => None,
             };

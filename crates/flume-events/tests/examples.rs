@@ -91,8 +91,16 @@ fn each_example_reads_through_its_type_and_its_schema() {
         ),
         ("QuestionHeld", holds::<v1::QuestionHeld>("QuestionHeld")),
         (
+            "QuestionHoldEnded",
+            holds::<v1::QuestionHoldEnded>("QuestionHoldEnded"),
+        ),
+        (
             "QuestionMovesChanged",
             holds::<v1::QuestionMovesChanged>("QuestionMovesChanged"),
+        ),
+        (
+            "QuestionWordsChanged",
+            holds::<v1::QuestionWordsChanged>("QuestionWordsChanged"),
         ),
         ("LaunchOffered", holds::<v1::LaunchOffered>("LaunchOffered")),
         ("LeaseTaken", holds::<v1::LeaseTaken>("LeaseTaken")),
@@ -321,7 +329,19 @@ fn a_later_event_of_a_question_names_it_by_its_id() {
     let mut facts = ["place", "lease", "question", "moves", "at"];
     facts.sort_unstable();
     assert_eq!(required("QuestionMovesChanged"), facts);
-    for name in ["QuestionAnswered", "QuestionHeld", "QuestionMovesChanged"] {
+    let mut facts = ["place", "lease", "question", "words", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionWordsChanged"), facts);
+    let mut facts = ["place", "lease", "question", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionHoldEnded"), facts);
+    for name in [
+        "QuestionAnswered",
+        "QuestionHeld",
+        "QuestionHoldEnded",
+        "QuestionMovesChanged",
+        "QuestionWordsChanged",
+    ] {
         let examples = each_example_passes(name);
         // A question's key is no question's id.
         let mut keyed = examples[0].clone();
@@ -334,12 +354,21 @@ fn a_later_event_of_a_question_names_it_by_its_id() {
             assert!(!fails(name, &again).is_empty(), "{again}");
         }
     }
-    // A hold holds words.
-    let held = &each_example_passes("QuestionHeld")[0];
-    for words in [json!(""), json!(null), json!("w".repeat(8001))] {
-        let mut wordless = held.clone();
-        wordless["words"] = words;
-        assert!(!fails("QuestionHeld", &wordless).is_empty(), "{wordless}");
+    // A hold and a change of words hold words.
+    for name in ["QuestionHeld", "QuestionWordsChanged"] {
+        let held = &each_example_passes(name)[0];
+        for words in [json!(""), json!(null), json!("w".repeat(8001))] {
+            let mut wordless = held.clone();
+            wordless["words"] = words;
+            assert!(!fails(name, &wordless).is_empty(), "{wordless}");
+        }
+    }
+    // A hold's end repeats none of the hold's facts.
+    let ended = &each_example_passes("QuestionHoldEnded")[0];
+    for field in ["words", "by"] {
+        let mut again = ended.clone();
+        again[field] = json!("east/ops");
+        assert!(!fails("QuestionHoldEnded", &again).is_empty(), "{again}");
     }
     let changed = &each_example_passes("QuestionMovesChanged")[0];
     let mut restart = changed.clone();

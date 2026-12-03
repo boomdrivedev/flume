@@ -8,7 +8,7 @@
 //! cites the clauses of the waits it holds.
 
 use super::caller_waits::stall_and_settle;
-use super::drive_store::{agreeing, facts_of_status};
+use super::drive_store::{agreeing, agreeing_with, facts_of_status};
 use super::settling::{fix_begun, write_change};
 use super::world::{launch, launched, World};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -210,7 +210,7 @@ fn agreeing_with_status(world: &World, id: &PlaceId) -> Outcome {
     let status = facts_of_status(&status).ok_or("status gives the place no store id")?;
     let stored = stored(world, id)?;
     ensure_eq!(
-        agreeing(&stored),
+        agreeing_with(&stored, &status),
         agreeing(&status),
         format!("the store's place {place} and status's")
     );

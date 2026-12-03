@@ -1131,39 +1131,39 @@ fn repository_id(host: &Walk) -> String {
 /// The store keeps a place once its document goes, which status gives no
 /// longer.
 fn store_and_status(walk: &Walk) -> (Vec<flume_seams::PlaceFacts>, Vec<flume_seams::PlaceFacts>) {
-    use flume_conformance::engine::drive_store::{agreeing, facts_of_status};
+    use flume_conformance::engine::drive_store::{agreeing, agreeing_with, facts_of_status};
     use flume_core::drive::held_places;
     let store = |walk: &Walk| -> Vec<flume_seams::PlaceFacts> {
         let document = walk.flume(&["store"]);
         assert_eq!(document["store"], "flume_local", "{document}");
-        let places: Vec<flume_seams::PlaceFacts> =
-            serde_json::from_value(document["places"].clone()).expect("the store's places");
-        places.iter().map(agreeing).collect()
+        serde_json::from_value(document["places"].clone()).expect("the store's places")
     };
     loop {
         let before = store(walk);
         let answer: flume_core::Answer =
             serde_json::from_value(walk.flume(&["status"])).expect("status's answer");
         let after = store(walk);
-        if before != after {
+        if before.iter().map(agreeing).ne(after.iter().map(agreeing)) {
             continue;
         }
         let flume_core::Answer::Status { places, .. } = answer else {
             panic!("status answered otherwise: {answer:?}");
         };
-        let status: Vec<flume_seams::PlaceFacts> = held_places(
+        let given: Vec<flume_seams::PlaceFacts> = held_places(
             places
                 .iter()
                 .filter_map(|place| Some((&place.phase, facts_of_status(place)?))),
         )
         .into_values()
-        .map(|place| agreeing(&place))
         .collect();
         let after = after
-            .into_iter()
-            .filter(|stored| status.iter().any(|held| held.id == stored.id))
+            .iter()
+            .filter_map(|stored| {
+                let held = given.iter().find(|held| held.id == stored.id)?;
+                Some(agreeing_with(stored, held))
+            })
             .collect();
-        return (after, status);
+        return (after, given.iter().map(agreeing).collect());
     }
 }
 

@@ -680,6 +680,7 @@ fn a_held_waits_question_holds_its_hold_and_takes_no_hold() {
             words: "on the person's desk".into(),
             by: Some("member-7f3a".into()),
             at: rfc3339_of(SINCE + 60),
+            ended: None,
         })
     );
     // A dialog held takes a drop alone.
@@ -742,6 +743,83 @@ fn a_hold_on_a_question_is_an_event_of_its_own() {
             .as_ref()
             .map(|hold| hold.words.as_str()),
         Some("on the person's desk")
+    );
+    // The hold lapses at its bound: its end, at the lapse, and the moves
+    // with a hold again; the question keeps the hold's words.
+    document.holds[0].lapsed = Some(SINCE + 120);
+    let lapsed = bring_into_line(&store, &document);
+    assert!(
+        matches!(
+            lapsed.as_slice(),
+            [Event::QuestionHoldEnded(ended), Event::QuestionMovesChanged(_)]
+                if ended.question.0 == id && ended.at.0 == rfc3339_of(SINCE + 120)
+        ),
+        "{lapsed:?}"
+    );
+    assert_eq!(bring_into_line(&store, &document), vec![]);
+    let hold = store
+        .place(ONE)
+        .expect("the store")
+        .expect("the place")
+        .questions[0]
+        .hold
+        .clone()
+        .expect("its hold");
+    assert_eq!(
+        (hold.words.as_str(), hold.ended),
+        ("on the person's desk", Some(rfc3339_of(SINCE + 120)))
+    );
+    // A later hold stands; an act that ends it, as a retry does, ends it in
+    // the store at the run that reads it.
+    document.holds[0] = Hold {
+        since: SINCE + 180,
+        lapsed: None,
+        bound: None,
+        words: Some("on the planner's desk".into()),
+        ..document.holds[0].clone()
+    };
+    let later = bring_into_line(&store, &document);
+    assert!(
+        matches!(later.as_slice(), [Event::QuestionHeld(hold), Event::QuestionMovesChanged(_)]
+            if hold.words == "on the planner's desk"),
+        "{later:?}"
+    );
+    document.holds.clear();
+    let gone = bring_into_line(&store, &document);
+    assert!(
+        matches!(
+            gone.as_slice(),
+            [Event::QuestionHoldEnded(ended), Event::QuestionMovesChanged(_)]
+                if ended.question.0 == id && ended.at.0 == AT
+        ),
+        "{gone:?}"
+    );
+}
+
+#[test]
+fn a_waits_new_words_are_an_event_of_their_own() {
+    let mut document = waiting(Waits::Unready, Some("install: exit 1"));
+    let store = flume_fakes::FakeDriveStore::default();
+    store.seed(&[launched_of(&document).expect("a launch")]);
+    let first = asked_of(&bring_into_line(&store, &document));
+    let (_, id, _, _) = first[0].clone();
+    // The same wait, read failing at another step: one change of its
+    // words, by its id, and nothing asked again.
+    document.waiting.as_mut().expect("its wait").on.words = Some("build: exit 2".into());
+    let changed = bring_into_line(&store, &document);
+    assert!(
+        matches!(
+            changed.as_slice(),
+            [Event::QuestionWordsChanged(changed)]
+                if changed.question.0 == id && changed.words == "not ready: build: exit 2"
+        ),
+        "{changed:?}"
+    );
+    assert_eq!(bring_into_line(&store, &document), vec![]);
+    let place = store.place(ONE).expect("the store").expect("the place");
+    assert_eq!(
+        place.questions[0].words.as_deref(),
+        Some("not ready: build: exit 2")
     );
 }
 

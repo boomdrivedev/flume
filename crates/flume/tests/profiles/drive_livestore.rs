@@ -301,6 +301,8 @@ fn the_tables_give_what_the_events_mean() {
             "QuestionAsked",
             "QuestionAnswered",
             "QuestionHeld",
+            "QuestionHoldEnded",
+            "QuestionWordsChanged",
             "QuestionMovesChanged",
             "MoveMade",
             "MoveAnswered",

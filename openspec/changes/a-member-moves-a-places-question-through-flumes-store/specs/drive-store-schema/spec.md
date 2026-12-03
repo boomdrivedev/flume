@@ -11,21 +11,21 @@
 
 ### Requirement: Each later act on a question names it by its id
 
-`QuestionAnswered`, `QuestionHeld` and `QuestionMovesChanged` SHALL each name their question by its id in `question`, a UUID version 7, and repeat none of its words, stage or addressee (`each-event-of-a-place-holds-its-own-facts`). `QuestionAnswered` SHALL hold `place`, `lease`, `question`, `words`, `by` and `at`; `QuestionHeld` the same, its `words` 1 to 8,000 characters; and `QuestionMovesChanged` `place`, `lease`, `question`, `moves` and `at`.
+`QuestionAnswered`, `QuestionHeld`, `QuestionHoldEnded`, `QuestionWordsChanged` and `QuestionMovesChanged` SHALL each name their question by its id, and repeat none of its stage or addressee (`each-event-of-a-place-holds-its-own-facts`). `QuestionHeld` SHALL hold `place`, `lease`, `question`, `words` of 1 to 8,000 characters, `by` and `at`; `QuestionHoldEnded` `place`, `lease`, `question` and `at`; and `QuestionWordsChanged` the question's words now, of 1 to 8,000 characters, and `at`.
 
 #### Scenario: A later event of a question
 
-- **WHEN** the test `a_later_event_of_a_question_names_it_by_its_id` reads the three events' schemas and holds their examples to them
-- **THEN** each requires exactly its fields, each example passes, an instance that names its question by a key is refused, one that holds a `stage`, an `addressee` or an `asked_at` is refused, a hold whose words are empty, null or 8,001 characters is refused, and a change of moves that holds `restart` is refused
+- **WHEN** the test `a_later_event_of_a_question_names_it_by_its_id` reads the five events' schemas and holds their examples to them
+- **THEN** each requires exactly its fields, each example passes, an instance that names its question by a key is refused, one that holds a `stage`, an `addressee` or an `asked_at` is refused, a hold or a change of words whose words are empty, null or 8,001 characters is refused, a hold's end that holds `words` or `by` is refused, and a change of moves that holds `restart` is refused
 
 ### Requirement: Version 1 holds a member's move, its answer, and a question's later acts
 
-Version 1 SHALL hold `MoveMade`, naming the permission `boomdrive.rail.answer`, and `MoveAnswered`, `QuestionHeld` and `QuestionMovesChanged`, each naming `boomdrive.host.report`, each carrying `place` and `lease` (`a-members-move-on-a-places-question-is-an-event-in-flumes-store`).
+Version 1 SHALL hold `MoveMade`, naming the permission `boomdrive.rail.answer`, and `MoveAnswered`, `QuestionHeld`, `QuestionHoldEnded`, `QuestionWordsChanged` and `QuestionMovesChanged`, each naming `boomdrive.host.report`, each carrying `place` and `lease` (`a-members-move-on-a-places-question-is-an-event-in-flumes-store`).
 
 #### Scenario: The events and their permissions
 
 - **WHEN** the test `version_one_holds_each_event_with_its_permission` reads version 1
-- **THEN** `MoveMade` names `boomdrive.rail.answer` and requires `id`, `place`, `lease` and `question`; `MoveAnswered` names `boomdrive.host.report` and requires `id`, `place` and `lease`; and `QuestionAnswered`, `QuestionHeld` and `QuestionMovesChanged` name `boomdrive.host.report` and require `place`, `lease` and `question`
+- **THEN** `MoveMade` names `boomdrive.rail.answer` and requires `id`, `place`, `lease` and `question`; `MoveAnswered` names `boomdrive.host.report` and requires `id`, `place` and `lease`; and `QuestionAnswered`, `QuestionHeld`, `QuestionHoldEnded`, `QuestionWordsChanged` and `QuestionMovesChanged` name `boomdrive.host.report` and require `place`, `lease` and `question`
 
 ### Requirement: MoveMade holds a member's move
 
@@ -49,9 +49,9 @@ Version 1 SHALL hold `MoveMade`, naming the permission `boomdrive.rail.answer`, 
 
 ### Requirement: Version 1 holds a place's events
 
-Version 1 SHALL hold `PlaceLaunched`, `PlaceEnded`, `StageStarted`, `StageEnded`, `QuestionAsked`, `QuestionAnswered`, `QuestionHeld` and `QuestionMovesChanged`, each naming the permission `boomdrive.host.report` and carrying `lease`, a launch's id with a lease's number of at least 1, or null. Each but `StageEnded` SHALL carry `place`, a place's id of 32 hexadecimal digits. `StageEnded` SHALL name its run by `run_id`.
+Version 1 SHALL hold `PlaceLaunched`, `PlaceEnded`, `StageStarted`, `StageEnded`, `QuestionAsked`, `QuestionAnswered`, `QuestionHeld`, `QuestionHoldEnded`, `QuestionWordsChanged` and `QuestionMovesChanged`, each naming the permission `boomdrive.host.report` and carrying `lease`, a launch's id with a lease's number of at least 1, or null. Each but `StageEnded` SHALL carry `place`, a place's id of 32 hexadecimal digits. `StageEnded` SHALL name its run by `run_id`.
 
 #### Scenario: A place's events and their permission
 
 - **WHEN** the test `version_one_holds_each_event_with_its_permission` reads version 1
-- **THEN** each of the eight events is there, each names `boomdrive.host.report` and requires `lease`, each but `StageEnded` requires `place`, `StageEnded` requires `run_id`, and none of `PlacePhaseChanged`, `PlaceRemoved`, `StageChanged` and `EndRecorded` is there
+- **THEN** each of the ten events is there, each names `boomdrive.host.report` and requires `lease`, each but `StageEnded` requires `place`, `StageEnded` requires `run_id`, and none of `PlacePhaseChanged`, `PlaceRemoved`, `StageChanged` and `EndRecorded` is there

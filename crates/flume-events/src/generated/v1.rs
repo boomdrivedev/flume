@@ -377,6 +377,22 @@ pub struct QuestionHeld {
     ///What the hold waits for, in the words of who held it.
     pub words: ::std::string::String,
 }
+///The end of the hold on a question, by the question's id: the hold stands no more, since its bound passed or an act ended it, and when flume read it so. The question keeps the hold's words.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.QuestionHoldEnded")]
+#[serde(deny_unknown_fields)]
+pub struct QuestionHoldEnded {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub question: QuestionId,
+}
 ///A question's id: a UUID version 7, hyphenated and in lower case, of the time flume first read the question, which flume makes when it first asks the question and keeps for it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -414,6 +430,24 @@ pub struct QuestionMovesChanged {
     pub moves: ::std::vec::Vec<Move>,
     pub place: PlaceId,
     pub question: QuestionId,
+}
+///A change of the words of a question that the place still waits on, by the question's id: its words now, and when flume read them. A wait keeps its question while it is the same move, and its own words can change, as a failed readiness that fails again at another step.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.QuestionWordsChanged")]
+#[serde(deny_unknown_fields)]
+pub struct QuestionWordsChanged {
+    pub at: Time,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub question: QuestionId,
+    ///What the question waits on now.
+    pub words: ::std::string::String,
 }
 ///A run's id: a UUID version 7, hyphenated and in lower case, which the start makes before flume opens the run's agent.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]

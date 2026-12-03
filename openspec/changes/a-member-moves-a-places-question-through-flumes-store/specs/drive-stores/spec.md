@@ -2,7 +2,7 @@
 
 ### Requirement: Each change is the events of what differs
 
-For each place that the store holds, flume host SHALL commit `QuestionAsked` once for each question that the store lacks, and, by the question's id, `QuestionHeld` of each hold and `QuestionAnswered` of each answer that the store lacks, and `QuestionMovesChanged` where a question's moves differ, with none for a question whose wait moved on. It SHALL commit no launch, end, run or end of a run, nothing for a place the store does not hold, and nothing where nothing differs.
+For each place the store holds, flume host SHALL commit `QuestionAsked` once for each question the store lacks, and, by its id: `QuestionHeld` and `QuestionAnswered` of a hold and an answer it lacks; `QuestionHoldEnded` where a standing hold stands no more; and `QuestionWordsChanged` and `QuestionMovesChanged` where its words or its moves differ, with no move once its wait moved on. It SHALL commit no launch, end or run, nothing of a place the store lacks, and nothing where all agree.
 
 #### Scenario: One stage's change
 
@@ -18,6 +18,11 @@ For each place that the store holds, flume host SHALL commit `QuestionAsked` onc
 
 - **WHEN** a place's code stage read lost is retried by `flume retry`, and the core brings the store into line
 - **THEN** it commits one `QuestionMovesChanged` of the lost wait's question, by its id, with no move, and asks no question again
+
+#### Scenario: A readiness that fails again
+
+- **WHEN** a change's first stage waits on a readiness that failed at `install`, the core brings the store into line, a `flume retry` runs readiness again, which fails at `build`, and the core brings the store into line again
+- **THEN** the second commits one `QuestionWordsChanged` of the readiness's question, by its id, its words naming `build`, and asks no question again; status and the store agree at each step
 
 #### Scenario: Nothing differs
 
@@ -66,12 +71,17 @@ A wait's key SHALL be its reason as status writes it, its stage or `submission`,
 
 ### Requirement: A hold on a wait is its question's hold
 
-A hold on the move a place waits on SHALL be the hold of that move's question in the store, `QuestionHeld`, with its words and who held it: the member whose move held it, or the recipient that `flume hold --waiting` acted as. A later hold SHALL replace it. Status and the store SHALL agree on it. A hold on the waiting move whose words hold more than 8,000 characters SHALL be refused, naming the bound.
+A hold on the move a place waits on SHALL be its question's hold in the store, `QuestionHeld`, with its words and who held it: the member whose move held it, or the recipient `flume hold --waiting` acted as. A later hold SHALL replace it. Its lapse, or its end by an act, SHALL be `QuestionHoldEnded`, at the lapse. Status and the store SHALL agree on it. A hold on the waiting move whose words hold more than 8,000 characters SHALL be refused, naming the bound.
 
 #### Scenario: A hold flume hold puts on a wait
 
 - **WHEN** the drive store scenario holds a fix's lost code stage's wait by `flume hold --waiting` with words as `east/ops`, the core brings the store into line, and the hold's bound then passes
-- **THEN** the lead commits `QuestionHeld` and `QuestionMovesChanged`, the store's question holds the hold's words and `east/ops`, keeps its own words `lost`, and takes `retry` and `drop`; once the hold lapsed it takes `retry`, `hold` and `drop` again and keeps the hold's words; and status and the store agree at each step
+- **THEN** the lead commits `QuestionHeld` and `QuestionMovesChanged`, the store's question holds the hold's words and `east/ops`, keeps its own words `lost`, and takes `retry` and `drop`; once the hold lapsed the lead commits `QuestionHoldEnded` and `QuestionMovesChanged`, and the question takes `retry`, `hold` and `drop` again and keeps the hold's words, ended at the lapse; and status and the store agree at each step
+
+#### Scenario: A hold on a stage on hold lapses
+
+- **WHEN** a change launched with code held delivers its construct over the fakes, `flume hold --waiting` holds code's wait for an hour, the core brings the store into line, and the hold lapses
+- **THEN** the lead commits `QuestionHeld`, and then `QuestionHoldEnded` alone, and the store's question keeps the hold's words, ended at the lapse, and takes `retry` and `drop` throughout
 
 #### Scenario: A hold's words over the bound
 

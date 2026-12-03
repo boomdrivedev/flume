@@ -327,12 +327,14 @@ pub fn moves_now(
 }
 
 /// The hold on the move a place waits on, as the store holds a question's
-/// hold: its words, who held it and when; none for a hold with no words.
+/// hold: its words, who held it and when, and when it lapsed, where its
+/// bound passed; none for a hold with no words.
 pub fn hold_facts(hold: &Hold) -> Option<HoldFacts> {
     Some(HoldFacts {
         words: hold.words.clone().filter(|words| !words.is_empty())?,
         by: hold.by.clone(),
         at: rfc3339_of(hold.since),
+        ended: hold.lapsed.map(rfc3339_of),
     })
 }
 
@@ -614,11 +616,14 @@ pub fn events_between(
 /// holding only its own facts: `QuestionAsked` once for each question the
 /// store lacks, with the moves it takes now; `QuestionHeld` of each hold
 /// the store lacks, and `QuestionAnswered` of each answer the store lacks,
-/// by the question's id; and, read at `at`,
-/// `QuestionMovesChanged` of each question whose moves differ, and of each
-/// question the store holds with a move that `to` gives no longer, its wait
-/// moved on, with no move. A question the store holds keeps the id and the
-/// time the store holds for its key
+/// by the question's id; `QuestionHoldEnded` of each hold the store holds
+/// standing that `to` gives lapsed, at its lapse, or gives no more, read at
+/// `at`; and, read at `at`, `QuestionWordsChanged` of each question whose
+/// words differ where `to` gives words, and `QuestionMovesChanged` of each
+/// question whose moves differ, and of each question the store holds with
+/// a move that `to` gives no longer, its wait moved on, with no move, its
+/// hold ended. A question the store holds keeps the id and the time the
+/// store holds for its key
 /// (a-rail-item-is-ordered-by-its-questions-time-ordered-id,
 /// each-wait-of-a-place-on-its-caller-is-one-question,
 /// each-event-of-a-place-holds-its-own-facts).
@@ -635,11 +640,30 @@ pub fn facts_between(from: &PlaceFacts, to: &PlaceFacts, at: &str) -> Vec<Event>
         } else {
             events.push(to.asked_event(&question));
         }
-        if held.is_none_or(|held| held.hold != question.hold) {
-            events.extend(to.held_event(&question));
+        let mut stored_hold = held.and_then(|held| held.hold.clone());
+        if let Some(hold) = &question.hold {
+            if stored_hold
+                .as_ref()
+                .is_none_or(|stored| !stored.same_put(hold))
+            {
+                events.extend(to.held_event(&question));
+                stored_hold = Some(HoldFacts {
+                    ended: None,
+                    ..hold.clone()
+                });
+            }
+        }
+        let stands =
+            |hold: &Option<HoldFacts>| hold.as_ref().is_some_and(|hold| hold.ended.is_none());
+        if stands(&stored_hold) && !stands(&question.hold) {
+            let ended = question.hold.as_ref().and_then(|hold| hold.ended.clone());
+            events.push(to.hold_ended_event(&question, ended.as_deref().unwrap_or(at)));
         }
         if held.is_none_or(|held| held.answer.is_none()) {
             events.extend(to.answered_event(&question));
+        }
+        if held.is_some_and(|held| question.words.is_some() && held.words != question.words) {
+            events.extend(to.words_changed_event(&question, at));
         }
         if held.is_some_and(|held| held.moves != question.moves) {
             events.push(to.moves_changed_event(&question, at));
@@ -647,7 +671,13 @@ pub fn facts_between(from: &PlaceFacts, to: &PlaceFacts, at: &str) -> Vec<Event>
     }
     for held in &from.questions {
         let gone = !to.questions.iter().any(|question| question.key == held.key);
-        if gone && !held.moves.is_empty() {
+        if !gone {
+            continue;
+        }
+        if held.hold.as_ref().is_some_and(|hold| hold.ended.is_none()) {
+            events.push(to.hold_ended_event(held, at));
+        }
+        if !held.moves.is_empty() {
             let mut closed = held.clone();
             closed.moves.clear();
             events.push(to.moves_changed_event(&closed, at));

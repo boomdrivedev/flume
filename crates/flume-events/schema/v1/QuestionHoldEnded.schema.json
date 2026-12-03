@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The end of the hold on a question, by the question's id: the hold stands no more, since its bound passed or an act ended it, and when flume read it so. The question keeps the hold's words.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "question", "at"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "question": {
+      "$ref": "shared.schema.json#/$defs/question_id"
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "question": "019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081",
+      "at": "2026-11-30T10:24:00Z"
+    }
+  ]
+}
