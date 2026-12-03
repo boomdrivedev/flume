@@ -1882,6 +1882,52 @@ fn store_with_no_flume_host_is_refused() {
 }
 
 #[test]
+fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
+    // The command-line spec's "A launch with no flume host": a command
+    // that builds the core reaches flume host first, so where nothing
+    // answers on its socket the launch is refused, naming the socket and
+    // the host's service manager, and makes no place, worktree or branch
+    // (each-command-of-flume-asks-flume-host).
+    let host = Host::with_no_flume_host("launch-alone");
+    std::fs::create_dir_all(host.state()).expect("flume's state folder");
+    let repository = repository("launch-alone", None);
+    let kinds = kinds_file(&host, false);
+    let launched = host.flume(
+        &repository.dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_ne!(launched.code, 0, "{}", launched.text);
+    let reason = launched.answer().refusal().expect("a refusal").to_string();
+    assert!(
+        reason.contains(".sock") && reason.contains("service manager"),
+        "{reason}"
+    );
+    let place = host.place_of(&repository, "fix--one");
+    assert!(!Path::new(&place).exists(), "the place was made");
+    assert!(
+        !Path::new(&host.folder(&place)).exists(),
+        "the place's held state was written"
+    );
+    let worktrees = repository.git(&["worktree", "list", "--porcelain"]);
+    assert_eq!(
+        worktrees
+            .lines()
+            .filter(|line| line.starts_with("worktree "))
+            .count(),
+        1,
+        "a worktree was made: {worktrees}"
+    );
+    assert_eq!(
+        repository.git(&["branch", "--list", "fix/one"]),
+        "",
+        "the place's branch was made"
+    );
+}
+
+#[test]
 fn a_store_ask_names_a_store_another_holds() {
     // The command-line spec's "A store that is not open": flume host runs
     // while another process holds its store's folder, opened through
