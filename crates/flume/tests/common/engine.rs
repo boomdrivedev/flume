@@ -74,7 +74,7 @@ pub fn engine(world: &World, kinds: Arc<dyn Kinds>) -> Engine {
         }),
         world.terminal.clone(),
         world.store.clone(),
-        world.drive.clone(),
+        world.drives.clone(),
         world.history.clone(),
         world.host.clone(),
         world.defaults.clone(),

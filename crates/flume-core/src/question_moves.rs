@@ -159,14 +159,18 @@ impl Engine {
         }
     }
 
-    /// This host's documents, read once, by the id of their places in
-    /// flume's store: of two that name one id, the one furthest on.
-    fn documents_by_store_id(&self) -> BTreeMap<String, Document> {
+    /// This host's documents of places of the drive `drive`, read once, by
+    /// the id of their places in its store: of two that name one id, the
+    /// one furthest on.
+    fn documents_by_store_id(&self, drive: &str) -> BTreeMap<String, Document> {
         let mut documents: BTreeMap<String, Document> = BTreeMap::new();
         for read in self.store.read_every() {
             let Some(trace) = &read.state.trace else {
                 continue;
             };
+            if crate::drive::drive_of(&read.state.place) != drive {
+                continue;
+            }
             let rank = phase_rank(&read.state.phase);
             if documents
                 .get(&trace.trace)
@@ -231,7 +235,7 @@ impl Engine {
     /// events of its questions that the store lacks, committed; or why
     /// not (flume-host-brings-flumes-store-into-line-with-the-held-state).
     fn keep_place(&self, held: &HeldState) -> Result<(), String> {
-        let drive = &*self.drive;
+        let drive = &*self.drive_of(&held.place);
         let Some(facts) = facts_of_held(held) else {
             return Ok(());
         };
@@ -254,9 +258,9 @@ impl Engine {
         })
     }
 
-    /// Does each move that flume's store holds with no answer, one at a
-    /// time, in order of its id, this host's documents read once for the
-    /// run. A move that a document records is answered done, with the
+    /// Does each move that flume's store of the drive `of` holds with no
+    /// answer, one at a time, in order of its id, this host's documents of
+    /// that drive's places read once for the run. A move that a document records is answered done, with the
     /// words of its record, and its act runs no more; a move of a place
     /// that the store holds live and of which this host holds no document
     /// is left for the host that holds it; any other is answered once with
@@ -269,11 +273,11 @@ impl Engine {
     /// each place it could not read or bring into line, and each move left;
     /// or why the store's moves cannot be read
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
-    pub fn answer_moves(&self, host: Option<&str>) -> Result<MovesDone, String> {
-        let drive = &*self.drive;
+    pub fn answer_moves(&self, of: &str, host: Option<&str>) -> Result<MovesDone, String> {
+        let drive = &*self.drives.store(of);
         let read = |why: String| format!("flume's store {} cannot be read: {why}", drive.id());
         let moves = drive.unanswered().map_err(read)?;
-        let documents = self.documents_by_store_id();
+        let documents = self.documents_by_store_id(of);
         let mut done = MovesDone::default();
         // Each record whose move's answer the store holds goes.
         for (id, document) in &documents {

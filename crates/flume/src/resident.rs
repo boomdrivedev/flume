@@ -34,7 +34,7 @@
 
 use crate::commands::Build;
 use flume_core::Answer;
-use flume_seams::{DriveStore, Seconds};
+use flume_seams::{DriveStore, DriveStores, Seconds};
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
@@ -398,11 +398,30 @@ impl Opened {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// `build`'s cores, each taking the slot's store as it stands when it
-    /// is built.
+    /// `build`'s cores, each taking the slot's stores as they stand when
+    /// it reads them.
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
         let opened = self.clone();
-        Arc::new(move || build().map(|core| core.with_drive(opened.drive())))
+        Arc::new(move || {
+            build().map(|core| core.with_drives(opened.clone() as Arc<dyn DriveStores>))
+        })
+    }
+}
+
+impl DriveStores for Opened {
+    fn store(&self, drive: &str) -> Arc<dyn DriveStore> {
+        if drive == flume_core::drive::LOCAL_DRIVE {
+            self.drive()
+        } else {
+            Arc::new(Shut(format!("flume host serves no drive {drive}")))
+        }
+    }
+
+    fn drives(&self) -> Result<Vec<String>, String> {
+        match &*self.held() {
+            Ok(_) => Ok(vec![flume_core::drive::LOCAL_DRIVE.to_string()]),
+            Err(why) => Err(why.clone()),
+        }
     }
 }
 
@@ -597,7 +616,7 @@ impl Keeps for DriveLead {
         let host = self.host.clone();
         let done = core(&self.tasks, move || {
             let core = build()?;
-            core.answer_moves(host.as_deref())
+            core.answer_moves(flume_core::drive::LOCAL_DRIVE, host.as_deref())
         })
         .await
         .and_then(|done| done);
@@ -633,7 +652,9 @@ impl Keeps for DriveLead {
         let build = self.build.clone();
         core(&self.tasks, move || {
             let core = build().map_err(|why| vec![why])?;
-            let kept = core.keep_drive().map_err(|why| vec![why])?;
+            let kept = core
+                .keep_drive(flume_core::drive::LOCAL_DRIVE)
+                .map_err(|why| vec![why])?;
             if kept.refused.is_empty() {
                 Ok(kept.committed.len())
             } else {
@@ -1167,7 +1188,7 @@ mod tests {
                 Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
                 Arc::new(FakeTerminal::new(host.clone())),
                 store.clone(),
-                drive.clone(),
+                Arc::new(FakeDriveStores::with_local(drive.clone())),
                 Arc::new(FakeHistory::new(FakeGit::new())),
                 host,
                 flume_core::Defaults {
@@ -1321,7 +1342,7 @@ mod tests {
             assert_eq!(status(socket.clone()).await, before, "the kept status");
             assert_eq!(reads.load(Ordering::SeqCst), 1, "no change, so one read");
             // A commit through flume host, then a status that shows it.
-            let drive = crate::served::SocketDrive::new(Ok(socket.clone()));
+            let drive = crate::served::SocketDrive::new(Ok(socket.clone()), "local");
             let committed = kit.tasks().core(move || drive.commit(&[launch])).await;
             assert_eq!(committed, Ok(1));
             let after = status(socket.clone()).await;
@@ -1371,7 +1392,7 @@ mod tests {
             )
             .await
             .expect("flume host serves");
-            let drive = crate::served::SocketDrive::new(Ok(socket));
+            let drive = crate::served::SocketDrive::new(Ok(socket), "local");
             let place = launched("0af7651916cd43dd8448eb211c80319c");
             let asked = place.clone();
             let (committed, read) = kit

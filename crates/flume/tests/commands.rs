@@ -627,16 +627,16 @@ impl Host {
         }
     }
 
-    /// flume's store as a command of this host reaches it: through its
+    /// flume's stores as a command of this host reaches them: through its
     /// flume host's socket.
-    fn drive(&self) -> Arc<flume::served::SocketDrive> {
+    fn drives(&self) -> Arc<flume::served::SocketDrives> {
         let (state, user) = (self.scratch.path("state"), self.user.clone());
         let socket = flume::served::socket_from(|name| match name {
             "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
             common::resident::USER_SCRATCH => Some(user.clone().into_os_string()),
             _ => None,
         });
-        Arc::new(flume::served::SocketDrive::new(socket))
+        Arc::new(flume::served::SocketDrives::new(socket))
     }
 
     /// The place's own folder in the store.
@@ -756,7 +756,7 @@ fn the_same_answer_through_the_command_line_and_the_core() {
         Some(vec![("HOME".into(), home.clone())]),
     )
     .expect("the core over the same state")
-    .with_drive(host.drive());
+    .with_drives(host.drives());
     assert_eq!(ran.answer(), core.status(Some(&PlaceId::new(&place))));
     let person = host.flume(&repository.dir, &["status", &place], &[]);
     assert_eq!(person.code, 0);
@@ -1077,7 +1077,7 @@ fn the_list_through_the_command_line_and_the_core() {
         BuiltIn::with_login(&[("HOME", &host.home().to_string_lossy())]),
     )
     .expect("the core over the same state")
-    .with_drive(host.drive());
+    .with_drives(host.drives());
     assert_eq!(ran.answer(), core.list(false));
     let ran = host.flume(&repository.dir, &["list", "--all", "--json"], &[]);
     assert_eq!(ran.code, 0, "{}", ran.text);
@@ -2162,7 +2162,8 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         }),
     )
     .expect("a member's move");
-    host.drive()
+    host.drives()
+        .store("local")
         .commit(&[made])
         .expect("flume host takes the move");
     // flume host does it of itself. The commit moves flume host's changes,

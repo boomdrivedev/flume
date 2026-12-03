@@ -1494,7 +1494,7 @@ pub(crate) mod tests {
                 self.resolver.clone(),
                 self.terminal.clone(),
                 self.store.clone(),
-                self.drive.clone(),
+                std::sync::Arc::new(flume_fakes::FakeDriveStores::with_local(self.drive.clone())),
                 self.history.clone(),
                 self.host.clone(),
                 crate::Defaults {

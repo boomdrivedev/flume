@@ -30,9 +30,15 @@ pub struct World {
     pub agent: Arc<FakeAgent>,
     pub queue: Arc<FakeMergeQueue>,
     pub store: Arc<FakeStore>,
-    /// flume's store, which every engine of the world reads each place's
-    /// launch and end from and commits them to.
+    /// flume's store of `local`, which every engine of the world reads
+    /// each place of `local` from and commits its events to: the fake that
+    /// a scenario of one store reads.
     pub drive: Arc<FakeDriveStore>,
+    /// flume's stores of every drive a scenario opens, `local`'s the fake
+    /// `drive`, which every engine of the world reads each place from and
+    /// commits its events to, in the store of its drive
+    /// (a-places-drive-is-the-one-its-launch-names).
+    pub drives: Arc<FakeDriveStores>,
     pub history: Arc<FakeHistory>,
     pub resolver: Arc<FakeResolver>,
     pub defaults: Defaults,
@@ -92,7 +98,8 @@ impl World {
         let agent = Arc::new(FakeAgent::new(terminal.clone()));
         let queue = Arc::new(FakeMergeQueue::new(git.clone()));
         let store = Arc::new(FakeStore::default());
-        let drive = Arc::new(FakeDriveStore::default());
+        let drives = Arc::new(FakeDriveStores::default());
+        let drive = drives.local();
         let history = Arc::new(FakeHistory::new(git.clone()));
         let resolver = Arc::new(FakeResolver::new(kinds.clone()));
         resolver.bind_no_tool_place(place.clone());
@@ -114,7 +121,7 @@ impl World {
             resolver.clone(),
             terminal.clone(),
             store.clone(),
-            drive.clone(),
+            drives.clone(),
             history.clone(),
             host.clone(),
             defaults.clone(),
@@ -132,6 +139,7 @@ impl World {
             queue,
             store,
             drive,
+            drives,
             history,
             resolver,
             defaults,
@@ -157,7 +165,7 @@ impl World {
             self.resolver.clone(),
             self.terminal.clone(),
             self.store.clone(),
-            self.drive.clone(),
+            self.drives.clone(),
             self.history.clone(),
             self.host.clone(),
             self.defaults.clone(),
@@ -183,8 +191,9 @@ impl World {
                 facts.launch
             })
         };
+        let drive = self.drives.open(flume_core::drive::drive_of(&held.place));
         let id = held.trace.as_ref().map(|trace| trace.trace.clone());
-        let mut stored = id.and_then(|id| self.drive.place(&id).ok().flatten());
+        let mut stored = id.and_then(|id| drive.place(&id).ok().flatten());
         if let Some(place) = &stored {
             let mut launched = place.launch.clone();
             launched.launched_at.clear();
@@ -202,7 +211,7 @@ impl World {
                 ended: None,
             });
             let id = digest[..32].to_string();
-            stored = self.drive.place(&id).ok().flatten();
+            stored = drive.place(&id).ok().flatten();
         }
         let mut events = vec![];
         if stored.is_none() {
@@ -227,10 +236,10 @@ impl World {
             ));
         }
         events.extend(runs_of(&held, self.host.now()));
-        self.drive.seed(&events);
+        drive.seed(&events);
         let trace = held.trace.as_ref().map(|trace| trace.trace.as_str());
-        if let Some(stored) = trace.and_then(|trace| self.drive.place(trace).ok().flatten()) {
-            self.drive.seed(&run_ends_of(&held, &stored));
+        if let Some(stored) = trace.and_then(|trace| drive.place(trace).ok().flatten()) {
+            drive.seed(&run_ends_of(&held, &stored));
         }
         self.store.put(place, held.clone());
         held

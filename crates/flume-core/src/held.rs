@@ -77,10 +77,11 @@ impl Engine {
     /// Commits `event` of the place `held` to flume's store, or answers
     /// the store's words, naming the place.
     fn commit(&self, held: &HeldState, event: flume_seams::Event) -> Result<(), String> {
-        self.drive.commit(&[event]).map(|_| ()).map_err(|why| {
+        let drive = self.drive_of(&held.place);
+        drive.commit(&[event]).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused the place {}: {why}",
-                self.drive.id(),
+                drive.id(),
                 held.place.id
             )
         })
@@ -196,17 +197,17 @@ impl Engine {
         if ends.is_empty() {
             return Ok(());
         }
+        let drive = self.drive_of(&next.place);
         let refused = |why: String| {
             format!(
                 "flume's store {} refused an end of a run of the place {}: {why}",
-                self.drive.id(),
+                drive.id(),
                 next.place.id
             )
         };
         let id = crate::drive::store_id(next.trace.as_ref())
             .ok_or_else(|| refused("the place names no trace".into()))?;
-        let place = self
-            .drive
+        let place = drive
             .place(&id)
             .map_err(refused)?
             .ok_or_else(|| refused("the store holds no launch of it".into()))?;
@@ -231,7 +232,7 @@ impl Engine {
                 now,
             ));
         }
-        self.drive.commit(&events).map(|_| ()).map_err(refused)
+        drive.commit(&events).map(|_| ()).map_err(refused)
     }
 
     /// The signals the write from `was`, none for a launch's, to `next`

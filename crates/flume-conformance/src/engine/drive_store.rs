@@ -14,7 +14,7 @@ use super::world::{kind, launch, launched, refused, stage, World, CALLER, REPOSI
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::drive::{self, held_places};
 use flume_core::{Answer, Answering, PlaceStatus, Retry};
-use flume_fakes::{FakeDriveStore, FakeStore, FakeTerminal, Plan};
+use flume_fakes::{FakeDriveStore, FakeDriveStores, FakeStore, FakeTerminal, Plan};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -232,7 +232,7 @@ fn keep(world: &World) -> Result<Vec<Vec<Event>>, String> {
 /// `engine` brings its store into line: each commit it made, or the words
 /// of each refusal.
 fn kept(engine: &flume_core::Engine) -> Result<Vec<Vec<Event>>, String> {
-    let kept = engine.keep_drive()?;
+    let kept = engine.keep_drive(LOCAL_DRIVE)?;
     if kept.refused.is_empty() {
         Ok(kept.committed)
     } else {
@@ -725,7 +725,11 @@ fn a_restart_commits_nothing(_: &()) -> Outcome {
     let again = std::sync::Arc::new(FakeDriveStore::default());
     again.seed(&world.drive.events());
     ensure_eq!(
-        kept(&world.engine().with_drive(again))?,
+        kept(
+            &world
+                .engine()
+                .with_drives(Arc::new(FakeDriveStores::with_local(again)))
+        )?,
         Vec::<Vec<Event>>::new(),
         "the commits after a restart"
     );
@@ -759,7 +763,7 @@ fn a_refused_place_holds_back_no_other(_: &()) -> Outcome {
     let before = world.drive.commits().len();
     // The store refuses the first place's commit, in order of the ids.
     world.drive.refuse_next("the store's disk is full");
-    let kept = world.engine().keep_drive()?;
+    let kept = world.engine().keep_drive(LOCAL_DRIVE)?;
     let (refused, committed) = match &world.drive.commits()[before..] {
         [(refused, false), (committed, true)] => (refused.clone(), committed.clone()),
         commits => {

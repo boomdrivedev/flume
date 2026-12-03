@@ -167,7 +167,7 @@ fn words(moves: &[&str]) -> Vec<String> {
 /// The world's store brought into line, as each run of flume host's lead
 /// does first.
 fn keep(world: &World) -> Outcome {
-    let kept = world.engine().keep_drive()?;
+    let kept = world.engine().keep_drive(LOCAL_DRIVE)?;
     ensure!(
         kept.refused.is_empty(),
         "the store refused: {:?}",
@@ -264,7 +264,7 @@ fn make_on(
 /// flume host doing the moves with no answer, through the world's
 /// engine, as a host that is not attached.
 fn answer_moves(world: &World) -> Result<MovesDone, String> {
-    let done = world.engine.answer_moves(None)?;
+    let done = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         done.refused.is_empty(),
         "the store refused: {:?}",
@@ -807,7 +807,7 @@ fn a_move_read_again(_: &()) -> Outcome {
     let id = fix_lost(&world, "one")?;
     make_on(&world, &id, "wait/lost/code/", "retry", None, 1)?;
     answer_moves(&world)?;
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(again, MovesDone::default(), "a second read of the moves");
     let answers = world
         .drive
@@ -835,7 +835,7 @@ fn a_restart_before_the_answer(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     ensure!(
         answer_of(&world, &made).is_err(),
@@ -849,7 +849,7 @@ fn a_restart_before_the_answer(_: &()) -> Outcome {
     ensure_eq!(code_runs(&world, &id)?, 2, "the code stage's runs");
     // flume host restarts, and its store takes the answer.
     world.drive.refuse_holding("v1.MoveAnswered", None);
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         again.refused.is_empty(),
         "the store refused: {:?}",
@@ -877,7 +877,7 @@ fn a_drops_record_outlives_its_tidy(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     // The drop's tidy ran whole: its worktree removed, its document moved
     // to the one the tidy keeps, which records the drop.
@@ -897,7 +897,7 @@ fn a_drops_record_outlives_its_tidy(_: &()) -> Outcome {
     );
     ensure_eq!(world.place.log.count("remove"), 1, "the worktree's removes");
     world.drive.refuse_holding("v1.MoveAnswered", None);
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         again.refused.is_empty(),
         "the store refused: {:?}",
@@ -964,7 +964,7 @@ fn an_act_that_refuses_after_its_record(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     let words = world
         .held(&id)
@@ -977,7 +977,7 @@ fn an_act_that_refuses_after_its_record(_: &()) -> Outcome {
     );
     // A core built afresh answers it done, with the terminal's words.
     world.drive.refuse_holding("v1.MoveAnswered", None);
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         again.refused.is_empty(),
         "the store refused: {:?}",
@@ -1019,12 +1019,12 @@ fn an_answer_the_terminal_does_not_hand(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     ensure_eq!(recorded(&world, &id), Vec::<String>::new(), "the records");
     // A core built afresh reads the move again, and answers it alike.
     world.drive.refuse_holding("v1.MoveAnswered", None);
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         again.refused.is_empty(),
         "the store refused: {:?}",
@@ -1089,7 +1089,7 @@ fn a_record_goes_with_its_answer(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     // A record of a move this store does not hold, as one of another
     // drive's store.
@@ -1103,7 +1103,7 @@ fn a_record_goes_with_its_answer(_: &()) -> Outcome {
         Step::Write(())
     });
     // A run whose answer the store refuses again keeps both.
-    let again = world.engine.answer_moves(None)?;
+    let again = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(again.refused.len(), 1, "the answers the store refused");
     ensure_eq!(
         recorded(&world, &id),
@@ -1115,7 +1115,7 @@ fn a_record_goes_with_its_answer(_: &()) -> Outcome {
     world.drive.refuse_holding("v1.MoveAnswered", None);
     answer_moves(&world)?;
     answered_done(&world, &made)?;
-    world.engine.answer_moves(None)?;
+    world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(
         recorded(&world, &id),
         vec![elsewhere.to_string()],

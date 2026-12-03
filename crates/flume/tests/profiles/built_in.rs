@@ -70,7 +70,7 @@ fn the_engine_is_built_over_a_scratch_state_and_configuration() {
     // No flume host runs, so the core reaches a fake of flume's store.
     let core = core_over(&state, config, None, built_in(scratch))
         .expect("the core")
-        .with_drive(Arc::new(flume_fakes::FakeDriveStore::default()));
+        .with_drives(Arc::new(flume_fakes::FakeDriveStores::default()));
 
     assert_eq!(core.defaults().send_backs, SEND_BACKS);
     assert_eq!(
@@ -486,7 +486,7 @@ fn a_repositorys_binding_names_what_is_missing_until_its_merge_queue_lands_it() 
     let config = HostConfig::read(&config).expect("the configuration read");
     let core = core_over(&scratch.path("state"), config, None, built_in(scratch))
         .expect("the core")
-        .with_drive(Arc::new(flume_fakes::FakeDriveStore::default()));
+        .with_drives(Arc::new(flume_fakes::FakeDriveStores::default()));
     let read = |words: &str| {
         let status = core.repository(&repository.name());
         assert!(!status.kinds.is_empty(), "flume's own kinds");

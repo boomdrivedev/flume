@@ -17,11 +17,11 @@ pub use flume_seams::LOCAL_DRIVE;
 /// (a-store-of-a-drive-is-named-by-its-store-and-its-drive).
 pub const STORE: &str = "flume";
 
-/// The drive a place's repository goes to. A host that is not attached
-/// serves one drive, its own, `local`, so every place goes to it
-/// (a-host-that-is-not-attached-serves-one-drive-named-local).
-pub fn drive_of(_place: &PlaceRecord) -> &'static str {
-    LOCAL_DRIVE
+/// The drive whose store holds a place's events: the one its record
+/// keeps, which its launch gave it
+/// (a-places-drive-is-the-one-its-launch-names).
+pub fn drive_of(place: &PlaceRecord) -> &str {
+    &place.drive
 }
 
 /// The id of flume's store of `drive`: `flume_<drive>`.
@@ -694,9 +694,9 @@ pub struct Kept {
 }
 
 impl crate::Engine {
-    /// Brings flume's store, the engine's drive, into line with the held
-    /// state: every place's held state read joined through the store seam,
-    /// those of the drive's store read for it, the store's places read,
+    /// Brings flume's store of `drive` into line with the held state:
+    /// every place's held state read joined through the store seam, those
+    /// of the drive read for it, the store's places read,
     /// and the events of each place's questions between them committed,
     /// one commit for each place, in order of its id. A place whose commit
     /// the store refuses holds back no other: the
@@ -704,12 +704,12 @@ impl crate::Engine {
     /// not. It answers each commit made and each refusal, or why the store
     /// cannot be read
     /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
-    pub fn keep_drive(&self) -> Result<Kept, String> {
-        let drive = &*self.drive;
+    pub fn keep_drive(&self, of: &str) -> Result<Kept, String> {
+        let drive = &*self.drives.store(of);
         let read = self.store.read_every();
         let held = held_places(
             read.iter()
-                .filter(|read| store_id_of(drive_of(&read.state.place)) == drive.id())
+                .filter(|read| drive_of(&read.state.place) == of)
                 .filter_map(|read| Some((&read.state.phase, facts_of_held(&read.state)?))),
         );
         let store = drive

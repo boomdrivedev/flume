@@ -414,7 +414,7 @@ fn printed(world: &World, scratch: &Scratch) -> Engine {
         world.resolver.clone(),
         printed,
         Arc::new(StateDir::at(scratch.path("state/flume"))),
-        world.drive.clone(),
+        world.drives.clone(),
         world.history.clone(),
         world.host.clone(),
         world.defaults.clone(),

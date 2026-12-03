@@ -47,7 +47,7 @@
 
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
-use flume_seams::{DriveStore, Event, PlaceFacts, PlaceId};
+use flume_seams::{DriveStore, DriveStores, Event, PlaceFacts, PlaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -247,23 +247,60 @@ pub fn socket_of(state: &Path) -> Result<PathBuf, String> {
 /// each-command-of-flume-asks-flume-host).
 pub struct SocketDrive {
     socket: Result<PathBuf, String>,
+    id: String,
+    drive: String,
 }
 
 impl SocketDrive {
-    /// The store of the flume host answering on `socket`, or the words
-    /// saying why there is no socket, which each read and commit answers.
-    pub fn new(socket: Result<PathBuf, String>) -> SocketDrive {
-        SocketDrive { socket }
+    /// The store of the drive `drive` of the flume host answering on
+    /// `socket`, or the words saying why there is no socket, which each
+    /// read and commit answers.
+    pub fn new(socket: Result<PathBuf, String>, drive: &str) -> SocketDrive {
+        SocketDrive {
+            socket,
+            id: flume_core::drive::store_id_of(drive),
+            drive: drive.to_string(),
+        }
     }
 
     fn ask(&self, ask: &Ask) -> Result<Value, String> {
+        if self.drive != flume_core::drive::LOCAL_DRIVE {
+            return Err(format!(
+                "flume host's socket reaches no store of the drive {}",
+                self.drive
+            ));
+        }
         ask_at(self.socket.as_ref().map_err(Clone::clone)?, Some(ask))
+    }
+}
+
+/// The stores of the host's drives over flume host's socket, each a
+/// [`SocketDrive`] of its drive (reads-go-through-the-resident).
+pub struct SocketDrives {
+    socket: Result<PathBuf, String>,
+}
+
+impl SocketDrives {
+    /// The stores of the flume host answering on `socket`, or the words
+    /// saying why there is no socket, which each read and commit answers.
+    pub fn new(socket: Result<PathBuf, String>) -> SocketDrives {
+        SocketDrives { socket }
+    }
+}
+
+impl DriveStores for SocketDrives {
+    fn store(&self, drive: &str) -> Arc<dyn DriveStore> {
+        Arc::new(SocketDrive::new(self.socket.clone(), drive))
+    }
+
+    fn drives(&self) -> Result<Vec<String>, String> {
+        Ok(vec![flume_core::drive::LOCAL_DRIVE.to_string()])
     }
 }
 
 impl DriveStore for SocketDrive {
     fn id(&self) -> &str {
-        "flume_local"
+        &self.id
     }
 
     fn places(&self) -> Result<Vec<PlaceFacts>, String> {
@@ -1586,7 +1623,7 @@ mod tests {
     fn the_socket_drive_reads_and_commits_through_flume_host() {
         kit::run(Setup::default(), |kit| async move {
             let (served, _) = over_a_store(&kit, &[]);
-            let drive = SocketDrive::new(Ok(served.socket.clone()));
+            let drive = SocketDrive::new(Ok(served.socket.clone()), "local");
             let place = a_place(ONE, "fix/one");
             let answered = kit
                 .tasks()
@@ -1610,7 +1647,7 @@ mod tests {
             assert_eq!((one, none), (Ok(Some(place)), Ok(None)));
             assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
             // A drive with no socket refuses each call with its words.
-            let unsocketed = SocketDrive::new(Err("no state folder".into()));
+            let unsocketed = SocketDrive::new(Err("no state folder".into()), "local");
             assert_eq!(unsocketed.places(), Err("no state folder".to_string()));
         });
     }

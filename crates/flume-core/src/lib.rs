@@ -81,8 +81,8 @@ pub use start_record::{
 pub use wait::{session_words, WaitFor, WAIT_POLL};
 
 use flume_seams::{
-    Agent, Binding, Change, DriveStore, History, Host, MergeQueue, Place, PlaceRecord, Resolver,
-    Seconds, Settings, Store, Telemetry, Terminal,
+    Agent, Binding, Change, DriveStore, DriveStores, History, Host, MergeQueue, Place, PlaceRecord,
+    Resolver, Seconds, Settings, Store, Telemetry, Terminal,
 };
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -143,9 +143,11 @@ pub struct Engine {
     store: Arc<joined::Joined>,
     /// The store seam's profile, which the join reads the documents of.
     profile: Arc<dyn Store>,
-    /// flume's store, which the join reads the places of, and which the
-    /// core commits a place's events to.
-    drive: Arc<dyn DriveStore>,
+    /// flume's stores of the drives the host serves, which the join reads
+    /// each place of in the store of its drive, and which the core commits
+    /// each place's events to, in the store of its drive
+    /// (a-places-drive-is-the-one-its-launch-names).
+    drives: Arc<dyn DriveStores>,
     history: Arc<dyn History>,
     host: Arc<dyn Host>,
     defaults: Defaults,
@@ -230,14 +232,14 @@ pub(crate) struct Bound {
 
 impl Engine {
     /// The engine over its seams: `store`, the store seam's profile,
-    /// read joined with `drive`, flume's store, through which every
-    /// process reaches the store
+    /// read joined with `drives`, flume's stores of the host's drives,
+    /// through which every process reaches them
     /// (each-event-of-a-place-holds-its-own-facts, reads-go-through-the-resident).
     pub fn new(
         resolver: Arc<dyn Resolver>,
         terminal: Arc<dyn Terminal>,
         store: Arc<dyn Store>,
-        drive: Arc<dyn DriveStore>,
+        drives: Arc<dyn DriveStores>,
         history: Arc<dyn History>,
         host: Arc<dyn Host>,
         defaults: Defaults,
@@ -245,9 +247,9 @@ impl Engine {
         Engine {
             resolver,
             terminal,
-            store: Arc::new(joined::Joined::new(store.clone(), drive.clone())),
+            store: Arc::new(joined::Joined::new(store.clone(), drives.clone())),
             profile: store,
-            drive,
+            drives,
             history,
             host,
             defaults,
@@ -263,14 +265,21 @@ impl Engine {
         Engine { telemetry, ..self }
     }
 
-    /// The engine reaching flume's store through `drive`, every read of a
-    /// place joined with it and every event of a place committed to it.
-    pub fn with_drive(self, drive: Arc<dyn DriveStore>) -> Engine {
+    /// The engine reaching flume's stores through `drives`, every read of
+    /// a place joined with the store of its drive and every event of a
+    /// place committed to it.
+    pub fn with_drives(self, drives: Arc<dyn DriveStores>) -> Engine {
         Engine {
-            store: Arc::new(joined::Joined::new(self.profile.clone(), drive.clone())),
-            drive,
+            store: Arc::new(joined::Joined::new(self.profile.clone(), drives.clone())),
+            drives,
             ..self
         }
+    }
+
+    /// flume's store of the drive of `place`, which holds its events
+    /// (a-places-drive-is-the-one-its-launch-names).
+    pub(crate) fn drive_of(&self, place: &PlaceRecord) -> Arc<dyn DriveStore> {
+        self.drives.store(drive::drive_of(place))
     }
 
     pub fn defaults(&self) -> &Defaults {
@@ -516,7 +525,7 @@ mod tests {
             resolver,
             Arc::new(FakeTerminal::new(host.clone())),
             Arc::new(FakeStore::default()),
-            Arc::new(FakeDriveStore::default()),
+            Arc::new(FakeDriveStores::default()),
             Arc::new(FakeHistory::new(git)),
             host,
             defaults.clone(),

@@ -1763,6 +1763,16 @@ impl HeldDocument {
         self.0.pointer("/trace/trace")?.as_str()
     }
 
+    /// The drive whose store holds the place the document is of: the one
+    /// its place names, `local` where it names none
+    /// (a-places-drive-is-the-one-its-launch-names).
+    pub fn drive(&self) -> &str {
+        self.0
+            .pointer("/place/drive")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(crate::LOCAL_DRIVE)
+    }
+
     /// Each end of a run the document holds, in its order, by its stage
     /// and start alone.
     pub fn run_ends(&self) -> Vec<RunEndRead> {
