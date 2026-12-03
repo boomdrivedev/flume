@@ -15,7 +15,7 @@
 //! It leads flume's store, `flume_local`
 //! (each-tool-keeps-its-own-store-for-each-drive): it opens the store at
 //! its start and brings it into line with the held state at once, after
-//! each settle, at each event in flume's state folder and at each `store`
+//! each settle, at each event in flume's state folder and at each `read`
 //! ask, one run at a time
 //! (flume-host-brings-flumes-store-into-line-with-the-held-state).
 //!
@@ -193,10 +193,10 @@ impl Settles for Watch {
     }
 }
 
-/// A `store` ask of flume host's socket: where to answer with the store's
+/// A `read` ask of flume host's socket: where to answer with the store's
 /// document, `{"store": <id>, "places": [...]}`, as its JSON, or the words
 /// saying why the store gives none.
-pub type StoreAsk = oneshot::Sender<Result<String, String>>;
+pub type ReadAsk = oneshot::Sender<Result<String, String>>;
 
 /// How flume host leads flume's store of its drive.
 pub trait Keeps: Send + Sync + 'static {
@@ -207,7 +207,7 @@ pub trait Keeps: Send + Sync + 'static {
     /// many commits it made, or the words of each refusal, one for each
     /// place the store refused and one where the run could not be made.
     fn keep(&self) -> impl Future<Output = Result<usize, Vec<String>>> + Send;
-    /// The open store's document, as a `store` ask's answer gives it.
+    /// The open store's document, as a `read` ask's answer gives it.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
     /// Closes the store, where it is open.
     fn close(&self) -> impl Future<Output = ()> + Send;
@@ -215,7 +215,7 @@ pub trait Keeps: Send + Sync + 'static {
 
 /// Leads flume's store until `stop` is cancelled: a run at once, then one
 /// at each move of `changed`, which moves after each settle and at each
-/// event in flume's state folder, and one at each `store` ask, which it
+/// event in flume's state folder, and one at each `read` ask, which it
 /// answers once that run is done. One run is in flight at a time, and
 /// every move heard while one runs makes one more run after it. A store
 /// that cannot be opened is said in one line and opened again at the next
@@ -224,7 +224,7 @@ pub trait Keeps: Send + Sync + 'static {
 pub async fn lead<K: Keeps>(
     keeps: &K,
     mut changed: watch::Receiver<u64>,
-    mut asks: mpsc::UnboundedReceiver<StoreAsk>,
+    mut asks: mpsc::UnboundedReceiver<ReadAsk>,
     stop: CancellationToken,
     say: Say,
 ) {
@@ -653,11 +653,11 @@ mod tests {
             (2, 3),
             "after the backstop's settle"
         );
-        // A store ask runs once more, then answers.
+        // A read ask runs once more, then answers.
         let (answer, answered) = oneshot::channel();
         asks.send(answer).unwrap();
         let document = answered.await.unwrap().unwrap();
-        assert_eq!(kept.runs(), 4, "the run a store ask makes");
+        assert_eq!(kept.runs(), 4, "the run a read ask makes");
         assert!(document.contains(r#""runs":4"#), "{document}");
         // Each refused commit is one line of its own, tried again at the
         // next.
