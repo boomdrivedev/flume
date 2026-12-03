@@ -2,10 +2,11 @@
 //! kit (weir-residents-kit-makes-a-unit-test-the-easy-test,
 //! a-tool-has-no-mode-that-only-its-tests-use): `flume host` started as
 //! the host's service manager runs it, by the kit's children, in the
-//! test's environment, and stopped by a SIGTERM to the process that its
-//! lock names. The kit runs on a thread of its own, so the test's own
-//! calls never run on the kit's runtime, and ends at the helper's drop,
-//! ending all that it started (a-leaked-child-fails-its-test).
+//! test's environment, and ended by the kit's own end of that child, a
+//! SIGTERM to its group as a service manager stops it. The kit runs on a
+//! thread of its own, so the test's own calls never run on the kit's
+//! runtime, and ends at the helper's drop, ending all that it started
+//! (a-leaked-child-fails-its-test).
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -29,29 +30,26 @@ const SERVES: &str = "serves status on";
 pub struct FlumeHost {
     end: Option<tokio::sync::oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
-    log: PathBuf,
+    folder: PathBuf,
 }
 
 impl FlumeHost {
     /// Serves flume host by `command`, `flume host --every 1h` in the
-    /// test's environment, whose flume state folder is `state`, through a
-    /// kit run on a thread of its own with the limit `limit`: its error
+    /// test's environment, whose `FLUME_USER_SCRATCH` is `folder`, through
+    /// a kit run on a thread of its own with the limit `limit`: its error
     /// stream read until it says it serves on its socket, the rest copied
-    /// to `log` by a task of the kit. Panics with what flume host said
-    /// where it ended before it served.
-    pub fn serve(mut command: Command, state: &Path, log: PathBuf, limit: Duration) -> FlumeHost {
+    /// to `host.log` in `folder` by a task of the kit. Panics with what
+    /// flume host said where it ended before it served, and, at the
+    /// helper's drop, where its stop did not end it clean.
+    pub fn serve(mut command: Command, folder: PathBuf, limit: Duration) -> FlumeHost {
         command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        let mut stop = Command::new("/bin/sh");
-        stop.args(["-c", r#"kill -TERM "$(cat "$1")""#, "stop"])
-            .arg(state.join(flume::resident::LOCK));
         let start = Call::new("flume host", command).with_limit(limit);
-        let stop = Call::new("flume host's stop", stop);
         let (ready, readied) = std::sync::mpsc::channel::<Result<(), String>>();
         let (end, ended) = tokio::sync::oneshot::channel::<()>();
-        let copied = log.clone();
+        let log = folder.join("host.log");
         let thread = std::thread::Builder::new()
             .name("flume host's kit".into())
             .spawn(move || {
@@ -60,7 +58,7 @@ impl FlumeHost {
                     ..Setup::default()
                 };
                 kit::run(setup, |kit| async move {
-                    let mut child = match kit.serve(start, stop).await {
+                    let mut child = match kit.children().await.start(start).await {
                         Ok(child) => child,
                         Err(error) => {
                             let _ = ready.send(Err(format!("flume host did not start: {error}")));
@@ -86,24 +84,29 @@ impl FlumeHost {
                             }
                         }
                     }
-                    let mut file = std::fs::File::create(&copied).expect("flume host's log");
+                    let mut file = std::fs::File::create(&log).expect("flume host's log");
                     let _ = file.write_all(said.as_bytes());
                     kit.tasks().spawn(move |_| async move {
                         let mut lines = errors.lines();
                         while let Ok(Some(line)) = lines.next_line().await {
                             let _ = writeln!(file, "{line}");
                         }
-                        drop(child);
                     });
                     let _ = ready.send(Ok(()));
                     let _ = ended.await;
+                    let exit = child.end().await.expect("flume host's end");
+                    assert!(
+                        exit.status.success(),
+                        "flume host's stop ended it with {exit:?}: {}",
+                        std::fs::read_to_string(&log).unwrap_or_default()
+                    );
                 })
             })
             .expect("flume host's kit starts");
         let host = FlumeHost {
             end: Some(end),
             thread: Some(thread),
-            log,
+            folder,
         };
         match readied.recv() {
             Ok(Ok(())) => host,
@@ -111,15 +114,11 @@ impl FlumeHost {
             Err(_) => panic!("flume host's kit ended before flume host served"),
         }
     }
-
-    /// What flume host said on its error stream so far.
-    pub fn said(&self) -> String {
-        std::fs::read_to_string(&self.log).unwrap_or_default()
-    }
 }
 
 impl Drop for FlumeHost {
-    /// Ends the kit: it runs the stop call, then ends what it started.
+    /// Ends the kit, which ends flume host and then what it started, and
+    /// takes the folder of its socket away.
     fn drop(&mut self) {
         drop(self.end.take());
         if let Some(thread) = self.thread.take() {
@@ -129,6 +128,7 @@ impl Drop for FlumeHost {
                 }
             }
         }
+        let _ = std::fs::remove_dir_all(&self.folder);
     }
 }
 

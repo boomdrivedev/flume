@@ -2983,12 +2983,7 @@ fn resident_under(server: &TestServer, flume: &Path) -> crate::common::flume_hos
     let user = crate::common::resident::user_scratch_of(&server.scratch.path("state"));
     let mut command = flume_under(server, flume, &user);
     command.args(["host", "--every", crate::common::flume_host::EVERY]);
-    crate::common::flume_host::FlumeHost::serve(
-        command,
-        &server.scratch.path("state/flume"),
-        user.join("host.log"),
-        weir_resident::kit::LIMIT,
-    )
+    crate::common::flume_host::FlumeHost::serve(command, user, weir_resident::kit::LIMIT)
 }
 
 /// `flume status --json` under the scratch host, the herdr terminal

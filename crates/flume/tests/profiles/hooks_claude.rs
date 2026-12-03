@@ -167,8 +167,7 @@ impl Host {
             command.args(["host", "--every", flume_host::EVERY]);
             *self.flume_host.borrow_mut() = Some(flume_host::FlumeHost::serve(
                 command,
-                &self.path("state/flume"),
-                self.user.join("host.log"),
+                self.user.clone(),
                 weir_resident::kit::LIMIT,
             ));
         }

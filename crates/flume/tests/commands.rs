@@ -459,6 +459,15 @@ struct Ran {
     code: i32,
 }
 
+/// What `command` printed and its exit status, once it ran.
+fn ran(mut command: Command) -> Ran {
+    let output = command.output().expect("flume runs");
+    Ran {
+        text: String::from_utf8_lossy(&output.stdout).into_owned(),
+        code: output.status.code().unwrap_or(-1),
+    }
+}
+
 impl Ran {
     fn answer(&self) -> Answer {
         serde_json::from_str(self.text.trim())
@@ -513,8 +522,7 @@ impl Host {
             ]);
         *self.flume_host.borrow_mut() = Some(common::flume_host::FlumeHost::serve(
             command,
-            &self.state(),
-            self.user.join("host.log"),
+            self.user.clone(),
             weir_resident::kit::LIMIT,
         ));
     }
@@ -584,15 +592,9 @@ impl Host {
     fn flume(&self, dir: &Path, words: &[&str], env: &[(&str, &str)]) -> Ran {
         self.flume_host(env);
         let env = launch_env(words, env);
-        let output = self
-            .command(Path::new(env!("CARGO_BIN_EXE_flume")), dir, &env)
-            .args(words)
-            .output()
-            .expect("flume runs");
-        Ran {
-            text: String::from_utf8_lossy(&output.stdout).into_owned(),
-            code: output.status.code().unwrap_or(-1),
-        }
+        let mut command = self.command(Path::new(env!("CARGO_BIN_EXE_flume")), dir, &env);
+        command.args(words);
+        ran(command)
     }
 
     /// This test binary as flume, with the stand-ins.
@@ -1419,6 +1421,7 @@ fn kinds_lock_two_writers_at_once_and_a_removal() {
     let (host, acme) = acme_host("lock-writers");
     let repository = repository("lock-writers", None);
     let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
+    host.flume_host(&[]);
     for round in 0..4 {
         let _ = std::fs::remove_file(host_lock(&host));
         let writers: Vec<_> = ["acme/review@1", "acme/lint@1"]
@@ -1932,20 +1935,28 @@ fn a_store_ask_names_a_store_another_holds() {
     // The command-line spec's "A store that is not open": flume host runs
     // while another process holds its store's folder, opened through
     // weir-resident as flume host opens it, so the read is refused naming
-    // the folder, and status still answers.
+    // the folder, and status still answers. The commands run on the kit's
+    // blocking pool, so the kit's one thread runs on beside them.
     let host = Host::new("store-held");
     let repository = repository("store-held", None);
-    let folder = host.state().join("stores/flume_local");
-    let (host, repository, folder) = (&host, &repository, &folder);
+    host.flume_host(&[]);
+    let asked = |words: &[&str]| {
+        let mut command =
+            host.command(Path::new(env!("CARGO_BIN_EXE_flume")), &repository.dir, &[]);
+        command.args(words);
+        command
+    };
+    let (store, status) = (asked(&["store", "--json"]), asked(&["status", "--json"]));
+    let state = host.state();
+    let folder = state.join("stores/flume_local");
     weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
-        let _held = flume::profiles::drive_store(&host.state(), kit.tasks())
+        let _held = flume::profiles::drive_store(&state, kit.tasks())
             .await
             .expect("the test holds the store");
-        let store = host.flume(&repository.dir, &["store", "--json"], &[]);
+        let (store, status) = kit.tasks().core(move || (ran(store), ran(status))).await;
         assert_ne!(store.code, 0, "{}", store.text);
         let reason = store.answer().refusal().expect("a refusal").to_string();
         assert!(reason.contains(&folder.display().to_string()), "{reason}");
-        let status = host.flume(&repository.dir, &["status", "--json"], &[]);
         assert_eq!(status.code, 0, "{}", status.text);
     });
 }

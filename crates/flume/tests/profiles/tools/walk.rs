@@ -510,8 +510,7 @@ impl Walk {
             command.args(["host", "--every", flume_host::EVERY]);
             flume_host::FlumeHost::serve(
                 command,
-                &state,
-                resident::user_scratch_of(&self.home.join("state")).join("host.log"),
+                resident::user_scratch_of(&self.home.join("state")),
                 weir_resident::kit::LIMIT,
             )
         });
@@ -1705,6 +1704,11 @@ impl Walk {
                 .iter()
                 .map(|(name, value)| (*name, value.to_string())),
         );
+        // And the folder of flume host's socket, which each of flume's
+        // commands in a block reaches before it acts, as a host user's
+        // flume finds its own.
+        let user = resident::user_scratch_of(&walk.home().join("state"));
+        exports.push((resident::USER_SCRATCH, user.to_string_lossy().into_owned()));
         login_shell_exporting(walk.login_shell(), &walk.login_path(), &exports);
         let host = UnderRex { walk, link };
         host.walk
