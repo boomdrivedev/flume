@@ -1094,6 +1094,42 @@ mod tests {
     }
 
     #[test]
+    fn a_panic_in_a_status_read_is_answered_with_a_refusal() {
+        kit::run(Setup::default(), |kit| async move {
+            let build: crate::commands::Build =
+                Arc::new(|| -> Result<Engine, String> { panic!("a core that panics") });
+            let (store, _led) = tokio::sync::mpsc::unbounded_channel();
+            let reads = Arc::new(CoreReads::with_store(build, kit.tasks().clone(), store));
+            let socket = kit.state().join("host.sock");
+            let listener = bind(&socket).expect("the socket");
+            let (_changed, following) = watch::channel(0);
+            let tasks = kit.tasks().scope();
+            let serving = tasks.clone();
+            let handle = tasks.spawn(move |_| async move {
+                serve(listener, reads, following, &serving, quiet()).await;
+            });
+            // Each ask is answered with the panic as a refusal, the second
+            // once the first panicked, so flume host serves on.
+            for _ in 0..2 {
+                let asked = socket.clone();
+                let read = kit
+                    .tasks()
+                    .core(move || status_at(&asked, &Asked::default()))
+                    .await
+                    .expect("flume host answers the status ask");
+                let answer: Answer = serde_json::from_str(&read).expect("an answer's JSON");
+                assert_eq!(
+                    answer.refusal(),
+                    Some("the core panicked: a core that panics"),
+                    "{read}"
+                );
+            }
+            tasks.stop().await;
+            handle.await.expect("flume host's server ends at its stop");
+        });
+    }
+
+    #[test]
     fn a_reach_with_no_flume_host_names_the_socket_and_the_service_manager() {
         kit::run(Setup::default(), |kit| async move {
             let socket = kit.state().join("host.sock");

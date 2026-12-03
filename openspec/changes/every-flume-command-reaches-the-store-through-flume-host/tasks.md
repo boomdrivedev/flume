@@ -23,7 +23,7 @@
 ## 4. flume host's socket answers read, and takes a reach
 
 - [x] 4.1 `crates/flume/src/served.rs` takes `{"ask":"read"}` as the `command-line` delta gives it, answered once a run of the lead is done. `Ask::Store` leaves, the trait `Stores` becomes `Drives`, `PROTOCOL` is 2, and `store_at` asks `read`. A client that closes after its hello is said nothing of. `served::reach` says the hello on flume host's socket through `ask_at` with no ask, and closes, and is refused with the words that `status_at` gives where nothing answers. The socket's tests share one harness, the kit's on a scope of its tasks. The units through the kit hold `a_read_gives_the_stores_document`, `a_reach_is_said_nothing_of` and `a_reach_with_no_flume_host_names_the_socket_and_the_service_manager`. Check: `devenv shell -- cargo test -p flume --lib served::tests`.
-- [ ] 4.2 The unit test `a_panic_in_a_status_read_is_answered_with_a_refusal` in `crates/flume/src/served.rs` serves `CoreReads` over a build that panics, through the kit, and finds two status asks each answered with a refusal naming the panic, flume host serving on after the first. Check: `devenv shell -- cargo test -p flume --lib served::tests`.
+- [x] 4.2 The unit test `a_panic_in_a_status_read_is_answered_with_a_refusal` in `crates/flume/src/served.rs` serves `CoreReads` over a build that panics, through the kit, and finds two status asks each answered with a refusal naming the panic, flume host serving on after the first. Check: `devenv shell -- cargo test -p flume --lib served::tests`.
 
 ## 5. The binary's tests serve flume host through the kit
 
