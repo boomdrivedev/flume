@@ -391,8 +391,10 @@ let
   # sluice, which the merge-queue profile drives: a release that reads the
   # host's configuration as the hosts' own sluice writes it, and whose
   # sluice host answers the reads `overview` and `status` on its socket,
-  # as flume asks them (from 0.104.1); an older release refuses a key it
-  # does not know, and no place's checks run.
+  # as flume asks them (from 0.104.1), and whose submit takes the
+  # submission's drive, `--drive` (from 0.114.0), which flume names with
+  # each submission; an older release refuses a key it does not know, and
+  # no place's checks run.
   # sluice publishes no x86_64-darwin build. Its builds are Nix's: on
   # Linux the loader and libgcc_s, on macOS libiconv, are store paths of the
   # machine that built them, set here to this tree's. Bump the version and
@@ -403,11 +405,11 @@ let
   # sandbox refuses: the walk's login shell puts first a sluice of its own
   # that gives those steps the walk's state folder and the test's scratch
   # (core.51).
-  sluiceVersion = "0.112.4";
+  sluiceVersion = "0.115.1";
   sluiceHashes = {
-    aarch64-darwin = "1c7ea6df8fc2219d61f41e6bc0623a51ccf423835c8f1f3156b8f0e235d85701";
-    aarch64-linux = "20ec1bd8e526420888c9f8d36eaa56a1a120fa72d622a5a220f477489ccb470a";
-    x86_64-linux = "d80804a7d23c64a52eacdeacd8130c7afac2f059e0d14c793b725a42ef607ebf";
+    aarch64-darwin = "73da2ff033f46ead05dc1aac1efbe56703e14e3776d6435d440125a37231d02c";
+    aarch64-linux = "f79dfc83201978da5d54bf819061a338e3bfb1c326a5b926ec96b51ff47e5bfc";
+    x86_64-linux = "ee1276afb6780b0b08f8efad2dc1e5773dbde6c2dd175f56b3395369c57140d4";
   };
   sluiceSystem = pkgs.stdenv.hostPlatform.system;
   sluice = pkgs.stdenv.mkDerivation {
