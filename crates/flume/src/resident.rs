@@ -15,9 +15,9 @@
 //!
 //! It leads flume's store of each drive it serves, `flume_<drive>`:
 //! `local`, each drive that an attachment of the host names, and each
-//! drive whose store's folder lies in its state folder
+//! drive that a held place's document names
 //! (each-tool-keeps-its-own-store-for-each-drive,
-//! flume-host-serves-each-drive-an-attachment-names-or-its-state-folder-keeps).
+//! flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
 //! It takes its lock, opens each store, and only then binds its socket, so
 //! no ask reaches it before its stores are open; a store that does not
 //! open refuses its start, and the host's service manager starts it again
@@ -293,7 +293,7 @@ enum Run {
 /// its own, and the next run tries again
 /// (flume-host-brings-flumes-store-into-line-with-the-held-state,
 /// flume-host-does-a-members-move-once-while-its-question-takes-it,
-/// flume-host-serves-each-drive-an-attachment-names-or-its-state-folder-keeps).
+/// flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
 pub async fn lead<K: Keeps>(
     keeps: &K,
     mut changed: watch::Receiver<u64>,
@@ -573,48 +573,26 @@ impl DriveStore for Shut {
     }
 }
 
-/// Each drive whose store's folder lies in `stores/` of flume's state
-/// folder `state`, `flume_<drive>`, in order of its id.
-fn kept_drives(state: &std::path::Path) -> Vec<String> {
-    let prefix = format!("{}_", flume_core::drive::STORE);
-    let mut drives: Vec<String> = std::fs::read_dir(state.join(crate::profiles::DRIVE_STORES))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let drive = name.strip_prefix(&prefix)?.to_string();
-            let named = !drive.is_empty()
-                && drive
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-            named.then_some(drive)
-        })
-        .collect();
-    drives.sort();
-    drives
-}
-
 /// flume host's lead of flume's stores, one for each drive it serves:
 /// `local`, each drive that an attachment of the host names, and each
-/// drive whose store's folder lies in flume's state folder, which this
-/// process alone opens through weir-resident, each with the `host.toml`
+/// drive that a held place's document names, which this process alone
+/// opens through weir-resident, each with the `host.toml`
 /// that attaches its drive, its end on the resident's tracker under a
 /// child of the resident's token, held in flume host's slots while it is
 /// open, and each brought into line by the core built afresh for each run
 /// through [`Tasks::core`], which takes the slots' stores
 /// (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate,
 /// a-tool-opens-its-store-for-a-drive-through-weir-resident,
-/// flume-host-serves-each-drive-an-attachment-names-or-its-state-folder-keeps).
+/// flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
 pub struct DriveLead {
     build: Build,
     state: std::path::PathBuf,
     tasks: Tasks,
     opened: Arc<Opened>,
     /// The host's attachments, which name the drives it serves beside
-    /// `local`, attach each one's store and name the host's id for it; none
-    /// for a lead that serves `local` and its state folder's stores alone.
+    /// `local` and its held places' drives, attach each one's store and
+    /// name the host's id for it; none for a lead whose host is not
+    /// attached.
     accounts: Option<crate::host::attach::Accounts>,
     opening: tokio::sync::Mutex<()>,
     /// Each store the lead opened, as the drive store's profile gives it,
@@ -663,16 +641,22 @@ impl DriveLead {
         self
     }
 
-    /// Each drive flume host serves, as its attachments and its state
-    /// folder stand now, in order of its id: `local`, each drive that a
-    /// `host.toml` names, and each drive whose store's folder lies in
-    /// `stores/` of flume's state folder.
-    pub fn served(&self) -> Vec<String> {
+    /// Each drive flume host serves, as its attachments and its held
+    /// places stand now, in order of its id: `local`, each drive that a
+    /// `host.toml` names, and each drive that a held place's document
+    /// names, which the core built afresh reads. Where the core cannot be
+    /// built, the held places give none, and the run's keep says why.
+    pub async fn served(&self) -> Vec<String> {
         let mut drives = BTreeSet::from([flume_core::drive::LOCAL_DRIVE.to_string()]);
         if let Some(accounts) = &self.accounts {
             drives.extend(accounts.drives());
         }
-        drives.extend(kept_drives(&self.state));
+        let build = self.build.clone();
+        if let Ok(Ok(held)) =
+            core(&self.tasks, move || build().map(|core| core.held_drives())).await
+        {
+            drives.extend(held);
+        }
         drives.into_iter().collect()
     }
 
@@ -729,7 +713,7 @@ impl Keeps for DriveLead {
     async fn open(&self) -> Result<(), String> {
         let _one = self.opening.lock().await;
         let mut refused = vec![];
-        for drive in self.served() {
+        for drive in self.served().await {
             if self.opened.open_store(&drive).is_some() {
                 continue;
             }
@@ -749,9 +733,9 @@ impl Keeps for DriveLead {
         if self.opened.open_store(drive).is_some() {
             return Ok(());
         }
-        if !self.served().iter().any(|served| served == drive) {
+        if !self.served().await.iter().any(|served| served == drive) {
             return Err(format!(
-                "flume host serves no drive {drive}: no attachment of the host names it, and flume's state folder keeps no store of it"
+                "flume host serves no drive {drive}: no attachment of the host names it, and no place it holds names it"
             ));
         }
         self.open_one(drive).await
@@ -1896,36 +1880,46 @@ mod tests {
         );
     }
 
-    /// drive-stores' "The stores at the start": flume host served with an
-    /// attachment that names `drv-a` and a store's folder of `drv-b` in its
-    /// state folder opens the store of each, beside `local`'s, before it
-    /// answers.
+    /// drive-stores' "The stores at the start": flume host's lead, over an
+    /// attachment that names `drv-a` and a held place of `drv-b`, which no
+    /// attachment names, opens the store of each beside `local`'s.
     #[test]
     fn flume_host_opens_the_store_of_each_drive_it_serves() {
+        use flume_conformance::engine::world::{launch, World};
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
+            // A place of drv-b, launched while an attachment named it.
+            let world = Arc::new(World::new());
+            world.host.set_attached_drives(&["drv-b"]);
+            world.drives.open("drv-b");
+            let named = flume_seams::Launch {
+                drive: Some("drv-b".into()),
+                ..launch("fix", "one", Some("x"))
+            };
+            let answer = world.engine.launch(&named);
+            assert!(answer.refusal().is_none(), "{answer:?}");
+            // The host's attachment names drv-a alone now.
             let accounts = accounts_in(kit.state());
             attach_drives(&accounts, &["drv-a"]);
-            std::fs::create_dir_all(kit.state().join("stores/flume_drv-b"))
-                .expect("drv-b's store's folder");
-            let socket = kit.state().join("host.sock");
-            let tasks = kit.tasks().scope();
-            serves(
-                fake_core(Arc::default(), Arc::default()),
-                Driven::default(),
-                3600,
-                kit.state(),
-                &socket,
-                accounts,
-                &tasks,
-                quiet(),
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                world_cores(&world),
+                kit.state().to_path_buf(),
+                kit.tasks().clone(),
+                opened.clone(),
             )
-            .await
-            .expect("flume host serves");
-            let drives = crate::served::SocketDrives::new(Ok(socket));
-            let read = kit.tasks().core(move || drives.drives()).await;
+            .with_accounts(accounts);
             assert_eq!(
-                read,
+                keeps.served().await,
+                vec![
+                    "drv-a".to_string(),
+                    "drv-b".to_string(),
+                    "local".to_string()
+                ]
+            );
+            keeps.open().await.expect("the stores open");
+            assert_eq!(
+                opened.drives(),
                 Ok(vec![
                     "drv-a".to_string(),
                     "drv-b".to_string(),
@@ -1940,7 +1934,7 @@ mod tests {
                     folder.display()
                 );
             }
-            tasks.stop().await;
+            keeps.close().await;
         });
     }
 
@@ -1985,9 +1979,8 @@ mod tests {
             assert_eq!(committed, Ok(1));
             assert_eq!(read, Ok(Some(place.clone())));
             assert_eq!(open, Ok(vec!["drv-a".to_string(), "local".to_string()]));
-            // A drive that no attachment names, and whose store's folder
-            // flume's state folder does not hold, is refused, and no store
-            // is made for it.
+            // A drive that no attachment and no held place names is
+            // refused, and no store is made for it.
             let refused = kit
                 .tasks()
                 .core(move || drives.store("drv-z").commit(&[place.launched_event()]))

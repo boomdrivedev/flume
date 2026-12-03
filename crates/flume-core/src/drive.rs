@@ -695,6 +695,14 @@ pub struct Kept {
 }
 
 impl crate::Engine {
+    /// Each drive that a held place's document names, in order of its id:
+    /// with the drives of the host's attachments and `local`, the drives
+    /// flume host serves
+    /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
+    pub fn held_drives(&self) -> std::collections::BTreeSet<String> {
+        self.store.drives()
+    }
+
     /// Brings flume's store of each drive of `drives` into line with the
     /// held state in one run: each store's places read once, every
     /// place's document read once and joined with them, and for each

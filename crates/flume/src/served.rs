@@ -531,7 +531,7 @@ impl CoreReads {
     /// The open store of `drive`; where it is not open, opened by the lead
     /// of the stores where flume host serves the drive, the attachments
     /// read again; or the words saying why not, naming the drive
-    /// (flume-host-serves-each-drive-an-attachment-names-or-its-state-folder-keeps).
+    /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
     async fn store_of(&self, drive: &str) -> Result<Arc<dyn DriveStore>, String> {
         if let Some(store) = self.opened.open_store(drive) {
             return Ok(store);

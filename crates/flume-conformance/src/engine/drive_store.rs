@@ -662,7 +662,7 @@ fn a_launch_reaches_the_store(_: &()) -> Outcome {
 }
 
 /// drive-stores' "Every place in one store": the second launch names a
-/// drive that no attachment names, whose store's folder stands.
+/// drive that no attachment names, whose fake store is open.
 fn two_repositories_one_store(_: &()) -> Outcome {
     const SECOND: &str = "/second";
     let world = World::new();

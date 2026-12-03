@@ -164,6 +164,15 @@ impl Joined {
         joined_every(documents, &stores)
     }
 
+    /// Each drive that a place's document names, in order of its id.
+    pub fn drives(&self) -> std::collections::BTreeSet<String> {
+        self.store
+            .read_every()
+            .iter()
+            .map(|read| read.document.drive().to_string())
+            .collect()
+    }
+
     /// Every document of a drive that `stores` holds, joined with the
     /// places `stores` gives for its drive, as one read of each store gave
     /// them; none of a document of another drive. A run that reads each

@@ -19,14 +19,14 @@ flume SHALL commit each event of a place in the store of the place's drive, `flu
 - **WHEN** status is asked over the fakes of a place of an attached drive and a place of `local`
 - **THEN** each place is joined with its launch from the store of its own drive
 
-### Requirement: flume host serves each drive that an attachment names or its state folder keeps
+### Requirement: flume host serves each drive that an attachment or a held place names
 
-flume host SHALL serve the drive `local`, each drive that an attachment of the host names, and each drive whose store's folder lies in `stores/` of its state folder, with one store open for each (`flume-host-serves-each-drive-an-attachment-names-or-its-state-folder-keeps`). Each store SHALL stay open until flume host stops.
+flume host SHALL serve the drive `local`, each drive that an attachment of the host names, and each drive that a held place's document names, with one store for each (`flume-host-serves-each-drive-an-attachment-or-a-held-place-names`). It SHALL learn its drives from the attachments and the places alone, and SHALL read no folder's name for a drive. Each store SHALL stay open until flume host stops.
 
 #### Scenario: The stores at the start
 
-- **WHEN** the unit test `flume_host_opens_the_store_of_each_drive_it_serves` starts flume host in weir-resident's kit with a scratch accounts folder whose `host.toml` names one drive, and a store's folder of a second drive in its state folder
-- **THEN** before its socket is bound, the stores of `local`, of the attached drive and of the second drive are open, and the `drives` ask gives the three in order of their ids
+- **WHEN** the unit test `flume_host_opens_the_store_of_each_drive_it_serves` opens flume host's stores through its lead in weir-resident's kit, with a scratch accounts folder whose `host.toml` names one drive, and a held place of a second drive that no attachment names
+- **THEN** the lead serves `local`, the attached drive and the second drive, and the store of each is open, in order of their ids
 
 ### Requirement: A drive attached after flume host starts opens at the ask that names it
 
@@ -39,7 +39,7 @@ An ask that names a drive whose store is not open SHALL make flume host read the
 
 #### Scenario: A drive no attachment names
 
-- **WHEN** the same unit test asks a `commit` naming a drive that no attachment names and whose store's folder flume's state folder does not hold
+- **WHEN** the same unit test asks a `commit` naming a drive that no attachment and no held place names
 - **THEN** the answer is an `error` naming the drive, and no store's folder is made for it
 
 ### Requirement: The store of a drive syncs through its account's host.toml

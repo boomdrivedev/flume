@@ -743,8 +743,8 @@ command that builds flume's core reaches flume host so before it acts.
 
 flume host leads flume's store of each drive it serves, `flume_<drive>`:
 the host's own drive, `local`, each drive that an attachment of the host
-names, and each drive whose store's folder lies in `stores/` of flume's
-state folder ([flume's stores](/flume/reference/state/)). Each place's
+names, and each drive that a place it holds names
+([flume's stores](/flume/reference/state/)). Each place's
 events go to the store of its drive. flume host opens every store at
 its start, before it binds its socket, and a store that does not open
 refuses its start. Each core it builds reads and commits through them.

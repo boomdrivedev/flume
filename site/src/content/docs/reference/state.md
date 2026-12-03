@@ -48,7 +48,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     tabs/<digest>.json              a place's tab
     workspaces/<digest>.json        a repository and base's workspace
     sessions/<digest>.json          a recipient's pane, found by its name
-  stores/flume_<drive>/             flume's store of a drive flume host serves, which it alone opens through weir-resident: flume_local, and one for each attached drive
+  stores/flume_<drive>/             flume's store of a drive flume host serves, which it alone opens through weir-resident: flume_local, and one for each drive an attachment or a held place names
     eventlog.db                     the store's events, kept by LiveStore's leader
     state<hash>.db                  the tables the events make: places with their launch and end, stage_starts, stage_ends, questions, moves, offers, leases and controls
     leader.lock                     held while flume host has the store open
@@ -58,8 +58,8 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
 `stores/` holds flume's store of each drive flume host serves,
 `flume_<drive>`, each with its events in the order flume made them and
 the places they make. flume host serves the host's own drive, `local`,
-each drive that an attachment of the host names, and each drive whose
-store's folder lies in `stores/`, and opens the store of each through
+each drive that an attachment of the host names, and each drive that a
+place's document names, and opens the store of each through
 weir-resident in `stores/flume_<drive>/`, as each tool of the family
 opens its store for a drive. weir-resident keeps each folder, its
 leader's lock and its client id. It lets the lock go only once LiveStore

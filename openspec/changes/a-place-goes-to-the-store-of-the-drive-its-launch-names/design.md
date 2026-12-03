@@ -73,9 +73,9 @@ The fakes give `FakeDriveStores`, a fake store for each drive by its id, each th
 
 Alternatives: a `drive` argument on each call of `DriveStore`. Each store has its own id, its own wait and its own lead, so one store stays one value, and the set of them is its own seam.
 
-### 3. flume host serves each drive that an attachment names or its state folder keeps
+### 3. flume host serves each drive that an attachment or a held place names
 
-flume host serves `local`, each drive that a `host.toml` of the accounts folder names, and each drive whose folder lies in `stores/` of its state folder (`flume-host-serves-each-drive-an-attachment-names-or-its-state-folder-keeps`, proposed). Before it binds its socket, it opens the store of each, and a store that does not open refuses its start (`flume-host-opens-its-store-before-it-binds-its-socket`, the new version this change proposes). An ask or a run that names a drive whose store is not open reads the attachments again. Where an attachment names the drive, flume host opens its store then. So an attach made while flume host runs takes effect at the first launch that names one of its drives. Otherwise the ask is refused, naming the drive.
+flume host serves `local`, each drive that a `host.toml` of the accounts folder names, and each drive that a held place's document names (`flume-host-serves-each-drive-an-attachment-or-a-held-place-names`, proposed). It learns its drives from these two facts alone, and reads no folder's name for a drive. `DriveLead::served` reads the attachments, and the held places' drives through `Engine::held_drives`, at each run of the lead. Before it binds its socket, it opens the store of each, and a store that does not open refuses its start (`flume-host-opens-its-store-before-it-binds-its-socket`, the new version this change proposes). An ask or a run that names a drive whose store is not open reads the attachments and the held places again. Where one names the drive, flume host opens its store then. So an attach made while flume host runs takes effect at the first launch that names one of its drives. Otherwise the ask is refused, naming the drive.
 
 `profiles::drive_store` takes the drive and its `attached`. A drive other than `local` opens with the first `host.toml`, in the order of the accounts' ids, that reads and names it, and sync tokens that the host's key for that file signs (`a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it`, proposed). This is the rule that sluice host already follows, written into one claim that binds both tools. `host::attach` gives it as `Accounts::attached(drive)`, beside `host_of_drive`, which reads the same file for the host's id. `Accounts` holds the accounts folder, the key store and the calls' words. `flume host` gives it `host::attach::accounts()`, a key store that reaches the host's credential store only when a sync asks a token, and `host::attach::words()`. A test gives a scratch folder and a key store in memory, so no test reads the host's credential store.
 
@@ -83,6 +83,7 @@ flume host serves `local`, each drive that a `host.toml` of the accounts folder 
 
 Alternatives:
 
+- flume host serves each drive whose store's folder lies in `stores/` of its state folder. A folder's name would be a fact about the drives, and a folder that a person or another tool makes there would open a store.
 - flume host opens a drive's store at the first commit that names it, as sluice host does. A read of a store's places after a restart would find a store that is not open.
 - flume host serves `local` and the drives of the attachments at its start alone. An attach would need a restart of flume host.
 - Each tool writes its own rule for the file that attaches a drive. Two rules of one fact drift. weir-resident is the one place where both tools can call it, and the claim holds the two alike.
@@ -138,7 +139,7 @@ flume hands work to no sluice before 0.114.0, the first release whose submit tak
 
 | Claim | Version | What it is |
 |---|---|---|
-| `flume-host-serves-each-drive-an-attachment-names-or-its-state-folder-keeps` | `493a7853b68a` | New decision, binding flume: flume host serves `local`, each drive an attachment names, and each drive whose store its state folder keeps, and opens a drive attached after its start at the first ask that names it. |
+| `flume-host-serves-each-drive-an-attachment-or-a-held-place-names` | `f7113a0e3011` | New decision, binding flume: flume host serves `local`, each drive an attachment names, and each drive a held place's document names, and opens a drive attached after its start at the first ask that names it. |
 | `a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it` | `f7939274001c` | New decision, binding flume and sluice: a tool opens a drive's store with the first `host.toml`, in the order of the accounts' ids, that reads and names the drive. |
 | `flume-host-opens-its-store-before-it-binds-its-socket` | `f7907d137e02` | New version, binding flume: flume host opens its store of each drive that it serves before it binds its socket, and a store that does not open refuses its start. |
 
