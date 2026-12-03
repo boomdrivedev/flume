@@ -38,4 +38,4 @@
 ## 5. The site
 
 - [x] 5.1 `site/src/content/docs/reference/state.md` says that each move a place waits on its caller for is a question in flume's store, with its key's three forms, its id, `asked_at` and `moves`; that the store's tables hold `questions` and `moves`; and that flume host does a member's `MoveMade` through flume's own act, only while its question takes it, and answers it once with `MoveAnswered`. Check: `devenv shell -- prose`.
-- [ ] 5.2 The `drive-stores` delta's MODIFIED requirement "A place's questions and their answers are kept" is under strict validation's 500 characters, with its meaning kept, so the spec the archive writes passes `openspec validate --strict` (verify's outcome). Check: `sluice exec main -- moon run root:changes`.
+- [x] 5.2 The `drive-stores` delta's MODIFIED requirement "A place's questions and their answers are kept" is under strict validation's 500 characters, with its meaning kept, so the spec the archive writes passes `openspec validate --strict` (verify's outcome). Check: `sluice exec main -- moon run root:changes`.
