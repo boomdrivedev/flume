@@ -403,11 +403,11 @@ let
   # sandbox refuses: the walk's login shell puts first a sluice of its own
   # that gives those steps the walk's state folder and the test's scratch
   # (core.51).
-  sluiceVersion = "0.110.0";
+  sluiceVersion = "0.112.4";
   sluiceHashes = {
-    aarch64-darwin = "4852f87d72f3a882832d0768511c39d390db91ceeb58eb8031ce3ca01ef74d2a";
-    aarch64-linux = "c87687053304f5898dbb6f383a99f192e95f5a44acde0d330f76fb00d9c4ebf3";
-    x86_64-linux = "cb296e4a7908ce9e57241d81f2a41ccb481a6dbd2a4acee339245bb9eb1f6226";
+    aarch64-darwin = "1c7ea6df8fc2219d61f41e6bc0623a51ccf423835c8f1f3156b8f0e235d85701";
+    aarch64-linux = "20ec1bd8e526420888c9f8d36eaa56a1a120fa72d622a5a220f477489ccb470a";
+    x86_64-linux = "d80804a7d23c64a52eacdeacd8130c7afac2f059e0d14c793b725a42ef607ebf";
   };
   sluiceSystem = pkgs.stdenv.hostPlatform.system;
   sluice = pkgs.stdenv.mkDerivation {
