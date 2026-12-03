@@ -21,7 +21,7 @@ The drive store seam (`each-tool-keeps-its-own-store-for-each-drive`) SHALL give
 
 ### Requirement: The types of the drive store
 
-The seam SHALL pass flume's events, each of one version of flume's store's schema, and a place as the store gives it: its id, its lease, the facts it was launched with, its end with its outcome and commit, its stages by their names, each with its runs and each run's ends, its questions with their ids, times, moves and answers, and each move made on its questions with its answer.
+The seam SHALL pass flume's events, each of one version of flume's store's schema, and a place as the store gives it: its id, its lease, the facts it was launched with, its end with its outcome and commit, its stages by their names, each with its runs and each run's ends, its questions with their ids, times, moves, holds and answers, and each move made on its questions with its answer.
 
 #### Scenario: A place launched twice
 

@@ -2,16 +2,16 @@
 
 ### Requirement: The tables are what the events mean
 
-The places that the profile's tables give SHALL equal the places that flume's fold of the same events gives, for every event of version 1. A place's row SHALL hold its launch's facts and its end, each run of a stage a row of its own, each end of a run a row of its own, each question a row with its id, its time and its moves, and each move a row with its answer. The store SHALL keep a place once its document goes.
+The places that the profile's tables give SHALL equal the places that flume's fold of the same events gives, for every event of version 1. A place's row SHALL hold its launch's facts and its end, each run of a stage a row of its own, each end of a run a row of its own, each question a row taken once by its key, with its id, its time, its moves now, its last hold and its answer, and each move a row with its answer. The store SHALL keep a place once its document goes.
 
 #### Scenario: Each event of a place
 
 - **WHEN** the test `the_tables_give_what_the_events_mean` commits the examples of each event of a place, in an order the fold reads, through the profile and through the fold
-- **THEN** the profile's `places` equals the fold's
+- **THEN** the profile's `places` equals the fold's, and an answer of a question the store never asked is refused, naming the question
 
 ### Requirement: The profile's commit holds each event against the store
 
-The profile SHALL hold a commit's launches, ends, runs, runs' ends, questions and answers of moves against the places its tables give, as the guard of a repeated commit says, the place of a run's end found by its run's id, and SHALL commit only what the guard takes, one commit at a time, so two commits at once never take one fact twice.
+The profile SHALL hold a commit's launches, ends, runs, runs' ends, questions, their later acts and answers of moves against the places its tables give, as the guard of a repeated commit says, the place of a run's end found by its run's id, and SHALL commit only what the guard takes, one commit at a time, so two commits at once never take one fact twice.
 
 #### Scenario: A launch committed twice
 

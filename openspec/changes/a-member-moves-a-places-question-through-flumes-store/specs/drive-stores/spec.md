@@ -2,7 +2,7 @@
 
 ### Requirement: Each change is the events of what differs
 
-For each place that the store holds, flume host SHALL commit one event for each of the place's questions, their moves and their answers that differs from what the store holds, and a `QuestionAsked` with no move for each question that the store holds with a move and that the held state gives no longer. It SHALL commit no launch, no end of a place's work, no run's start and no run's end, and nothing for a place that the store does not hold. Where nothing differs, it SHALL commit nothing.
+For each place that the store holds, flume host SHALL commit `QuestionAsked` once for each question that the store lacks, and, by the question's id, `QuestionHeld` of each hold and `QuestionAnswered` of each answer that the store lacks, and `QuestionMovesChanged` where a question's moves differ, with none for a question whose wait moved on. It SHALL commit no launch, end, run or end of a run, nothing for a place the store does not hold, and nothing where nothing differs.
 
 #### Scenario: One stage's change
 
@@ -17,7 +17,7 @@ For each place that the store holds, flume host SHALL commit one event for each 
 #### Scenario: A wait that moved on
 
 - **WHEN** a place's code stage read lost is retried by `flume retry`, and the core brings the store into line
-- **THEN** it commits the lost wait's `QuestionAsked` again, with the same id and no move
+- **THEN** it commits one `QuestionMovesChanged` of the lost wait's question, by its id, with no move, and asks no question again
 
 #### Scenario: Nothing differs
 
@@ -36,7 +36,7 @@ For each place that the store holds, flume host SHALL commit one event for each 
 
 ### Requirement: A place's questions and their answers are kept
 
-Each move a live place waits on its caller for SHALL be one question in the store, a lost agent among them: a stop-short that needs an answer by its end's key, a decision by its id, and any other wait by `wait/<why>/<target>/<since>`, its reason as status writes it, its stage or `submission`, and when flume first read it, in seconds. A stall SHALL ask none of its own. Each answer flume took SHALL be kept with its question, with who gave it (`a-persons-decision-is-kept-by-the-tool-that-asks`).
+Each move a live place waits on its caller for SHALL be one question in the store, a lost agent among them: a stop-short that needs an answer by its end's key, a decision by its id, and any other wait by `wait/<why>/<target>/<since>`. A stall SHALL ask none of its own. Each answer flume took SHALL be kept with its question, with who gave it (`a-persons-decision-is-kept-by-the-tool-that-asks`).
 
 #### Scenario: A stop-short asked and answered
 
@@ -55,27 +55,36 @@ Each move a live place waits on its caller for SHALL be one question in the stor
 
 ## ADDED Requirements
 
-### Requirement: A question's words say what it waits on
+### Requirement: A wait's key and words
 
-A question's words SHALL be the stop-short's words, the decision's, or, for any other wait, the word that the place's line gives the wait's reason, then `: ` and the wait's own words where it has any, as a hold's, a failed readiness's or the merge queue's, cut at 8,000 characters.
+A wait's key SHALL be its reason as status writes it, its stage or `submission`, and when flume first read it, in seconds. A question's words SHALL be the stop-short's words, the decision's, or, for any other wait, the word that the place's line gives its reason, then `: ` and the wait's own words where it has any, cut at 8,000 characters.
 
 #### Scenario: A hold's words
 
 - **WHEN** a change launched with `--hold code=waiting on the schema card` has its construct deliver over the fakes, and the core brings the store into line
 - **THEN** the store holds the question of code's hold with the words `held: waiting on the schema card`
 
+### Requirement: A hold on a wait is its question's hold
+
+A hold on the move a place waits on SHALL be the hold of that move's question in the store, `QuestionHeld`, with its words and who held it: the member whose move held it, or the recipient that `flume hold --waiting` acted as. A later hold SHALL replace it. Status and the store SHALL agree on it.
+
+#### Scenario: A hold flume hold puts on a wait
+
+- **WHEN** the drive store scenario holds a fix's lost code stage's wait by `flume hold --waiting` with words as `east/ops`, the core brings the store into line, and the hold's bound then passes
+- **THEN** the lead commits `QuestionHeld` and `QuestionMovesChanged`, the store's question holds the hold's words and `east/ops`, keeps its own words `lost`, and takes `retry` and `drop`; once the hold lapsed it takes `retry`, `hold` and `drop` again and keeps the hold's words; and status and the store agree at each step
+
 ### Requirement: A question's id is made once and kept
 
 Each question SHALL hold an id, a UUID version 7 of the time flume first read it and ten bytes of a digest of the place's id and the question's key, and `asked_at`, that time. The lead SHALL take the id and time that the store holds for a question's key, and SHALL make them only for a key that the store lacks (`a-rail-item-is-ordered-by-its-questions-time-ordered-id`).
 
-#### Scenario: Asked again as its moves change
+#### Scenario: Kept as its moves change
 
 - **WHEN** the core's unit test `a_questions_id_is_kept_as_its_moves_change` has the lead commit a stop-short's question, answers the stop-short, has the lead commit again, and then brings the store into line from a core built afresh
-- **THEN** each `QuestionAsked` holds one id, a UUID version 7 whose time is the end's reading, and one `asked_at`, and the core built afresh commits nothing
+- **THEN** the one `QuestionAsked` holds an id, a UUID version 7 whose time is the end's reading; the second run commits `QuestionAnswered` and `QuestionMovesChanged` by that id and asks no question again; and the core built afresh commits nothing
 
-### Requirement: A move's answer and a question's id are held against the store
+### Requirement: A move's answer and a question's later acts are held against the store
 
-The store SHALL take one answer of each move: a `MoveAnswered` of a move it holds answered SHALL commit nothing, and one of a move it does not hold SHALL be refused, naming the move. A `QuestionAsked` of a key it holds under another id, or whose id it holds of another question, SHALL be refused, naming the question. A refusal SHALL take nothing of its batch.
+The store SHALL take one answer of each move, and refuse one of a move it does not hold. It SHALL take a question once by its key: a `QuestionAsked` of a key held under its id SHALL commit nothing, and one under another id, or whose id is another question's, SHALL be refused. It SHALL refuse a `QuestionAnswered`, `QuestionHeld` or `QuestionMovesChanged` of a question it does not hold. A refusal SHALL take nothing of its batch.
 
 #### Scenario: A move answered twice and an answer of no move
 
@@ -86,3 +95,8 @@ The store SHALL take one answer of each move: a `MoveAnswered` of a move it hold
 
 - **WHEN** the drive store scenario commits a place's launch and a `QuestionAsked` of a key, then a `QuestionAsked` of that key under another id, and then one of another key under the first id
 - **THEN** each of the last two commits is refused, naming the question, and the store gives the one question under its first id
+
+#### Scenario: A question's later acts
+
+- **WHEN** the test `each_later_act_on_a_question_is_its_own_event` holds a hold, an answer and a change of moves of a question asked, then the same again, a later hold, and each of the three of a question not asked, against the guard
+- **THEN** the first three are taken, the same again commit nothing, the later hold replaces the first, and each of a question not asked is refused, naming the question
