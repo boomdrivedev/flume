@@ -36,7 +36,7 @@ For each place that the store holds, flume host SHALL commit one event for each 
 
 ### Requirement: A place's questions and their answers are kept
 
-Each move that a live place waits on its caller for SHALL be one question in the store, a lost agent among them: a stop-short that needs an answer by its end's key, a decision by its id, and any other wait by `wait/<why>/<target>/<since>`, its reason as status writes it, its stage or `submission`, and when flume first read it, in seconds. A stall SHALL ask none of its own. Each answer flume took SHALL be kept with its question, with who gave it (`a-persons-decision-is-kept-by-the-tool-that-asks`).
+Each move a live place waits on its caller for SHALL be one question in the store, a lost agent among them: a stop-short that needs an answer by its end's key, a decision by its id, and any other wait by `wait/<why>/<target>/<since>`, its reason as status writes it, its stage or `submission`, and when flume first read it, in seconds. A stall SHALL ask none of its own. Each answer flume took SHALL be kept with its question, with who gave it (`a-persons-decision-is-kept-by-the-tool-that-asks`).
 
 #### Scenario: A stop-short asked and answered
 
