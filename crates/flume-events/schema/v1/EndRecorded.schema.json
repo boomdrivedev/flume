@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "An end of a place, by its key: of a stage, of a submission, a stall or the work's end, with its stage and start where it has them, its word, and when flume read it.",
-  "x-permission": "fw.host.report",
+  "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
   "required": ["place", "lease", "key", "of", "stage", "start", "word", "read_at"],

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The answer that flume took for a question: its words, who gave it and when.",
-  "x-permission": "fw.host.report",
+  "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
   "required": ["place", "lease", "question", "words", "by", "at"],

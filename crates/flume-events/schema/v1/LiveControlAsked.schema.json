@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "A live control, by its id: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.",
-  "x-permission": "fw.hosts.manage",
+  "x-permission": "boomdrive.hosts.manage",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "control", "at"],

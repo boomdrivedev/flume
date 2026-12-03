@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "A place's phase changed: making, live, over, gone or tidied, with why its work is over, where it is, and the commit that landed.",
-  "x-permission": "fw.host.report",
+  "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
   "required": ["place", "lease", "phase", "commit", "at"],
