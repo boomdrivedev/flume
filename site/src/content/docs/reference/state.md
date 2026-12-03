@@ -102,39 +102,55 @@ of a statechart place its id, `<region>#<n>`. Any other wait has the key
 `wait/<why>/<target>/<since>`: its reason as status writes it, the stage
 it names or `submission`, and when flume first read it, in seconds. So a
 lost agent is `wait/lost/code/1764494400`. A stall is its wait's
-question, and asks none of its own. A question's words are the
+question, and asks none of its own, and a hold on the wait is a hold on
+its question. A question's words are the
 stop-short's or the decision's. For any other wait, they are the word
 the place's line gives its reason, then `: ` and the wait's own words,
 as `held: waiting on the schema card`.
 
 Each question holds `id`, a UUID version 7 of the time flume first read
 it, and `asked_at`, that time. flume makes them once for a key, and
-keeps the store's for it after. It holds `moves`, the moves it takes
-now, of `answer`, `retry`, `hold` and `drop`. A stop-short the place
-waits on takes all four. A decision takes `answer`, `hold` and `drop`
-while the place waits on it, and `answer` and `drop` otherwise. A lost
-agent takes `retry`, `hold` and `drop`, and a stage on hold `retry` and
-`drop`. A question that is answered, whose wait moved on, or whose
-place's work is over takes none: flume host asks it again with no move.
+keeps the store's for it after. flume host commits `QuestionAsked` once
+for each question, with `moves`, the moves it takes when asked, of
+`answer`, `retry`, `hold` and `drop`. Each later act on a question is an
+event of its own, which names the question by its `id` and repeats none
+of its words. `QuestionMovesChanged` holds the moves it takes from then
+on. `QuestionHeld` holds a hold on the wait: its `words` and `by`, the
+member whose move held it or the recipient that `flume hold --waiting`
+acted as. `QuestionAnswered` holds the answer flume took.
+
+A stop-short the place waits on takes all four moves. A decision takes
+`answer`, `hold` and `drop` while the place waits on it, and `answer`
+and `drop` otherwise. A lost agent takes `retry`, `hold` and `drop`, and
+a stage on hold `retry` and `drop`. While a hold on the wait stands, the
+question it waits on takes no `hold`; once the hold lapses, it takes
+one again. A question that is answered, whose wait moved on, or whose
+place's work is over takes none.
 
 A member of the drive moves a question by `MoveMade`: its `id`, its
 place, the question's `id`, the `move`, its `words` and `by`, the
 member. flume host follows the moves with no answer in its store, and
-does each once, in order of its id, only while the question takes the
-move. It runs the act that its own command runs: an `answer` as `flume
-retry --answers` for a stop-short or as `flume answer` for a decision,
-each given by the member, a `retry` as `flume retry`, a `hold` as `flume
-hold --waiting`, and a `drop` as `flume drop`. Then it answers the move
-once, `MoveAnswered`: `done`, the reason in `words` where it did not do
-it, the host's id as its `host.toml` names it, and `at`. The act records
-the move's id in the place's document, `done_moves`, in the write that
-records what the act did. So a move done is answered done after a
-restart too. The record goes once the store holds the answer, and a
-tidy keeps the document while it holds one. The tables `questions` and
-`moves` hold them.
+does each once, in order of its id. It runs the act that its own command
+runs: an `answer` as `flume retry --answers` for a stop-short or as
+`flume answer` for a decision, each given by the member, a `retry` as
+`flume retry`, a `hold` as `flume hold --waiting`, and a `drop` as
+`flume drop`. The act claims the move in its own write of the place's
+document, `done_moves`, before it changes anything else, and only while
+the question takes the move as that write reads it. Then flume host
+brings the move's place into line, and answers the move once,
+`MoveAnswered`: `done`, `words`, the host's id for the store's drive, as
+the attachment of the account that holds the drive names it, and `at`.
+The claim decides the answer. A move the act claimed is done, and where
+the act refused after its claim, its words say so and stay with the
+claim, so a move is answered alike after a restart. A move the act did
+not claim is not done, with the reason. A claim goes once the store
+holds its move's answer. A tidy keeps the document of a place that
+holds one, as it keeps one for its pending ends. The tables `questions`
+and `moves` hold them.
 
-A place's held document holds the rest of the place, and none of what
-the store holds. It holds no name, branch, base or repository, no
+A place's held document holds the rest of the place. Of what the store
+holds, it holds only the members' moves it claimed and whose answers the
+store does not yet hold. It holds no name, branch, base or repository, no
 spelling of its kind's identity and no launch time. Nor does it say why
 its work is over, or the commit that landed. It holds no count of a
 stage's starts, and no outcome or time of an end of a run: it names
