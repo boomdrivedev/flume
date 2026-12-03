@@ -306,21 +306,24 @@ fn a_run_and_an_end_committed_twice<H: DriveStoreHarness>(harness: &H) -> Outcom
 fn a_run_or_an_end_out_of_turn<H: DriveStoreHarness>(harness: &H) -> Outcome {
     let store = harness.seam();
     let launched = place(PLACE, "fix/store-drives");
-    store.commit(&[launched.launched_event()])?;
+    let one_run = run(launched.clone(), RUN, &[]);
+    let mut events = vec![launched.launched_event()];
+    events.extend(runs_of(&one_run));
+    store.commit(&events)?;
     let other = place(OTHER, "fix/other");
-    // Run 2 of a stage that holds no run.
-    let mut skipped = run(launched.clone(), RUN, &[]);
-    skipped.stages[0].runs[0].run = 2;
+    // Run 3 of a stage whose last run is 1.
+    let mut skipped = run(launched.clone(), SECOND, &[]);
+    skipped.stages[0].runs[0].run = 3;
     let refused = store
         .commit(&[other.launched_event(), runs_of(&skipped)[0].clone()])
         .err()
         .ok_or("a run skipped was taken")?;
     ensure!(
-        refused.contains(PLACE) && refused.contains("code") && refused.contains("run 2"),
+        refused.contains(PLACE) && refused.contains("code") && refused.contains("run 3"),
         "the refusal names not the place, the stage and the run: {refused}"
     );
     // An end of a run the store does not hold.
-    let unstarted = run(launched.clone(), SECOND, &["delivered"]);
+    let unstarted = run(launched, SECOND, &["delivered"]);
     let refused = store
         .commit(&[other.launched_event(), runs_of(&unstarted)[1].clone()])
         .err()
@@ -331,8 +334,8 @@ fn a_run_or_an_end_out_of_turn<H: DriveStoreHarness>(harness: &H) -> Outcome {
     );
     ensure_eq!(
         places(&*store)?,
-        vec![launched],
-        "the places once the run and the end are refused"
+        vec![one_run],
+        "the places once the run and the end are refused: the stage with its one run"
     );
     Ok(())
 }
