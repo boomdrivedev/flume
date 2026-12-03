@@ -6,7 +6,6 @@
 //! store. A place's launch and its end are committed by the acts that make
 //! them, never by the lead (each-event-of-a-place-holds-its-own-facts).
 
-use crate::PlaceStatus;
 use flume_seams::*;
 use std::collections::BTreeMap;
 
@@ -50,7 +49,7 @@ pub fn kind_identity(place: &PlaceRecord) -> String {
 /// commit that landed, for a phase that is over, gone or tidied; none for
 /// one that is making or live. A phase holds no time of its end, so the
 /// end's time is blank (each-place-is-a-state-machine-built-from-its-events).
-fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
+pub fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
     let over = match phase {
         Phase::Making { .. } | Phase::Live => return None,
         Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } => over,
@@ -67,7 +66,7 @@ fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
 }
 
 /// An end's facts, by its key as callers name it.
-fn end_facts(end: &EndHeld) -> EndFacts {
+pub fn end_facts(end: &EndHeld) -> EndFacts {
     let (of, stage, start, word) = match &end.of {
         EndOf::Stage {
             stage,
@@ -101,7 +100,7 @@ fn end_facts(end: &EndHeld) -> EndFacts {
 
 /// The question of a stop-short that needs an answer, by its end's key,
 /// with the answer flume took for it; none for every other end.
-fn stop_short_question(end: &EndHeld) -> Option<QuestionFacts> {
+pub fn stop_short_question(end: &EndHeld) -> Option<QuestionFacts> {
     let EndOf::Stage {
         stage,
         state: StageState::EndedShort,
@@ -142,7 +141,7 @@ fn decision_words(decision: &DecisionHeld) -> String {
 /// waits on an answer, by the id its answer will take. A decision standing
 /// whose answer is given and not yet applied is the question of that
 /// answer, its words the decision's (a-persons-decision-is-kept-by-the-tool-that-asks).
-fn decision_questions(
+pub fn decision_questions(
     decisions: &[DecisionHeld],
     answers: &[AnswerGiven],
     applied: &dyn Fn(&AnswerGiven) -> bool,
@@ -258,7 +257,7 @@ pub fn ended_of(
 
 /// Each of `items` once by its key, the first of each, in order of the
 /// keys, as the store keeps a place's questions and its ends.
-fn by_key<T>(items: Vec<T>, key: impl Fn(&T) -> &String) -> Vec<T> {
+pub fn by_key<T>(items: Vec<T>, key: impl Fn(&T) -> &String) -> Vec<T> {
     let mut kept: BTreeMap<String, T> = BTreeMap::new();
     for item in items {
         kept.entry(key(&item).clone()).or_insert(item);
@@ -350,89 +349,6 @@ fn facts_between(from: &PlaceFacts, to: &PlaceFacts) -> Vec<Event> {
         }
     }
     events
-}
-
-/// What status gives of a place, read for the store: the facts its
-/// answer gives of the place, by its `store_id`, so a reader of `flume
-/// status` and of the store can hold the two alike; none for a place
-/// status gives no `store_id`. Status gives no time for most of them, so
-/// those stay blank here and out of [`agreeing`]
-/// (a-place-is-named-in-flumes-store-by-its-trace).
-pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
-    let id = status.store_id.as_ref()?;
-    let launch = LaunchFacts {
-        name: status.name.clone(),
-        kind: status
-            .identity
-            .clone()
-            .unwrap_or_else(|| status.kind.clone()),
-        repository: status.address.clone(),
-        branch: status.branch.clone(),
-        base: status.base.clone(),
-        at: String::new(),
-    };
-    let mut facts = PlaceFacts::launched(id, None, launch);
-    facts.ended = ended_of_phase(&status.phase);
-    facts.stages = status
-        .stages
-        .iter()
-        .map(|stage| StageFacts {
-            name: stage.name.clone(),
-            state: stage.state.word().to_string(),
-            starts: i64::from(stage.starts),
-            since: None,
-        })
-        .collect();
-    let mut questions: Vec<QuestionFacts> = status
-        .ends
-        .iter()
-        .filter_map(|end| stop_short_question(&end.end))
-        .collect();
-    if let Some(chart) = &status.statechart {
-        let answers: Vec<AnswerGiven> = chart
-            .answers
-            .iter()
-            .map(|answer| answer.given.clone())
-            .collect();
-        let applied = |given: &AnswerGiven| {
-            chart
-                .answers
-                .iter()
-                .any(|answer| answer.given.id == given.id && answer.applied)
-        };
-        questions.extend(decision_questions(&chart.decisions, &answers, &applied));
-    }
-    facts.questions = by_key(questions, |question| &question.key);
-    facts.ends = by_key(
-        status.ends.iter().map(|end| end_facts(&end.end)).collect(),
-        |end| &end.key,
-    );
-    Some(facts)
-}
-
-/// The facts of a place that status and the store hold alike: every fact
-/// but its times, which status does not give
-/// (a-place-is-named-in-flumes-store-by-its-trace).
-pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
-    let mut facts = facts.clone();
-    facts.launch.at.clear();
-    if let Some(ended) = &mut facts.ended {
-        ended.at.clear();
-    }
-    for stage in &mut facts.stages {
-        stage.since = None;
-    }
-    for answer in facts
-        .questions
-        .iter_mut()
-        .filter_map(|question| question.answer.as_mut())
-    {
-        answer.at.clear();
-    }
-    for end in &mut facts.ends {
-        end.read_at.clear();
-    }
-    facts
 }
 
 /// One run bringing flume's store of a drive into line: each commit it

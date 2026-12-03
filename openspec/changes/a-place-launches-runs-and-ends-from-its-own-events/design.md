@@ -94,7 +94,7 @@ Each commit runs inside the act's read-decide-write. A write that finds the vers
 
 ### 7. The lead brings stages, questions and ends into line
 
-`events_between` makes events only for a place that both the store and the held state give: one `StageChanged` for each stage that differs, and the questions, answers and ends as now. It makes no `PlaceLaunched`, no phase and no removal, and nothing for a place on one side only. `takes_back` goes, since no event takes a fact back now. `held_places` follows the document whose phase is furthest on, read from the held state. `facts_of_held` and `facts_of_status` give the new launch and end, and `agreeing` clears their times, so status and the store still agree.
+`events_between` makes events only for a place that both the store and the held state give: one `StageChanged` for each stage that differs, and the questions, answers and ends as now. It makes no `PlaceLaunched`, no phase and no removal, and nothing for a place on one side only. `takes_back` goes, since no event takes a fact back now. `held_places` follows the document whose phase is furthest on, read from the held state. `facts_of_held` gives the new launch and end. The conformance suite's `facts_of_status` gives them from status, and its `agreeing` clears their times, so its scenarios and the walkthroughs hold status and the store alike; only tests read them, so the core's library holds neither.
 
 ### 8. The tests
 

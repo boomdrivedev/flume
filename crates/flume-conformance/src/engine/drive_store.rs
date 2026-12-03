@@ -9,8 +9,8 @@
 
 use super::world::{kind, launch, launched, refused, stage, World, CALLER, REPOSITORY};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::drive::{agreeing, facts_of_status, held_places};
-use flume_core::{Answer, Answering, Retry};
+use flume_core::drive::{self, held_places};
+use flume_core::{Answer, Answering, PlaceStatus, Retry};
 use flume_fakes::{FakeDriveStore, Plan};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
@@ -145,6 +145,97 @@ fn kept(engine: &flume_core::Engine) -> Result<Vec<Vec<Event>>, String> {
 /// The names of the events committed, in order.
 fn names(committed: &[Vec<Event>]) -> Vec<&'static str> {
     committed.iter().flatten().map(Event::name).collect()
+}
+
+/// What status gives of a place, read for the store: the facts its
+/// answer gives of the place, by its `store_id`, so a reader of `flume
+/// status` and of the store can hold the two alike; none for a place
+/// status gives no `store_id`. Status gives no time for most of them, so
+/// those stay blank here and out of [`agreeing`]
+/// (a-place-is-named-in-flumes-store-by-its-trace).
+pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
+    let id = status.store_id.as_ref()?;
+    let launch = LaunchFacts {
+        name: status.name.clone(),
+        kind: status
+            .identity
+            .clone()
+            .unwrap_or_else(|| status.kind.clone()),
+        repository: status.address.clone(),
+        branch: status.branch.clone(),
+        base: status.base.clone(),
+        at: String::new(),
+    };
+    let mut facts = PlaceFacts::launched(id, None, launch);
+    facts.ended = drive::ended_of_phase(&status.phase);
+    facts.stages = status
+        .stages
+        .iter()
+        .map(|stage| StageFacts {
+            name: stage.name.clone(),
+            state: stage.state.word().to_string(),
+            starts: i64::from(stage.starts),
+            since: None,
+        })
+        .collect();
+    let mut questions: Vec<QuestionFacts> = status
+        .ends
+        .iter()
+        .filter_map(|end| drive::stop_short_question(&end.end))
+        .collect();
+    if let Some(chart) = &status.statechart {
+        let answers: Vec<AnswerGiven> = chart
+            .answers
+            .iter()
+            .map(|answer| answer.given.clone())
+            .collect();
+        let applied = |given: &AnswerGiven| {
+            chart
+                .answers
+                .iter()
+                .any(|answer| answer.given.id == given.id && answer.applied)
+        };
+        questions.extend(drive::decision_questions(
+            &chart.decisions,
+            &answers,
+            &applied,
+        ));
+    }
+    facts.questions = drive::by_key(questions, |question| &question.key);
+    facts.ends = drive::by_key(
+        status
+            .ends
+            .iter()
+            .map(|end| drive::end_facts(&end.end))
+            .collect(),
+        |end| &end.key,
+    );
+    Some(facts)
+}
+
+/// The facts of a place that status and the store hold alike: every fact
+/// but its times, which status does not give
+/// (a-place-is-named-in-flumes-store-by-its-trace).
+pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
+    let mut facts = facts.clone();
+    facts.launch.at.clear();
+    if let Some(ended) = &mut facts.ended {
+        ended.at.clear();
+    }
+    for stage in &mut facts.stages {
+        stage.since = None;
+    }
+    for answer in facts
+        .questions
+        .iter_mut()
+        .filter_map(|question| question.answer.as_mut())
+    {
+        answer.at.clear();
+    }
+    for end in &mut facts.ends {
+        end.read_at.clear();
+    }
+    facts
 }
 
 /// Every place status gives, read for the store: of two documents with

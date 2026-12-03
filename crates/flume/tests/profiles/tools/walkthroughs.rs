@@ -1131,7 +1131,8 @@ fn repository_id(host: &Walk) -> String {
 /// The store keeps a place once its document goes, which status gives no
 /// longer.
 fn store_and_status(walk: &Walk) -> (Vec<flume_seams::PlaceFacts>, Vec<flume_seams::PlaceFacts>) {
-    use flume_core::drive::{agreeing, facts_of_status, held_places};
+    use flume_conformance::engine::drive_store::{agreeing, facts_of_status};
+    use flume_core::drive::held_places;
     let store = |walk: &Walk| -> Vec<flume_seams::PlaceFacts> {
         let document = walk.flume(&["store"]);
         assert_eq!(document["store"], "flume_local", "{document}");
