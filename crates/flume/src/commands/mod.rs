@@ -572,6 +572,11 @@ struct LaunchArgs {
     /// where none is named (147).
     #[arg(long)]
     intent: Option<String>,
+    /// The drive whose store holds the place, by its id: the place takes
+    /// it where an attachment of the host names it, and the host's own
+    /// drive, `local`, otherwise.
+    #[arg(long)]
+    drive: Option<String>,
 }
 
 /// What a command prints, where, and its exit status.
@@ -1190,6 +1195,18 @@ fn launch_of(args: &LaunchArgs, env: &Env<'_>, given: Option<&Path>) -> Result<L
         Some(base) => base.clone(),
         None => place::default_base(&repository)?,
     };
+    launch_at(args, env, repository, base)
+}
+
+/// The launch the words give, of `repository` on `base`. The drive it
+/// names is passed to the core as given: the binary chooses none
+/// (a-places-drive-is-the-one-its-launch-names).
+fn launch_at(
+    args: &LaunchArgs,
+    env: &Env<'_>,
+    repository: String,
+    base: String,
+) -> Result<Launch, String> {
     let brief = match (&args.brief, &args.brief_file) {
         (Some(brief), _) => Some(brief.clone()),
         (None, Some(file)) => Some(
@@ -1244,7 +1261,7 @@ fn launch_of(args: &LaunchArgs, env: &Env<'_>, given: Option<&Path>) -> Result<L
         from_place: env(PLACE)
             .filter(|place| !place.is_empty())
             .map(PlaceId::new),
-        drive: None,
+        drive: args.drive.clone(),
     })
 }
 
@@ -1278,6 +1295,28 @@ pub fn quiet(core: &Engine, place: &PlaceId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// command-line's "A drive named on the command line": the launch the
+    /// core is given names the drive `--drive` gives, and none with no
+    /// `--drive`.
+    #[test]
+    fn launch_passes_its_drive_to_the_core() {
+        use clap::Parser;
+        let launched = |words: &[&str]| {
+            let cli = Cli::try_parse_from(words).expect("the words parse");
+            let Command::Launch(args) = &cli.command else {
+                panic!("not a launch: {words:?}");
+            };
+            launch_at(args, &|_| None, "/r".into(), "main".into()).expect("a launch")
+        };
+        let named = launched(&[
+            "flume", "launch", "--kind", "fix", "--name", "one", "--drive", "drv-a",
+        ]);
+        assert_eq!(named.drive.as_deref(), Some("drv-a"));
+        assert_eq!((named.kind.as_str(), named.name.as_str()), ("fix", "one"));
+        let none = launched(&["flume", "launch", "--kind", "fix", "--name", "one"]);
+        assert_eq!(none.drive, None);
+    }
 
     #[test]
     fn words_that_are_no_command_are_for_the_error_stream() {

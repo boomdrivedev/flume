@@ -85,7 +85,8 @@ fn tools() -> Value {
                     "stall_after": text("How long the place waits on its caller before it is said stalled."),
                     "agent": texts("Each agent setting, as `[<stage>.]<field>=<value>`."),
                     "stream": text("The stream the place runs in."),
-                    "intent": text("The intent the place serves.")
+                    "intent": text("The intent the place serves."),
+                    "drive": text("The drive whose store holds the place, by its id; the host's own, `local`, where no attachment of the host names it.")
                 },
                 "required": ["kind", "name"],
                 "additionalProperties": false
@@ -164,6 +165,7 @@ fn words(name: &str, arguments: &Value) -> Option<Vec<String>> {
                 ("stall_after", "stall-after"),
                 ("stream", "stream"),
                 ("intent", "intent"),
+                ("drive", "drive"),
             ] {
                 flag(&mut words, key, long);
             }
@@ -414,5 +416,33 @@ mod tests {
             )
         );
         assert_eq!(words("status", &json!({})), None);
+    }
+
+    /// command-line's "A drive named over MCP": the `launch` tool's input
+    /// takes `drive`, a string, which the tool turns into `--drive`.
+    #[test]
+    fn the_launch_tools_input_takes_a_drive() {
+        let tools = tools();
+        let launch = tools
+            .as_array()
+            .expect("the tools")
+            .iter()
+            .find(|tool| tool["name"] == "launch")
+            .expect("the launch tool");
+        assert_eq!(
+            launch["inputSchema"]["properties"]["drive"]["type"],
+            "string"
+        );
+        assert_eq!(
+            words(
+                "launch",
+                &json!({"kind": "fix", "name": "one", "drive": "drv-a"})
+            ),
+            Some(
+                ["launch", "--kind", "fix", "--name", "one", "--drive", "drv-a"]
+                    .map(str::to_string)
+                    .to_vec()
+            )
+        );
     }
 }
