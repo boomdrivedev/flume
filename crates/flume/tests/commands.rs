@@ -1830,6 +1830,18 @@ fn host_attach_refuses_a_host_toml_a_person_wrote() {
     assert_eq!(std::fs::read_to_string(&file).expect("host.toml"), written);
 }
 
+/// The store of the drive `local` in the document `flume store --json`
+/// prints, which holds every store of the host, each with its drive.
+fn local_store(document: &Value) -> Value {
+    let store = document["stores"]
+        .as_array()
+        .and_then(|stores| stores.iter().find(|store| store["drive"] == "local"))
+        .unwrap_or_else(|| panic!("no store of the drive local in {document}"))
+        .clone();
+    assert_eq!(store["store"], json!("flume_local"), "{document}");
+    store
+}
+
 #[test]
 fn store_asks_flume_host() {
     // The command-line spec's "Asked through the resident": a place
@@ -1856,7 +1868,13 @@ fn store_asks_flume_host() {
         .to_string();
     let store = host.flume(&repository.dir, &["store", "--json"], &[]);
     assert_eq!(store.code, 0, "{}", store.text);
-    let document = store.json();
+    let stores = store.json();
+    assert_eq!(
+        stores["stores"].as_array().map(Vec::len),
+        Some(1),
+        "a host that is not attached serves local alone: {stores}"
+    );
+    let document = local_store(&stores);
     assert_eq!(document["store"], json!("flume_local"), "{document}");
     let places = document["places"].as_array().expect("the store's places");
     assert_eq!(places.len(), 1, "{document}");
@@ -1885,7 +1903,7 @@ fn store_asks_flume_host() {
     // Without --json, the same document.
     let person = host.flume(&repository.dir, &["store"], &[]);
     assert_eq!(person.code, 0, "{}", person.text);
-    assert_eq!(person.json(), document);
+    assert_eq!(person.json(), stores);
     assert!(
         host.state().join("stores/flume_local").is_dir(),
         "flume host keeps no store's folder"
@@ -1931,7 +1949,7 @@ fn a_place_launches_and_ends_from_its_own_events() {
     // The code stage started: its run 1 under an id of version 7.
     let stored = host.flume(dir, &["store", "--json"], &[]);
     assert_eq!(stored.code, 0, "{}", stored.text);
-    let stored = stored.json();
+    let stored = local_store(&stored.json());
     let code = &stored["places"][0]["stages"][0];
     assert_eq!(
         (&code["name"], &code["runs"][0]["run"]),
@@ -1954,7 +1972,7 @@ fn a_place_launches_and_ends_from_its_own_events() {
         .as_str()
         .expect("code's state")
         .replace('_', "-");
-    let stored = host.flume(dir, &["store", "--json"], &[]).json();
+    let stored = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
     let ends = &stored["places"][0]["stages"][0]["runs"][0]["ends"];
     assert_eq!(
         (&ends[0]["end"], &ends[0]["outcome"], &ends[1]),
@@ -1971,7 +1989,7 @@ fn a_place_launches_and_ends_from_its_own_events() {
     assert_eq!(dropped.code, 0, "{}", dropped.text);
     let store = host.flume(dir, &["store", "--json"], &[]);
     assert_eq!(store.code, 0, "{}", store.text);
-    let document = store.json();
+    let document = local_store(&store.json());
     let places = document["places"].as_array().expect("the store's places");
     assert_eq!(places.len(), 1, "{document}");
     let launch = &places[0]["launch"];
@@ -2131,7 +2149,7 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
     let key = "stage/code/1/ended-short";
     let stored = host.flume(dir, &["store", "--json"], &[]);
     assert_eq!(stored.code, 0, "{}", stored.text);
-    let stored = stored.json();
+    let stored = local_store(&stored.json());
     let questions = stored["places"][0]["questions"]
         .as_array()
         .cloned()
@@ -2170,7 +2188,7 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
     // and its lead does the moves in the run that change calls for before
     // it answers the read that follows, whose own run does no move; the
     // resident's unit proves the wake on the moves that a sync brings.
-    let answered = host.flume(dir, &["store", "--json"], &[]).json();
+    let answered = local_store(&host.flume(dir, &["store", "--json"], &[]).json());
     assert!(
         !answered["places"][0]["moves"][0]["answer"].is_null(),
         "flume host answered no move: {answered}"
