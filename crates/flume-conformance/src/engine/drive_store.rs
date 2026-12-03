@@ -26,9 +26,29 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_launch_reaches_the_store,
         },
         Scenario {
-            name: "drive store: places of two repositories go to the host's one drive, flume_local",
+            name: "drive store: places of two repositories, one naming a drive, go to the host's one drive, flume_local, on a host whose attachments name no drive",
             cites: &["56", "102"],
             run: two_repositories_one_store,
+        },
+        Scenario {
+            name: "drive store: a place of an attached drive and a place of none each go with their runs to the store of their own drive alone",
+            cites: &["7", "30", "102"],
+            run: two_places_of_two_drives,
+        },
+        Scenario {
+            name: "drive store: the drop of a place of an attached drive commits its PlaceEnded in that drive's store alone",
+            cites: &["52", "63", "102"],
+            run: an_end_goes_to_its_places_drive,
+        },
+        Scenario {
+            name: "drive store: status joins a place of an attached drive and a place of local each with its launch from the store of its own drive",
+            cites: &["56", "102"],
+            run: status_joins_each_place_with_its_own_store,
+        },
+        Scenario {
+            name: "drive store: a stop-short of a place of an attached drive and of a place of local is each a question in the store of its own place's drive",
+            cites: &["42", "103"],
+            run: each_drives_places,
         },
         Scenario {
             name: "drive store: a place whose document is removed is kept in the store, and the lead commits nothing of it",
@@ -223,16 +243,28 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// The core brings the world's store into line, as a command's engine
-/// does: each commit it made, or the words of each refusal.
+/// The core brings each of the world's stores into line, as flume host's
+/// lead does, in order of its drive's id: each commit it made, or the
+/// words of each refusal.
 fn keep(world: &World) -> Result<Vec<Vec<Event>>, String> {
-    kept(&world.engine())
+    let engine = world.engine();
+    let mut committed = vec![];
+    for drive in world.drives.drives()? {
+        committed.extend(kept_of(&engine, &drive)?);
+    }
+    Ok(committed)
 }
 
-/// `engine` brings its store into line: each commit it made, or the words
-/// of each refusal.
+/// `engine` brings its store of `local` into line: each commit it made, or
+/// the words of each refusal.
 fn kept(engine: &flume_core::Engine) -> Result<Vec<Vec<Event>>, String> {
-    let kept = engine.keep_drive(LOCAL_DRIVE)?;
+    kept_of(engine, LOCAL_DRIVE)
+}
+
+/// `engine` brings its store of `drive` into line: each commit it made,
+/// or the words of each refusal.
+fn kept_of(engine: &flume_core::Engine, drive: &str) -> Result<Vec<Vec<Event>>, String> {
+    let kept = engine.keep_drive(drive)?;
     if kept.refused.is_empty() {
         Ok(kept.committed)
     } else {
@@ -251,9 +283,11 @@ fn names(committed: &[Vec<Event>]) -> Vec<&'static str> {
 /// for each of its starts, and each run's ends from status's ends of its
 /// stage and start whose state ends a run, in order; none for a place
 /// status gives no `store_id`. Status gives no time and no run's id, so
-/// those stay blank here and out of [`agreeing`]
-/// (a-place-is-named-in-flumes-store-by-its-trace).
-pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
+/// those stay blank here and out of [`agreeing`]. The facts come with the
+/// drive status gives the place, whose store holds it
+/// (a-place-is-named-in-flumes-store-by-its-trace,
+/// a-places-drive-is-the-one-its-launch-names).
+pub fn facts_of_status(status: &PlaceStatus) -> Option<(String, PlaceFacts)> {
     let id = status.store_id.as_ref()?;
     let launch = LaunchFacts {
         name: status.name.clone(),
@@ -379,7 +413,7 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
         .map(|question| question.facts)
         .collect();
     facts.questions = drive::by_key(questions, |question| &question.key);
-    Some(facts)
+    Some((status.drive.clone(), facts))
 }
 
 /// The facts of a place that status and the store hold alike: every fact
@@ -460,36 +494,52 @@ pub fn agreeing_with(stored: &PlaceFacts, status: &PlaceFacts) -> PlaceFacts {
     agreeing(&stored)
 }
 
-/// Every place status gives, read for the store: of two documents with
-/// one id, the one furthest on, as the store follows it.
-fn status_places(world: &World) -> Result<Vec<PlaceFacts>, String> {
+/// Every place status gives, read for the store, each with its drive: of
+/// two documents with one id, the one furthest on, as the store follows
+/// it.
+fn status_places(world: &World) -> Result<Vec<(String, PlaceFacts)>, String> {
     let Answer::Status { places, .. } = world.engine().status(None) else {
         return Err("status answered otherwise".into());
     };
-    Ok(held_places(
-        places
-            .iter()
-            .filter_map(|place| Some((&place.phase, facts_of_status(place)?))),
+    let read: Vec<(&Phase, (String, PlaceFacts))> = places
+        .iter()
+        .filter_map(|place| Some((&place.phase, facts_of_status(place)?)))
+        .collect();
+    let drives: std::collections::BTreeMap<String, String> = read
+        .iter()
+        .map(|(_, (drive, facts))| (facts.id.clone(), drive.clone()))
+        .collect();
+    Ok(
+        held_places(read.into_iter().map(|(phase, (_, facts))| (phase, facts)))
+            .into_values()
+            .map(|facts| (drives[&facts.id].clone(), facts))
+            .collect(),
     )
-    .into_values()
-    .collect())
 }
 
-/// The store brought into line, then held to give each place status gives
-/// with the same facts, and to hold every place status gives.
+/// Each store brought into line, then held to give each place status gives
+/// with the same facts, in the store of the drive status gives it, and to
+/// hold every place status gives.
 fn kept_and_agreeing(world: &World, step: &str) -> Outcome {
     keep(world).map_err(|why| format!("{step}: {why}"))?;
     let given = status_places(world)?;
-    let status: Vec<PlaceFacts> = given.iter().map(agreeing).collect();
-    let store: Vec<PlaceFacts> = world
-        .drive
-        .places()?
+    let mut status: Vec<(String, PlaceFacts)> = given
         .iter()
-        .filter_map(|place| {
-            let held = given.iter().find(|held| held.id == place.id)?;
-            Some(agreeing_with(place, held))
-        })
+        .map(|(drive, facts)| (drive.clone(), agreeing(facts)))
         .collect();
+    status.sort_by(|a, b| (&a.0, &a.1.id).cmp(&(&b.0, &b.1.id)));
+    let mut store: Vec<(String, PlaceFacts)> = vec![];
+    for (drive, open) in world.drives.open_stores() {
+        for place in open.places()? {
+            let Some((_, held)) = given
+                .iter()
+                .find(|(of, held)| *of == drive && held.id == place.id)
+            else {
+                continue;
+            };
+            store.push((drive.clone(), agreeing_with(&place, held)));
+        }
+    }
     ensure_eq!(
         store,
         status,
@@ -606,18 +656,27 @@ fn a_launch_reaches_the_store(_: &()) -> Outcome {
     Ok(())
 }
 
+/// drive-stores' "Every place in one store": the second launch names a
+/// drive that no attachment names, whose store's folder stands.
 fn two_repositories_one_store(_: &()) -> Outcome {
     const SECOND: &str = "/second";
     let world = World::new();
+    let unattached = world.drives.open("drv-a");
     world.git.init(SECOND, "main");
     world.kinds.set_kinds(REPOSITORY, vec![work()]);
     world.kinds.set_kinds(SECOND, vec![work()]);
     launched(&world.engine.launch(&launch("work", "one", Some("x"))))?;
     let mut second = launch("work", "two", Some("x"));
     second.repository = SECOND.into();
+    second.drive = Some("drv-a".into());
     launched(&world.engine.launch(&second))?;
     kept_and_agreeing(&world, "after two launches")?;
     ensure_eq!(world.drive.id(), "flume_local", "the store's id");
+    ensure_eq!(
+        unattached.commits().len(),
+        0,
+        "the commits asked of drv-a's store"
+    );
     let mut names: Vec<String> = world
         .drive
         .places()?
@@ -642,6 +701,7 @@ fn a_removed_place(_: &()) -> Outcome {
         .ok_or("the place holds no state")?;
     let gone = facts_of_status(&world.status(&id)?)
         .ok_or("status gives the place no store_id")?
+        .1
         .id;
     ensure!(
         matches!(
@@ -811,7 +871,16 @@ const ASKED: &str = "Which base does this fix land on?";
 /// The fix `name` launched, its code stage begun and stopped short
 /// needing an answer, settled.
 fn fix_asking(world: &World, name: &str) -> Result<PlaceId, String> {
-    launched(&world.engine.launch(&launch("fix", name, Some("x"))))?;
+    fix_asking_in(world, name, None)
+}
+
+/// [`fix_asking`] of a fix whose launch names `drive`.
+fn fix_asking_in(world: &World, name: &str, drive: Option<&str>) -> Result<PlaceId, String> {
+    let named = Launch {
+        drive: drive.map(str::to_string),
+        ..launch("fix", name, Some("x"))
+    };
+    launched(&world.engine.launch(&named))?;
     let id = World::id("fix", name);
     world.settle(&id);
     let start = world
@@ -1226,7 +1295,7 @@ fn a_landing_ends_landed(_: &()) -> Outcome {
     ensure_eq!(end.outcome.as_str(), "landed", "the store's end");
     let status = status_places(&world)?;
     ensure_eq!(status.len(), 1, "the places status gives");
-    let read = status[0].ended.clone().ok_or("status gives no end")?;
+    let read = status[0].1.ended.clone().ok_or("status gives no end")?;
     ensure_eq!(
         (read.outcome.as_str(), read.commit.as_deref()),
         ("landed", end.commit.as_deref()),
@@ -2081,4 +2150,177 @@ fn a_holds_words(_: &()) -> Outcome {
         "the hold's question"
     );
     Ok(())
+}
+
+/// A world whose host's attachments name `drv-a`, its store open beside
+/// `local`'s, as flume host opens each.
+fn attached_to_drv_a() -> World {
+    let world = World::new();
+    world.host.set_attached_drives(&["drv-a"]);
+    world.drives.open("drv-a");
+    world
+}
+
+/// The trace of the place `id`, its id in flume's store.
+fn trace_of(world: &World, id: &PlaceId) -> Result<String, String> {
+    world
+        .held(id)
+        .and_then(|held| held.trace)
+        .map(|trace| trace.trace)
+        .ok_or_else(|| format!("the place {id} names no trace"))
+}
+
+/// The ids of the places the store of `drive` holds, and the ids of the
+/// places its events name.
+fn held_in(world: &World, drive: &str) -> Result<(Vec<String>, Vec<String>), String> {
+    let store = world
+        .drives
+        .get(drive)
+        .ok_or_else(|| format!("no store of {drive}"))?;
+    let places = store.places()?.into_iter().map(|place| place.id).collect();
+    let mut named: Vec<String> = store
+        .events()
+        .iter()
+        .filter_map(|event| event.place().map(str::to_string))
+        .collect();
+    named.sort();
+    named.dedup();
+    Ok((places, named))
+}
+
+/// drive-stores' "Two places of two drives".
+fn two_places_of_two_drives(_: &()) -> Outcome {
+    let world = attached_to_drv_a();
+    world.terminal.comes_up(AgentState::Unknown);
+    let named = Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    };
+    launched(&world.engine.launch(&named))?;
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    let one = trace_of(&world, &World::id("fix", "one"))?;
+    let two = trace_of(&world, &World::id("fix", "two"))?;
+    ensure_eq!(
+        held_in(&world, "drv-a")?,
+        (vec![one.clone()], vec![one.clone()]),
+        "drv-a's places, and the places its events name"
+    );
+    ensure_eq!(
+        held_in(&world, LOCAL_DRIVE)?,
+        (vec![two.clone()], vec![two.clone()]),
+        "local's places, and the places its events name"
+    );
+    for (drive, id) in [("drv-a", &one), (LOCAL_DRIVE, &two)] {
+        let place = world
+            .drives
+            .store(drive)
+            .place(id)?
+            .ok_or_else(|| format!("{drive}'s store holds no place {id}"))?;
+        ensure_eq!(
+            runs(&place),
+            vec![("code".to_string(), vec![(1, vec![])])],
+            format!("the runs of {drive}'s place")
+        );
+    }
+    kept_and_agreeing(&world, "after two launches of two drives")
+}
+
+/// drive-stores' "An end goes to its place's drive".
+fn an_end_goes_to_its_places_drive(_: &()) -> Outcome {
+    let world = attached_to_drv_a();
+    let id = World::id("fix", "one");
+    let named = Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    };
+    launched(&world.engine.launch(&named))?;
+    world.settle(&id);
+    let trace = trace_of(&world, &id)?;
+    let answer = world.engine.drop_place(&id, true);
+    ensure!(answer.refusal().is_none(), "the drop: {answer:?}");
+    let attached = world.drives.get("drv-a").ok_or("no store of drv-a")?;
+    let ended = attached.place(&trace)?.and_then(|place| place.ended);
+    ensure_eq!(
+        ended.map(|ended| ended.outcome),
+        Some("dropped".to_string()),
+        "the place's end in drv-a's store"
+    );
+    ensure_eq!(
+        world.drive.events(),
+        Vec::<Event>::new(),
+        "the events of local's store"
+    );
+    Ok(())
+}
+
+/// drive-stores' "Status joins each place with its own store".
+fn status_joins_each_place_with_its_own_store(_: &()) -> Outcome {
+    let world = attached_to_drv_a();
+    let named = Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    };
+    launched(&world.engine.launch(&named))?;
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    for (name, drive) in [("one", "drv-a"), ("two", LOCAL_DRIVE)] {
+        let status = world.status(&World::id("fix", name))?;
+        ensure_eq!(
+            (status.name, status.branch, status.drive),
+            (name.to_string(), format!("fix/{name}"), drive.to_string()),
+            format!("the launch status joins with fix--{name}")
+        );
+    }
+    let Answer::Status { places, .. } = world.engine().status(None) else {
+        return Err("status answered otherwise".into());
+    };
+    let mut joined: Vec<(String, String)> = places
+        .iter()
+        .map(|place| (place.name.clone(), place.drive.clone()))
+        .collect();
+    joined.sort();
+    ensure_eq!(
+        joined,
+        vec![
+            ("one".to_string(), "drv-a".to_string()),
+            ("two".to_string(), LOCAL_DRIVE.to_string())
+        ],
+        "every place status gives, each with its drive"
+    );
+    kept_and_agreeing(&world, "after two launches of two drives")
+}
+
+/// drive-stores' "Each drive's places".
+fn each_drives_places(_: &()) -> Outcome {
+    let world = attached_to_drv_a();
+    let one = fix_asking_in(&world, "one", Some("drv-a"))?;
+    let two = fix_asking_in(&world, "two", None)?;
+    keep(&world)?;
+    for (id, drive, other) in [(&one, "drv-a", LOCAL_DRIVE), (&two, LOCAL_DRIVE, "drv-a")] {
+        let trace = trace_of(&world, id)?;
+        let questions = |of: &str| -> Result<Vec<String>, String> {
+            Ok(world
+                .drives
+                .store(of)
+                .place(&trace)?
+                .map(|place| {
+                    place
+                        .questions
+                        .into_iter()
+                        .map(|question| question.key)
+                        .collect()
+                })
+                .unwrap_or_default())
+        };
+        ensure_eq!(
+            questions(drive)?,
+            vec![asking_key().to_string()],
+            format!("the questions of {id} in {drive}'s store")
+        );
+        ensure_eq!(
+            questions(other)?,
+            Vec::<String>::new(),
+            format!("the questions of {id} in {other}'s store")
+        );
+    }
+    kept_and_agreeing(&world, "once each stopped short")
 }

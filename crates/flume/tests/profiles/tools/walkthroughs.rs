@@ -1152,7 +1152,7 @@ fn store_and_status(walk: &Walk) -> (Vec<flume_seams::PlaceFacts>, Vec<flume_sea
         let given: Vec<flume_seams::PlaceFacts> = held_places(
             places
                 .iter()
-                .filter_map(|place| Some((&place.phase, facts_of_status(place)?))),
+                .filter_map(|place| Some((&place.phase, facts_of_status(place)?.1))),
         )
         .into_values()
         .collect();

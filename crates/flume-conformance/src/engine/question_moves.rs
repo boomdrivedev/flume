@@ -207,7 +207,7 @@ fn question(world: &World, id: &PlaceId, key: &str) -> Result<QuestionFacts, Str
 fn agreeing_with_status(world: &World, id: &PlaceId) -> Outcome {
     let place = store_id(world, id)?;
     let status = world.status(id)?;
-    let status = facts_of_status(&status).ok_or("status gives the place no store id")?;
+    let (_, status) = facts_of_status(&status).ok_or("status gives the place no store id")?;
     let stored = stored(world, id)?;
     ensure_eq!(
         agreeing_with(&stored, &status),
