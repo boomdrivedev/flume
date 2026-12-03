@@ -35,6 +35,7 @@ fn run_in(world: &World, env: &[(&str, &str)], words: &[&str]) -> (String, u8) {
                 .map(|(_, value)| value.to_string())
         },
         &|| Ok(world.engine()),
+        &|| Ok(()),
     );
     (outcome.text, outcome.code)
 }
@@ -200,6 +201,43 @@ fn a_message_naming_its_key() {
     // The spec's "A message's key" (42, 53, 198): its act `message`, the
     // message delivered as the answer to that stop-short.
     answers_naming_its_key("message");
+}
+
+#[test]
+fn a_command_that_does_not_reach_flume_host_acts_on_nothing() {
+    // The spec's "A command reaches flume host before it acts"
+    // (each-command-of-flume-asks-flume-host): where the reach is
+    // refused, the message is refused with its words, the core is never
+    // built and the agent receives nothing.
+    let world = World::new();
+    let id = world
+        .begun("build", Some(Deliverable::Commits), "one")
+        .expect("build begun");
+    let place = id.to_string();
+    let work = World::identity("build", "one", "work", 1);
+    let before = world.terminal.sent_to(&work);
+    let built = std::cell::Cell::new(false);
+    let outcome = commands::run(
+        ["flume", "message", &place, "go on", "--json"],
+        &|_| None,
+        &|| {
+            built.set(true);
+            Ok(world.engine())
+        },
+        &|| Err("flume host answers on no socket at /nowhere/host.sock".into()),
+    );
+    assert_eq!(outcome.code, 1, "{}", outcome.text);
+    assert!(
+        outcome.text.contains("/nowhere/host.sock"),
+        "{}",
+        outcome.text
+    );
+    assert!(!built.get(), "the core was built");
+    assert_eq!(
+        world.terminal.sent_to(&work),
+        before,
+        "the agent received words"
+    );
 }
 
 #[test]

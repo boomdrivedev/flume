@@ -615,14 +615,20 @@ pub fn process_env(name: &str) -> Option<String> {
 pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync>;
 
 /// Runs the command `args` give, the core built by `build` once it is
-/// needed (design 16), `flume host` building the profiles' own. `build`
-/// is handed on as it is.
-pub fn run<I, T>(args: I, env: &Env<'_>, build: &dyn Fn() -> Result<Engine, String>) -> Outcome
+/// needed, each build after `reach` answers, as [`run_built`] runs it
+/// over flume host's socket (design 16), `flume host` building the
+/// profiles' own.
+pub fn run<I, T>(
+    args: I,
+    env: &Env<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+    reach: &dyn Fn() -> Result<(), String>,
+) -> Outcome
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    run_in(args, env, build, None, &|| Ok(()))
+    run_in(args, env, build, None, reach)
 }
 
 /// Runs the command `args` give, the binary's entry: every command but
@@ -1271,7 +1277,12 @@ mod tests {
 
     #[test]
     fn words_that_are_no_command_are_for_the_error_stream() {
-        let outcome = run(["flume", "launch"], &|_| None, &|| Err("not built".into()));
+        let outcome = run(
+            ["flume", "launch"],
+            &|_| None,
+            &|| Err("not built".into()),
+            &|| panic!("flume host is reached"),
+        );
         assert!(outcome.usage);
         assert_eq!(outcome.code, 2);
     }
@@ -1285,9 +1296,12 @@ mod tests {
             ["flume", "settle", "--every", "0"].as_slice(),
             ["flume", "settle", "--every", "soon"].as_slice(),
         ] {
-            let outcome = run(words.iter().copied(), &|_| None, &|| {
-                panic!("the core is built")
-            });
+            let outcome = run(
+                words.iter().copied(),
+                &|_| None,
+                &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
+            );
             assert_eq!(outcome.code, 1, "{words:?}: {}", outcome.text);
             assert!(!outcome.usage, "{words:?}");
             assert!(outcome.text.starts_with("refused: "), "{}", outcome.text);
@@ -1302,9 +1316,12 @@ mod tests {
             ["flume", "host", "--every", "0"].as_slice(),
             ["flume", "host", "--every", "soon"].as_slice(),
         ] {
-            let outcome = run(words.iter().copied(), &|_| None, &|| {
-                panic!("the core is built")
-            });
+            let outcome = run(
+                words.iter().copied(),
+                &|_| None,
+                &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
+            );
             assert_eq!(outcome.code, 1, "{words:?}: {}", outcome.text);
             assert!(!outcome.usage, "{words:?}");
             assert!(outcome.text.starts_with("refused: "), "{}", outcome.text);
@@ -1349,6 +1366,7 @@ mod tests {
             ["flume", "host", "attach", "--cloud", "http://127.0.0.1:9"],
             &|_| None,
             &|| panic!("the core is built"),
+            &|| panic!("flume host is reached"),
         );
         assert_eq!(outcome.code, 2, "{}", outcome.text);
         assert!(outcome.usage, "{}", outcome.text);
@@ -1382,9 +1400,12 @@ mod tests {
             ]
             .as_slice(),
         ] {
-            let outcome = run(words.iter().copied(), &|_| None, &|| {
-                panic!("the core is built")
-            });
+            let outcome = run(
+                words.iter().copied(),
+                &|_| None,
+                &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
+            );
             assert_eq!(outcome.code, 2, "{words:?}: {}", outcome.text);
             assert!(outcome.usage, "{words:?}: {}", outcome.text);
         }
@@ -1420,9 +1441,12 @@ mod tests {
             ]
             .as_slice(),
         ] {
-            let outcome = run(words.iter().copied(), &|_| None, &|| {
-                panic!("the core is built")
-            });
+            let outcome = run(
+                words.iter().copied(),
+                &|_| None,
+                &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
+            );
             assert_eq!(outcome.code, 2, "{words:?}: {}", outcome.text);
             assert!(outcome.usage, "{words:?}: {}", outcome.text);
             assert!(outcome.text.contains("--repository"), "{}", outcome.text);
@@ -1439,6 +1463,7 @@ mod tests {
                 ["flume", "needs", "--found", "more work", "--json"],
                 &|name| (name == AGENT).then(|| env.map(str::to_string)).flatten(),
                 &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
             );
             assert_eq!(outcome.code, 1, "{}", outcome.text);
             assert!(outcome.text.contains(named), "{}", outcome.text);
