@@ -3445,3 +3445,82 @@ fn the_fake_drive_store_gives_the_moves_with_no_answer() {
     store.unreadable(Some("the disk is gone"));
     assert_eq!(store.unanswered(), Err("the disk is gone".to_string()));
 }
+
+/// seam-fakes' "Two drives' fakes": the fake store of `drv-a` beside that
+/// of `local`, each with its own place's launch, gives its own place
+/// alone, and its commits hold its own event alone.
+#[test]
+fn the_fake_stores_keep_each_drives_events_apart() {
+    const LOCAL_PLACE: &str = "0123456789abcdef0123456789abcdef";
+    const ATTACHED_PLACE: &str = "fedcba9876543210fedcba9876543210";
+    let stores = FakeDriveStores::default();
+    stores.open("drv-a");
+    let local = stores.store("local");
+    let attached = stores.store("drv-a");
+    assert_eq!(local.commit(&[launched(LOCAL_PLACE)]), Ok(1));
+    assert_eq!(attached.commit(&[launched(ATTACHED_PLACE)]), Ok(1));
+    let ids = |store: &Arc<dyn DriveStore>| -> Vec<String> {
+        store
+            .places()
+            .expect("the store reads")
+            .into_iter()
+            .map(|place| place.id)
+            .collect()
+    };
+    assert_eq!(ids(&local), vec![LOCAL_PLACE]);
+    assert_eq!(ids(&attached), vec![ATTACHED_PLACE]);
+    let events = |drive: &str| stores.get(drive).expect("an open fake").events();
+    assert_eq!(events("local"), vec![launched(LOCAL_PLACE)]);
+    assert_eq!(events("drv-a"), vec![launched(ATTACHED_PLACE)]);
+}
+
+/// seam-contracts' "Each drive's store": the fake stores of `local` and
+/// `drv-a` give `drv-a` and `local`, in that order, each store's id
+/// `flume_<drive>`.
+#[test]
+fn the_fake_stores_give_each_drive_in_order() {
+    let stores = FakeDriveStores::default();
+    assert_eq!(stores.drives(), Ok(vec!["local".to_string()]));
+    stores.open("drv-a");
+    assert_eq!(
+        stores.drives(),
+        Ok(vec!["drv-a".to_string(), "local".to_string()])
+    );
+    for drive in ["drv-a", "local"] {
+        assert_eq!(stores.store(drive).id(), format!("flume_{drive}"));
+    }
+}
+
+/// seam-contracts' "A drive with no store": the store of a drive a test
+/// opened no fake of refuses each read and commit, naming the drive.
+#[test]
+fn a_drive_with_no_fake_store_is_refused() {
+    let stores = FakeDriveStores::default();
+    let none = stores.store("drv-z");
+    assert_eq!(none.id(), "flume_drv-z");
+    let words = none.places().expect_err("no store of drv-z is open");
+    assert!(words.contains("drv-z"), "{words}");
+    assert!(none.place("p").is_err());
+    assert!(none.unanswered().is_err());
+    let words = none
+        .commit(&[launched("0123456789abcdef0123456789abcdef")])
+        .expect_err("no store takes the commit");
+    assert!(words.contains("drv-z"), "{words}");
+    assert_eq!(
+        stores.drives(),
+        Ok(vec!["local".to_string()]),
+        "none opened"
+    );
+}
+
+/// seam-contracts' "The fake host's drives": the drives a test sets, in
+/// order of their ids, and none unless a test sets them.
+#[test]
+fn the_fake_host_scripts_its_attached_drives() {
+    let host = FakeHost::default();
+    assert!(host.attached_drives().is_empty());
+    host.set_attached_drives(&["drv-b", "drv-a"]);
+    assert_eq!(host.attached_drives(), vec!["drv-a", "drv-b"]);
+    host.set_attached_drives(&[]);
+    assert!(host.attached_drives().is_empty());
+}

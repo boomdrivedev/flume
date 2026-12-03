@@ -75,6 +75,8 @@ struct HostState {
     ends_expire: Seconds,
     /// The managed layer's `[telemetry]`, none until set (216, C.7).
     telemetry: Option<TelemetryTable>,
+    /// The drives the host's attachments name, none until set.
+    attached_drives: BTreeSet<String>,
     recipient: Option<String>,
     /// The agents' settings by kind, for every repository.
     kinds: BTreeMap<String, KindSettings>,
@@ -161,6 +163,7 @@ impl Default for FakeHost {
                 bound: None,
                 ends_expire: flume_seams::ENDS_EXPIRE,
                 telemetry: None,
+                attached_drives: BTreeSet::new(),
                 recipient: None,
                 kinds: BTreeMap::new(),
                 repos: BTreeMap::new(),
@@ -246,6 +249,12 @@ impl FakeHost {
     /// The managed layer's `[telemetry]`, or none (216, C.7).
     pub fn set_telemetry(&self, table: Option<TelemetryTable>) {
         lock(&self.state).telemetry = table;
+    }
+
+    /// The drives the host's attachments name, each once; none clears
+    /// them, a host that is not attached.
+    pub fn set_attached_drives(&self, drives: &[&str]) {
+        lock(&self.state).attached_drives = drives.iter().map(|drive| drive.to_string()).collect();
     }
 
     /// The recipient the calling command's environment names, or none.
@@ -623,6 +632,10 @@ impl Host for FakeHost {
 
     fn telemetry(&self) -> Option<TelemetryTable> {
         lock(&self.state).telemetry.clone()
+    }
+
+    fn attached_drives(&self) -> Vec<String> {
+        lock(&self.state).attached_drives.iter().cloned().collect()
     }
 
     fn recipient(&self) -> Option<String> {
