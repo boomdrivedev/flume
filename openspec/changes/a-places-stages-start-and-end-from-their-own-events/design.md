@@ -52,7 +52,7 @@ Not taken: keep `word` and `at` in the facts. The facts are the events' meaning 
 
 The fold applies `StageStarted` to a place that stands. It makes the stage where none of the name stands, and pushes the run where its number is one past the stage's last. It applies `StageEnded` to the run its `run_id` names, and pushes the end where its number is one past the run's last. Any other run or end changes nothing. `Places` keeps each run's place and stage by its id, so an end finds its run.
 
-`Event::place` gives none for a `StageEnded`. A new `Event::run` gives the `run_id` of a `StageStarted` and of a `StageEnded`.
+`Event::place` gives none for a `StageEnded`.
 
 ### The guard holds each run and each end to its turn
 

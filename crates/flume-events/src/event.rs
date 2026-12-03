@@ -108,16 +108,6 @@ impl Event {
         }
     }
 
-    /// The id of the run the event is of, for a run's start and a run's
-    /// end; none for every other event.
-    pub fn run(&self) -> Option<&str> {
-        match self {
-            Event::StageStarted(event) => Some(&event.run_id),
-            Event::StageEnded(event) => Some(&event.run_id),
-            _ => None,
-        }
-    }
-
     /// The version of the schema the event is of, from its name.
     pub fn version(&self) -> u32 {
         self.name()
