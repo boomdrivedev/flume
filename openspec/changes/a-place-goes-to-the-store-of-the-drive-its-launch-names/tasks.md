@@ -14,7 +14,7 @@
 - [x] 2.4 `crates/flume-conformance/src/engine/drive_store.rs` holds the `drive-stores` delta's "Two places of two drives", "An end goes to its place's drive", "Status joins each place with its own store", "Every place in one store" and "Each drive's places", over fake stores of two drives, and `facts_of_status` and `agreeing` read each place with its drive. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_drive_store_agrees_with_status`.
 - [x] 2.5 `crates/flume-conformance/src/engine/question_moves.rs` holds the `question-moves` delta's "A move in an attached drive's store": flume host's moves done for each drive's store, each answer committed in the store that holds its move and naming the host's id for that drive. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
 - [x] 2.6 The place the merge queue is given names the place's drive. A scenario of the conformance suite holds the `seam-contracts` delta's "A submission's place names its drive" over the fake merge queue. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 2.7 Each new scenario of the conformance suite cites the clauses that the clause coverage reads. Check: `sluice exec <base> -- moon run conformance:coverage`.
+- [x] 2.7 Each new scenario of the conformance suite cites the clauses that the clause coverage reads. Check: `sluice exec <base> -- moon run conformance:coverage`.
 
 ## 3. flume host serves each drive's store
 
