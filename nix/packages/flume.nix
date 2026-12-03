@@ -31,6 +31,8 @@ rustPlatform.buildRustPackage {
     lockFile = "${src}/Cargo.lock";
     outputHashes = lib.mapAttrs (_: crate: crate.hash) (import ./git-crates.nix);
   };
+  # bindgen's libclang, as the devenv shell takes it (native-build-inputs.nix).
+  nativeBuildInputs = import ./native-build-inputs.nix { inherit rustPlatform; };
   cargoBuildFlags = [
     "-p"
     "flume"

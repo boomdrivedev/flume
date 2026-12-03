@@ -68,7 +68,11 @@ in
     system: flume:
     let
       name = "packages.${system}.flume";
-      rusts = builtins.filter (p: lib.hasPrefix "rust-" (p.name or "")) flume.nativeBuildInputs;
+      # Each Rust the build takes, and no setup hook, bindgen's
+      # `rust-bindgen-hook` among them (native-build-inputs.nix).
+      rusts = builtins.filter (
+        p: lib.hasPrefix "rust-" (p.name or "") && !lib.hasSuffix "-hook" p.name
+      ) flume.nativeBuildInputs;
     in
     t.expect (
       toString flume.src == self.outPath

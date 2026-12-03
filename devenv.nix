@@ -494,6 +494,9 @@ in
     pkgs.bun
     pkgs.playwright-test
   ]
+  # What a build of the crates takes beside Rust, bindgen's libclang among
+  # it: the list the flake's package takes too (nix/packages/native-build-inputs.nix).
+  ++ import ./nix/packages/native-build-inputs.nix { inherit (pkgs) rustPlatform; }
   ++ lib.optional (rex != null) rex;
 
   # root:hooks drives a commit through the hooks devenv installs: the
