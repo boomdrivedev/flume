@@ -482,26 +482,47 @@ fn a_repeated_end_of_a_run_commits_nothing() {
         let opened = Opened::at(kit.state()).await;
         let asked = opened.drive.clone();
         let place = with_a_run(a_place(PLACE), &["delivered"]);
-        let (taken, again, place_read) = kit
+        let (started, ended, third, place_read) = kit
             .tasks()
             .core(move || {
-                let mut events = vec![place.launched_event()];
-                events.extend(runs_of(&place));
-                let end = events.last().cloned().expect("the run's end");
-                let taken = asked.commit(&events);
-                // The end again, with another outcome, alone: the store reads
-                // the place of its run, and takes nothing.
+                let run = &place.stages[0].runs[0];
+                let started =
+                    asked.commit(&[place.launched_event(), place.started_event("code", run)]);
+                // The run's end alone twice, the second with another outcome:
+                // the store reads the place of its run, and takes the second
+                // as a repeat.
+                let end = place.run_ended_event(run, &run.ends[0]);
                 let mut other = with_a_run(a_place(PLACE), &["ended-short"]);
                 other.stages[0].runs[0].ends[0].ended_at = "2026-11-30T10:00:00Z".into();
-                let again = [
+                let again = &other.stages[0].runs[0];
+                let ended = [
                     asked.commit(std::slice::from_ref(&end)),
-                    asked.commit(&runs_of(&other)[1..]),
+                    asked.commit(&[other.run_ended_event(again, &again.ends[0])]),
                 ];
-                (taken, again, asked.place(PLACE).expect("the place"))
+                // Its end 3, out of turn after its one end.
+                let third = place.run_ended_event(
+                    run,
+                    &RunEndFacts {
+                        end: 3,
+                        outcome: "delivered".into(),
+                        ended_at: "2026-11-30T10:20:00Z".into(),
+                    },
+                );
+                (
+                    started,
+                    ended,
+                    asked.commit(&[third]),
+                    asked.place(PLACE).expect("the place"),
+                )
             })
             .await;
-        assert_eq!(taken, Ok(3));
-        assert_eq!(again, [Ok(0), Ok(0)]);
+        assert_eq!(started, Ok(2));
+        assert_eq!(ended, [Ok(1), Ok(0)]);
+        let refused = third.expect_err("end 3 of a run with one end is refused");
+        assert!(
+            refused.contains(RUN),
+            "the refusal names the run: {refused}"
+        );
         assert_eq!(
             place_read,
             Some(with_a_run(a_place(PLACE), &["delivered"])),
