@@ -2,78 +2,55 @@
 
 The verify stage of `a-place-launches-runs-and-ends-from-its-own-events`,
 on `change/a-place-launches-runs-and-ends-from-its-own-events` at
-`1d0738a7`, which merges `main` at `746ead8a` (sluice 0.112.4 in
-`devenv.nix`) and nothing else.
+`13e06dd1`, cut from `main`.
 
-**Outcome: not archived.** The whole checks fail: three walkthroughs of
-`flume:tools` find a launch refused because flume host has not opened
-its store yet. OpenSpec reads every task done and the change valid, and
-each requirement and scenario of the delta specs has a test or a
-scenario in the tree that holds it. The change goes back to its code
-stage.
+**Outcome: archived.** The whole checks pass, OpenSpec reads every task
+done and the change valid, and each requirement and scenario of the
+delta specs has a test in the tree that holds it and that passed.
 
 ## The whole checks
 
-`devenv shell -- sluice exec main` ran once, at `1d0738a7`, and exited
-1. Of 27 tasks, 26 passed and `flume:tools` failed: 149 passed and 3
-failed. sluice recorded 26 results under their keys for `1d0738a`.
+`devenv shell -- sluice exec main` ran once, at `13e06dd1`, and exited
+0. moon completed 27 tasks; sluice reported `passed: 26 tasks (16
+replayed)` and recorded 10 results under their keys for `13e06dd`. The
+16 replayed are those whose inputs did not change since sluice last
+recorded them; the tasks of the `flume` crate, which the change's last
+commits touch, ran afresh with `conformance:test`, `root:changes`,
+`root:format`, `nix:test`, `nix:typecheck`, `plugin-claude:test` and
+`site:install`.
 
-The three failures, each in its own words:
+The tasks: `conformance:coverage`, `conformance:format`,
+`conformance:lint`, `conformance:test`, `core:format`, `core:lint`,
+`core:test`, `events:format`, `events:lint`, `events:test`,
+`fakes:format`, `fakes:lint`, `fakes:test`, `flume:format`,
+`flume:lint`, `flume:test`, `flume:tools`, `nix:test`, `nix:typecheck`,
+`plugin-claude:test`, `root:changes`, `root:format`, `seams:format`,
+`seams:lint`, `seams:test`, `site:build` and `site:install`. None
+failed.
 
-```text
----- open::s91_a_stream_under_the_printed_command_beside_one_under_herdr stdout ----
-thread 'open::s91_a_stream_under_the_printed_command_beside_one_under_herdr' panicked at crates/flume/tests/profiles/tools/walk.rs:557:9:
-flume launch --kind fix --name one --brief fix the parser --stream w refused: {"refused":{"refusal":{"reason":"flume's store flume_local refused the place …/flume-test-s91-97287-24/home/data/flume/places/51312f700fb5/fix--one: flume host refused the ask: flume's store is not open: flume host has not opened it yet"}}}
+The Rust tests, each passing with none failed: `flume:test` 746,
+`flume:tools` 152, `seams:test` 140, `core:test` 95, `fakes:test` 70,
+`conformance:test` 30 and `events:test` 12.
 
----- open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one stdout ----
-thread 'open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one' panicked at crates/flume/tests/profiles/tools/walk.rs:557:9:
-flume launch --kind fix --name one --brief write the notes refused: {"refused":{"refusal":{"reason":"flume's store flume_local refused the place …/flume-test-open-s104-97287-25/home/data/flume/places/8e092c24b704/fix--one: flume host refused the ask: flume's store is not open: flume host has not opened it yet"}}}
-
----- open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers stdout ----
-thread 'open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers' panicked at crates/flume/tests/profiles/tools/walk.rs:557:9:
-flume launch --kind fix --name one --brief write the notes refused: {"refused":{"refusal":{"reason":"flume's store flume_local refused the place …/flume-test-open-s105-spent-97287-27/home/data/flume/places/dfe790717d8b/fix--one: flume host refused the ask: flume's store is not open: flume host has not opened it yet"}}}
-```
-
-The refusal is `resident::Opened`'s default, "flume host has not opened
-it yet" (`crates/flume/src/resident.rs`), which `Shut` answers until
-the lead opens the store. A launch commits `PlaceLaunched` through
-flume host before it makes anything, so a launch that reaches flume
-host's socket after it serves and before its store is open is refused.
-Each of the three walkthroughs launches its first place through the
-binary on a host whose flume host was just served.
-
-The other tasks passed, 1,092 tests among them outside `flume:tools`:
-`flume:test` (436 unit tests and every integration suite),
-`conformance:test` (`the_drive_store_agrees_with_status` and
-`the_engine_passes_its_scenarios` among them), `core:test`,
-`seams:test`, `fakes:test`, `events:test`, `conformance:coverage`,
-`plugin-claude:test`, `nix:test`, `nix:typecheck`, `site:install`,
-`site:build`, `root:changes`, `root:format`, and each crate's format
-and lint. In `flume:tools`, `a_fixs_store_agrees_with_status_as_it_lands`
-passed.
-
-sluice also noted that its sandbox refused 22 writes by bun under
-`~/Library/Caches/bun/`. No task failed for it: `site:install` and
-`site:build` passed.
+In `flume:tools`, the three walkthroughs that launch on a flume host
+just served passed: `open::s91_a_stream_under_the_printed_command_beside_one_under_herdr`,
+`open_sessions::s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one`
+and `open_sessions::s105_the_agents_account_spent_within_the_hour_and_a_retry_answers`,
+with `walkthroughs::a_fixs_store_agrees_with_status_as_it_lands`.
 
 ## OpenSpec
 
-Each command ran in the devenv shell, at `1d0738a7`.
+Each command ran in the devenv shell, at `13e06dd1`.
 
 - `openspec instructions apply --change a-place-launches-runs-and-ends-from-its-own-events --json`:
-  `state: all_done`, 29 of 29 tasks complete.
+  `state: all_done`, 31 of 31 tasks complete.
 - `openspec validate a-place-launches-runs-and-ends-from-its-own-events --strict`:
   `Change 'a-place-launches-runs-and-ends-from-its-own-events' is valid`.
 
 ## Requirements and scenarios against the work
 
-Each scenario that the delta specs name has a test or a scenario in the
-tree that holds it, and each passed in the whole checks. The three
-walkthroughs that failed are none of these, but each launches a place,
-which "A launch commits its place before it makes anything" in the
-`drive-stores` delta governs: a launch is refused with the store's
-words where the store refuses the commit, and these walkthroughs launch
-before flume host's store is open.
+Each scenario that the delta specs name has a test in the tree that
+holds it, and each passed in the whole checks.
 
 ### command-line
 
@@ -88,11 +65,17 @@ before flume host's store is open.
   `served.rs`.
 - A launch and a drop through flume host:
   `a_place_launches_and_ends_from_its_own_events`,
-  `crates/flume/tests/commands.rs`.
-- A store that is not open refuses each read and commit:
+  `crates/flume/tests/commands.rs`. flume host's reads and commits
+  refused while its store is not open:
   `a_shut_store_refuses_each_read_and_commit` and
   `flume_hosts_cores_take_its_open_store`,
   `crates/flume/src/resident.rs`.
+- A read: `a_read_gives_the_stores_document`, `served.rs`.
+- A store that is not open: `it_brings_the_store_into_line_at_start_and_after_each_settle`,
+  `resident.rs`, whose lead, its store not opening, answers a `read`
+  with the words saying why. `crates/flume/tests/commands.rs` holds no
+  test of flume host serving while another holds its store, since such
+  a flume host does not serve.
 
 ### drive-store-profile
 
@@ -146,6 +129,15 @@ before flume host's store is open.
   `crates/flume-conformance/src/seams/drive.rs`, and
   `a_launch_or_end_that_contradicts_the_store_is_refused`,
   `crates/flume-events/tests/places.rs`.
+- A commit at once: `a_commit_asked_at_once_after_flume_host_serves`,
+  `crates/flume/src/resident.rs`. It starts flume host through
+  `resident::serves`, which `resident::host` calls once it holds
+  `host.lock`, and commits a place's `PlaceLaunched` on the socket as
+  soon as it serves; the store takes it and a read gives it.
+- A store held by another opening:
+  `a_store_that_does_not_open_refuses_flume_hosts_start`, the same
+  file. flume host's start is refused, its words naming
+  `stores/flume_local`, and no socket is bound.
 
 ### held-state
 
@@ -175,3 +167,11 @@ anything, and removes nothing where the store refuses. `give_up` in
 `acts.rs` refuses an agent that is not quiet before it commits, and
 commits the end before `end_agent`. `submit.rs`, `settle.rs` and
 `chart.rs` commit `landed` or `done` before their writes.
+
+flume host's start agrees with decision 3. `resident::serves` opens the
+store into `resident::Opened` through `DriveLead::open` and returns the
+store's words, "flume's store did not open, so flume host does not
+serve", before `served::bind`; only then does it spawn the lead, the
+socket's server and the watch. `resident::host` takes `host.lock`
+before it calls `serves`, and stops its tasks and returns the words
+where `serves` refuses.
