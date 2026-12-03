@@ -552,7 +552,7 @@ pub(crate) mod tests {
     const ORIGIN: &str = "https://cloud.example";
     const CODE: &str = "ac-7f3a9c41d2e8b605";
     /// A host's id, as the cloud names a host.
-    const HOST_ID: &str = "hst-0123456789abcdef0123456789abcdef";
+    pub(crate) const HOST_ID: &str = "hst-0123456789abcdef0123456789abcdef";
 
     /// A store in memory, each key kept under its name's account; one that
     /// forgets keeps without error and gives back none.
@@ -838,9 +838,25 @@ pub(crate) mod tests {
     /// Writes the attachment of `account` naming `drives`, as the attach
     /// writes it, under `accounts`.
     pub(crate) fn write_account(accounts: &Path, account: &str, drives: &[&str]) -> PathBuf {
+        write_account_at(accounts, account, CLOUD, drives)
+    }
+
+    /// Writes the attachment of `account` to the cloud at `cloud`, of the
+    /// host [`HOST_ID`], naming `drives`, as the attach writes it, under
+    /// `accounts`.
+    pub(crate) fn write_account_at(
+        accounts: &Path,
+        account: &str,
+        cloud: &str,
+        drives: &[&str],
+    ) -> PathBuf {
         let file = account_file(accounts, account).expect("an account's file");
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
-        write_attachment(&file, &attachment_of(HOST_ID, account, drives)).expect("host.toml");
+        let attachment = Attachment {
+            cloud_origin: Origin::of_address(cloud).expect("the cloud's origin"),
+            ..attachment_of(HOST_ID, account, drives)
+        };
+        write_attachment(&file, &attachment).expect("host.toml");
         file
     }
 

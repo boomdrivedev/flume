@@ -1917,6 +1917,246 @@ mod tests {
         });
     }
 
+    /// Attaches the host's accounts in `accounts` to `drives`, through one
+    /// account's `host.toml` at an origin where nothing answers, so no
+    /// store's sync leaves the host.
+    fn attach_drives(accounts: &crate::host::attach::Accounts, drives: &[&str]) {
+        crate::host::attach::tests::write_account_at(
+            &accounts.folder,
+            "acct-1",
+            "http://127.0.0.1:9",
+            drives,
+        );
+    }
+
+    /// drive-stores' "The stores at the start": flume host served with an
+    /// attachment that names `drv-a` and a store's folder of `drv-b` in its
+    /// state folder opens the store of each, beside `local`'s, before it
+    /// answers.
+    #[test]
+    fn flume_host_opens_the_store_of_each_drive_it_serves() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts_in(kit.state());
+            attach_drives(&accounts, &["drv-a"]);
+            std::fs::create_dir_all(kit.state().join("stores/flume_drv-b"))
+                .expect("drv-b's store's folder");
+            let socket = kit.state().join("host.sock");
+            let tasks = kit.tasks().scope();
+            serves(
+                fake_core(Arc::default(), Arc::default()),
+                Driven::default(),
+                3600,
+                kit.state(),
+                &socket,
+                accounts,
+                &tasks,
+                quiet(),
+            )
+            .await
+            .expect("flume host serves");
+            let drives = crate::served::SocketDrives::new(Ok(socket));
+            let read = kit.tasks().core(move || drives.drives()).await;
+            assert_eq!(
+                read,
+                Ok(vec![
+                    "drv-a".to_string(),
+                    "drv-b".to_string(),
+                    "local".to_string()
+                ])
+            );
+            for drive in ["drv-a", "drv-b", "local"] {
+                let folder = kit.state().join(format!("stores/flume_{drive}"));
+                assert!(
+                    folder.join(weir_resident::store::LEADER_LOCK).exists(),
+                    "{} holds no leader's lock",
+                    folder.display()
+                );
+            }
+            tasks.stop().await;
+        });
+    }
+
+    /// drive-stores' "An attach while flume host runs" and "A drive no
+    /// attachment names".
+    #[test]
+    fn a_drive_attached_after_the_start_opens_at_its_first_commit() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts_in(kit.state());
+            let attaching = accounts.clone();
+            let socket = kit.state().join("host.sock");
+            let tasks = kit.tasks().scope();
+            serves(
+                fake_core(Arc::default(), Arc::default()),
+                Driven::default(),
+                3600,
+                kit.state(),
+                &socket,
+                accounts,
+                &tasks,
+                quiet(),
+            )
+            .await
+            .expect("flume host serves");
+            // The host is attached once flume host runs.
+            attach_drives(&attaching, &["drv-a"]);
+            let drives = Arc::new(crate::served::SocketDrives::new(Ok(socket)));
+            let place = launched("0af7651916cd43dd8448eb211c80319c");
+            let (asked, reading) = (place.clone(), drives.clone());
+            let (committed, read, open) = kit
+                .tasks()
+                .core(move || {
+                    let store = reading.store("drv-a");
+                    (
+                        store.commit(&[asked.launched_event()]),
+                        store.place(&asked.id),
+                        reading.drives(),
+                    )
+                })
+                .await;
+            assert_eq!(committed, Ok(1));
+            assert_eq!(read, Ok(Some(place.clone())));
+            assert_eq!(open, Ok(vec!["drv-a".to_string(), "local".to_string()]));
+            // A drive that no attachment names, and whose store's folder
+            // flume's state folder does not hold, is refused, and no store
+            // is made for it.
+            let refused = kit
+                .tasks()
+                .core(move || drives.store("drv-z").commit(&[place.launched_event()]))
+                .await
+                .expect_err("no store of drv-z takes the commit");
+            assert!(refused.contains("drv-z"), "{refused}");
+            assert!(
+                !kit.state().join("stores/flume_drv-z").exists(),
+                "a store's folder made for drv-z"
+            );
+            tasks.stop().await;
+        });
+    }
+
+    /// question-moves' "A move another drive's store brings": the lead over
+    /// the stores of `local` and of one attached drive, the second holding
+    /// a place whose code stage was read lost, is woken by a member's drop
+    /// committed to that store with no settle asked, and answers it there,
+    /// naming the host's id for that drive.
+    #[test]
+    fn a_move_in_an_attached_drives_store_wakes_the_lead() {
+        use flume_conformance::engine::world::{launch, World};
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            // A fix of the world's of the attached drive, its agent lost.
+            let world = Arc::new(World::new());
+            world.host.set_attached_drives(&["drv-a"]);
+            let fakes = world.drives.open("drv-a");
+            let named = flume_seams::Launch {
+                drive: Some("drv-a".into()),
+                ..launch("fix", "one", Some("x"))
+            };
+            let answer = world.engine.launch(&named);
+            assert!(answer.refusal().is_none(), "{answer:?}");
+            let id = World::id("fix", "one");
+            world.settle(&id);
+            world
+                .terminal
+                .kill(&World::identity("fix", "one", "code", 1));
+            world.settle(&id);
+            let place = world
+                .held(&id)
+                .and_then(|held| held.trace)
+                .expect("its trace")
+                .trace;
+            // flume host's lead over the stores of local and of drv-a,
+            // which the host's attachment names.
+            let accounts = accounts_in(kit.state());
+            attach_drives(&accounts, &["drv-a"]);
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                world_cores(&world),
+                kit.state().to_path_buf(),
+                kit.tasks().clone(),
+                opened.clone(),
+            )
+            .with_accounts(accounts);
+            keeps.open().await.expect("the stores open");
+            assert_eq!(
+                opened.drives(),
+                Ok(vec!["drv-a".to_string(), "local".to_string()])
+            );
+            let drive = opened.store("drv-a");
+            let events = fakes.events();
+            let seeding = drive.clone();
+            kit.tasks()
+                .core(move || seeding.commit(&events))
+                .await
+                .expect("drv-a's store takes them");
+            let read = |drive: Arc<dyn DriveStore>, place: String| {
+                kit.tasks()
+                    .core(move || drive.place(&place).expect("the store").expect("the place"))
+            };
+            let say: Say = Arc::new(|_| {});
+            keep_once(&keeps, &mut None, &say, Run::Acting).await;
+            let question = lost_question(&read(drive.clone(), place.clone()).await)
+                .expect("the lead asked the lost wait's question in drv-a's store");
+            let mut answered = keeps
+                .follow_moves("drv-a")
+                .await
+                .expect("a wait on drv-a's moves");
+            let (_changed, changes) = watch::channel(0u64);
+            let (asks, asked) = mpsc::unbounded_channel();
+            let stop = kit.tasks().token().child_token();
+            let keeps = Arc::new(keeps);
+            let leading = {
+                let keeps = keeps.clone();
+                let stop = stop.clone();
+                tokio::spawn(async move { lead(&*keeps, changes, asked, stop, say).await })
+            };
+            let (reply, read_back) = oneshot::channel();
+            asks.send(LeadAsk::Read(reply))
+                .expect("the lead takes a read");
+            read_back
+                .await
+                .expect("the lead answers the read")
+                .expect("the stores' document");
+            let held = read(drive.clone(), place.clone()).await;
+            let made = a_move(&place, &question, "drop");
+            let event = held.made_event(&made);
+            let committing = drive.clone();
+            let before = tokio::time::Instant::now();
+            kit.tasks()
+                .core(move || committing.commit(&[event]))
+                .await
+                .expect("drv-a's store takes the move");
+            answered
+                .until(&stop, |unanswered| {
+                    (!unanswered.contains(&made.id)).then_some(())
+                })
+                .await
+                .expect("the lead answered the move");
+            assert!(
+                tokio::time::Instant::now() - before < Duration::from_secs(60),
+                "the lead woke at the wait's minute"
+            );
+            let held = read(drive.clone(), place.clone()).await;
+            let answer = held.moves[0].answer.clone().expect("its answer");
+            assert_eq!(
+                (answer.done, answer.host.as_deref()),
+                (true, Some(crate::host::attach::tests::HOST_ID))
+            );
+            let local = opened.store(flume_core::drive::LOCAL_DRIVE);
+            let held_locally = kit
+                .tasks()
+                .core(move || local.places().expect("local's store"))
+                .await;
+            assert!(
+                held_locally.is_empty(),
+                "local's store holds {held_locally:?}"
+            );
+            stop.cancel();
+            leading.await.expect("the lead ends at its stop");
+        });
+    }
+
     /// A drive store that gives, among its moves with no answer, a move of
     /// a place it holds no launch of, as a store whose fold lost the place
     /// would.
