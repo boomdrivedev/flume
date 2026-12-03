@@ -80,11 +80,10 @@ mkdir -p "$repo/.config"
 printf '[profiles]\nplace = "git-worktree"\n' >"$repo/.config/flume.toml"
 git -C "$repo" add -A
 git -C "$repo" commit --quiet -m "the binding"
-(cd "$repo" && "$flume" launch --kind fix --name one --brief "fix the parser" \
-  --kinds "$fixtures/kinds.toml" --recipient caller --json >/dev/null) || fail "the launch"
 # The host's resident for the state folder $XDG_STATE_HOME names, as its
-# service manager runs it, which answers status; read once its first
-# settle has ended, so it writes nothing after.
+# service manager runs it, which answers status, started before the
+# first command that acts, since each reaches it first; read once its
+# first settle has ended, so it writes nothing after.
 resident() {
   local log
   log=$scratch/host-${#residents[@]}.log
@@ -98,6 +97,8 @@ resident() {
   fail "flume host never settled: $(cat "$log")"
 }
 resident
+(cd "$repo" && "$flume" launch --kind fix --name one --brief "fix the parser" \
+  --kinds "$fixtures/kinds.toml" --recipient caller --json >/dev/null) || fail "the launch"
 # The place, named by its kind and name where flume made it: under its
 # data directory, as every place is (record 0027).
 located() {
@@ -380,9 +381,9 @@ export XDG_STATE_HOME=$scratch/state-pane XDG_CONFIG_HOME=$scratch/config-pane \
 mkdir -p "$XDG_STATE_HOME" "$XDG_CONFIG_HOME/flume" "$XDG_DATA_HOME"
 socket=$scratch/no-herdr.sock
 session="herdr:w1-p2@$socket"
+resident
 (cd "$repo" && "$flume" launch --kind fix --name five --brief "fix the reader" \
   --kinds "$fixtures/kinds.toml" --recipient "$session" --json >/dev/null) || fail "the launch for the pane"
-resident
 place=$(located fix--five)
 printed=$(status | jq -r '.agent.printed')
 envfile=$(printf '%s\n' "$printed" | tr ' ' '\n' | tr -d "'" | grep '\.env$' | head -n 1)
