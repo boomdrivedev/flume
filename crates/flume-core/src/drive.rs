@@ -465,7 +465,7 @@ pub fn by_key<T>(items: Vec<T>, key: impl Fn(&T) -> &String) -> Vec<T> {
 }
 
 /// How far on a phase is: a place made, live, over, gone, then tidied.
-fn phase_rank(phase: &Phase) -> u8 {
+pub(crate) fn phase_rank(phase: &Phase) -> u8 {
     match phase {
         Phase::Making { .. } => 0,
         Phase::Live => 1,
