@@ -14,7 +14,10 @@
 //! line, the answer as `flume --json status` prints it, after which flume
 //! host closes the connection; or `{"ask":"subscribe"}`, answered by a
 //! `document` line at once and another each time the answer differs from
-//! the last one sent, until the client closes it. Each ask may name a
+//! the last one sent, until the client closes it. flume host answers each
+//! from the status it keeps ([`Kept`]): it reads a status again only after
+//! a change, and the asks of one status at once share one read. Each ask
+//! may name a
 //! `place`, by its location, and ask each place's `line`; and, asking no
 //! line, may name `repositories` by their folders, each read beside the
 //! places under the answer's `repositories`. Or the client asks
@@ -47,10 +50,12 @@ use flume_core::{Answer, Engine};
 use flume_seams::{DriveStore, Event, PlaceFacts, PlaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -118,7 +123,7 @@ pub const QUIET_EVERY: Duration = Duration::from_secs(1);
 /// What status a client asks: one place's by its location, or every
 /// place's, each place's line alone where `line`; and each repository it
 /// names by its folder, read beside the places, which a line asks none of.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Asked {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
@@ -387,6 +392,11 @@ pub fn status(asked: &Asked) -> Answer {
 pub trait Reads: Send + Sync + 'static {
     /// The answer's JSON, as `flume --json status` prints it.
     fn read(&self, asked: &Asked) -> impl Future<Output = String> + Send;
+    /// The stamp of the held state that a read reads beside flume's
+    /// store, which each write to it changes; none where it reads none.
+    fn stamp(&self) -> impl Future<Output = u64> + Send {
+        async { 0 }
+    }
 }
 
 /// How flume host settles the place a client asks it to.
@@ -428,6 +438,7 @@ pub struct CoreReads {
     tasks: Tasks,
     store: tokio::sync::mpsc::UnboundedSender<crate::resident::ReadAsk>,
     opened: Arc<crate::resident::Opened>,
+    state: Option<PathBuf>,
 }
 
 impl CoreReads {
@@ -445,6 +456,16 @@ impl CoreReads {
             tasks,
             store,
             opened,
+            state: None,
+        }
+    }
+
+    /// The reads, each status stamped with the held state in flume's
+    /// state folder `state`.
+    pub fn stamping(self, state: &Path) -> CoreReads {
+        CoreReads {
+            state: Some(state.to_path_buf()),
+            ..self
         }
     }
 }
@@ -484,6 +505,15 @@ impl Reads for CoreReads {
         crate::resident::core(&self.tasks, move || read_core(&*build, &asked))
             .await
             .unwrap_or_else(|words| Answer::refused(words).to_json())
+    }
+
+    async fn stamp(&self) -> u64 {
+        let Some(state) = self.state.clone() else {
+            return 0;
+        };
+        crate::resident::core(&self.tasks, move || stamp(&state))
+            .await
+            .unwrap_or_default()
     }
 }
 
@@ -532,6 +562,141 @@ pub fn read_core(build: &dyn Fn() -> Result<Engine, String>, asked: &Asked) -> S
     .to_json()
 }
 
+/// The status flume host keeps for each ask of it, the document its last
+/// read gave. A read serves an ask where it began after the ask arrived,
+/// or where nothing changed between its start and the ask: no move of
+/// `changed`, which each settle and each commit of flume's store makes,
+/// and the same stamp of the held state ([`Reads::stamp`]). Otherwise the
+/// ask waits its turn for the next read, which the asks waiting with it
+/// share. So many asks of one status make one read in flight, and each
+/// answer holds every change made before its ask arrived
+/// (reads-go-through-the-resident, one-read-in-flight,
+/// flume-host-answers-status-from-the-status-it-keeps).
+#[derive(Default)]
+pub struct Kept {
+    asks: Mutex<BTreeMap<Asked, Arc<Keeping>>>,
+    ticks: AtomicU64,
+}
+
+/// One ask's kept status, and the turn to read it again.
+#[derive(Default)]
+struct Keeping {
+    read: Mutex<Option<(Mark, String)>>,
+    turn: tokio::sync::Mutex<()>,
+}
+
+/// When an ask arrived or a read began, in the order of [`Kept`]'s ticks,
+/// with the move of `changed` and the stamp of the held state then.
+#[derive(Clone, Copy)]
+struct Mark {
+    tick: u64,
+    moves: u64,
+    stamp: u64,
+}
+
+impl Keeping {
+    /// The kept document, where its read serves the ask `arrived` marks.
+    fn serves(&self, arrived: Mark) -> Option<String> {
+        held(&self.read)
+            .as_ref()
+            .filter(|(began, _)| {
+                began.tick > arrived.tick
+                    || (began.moves, began.stamp) == (arrived.moves, arrived.stamp)
+            })
+            .map(|(_, document)| document.clone())
+    }
+
+    /// The move of `changed` that the kept read began at.
+    fn moves(&self) -> Option<u64> {
+        held(&self.read).as_ref().map(|(began, _)| began.moves)
+    }
+}
+
+impl Kept {
+    /// `asked`'s status as `reads` reads it, from a read that serves this
+    /// ask. A status read before the newest move, which no ask waits on,
+    /// is let go.
+    pub async fn status<R: Reads>(
+        &self,
+        reads: &R,
+        asked: &Asked,
+        changed: &watch::Receiver<u64>,
+    ) -> String {
+        let arrived = self.mark(reads, changed).await;
+        let keeping = {
+            let mut asks = held(&self.asks);
+            asks.retain(|_, keeping| {
+                Arc::strong_count(keeping) > 1 || keeping.moves() == Some(arrived.moves)
+            });
+            asks.entry(asked.clone()).or_default().clone()
+        };
+        if let Some(document) = keeping.serves(arrived) {
+            return document;
+        }
+        let _turn = keeping.turn.lock().await;
+        if let Some(document) = keeping.serves(arrived) {
+            return document;
+        }
+        let began = self.mark(reads, changed).await;
+        let document = reads.read(asked).await;
+        *held(&keeping.read) = Some((began, document.clone()));
+        document
+    }
+
+    /// The mark of this moment.
+    async fn mark<R: Reads>(&self, reads: &R, changed: &watch::Receiver<u64>) -> Mark {
+        let tick = self.ticks.fetch_add(1, Ordering::SeqCst);
+        let moves = *changed.borrow();
+        let stamp = reads.stamp().await;
+        Mark { tick, moves, stamp }
+    }
+}
+
+/// What `lock` holds, though a thread panicked holding it.
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether a change to the entry named `name` in flume's state folder
+/// changes status: flume's log and the locks change nothing it reads.
+fn counts(name: &str) -> bool {
+    name != "flume.log" && !name.ends_with(".lock")
+}
+
+/// The stamp of the held state in flume's state folder `state`: the path
+/// of each entry that [`counts`] outside flume's stores, and each file's
+/// length and time of change, so each write to the held state changes it.
+/// A command writes the held state itself, and the watch of the folder
+/// hears that write only after the command's next ask can arrive.
+pub fn stamp(state: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    fn walk(dir: &Path, top: bool, sum: &mut u64) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let stores = top && name == crate::profiles::DRIVE_STORES;
+            let (Ok(meta), true) = (entry.metadata(), counts(&name) && !stores) else {
+                continue;
+            };
+            let path = entry.path();
+            let mut hasher = std::hash::DefaultHasher::new();
+            path.hash(&mut hasher);
+            if meta.is_dir() {
+                walk(&path, false, sum);
+            } else {
+                (meta.len(), meta.modified().ok()).hash(&mut hasher);
+            }
+            *sum = sum.wrapping_add(hasher.finish());
+        }
+    }
+    let mut sum = 0;
+    walk(state, true, &mut sum);
+    sum
+}
+
 /// When flume host started, for its hello.
 fn since() -> &'static str {
     static SINCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -565,8 +730,9 @@ pub fn bind(socket: &Path) -> Result<UnixListener, String> {
 }
 
 /// Serves `listener` until the token of `tasks` is cancelled: each
-/// connection on a task of its own, on a scope of `tasks`, a subscription
-/// read again at each move of `changed`, the moves that come within
+/// connection on a task of its own, on a scope of `tasks`, each status
+/// answered from the status it keeps ([`Kept`]), a subscription read
+/// again at each move of `changed`, the moves that come within
 /// [`GATHER`] of the first making one read, and a settle asked run on its
 /// connection's task. It ends once every connection's task has
 /// (workers-end-with-their-owner).
@@ -579,16 +745,18 @@ pub async fn serve<R: Reads + Settles + Drives>(
 ) {
     let connections = tasks.scope();
     let stop = tasks.token().clone();
+    let kept = Arc::new(Kept::default());
     loop {
         tokio::select! {
             _ = stop.cancelled() => break,
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
                     let reads = reads.clone();
+                    let kept = kept.clone();
                     let changed = changed.clone();
                     let say = say.clone();
                     connections.spawn(move |stop| async move {
-                        if let Err(words) = connection(stream, &*reads, changed, stop).await {
+                        if let Err(words) = connection(stream, &*reads, &kept, changed, stop).await {
                             say(&format!("a client's connection ended: {words}"));
                         }
                     });
@@ -604,6 +772,7 @@ pub async fn serve<R: Reads + Settles + Drives>(
 async fn connection<R: Reads + Settles + Drives>(
     stream: UnixStream,
     reads: &R,
+    kept: &Kept,
     mut changed: watch::Receiver<u64>,
     stop: CancellationToken,
 ) -> Result<(), String> {
@@ -656,7 +825,7 @@ async fn connection<R: Reads + Settles + Drives>(
             Ok(())
         }
         Ask::Status(asked) => {
-            let document = reads.read(&asked).await;
+            let document = kept.status(reads, &asked, &changed).await;
             send(&mut writer, &document_line(&document)).await
         }
         Ask::Read {
@@ -679,7 +848,7 @@ async fn connection<R: Reads + Settles + Drives>(
         },
         Ask::Subscribe(asked) => {
             changed.borrow_and_update();
-            let mut last = reads.read(&asked).await;
+            let mut last = kept.status(reads, &asked, &changed).await;
             send(&mut writer, &document_line(&last)).await?;
             loop {
                 tokio::select! {
@@ -698,7 +867,7 @@ async fn connection<R: Reads + Settles + Drives>(
                             _ = sleep(GATHER) => {}
                         }
                         changed.borrow_and_update();
-                        let now = reads.read(&asked).await;
+                        let now = kept.status(reads, &asked, &changed).await;
                         if now != last {
                             send(&mut writer, &document_line(&now)).await?;
                             last = now;
@@ -773,7 +942,7 @@ pub fn watch_state(
             let in_stores = roots
                 .iter()
                 .any(|root| path.starts_with(root.join(crate::profiles::DRIVE_STORES)));
-            name != "flume.log" && !name.ends_with(".lock") && !in_stores
+            counts(&name) && !in_stores
         });
         if counts {
             changed.send_modify(|moves| *moves = moves.wrapping_add(1));
@@ -789,7 +958,6 @@ pub fn watch_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
     use weir_resident::kit::{self, Setup};
 
     /// Reads that give the answer the test holds, counting themselves;
@@ -806,11 +974,17 @@ mod tests {
         drive: Mutex<Option<Arc<dyn flume_seams::DriveStore>>>,
         /// How many runs of the lead the reads asked.
         led: Mutex<usize>,
+        /// Where set, each read answers only once it is notified.
+        gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
     }
 
     impl Reads for Held {
         async fn read(&self, asked: &Asked) -> String {
             self.reads.lock().unwrap().push(asked.clone());
+            let gate = self.gate.lock().unwrap().clone();
+            if let Some(gate) = gate {
+                gate.notified().await;
+            }
             self.answer.lock().unwrap().clone()
         }
     }
@@ -1081,6 +1255,80 @@ mod tests {
         );
         served.stop.cancel();
         served.handle.await.unwrap();
+    }
+
+    #[test]
+    fn asks_at_once_share_one_read_and_a_change_reads_it_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let held = Arc::new(Held::default());
+            *held.answer.lock().unwrap() = r#"{"status":{"n":1}}"#.into();
+            let gate = Arc::new(tokio::sync::Notify::new());
+            *held.gate.lock().unwrap() = Some(gate.clone());
+            let served = serving(
+                kit.state().join("host.sock"),
+                held,
+                kit.tasks().scope(),
+                quiet(),
+            );
+            // Three asks at once, the first one's read held until each
+            // connection waits: the clock moves only then.
+            let mut asks = vec![];
+            for _ in 0..3 {
+                asks.push(client(&served.socket, r#"{"ask":"status"}"#).await);
+            }
+            sleep(Duration::from_secs(1)).await;
+            assert_eq!(
+                served.held.reads.lock().unwrap().len(),
+                1,
+                "one read in flight"
+            );
+            *served.held.gate.lock().unwrap() = None;
+            gate.notify_one();
+            for mut lines in asks {
+                line(&mut lines).await.expect("its hello");
+                assert_eq!(
+                    line(&mut lines).await,
+                    Some(json!({"document": {"status": {"n": 1}}}))
+                );
+            }
+            // An ask with no change since is answered from the kept read,
+            // and an ask after a change reads again.
+            *served.held.answer.lock().unwrap() = r#"{"status":{"n":2}}"#.into();
+            let ask = json!({"ask": "status"});
+            assert_eq!(
+                answer(&served, &ask).await,
+                Some(json!({"document": {"status": {"n": 1}}}))
+            );
+            served.changed.send_modify(|n| *n += 1);
+            assert_eq!(
+                answer(&served, &ask).await,
+                Some(json!({"document": {"status": {"n": 2}}}))
+            );
+            assert_eq!(served.held.reads.lock().unwrap().len(), 2);
+        });
+    }
+
+    #[test]
+    fn the_stamp_moves_with_the_held_state_alone() {
+        kit::run(Setup::default(), |kit| async move {
+            let state = kit.state().to_path_buf();
+            let write = |path: &str, words: &str| {
+                let path = state.join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, words).unwrap();
+            };
+            write("places/one.json", "{}");
+            let first = stamp(&state);
+            write("flume.log", "a line");
+            write("places/one.lock", "");
+            write(
+                &format!("{}/flume_local/log", crate::profiles::DRIVE_STORES),
+                "an event",
+            );
+            assert_eq!(stamp(&state), first, "the log, a lock and the stores");
+            write("places/one.json", r#"{"started":"yes"}"#);
+            assert_ne!(stamp(&state), first, "a write to the held state");
+        });
     }
 
     /// Asks `ask` of `served` and reads its answer: the `taken` line, and

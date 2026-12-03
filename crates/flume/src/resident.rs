@@ -9,7 +9,8 @@
 //! settles on each change it hears; where it heard none for a minute, its
 //! bound, it settles once as a backstop. It serves status, and a
 //! subscription to status, on its own socket ([`crate::served`]), read
-//! again after each settle and at each event in flume's state folder
+//! again after each settle, at each event in flume's state folder and at
+//! each commit its store takes
 //! (flume-host-serves-status-and-its-subscription-on-its-socket).
 //!
 //! It leads flume's store, `flume_local`
@@ -312,20 +313,29 @@ async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say
 
 /// flume host's one slot of its open store: the store its lead opened,
 /// which every core flume host builds reads and commits through, or why
-/// it is not open (reads-go-through-the-resident).
+/// it is not open (reads-go-through-the-resident). Each commit the store
+/// takes moves `changed`, so a status asked after it is read again.
 pub struct Opened {
     slot: std::sync::Mutex<Result<Arc<dyn DriveStore>, String>>,
+    changed: watch::Sender<u64>,
 }
 
 impl Default for Opened {
     fn default() -> Opened {
-        Opened {
-            slot: std::sync::Mutex::new(Err("flume host has not opened it yet".into())),
-        }
+        Opened::moving(watch::channel(0).0)
     }
 }
 
 impl Opened {
+    /// The slot, empty until the lead opens its store, each commit the
+    /// store takes moving `changed`.
+    pub fn moving(changed: watch::Sender<u64>) -> Opened {
+        Opened {
+            slot: std::sync::Mutex::new(Err("flume host has not opened it yet".into())),
+            changed,
+        }
+    }
+
     /// The open store, or [`Shut`] naming why it is not open.
     pub fn drive(&self) -> Arc<dyn DriveStore> {
         match &*self.held() {
@@ -336,7 +346,9 @@ impl Opened {
 
     /// The store, open, or why it is not.
     fn fill(&self, drive: Result<Arc<dyn DriveStore>, String>) {
-        *self.held() = drive;
+        let changed = self.changed.clone();
+        *self.held() =
+            drive.map(|drive| Arc::new(Moving { drive, changed }) as Arc<dyn DriveStore>);
     }
 
     /// The open store, where it is open.
@@ -355,6 +367,35 @@ impl Opened {
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
         let opened = self.clone();
         Arc::new(move || build().map(|core| core.with_drive(opened.drive())))
+    }
+}
+
+/// flume host's open store, each commit it takes moving `changed`.
+struct Moving {
+    drive: Arc<dyn DriveStore>,
+    changed: watch::Sender<u64>,
+}
+
+impl DriveStore for Moving {
+    fn id(&self) -> &str {
+        self.drive.id()
+    }
+
+    fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+        self.drive.places()
+    }
+
+    fn place(&self, id: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
+        self.drive.place(id)
+    }
+
+    fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
+        let taken = self.drive.commit(events)?;
+        if taken > 0 {
+            self.changed
+                .send_modify(|moves| *moves = moves.wrapping_add(1));
+        }
+        Ok(taken)
     }
 }
 
@@ -520,8 +561,10 @@ pub async fn serves<Q: Subscribes>(
     say: Say,
 ) -> Result<(), String> {
     // flume host's one slot of its open store, which each core it builds
-    // takes (reads-go-through-the-resident).
-    let opened = Arc::new(Opened::default());
+    // takes (reads-go-through-the-resident), each commit it takes moving
+    // `changed`.
+    let (changed, following) = watch::channel(0u64);
+    let opened = Arc::new(Opened::moving(changed.clone()));
     let keeps = DriveLead::new(
         build.clone(),
         state.to_path_buf(),
@@ -537,7 +580,6 @@ pub async fn serves<Q: Subscribes>(
         crate::VERSION,
         socket.display()
     ));
-    let (changed, following) = watch::channel(0u64);
     match crate::served::watch_state(state, changed.clone()) {
         Ok(events) => {
             tasks.spawn(move |stop| async move {
@@ -558,12 +600,15 @@ pub async fn serves<Q: Subscribes>(
         });
     }
     {
-        let reads = Arc::new(crate::served::CoreReads::with_store(
-            opened.cores(build.clone()),
-            tasks.clone(),
-            store_asks,
-            opened.clone(),
-        ));
+        let reads = Arc::new(
+            crate::served::CoreReads::with_store(
+                opened.cores(build.clone()),
+                tasks.clone(),
+                store_asks,
+                opened.clone(),
+            )
+            .stamping(state),
+        );
         let served = tasks.clone();
         let say = say.clone();
         tasks.spawn(move |_| async move {
@@ -995,6 +1040,75 @@ mod tests {
                 .iter()
                 .any(|event| event.name() == "v1.StageChanged"));
             assert_eq!(socket.log.calls(), Vec::<String>::new());
+        });
+    }
+
+    #[test]
+    fn a_status_after_a_commit_shows_it() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            // A place whose document the held state holds, and whose
+            // launch flume host's open store does not hold yet.
+            let id = flume_seams::PlaceId::new("/r/places/fix--one");
+            let mut held = flume_conformance::scenario::sample_held(&id, "/r");
+            held.trace = Some(flume_seams::TraceHeld {
+                trace: "0af7651916cd43dd8448eb211c80319c".into(),
+                span: "b7ad6b7169203331".into(),
+                from: 1_764_494_100,
+                ended: None,
+            });
+            let launch = flume_core::drive::launched_of(&held).expect("a launch");
+            let store = Arc::new(flume_fakes::FakeStore::default());
+            store.put(&id, held);
+            // Each status read builds the core once.
+            let reads = Arc::new(AtomicUsize::new(0));
+            let build: Build = {
+                let (core, reads) = (fake_core(store, Arc::default()), reads.clone());
+                Arc::new(move || {
+                    reads.fetch_add(1, Ordering::SeqCst);
+                    core()
+                })
+            };
+            let (changed, following) = watch::channel(0u64);
+            let opened = Arc::new(Opened::moving(changed));
+            opened.fill(Ok(Arc::new(flume_fakes::FakeDriveStore::default())));
+            let (asks, _led) = mpsc::unbounded_channel();
+            let served = Arc::new(crate::served::CoreReads::with_store(
+                opened.cores(build),
+                kit.tasks().clone(),
+                asks,
+                opened.clone(),
+            ));
+            let socket = kit.state().join("host.sock");
+            let listener = crate::served::bind(&socket).expect("the socket");
+            let tasks = kit.tasks().scope();
+            let serving = tasks.clone();
+            tasks.spawn(move |_| async move {
+                crate::served::serve(listener, served, following, &serving, Arc::new(|_| {})).await;
+            });
+            let status = |socket: std::path::PathBuf| {
+                kit.tasks().core(move || {
+                    crate::served::status_at(&socket, &crate::served::Asked::default())
+                        .expect("flume host answers")
+                })
+            };
+            let before = status(socket.clone()).await;
+            assert!(!before.contains("fix--one"), "{before}");
+            assert_eq!(status(socket.clone()).await, before, "the kept status");
+            assert_eq!(reads.load(Ordering::SeqCst), 1, "no change, so one read");
+            // A commit through flume host, then a status that shows it.
+            let drive = crate::served::SocketDrive::new(Ok(socket.clone()));
+            let committed = kit.tasks().core(move || drive.commit(&[launch])).await;
+            assert_eq!(committed, Ok(1));
+            let after = status(socket.clone()).await;
+            assert!(after.contains("fix--one"), "{after}");
+            assert_eq!(
+                reads.load(Ordering::SeqCst),
+                2,
+                "read again after the commit"
+            );
+            tasks.stop().await;
         });
     }
 
