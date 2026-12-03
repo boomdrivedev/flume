@@ -155,9 +155,9 @@ fn the_events_between_take_the_store_to_the_held_state() {
             Box::new(|place| {
                 place.questions.push(QuestionFacts {
                     key: "stage/code/1/ended-short".into(),
-                    id: String::new(),
-                    asked_at: String::new(),
-                    moves: vec![],
+                    id: question_id_of(ONE, "stage/code/1/ended-short", SINCE),
+                    asked_at: "2025-11-30T09:20:00Z".into(),
+                    moves: vec!["answer".into(), "drop".into()],
                     stage: Some("code".into()),
                     words: Some("Which drive?".into()),
                     addressee: None,
@@ -170,8 +170,8 @@ fn the_events_between_take_the_store_to_the_held_state() {
             Box::new(|place| {
                 place.questions.push(QuestionFacts {
                     key: "stages#1".into(),
-                    id: String::new(),
-                    asked_at: String::new(),
+                    id: question_id_of(ONE, "stages#1", SINCE),
+                    asked_at: "2025-11-30T09:20:00Z".into(),
                     moves: vec![],
                     stage: None,
                     words: None,
@@ -399,4 +399,389 @@ fn a_run_id_is_a_uuid_version_7() {
     events.extend(started_of(&document, "code", 1, &first, 1_764_494_400));
     events.extend(started_of(&document, "code", 2, &second, 1_764_494_500));
     assert_eq!(drive.commit(&events), Ok(3));
+}
+
+const SINCE: Seconds = 1_764_494_400;
+
+/// The place of telemetry's units under the trace `ONE`, live, waiting on
+/// its caller for a retry of its code stage, for `why`, since `SINCE`, with
+/// the wait's own words `words`.
+fn waiting(why: Waits, words: Option<&str>) -> HeldState {
+    let mut document = held();
+    document.trace = Some(a_trace(ONE));
+    document.waiting = Some(Waiting {
+        on: WaitingOn {
+            act: Act::Retry,
+            stage: Some("code".into()),
+            why,
+            since: Some(SINCE),
+            words: words.map(str::to_string),
+            open_until: None,
+            closed: None,
+        },
+        stalled: false,
+    });
+    document
+}
+
+/// The questions of the place `document`, as its held state gives them.
+fn questions(document: &HeldState) -> Vec<QuestionFacts> {
+    facts_of_held(document)
+        .expect("a place with a trace")
+        .questions
+}
+
+#[test]
+fn a_lost_waits_question_is_keyed_by_its_wait() {
+    let mut document = waiting(Waits::Lost, None);
+    document.stages[0].state = StageState::Lost;
+    let asked = questions(&document);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let question = &asked[0];
+    assert_eq!(
+        (
+            question.key.as_str(),
+            question.words.as_deref(),
+            question.stage.as_deref(),
+            question.addressee.as_deref(),
+        ),
+        (
+            "wait/lost/code/1764494400",
+            Some("lost"),
+            Some("code"),
+            None
+        )
+    );
+    // A stall is the wait's question, and asks none of its own.
+    document.waiting.as_mut().expect("its wait").stalled = true;
+    assert_eq!(questions(&document), asked);
+    // A wait of the submission names it.
+    let on = WaitingOn {
+        act: Act::Retry,
+        stage: None,
+        why: Waits::OnHold,
+        since: Some(SINCE),
+        words: None,
+        open_until: None,
+        closed: None,
+    };
+    assert_eq!(
+        wait_key(&on).as_deref(),
+        Some("wait/on_hold/submission/1764494400")
+    );
+    // A wait flume has not read the time of asks nothing.
+    assert_eq!(wait_key(&WaitingOn { since: None, ..on }), None);
+    // A place whose work is over waits on nothing.
+    document.phase = Phase::Over {
+        over: Over::Dropped,
+        kept: None,
+    };
+    assert_eq!(questions(&document), vec![]);
+}
+
+#[test]
+fn a_holds_question_says_its_words() {
+    let mut document = waiting(Waits::OnHold, Some("waiting on the schema card"));
+    document.stages[0].state = StageState::OnHold;
+    let asked = questions(&document);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].key, "wait/on_hold/code/1764494400");
+    assert_eq!(
+        asked[0].words.as_deref(),
+        Some("held: waiting on the schema card")
+    );
+    // Words past the schema's bound are cut at it.
+    let long = waiting(Waits::OnHold, Some(&"w".repeat(9000)));
+    let words = questions(&long)[0].words.clone().expect("its words");
+    assert_eq!(words.chars().count(), 8000);
+    assert!(words.starts_with("held: w"), "{words}");
+    // The line gives the reason the same word.
+    assert_eq!(crate::wait_word(Waits::OnHold), "held");
+}
+
+/// The milliseconds a UUID version 7 holds.
+fn millis_of(id: &str) -> u64 {
+    let read = uuid::Uuid::parse_str(id).expect("a UUID");
+    assert_eq!(read.get_version_num(), 7, "{id}");
+    assert_eq!(
+        &read.hyphenated().to_string(),
+        id,
+        "hyphenated, in lower case"
+    );
+    let (seconds, nanos) = read.get_timestamp().expect("its time").to_unix();
+    seconds * 1000 + u64::from(nanos) / 1_000_000
+}
+
+#[test]
+fn a_questions_id_is_a_uuid_version_7_of_its_time() {
+    let key = "wait/lost/code/1764494400";
+    let id = question_id_of(ONE, key, SINCE);
+    assert_eq!(millis_of(&id), SINCE * 1000);
+    // The same place, key and time make the same id; another of each,
+    // another.
+    assert_eq!(question_id_of(ONE, key, SINCE), id);
+    for other in [
+        question_id_of(TWO, key, SINCE),
+        question_id_of(ONE, "stage/code/1/ended-short", SINCE),
+        question_id_of(ONE, key, SINCE + 1),
+    ] {
+        assert_ne!(other, id);
+    }
+
+    // A wait's question is asked at its since, and a stop-short's at its
+    // end's reading.
+    let mut document = waiting(Waits::Lost, None);
+    document.stages[0].state = StageState::Lost;
+    let lost = &questions(&document)[0];
+    assert_eq!(
+        (lost.id.as_str(), lost.asked_at.as_str()),
+        (id.as_str(), rfc3339_of(SINCE).as_str())
+    );
+    let stopped = StageEnd {
+        needs: Some(StopKind::NeedsAnswer),
+        ..StageEnd::default()
+    };
+    let document = running(vec![stage_end(
+        1,
+        StageState::EndedShort,
+        stopped,
+        SINCE + 60,
+    )]);
+    let stop_short = &questions(&document)[0];
+    assert_eq!(millis_of(&stop_short.id), (SINCE + 60) * 1000);
+    assert_eq!(stop_short.asked_at, rfc3339_of(SINCE + 60));
+
+    // Each passes the schema's question_id: the fake drive store holds each
+    // event to its schema before it takes it.
+    let place = facts_of_held(&document).expect("a place with a trace");
+    let drive = flume_fakes::FakeDriveStore::default();
+    let mut lost = lost.clone();
+    lost.key = key.into();
+    assert_eq!(
+        drive.commit(&[
+            place.launched_event(),
+            place.asked_event(stop_short),
+            place.asked_event(&lost),
+        ]),
+        Ok(3)
+    );
+}
+
+/// The place of telemetry's units under the trace `ONE`, its code stage
+/// ended short at its first start needing an answer, read at `SINCE`, and
+/// waiting on its caller for that answer.
+fn stopped_short() -> HeldState {
+    let stopped = StageEnd {
+        words: Some("Which drive?".into()),
+        needs: Some(StopKind::NeedsAnswer),
+        ..StageEnd::default()
+    };
+    let mut document = waiting(Waits::Answer, Some("Which drive?"));
+    document.stages[0].state = StageState::EndedShort;
+    document.stages[0].starts = 1;
+    document.stages[0].end = Some(stopped.clone());
+    document.stages[0].start = Some(crate::telemetry::tests::start(1, SINCE - 600));
+    document.ends = vec![stage_end(1, StageState::EndedShort, stopped, SINCE)];
+    document
+}
+
+/// Each question's key with the moves it takes.
+fn moves(document: &HeldState) -> Vec<(String, Vec<String>)> {
+    questions(document)
+        .into_iter()
+        .map(|question| (question.key, question.moves))
+        .collect()
+}
+
+fn words(moves: &[&str]) -> Vec<String> {
+    moves.iter().map(|word| (*word).to_string()).collect()
+}
+
+#[test]
+fn a_stop_short_waited_on_takes_every_move() {
+    let document = stopped_short();
+    assert_eq!(
+        moves(&document),
+        vec![(
+            "stage/code/1/ended-short".to_string(),
+            words(&["answer", "retry", "hold", "drop"])
+        )],
+        "the stop-short is the wait's question, and the wait asks none of its own"
+    );
+    // A stop-short the place no longer waits on takes no move.
+    let mut moved_on = document.clone();
+    moved_on.waiting = None;
+    assert_eq!(moves(&moved_on)[0].1, Vec::<String>::new());
+}
+
+#[test]
+fn a_lost_waits_question_takes_retry_hold_and_drop() {
+    let mut document = waiting(Waits::Lost, None);
+    document.stages[0].state = StageState::Lost;
+    assert_eq!(
+        moves(&document),
+        vec![(
+            "wait/lost/code/1764494400".to_string(),
+            words(&["retry", "hold", "drop"])
+        )]
+    );
+    // A dialog, and a delivered last stage of a kind that does not land,
+    // take a hold and a drop.
+    for (act, why) in [(Act::Answer, Waits::Dialog), (Act::Done, Waits::Delivered)] {
+        let mut document = waiting(why, None);
+        let on = &mut document.waiting.as_mut().expect("its wait").on;
+        on.act = act;
+        assert_eq!(moves(&document)[0].1, words(&["hold", "drop"]), "{why:?}");
+    }
+}
+
+#[test]
+fn a_holds_question_takes_retry_and_drop() {
+    let mut document = waiting(Waits::OnHold, Some("waiting on the schema card"));
+    document.stages[0].state = StageState::OnHold;
+    assert_eq!(moves(&document)[0].1, words(&["retry", "drop"]));
+}
+
+#[test]
+fn an_answered_question_takes_no_move() {
+    let mut document = stopped_short();
+    document.ends[0].answer = Some(AnswerHeld {
+        words: "local".into(),
+        act: Act::Retry,
+        at: SINCE + 60,
+        session: None,
+        by: Some("design".into()),
+        key: None,
+    });
+    let asked = questions(&document);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].moves, Vec::<String>::new());
+    assert!(asked[0].answer.is_some());
+    // Nor does any question of a place whose work is over.
+    let mut over = stopped_short();
+    over.phase = Phase::Over {
+        over: Over::Dropped,
+        kept: None,
+    };
+    assert!(questions(&over)
+        .iter()
+        .all(|question| question.moves.is_empty()));
+}
+
+/// Brings `store` into line with `document` once, as the lead does, and
+/// gives the events it committed.
+fn bring_into_line(store: &flume_fakes::FakeDriveStore, document: &HeldState) -> Vec<Event> {
+    let held = held_places([(
+        &document.phase,
+        facts_of_held(document).expect("a place with a trace"),
+    )]);
+    let places = store.places().expect("the store's places");
+    let mut committed = vec![];
+    for events in events_between(&places, &held) {
+        store.commit(&events).expect("the store takes them");
+        committed.extend(events);
+    }
+    committed
+}
+
+/// Each `QuestionAsked` of `events`, by its key, with its id, time and
+/// moves.
+fn asked_of(events: &[Event]) -> Vec<(String, String, String, Vec<String>)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::QuestionAsked(asked) => Some((
+                asked.question.clone(),
+                asked.id.0.clone(),
+                asked.asked_at.0.clone(),
+                asked
+                    .moves
+                    .iter()
+                    .map(|made| {
+                        serde_json::to_value(made)
+                            .unwrap()
+                            .as_str()
+                            .unwrap()
+                            .to_string()
+                    })
+                    .collect(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_questions_id_is_kept_as_its_moves_change() {
+    let key = "stage/code/1/ended-short";
+    let mut document = stopped_short();
+    let store = flume_fakes::FakeDriveStore::default();
+    store.seed(&[launched_of(&document).expect("a launch")]);
+    let first = bring_into_line(&store, &document);
+    let asked = asked_of(&first);
+    assert_eq!(asked.len(), 1, "{first:?}");
+    let (_, id, at, takes) = asked[0].clone();
+    assert_eq!(millis_of(&id), SINCE * 1000, "the end's reading");
+    assert_eq!(takes, words(&["answer", "retry", "hold", "drop"]));
+
+    // The stop-short answered, a fresh agent carrying the answer: the
+    // question is asked again under its id and time, taking no move, and
+    // answered.
+    document.ends[0].answer = Some(AnswerHeld {
+        words: "local".into(),
+        act: Act::Retry,
+        at: SINCE + 120,
+        session: None,
+        by: Some("design".into()),
+        key: None,
+    });
+    document.stages[0].state = StageState::Begun;
+    document.waiting = None;
+    let second = bring_into_line(&store, &document);
+    assert_eq!(
+        asked_of(&second),
+        vec![(key.to_string(), id.clone(), at.clone(), vec![])]
+    );
+    assert!(
+        second
+            .iter()
+            .any(|event| matches!(event, Event::QuestionAnswered(_))),
+        "{second:?}"
+    );
+
+    // A core built afresh over the same held state and store commits
+    // nothing, though the question it reads would be made at another time.
+    let mut afresh = document.clone();
+    afresh.ends[0].read_at = SINCE + 5;
+    assert_eq!(bring_into_line(&store, &afresh), vec![]);
+    let place = store.place(ONE).expect("the store").expect("the place");
+    assert_eq!(
+        (
+            place.questions[0].id.as_str(),
+            place.questions[0].asked_at.as_str()
+        ),
+        (id.as_str(), at.as_str())
+    );
+}
+
+#[test]
+fn a_wait_that_moved_on_is_asked_again_with_no_move() {
+    let key = "wait/lost/code/1764494400";
+    let mut document = waiting(Waits::Lost, None);
+    document.stages[0].state = StageState::Lost;
+    let store = flume_fakes::FakeDriveStore::default();
+    store.seed(&[launched_of(&document).expect("a launch")]);
+    let first = asked_of(&bring_into_line(&store, &document));
+    assert_eq!(first.len(), 1);
+    let (_, id, at, _) = first[0].clone();
+
+    // A retry starts the stage again: the wait moves on, and its question
+    // is asked again under its id with no move, once.
+    document.stages[0].state = StageState::Begun;
+    document.waiting = None;
+    assert_eq!(
+        asked_of(&bring_into_line(&store, &document)),
+        vec![(key.to_string(), id, at, vec![])]
+    );
+    assert_eq!(bring_into_line(&store, &document), vec![]);
 }

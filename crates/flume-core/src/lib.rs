@@ -68,7 +68,7 @@ pub use ends::{confirm_command, end_words, notice, notice_to, what_ended};
 pub use fixes::cause_words;
 pub use held::Step;
 pub use kinds_lock::{KindsLock, LockOf};
-pub use line::NOT_ITS_AGENT;
+pub use line::{wait_word, NOT_ITS_AGENT};
 pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};

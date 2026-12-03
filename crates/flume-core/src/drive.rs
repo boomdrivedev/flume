@@ -68,7 +68,8 @@ pub fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
 }
 
 /// The question of a stop-short that needs an answer, by its end's key,
-/// with the answer flume took for it; none for every other end.
+/// with the answer flume took for it, its id, time and moves not yet
+/// given; none for every other end.
 pub fn stop_short_question(end: &EndHeld) -> Option<QuestionFacts> {
     let EndOf::Stage {
         stage,
@@ -110,7 +111,8 @@ fn decision_words(decision: &DecisionHeld) -> String {
 
 /// The questions of a statechart place's decisions: each answer given, by
 /// its id `<region>#<n>`, with its answer; and each decision standing that
-/// waits on an answer, by the id its answer will take. A decision standing
+/// waits on an answer, by the id its answer will take; their ids, times and
+/// moves not yet given. A decision standing
 /// whose answer is given and not yet applied is the question of that
 /// answer, its words the decision's (a-persons-decision-is-kept-by-the-tool-that-asks).
 pub fn decision_questions(
@@ -164,12 +166,186 @@ pub fn decision_questions(
     questions
 }
 
+/// The most characters a question's words hold, as the schema allows.
+const WORDS: usize = 8000;
+
+/// A wait's reason as status's JSON writes it: `lost`, `on_hold` and the
+/// rest.
+fn why_word(why: Waits) -> String {
+    match serde_json::to_value(why) {
+        Ok(serde_json::Value::String(word)) => word,
+        other => panic!("a wait's reason writes as a word, not {other:?}"),
+    }
+}
+
+/// The key of the question of the wait `on`, a wait that is neither a
+/// stop-short's nor a decision's: `wait/<why>/<target>/<since>`, its reason
+/// as status writes it, the stage it names or `submission`, and when flume
+/// first read it, in seconds; none where flume has not read when
+/// (each-wait-of-a-place-on-its-caller-is-one-question).
+pub fn wait_key(on: &WaitingOn) -> Option<String> {
+    let since = on.since?;
+    Some(format!(
+        "wait/{}/{}/{since}",
+        why_word(on.why),
+        on.stage.as_deref().unwrap_or("submission")
+    ))
+}
+
+/// The words of the question of the wait `on`: the word the place's line
+/// gives its reason, then `: ` and the wait's own words where it has any,
+/// cut at the characters the schema allows.
+pub fn wait_words(on: &WaitingOn) -> String {
+    let word = crate::line::wait_word(on.why);
+    let words = match on.words.as_deref().filter(|words| !words.is_empty()) {
+        Some(own) => format!("{word}: {own}"),
+        None => word.to_string(),
+    };
+    words.chars().take(WORDS).collect()
+}
+
+/// The question of the wait `on`, a wait that is neither a stop-short's
+/// nor a decision's, by its key, with its words and its stage and none
+/// addressed, its id, time and moves not yet given; none where flume has
+/// not read when it began.
+pub fn wait_question(on: &WaitingOn) -> Option<QuestionFacts> {
+    Some(QuestionFacts {
+        key: wait_key(on)?,
+        id: String::new(),
+        stage: on.stage.clone(),
+        words: Some(wait_words(on)),
+        addressee: None,
+        asked_at: String::new(),
+        moves: vec![],
+        answer: None,
+    })
+}
+
+/// The moves a question takes now, in the order `answer`, `retry`,
+/// `hold`, `drop`: none where the place's work is over or the question is
+/// answered, `open` false; `answer` where it is `answerable`, a stop-short
+/// the place waits on or a decision standing; `retry` where it is the move
+/// the place waits on, `waited`, and that move is a retry; `hold` where it
+/// is the move the place waits on, but a stage or a submission on hold;
+/// and `drop` where it takes any other
+/// (each-wait-of-a-place-on-its-caller-is-one-question,
+/// flume-host-does-a-members-move-once-while-its-question-takes-it).
+pub fn moves_now(open: bool, answerable: bool, waited: Option<&WaitingOn>) -> Vec<String> {
+    if !open {
+        return vec![];
+    }
+    let retry = waited.is_some_and(|on| on.act == Act::Retry);
+    let hold = waited.is_some_and(|on| on.why != Waits::OnHold);
+    let drop = answerable || retry || hold;
+    [
+        ("answer", answerable),
+        ("retry", retry),
+        ("hold", hold),
+        ("drop", drop),
+    ]
+    .into_iter()
+    .filter(|(_, takes)| *takes)
+    .map(|(word, _)| word.to_string())
+    .collect()
+}
+
+/// A question's id: a UUID version 7 of the milliseconds of `at`, the time
+/// flume first read it, and ten bytes of a digest of the place's id
+/// `place` and the question's key `key`, so the same question read at the
+/// same time has the same id wherever it is read
+/// (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
+pub fn question_id_of(place: &str, key: &str, at: Seconds) -> String {
+    run_id_of(&format!("{place}\n{key}"), at)
+}
+
+/// `question` given its id and its time, `at`, as the place `place` asks
+/// it.
+fn asked(mut question: QuestionFacts, place: &str, at: Seconds) -> QuestionFacts {
+    question.id = question_id_of(place, &question.key, at);
+    question.asked_at = rfc3339_of(at);
+    question
+}
+
+/// The region a decision's question names, by its key `<region>#<n>`.
+fn region_of(key: &str) -> &str {
+    key.rsplit_once('#').map_or(key, |(region, _)| region)
+}
+
+/// Each question of a place, as its held state gives them, with its id,
+/// its time and the moves it takes now: each stop-short that needs an
+/// answer, by its end's key; each decision of a statechart place, by its
+/// id; and the move the place waits on its caller for, where it is
+/// neither, by its wait's key. A stall is its wait's question
+/// (each-wait-of-a-place-on-its-caller-is-one-question).
+fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<QuestionFacts> {
+    let live = held.phase == Phase::Live;
+    let waiting = held
+        .waiting
+        .as_ref()
+        .map(|waiting| &waiting.on)
+        .filter(|_| live);
+    let waited_end = waiting
+        .filter(|on| on.why == Waits::Answer)
+        .and_then(|_| crate::acts::waited_key(held));
+    let mut questions = vec![];
+    let mut waits_asked = false;
+    for end in &held.ends {
+        let Some(question) = stop_short_question(end) else {
+            continue;
+        };
+        let open = live && question.answer.is_none();
+        // The stop-short the place waits on is its wait's question, though
+        // answered, which then takes no move.
+        let waited = live && waited_end.as_ref() == Some(&end.of.end_key());
+        waits_asked |= waited;
+        let mut question = asked(question, place, end.read_at);
+        question.moves = moves_now(open, waited, waiting.filter(|_| waited));
+        questions.push(question);
+    }
+    if let Some(chart) = &held.chart {
+        let applied = |given: &AnswerGiven| chart.state.applied.contains(&given.id);
+        for question in decision_questions(&chart.decisions, &chart.answers, &applied) {
+            let region = region_of(&question.key).to_string();
+            let open = live && question.answer.is_none();
+            let waited = waiting.filter(|on| {
+                on.why == Waits::Decision && on.stage.as_deref() == Some(region.as_str())
+            });
+            waits_asked |= waited.is_some();
+            // A decision's time is its since while it stands, and its
+            // answer's once it stands no longer.
+            let since = question
+                .stage
+                .as_ref()
+                .and_then(|_| chart.decisions.iter().find(|held| held.region == region))
+                .and_then(|decision| decision.since);
+            let given = chart
+                .answers
+                .iter()
+                .find(|given| given.id == question.key)
+                .map(|given| given.at);
+            let mut question = asked(question, place, since.or(given).unwrap_or(launched));
+            question.moves = moves_now(open, open, waited);
+            questions.push(question);
+        }
+    }
+    if let Some(on) = waiting.filter(|_| !waits_asked) {
+        if let (Some(question), Some(since)) = (wait_question(on), on.since) {
+            let mut question = asked(question, place, since);
+            question.moves = moves_now(true, false, Some(on));
+            questions.push(question);
+        }
+    }
+    questions
+}
+
 /// What the store holds of a place, as its held state gives it: its id,
 /// its launch, its end where its work is over, and each question, a
-/// stop-short that needs an answer or a statechart decision, with the
-/// answer flume took, by its key; none for a document that names no trace.
-/// It gives no stage: a held state holds no run's id, and the acts commit
-/// each run and each end of a run
+/// stop-short that needs an answer, a statechart decision or any other
+/// wait on the place's caller, with its id, its time, the moves it takes
+/// now and the answer flume took, by its key; none for a document that
+/// names no trace. It gives no stage and no move made on a question: a
+/// held state holds no run's id, the acts commit each run and each end of
+/// a run, and a member's moves are the store's alone
 /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
 pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
     let trace = held.trace.as_ref()?;
@@ -184,17 +360,9 @@ pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
     };
     let mut facts = PlaceFacts::launched(&trace.trace, None, launch);
     facts.ended = ended_of_phase(&held.phase);
-    let mut questions: Vec<QuestionFacts> =
-        held.ends.iter().filter_map(stop_short_question).collect();
-    if let Some(chart) = &held.chart {
-        let applied = |given: &AnswerGiven| chart.state.applied.contains(&given.id);
-        questions.extend(decision_questions(
-            &chart.decisions,
-            &chart.answers,
-            &applied,
-        ));
-    }
-    facts.questions = by_key(questions, |question| &question.key);
+    facts.questions = by_key(questions_of(held, &trace.trace, trace.from), |question| {
+        &question.key
+    });
     Some(facts)
 }
 
@@ -349,24 +517,48 @@ pub fn events_between(
         .collect()
 }
 
-/// The event of each question of `to`, and of its answer, that `from`, the
-/// same place, differs in, each named with the lease the store holds the
-/// place under.
+/// The event of each question of `to`, its moves and its answer, that
+/// `from`, the same place, differs in, each named with the lease the store
+/// holds the place under: a question the store holds asked under the id
+/// and the time the store holds for its key, and made only for a key the
+/// store lacks; and each question the store holds with a move that `to`
+/// gives no longer, its wait moved on, asked again with no move
+/// (a-rail-item-is-ordered-by-its-questions-time-ordered-id,
+/// each-wait-of-a-place-on-its-caller-is-one-question).
 fn facts_between(from: &PlaceFacts, to: &PlaceFacts) -> Vec<Event> {
     let mut to = to.clone();
     to.lease.clone_from(&from.lease);
     let mut events = vec![];
     for question in &to.questions {
         let held = from.questions.iter().find(|held| held.key == question.key);
+        let mut question = question.clone();
+        if let Some(held) = held.filter(|held| !held.id.is_empty()) {
+            question.id.clone_from(&held.id);
+            question.asked_at.clone_from(&held.asked_at);
+        }
         let asked = |held: &QuestionFacts| {
-            (&held.stage, &held.words, &held.addressee)
-                == (&question.stage, &question.words, &question.addressee)
+            !held.id.is_empty()
+                && (&held.stage, &held.words, &held.addressee, &held.moves)
+                    == (
+                        &question.stage,
+                        &question.words,
+                        &question.addressee,
+                        &question.moves,
+                    )
         };
         if !held.is_some_and(asked) {
-            events.push(to.asked_event(question));
+            events.push(to.asked_event(&question));
         }
         if held.and_then(|held| held.answer.as_ref()) != question.answer.as_ref() {
-            events.extend(to.answered_event(question));
+            events.extend(to.answered_event(&question));
+        }
+    }
+    for held in &from.questions {
+        let gone = !to.questions.iter().any(|question| question.key == held.key);
+        if gone && !held.moves.is_empty() && !held.id.is_empty() {
+            let mut closed = held.clone();
+            closed.moves.clear();
+            events.push(to.asked_event(&closed));
         }
     }
     events
