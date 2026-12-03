@@ -149,6 +149,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_sessions_start_the_store_refuses,
         },
         Scenario {
+            name: "drive store: a run committed whose start was never written leaves the stall's stop-short and the line's run those of the stage's current start",
+            cites: &["48", "102", "130"],
+            run: a_run_never_written,
+        },
+        Scenario {
             name: "drive store: a resume of a hibernated stage goes on with its run, and the store holds one run of it",
             cites: &["48", "213"],
             run: a_resume_holds_one_run,
@@ -1368,6 +1373,43 @@ fn a_sessions_start_the_store_refuses(_: &()) -> Outcome {
     world.drive.refuse_holding("v1.StageStarted", None);
     world.settle(&id);
     started_again(&world, 0, &one_place(&world.drive)?, "main.work#1/1", &[])
+}
+
+fn a_run_never_written(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_asking(&world, "one")?;
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    // Run 2 of code committed, as a start does before a write that never
+    // lands, by a moved version or a crash.
+    let at = world.host.now();
+    let run = drive::run_id_of("a start never written", at);
+    let started = drive::started_of(&held, "code", 2, &run, at).ok_or("no trace")?;
+    world.drive.commit(&[started])?;
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.stages.first().map(|stage| stage.starts),
+        Some(2),
+        "code's count of runs, as status joins it"
+    );
+    let line = world.engine().line(&id, None).ok_or("no line")?;
+    ensure_eq!(line.run, Some(1), "the line's run");
+    world.host.advance(held.stall_after + 1);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    let stop_short = held
+        .ends
+        .iter()
+        .find_map(|end| match &end.of {
+            EndOf::Stall { stop_short, .. } => Some(stop_short.clone()),
+            _ => None,
+        })
+        .ok_or("the place did not stall")?;
+    ensure_eq!(
+        stop_short.and_then(|stop_short| stop_short.words),
+        Some(ASKED.to_string()),
+        "the stop-short the stall waits on"
+    );
+    Ok(())
 }
 
 fn a_resume_holds_one_run(_: &()) -> Outcome {

@@ -586,6 +586,9 @@ pub(crate) fn stop_short_waited(held: &HeldState, waiting: &WaitingOn) -> Option
     if stage.state != StageState::EndedShort {
         return None;
     }
+    // The current start's own number: the stage's count of runs is the
+    // store's, which a run committed and never written passes.
+    let current = stage.start.as_ref()?.n;
     held.ends.iter().rev().find_map(|end| match &end.of {
         EndOf::Stage {
             stage: name,
@@ -593,7 +596,7 @@ pub(crate) fn stop_short_waited(held: &HeldState, waiting: &WaitingOn) -> Option
             state: StageState::EndedShort,
             end: read,
             ..
-        } if *name == stage.name && *start == stage.starts => Some(StopShortWaited {
+        } if *name == stage.name && *start == current => Some(StopShortWaited {
             words: read.words.clone(),
             needs: read.needs,
             key: end.of.end_key(),
