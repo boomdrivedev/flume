@@ -89,7 +89,7 @@ Each question SHALL hold an id, a UUID version 7 of the time flume first read it
 
 ### Requirement: A move's answer and a question's later acts are held against the store
 
-The store SHALL take one answer of each move, and refuse one of a move it does not hold. It SHALL take a question once by its key: a `QuestionAsked` of a key held under its id SHALL commit nothing, and one under another id, or whose id is another question's, SHALL be refused. It SHALL refuse a `QuestionAnswered`, `QuestionHeld` or `QuestionMovesChanged` of a question it does not hold. A refusal SHALL take nothing of its batch.
+The store SHALL take one answer of each move, and refuse one of a move it does not hold, and a `MoveMade` whose id is another place's move. It SHALL take a question once by its key: a `QuestionAsked` of a key held under its id SHALL commit nothing, and one under another id, or whose id is another question's of any place, SHALL be refused. It SHALL refuse a `QuestionAnswered`, `QuestionHeld` or `QuestionMovesChanged` of a question it does not hold. A refusal SHALL take nothing of its batch.
 
 #### Scenario: A move answered twice and an answer of no move
 
@@ -100,6 +100,11 @@ The store SHALL take one answer of each move, and refuse one of a move it does n
 
 - **WHEN** the drive store scenario commits a place's launch and a `QuestionAsked` of a key, then a `QuestionAsked` of that key under another id, and then one of another key under the first id
 - **THEN** each of the last two commits is refused, naming the question, and the store gives the one question under its first id
+
+#### Scenario: Another place's ids
+
+- **WHEN** the drive store scenario commits two places' launches, and a `QuestionAsked` and a `MoveMade` of the first, then a `QuestionAsked` of the second place under the first's question's id, and then a `MoveMade` of the second place under the first's move's id
+- **THEN** each of the last two commits is refused, naming the id, over the fake and over the LiveStore profile, and the store gives the second place with no question and no move
 
 #### Scenario: A question's later acts
 

@@ -4,7 +4,8 @@
 //! schema refuses, a launch, an end, a run and a run's end committed twice,
 //! an end that contradicts the store's, a run and an end out of turn, a
 //! move and its answer read back, a move answered twice and an answer of
-//! no move, a question asked under two ids, and the places read back
+//! no move, a question asked under two ids, a question and a move under
+//! another place's ids, and the places read back
 //! after the store is opened again. A place's facts in the store are
 //! its held state's, so each scenario cites the clauses of a place's held
 //! state.
@@ -209,6 +210,11 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             name: "drive store: a question asked under another id, or under another question's id, is refused, naming the question",
             cites: &["102", "103"],
             run: a_question_under_two_ids::<H>,
+        },
+        Scenario {
+            name: "drive store: a question asked, or a move made, under the id of another place's question or move is refused, naming the id",
+            cites: &["102", "103"],
+            run: another_places_ids::<H>,
         },
         Scenario {
             name: "drive store: a store opened again gives the places its events made",
@@ -545,6 +551,54 @@ fn a_move_answered_twice<H: DriveStoreHarness>(harness: &H) -> Outcome {
         places(&*store)?,
         vec![held],
         "the place with its move answered done, and nothing of the refused batch"
+    );
+    Ok(())
+}
+
+fn another_places_ids<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let mut first = place(PLACE, "fix/store-drives");
+    let asked = question("stage/code/1/ended-short", QUESTION, &["answer"]);
+    let made = answer_move(MOVE);
+    let other = place(OTHER, "fix/other");
+    store.commit(&[
+        first.launched_event(),
+        first.asked_event(&asked),
+        first.made_event(&made),
+        other.launched_event(),
+    ])?;
+    let refusals = [
+        (
+            other.asked_event(&question("wait/lost/code/1764494400", QUESTION, &[])),
+            "a question under another place's question's id",
+            QUESTION,
+        ),
+        (
+            other.made_event(&MoveFacts {
+                place: OTHER.into(),
+                question: OTHER_QUESTION.into(),
+                ..answer_move(MOVE)
+            }),
+            "a move under another place's move's id",
+            MOVE,
+        ),
+    ];
+    for (event, what, named) in refusals {
+        let refused = store
+            .commit(&[event])
+            .err()
+            .ok_or_else(|| format!("{what} was taken"))?;
+        ensure!(
+            refused.contains(named),
+            "the refusal of {what} names not the id: {refused}"
+        );
+    }
+    first.questions = vec![asked];
+    first.moves = vec![made];
+    ensure_eq!(
+        places(&*store)?,
+        vec![first, other],
+        "the first place with its question and its move, and the other with neither"
     );
     Ok(())
 }

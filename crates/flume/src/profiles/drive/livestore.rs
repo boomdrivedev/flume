@@ -141,8 +141,9 @@ impl DriveStore for LiveStoreDrive {
     }
 
     /// Holds each event to its version's JSON Schema, then, under the
-    /// profile's lock, holds the batch against the places it names and the
-    /// place of each run its ends of runs name, by the guard of a repeated
+    /// profile's lock, holds the batch against the places it names, the
+    /// place of each run its ends of runs name, and the place that holds
+    /// each id its questions and moves are made under, by the guard of a repeated
     /// commit, and commits what the guard takes: an event that fails its
     /// schema, or a launch, an end, a run, an end of a run, a question or an
     /// answer of a move that the guard refuses, refuses the commit whole,
@@ -165,9 +166,16 @@ impl DriveStore for LiveStoreDrive {
             .filter_map(Event::place)
             .map(str::to_string)
             .collect();
+        // The place each id of the batch names in the whole store, so the
+        // guard sees a run, a question or a move of another place.
         for event in events {
-            if let Event::StageEnded(ended) = event {
-                named.extend(place_of_run(&store, &ended.run_id)?);
+            match event {
+                Event::StageEnded(ended) => named.extend(place_of_run(&store, &ended.run_id)?),
+                Event::QuestionAsked(asked) => {
+                    named.extend(place_of(&store, "questions", &asked.id)?);
+                }
+                Event::MoveMade(made) => named.extend(place_of(&store, "moves", &made.id)?),
+                _ => {}
             }
         }
         let mut held = vec![];
@@ -624,6 +632,17 @@ fn place_of_run(store: &Store, run_id: &str) -> Result<Option<String>, String> {
         store,
         r#"select "place" from "stage_starts" where "run_id" = ?"#,
         &[text(run_id)],
+    )?;
+    Ok(rows.first().and_then(|row| field(row, "place")))
+}
+
+/// The place of the row of the id `id` in the table `table`, `questions` or
+/// `moves`, where the store holds one.
+fn place_of(store: &Store, table: &str, id: &str) -> Result<Option<String>, String> {
+    let rows = rows(
+        store,
+        &format!(r#"select "place" from "{table}" where "id" = ?"#),
+        &[text(id)],
     )?;
     Ok(rows.first().and_then(|row| field(row, "place")))
 }

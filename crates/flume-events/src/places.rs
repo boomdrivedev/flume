@@ -446,7 +446,7 @@ impl Places {
     /// `QuestionAnswered` of a question held answered, whatever its words
     /// and time, a `QuestionHeld` of the hold a question holds, and a
     /// `QuestionMovesChanged` of a question held with the same moves,
-    /// whatever its time, a `MoveMade` of a move held, and a
+    /// whatever its time, a `MoveMade` of a move its place holds, and a
     /// `MoveAnswered` of a move held answered, whatever its words. A
     /// `PlaceLaunched` that differs from the launch held, a `PlaceEnded`
     /// that differs from the end held, a `PlaceEnded` or a `StageStarted`
@@ -454,8 +454,9 @@ impl Places {
     /// a run under an id held of another run, an end of a run not held, a
     /// `QuestionAsked` of a key held under another id or under an id held
     /// of another question, a `QuestionAnswered`, a `QuestionHeld` or a
-    /// `QuestionMovesChanged` of a question not held, and a `MoveAnswered`
-    /// of a move not held, refuse the batch, naming the place, the stage
+    /// `QuestionMovesChanged` of a question not held, a `MoveMade` under an
+    /// id held of another place's move, and a `MoveAnswered` of a move not
+    /// held, refuse the batch, naming the place, the stage
     /// and the run, the run, the question or the move. Every other event
     /// passes
     /// (every-act-of-flume-is-safe-to-repeat,
@@ -520,14 +521,7 @@ impl Places {
                         continue;
                     }
                 }
-                Event::MoveMade(made) => {
-                    let held = working
-                        .get(made.place.as_str())
-                        .is_some_and(|place| place.move_of(&made.id).is_some());
-                    if held {
-                        continue;
-                    }
-                }
+                Event::MoveMade(made) if working.made_again(made)? => continue,
                 Event::MoveAnswered(answered) => {
                     let id = answered.id.as_str();
                     let Some(made) = working
@@ -605,6 +599,24 @@ impl Places {
                 return Err(format!(
                     "the id {id} names the question {} of the place {}, so the question {key} of the place {place} cannot be asked under it",
                     other.key, held.id
+                ));
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `made` repeats a move the places hold, by its place and id;
+    /// or why the guard refuses it: its id is held of another place's move.
+    fn made_again(&self, made: &v1::MoveMade) -> Result<bool, String> {
+        let (place, id) = (made.place.as_str(), made.id.as_str());
+        for held in self.places.values() {
+            if held.move_of(id).is_some() {
+                if held.id == place {
+                    return Ok(true);
+                }
+                return Err(format!(
+                    "the id {id} names a move of the place {}, so it cannot name a move of the place {place}",
+                    held.id
                 ));
             }
         }
