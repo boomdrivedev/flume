@@ -6,7 +6,7 @@ The profile SHALL take flume's store as weir-resident opens a tool's store: the 
 
 #### Scenario: The store's folder
 
-- **WHEN** the test `a_drives_store_is_a_folder_with_no_backend` opens flume's store through flume's opening in the kit's state folder, on the kit's tasks, and commits one event through the profile
+- **WHEN** the test `a_drives_store_is_a_folder_with_no_backend` opens flume's store through `profiles::drive_store` in the kit's state folder, commits one event through the profile, and ends the store
 - **THEN** `stores/flume_local/` holds LiveStore's event log and state, and the store has no backend
 
 ### Requirement: The store keeps its events across an opening
@@ -15,8 +15,8 @@ A store opened again over the same folder SHALL give the places that its events 
 
 #### Scenario: Opened again
 
-- **WHEN** the test `a_store_opened_again_keeps_its_places_and_its_client_id` commits a place's events through the profile, shuts the store, and opens the same folder again through the kit
-- **THEN** `places` gives the same place, and the store's client id is the same
+- **WHEN** the test `a_store_opened_again_keeps_its_places_and_its_client_id` commits a place's events through the profile, ends the store, and opens the same folder again in the kit
+- **THEN** `places` gives the same place, and the client id that the folder keeps is the same
 
 ### Requirement: One leader at a time
 
@@ -33,5 +33,5 @@ The store's end SHALL run on flume host's tracker, under a child of its stop tok
 
 #### Scenario: The token ends the task
 
-- **WHEN** the test `the_store_ends_with_its_token_and_lets_its_lock_go` commits a place through the profile, cancels the token that the store was opened under and waits on the kit's tracker
+- **WHEN** the test `the_store_ends_with_its_token_and_lets_its_lock_go` commits a place through the profile, then stops the tasks the store was opened on as flume host's stop does, cancelling their token and waiting on each of their tasks
 - **THEN** a call on the profile answers that the store is shut, and the store opens again over the same folder with the place

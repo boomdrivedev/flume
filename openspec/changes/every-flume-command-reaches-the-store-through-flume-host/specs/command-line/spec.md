@@ -1,31 +1,5 @@
 ## MODIFIED Requirements
 
-### Requirement: host runs the host's resident
-
-`flume host --every <bound>` SHALL run flume's resident until a SIGTERM
-or a SIGINT, its bound a minute by default, serving status on its
-socket meanwhile and removing the socket when it stops; it SHALL be
-refused, naming why, with a bound that is not a positive duration, and
-while another `flume host` runs on the host (208; record 0082;
-flume-host-serves-status-and-its-subscription-on-its-socket). While it
-holds the host's lock in flume's state folder, the lock SHALL hold its
-process id.
-
-#### Scenario: No bound
-
-- **WHEN** `flume host --every 0` or `flume host --every soon` runs
-- **THEN** it is refused, building no core
-
-#### Scenario: A second resident
-
-- **WHEN** a resident holds the host's lock in flume's state folder and a second takes it
-- **THEN** the second is refused saying flume host already runs, and takes it once the first ended
-
-#### Scenario: The lock names flume host
-
-- **WHEN** the unit test `the_lock_names_its_holder` takes the host's lock and reads it
-- **THEN** the lock holds the process id of the process that took it
-
 ### Requirement: store asks flume host for flume's store
 
 `flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket to read flume's store and print its document: the store's id and each place that it holds. The command SHALL build no core and open no store. Where no `flume host` answers, it SHALL be refused, naming the socket and the host's service manager (`reads-go-through-the-resident`).
@@ -82,6 +56,15 @@ flume host SHALL take a connection whose client closes after the hello as a reac
 
 - **WHEN** the unit test `a_reach_is_said_nothing_of` says a hello to flume host's socket, served in the kit, and closes the connection
 - **THEN** flume host answers its hello, says no line of its own, and still answers the next client
+
+### Requirement: flume host says a panic in its core and goes on
+
+A panic in a call of flume host's core SHALL end that call alone. flume host SHALL say the panic's words where it says that call's refusal, and SHALL go on: its watch settles again, its lead runs again, and a client is answered a refusal (`a-residents-core-stays-synchronous-behind-a-tokio-edge`).
+
+#### Scenario: A settle that panics
+
+- **WHEN** the unit test `a_panic_in_the_core_is_said_and_the_watch_goes_on` runs flume host's watch over a core whose build panics, until its backstop's settle
+- **THEN** each settle is said not asked, naming the panic, and the watch ends only at its stop
 
 ## REMOVED Requirements
 
