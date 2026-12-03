@@ -19,6 +19,6 @@ pub mod schema;
 
 pub use event::Event;
 pub use places::{
-    AnswerFacts, EndedFacts, LaunchFacts, LeaseFacts, PlaceFacts, Places, QuestionFacts,
-    RunEndFacts, RunFacts, StageFacts,
+    unanswered_of, AnswerFacts, EndedFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts, MoveFacts,
+    PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts, StageFacts,
 };

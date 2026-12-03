@@ -1,6 +1,6 @@
 use crate::{lock, Log};
 use flume_events::schema::check;
-use flume_seams::{DriveStore, Event, PlaceFacts, Places};
+use flume_seams::{unanswered_of, DriveStore, Event, MoveFacts, PlaceFacts, Places};
 use std::sync::Mutex;
 
 /// The id of the store the fake is unless a test names another.
@@ -127,6 +127,15 @@ impl DriveStore for FakeDriveStore {
             return Err(reason.clone());
         }
         Ok(Places::of(&state.events).get(id).cloned())
+    }
+
+    fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
+        self.log.push("unanswered");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(unanswered_of(&Places::of(&state.events).places()))
     }
 
     fn commit(&self, events: &[Event]) -> Result<u64, String> {

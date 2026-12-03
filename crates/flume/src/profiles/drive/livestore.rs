@@ -19,8 +19,8 @@
 //! (every-act-of-flume-is-safe-to-repeat).
 
 use flume_seams::{
-    AnswerFacts, DriveStore, EndedFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, Places,
-    QuestionFacts, RunEndFacts, RunFacts, StageFacts,
+    AnswerFacts, DriveStore, EndedFacts, Event, LaunchFacts, LeaseFacts, MoveAnswerFacts,
+    MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts, StageFacts,
 };
 use livestore::Store;
 use livestore_schema::{Column, MaterializeError, Schema, SqlStatement, SqlValue, Table};
@@ -71,12 +71,21 @@ impl DriveStore for LiveStoreDrive {
         Ok(places(&self.store()?, Some(id))?.pop())
     }
 
+    /// Each move with no answer, in one query of the moves.
+    fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
+        rows(&self.store()?, UNANSWERED, &[])?
+            .iter()
+            .map(move_of)
+            .collect()
+    }
+
     /// Holds each event to its version's JSON Schema, then, under the
     /// profile's lock, holds the batch against the places it names and the
     /// place of each run its ends of runs name, by the guard of a repeated
     /// commit, and commits what the guard takes: an event that fails its
-    /// schema, or a launch, an end, a run or an end of a run that the guard
-    /// refuses, refuses the commit whole, before the store is asked
+    /// schema, or a launch, an end, a run, an end of a run, a question or an
+    /// answer of a move that the guard refuses, refuses the commit whole,
+    /// before the store is asked
     /// (each-stores-schema-is-closed-json-schema-one-folder-per-version,
     /// every-act-of-flume-is-safe-to-repeat). The commit is answered, with
     /// how many events the store took, once the store's leader holds them
@@ -158,18 +167,47 @@ fn stage_ends_table() -> Table {
         .unique_index("ends_of_a_run", &["run_id", "end"])
 }
 
+/// Each question of a place, by its key, with its id, unique, its time,
+/// its moves as JSON text, and the answer flume took
+/// (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
 fn questions_table() -> Table {
     Table::new("questions")
         .column(Column::text("place"))
         .column(Column::text("question"))
+        .column(Column::text("id").nullable())
         .column(Column::text("stage").nullable())
         .column(Column::text("words").nullable())
         .column(Column::text("addressee").nullable())
+        .column(Column::text("asked_at").nullable())
+        .column(Column::text("moves").nullable())
         .column(Column::text("answer_words").nullable())
         .column(Column::text("answer_by").nullable())
         .column(Column::text("answer_at").nullable())
         .unique_index("questions_of_a_place", &["place", "question"])
+        .unique_index("questions_by_id", &["id"])
 }
+
+/// Each member's move by its id, with its place, its question's id, the
+/// move, its words, who made it and when, and flume's answer to it
+/// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
+fn moves_table() -> Table {
+    Table::new("moves")
+        .column(Column::text("id").primary_key())
+        .column(Column::text("place"))
+        .column(Column::text("question"))
+        .column(Column::text("move"))
+        .column(Column::text("words").nullable())
+        .column(Column::text("by"))
+        .column(Column::text("made_at"))
+        .column(Column::boolean("answer_done").nullable())
+        .column(Column::text("answer_words").nullable())
+        .column(Column::text("answer_host").nullable())
+        .column(Column::text("answer_at").nullable())
+}
+
+/// The query of the moves with no answer, in order of their ids, which
+/// `unanswered` reads and the wait on the moves follows.
+pub const UNANSWERED: &str = r#"select * from "moves" where "answer_at" is null order by "id""#;
 
 fn offers_table() -> Table {
     Table::new("offers")
@@ -251,6 +289,7 @@ pub fn schema() -> Arc<Schema> {
         .table(stage_starts_table())
         .table(stage_ends_table())
         .table(questions_table())
+        .table(moves_table())
         .table(offers_table())
         .table(leases_table())
         .table(controls_table())
@@ -332,19 +371,29 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
+        // A question of a place that stands keeps the first id and time it
+        // was asked under, and takes the rest of each asking.
         .materialize::<v1::QuestionAsked, _>(|e, _| -> Made {
+            let moves = serde_json::to_string(&e.moves)
+                .map_err(|error| MaterializeError::Other(error.to_string()))?;
             Ok(vec![statement(
-                r#"insert into "questions" ("place", "question", "stage", "words", "addressee")
-                   select ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
+                r#"insert into "questions" ("place", "question", "id", "stage", "words",
+                     "addressee", "asked_at", "moves")
+                   select ?, ?, ?, ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
                    on conflict ("place", "question") do update set
+                     "id" = coalesce("questions"."id", excluded."id"),
+                     "asked_at" = coalesce("questions"."asked_at", excluded."asked_at"),
                      "stage" = excluded."stage", "words" = excluded."words",
-                     "addressee" = excluded."addressee""#,
+                     "addressee" = excluded."addressee", "moves" = excluded."moves""#,
                 vec![
                     text(&e.place),
                     text(&e.question),
+                    text(&e.id),
                     maybe(e.stage.as_deref()),
                     maybe(e.words.as_deref()),
                     maybe(e.addressee.as_deref()),
+                    text(&e.asked_at),
+                    text(&moves),
                     text(&e.place),
                 ],
             )])
@@ -363,6 +412,42 @@ pub fn schema() -> Arc<Schema> {
                     text(&e.words),
                     maybe(e.by.as_deref()),
                     text(&e.at),
+                    text(&e.place),
+                ],
+            )])
+        })
+        // A move of a place that stands takes its row once by its id.
+        .materialize::<v1::MoveMade, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"insert into "moves" ("id", "place", "question", "move", "words", "by",
+                     "made_at")
+                   select ?, ?, ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
+                   on conflict ("id") do nothing"#,
+                vec![
+                    text(&e.id),
+                    text(&e.place),
+                    text(&e.question),
+                    word(&e.move_),
+                    maybe(e.words.as_deref()),
+                    text(&e.by),
+                    text(&e.made_at),
+                    text(&e.place),
+                ],
+            )])
+        })
+        // A move's first answer sets its row's answer; an answer again
+        // changes nothing.
+        .materialize::<v1::MoveAnswered, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"update "moves" set "answer_done" = ?, "answer_words" = ?, "answer_host" = ?,
+                     "answer_at" = ?
+                   where "id" = ? and "place" = ? and "answer_at" is null"#,
+                vec![
+                    number(i64::from(e.done)),
+                    maybe(e.words.as_deref()),
+                    maybe(e.host.as_deref()),
+                    text(&e.at),
+                    text(&e.id),
                     text(&e.place),
                 ],
             )])
@@ -461,6 +546,33 @@ fn place_of_run(store: &Store, run_id: &str) -> Result<Option<String>, String> {
     Ok(rows.first().and_then(|row| field(row, "place")))
 }
 
+/// A move as its row in `moves` holds it, with its answer once it has one.
+fn move_of(row: &Map<String, Value>) -> Result<MoveFacts, String> {
+    let done = row.get("answer_done").and_then(|done| {
+        done.as_bool()
+            .or_else(|| done.as_i64().map(|done| done != 0))
+    });
+    let answer = match (done, field(row, "answer_at")) {
+        (Some(done), Some(at)) => Some(MoveAnswerFacts {
+            done,
+            words: field(row, "answer_words"),
+            host: field(row, "answer_host"),
+            at,
+        }),
+        _ => None,
+    };
+    Ok(MoveFacts {
+        id: needed(row, "id")?,
+        place: needed(row, "place")?,
+        question: needed(row, "question")?,
+        r#move: needed(row, "move")?,
+        words: field(row, "words"),
+        by: needed(row, "by")?,
+        made_at: needed(row, "made_at")?,
+        answer,
+    })
+}
+
 /// The stages of the place `place` with their runs, in order of their
 /// names, each run with its ends, in order of their numbers.
 fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, String> {
@@ -507,7 +619,8 @@ fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, Strin
 
 /// Each place the store's tables hold, or the place of the id `id` alone,
 /// in order of its id, with its launch and its end, its stages' runs and
-/// their ends, and its questions in order of their keys.
+/// their ends, its questions in order of their keys, and its moves in
+/// order of their ids.
 fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
     let (sql, binds) = match id {
         Some(id) => (r#"select * from "places" where "id" = ?"#, vec![text(id)]),
@@ -556,17 +669,33 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
                 }),
                 _ => None,
             };
+            let moves = match field(question, "moves") {
+                Some(moves) => serde_json::from_str(&moves).map_err(|error| {
+                    format!(
+                        "flume's store holds a question whose moves, {moves}, are no list: {error}"
+                    )
+                })?,
+                None => vec![],
+            };
             Ok(QuestionFacts {
                 key: needed(question, "question")?,
-                id: String::new(),
+                id: field(question, "id").unwrap_or_default(),
                 stage: field(question, "stage"),
                 words: field(question, "words"),
                 addressee: field(question, "addressee"),
-                asked_at: String::new(),
-                moves: vec![],
+                asked_at: field(question, "asked_at").unwrap_or_default(),
+                moves,
                 answer,
             })
         })
+        .collect::<Result<_, String>>()?;
+        let moves = rows(
+            store,
+            r#"select * from "moves" where "place" = ? order by "id""#,
+            &place,
+        )?
+        .iter()
+        .map(move_of)
         .collect::<Result<_, String>>()?;
         places.push(PlaceFacts {
             id,
@@ -575,7 +704,7 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             ended,
             stages,
             questions,
-            moves: vec![],
+            moves,
         });
     }
     Ok(places)

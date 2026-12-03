@@ -287,6 +287,11 @@ impl DriveStore for SocketDrive {
             .map_err(|error| format!("flume host's place, {place}, is not flume's: {error}"))
     }
 
+    /// Each move with no answer, from flume host's read of every place.
+    fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
+        Ok(flume_seams::unanswered_of(&self.places()?))
+    }
+
     fn commit(&self, events: &[Event]) -> Result<u64, String> {
         let answer = self.ask(&Ask::Commit {
             events: events.to_vec(),

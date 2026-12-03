@@ -389,6 +389,10 @@ impl DriveStore for Moving {
         self.drive.place(id)
     }
 
+    fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
+        self.drive.unanswered()
+    }
+
     fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
         let taken = self.drive.commit(events)?;
         if taken > 0 {
@@ -419,6 +423,10 @@ impl DriveStore for Shut {
     }
 
     fn place(&self, _: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
         self.refused()
     }
 
@@ -965,6 +973,10 @@ mod tests {
         }
 
         fn place(&self, _: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
+            panic!("a store that panics")
+        }
+
+        fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
             panic!("a store that panics")
         }
 

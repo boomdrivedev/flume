@@ -3396,3 +3396,50 @@ fn the_fake_drive_store_refuses_an_event_its_schema_refuses() {
     assert_eq!(store.place(place), Ok(Some(places[0].clone())));
     assert_eq!(store.id(), "flume_local");
 }
+
+#[test]
+fn the_fake_drive_store_gives_the_moves_with_no_answer() {
+    use flume_seams::DriveStore;
+    let store = flume_fakes::FakeDriveStore::default();
+    let place = "0af7651916cd43dd8448eb211c80319c";
+    let question = "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91";
+    let event = |name: &str, json: serde_json::Value| {
+        flume_seams::Event::read(name, json).expect("an event of version 1")
+    };
+    let made = |id: &str, made: &str, words: Option<&str>| {
+        event(
+            "v1.MoveMade",
+            serde_json::json!({
+                "id": id, "place": place, "lease": null, "question": question,
+                "move": made, "words": words, "by": "member-7f3a",
+                "made_at": "2026-11-30T09:30:00Z"
+            }),
+        )
+    };
+    let later = "019ad3b1-0460-7c22-9d33-4e55f6607182";
+    let first = "019ad3b0-1a00-7b11-8c22-3d44e55f6071";
+    store.seed(&[
+        launched(place),
+        made(later, "retry", None),
+        made(first, "answer", Some("local")),
+    ]);
+    let ids = |moves: Vec<flume_seams::MoveFacts>| -> Vec<String> {
+        moves.into_iter().map(|made| made.id).collect()
+    };
+    assert_eq!(
+        store.unanswered().map(ids),
+        Ok(vec![first.to_string(), later.to_string()]),
+        "in order of their ids"
+    );
+    store.seed(&[event(
+        "v1.MoveAnswered",
+        serde_json::json!({
+            "id": first, "place": place, "lease": null, "done": true, "words": null,
+            "host": null, "at": "2026-11-30T09:30:02Z"
+        }),
+    )]);
+    assert_eq!(store.unanswered().map(ids), Ok(vec![later.to_string()]));
+    assert_eq!(store.log.count("unanswered"), 2);
+    store.unreadable(Some("the disk is gone"));
+    assert_eq!(store.unanswered(), Err("the disk is gone".to_string()));
+}

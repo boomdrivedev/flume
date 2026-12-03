@@ -2,8 +2,10 @@
 //! (each-tool-keeps-its-own-store-for-each-drive): what a commit gives
 //! back through `places` and `place`, a commit refused whole, an event its
 //! schema refuses, a launch, an end, a run and a run's end committed twice,
-//! an end that contradicts the store's, a run and an end out of turn, and
-//! the places read back after the store is opened again. A place's facts in the store are
+//! an end that contradicts the store's, a run and an end out of turn, a
+//! move and its answer read back, a move answered twice and an answer of
+//! no move, a question asked under two ids, and the places read back
+//! after the store is opened again. A place's facts in the store are
 //! its held state's, so each scenario cites the clauses of a place's held
 //! state.
 
@@ -97,6 +99,56 @@ fn end_of(place: &PlaceFacts) -> Result<Event, String> {
         .ok_or_else(|| format!("the place {} holds no end", place.id))
 }
 
+const QUESTION: &str = "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91";
+const OTHER_QUESTION: &str = "019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081";
+const MOVE: &str = "019ad3b0-1a00-7b11-8c22-3d44e55f6071";
+const NO_MOVE: &str = "019ad3b1-0460-7c22-9d33-4e55f6607182";
+
+/// The question of the stop-short of run 1 of the code stage, under the id
+/// `id`, with the moves `moves`.
+fn question(key: &str, id: &str, moves: &[&str]) -> QuestionFacts {
+    QuestionFacts {
+        key: key.into(),
+        id: id.into(),
+        stage: Some("code".into()),
+        words: Some("Which base does this fix land on?".into()),
+        addressee: None,
+        asked_at: "2026-11-30T09:20:00Z".into(),
+        moves: moves.iter().map(|word| (*word).into()).collect(),
+        answer: None,
+    }
+}
+
+/// A member's `answer` with words of the question `QUESTION` of `PLACE`.
+fn answer_move(id: &str) -> MoveFacts {
+    MoveFacts {
+        id: id.into(),
+        place: PLACE.into(),
+        question: QUESTION.into(),
+        r#move: "answer".into(),
+        words: Some("main, as the brief names it.".into()),
+        by: "member-7f3a".into(),
+        made_at: "2026-11-30T09:30:00Z".into(),
+        answer: None,
+    }
+}
+
+/// flume's answer to a move, done or not.
+fn move_answer(done: bool, words: Option<&str>) -> MoveAnswerFacts {
+    MoveAnswerFacts {
+        done,
+        words: words.map(str::to_string),
+        host: None,
+        at: "2026-11-30T09:30:02Z".into(),
+    }
+}
+
+fn unanswered(store: &dyn DriveStore) -> Result<Vec<MoveFacts>, String> {
+    store
+        .unanswered()
+        .map_err(|why| format!("the store's moves with no answer could not be read: {why}"))
+}
+
 fn places(store: &dyn DriveStore) -> Result<Vec<PlaceFacts>, String> {
     store
         .places()
@@ -141,6 +193,21 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             name: "drive store: a done after a drop is refused, naming the place, and nothing of its batch is taken",
             cites: &["102", "103"],
             run: a_done_after_a_drop::<H>,
+        },
+        Scenario {
+            name: "drive store: a move and its answer read back through places and the moves with no answer",
+            cites: &["102", "103"],
+            run: a_move_and_its_answer::<H>,
+        },
+        Scenario {
+            name: "drive store: a move answered twice is answered once, and an answer of no move is refused, naming the move",
+            cites: &["102", "103"],
+            run: a_move_answered_twice::<H>,
+        },
+        Scenario {
+            name: "drive store: a question asked under another id, or under another question's id, is refused, naming the question",
+            cites: &["102", "103"],
+            run: a_question_under_two_ids::<H>,
         },
         Scenario {
             name: "drive store: a store opened again gives the places its events made",
@@ -388,6 +455,131 @@ fn opened_again<H: DriveStoreHarness>(harness: &H) -> Outcome {
             .collect::<Vec<_>>(),
         vec![PLACE, OTHER],
         "the places in order of their ids"
+    );
+    Ok(())
+}
+
+fn a_move_and_its_answer<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let mut held = place(PLACE, "fix/store-drives");
+    let asked = question(
+        "stage/code/1/ended-short",
+        QUESTION,
+        &["answer", "retry", "hold", "drop"],
+    );
+    held.questions = vec![asked.clone()];
+    let made = answer_move(MOVE);
+    held.moves = vec![made.clone()];
+    ensure_eq!(
+        store.commit(&[
+            held.launched_event(),
+            held.asked_event(&asked),
+            held.made_event(&made)
+        ])?,
+        3,
+        "the events the commit took"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        vec![held.clone()],
+        "the place with its question and its move"
+    );
+    ensure_eq!(
+        unanswered(&*store)?,
+        vec![made.clone()],
+        "the moves with no answer"
+    );
+    let answer = move_answer(true, None);
+    store.commit(&[held.move_answered_event(MOVE, &answer)])?;
+    held.moves[0].answer = Some(answer);
+    ensure_eq!(
+        places(&*store)?,
+        vec![held],
+        "the place with its move answered"
+    );
+    ensure_eq!(
+        unanswered(&*store)?,
+        Vec::<MoveFacts>::new(),
+        "the moves with no answer once it is answered"
+    );
+    Ok(())
+}
+
+fn a_move_answered_twice<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let mut held = place(PLACE, "fix/store-drives");
+    let made = answer_move(MOVE);
+    let done = move_answer(true, None);
+    store.commit(&[
+        held.launched_event(),
+        held.made_event(&made),
+        held.move_answered_event(MOVE, &done),
+    ])?;
+    ensure_eq!(
+        store.commit(&[held.move_answered_event(
+            MOVE,
+            &move_answer(false, Some("the question takes no move now"))
+        )])?,
+        0,
+        "the events an answer again took"
+    );
+    let other = place(OTHER, "fix/other");
+    let refused = store
+        .commit(&[
+            other.launched_event(),
+            held.move_answered_event(NO_MOVE, &done),
+        ])
+        .err()
+        .ok_or("an answer of no move was taken")?;
+    ensure!(
+        refused.contains(NO_MOVE),
+        "the refusal names not the move: {refused}"
+    );
+    held.moves = vec![MoveFacts {
+        answer: Some(done),
+        ..made
+    }];
+    ensure_eq!(
+        places(&*store)?,
+        vec![held],
+        "the place with its move answered done, and nothing of the refused batch"
+    );
+    Ok(())
+}
+
+fn a_question_under_two_ids<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let key = "stage/code/1/ended-short";
+    let mut held = place(PLACE, "fix/store-drives");
+    let asked = question(key, QUESTION, &["answer"]);
+    store.commit(&[held.launched_event(), held.asked_event(&asked)])?;
+    let refusals = [
+        (
+            question(key, OTHER_QUESTION, &[]),
+            "its key under another id",
+            key,
+        ),
+        (
+            question("wait/lost/code/1764494400", QUESTION, &[]),
+            "another key under its id",
+            "wait/lost/code/1764494400",
+        ),
+    ];
+    for (again, what, named) in refusals {
+        let refused = store
+            .commit(&[held.asked_event(&again)])
+            .err()
+            .ok_or_else(|| format!("{what} was taken"))?;
+        ensure!(
+            refused.contains(named),
+            "the refusal of {what} names not the question: {refused}"
+        );
+    }
+    held.questions = vec![asked];
+    ensure_eq!(
+        places(&*store)?,
+        vec![held],
+        "the one question under its first id"
     );
     Ok(())
 }

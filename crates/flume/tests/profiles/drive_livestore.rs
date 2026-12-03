@@ -299,6 +299,8 @@ fn the_tables_give_what_the_events_mean() {
             "StageEnded",
             "QuestionAsked",
             "QuestionAnswered",
+            "MoveMade",
+            "MoveAnswered",
             "PlaceEnded",
             "LaunchOffered",
             "LeaseTaken",
@@ -361,6 +363,14 @@ fn the_tables_give_what_the_events_mean() {
                 .collect::<Vec<_>>(),
             vec![1, 2],
             "each place's runs"
+        );
+        assert_eq!(
+            folded
+                .iter()
+                .map(|place| (place.questions.len(), place.moves.len()))
+                .collect::<Vec<_>>(),
+            vec![(3, 2), (1, 2)],
+            "each place's questions and moves"
         );
         assert_eq!(places, folded, "the tables and the fold");
     });
@@ -500,6 +510,64 @@ fn a_repeated_end_of_a_run_commits_nothing() {
             memchr::memmem::find_iter(&log, b"v1.StageEnded").count(),
             1,
             "the StageEnded events the event log holds"
+        );
+    });
+}
+
+#[test]
+fn a_repeated_answer_of_a_move_commits_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let made = flume_seams::MoveFacts {
+            id: "019ad3b0-1a00-7b11-8c22-3d44e55f6071".into(),
+            place: PLACE.into(),
+            question: "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91".into(),
+            r#move: "drop".into(),
+            words: None,
+            by: "member-7f3a".into(),
+            made_at: "2026-11-30T09:30:00Z".into(),
+            answer: None,
+        };
+        let answer = |done: bool, words: Option<&str>| flume_seams::MoveAnswerFacts {
+            done,
+            words: words.map(str::to_string),
+            host: None,
+            at: "2026-11-30T09:30:02Z".into(),
+        };
+        let id = made.id.clone();
+        let place = a_place(PLACE);
+        let (taken, unanswered, read) = kit
+            .tasks()
+            .core(move || {
+                let taken = [
+                    asked.commit(&[place.launched_event(), place.made_event(&made)]),
+                    asked.commit(&[place.move_answered_event(&id, &answer(true, None))]),
+                    asked.commit(&[place.move_answered_event(
+                        &id,
+                        &answer(false, Some("the place's work is over")),
+                    )]),
+                ];
+                (
+                    taken,
+                    asked.unanswered().expect("the moves with no answer"),
+                    asked.place(PLACE).expect("the place"),
+                )
+            })
+            .await;
+        assert_eq!(taken, [Ok(2), Ok(1), Ok(0)]);
+        assert_eq!(unanswered, vec![]);
+        let held = read.expect("the place");
+        assert_eq!(held.moves.len(), 1);
+        let answer = held.moves[0].answer.as_ref().expect("its answer");
+        assert_eq!((answer.done, answer.words.as_deref()), (true, None));
+        opened.stop().await;
+        let folder = kit.state().join(STORES).join("flume_local");
+        let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
+        assert_eq!(
+            memchr::memmem::find_iter(&log, b"v1.MoveAnswered").count(),
+            1,
+            "the MoveAnswered events the event log holds"
         );
     });
 }

@@ -5,8 +5,8 @@
 //! them.
 
 pub use flume_events::{
-    AnswerFacts, EndedFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, Places, QuestionFacts,
-    RunEndFacts, RunFacts, StageFacts,
+    unanswered_of, AnswerFacts, EndedFacts, Event, LaunchFacts, LeaseFacts, MoveAnswerFacts,
+    MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts, StageFacts,
 };
 
 /// The drive store seam, the host's and no repository's, as the store seam
@@ -25,6 +25,11 @@ pub trait DriveStore: Send + Sync {
     /// The place of the id `id`, as `places` gives it, or none where the
     /// store does not hold it; or why the store cannot be read.
     fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String>;
+
+    /// Each move that the store holds with no answer, in order of its id;
+    /// or why the store cannot be read
+    /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
+    fn unanswered(&self) -> Result<Vec<MoveFacts>, String>;
 
     /// Commits of `events`, in order, what the guard of a repeated commit
     /// takes ([`Places::admit`]), all or none, and answers how many events

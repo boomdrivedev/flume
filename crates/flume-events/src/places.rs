@@ -314,6 +314,19 @@ impl PlaceFacts {
     }
 }
 
+/// Each move of `places` that holds no answer, in order of its id
+/// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
+pub fn unanswered_of(places: &[PlaceFacts]) -> Vec<MoveFacts> {
+    let mut moves: Vec<MoveFacts> = places
+        .iter()
+        .flat_map(|place| &place.moves)
+        .filter(|made| made.answer.is_none())
+        .cloned()
+        .collect();
+    moves.sort_by(|a, b| a.id.cmp(&b.id));
+    moves
+}
+
 /// The places a list of events makes, by their ids, and the place and
 /// stage of each run they hold, by the run's id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
