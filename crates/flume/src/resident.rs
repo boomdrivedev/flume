@@ -491,6 +491,9 @@ pub struct DriveLead {
     /// profile gives, and why the last try to take it failed.
     moves: tokio::sync::Mutex<Option<crate::profiles::MovesWait>>,
     unwatched: tokio::sync::Mutex<Option<String>>,
+    /// Each move of a place the store does not hold that the last run of
+    /// the moves read, by its id, so its line is said once while it stands.
+    strays: tokio::sync::Mutex<BTreeSet<String>>,
     /// The host's own id for the drive of the store, as the attachment of
     /// the account that holds the drive names it, which each move's answer
     /// names; none where no attachment holds the drive.
@@ -516,6 +519,7 @@ impl DriveLead {
             drive: tokio::sync::Mutex::new(None),
             moves: tokio::sync::Mutex::new(None),
             unwatched: tokio::sync::Mutex::new(None),
+            strays: tokio::sync::Mutex::new(BTreeSet::new()),
             host: None,
         }
     }
@@ -598,7 +602,21 @@ impl Keeps for DriveLead {
         .await
         .and_then(|done| done);
         match done {
-            Ok(done) => refused.extend(done.refused),
+            Ok(done) => {
+                refused.extend(done.refused);
+                // A move of a place the store does not hold is said once
+                // while it stands, as the wait's failure is.
+                let mut said = self.strays.lock().await;
+                let standing: BTreeSet<String> =
+                    done.strays.iter().map(|(id, _)| id.clone()).collect();
+                refused.extend(
+                    done.strays
+                        .into_iter()
+                        .filter(|(id, _)| !said.contains(id))
+                        .map(|(_, words)| words),
+                );
+                *said = standing;
+            }
             Err(why) => refused.push(why),
         }
         if refused.is_empty() {
@@ -1563,6 +1581,71 @@ mod tests {
             );
             stop.cancel();
             leading.await.expect("the lead ends at its stop");
+        });
+    }
+
+    /// A drive store that gives, among its moves with no answer, a move of
+    /// a place it holds no launch of, as a store whose fold lost the place
+    /// would.
+    struct Strays {
+        drive: Arc<dyn DriveStore>,
+        stray: flume_seams::MoveFacts,
+    }
+
+    impl DriveStore for Strays {
+        fn id(&self) -> &str {
+            self.drive.id()
+        }
+
+        fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+            self.drive.places()
+        }
+
+        fn place(&self, id: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
+            self.drive.place(id)
+        }
+
+        fn unanswered(&self) -> Result<Vec<flume_seams::MoveFacts>, String> {
+            let mut moves = self.drive.unanswered()?;
+            moves.push(self.stray.clone());
+            Ok(moves)
+        }
+
+        fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
+            self.drive.commit(events)
+        }
+    }
+
+    #[test]
+    fn a_move_of_a_place_the_store_lacks_is_said_once() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let (world, _, _) = a_lost_fix();
+            let lacked = "4bf92f3577b34da6a3ce929d0e0e4736";
+            let opened = Arc::new(Opened::default());
+            opened.fill(Ok(Arc::new(Strays {
+                drive: world.drive.clone(),
+                stray: a_move(lacked, "019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081", "drop"),
+            })));
+            let lead = DriveLead::new(
+                world_cores(&world),
+                std::path::PathBuf::new(),
+                kit.tasks().clone(),
+                opened,
+            );
+            let said: Arc<Mutex<Vec<String>>> = Arc::default();
+            let saying = said.clone();
+            let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.to_string()));
+            for _ in 0..3 {
+                keep_once(&lead, &mut None, &say, Run::Acting).await;
+            }
+            let lines = said
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|words| words.contains(lacked) && words.contains("holds no such place"))
+                .count();
+            assert_eq!(lines, 1, "{:?}", said.lock().unwrap());
         });
     }
 

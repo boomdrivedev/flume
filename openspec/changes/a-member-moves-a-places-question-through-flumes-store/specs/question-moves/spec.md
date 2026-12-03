@@ -188,12 +188,17 @@ The act's claim SHALL reserve the move in the place's held state, and the act's 
 
 ### Requirement: An answer the store refuses is answered again
 
-Where the store refuses a move's answer, flume host SHALL say so in a line, and SHALL answer the move again at its next run.
+Where the store refuses a move's answer, flume host SHALL say so in a line, and SHALL answer the move again at its next run. A move of a place the store does not hold is the store's error: flume host SHALL say it in one line while it stands, and not again at each run.
 
 #### Scenario: A refused answer
 
 - **WHEN** the unit test `a_refused_answer_is_committed_again` has flume host's lead do a member's `retry` of a lost code stage while its store refuses each `MoveAnswered`, and then run again once the store takes it
 - **THEN** the first run says the refusal in a line, the second commits the answer done, the code stage has one run started since the move, and the wait on the moves that the lead could not take is said once
+
+#### Scenario: A move of a place the store lacks
+
+- **WHEN** the unit test `a_move_of_a_place_the_store_lacks_is_said_once` has flume host's lead run three times over a store whose moves with no answer give a move of a place it holds no launch of
+- **THEN** the lead says the move and the place in one line, once
 
 ### Requirement: A member's answer reaches a stop-short through flume host
 

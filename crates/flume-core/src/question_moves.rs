@@ -24,12 +24,15 @@ pub struct MemberMove {
 
 /// One run of the moves with no answer: each move answered, by its id,
 /// with its answer; the words of each answer the store refused, and of
-/// each place it could not bring into line or read; and the id of each
-/// move left for the host that holds its place.
+/// each place it could not bring into line or read; each move of a place
+/// the store does not hold, the store's error, by its id with its words,
+/// which flume host says once while it stands; and the id of each move
+/// left for the host that holds its place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovesDone {
     pub answered: Vec<(String, MoveAnswerFacts)>,
     pub refused: Vec<String>,
+    pub strays: Vec<(String, String)>,
     pub left: Vec<String>,
 }
 
@@ -301,12 +304,13 @@ impl Engine {
             let stored = match drive.place(&made.place) {
                 Ok(Some(stored)) => stored,
                 Ok(None) => {
-                    done.refused.push(format!(
+                    let words = format!(
                         "flume's store {} gives the move {} of the place {}, and holds no such place",
                         drive.id(),
                         made.id,
                         made.place
-                    ));
+                    );
+                    done.strays.push((made.id, words));
                     continue;
                 }
                 Err(why) => {
