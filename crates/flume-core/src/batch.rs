@@ -227,19 +227,23 @@ impl Engine {
 
     /// Settles each claim a start of a role's run holds for its prompt:
     /// recorded handed, at its receipt, once the start's prompt is read
-    /// received, by `notice` for an end and by `message` for a message;
-    /// kept while the start is live and its prompt not yet received; and
-    /// otherwise let go of, recording nothing, as for a start read never
-    /// begun or ended before its prompt was received, so the next start
-    /// or the next wait takes them; each in one write (37, 38, 43, 214;
-    /// record 0058; design 9).
+    /// received, by `notice` for an end and by `message` for a message,
+    /// where the claim still stands; kept while the start is live and its
+    /// prompt not yet received; and otherwise let go of, recording
+    /// nothing, as for a start read never begun or ended before its prompt
+    /// was received, so the next start or the next wait takes them, or for
+    /// a claim that no longer stands, its delivery handed to its recipient
+    /// another way meanwhile, as by its inbox while a caller keeps watch;
+    /// each in one write (37, 38, 43, 75, 214, C.7; record 0058; design 9).
     fn settle_start_claims(&self, documents: &[HeldState]) {
         let mut refused: Vec<String> = vec![];
+        let now = self.host.now();
         let written = self.rewrite_deliveries_whole(|records, claims| {
             refused.clear();
             if claims.iter().all(|claim| claim.start.is_none()) {
                 return None;
             }
+            let owing = owing(records, now);
             let mut all = records.to_vec();
             let mut next: Vec<DeliveryClaim> = vec![];
             for claim in claims {
@@ -249,6 +253,9 @@ impl Engine {
                 };
                 match start_of(documents, start) {
                     Some((_, start)) if start.prompt.received_at.is_some() => {
+                        if !stands(claim, &owing) {
+                            continue;
+                        }
                         let by = if is_message_key(&claim.key) {
                             DeliveredBy::Message
                         } else {
