@@ -704,24 +704,37 @@ Either ask may name a `place` by its location, and ask each place's
 `line`. Status is read again after each settle, after each change heard
 in the merge queue, and after each change of flume's state folder.
 
-A client may instead ask `{"ask":"read"}`, the one ask that reads
-flume's store: flume host brings the store into line, answers one
-`{"document": {"store": …, "places": […]}}` line, and closes the
-connection. Where its store is not open, as when another process holds
-its folder, the answer is `{"error": <words>}` naming why, and status
-still answers. The socket takes no `store` ask. A client that says its
-hello and closes asked nothing: it reached flume host, which says
-nothing of it. Each command that builds flume's core reaches flume host
-so before it acts.
+A client may instead ask of flume's store, which every process of
+flume's but flume host reaches through these asks:
+
+- `{"ask":"read"}`: flume host brings the store into line, answers one
+  `{"document": {"store": …, "places": […]}}` line, and closes the
+  connection;
+- `{"ask":"read","place":<id>}`: that place's facts alone, read from
+  the store with no run of the lead, as `{"place": {…}}`, or
+  `{"place": null}` where the store does not hold it;
+- `{"ask":"commit","events":[…]}`, each event written whole as
+  `{"name": "v1.<Name>", "args": {…}}`: flume host commits them through
+  its open store in one batch and answers `{"committed": <n>}`, how many
+  events the store took. A launch or an end the store holds already
+  takes nothing.
+
+Where its store is not open, as when another process holds its folder,
+or the store refuses a commit, the answer is `{"error": <words>}` naming
+why, and nothing is committed; status still answers. The socket takes
+no `store` ask. A client that says its hello and closes asked nothing:
+it reached flume host, which says nothing of it. Each command that
+builds flume's core reaches flume host so before it acts.
 
 flume host leads flume's store, `flume_local`, which holds each place
-of the host. flume host opens it at its start and brings it into line
-with each place's held state at once, after each settle, after each
-change of flume's state folder and at each `read` ask, one run at a
-time. A run commits the events of each place on its own. A commit the
-store refuses is one line on flume host's standard error, naming the
-place; the run goes on with the next place, and the next run tries
-again.
+of the host. flume host opens it at its start, and each core it builds
+reads and commits through it. It brings each place's stages, questions
+and ends into line with its held state, one run at a time. It runs at
+once, after each settle, after each change of flume's state folder, and
+at each `read` ask. A run commits the events of each place on its own. A
+commit the store refuses is one line on flume host's standard error,
+naming the place; the run goes on with the next place, and the next
+run tries again.
 
 ### `flume host attach`
 
@@ -792,11 +805,16 @@ and each place it holds. flume host brings the store into line before
 it reads it. With or without `--json`, it prints the document:
 
 ```json
-{"store": "flume_local", "places": [{"id": "0af7…", "launch": {…}, "phase": "live", "stages": […], "questions": […], "ends": […]}]}
+{"store": "flume_local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "at": "…"}, "ended": {"word": "landed", "commit": "3213e81e", "at": "…"}, "stages": […], "questions": […], "ends": […]}]}
 ```
 
 Each place's `id` is its id in the store, the `store_id` that
-`flume status` gives it: its trace's 32 hexadecimal digits. The command
+`flume status` gives it: its trace's 32 hexadecimal digits. Its
+`launch` gives its name, its kind's identity, its repository, branch
+and base, and when it was launched. Its `ended` gives why its work
+ended, `landed`, `dropped`, `done` or `refused`, the commit that landed,
+and when flume read or took it, and is `null` while its work goes on.
+The store keeps a place once its document goes. The command
 builds no core and opens no store. Where no flume host answers on its socket, it is
 refused, naming the socket and the host's service manager.
 

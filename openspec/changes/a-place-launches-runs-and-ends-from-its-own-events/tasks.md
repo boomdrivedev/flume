@@ -38,4 +38,4 @@
 
 ## 6. The site
 
-- [ ] 6.1 `site/src/content/docs/reference/state.md` says that flume's store holds a place's launch and end, which the acts commit, and that its held document holds the rest and is read joined with the store. `site/src/content/docs/reference/commands.md` says that flume host's socket takes `commit` and a `read` that names a place, and that `flume store` gives each place's launch and end. Check: `devenv shell -- prose`.
+- [x] 6.1 `site/src/content/docs/reference/state.md` says that flume's store holds a place's launch and end, which the acts commit, and that its held document holds the rest and is read joined with the store. `site/src/content/docs/reference/commands.md` says that flume host's socket takes `commit` and a `read` that names a place, and that `flume store` gives each place's launch and end. Check: `devenv shell -- prose`.
