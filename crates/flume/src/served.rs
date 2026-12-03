@@ -174,7 +174,7 @@ fn unanswered(socket: &Path, error: impl std::fmt::Display) -> String {
 /// answer's JSON as `flume --json status` prints it, or the words saying
 /// why none came. It builds no core and starts no process.
 pub fn status_at(socket: &Path, asked: &Asked) -> Result<String, String> {
-    let answer = ask_at(socket, &Ask::Status(asked.clone()))?;
+    let answer = ask_at(socket, Some(&Ask::Status(asked.clone())))?;
     answer
         .get("document")
         .map(Value::to_string)
@@ -186,7 +186,7 @@ pub fn status_at(socket: &Path, asked: &Asked) -> Result<String, String> {
 /// none came. It builds no core and opens no store
 /// (reads-go-through-the-resident).
 pub fn store_at(socket: &Path) -> Result<String, String> {
-    let answer = ask_at(socket, &Ask::Read)?;
+    let answer = ask_at(socket, Some(&Ask::Read))?;
     answer
         .get("document")
         .map(Value::to_string)
@@ -203,7 +203,7 @@ pub fn store() -> Result<String, String> {
 /// waits for no settle, builds no core and starts no process
 /// (nothing-detached).
 pub fn settle_at(socket: &Path, settling: &Settling) -> Result<(), String> {
-    let answer = ask_at(socket, &Ask::Settle(settling.clone()))?;
+    let answer = ask_at(socket, Some(&Ask::Settle(settling.clone())))?;
     match answer.get("taken") {
         Some(Value::Bool(true)) => Ok(()),
         _ => Err(format!("flume host did not take the settle: {answer}")),
@@ -222,7 +222,7 @@ pub fn settle(settling: &Settling) -> Result<(), String> {
 /// host's service manager. It builds no core and starts no process
 /// (each-command-of-flume-asks-flume-host).
 pub fn reach_at(socket: &Path) -> Result<(), String> {
-    hello_at(socket).map(drop)
+    ask_at(socket, None).map(drop)
 }
 
 /// Reaches this host's flume host, as [`reach_at`] does.
@@ -230,32 +230,10 @@ pub fn reach() -> Result<(), String> {
     socket().and_then(|socket| reach_at(&socket))
 }
 
-/// Says the hello to the flume host answering on `socket`, asks `ask`,
-/// and gives the first line of its answer; the words saying why none came,
-/// or its refusal.
-fn ask_at(socket: &Path, ask: &Ask) -> Result<Value, String> {
-    let (mut send, mut next) = hello_at(socket)?;
-    send(&serde_json::to_value(ask).map_err(|e| e.to_string())?)?;
-    let answer = next("its answer")?;
-    if let Some(words) = answer.get("error") {
-        let words = words
-            .as_str()
-            .map_or_else(|| words.to_string(), str::to_string);
-        return Err(format!("flume host refused the ask: {words}"));
-    }
-    Ok(answer)
-}
-
-/// What sends a line to flume host.
-type SendLine = Box<dyn FnMut(&Value) -> Result<(), String>>;
-
-/// What reads flume host's next line, naming what it reads.
-type NextLine = Box<dyn FnMut(&str) -> Result<Value, String>>;
-
-/// Connects to the flume host answering on `socket` and says the hello,
-/// each side bounded by [`WITHIN`]: the halves of the connection once
-/// flume host answered it; the words saying why none came.
-fn hello_at(socket: &Path) -> Result<(SendLine, NextLine), String> {
+/// Says the hello to the flume host answering on `socket`, asks `ask`
+/// where given, and gives the first line of its answer, or its hello
+/// where it asks nothing; the words saying why none came, or its refusal.
+fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
     use std::io::{BufRead, Write};
     let stream =
         std::os::unix::net::UnixStream::connect(socket).map_err(|e| unanswered(socket, e))?;
@@ -267,23 +245,34 @@ fn hello_at(socket: &Path) -> Result<(SendLine, NextLine), String> {
         .try_clone()
         .map_err(|error| format!("asking flume host: {error}"))?;
     let mut lines = std::io::BufReader::new(stream).lines();
-    let mut send: SendLine = Box::new(move |line: &Value| {
+    let mut send = |line: &Value| {
         writeln!(writer, "{line}").map_err(|error| format!("writing to flume host: {error}"))
-    });
-    let mut next: NextLine = Box::new(move |what: &str| -> Result<Value, String> {
+    };
+    let mut next = |what: &str| -> Result<Value, String> {
         let line = lines
             .next()
             .ok_or_else(|| format!("flume host closed the connection before {what}"))?
             .map_err(|error| format!("reading {what} from flume host: {error}"))?;
         serde_json::from_str(&line)
             .map_err(|error| format!("flume host's {what}, {line}, is not JSON: {error}"))
-    });
+    };
     send(&json!({ "hello": format!("flume/{}", crate::VERSION) }))?;
     let named = next("its hello")?;
     if named.get("version").and_then(Value::as_str).is_none() {
         return Err(format!("flume host's hello names no version: {named}"));
     }
-    Ok((send, next))
+    let Some(ask) = ask else {
+        return Ok(named);
+    };
+    send(&serde_json::to_value(ask).map_err(|e| e.to_string())?)?;
+    let answer = next("its answer")?;
+    if let Some(words) = answer.get("error") {
+        let words = words
+            .as_str()
+            .map_or_else(|| words.to_string(), str::to_string);
+        return Err(format!("flume host refused the ask: {words}"));
+    }
+    Ok(answer)
 }
 
 /// The status `asked` names, from this host's flume host: its answer, or
@@ -365,7 +354,9 @@ impl Reads for CoreReads {
     async fn read(&self, asked: &Asked) -> String {
         let build = self.build.clone();
         let asked = asked.clone();
-        self.tasks.core(move || read_core(&*build, &asked)).await
+        crate::resident::core(&self.tasks, move || read_core(&*build, &asked))
+            .await
+            .unwrap_or_else(|words| Answer::refused(words).to_json())
     }
 }
 
@@ -373,26 +364,27 @@ impl Settles for CoreReads {
     async fn quiet(&self, place: &str) -> bool {
         let build = self.build.clone();
         let place = PlaceId::new(place);
-        self.tasks
-            .core(move || build().map_or(true, |core| crate::commands::quiet(&core, &place)))
-            .await
+        crate::resident::core(&self.tasks, move || {
+            build().map_or(true, |core| crate::commands::quiet(&core, &place))
+        })
+        .await
+        .unwrap_or(true)
     }
 
     async fn settle(&self, place: &str, on_quiet: bool) {
         let build = self.build.clone();
         let place = PlaceId::new(place);
-        self.tasks
-            .core(move || {
-                let Ok(core) = build() else {
-                    return;
-                };
-                if on_quiet {
-                    core.settle_on_quiet(&place);
-                } else {
-                    core.settle(Some(&place));
-                }
-            })
-            .await;
+        let _ = crate::resident::core(&self.tasks, move || {
+            let Ok(core) = build() else {
+                return;
+            };
+            if on_quiet {
+                core.settle_on_quiet(&place);
+            } else {
+                core.settle(Some(&place));
+            }
+        })
+        .await;
     }
 }
 
@@ -657,7 +649,7 @@ pub fn watch_state(
 mod tests {
     use super::*;
     use std::sync::Mutex;
-    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::kit::{self, Setup};
 
     /// Reads that give the answer the test holds, counting themselves;
     /// and settles that record when they ran, the agent read quiet from
@@ -734,16 +726,20 @@ mod tests {
     }
 
     fn served(test: &str) -> Served {
-        let socket = scratch(test).join("host.sock");
-        let listener = bind(&socket).expect("the socket");
         let held = Arc::new(Held::default());
         *held.answer.lock().unwrap() = r#"{"status":{"n":1}}"#.into();
+        serving(scratch(test).join("host.sock"), held, Tasks::new(), quiet())
+    }
+
+    /// `held` served on `socket`, on `tasks`, saying each line of its own
+    /// to `say`.
+    fn serving(socket: PathBuf, held: Arc<Held>, tasks: Tasks, say: Say) -> Served {
+        let listener = bind(&socket).expect("the socket");
         let (changed, following) = watch::channel(0);
-        let tasks = Tasks::new();
         let stop = tasks.token().clone();
-        let reads = held.clone();
-        let handle = tokio::spawn(async move {
-            serve(listener, reads, following, &tasks, quiet()).await;
+        let (reads, serving) = (held.clone(), tasks.clone());
+        let handle = tasks.spawn(move |_| async move {
+            serve(listener, reads, following, &serving, say).await;
         });
         Served {
             socket,
@@ -1023,22 +1019,6 @@ mod tests {
         served.handle.await.unwrap();
     }
 
-    /// `held` served on a socket in the kit's state folder, on a scope of
-    /// the kit's tasks, saying each line of its own to `said`: the socket,
-    /// and the scope, whose stop ends the server and each connection.
-    fn served_in(kit: &Kit, held: Arc<Held>, said: Arc<Mutex<Vec<String>>>) -> (PathBuf, Tasks) {
-        let socket = kit.state().join("host.sock");
-        let listener = bind(&socket).expect("the socket");
-        let (_, following) = watch::channel(0);
-        let scope = kit.tasks().scope();
-        let serving = scope.clone();
-        let say: Say = Arc::new(move |words| said.lock().unwrap().push(words.to_string()));
-        scope.spawn(move |_| async move {
-            serve(listener, held, following, &serving, say).await;
-        });
-        (socket, scope)
-    }
-
     #[test]
     fn a_read_gives_the_stores_document() {
         kit::run(Setup::default(), |kit| async move {
@@ -1064,8 +1044,13 @@ mod tests {
             flume_seams::DriveStore::commit(&store, &[place.launched_event()]).unwrap();
             let held = Arc::new(Held::default());
             *held.drive.lock().unwrap() = Some(Arc::new(store));
-            let (socket, _scope) = served_in(&kit, held, Arc::default());
-            let mut lines = client(&socket, r#"{"ask":"read"}"#).await;
+            let served = serving(
+                kit.state().join("host.sock"),
+                held,
+                kit.tasks().scope(),
+                quiet(),
+            );
+            let mut lines = client(&served.socket, r#"{"ask":"read"}"#).await;
             let named = line(&mut lines).await.unwrap();
             assert_eq!(named["protocol"], PROTOCOL);
             assert_eq!(
@@ -1080,22 +1065,30 @@ mod tests {
     fn a_reach_is_said_nothing_of() {
         kit::run(Setup::default(), |kit| async move {
             let said: Arc<Mutex<Vec<String>>> = Arc::default();
+            let saying = said.clone();
+            let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.into()));
             let held = Arc::new(Held::default());
             *held.answer.lock().unwrap() = r#"{"status":{"n":1}}"#.into();
-            let (socket, scope) = served_in(&kit, held, said.clone());
-            let reached = socket.clone();
+            let served = serving(
+                kit.state().join("host.sock"),
+                held,
+                kit.tasks().scope(),
+                say,
+            );
+            let reached = served.socket.clone();
             kit.tasks()
                 .core(move || reach_at(&reached))
                 .await
                 .expect("flume host answers the hello");
-            let asked = socket.clone();
+            let asked = served.socket.clone();
             let read = kit
                 .tasks()
                 .core(move || status_at(&asked, &Asked::default()))
                 .await;
             assert_eq!(read.unwrap(), r#"{"status":{"n":1}}"#, "the next client");
             // The server stopped, so each connection's task has ended.
-            scope.stop().await;
+            served.stop.cancel();
+            served.handle.await.unwrap();
             assert_eq!(said.lock().unwrap().clone(), Vec::<String>::new());
         });
     }
