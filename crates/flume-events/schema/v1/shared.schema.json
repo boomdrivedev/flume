@@ -34,6 +34,21 @@
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     },
+    "question_id": {
+      "description": "A question's id: a UUID version 7, hyphenated and in lower case, of the time flume first read the question, which flume makes when it first asks the question and keeps for it.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "move_id": {
+      "description": "A member's move's id: a UUID version 7, hyphenated and in lower case, which the member's page makes when it makes the move.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "move": {
+      "description": "A move on a place's question: answer it, retry the stage or the submission it waits on, hold the move it waits on, or drop the place.",
+      "type": "string",
+      "enum": ["answer", "retry", "hold", "drop"]
+    },
     "outcome": {
       "description": "How a run ended, in status's word for it: it delivered, it ended short, it finished, its agent was lost, or its prompt was never begun.",
       "type": "string",

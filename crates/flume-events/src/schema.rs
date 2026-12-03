@@ -34,6 +34,8 @@ files! {
         "LeaseTaken.schema.json",
         "LiveControlAnswered.schema.json",
         "LiveControlAsked.schema.json",
+        "MoveAnswered.schema.json",
+        "MoveMade.schema.json",
         "PlaceEnded.schema.json",
         "PlaceLaunched.schema.json",
         "QuestionAnswered.schema.json",

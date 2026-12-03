@@ -43,7 +43,7 @@ fn version_one_holds_each_event_with_its_permission() {
             .find(|event| event.name == name)
             .unwrap_or_else(|| panic!("version 1 holds no {name}"))
     };
-    let expected: [(&str, &str, &[&str]); 10] = [
+    let expected: [(&str, &str, &[&str]); 12] = [
         (
             "PlaceLaunched",
             "boomdrive.host.report",
@@ -85,6 +85,16 @@ fn version_one_holds_each_event_with_its_permission() {
             "LiveControlAnswered",
             "boomdrive.host.report",
             &["id", "done"],
+        ),
+        (
+            "MoveMade",
+            "boomdrive.rail.answer",
+            &["id", "place", "lease", "question"],
+        ),
+        (
+            "MoveAnswered",
+            "boomdrive.host.report",
+            &["id", "place", "lease"],
         ),
     ];
     let mut names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();

@@ -153,6 +153,85 @@ pub struct LiveControlAsked {
     pub control: ControlAct,
     pub id: LaunchId,
 }
+///A move on a place's question: answer it, retry the stage or the submission it waits on, hold the move it waits on, or drop the place.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum Move {
+    #[serde(rename = "answer")]
+    Answer,
+    #[serde(rename = "retry")]
+    Retry,
+    #[serde(rename = "hold")]
+    Hold,
+    #[serde(rename = "drop")]
+    Drop,
+}
+///flume's answer to a member's move, by the move's id: done or not, why not, the host, and when.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.MoveAnswered")]
+#[serde(deny_unknown_fields)]
+pub struct MoveAnswered {
+    pub at: Time,
+    pub done: bool,
+    ///The host's id as its attachment names it, or null on a host that is not attached.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub host: ::std::option::Option<::std::string::String>,
+    pub id: MoveId,
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///Why flume did not do the move, or null.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub words: ::std::option::Option<::std::string::String>,
+}
+///A member's move's id: a UUID version 7, hyphenated and in lower case, which the member's page makes when it makes the move.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct MoveId(pub ::std::string::String);
+impl ::std::ops::Deref for MoveId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<MoveId> for ::std::string::String {
+    fn from(value: MoveId) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for MoveId {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///A member's move on a place's question, by the question's id: the move, its words, the member who made it, and when.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.MoveMade")]
+#[serde(deny_unknown_fields)]
+pub struct MoveMade {
+    ///The member's id.
+    pub by: ::std::string::String,
+    pub id: MoveId,
+    pub lease: Lease,
+    pub made_at: Time,
+    #[serde(rename = "move")]
+    pub move_: Move,
+    pub place: PlaceId,
+    pub question: QuestionId,
+    ///The answer's or the hold's words; null for a retry and a drop.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub words: ::std::option::Option<::std::string::String>,
+}
 ///How a run ended, in status's word for it: it delivered, it ended short, it finished, its agent was lost, or its prompt was never begun.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub enum Outcome {
@@ -251,7 +330,7 @@ pub struct QuestionAnswered {
     pub question: ::std::string::String,
     pub words: ::std::string::String,
 }
-///A question that waits on a person: a stop-short that needs an answer, by its end's key, or a decision of a statechart place, by its id `<region>#<n>`; its stage, its words and whom it names.
+///A question that waits on a place's caller, by its key: a stop-short that needs an answer, by its end's key; a decision of a statechart place, by its id `<region>#<n>`; or any other wait, by `wait/<why>/<target>/<since>`. Its id, kept for it; its stage, its words and whom it names; when flume first read it; and the moves it takes now, none once it takes no move.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -265,13 +344,37 @@ pub struct QuestionAsked {
     ///The role's address it names, or null.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub addressee: ::std::option::Option<::std::string::String>,
+    pub asked_at: Time,
+    pub id: QuestionId,
     pub lease: Lease,
+    ///The moves the question takes now, in the order answer, retry, hold, drop; none once it takes no move.
+    pub moves: ::std::vec::Vec<Move>,
     pub place: PlaceId,
     pub question: ::std::string::String,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub stage: ::std::option::Option<::std::string::String>,
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
+}
+///A question's id: a UUID version 7, hyphenated and in lower case, of the time flume first read the question, which flume makes when it first asks the question and keeps for it.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct QuestionId(pub ::std::string::String);
+impl ::std::ops::Deref for QuestionId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<QuestionId> for ::std::string::String {
+    fn from(value: QuestionId) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for QuestionId {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
 }
 ///A run's id: a UUID version 7, hyphenated and in lower case, which the start makes before flume opens the run's agent.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -421,6 +524,16 @@ impl ::livestore_schema::SchemaType for LeaseInner {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for Move {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals(["answer", "retry", "hold", "drop"])
+    }
+}
+impl ::livestore_schema::SchemaType for MoveId {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
 impl ::livestore_schema::SchemaType for Outcome {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::literals([
@@ -433,6 +546,11 @@ impl ::livestore_schema::SchemaType for Outcome {
     }
 }
 impl ::livestore_schema::SchemaType for PlaceId {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for QuestionId {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }

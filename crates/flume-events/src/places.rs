@@ -521,7 +521,9 @@ impl Places {
             Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
             | Event::LiveControlAsked(_)
-            | Event::LiveControlAnswered(_) => {}
+            | Event::LiveControlAnswered(_)
+            | Event::MoveMade(_)
+            | Event::MoveAnswered(_) => {}
         }
     }
 }

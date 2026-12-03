@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A member's move on a place's question, by the question's id: the move, its words, the member who made it, and when.",
+  "x-permission": "boomdrive.rail.answer",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "place", "lease", "question", "move", "words", "by", "made_at"],
+  "properties": {
+    "id": {
+      "$ref": "shared.schema.json#/$defs/move_id"
+    },
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "question": {
+      "$ref": "shared.schema.json#/$defs/question_id"
+    },
+    "move": {
+      "$ref": "shared.schema.json#/$defs/move"
+    },
+    "words": {
+      "description": "The answer's or the hold's words; null for a retry and a drop.",
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 8000
+    },
+    "by": {
+      "description": "The member's id.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "made_at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    }
+  },
+  "examples": [
+    {
+      "id": "019ad3b0-1a00-7b11-8c22-3d44e55f6071",
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "question": "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91",
+      "move": "answer",
+      "words": "main, as the brief names it.",
+      "by": "member-7f3a",
+      "made_at": "2026-11-30T09:30:00Z"
+    },
+    {
+      "id": "019ad3b1-0460-7c22-9d33-4e55f6607182",
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "question": "019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081",
+      "move": "retry",
+      "words": null,
+      "by": "member-7f3a",
+      "made_at": "2026-11-30T09:31:00Z"
+    },
+    {
+      "id": "019ad3b1-eec0-7d33-ae44-5f6607718293",
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "lease": {
+        "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+        "number": 1
+      },
+      "question": "019ad3a6-ec80-7f02-8b5d-2c4e6a8b0d13",
+      "move": "hold",
+      "words": "on the person's desk",
+      "by": "member-2b9c",
+      "made_at": "2026-11-30T09:32:00Z"
+    },
+    {
+      "id": "019ad3b2-d920-7e44-bf55-6077182930a4",
+      "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "lease": {
+        "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+        "number": 1
+      },
+      "question": "019ad3a6-ec80-7f02-8b5d-2c4e6a8b0d13",
+      "move": "drop",
+      "words": null,
+      "by": "member-2b9c",
+      "made_at": "2026-11-30T09:33:00Z"
+    }
+  ]
+}
