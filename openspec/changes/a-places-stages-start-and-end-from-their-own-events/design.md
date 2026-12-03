@@ -65,7 +65,7 @@ A refusal refuses the batch, and the store takes nothing of it. The guard runs o
 
 The LiveStore profile reads, for its guard, the places that the batch names and the place of each run that a `StageEnded` names, by one query of `stage_starts` by `run_id`. The fake drive store gives the guard every place, as now.
 
-Not taken: refuse an end that repeats a run's end with another outcome. Two processes read one end from one agent, so their outcomes agree, and the person's guard of 2026-12-03 keys an end by its run and its number alone.
+Not taken: refuse an end that repeats a run's end with another outcome. The person's guard of 2026-12-03 keys an end by its run and its number alone. Two processes read one end from one agent, and their outcomes agree but for one pair: a start whose agent has not taken two prompts reads `never-begun` while its agent runs and `lost` once it stopped, so one process can read each. The store keeps the first committed, the join reads that outcome, and the next write puts the stage at it.
 
 ### The tables
 
@@ -118,6 +118,7 @@ The units of the LiveStore profile run through weir-resident's kit: `the_tables_
 - [A run committed whose start's write did not land lifts the stage's count in status by one.] → The next start of the stage takes that run again as a repeat, so the count and the starts agree once it lands.
 - [An end the store refuses holds the stage where it stood in the document.] → The next settle reads the end again and commits it. While flume's store is shut, no place reads at all.
 - [Each write that records a run's end reads the store's place once.] → Only a write with a new end of a run reads it, and the read is local.
+- [The start's commit runs under the host's room lock, so every other start on the host waits for one ask of flume host's socket.] → The commit must come before the claim's write, which the lock keeps whole so two settles never start past the bound, and after the claim reads its room, so a start that waits for room commits no run. The ask is local, and a refused one returns at once.
 - [A live place on a host reads as no place until its runs and their ends are in the store.] → The migration plan moves each one by hand, once.
 - [Size.] → Near 2,100 changed lines in `crates/` and `site/`, tests included, the generated Rust aside. The schema, the fold, the guard and the tables near 600; the lead, its scenarios and status's agreement on runs near 400; the document's form, its type, the store seam's read of it and the join near 450; the acts and their scenarios near 400; the seeding of a document's runs near 100; the renames near 150. It is past the outline's 1,300 by the renames, the profile's lookup of a run's place, the document's form and its type, which the outline counts under the join, and the seeding, which it does not count.
 
