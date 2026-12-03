@@ -481,15 +481,17 @@ impl Ran {
 impl Host {
     /// A host whose flume host is served before its first command.
     fn new(label: &str) -> Host {
-        Host::serving(label, true)
+        Host::serving(label, true, common::resident::user_scratch())
     }
 
-    /// A host whose service manager runs no flume host.
-    fn with_no_flume_host(label: &str) -> Host {
-        Host::serving(label, false)
+    /// A host whose service manager runs no flume host, the folder of
+    /// flume host's socket `user`: a kit's state folder, which goes at the
+    /// kit's end.
+    fn with_no_flume_host(label: &str, user: &Path) -> Host {
+        Host::serving(label, false, user.to_path_buf())
     }
 
-    fn serving(label: &str, serves: bool) -> Host {
+    fn serving(label: &str, serves: bool, user: PathBuf) -> Host {
         let scratch = Scratch::new(label);
         for dir in ["state", "config/flume", "home"] {
             std::fs::create_dir_all(scratch.path(dir)).expect("the host's directory");
@@ -497,7 +499,7 @@ impl Host {
         Host {
             scratch,
             serves,
-            user: common::resident::user_scratch(),
+            user,
             flume_host: std::cell::RefCell::new(None),
         }
     }
@@ -1858,30 +1860,39 @@ fn store_asks_flume_host() {
 fn store_with_no_flume_host_is_refused() {
     // The command-line spec's "No flume host": refused, its words naming
     // the socket and the host's service manager, and no store's folder
-    // made (reads-go-through-the-resident).
-    let host = Host::with_no_flume_host("store-alone");
-    std::fs::create_dir_all(host.state()).expect("flume's state folder");
-    let output = host
-        .command(
-            Path::new(env!("CARGO_BIN_EXE_flume")),
-            &host.scratch.root,
-            &[],
-        )
-        .args(["store", "--json"])
-        .output()
-        .expect("flume runs");
-    let text = String::from_utf8_lossy(&output.stdout);
-    assert_ne!(output.status.code(), Some(0), "{text}");
-    let answer: Answer = serde_json::from_str(text.trim()).expect("the refusal's JSON");
-    let reason = answer.refusal().expect("a refusal").to_string();
-    assert!(
-        reason.contains(".sock") && reason.contains("service manager"),
-        "{reason}"
-    );
-    assert!(
-        !host.state().join("stores").exists(),
-        "a store's folder was made"
-    );
+    // made (reads-go-through-the-resident). The folder of flume host's
+    // socket is the kit's state folder, which goes at the kit's end, and
+    // the command runs on the kit's blocking pool.
+    weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
+        let user = kit.state().to_path_buf();
+        kit.tasks()
+            .core(move || {
+                let host = Host::with_no_flume_host("store-alone", &user);
+                std::fs::create_dir_all(host.state()).expect("flume's state folder");
+                let output = host
+                    .command(
+                        Path::new(env!("CARGO_BIN_EXE_flume")),
+                        &host.scratch.root,
+                        &[],
+                    )
+                    .args(["store", "--json"])
+                    .output()
+                    .expect("flume runs");
+                let text = String::from_utf8_lossy(&output.stdout);
+                assert_ne!(output.status.code(), Some(0), "{text}");
+                let answer: Answer = serde_json::from_str(text.trim()).expect("the refusal's JSON");
+                let reason = answer.refusal().expect("a refusal").to_string();
+                assert!(
+                    reason.contains(".sock") && reason.contains("service manager"),
+                    "{reason}"
+                );
+                assert!(
+                    !host.state().join("stores").exists(),
+                    "a store's folder was made"
+                );
+            })
+            .await;
+    });
 }
 
 #[test]
@@ -1890,44 +1901,53 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
     // that builds the core reaches flume host first, so where nothing
     // answers on its socket the launch is refused, naming the socket and
     // the host's service manager, and makes no place, worktree or branch
-    // (each-command-of-flume-asks-flume-host).
-    let host = Host::with_no_flume_host("launch-alone");
-    std::fs::create_dir_all(host.state()).expect("flume's state folder");
-    let repository = repository("launch-alone", None);
-    let kinds = kinds_file(&host, false);
-    let launched = host.flume(
-        &repository.dir,
-        &[
-            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
-        ],
-        &[],
-    );
-    assert_ne!(launched.code, 0, "{}", launched.text);
-    let reason = launched.answer().refusal().expect("a refusal").to_string();
-    assert!(
-        reason.contains(".sock") && reason.contains("service manager"),
-        "{reason}"
-    );
-    let place = host.place_of(&repository, "fix--one");
-    assert!(!Path::new(&place).exists(), "the place was made");
-    assert!(
-        !Path::new(&host.folder(&place)).exists(),
-        "the place's held state was written"
-    );
-    let worktrees = repository.git(&["worktree", "list", "--porcelain"]);
-    assert_eq!(
-        worktrees
-            .lines()
-            .filter(|line| line.starts_with("worktree "))
-            .count(),
-        1,
-        "a worktree was made: {worktrees}"
-    );
-    assert_eq!(
-        repository.git(&["branch", "--list", "fix/one"]),
-        "",
-        "the place's branch was made"
-    );
+    // (each-command-of-flume-asks-flume-host). The folder of flume host's
+    // socket is the kit's state folder, which goes at the kit's end, and
+    // the commands run on the kit's blocking pool.
+    weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
+        let user = kit.state().to_path_buf();
+        kit.tasks()
+            .core(move || {
+                let host = Host::with_no_flume_host("launch-alone", &user);
+                std::fs::create_dir_all(host.state()).expect("flume's state folder");
+                let repository = repository("launch-alone", None);
+                let kinds = kinds_file(&host, false);
+                let launched = host.flume(
+                    &repository.dir,
+                    &[
+                        "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+                    ],
+                    &[],
+                );
+                assert_ne!(launched.code, 0, "{}", launched.text);
+                let reason = launched.answer().refusal().expect("a refusal").to_string();
+                assert!(
+                    reason.contains(".sock") && reason.contains("service manager"),
+                    "{reason}"
+                );
+                let place = host.place_of(&repository, "fix--one");
+                assert!(!Path::new(&place).exists(), "the place was made");
+                assert!(
+                    !Path::new(&host.folder(&place)).exists(),
+                    "the place's held state was written"
+                );
+                let worktrees = repository.git(&["worktree", "list", "--porcelain"]);
+                assert_eq!(
+                    worktrees
+                        .lines()
+                        .filter(|line| line.starts_with("worktree "))
+                        .count(),
+                    1,
+                    "a worktree was made: {worktrees}"
+                );
+                assert_eq!(
+                    repository.git(&["branch", "--list", "fix/one"]),
+                    "",
+                    "the place's branch was made"
+                );
+            })
+            .await;
+    });
 }
 
 #[test]
