@@ -402,6 +402,17 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
 /// stalled, and none clears it; a hold on the move ends once the place
 /// waits on another move or none, the move made (56, 130, 203; design 5,
 /// 7).
+/// Records the member's move `made`, where the act runs one, done on the
+/// place, in the act's own write, once
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+pub(crate) fn record_move(held: &mut HeldState, made: Option<&str>) {
+    if let Some(made) = made {
+        if !held.done_moves.iter().any(|done| done == made) {
+            held.done_moves.push(made.to_string());
+        }
+    }
+}
+
 pub(crate) fn refresh_waiting(next: &mut HeldState, now: Seconds, on_branch: Option<usize>) {
     let was = next.waiting.clone();
     next.waiting = waiting_read(next, on_branch, Some(now));

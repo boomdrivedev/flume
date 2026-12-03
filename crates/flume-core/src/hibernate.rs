@@ -185,6 +185,7 @@ impl Engine {
                 stage: name.clone(),
             };
             held.holds.retain(|hold| hold.on != on);
+            crate::held::record_move(held, answering.made.as_deref());
             true
         };
         match self.resume_stage(

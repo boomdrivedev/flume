@@ -667,6 +667,13 @@ impl Engine {
     /// store refuses it: true where the place's work is over
     /// (an-act-is-done-only-after-its-event-is-committed).
     pub(crate) fn over(&self, id: &PlaceId, over: Over) -> bool {
+        self.over_made(id, over, None)
+    }
+
+    /// The place's work is over, as [`Engine::over`] makes it, the
+    /// member's move `made` that the act runs recorded done in the same
+    /// write (flume-host-does-a-members-move-once-while-its-question-takes-it).
+    pub(crate) fn over_made(&self, id: &PlaceId, over: Over, made: Option<&str>) -> bool {
         self.update(id, |held| {
             if !matches!(held.phase, Phase::Live) {
                 return Step::Keep(true);
@@ -684,6 +691,7 @@ impl Engine {
             };
             held.submission.due = false;
             end_held_wait(&mut held.submission);
+            crate::held::record_move(held, made);
             Step::Write(true)
         })
         .unwrap_or(false)

@@ -769,6 +769,7 @@ pub(crate) mod tests {
             trace: None,
             waits: vec![],
             chart: None,
+            done_moves: vec![],
         }
     }
 

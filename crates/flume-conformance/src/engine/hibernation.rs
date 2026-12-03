@@ -1257,6 +1257,7 @@ fn the_answer_three_hours_later(_: &()) -> Outcome {
     let answering = Answering {
         key: Some(code_key()),
         by: Some("ops".into()),
+        made: None,
     };
     taken(
         &world

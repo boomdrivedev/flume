@@ -930,6 +930,7 @@ impl Engine {
             trace: None,
             waits: vec![],
             chart,
+            done_moves: vec![],
         };
         let programs = kind
             .stages

@@ -758,6 +758,7 @@ fn answer(world: &World, id: &PlaceId) -> Outcome {
         &Answering {
             key: Some(asking_key()),
             by: Some("design".into()),
+            made: None,
         },
     );
     match answered.refusal() {

@@ -111,6 +111,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["74", "77"],
             run: a_move_read_again,
         },
+        Scenario {
+            name: "question moves: a retry done while the store refuses its answer is recorded in the held state, and a core built afresh answers it done with no second run",
+            cites: &["45", "49", "77"],
+            run: a_restart_before_the_answer,
+        },
+        Scenario {
+            name: "question moves: a drop done while the store refuses its answer keeps the place's document whole past its tidy, until its answer is committed done",
+            cites: &["52", "62", "63"],
+            run: a_drops_record_outlives_its_tidy,
+        },
     ]
 }
 
@@ -395,6 +405,7 @@ fn answered(_: &()) -> Outcome {
         &Answering {
             key: Some(asking_key()),
             by: Some("design".into()),
+            made: None,
         },
     );
     ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
@@ -692,5 +703,90 @@ fn a_move_read_again(_: &()) -> Outcome {
         .count();
     ensure_eq!(answers, 1, "the move's answers");
     ensure_eq!(code_runs(&world, &id)?, 2, "the code stage's runs");
+    Ok(())
+}
+
+/// The moves a document of the place `id` records done.
+fn recorded(world: &World, id: &PlaceId) -> Vec<String> {
+    world
+        .held(id)
+        .map(|held| held.done_moves)
+        .unwrap_or_default()
+}
+
+fn a_restart_before_the_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_lost(&world, "one")?;
+    let made = make_on(&world, &id, "wait/lost/code/", "retry", None, 1)?;
+    world
+        .drive
+        .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
+    let first = world.engine.answer_moves(None)?;
+    ensure_eq!(first.refused.len(), 1, "the answers the store refused");
+    ensure!(
+        answer_of(&world, &made).is_err(),
+        "the refused answer stands"
+    );
+    ensure_eq!(
+        recorded(&world, &id),
+        vec![made.clone()],
+        "the move's record"
+    );
+    ensure_eq!(code_runs(&world, &id)?, 2, "the code stage's runs");
+    // flume host restarts, and its store takes the answer.
+    world.drive.refuse_holding("v1.MoveAnswered", None);
+    let again = world.engine().answer_moves(None)?;
+    ensure!(
+        again.refused.is_empty(),
+        "the store refused: {:?}",
+        again.refused
+    );
+    answered_done(&world, &made)?;
+    ensure_eq!(
+        code_runs(&world, &id)?,
+        2,
+        "the code stage's runs, once more"
+    );
+    ensure_eq!(
+        recorded(&world, &id),
+        Vec::<String>::new(),
+        "the move's record"
+    );
+    Ok(())
+}
+
+fn a_drops_record_outlives_its_tidy(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_lost(&world, "one")?;
+    let made = make_on(&world, &id, "wait/lost/code/", "drop", None, 1)?;
+    world
+        .drive
+        .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
+    let first = world.engine.answer_moves(None)?;
+    ensure_eq!(first.refused.len(), 1, "the answers the store refused");
+    ensure_eq!(world.place.log.count("remove"), 1, "the worktree's removes");
+    ensure_eq!(
+        recorded(&world, &id),
+        vec![made.clone()],
+        "the document's record of the drop"
+    );
+    world.engine().settle(None);
+    ensure!(
+        world.held(&id).is_some(),
+        "the document went with its record"
+    );
+    world.drive.refuse_holding("v1.MoveAnswered", None);
+    let again = world.engine().answer_moves(None)?;
+    ensure!(
+        again.refused.is_empty(),
+        "the store refused: {:?}",
+        again.refused
+    );
+    answered_done(&world, &made)?;
+    world.engine().settle(None);
+    ensure!(
+        world.held(&id).is_none(),
+        "the document stands once its move is answered"
+    );
     Ok(())
 }

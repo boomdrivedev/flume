@@ -823,6 +823,7 @@ fn the_run_starts(_: &()) -> Outcome {
         &flume_core::Answering {
             key: None,
             by: Some("ops".into()),
+            made: None,
         },
     ) {
         Answer::Messaged { key, .. } => key,
@@ -2762,7 +2763,11 @@ fn retry_in_the_pane(world: &World, id: &PlaceId) -> Outcome {
             Retry::Stage("construct".into()),
             Some("the first".into()),
             false,
-            &Answering { key: Some(key), by },
+            &Answering {
+                key: Some(key),
+                by,
+                made: None,
+            },
         )
         .refusal()
     {

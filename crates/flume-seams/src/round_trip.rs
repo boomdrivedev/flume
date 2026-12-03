@@ -595,6 +595,7 @@ fn held() -> HeldState {
         waits: vec![],
         forecast: None,
         chart: None,
+        done_moves: vec![],
     }
 }
 

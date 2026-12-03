@@ -1152,6 +1152,7 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
     Answering {
         key,
         by: recipient_of(core, env, &None).ok(),
+        made: None,
     }
 }
 

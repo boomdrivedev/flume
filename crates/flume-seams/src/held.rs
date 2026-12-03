@@ -113,6 +113,12 @@ pub struct HeldState {
     /// 176).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart: Option<ChartHeld>,
+    /// The id of each member's move that an act did on the place, written
+    /// by the act's own write and let go of once flume's store holds the
+    /// move's answer; none in a document written before
+    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub done_moves: Vec<String>,
 }
 
 /// What a place of a statechart kind holds of its run: the engine's state
