@@ -1,19 +1,31 @@
 //! flume host doing a member's moves: each move that flume's store holds
 //! with no answer, read in order of its id, done once through the act
 //! that flume's own command runs, only while its question takes it, and
-//! answered once in the store
+//! answered once in the store. The act claims the move in its own
+//! compare-and-set write, and that record decides the move's answer
 //! (a-members-move-on-a-places-question-is-an-event-in-flumes-store,
 //! flume-host-does-a-members-move-once-while-its-question-takes-it,
 //! an-act-is-done-only-after-its-event-is-committed).
 
-use crate::drive::{held_questions, phase_rank, Asked, HeldQuestion};
+use crate::drive::{facts_between, facts_of_held, held_questions, phase_rank, Asked, HeldQuestion};
 use crate::launch::and_list;
 use crate::{Answer, Answering, Engine, Retry, Step};
 use flume_seams::*;
+use std::collections::BTreeMap;
+
+/// A member's move that an act runs: its id, the key of the question it
+/// is made on, and the move.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberMove {
+    pub id: String,
+    pub question: String,
+    pub r#move: String,
+}
 
 /// One run of the moves with no answer: each move answered, by its id,
-/// with its answer; the words of each answer the store refused; and the id
-/// of each move left for the host that holds its place.
+/// with its answer; the words of each answer the store refused, and of
+/// each place it could not bring into line or read; and the id of each
+/// move left for the host that holds its place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovesDone {
     pub answered: Vec<(String, MoveAnswerFacts)>,
@@ -22,7 +34,7 @@ pub struct MovesDone {
 }
 
 /// What flume host makes of one move: it leaves it for the host that holds
-/// its place, or answers it, done or not with the reason.
+/// its place, or answers it, done or not, with what flume says of it.
 enum Outcome {
     Left,
     Answered { done: bool, words: Option<String> },
@@ -71,11 +83,87 @@ pub(crate) fn taking(held: &HeldState, key: &str, made: &str) -> Result<HeldQues
     }
 }
 
+/// Records the member's move `made`, where an act runs one, in the act's
+/// own write of `held`: only while its question takes it, as that write
+/// reads the place, and once; or why not, so the write is not made
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+pub(crate) fn record_move(held: &mut HeldState, made: Option<&MemberMove>) -> Result<(), String> {
+    let Some(made) = made else {
+        return Ok(());
+    };
+    if held.done_moves.iter().any(|done| done.id == made.id) {
+        return Ok(());
+    }
+    taking(held, &made.question, &made.r#move)?;
+    held.done_moves.push(MoveDone {
+        id: made.id.clone(),
+        words: None,
+    });
+    Ok(())
+}
+
+/// A document of this host: where it is, and how far on its place is.
+struct Document {
+    place: PlaceId,
+    rank: u8,
+}
+
 impl Engine {
-    /// The document this host holds of the place whose id in flume's store
-    /// is `id`: of two that name it, the one furthest on; none where this
-    /// host holds none.
-    fn held_of_store_id(&self, id: &str) -> Option<HeldState> {
+    /// Claims the member's move `made` on the place, in a write of its own
+    /// before the act changes anything else: recorded only while its
+    /// question takes it, as that write reads the place; or why not.
+    /// Nothing for a command's act.
+    pub(crate) fn claim_move(
+        &self,
+        place: &PlaceId,
+        made: Option<&MemberMove>,
+    ) -> Result<(), String> {
+        if made.is_none() {
+            return Ok(());
+        }
+        let claimed = self.update(place, |held| match record_move(held, made) {
+            Ok(()) => Step::Write(None),
+            Err(why) => Step::Keep(Some(why)),
+        });
+        match claimed {
+            None => Err(format!("no place {place} stands on this host")),
+            Some(Some(why)) => Err(why),
+            Some(None) => Ok(()),
+        }
+    }
+
+    /// This host's documents, read once, by the id of their places in
+    /// flume's store: of two that name one id, the one furthest on.
+    fn documents_by_store_id(&self) -> BTreeMap<String, Document> {
+        let mut documents: BTreeMap<String, Document> = BTreeMap::new();
+        for read in self.store.read_every() {
+            let Some(trace) = &read.state.trace else {
+                continue;
+            };
+            let rank = phase_rank(&read.state.phase);
+            if documents
+                .get(&trace.trace)
+                .is_none_or(|held| held.rank < rank)
+            {
+                documents.insert(
+                    trace.trace.clone(),
+                    Document {
+                        place: read.state.place.id.clone(),
+                        rank,
+                    },
+                );
+            }
+        }
+        documents
+    }
+
+    /// The document of the place whose id in flume's store is `id`, which
+    /// stood at `known` when the run read it; read again by its id where
+    /// an act moved it, as a tidy that keeps it does.
+    fn document_of(&self, id: &str, known: &PlaceId) -> Option<HeldState> {
+        if let Some(read) = self.store.read(known) {
+            return Some(read.state);
+        }
         self.store
             .read_every()
             .into_iter()
@@ -84,24 +172,23 @@ impl Engine {
             .max_by_key(|held| phase_rank(&held.phase))
     }
 
-    /// The document of this host that records the move `id` done, by its
-    /// id; none where none records it.
-    fn recording(&self, id: &str) -> Option<PlaceId> {
-        self.store
-            .read_every()
-            .into_iter()
-            .find(|read| read.state.done_moves.iter().any(|done| done == id))
-            .map(|read| read.state.place.id)
-    }
-
-    /// Lets go of each record of a move done on the place `place` that
-    /// `keep` does not keep; a place whose work is over, its records gone,
-    /// is settled, so its tidy, which kept its document for them, goes on.
-    fn let_go_of_moves(&self, place: &PlaceId, keep: &dyn Fn(&str) -> bool) {
+    /// Changes the record of the move `id` on `held`'s place: its words
+    /// set to `words`, or, with none, the record let go of. A place whose
+    /// work is over, its records gone, is settled, so its tidy, or the
+    /// document a tidy kept, goes on.
+    fn change_record(&self, held: &HeldState, id: &str, words: Option<Option<String>>) {
+        let place = &held.place.id;
         let changed = self.update(place, |held| {
-            let before = held.done_moves.len();
-            held.done_moves.retain(|done| keep(done));
-            if held.done_moves.len() == before {
+            let before = held.done_moves.clone();
+            match &words {
+                Some(words) => {
+                    for done in held.done_moves.iter_mut().filter(|done| done.id == id) {
+                        done.words.clone_from(words);
+                    }
+                }
+                None => held.done_moves.retain(|done| done.id != id),
+            }
+            if held.done_moves == before {
                 return Step::Keep(None);
             }
             Step::Write(Some((held.done_moves.is_empty(), held.phase.clone())))
@@ -113,88 +200,124 @@ impl Engine {
         }
     }
 
+    /// Brings the place of `held` alone into line in flume's store: the
+    /// events of its questions that the store lacks, committed; or why
+    /// not (flume-host-brings-flumes-store-into-line-with-the-held-state).
+    fn keep_place(&self, held: &HeldState) -> Result<(), String> {
+        let drive = &*self.drive;
+        let Some(facts) = facts_of_held(held) else {
+            return Ok(());
+        };
+        let Some(stored) = drive
+            .place(&facts.id)
+            .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?
+        else {
+            return Ok(());
+        };
+        let events = facts_between(&stored, &facts, &rfc3339_of(self.host.now()));
+        if events.is_empty() {
+            return Ok(());
+        }
+        drive.commit(&events).map(|_| ()).map_err(|why| {
+            format!(
+                "flume's store {} refused the events of the place {}: {why}",
+                drive.id(),
+                facts.id
+            )
+        })
+    }
+
     /// Does each move that flume's store holds with no answer, one at a
-    /// time, in order of its id: a move that a document of this host
-    /// records done is answered done, and its act runs no more; a move of a
-    /// place that the store holds live and of which this host holds no
-    /// document is left for the host that holds it; any other is answered
-    /// once with `MoveAnswered`, done or not with the reason, under the
-    /// host's id `host`, after its act and after the store is brought into
-    /// line with what the act did. The record of a move is let go of once
-    /// the store holds its answer, and before an answer not done of an act
-    /// that refused after it wrote the record. It answers each move
-    /// answered, each answer the store refused, and each move left; or why
-    /// the store's moves cannot be read
+    /// time, in order of its id, this host's documents read once for the
+    /// run. A move that a document records is answered done, with the
+    /// words of its record, and its act runs no more; a move of a place
+    /// that the store holds live and of which this host holds no document
+    /// is left for the host that holds it; any other is answered once with
+    /// `MoveAnswered` under the host's id `host`: done where its act
+    /// recorded it, with the act's words where it refused after that, and
+    /// not done, with the reason, where it did not. Before the answer, the
+    /// move's place alone is brought into line with what the act did. A
+    /// record goes once the store holds its move's answer. It answers each
+    /// move answered, the words of each answer the store refused and of
+    /// each place it could not read or bring into line, and each move left;
+    /// or why the store's moves cannot be read
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     pub fn answer_moves(&self, host: Option<&str>) -> Result<MovesDone, String> {
         let drive = &*self.drive;
-        let moves = drive
-            .unanswered()
-            .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?;
-        // Each record of a move whose answer the store holds goes.
-        let unanswered: Vec<&str> = moves.iter().map(|made| made.id.as_str()).collect();
-        for read in self.store.read_every() {
-            let gone = |done: &String| !unanswered.contains(&done.as_str());
-            if read.state.done_moves.iter().any(gone) {
-                self.let_go_of_moves(&read.state.place.id, &|done| unanswered.contains(&done));
+        let read = |why: String| format!("flume's store {} cannot be read: {why}", drive.id());
+        let moves = drive.unanswered().map_err(read)?;
+        let documents = self.documents_by_store_id();
+        let mut done = MovesDone::default();
+        // Each record whose move's answer the store holds goes.
+        for (id, document) in &documents {
+            let Some(held) = self.store.read(&document.place).map(|read| read.state) else {
+                continue;
+            };
+            if held.done_moves.is_empty() {
+                continue;
+            }
+            let stored = match drive.place(id) {
+                Ok(stored) => stored,
+                Err(why) => {
+                    done.refused.push(read(why));
+                    continue;
+                }
+            };
+            for record in &held.done_moves {
+                let answered = stored
+                    .as_ref()
+                    .and_then(|stored| stored.move_of(&record.id))
+                    .is_some_and(|made| made.answer.is_some());
+                if answered {
+                    self.change_record(&held, &record.id, None);
+                }
             }
         }
-        let mut done = MovesDone::default();
         for made in moves {
-            // A move recorded done is answered done: its act ran, and its
-            // answer was not committed (a restart, or the store's refusal).
-            let outcome = match self.recording(&made.id) {
-                Some(_) => Outcome::Answered {
-                    done: true,
-                    words: None,
-                },
-                None => self.move_outcome(&made)?,
+            let stored = match drive.place(&made.place) {
+                Ok(Some(stored)) => stored,
+                Ok(None) => {
+                    done.refused.push(format!(
+                        "flume's store {} gives the move {} of the place {}, and holds no such place",
+                        drive.id(),
+                        made.id,
+                        made.place
+                    ));
+                    continue;
+                }
+                Err(why) => {
+                    done.refused.push(read(why));
+                    continue;
+                }
             };
-            let (done_it, words) = match outcome {
+            let document = documents.get(&made.place);
+            let (done_it, words) = match self.move_outcome(&made, &stored, document) {
                 Outcome::Left => {
                     done.left.push(made.id);
                     continue;
                 }
                 Outcome::Answered { done, words } => (done, words),
             };
-            // The store brought into line with what the act did before
-            // the answer, so a reader that sees the answer sees the
+            // The move's place brought into line with what the act did
+            // before the answer, so a reader that sees the answer sees the
             // question's new moves; a refusal of the question's events
             // holds back no answer.
-            let _ = self.keep_drive();
+            let held = document.and_then(|document| self.document_of(&made.place, &document.place));
+            if let Some(held) = &held {
+                if let Err(why) = self.keep_place(held) {
+                    done.refused.push(why);
+                }
+            }
             let answer = MoveAnswerFacts {
                 done: done_it,
                 words,
                 host: host.map(str::to_string),
                 at: rfc3339_of(self.host.now()),
             };
-            let place = drive
-                .place(&made.place)
-                .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?
-                .unwrap_or_else(|| {
-                    PlaceFacts::launched(
-                        &made.place,
-                        None,
-                        LaunchFacts {
-                            name: String::new(),
-                            kind: String::new(),
-                            repository: None,
-                            branch: String::new(),
-                            base: String::new(),
-                            launched_at: String::new(),
-                        },
-                    )
-                });
-            // An act that refused after it wrote its record keeps none, so
-            // the answer and the record say one thing.
-            let recording = self.recording(&made.id);
-            if let (false, Some(place)) = (done_it, &recording) {
-                self.let_go_of_moves(place, &|done| done != made.id);
-            }
-            match drive.commit(&[place.move_answered_event(&made.id, &answer)]) {
+            match drive.commit(&[stored.move_answered_event(&made.id, &answer)]) {
                 Ok(_) => {
-                    if let (true, Some(place)) = (done_it, &recording) {
-                        self.let_go_of_moves(place, &|done| done != made.id);
+                    if let Some(held) = held.filter(|_| done_it) {
+                        self.change_record(&held, &made.id, None);
                     }
                     done.answered.push((made.id, answer));
                 }
@@ -208,55 +331,96 @@ impl Engine {
         Ok(done)
     }
 
-    /// What flume host makes of the move `made`: read its place, its
-    /// question, its words and the moves its question takes now, in turn,
-    /// and do it through the act its own command runs only where each
-    /// allows it; or why the store cannot be read.
-    fn move_outcome(&self, made: &MoveFacts) -> Result<Outcome, String> {
-        let drive = &*self.drive;
+    /// What flume host makes of the move `made` on the place `stored`, of
+    /// which this host holds `document`: a move its document records is
+    /// done, with the record's words. Otherwise its place, its question,
+    /// its words and the moves its question takes now are read in turn,
+    /// and the act its own command runs is done only where each allows it.
+    /// The record that act writes decides the answer: done, with the act's
+    /// words where it refused after it took the move; or not done, with
+    /// the act's words, where it took none.
+    fn move_outcome(
+        &self,
+        made: &MoveFacts,
+        stored: &PlaceFacts,
+        document: Option<&Document>,
+    ) -> Outcome {
         let place = made.place.as_str();
-        let stored = drive
-            .place(place)
-            .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?;
-        let Some(stored) = stored else {
-            return Ok(not_done(format!("no place {place} is in flume's store")));
+        let held = document.and_then(|document| self.document_of(place, &document.place));
+        let recorded = |held: &HeldState| {
+            held.done_moves
+                .iter()
+                .find(|done| done.id == made.id)
+                .cloned()
         };
-        if stored.ended.is_some() {
-            return Ok(not_done(format!("the work of the place {place} is over")));
+        if let Some(record) = held.as_ref().and_then(recorded) {
+            return Outcome::Answered {
+                done: true,
+                words: record.words,
+            };
         }
-        let Some(held) = self.held_of_store_id(place) else {
-            return Ok(Outcome::Left);
+        if stored.ended.is_some() {
+            return not_done(format!("the work of the place {place} is over"));
+        }
+        let Some(held) = held else {
+            return Outcome::Left;
         };
         let Some(question) = stored.question_of_id(&made.question) else {
-            return Ok(not_done(format!(
+            return not_done(format!(
                 "the place {place} holds no question {}",
                 made.question
-            )));
+            ));
         };
         if let Some(words) = unfit(made) {
-            return Ok(not_done(words));
+            return not_done(words);
         }
         let asked = match taking(&held, &question.key, &made.r#move) {
             Ok(asked) => asked,
-            Err(words) => return Ok(not_done(words)),
+            Err(words) => return not_done(words),
         };
-        let answer = self.act_of_move(&held, &asked, made);
-        Ok(match answer.refusal() {
-            None => Outcome::Answered {
-                done: true,
-                words: None,
-            },
-            Some(words) => not_done(words.to_string()),
-        })
+        let claim = MemberMove {
+            id: made.id.clone(),
+            question: question.key.clone(),
+            r#move: made.r#move.clone(),
+        };
+        let answer = self.act_of_move(&held, &asked, made, &claim);
+        let refusal = answer.refusal().map(str::to_string);
+        let after = self.document_of(place, &held.place.id);
+        match after.as_ref().and_then(recorded) {
+            Some(_) => {
+                // The words the act refused with after it took the move,
+                // kept with the record, so a restart answers alike.
+                if let (Some(after), Some(_)) = (&after, &refusal) {
+                    self.change_record(after, &made.id, Some(refusal.clone()));
+                }
+                Outcome::Answered {
+                    done: true,
+                    words: refusal,
+                }
+            }
+            None => not_done(refusal.unwrap_or_else(|| {
+                format!(
+                    "the question {} took no {} of the place {place}",
+                    question.key, made.r#move
+                )
+            })),
+        }
     }
 
     /// The act that flume's own command runs for the move `made` on the
-    /// question `asked` of `held`, given by the move's member: an answer to
-    /// a stop-short as `flume retry --words --answers`, an answer to a
-    /// decision as `flume answer`, a retry of the waiting move's stage or
-    /// submission as `flume retry`, a hold of the waiting move as `flume
-    /// hold --waiting`, and a drop as `flume drop`, unforced.
-    fn act_of_move(&self, held: &HeldState, asked: &HeldQuestion, made: &MoveFacts) -> Answer {
+    /// question `asked` of `held`, claimed as `claim`, given by the move's
+    /// member: an answer to a stop-short as `flume retry --words
+    /// --answers`, an answer to a decision as `flume answer`, a retry of
+    /// the waiting move's stage or submission as `flume retry`, a hold of
+    /// the waiting move as `flume hold --waiting`, and a drop as `flume
+    /// drop`, unforced.
+    fn act_of_move(
+        &self,
+        held: &HeldState,
+        asked: &HeldQuestion,
+        made: &MoveFacts,
+        claim: &MemberMove,
+    ) -> Answer {
         let place = &held.place.id;
         let words = made.words.clone().unwrap_or_default();
         match made.r#move.as_str() {
@@ -269,11 +433,11 @@ impl Engine {
                     &Answering {
                         key: Some(key.clone()),
                         by: Some(made.by.clone()),
-                        made: Some(made.id.clone()),
+                        made: Some(claim.clone()),
                     },
                 ),
                 Asked::Decision { region } => {
-                    self.answer_decision_made(place, region, &words, &made.by, Some(&made.id))
+                    self.answer_decision_made(place, region, &words, &made.by, Some(claim))
                 }
                 Asked::Wait => {
                     Answer::refused(format!("the question {} takes no answer", asked.facts.key))
@@ -296,7 +460,7 @@ impl Engine {
                     None,
                     false,
                     &Answering {
-                        made: Some(made.id.clone()),
+                        made: Some(claim.clone()),
                         ..Answering::default()
                     },
                 )
@@ -307,9 +471,9 @@ impl Engine {
                 &words,
                 None,
                 Some(&made.by),
-                Some(&made.id),
+                Some(claim),
             ),
-            "drop" => self.drop_made(place, false, Some(&made.id)),
+            "drop" => self.drop_made(place, false, Some(claim)),
             other => Answer::refused(format!("flume takes no move {other}")),
         }
     }

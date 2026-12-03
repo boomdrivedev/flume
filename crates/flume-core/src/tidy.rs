@@ -9,9 +9,9 @@
 //! gone is removed all the same, so its location holds nothing of it
 //! (62; record 0057);
 //! its held state and folder go last, its document alone kept apart from
-//! a live place's while an end of it stands pending (43, 62), and kept
-//! whole while it records a member's move done whose answer flume's store
-//! does not yet hold. A base
+//! a live place's while an end of it stands pending, or while it records
+//! a member's move whose answer flume's store does not yet hold (43, 62).
+//! A base
 //! place has no worktree to remove and no teardown to run: its branch is
 //! closed into its base by the merge queue, never by the place seam, and
 //! one the merge queue keeps is named once with its words (3, 64 to 67,
@@ -231,24 +231,15 @@ impl Engine {
                 "the place {id} was not tidied in a terminal: {reason}"
             ));
         }
-        // A document that records a member's move done stays until flume's
-        // store holds the move's answer, so the move is answered done after
-        // a restart too; the settle after its record goes removes it
-        // (flume-host-does-a-members-move-once-while-its-question-takes-it).
-        if self
-            .store
-            .read(id)
-            .is_some_and(|read| !read.state.done_moves.is_empty())
-        {
-            return false;
-        }
         self.intent_left(&place.intent, id);
         self.hand_batches(Some(id));
         let read = self.store.read(id);
-        // A place whose ends stand pending is removed only once the
-        // document kept for them stands, so no pending end is left with
-        // no document to read it from; the next settle tidies it again
-        // (43, 62; weir I9).
+        // A place whose ends stand pending, or that records a member's move
+        // whose answer the store does not yet hold, is removed only once
+        // the document kept for them stands, so no pending end and no
+        // record is left with no document to read it from; the next settle
+        // tidies it again (43, 62; weir I9;
+        // flume-host-does-a-members-move-once-while-its-question-takes-it).
         let kept = match read
             .as_ref()
             .map(|read| self.keep_for_ends(&read.state, &over))

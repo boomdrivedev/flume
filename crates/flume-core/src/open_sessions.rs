@@ -159,7 +159,6 @@ impl Engine {
                 stage.end = None;
                 let on = HoldOn::Stage { stage: name };
                 held.holds.retain(|hold| hold.on != on);
-                crate::held::record_move(held, answering.made.as_deref());
                 Step::Write(true)
             })
             .unwrap_or(false);

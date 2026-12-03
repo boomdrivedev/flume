@@ -72,7 +72,7 @@ pub use kinds_lock::{KindsLock, LockOf};
 pub use line::{wait_word, NOT_ITS_AGENT};
 pub use own::shaped_as_credential;
 pub use prompt::{group_name, way_to_stop_short, KINDS_WORDS, ONE_WAY_TO_ASK};
-pub use question_moves::MovesDone;
+pub use question_moves::{MemberMove, MovesDone};
 pub use relay::{RelayEnded, RelayLine, RelayLink, RelayNext};
 pub use repository::{KindLands, MergeQueueBound, RepositoryStatus};
 pub use start_record::{

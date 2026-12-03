@@ -6,10 +6,11 @@
 //! never ends a working session (35, 50).
 
 use crate::base::base_place;
-use crate::held::{record_move, refresh_waiting};
+use crate::held::refresh_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
 use crate::launch::and_list;
 use crate::open_sessions::{answer_index, waits_on_answer};
+use crate::question_moves::{record_move, MemberMove};
 use crate::start::{Start, Starts};
 use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Step, Tidied, MESSAGE_BOUND, POLL, RECEIVED_WITHIN};
@@ -27,15 +28,15 @@ pub enum Retry {
 /// What an answer names beside its words: the key of the stop-short it
 /// answers, taken only while the place waits on that stop-short, and who
 /// gives it, as the answering command's recipient names it; each none
-/// where the caller names none (42, 49, 53). And the id of the member's
-/// move that the act runs, which the act records done in its own write;
-/// none for a command's act
+/// where the caller names none (42, 49, 53). And the member's move that
+/// the act runs, which the act claims in a write of its own before it
+/// changes anything else; none for a command's act
 /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answering {
     pub key: Option<EndKey>,
     pub by: Option<String>,
-    pub made: Option<String>,
+    pub made: Option<MemberMove>,
 }
 
 impl Engine {
@@ -243,6 +244,13 @@ impl Engine {
                 ));
             }
         }
+        // The member's move the retry runs is claimed, while its question
+        // takes it, before the retry changes anything else; every refusal
+        // after it is the move's answer's words
+        // (flume-host-does-a-members-move-once-while-its-question-takes-it).
+        if let Err(why) = self.claim_move(place, answering.made.as_ref()) {
+            return Answer::refused(why);
+        }
         let index = match &target {
             Retry::Current => Some(held.current.unwrap_or(0)),
             Retry::Stage(name) => match held.stages.iter().position(|stage| &stage.name == name) {
@@ -338,9 +346,6 @@ impl Engine {
         self.update(place, |held| {
             held.holds
                 .retain(|hold| hold.on != ends && hold.on != HoldOn::Waiting);
-            // The member's move the retry runs is recorded done with what
-            // the retry first changes of the place.
-            record_move(held, answering.made.as_deref());
             if let Some((key, answer)) = &answer {
                 if let Some(end) = held
                     .ends
@@ -483,7 +488,8 @@ impl Engine {
     }
 
     /// A hold, as [`Engine::hold`] puts one, that runs the member's move
-    /// `made`, recorded done in the write that puts the hold
+    /// `made`: taken only while its question takes it, read in the write
+    /// that puts the hold, and recorded done in that write
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     pub(crate) fn hold_made(
         &self,
@@ -492,7 +498,7 @@ impl Engine {
         words: &str,
         bound: Option<Seconds>,
         by: Option<&str>,
-        made: Option<&str>,
+        made: Option<&MemberMove>,
     ) -> Answer {
         self.settle_attended();
         let now = self.host.now();
@@ -500,13 +506,12 @@ impl Engine {
             if held.phase != Phase::Live {
                 return Step::Keep(Some(format!("the work of the place {place} is over")));
             }
+            if let Err(why) = record_move(held, made) {
+                return Step::Keep(Some(why));
+            }
             if on == HoldOn::Waiting {
                 let on_branch = self.on_branch_count(held);
-                let step = hold_waiting(held, on_branch, place, (words, by), bound, now);
-                if matches!(step, Step::Write(None)) {
-                    record_move(held, made);
-                }
-                return step;
+                return hold_waiting(held, on_branch, place, (words, by), bound, now);
             }
             if bound.is_some() {
                 return Step::Keep(Some(
@@ -602,7 +607,6 @@ impl Engine {
                 lapsed: None,
                 by: by.map(str::to_string),
             });
-            record_move(held, made);
             Step::Write(None)
         });
         match refused {
@@ -654,9 +658,15 @@ impl Engine {
     }
 
     /// A drop, as [`Engine::drop_place`] makes one, that runs the member's
-    /// move `made`, recorded done in the write that makes the place's work
-    /// over (flume-host-does-a-members-move-once-while-its-question-takes-it).
-    pub(crate) fn drop_made(&self, place: &PlaceId, force: bool, made: Option<&str>) -> Answer {
+    /// move `made`, claimed while its question takes it before the drop
+    /// commits the place's end
+    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+    pub(crate) fn drop_made(
+        &self,
+        place: &PlaceId,
+        force: bool,
+        made: Option<&MemberMove>,
+    ) -> Answer {
         if let Some(read) = self.store.read(place) {
             let held = read.state;
             if base_place(&held.place.kind) && held.phase == Phase::Live {
@@ -746,7 +756,7 @@ impl Engine {
         force: bool,
         act: Act,
         over: Over,
-        made: Option<&str>,
+        made: Option<&MemberMove>,
     ) -> Answer {
         let mut tidy = Tidied::default();
         tidy.add(self.settle_attended());
@@ -766,13 +776,16 @@ impl Engine {
             if let Some(reason) = self.not_quiet(place, force) {
                 return Answer::refused(reason);
             }
+            if let Err(why) = self.claim_move(place, made) {
+                return Answer::refused(why);
+            }
             if let Err(why) = self.commit_end(&read.state, over.word(), None) {
                 return Answer::refused(why);
             }
             if let Err(reason) = self.end_agent(place, force) {
                 return Answer::refused(reason);
             }
-            self.over_made(place, over, made);
+            self.over(place, over);
         }
         tidy.add(self.settle_place(place));
         Answer::Acted {
@@ -847,8 +860,9 @@ impl Engine {
     }
 
     /// An answer to a decision, as [`Engine::answer_decision`] takes one,
-    /// that runs the member's move `made`, recorded done in the write that
-    /// records the answer
+    /// that runs the member's move `made`: taken only while its question
+    /// takes it, read in the write that records the answer, and recorded
+    /// done in that write
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     pub(crate) fn answer_decision_made(
         &self,
@@ -856,13 +870,16 @@ impl Engine {
         region: &str,
         answer: &str,
         by: &str,
-        made: Option<&str>,
+        made: Option<&MemberMove>,
     ) -> Answer {
         self.settle_attended();
         let now = self.host.now();
         let refused = self.update(place, |held| {
             if held.phase != Phase::Live {
                 return Step::Keep(Some(format!("the work of the place {place} is over")));
+            }
+            if let Err(why) = record_move(held, made) {
+                return Step::Keep(Some(why));
             }
             if held.chart.is_none() {
                 return Step::Keep(Some(format!(
@@ -906,7 +923,6 @@ impl Engine {
                 by: by.to_string(),
                 at: now,
             });
-            record_move(held, made);
             Step::Write(None)
         });
         match refused {

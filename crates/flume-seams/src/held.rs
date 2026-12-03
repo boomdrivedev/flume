@@ -113,12 +113,23 @@ pub struct HeldState {
     /// 176).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart: Option<ChartHeld>,
-    /// The id of each member's move that an act did on the place, written
-    /// by the act's own write and let go of once flume's store holds the
-    /// move's answer; none in a document written before
+    /// Each member's move that an act took on the place, written by the
+    /// act's own write and let go of once flume's store holds the move's
+    /// answer; an empty list is not written
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub done_moves: Vec<String>,
+    pub done_moves: Vec<MoveDone>,
+}
+
+/// A member's move that an act of the place took, by its id, with what
+/// flume says of it: the act's refusal after it took the move, none where
+/// the act refused nothing. It decides the move's answer: done, with these
+/// words (flume-host-does-a-members-move-once-while-its-question-takes-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveDone {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
 }
 
 /// What a place of a statechart kind holds of its run: the engine's state

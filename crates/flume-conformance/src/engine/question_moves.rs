@@ -12,7 +12,7 @@ use super::drive_store::{agreeing, facts_of_status};
 use super::settling::{fix_begun, write_change};
 use super::world::{launch, launched, World};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{Answering, MovesDone, Retry};
+use flume_core::{Answering, MemberMove, MovesDone, Retry, Step};
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -118,7 +118,27 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_restart_before_the_answer,
         },
         Scenario {
-            name: "question moves: a drop done while the store refuses its answer keeps the place's document whole past its tidy, until its answer is committed done",
+            name: "question moves: a member's answer whose fresh agent the terminal does not open is answered done with the terminal's words, alike after a restart before the answer",
+            cites: &["42", "49", "77"],
+            run: an_act_that_refuses_after_its_record,
+        },
+        Scenario {
+            name: "question moves: a member's retry claimed after flume retry started the stage again is refused in the act's own write, and starts no second run",
+            cites: &["45", "49"],
+            run: a_retry_claimed_after_a_retry,
+        },
+        Scenario {
+            name: "question moves: a record whose move the store holds with no answer, or holds not at all, stays until the store holds the move's answer",
+            cites: &["49", "77"],
+            run: a_record_goes_with_its_answer,
+        },
+        Scenario {
+            name: "question moves: a move brings its own place into line, and no other",
+            cites: &["49", "102"],
+            run: a_move_changes_its_own_place,
+        },
+        Scenario {
+            name: "question moves: a drop done while the store refuses its answer is tidied once, its record kept in the document the tidy keeps until its answer is committed done",
             cites: &["52", "62", "63"],
             run: a_drops_record_outlives_its_tidy,
         },
@@ -740,11 +760,11 @@ fn a_move_read_again(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The moves a document of the place `id` records done.
+/// The moves a document of the place `id` records done, by their ids.
 fn recorded(world: &World, id: &PlaceId) -> Vec<String> {
     world
         .held(id)
-        .map(|held| held.done_moves)
+        .map(|held| held.done_moves.into_iter().map(|done| done.id).collect())
         .unwrap_or_default()
 }
 
@@ -792,23 +812,30 @@ fn a_restart_before_the_answer(_: &()) -> Outcome {
 fn a_drops_record_outlives_its_tidy(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_lost(&world, "one")?;
+    let place = store_id(&world, &id)?;
     let made = make_on(&world, &id, "wait/lost/code/", "drop", None, 1)?;
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
     let first = world.engine.answer_moves(None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
+    // The drop's tidy ran whole: its worktree removed, its document moved
+    // to the one the tidy keeps, which records the drop.
     ensure_eq!(world.place.log.count("remove"), 1, "the worktree's removes");
+    ensure!(world.held(&id).is_none(), "the place's own document stands");
     ensure_eq!(
-        recorded(&world, &id),
-        vec![made.clone()],
-        "the document's record of the drop"
+        kept_records(&world, &place),
+        Some(vec![made.clone()]),
+        "the kept document's record of the drop"
     );
+    // A settle keeps it, and tidies nothing again.
     world.engine().settle(None);
-    ensure!(
-        world.held(&id).is_some(),
-        "the document went with its record"
+    ensure_eq!(
+        kept_records(&world, &place),
+        Some(vec![made.clone()]),
+        "the kept document's record once settled"
     );
+    ensure_eq!(world.place.log.count("remove"), 1, "the worktree's removes");
     world.drive.refuse_holding("v1.MoveAnswered", None);
     let again = world.engine().answer_moves(None)?;
     ensure!(
@@ -818,9 +845,208 @@ fn a_drops_record_outlives_its_tidy(_: &()) -> Outcome {
     );
     answered_done(&world, &made)?;
     world.engine().settle(None);
+    // The record goes; the kept document stands only for the ends of the
+    // place that stand pending.
+    let kept = kept_document(&world, &place);
+    ensure_eq!(
+        kept.as_ref().map(|held| held.done_moves.len()),
+        kept.as_ref().map(|_| 0),
+        "the kept document's records once its move is answered"
+    );
+    if let Some(Phase::Tidied { pending_for, .. }) = kept.map(|held| held.phase) {
+        ensure!(
+            !pending_for.is_empty(),
+            "the kept document stands with nothing pending and no record"
+        );
+    }
+    Ok(())
+}
+
+/// The moves that the document a tidy kept of the place whose id in
+/// flume's store is `place` records, by their ids; none where no such
+/// document stands.
+fn kept_records(world: &World, place: &str) -> Option<Vec<String>> {
+    kept_document(world, place)
+        .map(|held| held.done_moves.into_iter().map(|done| done.id).collect())
+}
+
+/// The document a tidy kept of the place whose id in flume's store is
+/// `place`, where one stands.
+fn kept_document(world: &World, place: &str) -> Option<HeldState> {
+    world
+        .store
+        .places()
+        .iter()
+        .filter_map(|id| world.held(id))
+        .find(|held| {
+            matches!(held.phase, Phase::Tidied { .. })
+                && held
+                    .trace
+                    .as_ref()
+                    .is_some_and(|trace| trace.trace == place)
+        })
+}
+
+fn an_act_that_refuses_after_its_record(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_asking(&world, "one")?;
+    let key = asking_key().to_string();
+    // The stop-short's agent ends, so the answer is carried by a fresh
+    // agent, which the terminal does not open.
+    let identity = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&identity, AgentState::Stopped);
+    world.settle(&id);
+    keep(&world)?;
+    world.terminal.refuse_opens("no room in the terminal");
+    let made = make_on(&world, &id, &key, "answer", Some("local"), 1)?;
+    // The store refuses the first answer, as a restart before it would
+    // leave it: the record stands, with the terminal's words.
+    world
+        .drive
+        .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
+    let first = world.engine.answer_moves(None)?;
+    ensure_eq!(first.refused.len(), 1, "the answers the store refused");
+    let words = world
+        .held(&id)
+        .and_then(|held| held.done_moves.into_iter().find(|done| done.id == made))
+        .and_then(|done| done.words)
+        .ok_or("the record holds no words")?;
     ensure!(
-        world.held(&id).is_none(),
-        "the document stands once its move is answered"
+        words.contains("no room in the terminal"),
+        "the record's words: {words}"
+    );
+    // A core built afresh answers it done, with the terminal's words.
+    world.drive.refuse_holding("v1.MoveAnswered", None);
+    answer_moves(&world)?;
+    let answer = answer_of(&world, &made)?;
+    ensure_eq!(
+        (answer.done, answer.words.as_deref()),
+        (true, Some(words.as_str())),
+        "the move's answer"
+    );
+    // flume took the member's answer: the store's answer names them.
+    let asked = question(&world, &id, &key)?;
+    ensure_eq!(
+        asked.answer.and_then(|answer| answer.by),
+        Some(MEMBER.to_string()),
+        "who the store's answer names"
+    );
+    ensure_eq!(recorded(&world, &id), Vec::<String>::new(), "the records");
+    Ok(())
+}
+
+fn a_retry_claimed_after_a_retry(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_lost(&world, "one")?;
+    let key = question(&world, &id, "wait/lost/code/")?.key;
+    // flume retry at the host starts the stage again.
+    let retried = world
+        .engine
+        .retry(&id, Retry::Stage("code".into()), None, false);
+    ensure!(retried.refusal().is_none(), "flume retry: {retried:?}");
+    let runs = world.held(&id).map(|held| held.stages[0].starts);
+    // The member's retry of the lost wait, which the move's own read took
+    // before: the act's own write refuses it.
+    let claimed = world.engine.retry_answering(
+        &id,
+        Retry::Stage("code".into()),
+        None,
+        false,
+        &Answering {
+            made: Some(MemberMove {
+                id: "019ad3b0-1a00-7b11-8c22-3d44e55f6001".into(),
+                question: key.clone(),
+                r#move: "retry".into(),
+            }),
+            ..Answering::default()
+        },
+    );
+    let refusal = claimed.refusal().ok_or("the member's retry was taken")?;
+    ensure!(
+        refusal.contains(&key) && refusal.contains("no move now"),
+        "the refusal: {refusal}"
+    );
+    ensure_eq!(
+        world.held(&id).map(|held| held.stages[0].starts),
+        runs,
+        "the code stage's starts"
+    );
+    ensure_eq!(recorded(&world, &id), Vec::<String>::new(), "the records");
+    Ok(())
+}
+
+fn a_record_goes_with_its_answer(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_lost(&world, "one")?;
+    let made = make_on(&world, &id, "wait/lost/code/", "retry", None, 1)?;
+    world
+        .drive
+        .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
+    let first = world.engine.answer_moves(None)?;
+    ensure_eq!(first.refused.len(), 1, "the answers the store refused");
+    // A record of a move this store does not hold, as one of another
+    // drive's store.
+    let elsewhere = "019ad3b0-1a00-7b11-8c22-3d44e55f60ff";
+    world.engine.update(&id, |held| {
+        held.done_moves.push(MoveDone {
+            id: elsewhere.into(),
+            words: None,
+        });
+        Step::Write(())
+    });
+    // A run whose answer the store refuses again keeps both.
+    let again = world.engine.answer_moves(None)?;
+    ensure_eq!(again.refused.len(), 1, "the answers the store refused");
+    ensure_eq!(
+        recorded(&world, &id),
+        vec![made.clone(), elsewhere.to_string()],
+        "the records while the store holds no answer"
+    );
+    // Once the store holds the answer, its record goes, and the other
+    // stays.
+    world.drive.refuse_holding("v1.MoveAnswered", None);
+    answer_moves(&world)?;
+    answered_done(&world, &made)?;
+    world.engine.answer_moves(None)?;
+    ensure_eq!(
+        recorded(&world, &id),
+        vec![elsewhere.to_string()],
+        "the records once the store holds the answer"
+    );
+    Ok(())
+}
+
+fn a_move_changes_its_own_place(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_lost(&world, "one")?;
+    let other = fix_lost(&world, "two")?;
+    let other_place = store_id(&world, &other)?;
+    // The other place's wait moves on, which no run of the lead has yet
+    // brought into flume's store.
+    let retried = world
+        .engine
+        .retry(&other, Retry::Stage("code".into()), None, false);
+    ensure!(retried.refusal().is_none(), "flume retry: {retried:?}");
+    let made = make_on(&world, &id, "wait/lost/code/", "drop", None, 1)?;
+    world.drive.log.clear();
+    answer_moves(&world)?;
+    answered_done(&world, &made)?;
+    let named: Vec<String> = world
+        .drive
+        .log
+        .of("commit")
+        .into_iter()
+        .filter(|commit| commit.contains(&other_place))
+        .collect();
+    ensure_eq!(
+        named,
+        Vec::<String>::new(),
+        "the commits of the other place"
+    );
+    ensure_eq!(
+        question(&world, &other, "wait/lost/code/")?.moves,
+        words(&["retry", "hold", "drop"]),
+        "the other place's question, which the lead brings into line"
     );
     Ok(())
 }
