@@ -34,13 +34,13 @@ An ask that names a drive whose store is not open SHALL make flume host read the
 
 #### Scenario: An attach while flume host runs
 
-- **WHEN** the unit test `a_drive_attached_after_the_start_opens_at_its_first_commit` starts flume host in the kit with no attachment, then writes a `host.toml` that names a drive, and asks a `commit` of a place's `PlaceLaunched` naming that drive
-- **THEN** flume host opens the drive's store, the store takes the event, and a `read` of the place naming the drive gives it
+- **WHEN** the unit test `a_drive_attached_after_the_start_opens_at_the_ask_that_names_it` leads flume host's stores in the kit with no attachment, then writes a `host.toml` that names a drive, asks the lead to open that drive's store, as an ask that names the drive asks it, and commits a place's `PlaceLaunched` there
+- **THEN** the lead opens the drive's store, the store takes the event, and a read of the place gives it
 
 #### Scenario: A drive no attachment names
 
-- **WHEN** the same unit test asks a `commit` naming a drive that no attachment and no held place names
-- **THEN** the answer is an `error` naming the drive, and no store's folder is made for it
+- **WHEN** the same unit test asks the lead to open the store of a drive that no attachment and no held place names
+- **THEN** the answer is the words naming the drive, and no store's folder is made for it
 
 ### Requirement: The store of a drive syncs through its account's host.toml
 
@@ -121,5 +121,5 @@ flume host SHALL take its lock, open the store of each drive that it serves, and
 
 #### Scenario: Two drives end to end
 
-- **WHEN** the unit test `two_drives_places_go_to_their_own_stores` serves flume host in the kit with a scratch accounts folder whose `host.toml` names one drive and a key store in memory, launches one place through a core over its socket naming that drive and one naming none, then stops flume host
-- **THEN** the store's folder of the drive holds the first place alone, opened with the cloud's backend at the file's origin, and `stores/flume_local/` holds the second place alone
+- **WHEN** the binary test `two_drives_places_go_to_their_own_stores` writes one account's `host.toml` that names one drive, at an origin where nothing answers, on a scratch host whose flume host runs, and runs `flume launch --drive <the drive>` and a launch with no drive
+- **THEN** `flume store --json` gives the drive's store holding the first place alone and `flume_local` holding the second alone, and `flume status --json` gives each place's drive

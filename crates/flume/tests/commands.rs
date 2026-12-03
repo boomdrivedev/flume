@@ -1910,6 +1910,94 @@ fn store_asks_flume_host() {
     );
 }
 
+/// The store of the drive `drive` in the document `flume store --json`
+/// prints.
+fn store_of_drive(document: &Value, drive: &str) -> Value {
+    document["stores"]
+        .as_array()
+        .and_then(|stores| stores.iter().find(|store| store["drive"] == drive))
+        .unwrap_or_else(|| panic!("no store of the drive {drive} in {document}"))
+        .clone()
+}
+
+/// The ids of the places a store of `flume store --json` holds.
+fn place_ids(store: &Value) -> Vec<String> {
+    store["places"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no places in {store}"))
+        .iter()
+        .map(|place| place["id"].as_str().expect("a place's id").to_string())
+        .collect()
+}
+
+#[test]
+fn two_drives_places_go_to_their_own_stores() {
+    // The drive-stores spec's "Two drives end to end": on a scratch host
+    // whose one account's host.toml names drv-a, at an origin where
+    // nothing answers, the binary launches one place with --drive drv-a
+    // and one with no drive. flume host serves each store, and
+    // `flume store --json` and `flume status --json` give each place in
+    // the store of its own drive. The store of drv-a asks its sync's token
+    // of the key kept under the scratch file's path, which no store keeps,
+    // so nothing leaves the host
+    // (a-places-drive-is-the-one-its-launch-names,
+    // flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
+    let host = Host::new("two-drives");
+    let file = host.scratch.path("config/flume/accounts/acct-1/host.toml");
+    std::fs::create_dir_all(file.parent().expect("the account's folder"))
+        .expect("the account's folder");
+    weir_attach::write_attachment(
+        &file,
+        &weir_attach::Attachment {
+            host_id: "hst-0123456789abcdef0123456789abcdef".into(),
+            account_id: "acct-1".into(),
+            cloud_origin: weir_attach::Origin::of_address("http://127.0.0.1:9")
+                .expect("the cloud's origin"),
+            drives: vec![weir_attach::Drive {
+                id: "drv-a".into(),
+                name: None,
+            }],
+            tools: toml::Table::new(),
+        },
+    )
+    .expect("the account's host.toml");
+    let repository = repository("two-drives", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    for (name, drive) in [("one", Some("drv-a")), ("two", None)] {
+        let mut words = vec![
+            "launch", "--kind", "fix", "--name", name, "--kinds", &kinds, "--json",
+        ];
+        if let Some(drive) = drive {
+            words.extend(["--drive", drive]);
+        }
+        let launched = host.stand_in(dir, &words, &[]);
+        assert_eq!(launched.code, 0, "{}", launched.text);
+    }
+    let status_of = |name: &str| {
+        let place = host.place_of(&repository, &format!("fix--{name}"));
+        let status = host.flume(dir, &["status", &place, "--json"], &[]);
+        assert_eq!(status.code, 0, "{}", status.text);
+        status.json()["status"]["places"][0].clone()
+    };
+    let (one, two) = (status_of("one"), status_of("two"));
+    assert_eq!(
+        (&one["drive"], &two["drive"]),
+        (&json!("drv-a"), &json!("local")),
+        "each place's drive in status: {one} {two}"
+    );
+    let id = |place: &Value| place["store_id"].as_str().expect("a store_id").to_string();
+    let stored = host.flume(dir, &["store", "--json"], &[]);
+    assert_eq!(stored.code, 0, "{}", stored.text);
+    let document = stored.json();
+    let attached = store_of_drive(&document, "drv-a");
+    assert_eq!(attached["store"], json!("flume_drv-a"), "{document}");
+    assert_eq!(place_ids(&attached), vec![id(&one)], "{document}");
+    let local = store_of_drive(&document, "local");
+    assert_eq!(place_ids(&local), vec![id(&two)], "{document}");
+    assert_eq!(document["closed"], json!([]), "{document}");
+}
+
 #[test]
 fn a_place_launches_and_ends_from_its_own_events() {
     // The command-line spec's "A launch and a drop through flume host": the

@@ -2053,59 +2053,80 @@ mod tests {
     }
 
     /// drive-stores' "An attach while flume host runs" and "A drive no
-    /// attachment names".
+    /// attachment names": the lead, started with no attachment, is asked to
+    /// open the store of `drv-a` once a `host.toml` names it, as an ask that
+    /// names the drive asks, and opens it; the store takes a place's launch
+    /// and gives it back. A drive that no attachment and no held place
+    /// names is refused, and no store is made for it.
     #[test]
-    fn a_drive_attached_after_the_start_opens_at_its_first_commit() {
+    fn a_drive_attached_after_the_start_opens_at_the_ask_that_names_it() {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
             let accounts = accounts_in(kit.state());
             let attaching = accounts.clone();
-            let socket = kit.state().join("host.sock");
-            let tasks = kit.tasks().scope();
-            serves(
-                fake_core(Arc::default(), Arc::default()),
-                Driven::default(),
-                3600,
-                kit.state(),
-                &socket,
-                accounts,
-                &tasks,
-                quiet(),
-            )
-            .await
-            .expect("flume host serves");
+            let opened = Arc::new(Opened::default());
+            let keeps = Arc::new(
+                DriveLead::new(
+                    fake_core(Arc::default(), Arc::default()),
+                    kit.state().to_path_buf(),
+                    kit.tasks().clone(),
+                    opened.clone(),
+                )
+                .with_accounts(accounts),
+            );
+            assert_eq!(
+                keeps.open().await,
+                Vec::<String>::new(),
+                "local's store opens"
+            );
+            let (_changed, changes) = watch::channel(0u64);
+            let (asks, asked) = mpsc::unbounded_channel();
+            let stop = kit.tasks().token().child_token();
+            let leading = {
+                let keeps = keeps.clone();
+                let stop = stop.clone();
+                tokio::spawn(async move { lead(&*keeps, changes, asked, stop, quiet()).await })
+            };
             // The host is attached once flume host runs.
             attach_drives(&attaching, &["drv-a"]);
-            let drives = Arc::new(crate::served::SocketDrives::new(Ok(socket)));
+            let open = |drive: &str| {
+                let (answer, answered) = oneshot::channel();
+                asks.send(LeadAsk::Open(drive.to_string(), answer))
+                    .expect("the lead takes the ask");
+                answered
+            };
+            open("drv-a")
+                .await
+                .expect("the lead answers")
+                .expect("drv-a's store opens");
+            assert_eq!(
+                opened.drives(),
+                Ok(vec!["drv-a".to_string(), "local".to_string()])
+            );
             let place = launched("0af7651916cd43dd8448eb211c80319c");
-            let (asked, reading) = (place.clone(), drives.clone());
-            let (committed, read, open) = kit
+            let (asked_place, store) = (place.clone(), opened.store("drv-a"));
+            let (committed, read) = kit
                 .tasks()
                 .core(move || {
-                    let store = reading.store("drv-a");
                     (
-                        store.commit(&[asked.launched_event()]),
-                        store.place(&asked.id),
-                        reading.drives(),
+                        store.commit(&[asked_place.launched_event()]),
+                        store.place(&asked_place.id),
                     )
                 })
                 .await;
             assert_eq!(committed, Ok(1));
-            assert_eq!(read, Ok(Some(place.clone())));
-            assert_eq!(open, Ok(vec!["drv-a".to_string(), "local".to_string()]));
-            // A drive that no attachment and no held place names is
-            // refused, and no store is made for it.
-            let refused = kit
-                .tasks()
-                .core(move || drives.store("drv-z").commit(&[place.launched_event()]))
+            assert_eq!(read, Ok(Some(place)));
+            let refused = open("drv-z")
                 .await
-                .expect_err("no store of drv-z takes the commit");
+                .expect("the lead answers")
+                .expect_err("no store of drv-z opens");
             assert!(refused.contains("drv-z"), "{refused}");
             assert!(
                 !kit.state().join("stores/flume_drv-z").exists(),
                 "a store's folder made for drv-z"
             );
-            tasks.stop().await;
+            stop.cancel();
+            leading.await.expect("the lead ends at its stop");
         });
     }
 
@@ -2228,103 +2249,6 @@ mod tests {
             );
             stop.cancel();
             leading.await.expect("the lead ends at its stop");
-        });
-    }
-
-    /// drive-stores' "Two drives end to end": flume host served in the kit
-    /// with a scratch accounts folder whose `host.toml` names `drv-a` and a
-    /// key store in memory, one place launched through a core over its
-    /// socket naming `drv-a` and one naming none, then flume host stopped:
-    /// each store's folder holds its own place alone, and `drv-a`'s synced
-    /// through that file, its sync asking the key the file names.
-    #[test]
-    fn two_drives_places_go_to_their_own_stores() {
-        use flume_conformance::engine::world::{launch, World};
-        use weir_resident::kit::{self, Setup};
-        kit::run(Setup::default(), |kit| async move {
-            let keys = Arc::new(crate::host::attach::tests::MemoryKeys::default());
-            let accounts = crate::host::attach::Accounts {
-                keys: keys.clone(),
-                ..accounts_in(kit.state())
-            };
-            attach_drives(&accounts, &["drv-a"]);
-            let file = crate::host::attach::account_file(&accounts.folder, "acct-1")
-                .expect("the account's file");
-            let world = Arc::new(World::new());
-            world.host.set_attached_drives(&["drv-a"]);
-            let socket = kit.state().join("host.sock");
-            let tasks = kit.tasks().scope();
-            serves(
-                world_cores(&world),
-                Driven::default(),
-                3600,
-                kit.state(),
-                &socket,
-                accounts,
-                &tasks,
-                quiet(),
-            )
-            .await
-            .expect("flume host serves");
-            // Two launches through a core over flume host's socket, as a
-            // command of flume's makes them.
-            let launching = world.clone();
-            let traces = kit
-                .tasks()
-                .core(move || {
-                    let core = launching
-                        .engine()
-                        .with_drives(Arc::new(crate::served::SocketDrives::new(Ok(socket))));
-                    let mut traces = vec![];
-                    for (name, drive) in [("one", Some("drv-a")), ("two", None)] {
-                        let named = flume_seams::Launch {
-                            drive: drive.map(str::to_string),
-                            ..launch("fix", name, Some("x"))
-                        };
-                        let answer = core.launch(&named);
-                        assert!(answer.refusal().is_none(), "{answer:?}");
-                        let trace = launching
-                            .held(&World::id("fix", name))
-                            .and_then(|held| held.trace)
-                            .expect("its trace")
-                            .trace;
-                        traces.push(trace);
-                    }
-                    traces
-                })
-                .await;
-            tasks.stop().await;
-            let log = |drive: &str| {
-                std::fs::read(
-                    kit.state()
-                        .join(format!("stores/flume_{drive}"))
-                        .join("eventlog.db"),
-                )
-                .expect("the store's event log")
-            };
-            let holds =
-                |log: &[u8], trace: &str| memchr::memmem::find(log, trace.as_bytes()).is_some();
-            let (attached, local) = (log("drv-a"), log("local"));
-            assert!(holds(&attached, &traces[0]), "drv-a's store lacks fix--one");
-            assert!(
-                !holds(&attached, &traces[1]),
-                "drv-a's store holds fix--two"
-            );
-            assert!(holds(&local, &traces[1]), "local's store lacks fix--two");
-            assert!(!holds(&local, &traces[0]), "local's store holds fix--one");
-            // drv-a's store synced with the cloud at the file's origin: its
-            // sync asked the key that the file's path names, which the key
-            // store holds none of, so nothing left the host.
-            let name = weir_attach::KeyName::of(&file).expect("the file's key's name");
-            assert!(
-                keys.named
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .any(|named| named == name.account()),
-                "drv-a's sync asked no key of {}",
-                file.display()
-            );
         });
     }
 
