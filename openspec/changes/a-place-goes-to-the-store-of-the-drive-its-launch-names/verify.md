@@ -1,46 +1,44 @@
 # Verify: a-place-goes-to-the-store-of-the-drive-its-launch-names
 
-Verified on `change/a-place-goes-to-the-store-of-the-drive-its-launch-names` at `3480554b`, cut from `main`.
+Verified on `change/a-place-goes-to-the-store-of-the-drive-its-launch-names` at `e31a5189`, cut from `main`.
 
-**Verdict: not archived.** The whole checks fail in `flume:tools`. The change goes back to its code stage.
+**Verdict: not archived.** The whole checks fail in `root:changes`. The change goes back to its code stage.
 
 ## The whole checks
 
 `sluice exec main`, run once: **failed**, exit 1.
 
-- 51 tasks completed (1 cached), 1 failed: `flume:tools`.
-- `flume:tools`: 150 passed, 2 failed, both in `crates/flume/tests/profiles/tools/place_git_worktree.rs`:
-  - `place_git_worktree::a_fresh_clones_pins_are_installed_by_the_pinned_sluice` (line 150)
-  - `place_git_worktree::without_the_install_moon_is_not_there_to_answer_its_version` (line 180)
-- Both fail the same way. The place's readiness stops at its first step, `sluice equip`, which the pinned sluice runs:
+- 51 tasks completed (10 cached), 1 failed: `root:changes`.
+- `root:changes` gives:
 
   ```
-  left: [("sluice equip", false)]
-  right: [("toolchain", true), ("proto install", true), ("moon --version", true), ("moon setup", true)]
-  Readiness { steps: [ReadyStep { step: "sluice equip", passed: false, words: "the child `git` did not start, with its record in /private/tmp/sluice-501/65bbd268bb/bdffb735b7/flume-test-pinned-clone-44704-35/home/state/sluice/host/children: Operation not permitted (os error 1)" }] }
+  changes: a-place-goes-to-the-store-of-the-drive-its-launch-names would not archive cleanly: the spec drive-stores it writes fails openspec validate --strict:
+    Specification 'drive-stores' has issues
+    ⚠ [WARNING] requirements[6]: Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.
+    ⚠ [WARNING] requirements[15]: Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.
   ```
 
-  The second test gives the same words for `flume-test-unpinned-clone-44704-36`, against its expected `[("toolchain", true), ("moon --version", false)]`.
-- sluice's last line: `sluice's sandbox refused the run network-outbound /private/var/run/mDNSResponder (a name lookup, by .claude), file-write-create /private/tmp/claude-501/fswatch-probe-EsKxFU (by .claude), network-outbound /private/var/run/mDNSResponder (a name lookup, by ssh) and 32 more`.
-- Every other project's tasks passed: `events`, `host-socket`, `seams`, `core`, `fakes`, `conformance` (with its coverage), `flume:test`, `plugin-claude`, `plugin-herdr`, `nix`, `site` and `root`.
-
-The change moves sluice's pin from 0.112.4 to 0.115.1 (task 5.2), and these two tests run the readiness of a fresh clone through the pinned sluice. Task 5.2's check, `root:toolchain`, and task 5.3's, the `merge_queue_sluice` tests, do not run them. The pinned sluice's `sluice equip` cannot start its child `git` under the gate. The code stage must find whether 0.115.1 records its children where the gate's run does not let it, and make these tests pass under `sluice exec main`.
+  In `openspec/specs/drive-stores/spec.md` as the archive writes it, `requirements[6]` is "flume host brings the store into line at each change it learns of" and `requirements[15]` is "flume host opens its store before it serves". The change's `drive-stores` delta modifies both. The delta's text of each is over 500 characters:
+  - "flume host brings the store into line at each change it learns of" adds "One run SHALL read each store's places once, and every place's document once, and split the places by their drive."
+  - "flume host opens its store before it serves" adds the store of `local` that refuses the start and the store of another drive that stays closed.
+- sluice's last line: `sluice's sandbox refused the run network-outbound /private/var/run/mDNSResponder (a name lookup, by curl), network-outbound /private/var/run/mDNSResponder (a name lookup, by ssh), file-write-data /Users/chuck/.zsh_history (by zsh) and 8 more`.
+- Every other task passed: `events`, `host-socket`, `seams`, `core`, `fakes` and `conformance` (with `conformance:coverage`), `flume:lint`, `flume:test`, `flume:tools` (152 passed, the `place_git_worktree` tests under the pinned sluice among them), `plugin-claude`, `plugin-herdr`, `nix`, `models:typecheck`, `site:build`, and `root`'s `changes-cases`, `format`, `hooks`, `layers`, `marketplace`, `next-version`, `specs`, `targets`, `targets-cases`, `toolchain` and `try-again`.
 
 ## OpenSpec
 
-- `openspec instructions apply --change a-place-goes-to-the-store-of-the-drive-its-launch-names --json`: `state` `all_done`. All 24 tasks are done.
-- `openspec validate a-place-goes-to-the-store-of-the-drive-its-launch-names --strict`: `Change 'a-place-goes-to-the-store-of-the-drive-its-launch-names' is valid`.
+- `openspec instructions apply --change a-place-goes-to-the-store-of-the-drive-its-launch-names --json`: `state` `all_done`. All 31 tasks are done.
+- `openspec validate a-place-goes-to-the-store-of-the-drive-its-launch-names --strict`: `Change 'a-place-goes-to-the-store-of-the-drive-its-launch-names' is valid`. The change's own validation passes. The spec that its archive writes does not pass, as `root:changes` gives above.
 
 ## The specs against the work
 
-Each scenario of the nine delta specs has a test in the work that holds what it says:
+Each test that the nine delta specs and the tasks name is in the tree. Each holds what its scenario says:
 
 | Spec | Scenarios | Where |
 |---|---|---|
-| `drive-stores` | Two places of two drives, An end goes to its place's drive, Status joins each place with its own store, Every place in one store, Each drive's places, A refused commit | `crates/flume-conformance/src/engine/drive_store.rs` |
-| `drive-stores` | The stores at the start, An attach while flume host runs, A drive no attachment names, A commit at once, A store held by another opening, Two drives end to end | `crates/flume/src/resident.rs`: `flume_host_opens_the_store_of_each_drive_it_serves`, `a_drive_attached_after_the_start_opens_at_its_first_commit`, `a_commit_asked_at_once_after_flume_host_serves`, `a_store_that_does_not_open_refuses_flume_hosts_start`, `two_drives_places_go_to_their_own_stores` |
+| `drive-stores` | Two places of two drives, An end goes to its place's drive, Status joins each place with its own store, Every place in one store, Each drive's places, A refused commit, One run reads each store once | `crates/flume-conformance/src/engine/drive_store.rs` |
+| `drive-stores` | The stores at the start, An attach while flume host runs, A drive no attachment names, A commit at once, A store held by another opening, A store that does not open holds back no other | `crates/flume/src/resident.rs`: `flume_host_opens_the_store_of_each_drive_it_serves`, `a_drive_attached_after_the_start_opens_at_the_ask_that_names_it`, `a_commit_asked_at_once_after_flume_host_serves`, `a_store_that_does_not_open_refuses_flume_hosts_start`, `a_drives_store_that_does_not_open_holds_back_no_other` |
+| `drive-stores` | Two drives end to end, No flume host, A launch heard by flume host | `crates/flume/tests/commands.rs`: `two_drives_places_go_to_their_own_stores` and the tests of `flume store` |
 | `drive-stores` | Two accounts, A file that does not read | `crates/flume/src/host/attach.rs`: `a_drives_store_takes_the_first_accounts_host_toml_that_names_it` |
-| `drive-stores` | No flume host, A launch heard by flume host | `crates/flume/tests/commands.rs` |
 | `drive-store-profile` | The store's folder, An attached drive's store | `crates/flume/tests/profiles/drive_livestore.rs` |
 | `launching` | A drive that an attachment names, A drive that no attachment names, No drive, The drive after a restart, A place of local | `crates/flume-conformance/src/engine/launching.rs` |
 | `place-status` | A launched place's id, A place of an attached drive | `crates/flume-conformance/src/engine/place_status.rs` |
@@ -53,15 +51,17 @@ Each scenario of the nine delta specs has a test in the work that holds what it 
 | `command-line` | A drive named on the command line | `crates/flume/src/commands/mod.rs`: `launch_passes_its_drive_to_the_core` |
 | `command-line` | A drive named over MCP | `crates/flume/src/commands/mcp.rs`: `the_launch_tools_input_takes_a_drive` |
 | `command-line` | The drives, A read, A read of one place, A read with no drive, A read of every place, A commit, A commit the store refuses | `crates/flume/src/served.rs` |
-| `command-line` | A store that is not open | `crates/flume/src/resident.rs`: `it_brings_the_store_into_line_at_start_and_after_each_settle` |
+| `command-line` | A store that is not open | `crates/flume/src/resident.rs`: `it_brings_the_store_into_line_at_start_and_after_each_settle`, whose read gives the document naming the store that is not open |
 | `command-line` | Asked through the resident, No flume host, A launch and a drop through flume host | `crates/flume/tests/commands.rs` |
 | `merge-queue-profile` | A submission names its place's drive, A sluice before its host process, A sluice that takes no drive, A sluice that names no release, A sluice with its host process | `crates/flume/src/profiles/merge_queue/sluice/mod.rs` |
 | `merge-queue-profile` | The pinned sluice is handed the work | `crates/flume/tests/profiles/tools/merge_queue_sluice.rs`: `a_base_places_branch_over_a_scratch_repository` |
 
-One scenario is held by a narrower test than its words. `command-line`'s "A drive named over MCP" names a scripted MCP session. Its test is a unit over `tools()` and the tool's words, the same `tools()` that `flume mcp` answers `tools/list` with, as task 4.1 places it. This does not block the archive.
+flume host learns its drives from `local`, the attachments and the held places alone (`DriveLead::served`). No reader takes a drive from a folder's name. `serves` opens the store of `local` before it binds the socket, and keeps each other store that does not open closed in its slot, as the `drive-stores` delta says.
 
-The site's `reference/commands.md` gives `flume launch --drive`, the stores document and protocol 4. Its `reference/state.md` gives `stores/flume_<drive>/`. `devenv.nix` pins sluice 0.115.1.
+One scenario is held by a narrower test than its words. `command-line`'s "A drive named over MCP" names a scripted MCP session. Its test is a unit over `tools()` and the tool's words, as task 4.1 places it. This does not block the archive.
+
+The claims that the specs cite are in Boom. Two decisions have no accepted version yet: `a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it` and `flume-host-serves-each-drive-an-attachment-or-a-held-place-names`. They stay proposed until the person accepts them.
 
 ## What goes back to code
 
-- `flume:tools` fails under `sluice exec main`. `place_git_worktree::a_fresh_clones_pins_are_installed_by_the_pinned_sluice` and `place_git_worktree::without_the_install_moon_is_not_there_to_answer_its_version` stop at `sluice equip`: "the child `git` did not start, with its record in …/home/state/sluice/host/children: Operation not permitted (os error 1)". Both run the pinned sluice, which this change moves to 0.115.1.
+- `root:changes` fails under `sluice exec main`: "the spec drive-stores it writes fails openspec validate --strict". Two requirements of the `drive-stores` delta are each over 500 characters: "flume host brings the store into line at each change it learns of" and "flume host opens its store before it serves". The code stage must shorten each, moving examples into scenarios or splitting each into requirements of one behavior each, so that the spec the archive writes passes `openspec validate --strict`.
