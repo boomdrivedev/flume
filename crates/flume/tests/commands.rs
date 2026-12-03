@@ -2091,3 +2091,121 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
             .await;
     });
 }
+
+#[test]
+fn a_members_answer_moves_a_stop_short_through_flume_host() {
+    // The question-moves spec's "End to end": a member's answer that
+    // flume's store holds reaches the stop-short it answers through flume
+    // host alone, with no command of flume's asked
+    // (flume-host-does-a-members-move-once-while-its-question-takes-it,
+    // a-members-move-on-a-places-question-is-an-event-in-flumes-store).
+    let host = Host::new("member-moves");
+    let repository = repository("member-moves", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let held = held_of(&host, &place);
+    let start: StartHeld =
+        serde_json::from_value(held["stages"][0]["start"].clone()).expect("code's start");
+    let needs = host.stand_in(
+        dir,
+        &["needs", "Which base does this fix land on?", "--json"],
+        &[
+            ("FLUME_AGENT", &start.identity.to_string()),
+            ("FLUME_SECRET", &start.secret.0),
+        ],
+    );
+    assert_eq!(needs.code, 0, "{}", needs.text);
+    // Its agent ends once it stopped short, so a retry ends no working
+    // session.
+    host.end_agent(&place, "code", 1);
+    // The store's question of the stop-short, which takes an answer.
+    let key = "stage/code/1/ended-short";
+    let stored = host.flume(dir, &["store", "--json"], &[]);
+    assert_eq!(stored.code, 0, "{}", stored.text);
+    let stored = stored.json();
+    let questions = stored["places"][0]["questions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let question = questions
+        .iter()
+        .find(|question| question["key"] == key)
+        .unwrap_or_else(|| panic!("the store holds no question {key}: {stored}"));
+    assert!(
+        question["moves"]
+            .as_array()
+            .is_some_and(|moves| moves.contains(&json!("answer"))),
+        "{question}"
+    );
+    // A member's answer, committed through flume host's commit ask as the
+    // store's sync would bring it.
+    let made = Event::read(
+        "v1.MoveMade",
+        json!({
+            "id": "019ad3b0-1a00-7b11-8c22-3d44e55f6071",
+            "place": stored["places"][0]["id"],
+            "lease": null,
+            "question": question["id"],
+            "move": "answer",
+            "words": "main, as the brief names it.",
+            "by": "member-7f3a",
+            "made_at": "2026-11-30T09:30:00Z",
+        }),
+    )
+    .expect("a member's move");
+    host.drive()
+        .commit(&[made])
+        .expect("flume host takes the move");
+    // flume host does it of itself: the store gives the move answered
+    // within a bound.
+    let mut answered = Value::Null;
+    for _ in 0..100 {
+        let stored = host.flume(dir, &["store", "--json"], &[]).json();
+        if !stored["places"][0]["moves"][0]["answer"].is_null() {
+            answered = stored;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(!answered.is_null(), "flume host answered no move");
+    let answer = &answered["places"][0]["moves"][0]["answer"];
+    assert_eq!(
+        (&answer["done"], &answer["words"]),
+        (&json!(true), &Value::Null),
+        "{answered}"
+    );
+    let question = answered["places"][0]["questions"]
+        .as_array()
+        .and_then(|questions| questions.iter().find(|question| question["key"] == key))
+        .cloned()
+        .expect("the question");
+    assert_eq!(
+        (
+            &question["answer"]["words"],
+            &question["answer"]["by"],
+            &question["moves"]
+        ),
+        (
+            &json!("main, as the brief names it."),
+            &json!("member-7f3a"),
+            &json!([])
+        ),
+        "{question}"
+    );
+    let status = host.flume(dir, &["status", &place, "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    let waiting = &status.json()["status"]["places"][0]["waiting_on"];
+    assert!(
+        waiting.is_null() || waiting["why"] != "answer",
+        "the place still waits on an answer: {waiting}"
+    );
+}
