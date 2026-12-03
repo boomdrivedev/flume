@@ -48,20 +48,35 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     tabs/<digest>.json              a place's tab
     workspaces/<digest>.json        a repository and base's workspace
     sessions/<digest>.json          a recipient's pane, found by its name
-  stores/<store>/                   flume's store, which flume host alone opens through weir-resident: flume_local
+  stores/flume_<drive>/             flume's store of a drive flume host serves, which it alone opens through weir-resident: flume_local, and one for each attached drive
     eventlog.db                     the store's events, kept by LiveStore's leader
     state<hash>.db                  the tables the events make: places with their launch and end, stage_starts, stage_ends, questions, moves, offers, leases and controls
     leader.lock                     held while flume host has the store open
     client-id                       the store's client, made at its first opening
 ```
 
-`stores/` holds flume's store, `flume_local`, its events in the order
-flume made them and the places they make. flume host opens it through
-weir-resident in `stores/flume_local/`, as each tool of the family
-opens its store for a drive. weir-resident keeps its folder, its
+`stores/` holds flume's store of each drive flume host serves,
+`flume_<drive>`, each with its events in the order flume made them and
+the places they make. flume host serves the host's own drive, `local`,
+each drive that an attachment of the host names, and each drive whose
+store's folder lies in `stores/`, and opens the store of each through
+weir-resident in `stores/flume_<drive>/`, as each tool of the family
+opens its store for a drive. weir-resident keeps each folder, its
 leader's lock and its client id. It lets the lock go only once LiveStore
-lets the store's files go. The store has no sync backend, and nothing
-of it leaves the host.
+lets the store's files go. A place's events go to the store of its
+drive, the one its launch named where an attachment of the host named
+it, `local` otherwise; its document keeps its drive, as `drive` in its
+`place`, and holds none for `local`.
+
+The store of `local` has no sync backend, and nothing of it leaves the
+host. The store of a drive that an attachment names syncs with its
+object in the cloud: flume host opens it with the first
+`accounts/<account>/host.toml`, in the order of the accounts' ids, that
+reads and names the drive, and its sync asks each token of the cloud at
+that file's origin, signed by the host's key for that file. A
+`host.toml` that does not read keeps a drive that no file that reads
+names from opening, naming the file. A drive that no file names opens
+with no backend.
 
 The store holds each place's launch and its end, each run of its
 stages, and each end of a run. The act that makes each commits it,
@@ -485,6 +500,7 @@ Each place:
 |---|---|
 | `place`, `repository` | the place's location and its repository |
 | `store_id` | the place's id in flume's store, as `flume store` gives it: its trace's 32 hexadecimal digits |
+| `drive` | the drive whose store holds the place: the one its launch named where an attachment of the host named it, `local` otherwise |
 | `kind`, `version`, `declared` | the kind, its version, and where it was declared: `flume`, `repository`, `launch`, or `host` for a source the host declares |
 | `identity` | the kind's identity as its launch read it, as `acme/review@2`; none for a place an earlier release launched |
 | `kind_from` | where the kind came from, as its launch read it, each field given only where it applies. `identity` gives its `source`, `name`, `version` and `spelled`, and `source` the source's name. A source the host declares gives `source_file` and `kind_dir`, the package's directory. The repository's gives `declaration_file`, `.config/flume.toml`, and `revision`, the base's, and a launch's `declaration_file`, the file's path. A package gives `hash`, and `lock_file`, the lock that recorded it: the repository's where it does, else the host's |
