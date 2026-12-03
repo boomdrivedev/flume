@@ -3346,7 +3346,7 @@ fn launched(place: &str) -> flume_seams::Event {
         serde_json::json!({
             "place": place, "lease": null, "name": "store-drives", "kind": "flume/fix@2",
             "repository": "madswan/atlas", "branch": "fix/store-drives", "base": "main",
-            "at": "2026-11-30T09:15:00Z"
+            "launched_at": "2026-11-30T09:15:00Z"
         }),
     )
     .expect("a launch")
@@ -3357,19 +3357,19 @@ fn the_fake_drive_store_refuses_an_event_its_schema_refuses() {
     use flume_seams::DriveStore;
     let store = flume_fakes::FakeDriveStore::default();
     let place = "0af7651916cd43dd8448eb211c80319c";
-    let stage = flume_seams::Event::read(
-        "v1.StageChanged",
+    let started = flume_seams::Event::read(
+        "v1.StageStarted",
         serde_json::json!({
-            "place": "abc", "lease": null, "index": 0, "name": "code",
-            "state": "begun", "starts": 1, "since": null
+            "run_id": "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b", "place": "abc", "lease": null,
+            "stage": "code", "run": 1, "started_at": "2026-11-30T09:20:00Z"
         }),
     )
-    .expect("a stage's change, which its Rust type takes");
+    .expect("a run's start, which its Rust type takes");
     let refused = store
-        .commit(&[launched(place), stage])
-        .expect_err("the schema refuses the stage's place");
+        .commit(&[launched(place), started])
+        .expect_err("the schema refuses the run's place");
     assert!(
-        refused.contains("v1.StageChanged") && refused.contains("/place"),
+        refused.contains("v1.StageStarted") && refused.contains("/place"),
         "{refused}"
     );
     assert_eq!(store.places(), Ok(vec![]), "neither event is taken");

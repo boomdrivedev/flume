@@ -1441,7 +1441,7 @@ mod tests {
                     repository: None,
                     branch: "fix/store-drives".into(),
                     base: "main".into(),
-                    at: "2026-11-30T09:15:00Z".into(),
+                    launched_at: "2026-11-30T09:15:00Z".into(),
                 },
             );
             flume_seams::DriveStore::commit(&store, &[place.launched_event()]).unwrap();
@@ -1475,7 +1475,7 @@ mod tests {
                 repository: None,
                 branch: branch.into(),
                 base: "main".into(),
-                at: "2026-11-30T09:15:00Z".into(),
+                launched_at: "2026-11-30T09:15:00Z".into(),
             },
         )
     }
@@ -1563,9 +1563,9 @@ mod tests {
             let (served, store) = over_a_store(&kit, &[]);
             let mut place = a_place(ONE, "fix/one");
             place.ended = Some(flume_seams::EndedFacts {
-                word: "dropped".into(),
+                outcome: "dropped".into(),
                 commit: None,
-                at: "2026-11-30T09:55:00Z".into(),
+                ended_at: "2026-11-30T09:55:00Z".into(),
             });
             let ended = place.ended_event().expect("its end");
             let refused = answer(&served, &json!({"ask": "commit", "events": [ended]}))

@@ -440,6 +440,7 @@ impl Engine {
             Start::NotOpened(reason) => {
                 Answer::refused(format!("the terminal did not open the agent: {reason}"))
             }
+            Start::Unrecorded(reason) => Answer::refused(reason),
             Start::Unresolved(reason) => Answer::refused(reason),
             Start::NoPlace => Answer::refused(format!("no place {place} stands on this host")),
         }

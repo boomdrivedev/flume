@@ -6,8 +6,11 @@ use serde_json::{json, Value};
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 
+const RUN: &str = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
+const SECOND: &str = "019ad4b0-1a2b-7c3d-9e4f-5a6b7c8d9e0f";
+
 fn event(name: &str, mut fields: Value) -> Event {
-    if fields.get("place").is_none() && name != "v1.LaunchOffered" {
+    if fields.get("place").is_none() && name != "v1.LaunchOffered" && name != "v1.StageEnded" {
         fields["place"] = json!(PLACE);
     }
     if fields.get("lease").is_none() {
@@ -22,23 +25,59 @@ fn launched(branch: &str, at: &str) -> Event {
         json!({
             "name": "store-drives", "kind": "flume/fix@2",
             "repository": "madswan/atlas", "branch": branch, "base": "main",
-            "at": at
+            "launched_at": at
         }),
     )
 }
 
-fn ended(word: &str, commit: Option<&str>, at: &str) -> Event {
+fn ended(outcome: &str, commit: Option<&str>, at: &str) -> Event {
     event(
         "v1.PlaceEnded",
-        json!({ "word": word, "commit": commit, "at": at }),
+        json!({ "outcome": outcome, "commit": commit, "ended_at": at }),
     )
 }
 
-fn stage(index: u32, name: &str, state: &str, starts: u32) -> Event {
+/// `StageStarted` of the place's stage `stage`, its run `run` under the id
+/// `run_id`.
+fn started(stage: &str, run: u32, run_id: &str) -> Event {
     event(
-        "v1.StageChanged",
-        json!({ "index": index, "name": name, "state": state, "starts": starts, "since": null }),
+        "v1.StageStarted",
+        json!({ "run_id": run_id, "stage": stage, "run": run,
+                "started_at": "2026-11-30T09:20:00Z" }),
     )
+}
+
+/// `StageEnded` of the run `run_id`, its end `end` with `outcome`.
+fn run_ended(run_id: &str, end: u32, outcome: &str) -> Event {
+    event(
+        "v1.StageEnded",
+        json!({ "run_id": run_id, "end": end, "outcome": outcome,
+                "ended_at": "2026-11-30T09:40:00Z" }),
+    )
+}
+
+/// A stage's name with each of its runs' numbers and each of its ends'
+/// outcomes.
+type StageRuns = (String, Vec<(i64, Vec<String>)>);
+
+/// Each stage of the place with each run's number and each of its ends'
+/// outcomes.
+fn runs(place: &PlaceFacts) -> Vec<StageRuns> {
+    place
+        .stages
+        .iter()
+        .map(|stage| {
+            let runs = stage
+                .runs
+                .iter()
+                .map(|run| {
+                    let ends = run.ends.iter().map(|end| end.outcome.clone()).collect();
+                    (run.run, ends)
+                })
+                .collect();
+            (stage.name.clone(), runs)
+        })
+        .collect()
 }
 
 fn the_place(places: &Places) -> PlaceFacts {
@@ -52,15 +91,13 @@ fn the_fold_gives_each_events_meaning() {
     let place = the_place(&places);
     assert_eq!(place.launch.kind, "flume/fix@2");
     assert_eq!(place.launch.repository.as_deref(), Some("madswan/atlas"));
-    assert_eq!(place.launch.at, "2026-11-30T09:15:00Z");
+    assert_eq!(place.launch.launched_at, "2026-11-30T09:15:00Z");
     assert!(place.stages.is_empty() && place.ended.is_none());
 
-    // Each change names what it changes; a stage past the last follows it.
+    // Each change names what it changes.
     for change in [
-        stage(0, "code", "begun", 1),
-        stage(1, "stages.test#1/1", "starting", 1),
-        stage(9, "nowhere", "begun", 1),
-        stage(0, "code", "delivered", 1),
+        started("code", 1, RUN),
+        run_ended(RUN, 1, "ended-short"),
         event(
             "v1.QuestionAsked",
             json!({ "question": "stage/code/1/ended-short", "stage": "code",
@@ -71,28 +108,21 @@ fn the_fold_gives_each_events_meaning() {
             json!({ "question": "stage/code/1/ended-short", "words": "local",
                     "by": "design", "at": "2026-11-30T09:30:00Z" }),
         ),
-        event(
-            "v1.EndRecorded",
-            json!({ "key": "stage/code/1/ended-short", "of": "stage", "stage": "code",
-                    "start": 1, "word": "ended-short", "read_at": "2026-11-30T09:20:00Z" }),
-        ),
-        event(
-            "v1.EndRecorded",
-            json!({ "key": "stage/code/1/ended-short", "of": "stage", "stage": "code",
-                    "start": 1, "word": "ended-short", "read_at": "2026-11-30T09:20:00Z" }),
-        ),
+        run_ended(RUN, 2, "delivered"),
     ] {
         places.apply(&change);
     }
     let place = the_place(&places);
-    let stages: Vec<(&str, &str)> = place
-        .stages
-        .iter()
-        .map(|stage| (stage.name.as_str(), stage.state.as_str()))
-        .collect();
     assert_eq!(
-        stages,
-        [("code", "delivered"), ("stages.test#1/1", "starting")]
+        runs(&place),
+        [(
+            "code".to_string(),
+            vec![(1, vec!["ended-short".to_string(), "delivered".to_string()])]
+        )]
+    );
+    assert_eq!(
+        places.run(RUN).map(|(_, stage, run)| (stage, run.run)),
+        Some(("code", 1))
     );
     assert_eq!(place.questions.len(), 1);
     assert_eq!(place.questions[0].words.as_deref(), Some("Which drive?"));
@@ -101,7 +131,6 @@ fn the_fold_gives_each_events_meaning() {
         (answer.words.as_str(), answer.by.as_deref()),
         ("local", Some("design"))
     );
-    assert_eq!(place.ends.len(), 1, "an end is kept once by its key");
 
     // A place launches once: a launch again changes nothing.
     places.apply(&launched("fix/elsewhere", "2026-11-30T09:16:00Z"));
@@ -117,7 +146,11 @@ fn the_fold_gives_each_events_meaning() {
     let place = the_place(&places);
     let end = place.ended.as_ref().expect("its end");
     assert_eq!(
-        (end.word.as_str(), end.commit.as_deref(), end.at.as_str()),
+        (
+            end.outcome.as_str(),
+            end.commit.as_deref(),
+            end.ended_at.as_str()
+        ),
         ("landed", Some("3213e81e7f0c2b3a"), "2026-11-30T09:50:00Z")
     );
 
@@ -139,14 +172,15 @@ fn the_fold_gives_each_events_meaning() {
         places.apply(&Event::read(example, schema["examples"][0].clone()).unwrap());
     }
     places.apply(&event(
-        "v1.StageChanged",
-        json!({ "place": "ffffffffffffffffffffffffffffffff", "index": 0, "name": "code",
-                "state": "begun", "starts": 1, "since": null }),
+        "v1.StageStarted",
+        json!({ "place": "ffffffffffffffffffffffffffffffff", "run_id": SECOND,
+                "stage": "code", "run": 1, "started_at": "2026-11-30T09:20:00Z" }),
     ));
+    places.apply(&run_ended(SECOND, 1, "delivered"));
     places.apply(&event(
         "v1.PlaceEnded",
-        json!({ "place": "ffffffffffffffffffffffffffffffff", "word": "done",
-                "commit": null, "at": "2026-11-30T10:00:00Z" }),
+        json!({ "place": "ffffffffffffffffffffffffffffffff", "outcome": "done",
+                "commit": null, "ended_at": "2026-11-30T10:00:00Z" }),
     ));
     assert_eq!(places, before);
 
@@ -154,13 +188,63 @@ fn the_fold_gives_each_events_meaning() {
     let facts = the_place(&places);
     let mut events = vec![facts.launched_event()];
     events.extend(facts.ended_event());
-    events.extend((0..facts.stages.len()).map(|index| facts.stage_event(index)));
+    for stage in &facts.stages {
+        for run in &stage.runs {
+            events.push(facts.started_event(&stage.name, run));
+            events.extend(run.ends.iter().map(|end| facts.run_ended_event(run, end)));
+        }
+    }
     for question in &facts.questions {
         events.push(facts.asked_event(question));
         events.extend(facts.answered_event(question));
     }
-    events.extend(facts.ends.iter().map(|end| facts.end_event(end)));
     assert_eq!(the_place(&Places::of(&events)), facts);
+}
+
+#[test]
+fn a_run_and_its_ends_fold_in_turn() {
+    let mut places = Places::of([&launched("fix/store-drives", "2026-11-30T09:15:00Z")]);
+    for change in [
+        // A run out of turn makes no stage, and an end of no run changes
+        // nothing.
+        started("verify", 2, SECOND),
+        run_ended(SECOND, 1, "delivered"),
+        started("verify", 1, RUN),
+        // A run under an id held of another run changes nothing.
+        started("code", 1, RUN),
+        // An end out of turn, and an end again, change nothing.
+        run_ended(RUN, 2, "delivered"),
+        run_ended(RUN, 1, "ended-short"),
+        run_ended(RUN, 1, "delivered"),
+        started("code", 1, SECOND),
+        // A run again changes nothing.
+        started("code", 1, "019ad4b0-ffff-7c3d-9e4f-5a6b7c8d9e0f"),
+    ] {
+        places.apply(&change);
+    }
+    let place = the_place(&places);
+    assert_eq!(
+        runs(&place),
+        [
+            ("code".to_string(), vec![(1, vec![])]),
+            (
+                "verify".to_string(),
+                vec![(1, vec!["ended-short".to_string()])]
+            ),
+        ],
+        "stages in order of their names"
+    );
+    assert_eq!(
+        place.run("code", 1).map(|run| run.run_id.as_str()),
+        Some(SECOND)
+    );
+    assert_eq!(
+        places
+            .run(SECOND)
+            .map(|(place, stage, _)| (place.id.as_str(), stage)),
+        Some((PLACE, "code"))
+    );
+    assert!(places.run("019ad4b0-ffff-7c3d-9e4f-5a6b7c8d9e0f").is_none());
 }
 
 #[test]
@@ -214,11 +298,85 @@ fn a_repeated_launch_or_end_is_dropped() {
     assert_eq!(Places::admit(&first, &[]), Ok(vec![launch.clone(), end]));
 
     // Every other event passes.
-    let stage = stage(0, "code", "begun", 1);
-    assert_eq!(
-        Places::admit(&[launch, stage.clone()], &held),
-        Ok(vec![stage])
+    let asked = event(
+        "v1.QuestionAsked",
+        json!({ "question": "stage/code/1/ended-short", "stage": "code",
+                "words": "Which drive?", "addressee": null }),
     );
+    assert_eq!(
+        Places::admit(&[launch, asked.clone()], &held),
+        Ok(vec![asked])
+    );
+}
+
+#[test]
+fn a_repeated_run_or_end_is_dropped() {
+    let launch = launched("fix/store-drives", "2026-11-30T09:15:00Z");
+    let run = started("code", 1, RUN);
+    let end = run_ended(RUN, 1, "ended-short");
+    let held = Places::of([&launch, &run, &end]).places();
+
+    // A run again under another id, and an end again with another
+    // outcome, are repeats.
+    let again = [started("code", 1, SECOND), run_ended(RUN, 1, "delivered")];
+    assert_eq!(Places::admit(&again, &held), Ok(vec![]));
+
+    // A batch's own run takes its end, and their repeats drop out.
+    let first = [
+        launch.clone(),
+        run.clone(),
+        run.clone(),
+        end.clone(),
+        end.clone(),
+    ];
+    assert_eq!(
+        Places::admit(&first, &[]),
+        Ok(vec![launch, run.clone(), end.clone()])
+    );
+
+    // The next run and the next end pass.
+    let next = [run_ended(RUN, 2, "delivered"), started("code", 2, SECOND)];
+    assert_eq!(Places::admit(&next, &held), Ok(next.to_vec()));
+}
+
+#[test]
+fn a_run_or_end_out_of_turn_is_refused() {
+    let launch = launched("fix/store-drives", "2026-11-30T09:15:00Z");
+    let run = started("code", 1, RUN);
+    let held = Places::of([&launch, &run]).places();
+    let refused = |events: &[Event], held: &[PlaceFacts]| {
+        Places::admit(events, held).expect_err("the guard refuses the batch")
+    };
+
+    // A run skipped, naming the place, the stage and the run, with the
+    // batch's other events.
+    let asked = event(
+        "v1.QuestionAsked",
+        json!({ "question": "stage/code/1/ended-short", "stage": "code",
+                "words": null, "addressee": null }),
+    );
+    let skipped = refused(&[asked, started("code", 3, SECOND)], &held);
+    assert!(
+        skipped.contains(PLACE) && skipped.contains("code") && skipped.contains("run 3"),
+        "{skipped}"
+    );
+
+    // A run of a place not held.
+    let unlaunched = refused(&[started("code", 1, RUN)], &[]);
+    assert!(unlaunched.contains(PLACE), "{unlaunched}");
+
+    // A run under the id of another run.
+    let taken = refused(&[started("verify", 1, RUN)], &held);
+    assert!(taken.contains("verify") && taken.contains(RUN), "{taken}");
+
+    // An end skipped, and an end of a run not held, naming the run.
+    let skipped = refused(&[run_ended(RUN, 2, "delivered")], &held);
+    assert!(
+        skipped.contains(RUN) && skipped.contains("end 2"),
+        "{skipped}"
+    );
+    let unheld = refused(&[run_ended(SECOND, 1, "delivered")], &held);
+    assert!(unheld.contains(SECOND), "{unheld}");
 }
 
 #[test]
@@ -234,7 +392,7 @@ fn a_launch_or_end_that_contradicts_the_store_is_refused() {
 
     // A done after a drop, with the batch's other events.
     let done = ended("done", None, "2026-11-30T10:00:00Z");
-    let refused = Places::admit(&[stage(0, "code", "begun", 1), done], &held).unwrap_err();
+    let refused = Places::admit(&[started("code", 1, RUN), done], &held).unwrap_err();
     assert!(
         refused.contains(PLACE) && refused.contains("dropped"),
         "{refused}"

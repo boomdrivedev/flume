@@ -1062,7 +1062,7 @@ fn a_stall_from_the_earlier_release(_: &()) -> Outcome {
     // The held state as an earlier flume wrote it: a place with no
     // recipient, its stall delivered to nobody, naming no answerer and no
     // stop-short.
-    let read = world.store.read(&id).ok_or("no place")?;
+    let read = world.store.versioned(&id).ok_or("no place")?;
     let mut json = serde_json::to_value(&read.state).map_err(|error| error.to_string())?;
     json["place"]["recipients"] = serde_json::json!([]);
     json["place"]

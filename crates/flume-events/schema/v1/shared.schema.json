@@ -29,28 +29,15 @@
         "number": { "type": "integer", "minimum": 1 }
       }
     },
-    "stage_state": {
-      "description": "A stage's state, in status's word for it.",
+    "run_id": {
+      "description": "A run's id: a UUID version 7, hyphenated and in lower case, which the start makes before flume opens the run's agent.",
       "type": "string",
-      "enum": [
-        "not-reached",
-        "on-hold",
-        "waiting-on-readiness",
-        "waiting-for-room",
-        "refused",
-        "starting",
-        "started",
-        "begun",
-        "never-begun",
-        "stuck",
-        "lost",
-        "stopped",
-        "delivered",
-        "repeating",
-        "ended-short",
-        "finished",
-        "hibernating"
-      ]
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "outcome": {
+      "description": "How a run ended, in status's word for it: it delivered, it ended short, it finished, its agent was lost, or its prompt was never begun.",
+      "type": "string",
+      "enum": ["delivered", "ended-short", "finished", "lost", "never-begun"]
     },
     "ended": {
       "description": "Why a place's work ended: its submission landed, it was dropped, it was done, or its launch made no place.",

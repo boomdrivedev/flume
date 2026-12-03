@@ -1177,17 +1177,27 @@ impl std::str::FromStr for EndKey {
         let small = |part: &str| part.parse::<u32>().map_err(|_| refused());
         let parts: Vec<&str> = given.split('/').collect();
         let key = match parts.as_slice() {
-            ["stage", stage, start, state] | ["stage", stage, start, state, _]
-                if !stage.is_empty() =>
-            {
+            // A stage's name may hold `/`, as a statechart session's does,
+            // so a stage's key is read from its end: the answers where its
+            // last part is a number, then the state and the start (175).
+            ["stage", rest @ ..] if rest.len() >= 3 => {
+                let (answered, rest) = match rest.split_last() {
+                    Some((last, rest)) if StageState::from_word(last).is_none() => {
+                        (small(last)?, rest)
+                    }
+                    _ => (0, rest),
+                };
+                let [stage @ .., start, state] = rest else {
+                    return Err(refused());
+                };
+                if stage.is_empty() || stage.iter().any(|part| part.is_empty()) {
+                    return Err(refused());
+                }
                 EndKey::Stage {
-                    stage: stage.to_string(),
+                    stage: stage.join("/"),
                     start: small(start)?,
                     state: StageState::from_word(state).ok_or_else(refused)?,
-                    answered: match parts.get(4) {
-                        Some(answered) => small(answered)?,
-                        None => 0,
-                    },
+                    answered,
                 }
             }
             ["submission", submit, outcome] => EndKey::Submission {
@@ -1586,8 +1596,7 @@ impl PlaceRecord {
 
 /// The paths of a held state that flume's store holds and its document
 /// does not: the place's name, branch, base and repository, the spelling
-/// of its kind's identity, and its launch's time. Each read of the place
-/// joins them from the store's launch of it
+/// of its kind's identity, and its launch's time
 /// (each-event-of-a-place-holds-its-own-facts).
 const IN_THE_LAUNCH: [&[&str]; 6] = [
     &["place", "name"],
@@ -1602,63 +1611,210 @@ const IN_THE_LAUNCH: [&[&str]; 6] = [
 /// store's end of the place holds and the document does not.
 const ENDED_PHASES: [&str; 3] = ["over", "gone", "tidied"];
 
-/// A held state's document as it is kept: its JSON without the facts that
-/// flume's store holds, each of [`IN_THE_LAUNCH`] and the `over` of a phase
-/// that is over, gone or tidied. No fact lives in both
-/// (each-event-of-a-place-holds-its-own-facts).
-pub fn document_of(state: &HeldState) -> serde_json::Value {
-    let mut document = serde_json::to_value(state).expect("a held state writes as JSON");
-    for path in IN_THE_LAUNCH {
-        let (last, parents) = path.split_last().expect("a path names a field");
-        let parent = parents
-            .iter()
-            .try_fold(&mut document, |at, name| at.get_mut(*name));
-        if let Some(serde_json::Value::Object(fields)) = parent {
-            fields.remove(*last);
-        }
-    }
-    for word in ENDED_PHASES {
-        if let Some(serde_json::Value::Object(fields)) = document
-            .get_mut("phase")
-            .and_then(|phase| phase.get_mut(word))
-        {
-            fields.remove("over");
-        }
-    }
-    document
+/// A place's held document, as it is kept and as the store seam reads it:
+/// its held state without the facts that flume's store holds. Each of them
+/// is absent from it, and none is a blank: the place's name, branch, base
+/// and repository, the spelling of its kind's identity, its launch's time,
+/// why its work is over, each stage's count of starts, and the outcome and
+/// time of each end of a run. It gives each end of a run by its stage and
+/// start alone, and no held state but by [`HeldDocument::joined`], which
+/// fills each fact from the store. So a reader that has not joined it reads
+/// no outcome at all
+/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HeldDocument(serde_json::Value);
+
+/// An end of a run as a held document gives it: the stage and the start
+/// it ended, with no outcome and no time, which flume's store holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunEndRead {
+    pub stage: String,
+    pub start: u32,
 }
 
-/// A held state read from its document, a blank in each path the document
-/// lacks of those [`document_of`] takes out: an empty name, branch, base
-/// and spelling, no repository, a launch at time 0, and a work over as
-/// dropped. Each read of the place fills the blanks from flume's store; or
-/// why the document cannot be read.
-pub fn read_document(mut document: serde_json::Value) -> Result<HeldState, String> {
-    let blank = |path: &[&str]| match *path.last().expect("a path names a field") {
-        "address" => None,
-        "from" => Some(serde_json::json!(0)),
-        _ => Some(serde_json::json!("")),
-    };
-    for path in IN_THE_LAUNCH {
-        let (last, parents) = path.split_last().expect("a path names a field");
-        let parent = parents
-            .iter()
-            .try_fold(&mut document, |at, name| at.get_mut(*name));
-        if let (Some(serde_json::Value::Object(fields)), Some(blank)) = (parent, blank(path)) {
-            fields.entry(*last).or_insert(blank);
+/// What a join fills a held document with, each fact from flume's store:
+/// the place's launch, why its work is over, each stage's count of runs by
+/// its name, and the state and time of each end of a run, in the order
+/// [`HeldDocument::run_ends`] gives them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Filling {
+    pub name: String,
+    pub branch: String,
+    pub base: String,
+    pub repository: Option<String>,
+    /// The kind's identity as its source spells it.
+    pub kind: String,
+    pub launched_at: Seconds,
+    /// Why the place's work is over, where the store holds its end.
+    pub over: Option<Over>,
+    /// The number of each stage's runs, by the stage's name; a stage the
+    /// store holds no run of has none.
+    pub runs: BTreeMap<String, u32>,
+    /// The state and time of each end of a run, as the store's end gives
+    /// its outcome and time.
+    pub ends: Vec<(StageState, Seconds)>,
+}
+
+/// Whether `end`, an end as a held state writes it, is an end of a run:
+/// an end of a stage whose state ends a run, as flume's store holds it.
+fn ends_a_run(end: &serde_json::Map<String, serde_json::Value>) -> bool {
+    end.get("of").and_then(serde_json::Value::as_str) == Some("stage")
+        && end
+            .get("state")
+            .and_then(|state| serde_json::from_value::<StageState>(state.clone()).ok())
+            .is_some_and(StageState::ends_a_run)
+}
+
+/// The fields of each object in the array at `field` of `document`.
+fn each_of<'a>(
+    document: &'a mut serde_json::Value,
+    field: &str,
+) -> impl Iterator<Item = &'a mut serde_json::Map<String, serde_json::Value>> {
+    document
+        .get_mut(field)
+        .and_then(serde_json::Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_object_mut)
+}
+
+/// The fields of the object at `path` in `document`, where it stands.
+fn fields_at<'a>(
+    document: &'a mut serde_json::Value,
+    path: &[&str],
+) -> Option<&'a mut serde_json::Map<String, serde_json::Value>> {
+    path.iter()
+        .try_fold(document, |at, name| at.get_mut(*name))?
+        .as_object_mut()
+}
+
+impl HeldDocument {
+    /// The document of `state` as it is kept: its JSON without each fact
+    /// that flume's store holds. No fact lives in both
+    /// (each-event-of-a-place-holds-its-own-facts).
+    pub fn of(state: &HeldState) -> HeldDocument {
+        let mut document = serde_json::to_value(state).expect("a held state writes as JSON");
+        for path in IN_THE_LAUNCH {
+            let (last, parents) = path.split_last().expect("a path names a field");
+            if let Some(fields) = fields_at(&mut document, parents) {
+                fields.remove(*last);
+            }
         }
-    }
-    for word in ENDED_PHASES {
-        if let Some(serde_json::Value::Object(fields)) = document
-            .get_mut("phase")
-            .and_then(|phase| phase.get_mut(word))
-        {
-            fields
-                .entry("over")
-                .or_insert_with(|| serde_json::json!("dropped"));
+        for word in ENDED_PHASES {
+            if let Some(fields) = fields_at(&mut document, &["phase", word]) {
+                fields.remove("over");
+            }
         }
+        for stage in each_of(&mut document, "stages") {
+            stage.remove("starts");
+        }
+        for end in each_of(&mut document, "ends") {
+            if ends_a_run(end) {
+                end.remove("state");
+                end.remove("read_at");
+            }
+        }
+        HeldDocument(document)
     }
-    serde_json::from_value(document).map_err(|error| format!("a held document: {error}"))
+
+    /// The id of flume's store's place the document is of: its trace's;
+    /// none for a document that names no trace.
+    pub fn trace(&self) -> Option<&str> {
+        self.0.pointer("/trace/trace")?.as_str()
+    }
+
+    /// Each end of a run the document holds, in its order, by its stage
+    /// and start alone.
+    pub fn run_ends(&self) -> Vec<RunEndRead> {
+        let ends = self.0.get("ends").and_then(serde_json::Value::as_array);
+        ends.into_iter()
+            .flatten()
+            .filter(|end| {
+                end.get("of").and_then(serde_json::Value::as_str) == Some("stage")
+                    && end.get("state").is_none()
+            })
+            .filter_map(|end| {
+                Some(RunEndRead {
+                    stage: end.get("stage")?.as_str()?.to_string(),
+                    start: u32::try_from(end.get("start")?.as_u64()?).ok()?,
+                })
+            })
+            .collect()
+    }
+
+    /// The held state the document is, each fact it lacks filled from
+    /// `filling`; or why not: its work is over and `filling` holds no end
+    /// of it, `filling` gives another number of ends of runs than the
+    /// document holds, or the document, filled, cannot be read as a held
+    /// state (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+    pub fn joined(self, filling: &Filling) -> Result<HeldState, String> {
+        let mut document = self.0;
+        let launch: [serde_json::Value; 6] = [
+            filling.name.clone().into(),
+            filling.branch.clone().into(),
+            filling.base.clone().into(),
+            filling.repository.clone().into(),
+            filling.kind.clone().into(),
+            filling.launched_at.into(),
+        ];
+        for (path, fact) in IN_THE_LAUNCH.iter().zip(launch) {
+            let (last, parents) = path.split_last().expect("a path names a field");
+            if let Some(fields) = fields_at(&mut document, parents) {
+                fields.insert((*last).to_string(), fact);
+            }
+        }
+        for word in ENDED_PHASES {
+            if let Some(fields) = fields_at(&mut document, &["phase", word]) {
+                let over = filling.over.as_ref().ok_or(
+                    "a held document whose work is over, of a place flume's store holds no end of",
+                )?;
+                let over = serde_json::to_value(over).expect("an end writes as JSON");
+                fields.insert("over".into(), over);
+            }
+        }
+        for stage in each_of(&mut document, "stages") {
+            let runs = stage
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|name| filling.runs.get(name))
+                .copied()
+                .unwrap_or(0);
+            stage.insert("starts".into(), runs.into());
+        }
+        let mut ends = filling.ends.iter();
+        for end in each_of(&mut document, "ends") {
+            if end.get("of").and_then(serde_json::Value::as_str) != Some("stage")
+                || end.contains_key("state")
+            {
+                continue;
+            }
+            let (state, read_at) = ends.next().ok_or(
+                "a held document holding an end of a run that flume's store holds no end of",
+            )?;
+            let state = serde_json::to_value(state).expect("a state writes as JSON");
+            end.insert("state".into(), state);
+            end.insert("read_at".into(), (*read_at).into());
+        }
+        if ends.next().is_some() {
+            return Err(
+                "flume's store gives more ends of runs than the held document holds".into(),
+            );
+        }
+        serde_json::from_value(document).map_err(|error| format!("a held document: {error}"))
+    }
+}
+
+/// A held document read from its JSON, as it is kept; or why it is no
+/// document: its JSON is no object. It gives no held state until it is
+/// joined with flume's store
+/// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+pub fn read_document(document: serde_json::Value) -> Result<HeldDocument, String> {
+    if document.is_object() {
+        Ok(HeldDocument(document))
+    } else {
+        Err(format!("a held document is a JSON object, not {document}"))
+    }
 }
 
 /// Where a place stands as a whole.
@@ -1821,6 +1977,26 @@ impl StageState {
         StageState::ALL
             .into_iter()
             .find(|state| state.word() == word)
+    }
+
+    /// The state ends a run, as flume's store holds the run's end: its
+    /// outcome, delivered, ended short, finished, lost or never begun
+    /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+    pub fn ends_a_run(self) -> bool {
+        matches!(
+            self,
+            StageState::Delivered
+                | StageState::EndedShort
+                | StageState::Finished
+                | StageState::Lost
+                | StageState::NeverBegun
+        )
+    }
+
+    /// The state of a run's end whose outcome is `outcome`, in status's
+    /// word; none for a word that is no outcome of a run.
+    pub fn of_outcome(outcome: &str) -> Option<StageState> {
+        StageState::from_word(outcome).filter(|state| state.ends_a_run())
     }
 
     /// The stage ended: delivered, ended short or finished.

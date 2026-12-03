@@ -872,7 +872,7 @@ fn a_hold_after_the_launch_and_a_stall_bound() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "change--one");
-    assert_eq!(held_of(&host, &place).state.stall_after, 30 * 60);
+    assert_eq!(held_of(&host, &place)["stall_after"], 30 * 60);
     let held = answered(
         &host.flume(
             &repository.dir,
@@ -1084,11 +1084,12 @@ fn the_list_through_the_command_line_and_the_core() {
     assert_eq!(ran.answer(), core.list(true));
 }
 
-/// The place's held state as the store holds it.
-fn held_of(host: &Host, place: &str) -> Versioned {
-    StateDir::at(host.state())
+/// The place's document as the store holds it, as JSON.
+fn held_of(host: &Host, place: &str) -> Value {
+    let read = StateDir::at(host.state())
         .read(&PlaceId::new(place))
-        .expect("the place's held state")
+        .expect("the place's held state");
+    serde_json::to_value(read.document).expect("the document as JSON")
 }
 
 /// A wait's or an inbox's answer, its exit and its JSON as one value.
@@ -1173,8 +1174,9 @@ fn a_wait_exits_by_its_outcome() {
         person.text
     );
 
-    let held = held_of(&host, &place).state;
-    let start = held.stages[1].start.clone().expect("code's start");
+    let held = held_of(&host, &place);
+    let start: StartHeld =
+        serde_json::from_value(held["stages"][1]["start"].clone()).expect("code's start");
     let needs = host.stand_in(
         &repository.dir,
         &["needs", "which design?", "--json"],

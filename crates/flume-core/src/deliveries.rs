@@ -543,7 +543,7 @@ impl Engine {
                 return Ok(whole.clone());
             }
         }
-        let whole = Arc::new(read_whole(&*self.store)?);
+        let whole = Arc::new(read_whole(&*self.profile)?);
         self.hold_deliveries(whole.clone());
         Ok(whole)
     }
@@ -611,7 +611,8 @@ impl Engine {
             let Some((records, claims)) = next(&whole.records, &whole.claims) else {
                 return Ok(whole);
             };
-            if let Written::Written { version } = write(&*self.store, whole.at, &records, &claims) {
+            if let Written::Written { version } = write(&*self.profile, whole.at, &records, &claims)
+            {
                 let written = Arc::new(Whole {
                     at: Some(version),
                     records,

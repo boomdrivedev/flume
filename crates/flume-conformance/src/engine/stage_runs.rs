@@ -1024,7 +1024,7 @@ fn a_stage_written_before_counts_from_its_next_start(_: &()) -> Outcome {
     world.commit("fix/one", &["fix.rs"]);
     asks(&world, &id, &first, 0, COMMITTED_ASKS)?;
     // The document as a flume before stages kept their count wrote it.
-    let read = world.store.read(&id).ok_or("no held state")?;
+    let read = world.store.versioned(&id).ok_or("no held state")?;
     let mut json = serde_json::to_value(&read.state).map_err(|error| error.to_string())?;
     let code = &mut json["stages"][0];
     code.as_object_mut().ok_or("a stage")?.remove("counts");

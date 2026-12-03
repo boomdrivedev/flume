@@ -685,7 +685,7 @@ fn owed_once_begun_again(
         let hook = store.clone();
         hook.before_next_write(move || {
             let begun_again = store
-                .read(&id)
+                .versioned(&id)
                 .is_some_and(|read| read.state.stages[0].starts >= 2);
             if begun_again {
                 seen.lock().unwrap().extend(queue.pending(&location));
@@ -719,7 +719,7 @@ fn read_between_writes(world: &World, id: &PlaceId) -> Arc<Mutex<Vec<SubmissionH
     fn arm(store: Arc<FakeStore>, id: PlaceId, seen: Arc<Mutex<Vec<SubmissionHeld>>>) {
         let hook = store.clone();
         hook.before_next_write(move || {
-            if let Some(read) = store.read(&id) {
+            if let Some(read) = store.versioned(&id) {
                 seen.lock().unwrap().push(read.state.submission);
             }
             arm(store, id, seen);
@@ -1274,7 +1274,7 @@ fn a_fix_runs_unattended(_: &()) -> Outcome {
     ensure!(
         world
             .store
-            .read_every()
+            .every_versioned()
             .iter()
             .all(|read| read.state.place.id != id),
         "a tidied document stands with every end delivered"

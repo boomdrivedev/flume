@@ -107,7 +107,7 @@ Not taken: read the document back as a held state with a blank in each fact: a c
 
 ### Seeding a document's runs
 
-`World::seed`, and the core's test helper `tests::seeded`, commit a document's runs and their ends before they put it, each where the store lacks it: for each stage with a start, its runs from 1 to its start's number, each with an id made as a start makes one, then each end of the stage's runs whose state is one of the five, numbered in order. So every scenario that puts a document directly reads it as a place. `drive::started_of` and `drive::stage_ended_of` build the two events for the acts and for the seeding alike, so the core's library holds no item that only tests use (`a-tool-has-no-mode-that-only-its-tests-use`).
+`World::seed`, and the core's test helper `tests::seeded`, commit a document's runs and their ends before they put it, each where the store lacks it: for each stage, its runs from 1 to the most of its count of starts, its start's number and the starts its ends name, each under an id that `drive::run_id_of` makes of its place, stage and number, as it makes a start's of the host's secret; then each end of a run whose state is one of the five, numbered in order within its run, naming the run the store holds. So every scenario that puts a document directly reads it as a place. `drive::started_of`, `drive::stage_ended_of` and `drive::run_id_of` serve the acts and the seeding alike, so the core's library holds no item that only tests use (`a-tool-has-no-mode-that-only-its-tests-use`).
 
 ### The tests
 

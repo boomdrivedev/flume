@@ -50,7 +50,12 @@ fn version_one_holds_each_event_with_its_permission() {
             &["place", "lease"],
         ),
         ("PlaceEnded", "boomdrive.host.report", &["place", "lease"]),
-        ("StageChanged", "boomdrive.host.report", &["place", "lease"]),
+        (
+            "StageStarted",
+            "boomdrive.host.report",
+            &["run_id", "place", "lease"],
+        ),
+        ("StageEnded", "boomdrive.host.report", &["run_id", "lease"]),
         (
             "QuestionAsked",
             "boomdrive.host.report",
@@ -61,7 +66,6 @@ fn version_one_holds_each_event_with_its_permission() {
             "boomdrive.host.report",
             &["place", "lease"],
         ),
-        ("EndRecorded", "boomdrive.host.report", &["place", "lease"]),
         (
             "LaunchOffered",
             "boomdrive.launch.offer",
@@ -101,7 +105,16 @@ fn version_one_holds_each_event_with_its_permission() {
             assert!(required.contains(field), "{name} requires no {field}");
         }
     }
-    for gone in ["PlacePhaseChanged", "PlaceRemoved"] {
+    assert!(
+        !required(named("StageEnded")).contains(&"place"),
+        "StageEnded requires a place"
+    );
+    for gone in [
+        "PlacePhaseChanged",
+        "PlaceRemoved",
+        "StageChanged",
+        "EndRecorded",
+    ] {
         assert!(
             events.iter().all(|event| event.name != gone),
             "version 1 still holds {gone}"

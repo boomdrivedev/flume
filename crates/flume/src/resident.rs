@@ -1011,8 +1011,44 @@ mod tests {
                 from: 1_764_494_100,
                 ended: None,
             });
+            // Its code stage stopped short in its first run, needing an
+            // answer: the store holds the run and its end, as the start and
+            // the write that read the end committed them.
+            held.stages[0].state = flume_seams::StageState::EndedShort;
+            held.stages[0].starts = 1;
+            held.ends.push(flume_seams::EndHeld {
+                of: flume_seams::EndOf::Stage {
+                    stage: "code".into(),
+                    start: 1,
+                    state: flume_seams::StageState::EndedShort,
+                    quiet_from: None,
+                    answered: 0,
+                    end: Box::new(flume_seams::StageEnd {
+                        words: Some("Which drive?".into()),
+                        needs: Some(flume_seams::StopKind::NeedsAnswer),
+                        ..flume_seams::StageEnd::default()
+                    }),
+                },
+                read_at: 1_764_494_400,
+                deliveries: vec![],
+                noticing: vec![],
+                answer: None,
+                claim: None,
+            });
+            let run = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
             let open = Arc::new(flume_fakes::FakeDriveStore::default());
-            open.seed(&[flume_core::drive::launched_of(&held).expect("a launch")]);
+            open.seed(&[
+                flume_core::drive::launched_of(&held).expect("a launch"),
+                flume_core::drive::started_of(&held, "code", 1, run, 1_764_494_200).expect("a run"),
+                flume_core::drive::stage_ended_of(
+                    &held,
+                    run,
+                    1,
+                    flume_seams::StageState::EndedShort,
+                    1_764_494_400,
+                )
+                .expect("its end"),
+            ]);
             let store = Arc::new(flume_fakes::FakeStore::default());
             store.put(&id, held);
             let socket = Arc::new(flume_fakes::FakeDriveStore::default());
@@ -1026,8 +1062,9 @@ mod tests {
             assert!(!reads(cores.clone(), id.clone()).await, "read while shut");
             opened.fill(Ok(open.clone()));
             assert!(reads(cores.clone(), id.clone()).await, "read once open");
-            // The lead's core brings the slot's store into line, and
-            // commits nothing to the core's own drive.
+            // The lead's core brings the slot's store into line with the
+            // place's question alone, and commits nothing to the core's own
+            // drive.
             let lead = DriveLead::new(
                 build,
                 std::path::PathBuf::new(),
@@ -1035,10 +1072,15 @@ mod tests {
                 opened,
             );
             assert!(lead.keep().await.is_ok_and(|commits| commits == 1));
-            assert!(open
-                .events()
-                .iter()
-                .any(|event| event.name() == "v1.StageChanged"));
+            let taken = open.taken();
+            assert_eq!(
+                taken.last().map(|events| events
+                    .iter()
+                    .map(flume_seams::Event::name)
+                    .collect::<Vec<_>>()),
+                Some(vec!["v1.QuestionAsked"]),
+                "the lead's commit"
+            );
             assert_eq!(socket.log.calls(), Vec::<String>::new());
         });
     }
@@ -1123,7 +1165,7 @@ mod tests {
                 repository: None,
                 branch: "fix/one".into(),
                 base: "main".into(),
-                at: "2026-12-03T09:15:00Z".into(),
+                launched_at: "2026-12-03T09:15:00Z".into(),
             },
         )
     }

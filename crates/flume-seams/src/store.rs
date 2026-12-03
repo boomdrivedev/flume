@@ -1,15 +1,25 @@
 //! The store seam's answers (102 to 104), and the host's own documents
 //! it keeps beside the places' held state (153).
 
-use crate::{AccountMove, HeldState, MoveOn, Seconds};
+use crate::{AccountMove, HeldDocument, HeldState, MoveOn, Seconds};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// A place's held state with the version it was read at (102).
+/// A place's held state, joined with flume's store, with the version its
+/// document was read at (102).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Versioned {
     pub version: u64,
     pub state: HeldState,
+}
+
+/// A place's held document as the store seam reads it, with the version
+/// it was read at: no held state until it is joined with flume's store
+/// (102; a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldRead {
+    pub version: u64,
+    pub document: HeldDocument,
 }
 
 /// write: done at a new version, or refused because the place's version
@@ -25,16 +35,16 @@ pub enum Written {
 /// nothing in a repository's content, and every flume process on the
 /// host reaches the same store (104).
 pub trait Store: Send + Sync {
-    /// The place's held state and the version it was read at (102).
-    fn read(&self, place: &crate::PlaceId) -> Option<Versioned>;
+    /// The place's held document and the version it was read at (102).
+    fn read(&self, place: &crate::PlaceId) -> Option<HeldRead>;
 
-    /// Every place's held state (102).
-    fn read_every(&self) -> Vec<Versioned>;
+    /// Every place's held document (102).
+    fn read_every(&self) -> Vec<HeldRead>;
 
-    /// The place's next held state, all or nothing, only if its held
-    /// state is still at `at`; `at` none is a new place's first write,
-    /// which succeeds only if it has none. `next` none removes the held
-    /// state and the place's folder (103, 62).
+    /// The place's next held state, kept as its document, all or nothing,
+    /// only if its held state is still at `at`; `at` none is a new place's
+    /// first write, which succeeds only if it has none. `next` none removes
+    /// the held state and the place's folder (103, 62).
     fn write(&self, place: &crate::PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written;
 
     /// The place's own folder beside its held state, for what its stages

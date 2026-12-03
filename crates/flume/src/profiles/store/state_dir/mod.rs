@@ -23,8 +23,8 @@
 //! into a repository (104, core.16).
 
 use flume_seams::{
-    document_of, read_document, HeldState, HostDocument, HostKey, HostVersioned, PlaceId, Store,
-    Versioned, Written, MADE,
+    read_document, HeldDocument, HeldRead, HeldState, HostDocument, HostKey, HostVersioned,
+    PlaceId, Store, Written, MADE,
 };
 use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
@@ -76,14 +76,14 @@ impl StateDir {
         self.places().join(Self::flat(place))
     }
 
-    /// The document at `path` read back with a blank in each fact
-    /// flume's store holds of the place, none where there is none or it
-    /// cannot be read as held state (each-event-of-a-place-holds-its-own-facts).
-    fn read_document(path: &Path) -> Option<Versioned> {
+    /// The document at `path` as it is kept, which holds no fact flume's
+    /// store holds of the place, none where there is none or it is no
+    /// document (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+    fn read_document(path: &Path) -> Option<HeldRead> {
         let document: Document<serde_json::Value> = read_json(path)?;
-        Some(Versioned {
+        Some(HeldRead {
             version: document.version,
-            state: read_document(document.state).ok()?,
+            document: read_document(document.state).ok()?,
         })
     }
 
@@ -96,7 +96,7 @@ impl StateDir {
     fn temporary(
         &self,
         place: &PlaceId,
-        versioned: &Document<serde_json::Value>,
+        versioned: &Document<HeldDocument>,
     ) -> std::io::Result<PathBuf> {
         temporary_at(&self.places(), &Self::flat(place), versioned)
     }
@@ -182,7 +182,7 @@ impl StateDir {
         let version = next_version(current);
         let versioned = Document {
             version,
-            state: document_of(next),
+            state: HeldDocument::of(next),
         };
         let Ok(temporary) = self.temporary(place, &versioned) else {
             return Written::Moved;
@@ -297,11 +297,11 @@ fn next_version(current: Option<u64>) -> u64 {
 }
 
 impl Store for StateDir {
-    fn read(&self, place: &PlaceId) -> Option<Versioned> {
+    fn read(&self, place: &PlaceId) -> Option<HeldRead> {
         Self::read_document(&self.document(place))
     }
 
-    fn read_every(&self) -> Vec<Versioned> {
+    fn read_every(&self) -> Vec<HeldRead> {
         let Ok(entries) = fs::read_dir(self.places()) else {
             return vec![];
         };

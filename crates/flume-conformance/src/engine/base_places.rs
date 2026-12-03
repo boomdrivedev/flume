@@ -1859,7 +1859,7 @@ fn two_settles_at_once(_: &()) -> Outcome {
     world.engine().settle(None);
     let fixes: Vec<HeldState> = world
         .store
-        .read_every()
+        .every_versioned()
         .into_iter()
         .map(|read| read.state)
         .filter(|held| held.place.fix_of.is_some())

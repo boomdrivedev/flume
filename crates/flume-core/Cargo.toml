@@ -16,6 +16,9 @@ weir-engine.workspace = true
 time.workspace = true
 toml.workspace = true
 chrono.workspace = true
+# A run's id, a UUID version 7, built from the host's clock and secret
+# (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+uuid = "1"
 
 [dev-dependencies]
 flume-fakes = { path = "../flume-fakes" }

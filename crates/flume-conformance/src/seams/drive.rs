@@ -1,9 +1,9 @@
 //! The drive store seam's scenarios
 //! (each-tool-keeps-its-own-store-for-each-drive): what a commit gives
 //! back through `places` and `place`, a commit refused whole, an event its
-//! schema refuses, a launch and an end committed twice, an end that
-//! contradicts the store's, and the places read back after the store is
-//! opened again. A place's facts in the store are
+//! schema refuses, a launch, an end, a run and a run's end committed twice,
+//! an end that contradicts the store's, a run and an end out of turn, and
+//! the places read back after the store is opened again. A place's facts in the store are
 //! its held state's, so each scenario cites the clauses of a place's held
 //! state.
 
@@ -25,6 +25,8 @@ pub trait DriveStoreHarness {
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 const OTHER: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+const RUN: &str = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
+const SECOND: &str = "019ad4b0-1a2b-7c3d-9e4f-5a6b7c8d9e0f";
 
 /// A place on the branch `branch`, as its launch gives it.
 fn place(id: &str, branch: &str) -> PlaceFacts {
@@ -37,30 +39,54 @@ fn place(id: &str, branch: &str) -> PlaceFacts {
             repository: Some("madswan/atlas".into()),
             branch: branch.into(),
             base: "main".into(),
-            at: "2026-11-30T09:15:00Z".into(),
+            launched_at: "2026-11-30T09:15:00Z".into(),
         },
     )
 }
 
-/// The place ended with `word`, at `at`.
-fn ended(mut place: PlaceFacts, word: &str, at: &str) -> PlaceFacts {
+/// The place ended with `outcome`, at `at`.
+fn ended(mut place: PlaceFacts, outcome: &str, at: &str) -> PlaceFacts {
     place.ended = Some(EndedFacts {
-        word: word.into(),
+        outcome: outcome.into(),
         commit: None,
-        at: at.into(),
+        ended_at: at.into(),
     });
     place
 }
 
-/// The place with its code stage begun, once started.
-fn begun(mut place: PlaceFacts) -> PlaceFacts {
-    place.stages.push(StageFacts {
+/// The place with run 1 of its code stage under the id `run_id`, ended
+/// with each of `outcomes` in turn.
+fn run(mut place: PlaceFacts, run_id: &str, outcomes: &[&str]) -> PlaceFacts {
+    let ends = (1..)
+        .zip(outcomes)
+        .map(|(end, outcome)| RunEndFacts {
+            end,
+            outcome: (*outcome).into(),
+            ended_at: "2026-11-30T09:40:00Z".into(),
+        })
+        .collect();
+    place.stages = vec![StageFacts {
         name: "code".into(),
-        state: "begun".into(),
-        starts: 1,
-        since: None,
-    });
+        runs: vec![RunFacts {
+            run_id: run_id.into(),
+            run: 1,
+            started_at: "2026-11-30T09:20:00Z".into(),
+            ends,
+        }],
+    }];
     place
+}
+
+/// The events of the place's runs and their ends, in order.
+fn runs_of(place: &PlaceFacts) -> Vec<Event> {
+    let mut events = vec![];
+    for stage in &place.stages {
+        for run in &stage.runs {
+            events.push(place.started_event(&stage.name, run));
+            events.extend(run.ends.iter().map(|end| place.run_ended_event(run, end)));
+        }
+    }
+    events
 }
 
 /// The end the place's facts hold, as `PlaceEnded`.
@@ -101,6 +127,16 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             run: a_launch_and_an_end_committed_twice::<H>,
         },
         Scenario {
+            name: "drive store: a run and its end committed twice are taken once, the run under its first id",
+            cites: &["102", "103"],
+            run: a_run_and_an_end_committed_twice::<H>,
+        },
+        Scenario {
+            name: "drive store: a run skipped and an end of no run are refused, naming the run, and nothing of their batch is taken",
+            cites: &["102", "103"],
+            run: a_run_or_an_end_out_of_turn::<H>,
+        },
+        Scenario {
             name: "drive store: a done after a drop is refused, naming the place, and nothing of its batch is taken",
             cites: &["102", "103"],
             run: a_done_after_a_drop::<H>,
@@ -126,9 +162,11 @@ fn a_commit_read_back<H: DriveStoreHarness>(harness: &H) -> Outcome {
         "a new store's places"
     );
     let launched = place(PLACE, "fix/store-drives");
-    let started = begun(launched.clone());
-    let taken = store.commit(&[launched.launched_event(), started.stage_event(0)])?;
-    ensure_eq!(taken, 2, "the events the commit took");
+    let started = run(launched.clone(), RUN, &["delivered"]);
+    let mut batch = vec![launched.launched_event()];
+    batch.extend(runs_of(&started));
+    let taken = store.commit(&batch)?;
+    ensure_eq!(taken, 3, "the events the commit took");
     let other = ended(place(OTHER, "fix/other"), "dropped", "2026-11-30T09:20:00Z");
     store.commit(&[other.launched_event(), end_of(&other)?])?;
     ensure_eq!(
@@ -157,11 +195,11 @@ fn a_commit_refused_whole<H: DriveStoreHarness>(harness: &H) -> Outcome {
     if !harness.refuse_commits(true) {
         return Ok(());
     }
-    let started = begun(launched.clone());
+    let started = run(launched.clone(), RUN, &[]);
     let other = place(OTHER, "fix/other");
-    let refused = harness
-        .seam()
-        .commit(&[started.stage_event(0), other.launched_event()]);
+    let mut batch = runs_of(&started);
+    batch.push(other.launched_event());
+    let refused = harness.seam().commit(&batch);
     harness.refuse_commits(false);
     match refused {
         Ok(_) => return Err("a commit the harness made refused was taken".into()),
@@ -222,7 +260,7 @@ fn a_launch_and_an_end_committed_twice<H: DriveStoreHarness>(harness: &H) -> Out
     );
     // The same facts again, each at another time, are repeats.
     let mut again = ended(first.clone(), "dropped", "2026-11-30T10:05:00Z");
-    again.launch.at = "2026-11-30T09:16:00Z".into();
+    again.launch.launched_at = "2026-11-30T09:16:00Z".into();
     ensure_eq!(
         store.commit(&[again.launched_event()])?,
         0,
@@ -234,6 +272,68 @@ fn a_launch_and_an_end_committed_twice<H: DriveStoreHarness>(harness: &H) -> Out
         "the events an end again took"
     );
     ensure_eq!(places(&*store)?, vec![first], "the place committed twice");
+    Ok(())
+}
+
+fn a_run_and_an_end_committed_twice<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let first = run(place(PLACE, "fix/store-drives"), RUN, &["ended-short"]);
+    let mut batch = vec![first.launched_event()];
+    batch.extend(runs_of(&first));
+    ensure_eq!(store.commit(&batch)?, 3, "the events the first commit took");
+    // The run again under another id, and its end again with another
+    // outcome, are repeats.
+    let again = run(first.clone(), SECOND, &[]);
+    ensure_eq!(
+        store.commit(&runs_of(&again))?,
+        0,
+        "the events a run again took"
+    );
+    let end_again = run(first.clone(), RUN, &["delivered"]);
+    ensure_eq!(
+        store.commit(&runs_of(&end_again)[1..])?,
+        0,
+        "the events an end again took"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        vec![first],
+        "the place whose run and end were committed twice"
+    );
+    Ok(())
+}
+
+fn a_run_or_an_end_out_of_turn<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    let launched = place(PLACE, "fix/store-drives");
+    store.commit(&[launched.launched_event()])?;
+    let other = place(OTHER, "fix/other");
+    // Run 2 of a stage that holds no run.
+    let mut skipped = run(launched.clone(), RUN, &[]);
+    skipped.stages[0].runs[0].run = 2;
+    let refused = store
+        .commit(&[other.launched_event(), runs_of(&skipped)[0].clone()])
+        .err()
+        .ok_or("a run skipped was taken")?;
+    ensure!(
+        refused.contains(PLACE) && refused.contains("code") && refused.contains("run 2"),
+        "the refusal names not the place, the stage and the run: {refused}"
+    );
+    // An end of a run the store does not hold.
+    let unstarted = run(launched.clone(), SECOND, &["delivered"]);
+    let refused = store
+        .commit(&[other.launched_event(), runs_of(&unstarted)[1].clone()])
+        .err()
+        .ok_or("an end of no run was taken")?;
+    ensure!(
+        refused.contains(SECOND),
+        "the refusal names not the run: {refused}"
+    );
+    ensure_eq!(
+        places(&*store)?,
+        vec![launched],
+        "the places once the run and the end are refused"
+    );
     Ok(())
 }
 
@@ -264,14 +364,12 @@ fn a_done_after_a_drop<H: DriveStoreHarness>(harness: &H) -> Outcome {
 }
 
 fn opened_again<H: DriveStoreHarness>(harness: &H) -> Outcome {
-    let first = begun(place(PLACE, "fix/store-drives"));
+    let first = run(place(PLACE, "fix/store-drives"), RUN, &["delivered"]);
     let second = ended(place(OTHER, "fix/other"), "landed", "2026-11-30T09:50:00Z");
-    harness.seam().commit(&[
-        first.launched_event(),
-        first.stage_event(0),
-        second.launched_event(),
-        end_of(&second)?,
-    ])?;
+    let mut batch = vec![first.launched_event()];
+    batch.extend(runs_of(&first));
+    batch.extend([second.launched_event(), end_of(&second)?]);
+    harness.seam().commit(&batch)?;
     let before = places(&*harness.seam())?;
     harness.open_again();
     let after = places(&*harness.seam())?;

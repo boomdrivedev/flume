@@ -5,8 +5,8 @@
 //! them.
 
 pub use flume_events::{
-    AnswerFacts, EndFacts, EndedFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, Places,
-    QuestionFacts, StageFacts,
+    AnswerFacts, EndedFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, Places, QuestionFacts,
+    RunEndFacts, RunFacts, StageFacts,
 };
 
 /// The drive store seam, the host's and no repository's, as the store seam
@@ -28,7 +28,8 @@ pub trait DriveStore: Send + Sync {
 
     /// Commits of `events`, in order, what the guard of a repeated commit
     /// takes ([`Places::admit`]), all or none, and answers how many events
-    /// the store took; or why not, naming the place whose launch or end
-    /// the store refuses (every-act-of-flume-is-safe-to-repeat).
+    /// the store took; or why not, naming the place whose launch, end or
+    /// run, or the run whose end, the store refuses
+    /// (every-act-of-flume-is-safe-to-repeat).
     fn commit(&self, events: &[Event]) -> Result<u64, String>;
 }
