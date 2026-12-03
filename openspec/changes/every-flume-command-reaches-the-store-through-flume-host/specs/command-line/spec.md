@@ -1,5 +1,31 @@
 ## MODIFIED Requirements
 
+### Requirement: host runs the host's resident
+
+`flume host --every <bound>` SHALL run flume's resident until a SIGTERM
+or a SIGINT, its bound a minute by default, serving status on its
+socket meanwhile and removing the socket when it stops; it SHALL be
+refused, naming why, with a bound that is not a positive duration, and
+while another `flume host` runs on the host (208; record 0082;
+flume-host-serves-status-and-its-subscription-on-its-socket). While it
+holds the host's lock in flume's state folder, the lock SHALL hold its
+process id.
+
+#### Scenario: No bound
+
+- **WHEN** `flume host --every 0` or `flume host --every soon` runs
+- **THEN** it is refused, building no core
+
+#### Scenario: A second resident
+
+- **WHEN** a resident holds the host's lock in flume's state folder and a second takes it
+- **THEN** the second is refused saying flume host already runs, and takes it once the first ended
+
+#### Scenario: The lock names flume host
+
+- **WHEN** the unit test `the_lock_names_its_holder` takes the host's lock and reads it
+- **THEN** the lock holds the process id of the process that took it
+
 ### Requirement: store asks flume host for flume's store
 
 `flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket to read flume's store and print its document: the store's id and each place that it holds. The command SHALL build no core and open no store. Where no `flume host` answers, it SHALL be refused, naming the socket and the host's service manager (`reads-go-through-the-resident`).
@@ -16,74 +42,37 @@
 
 ## ADDED Requirements
 
-### Requirement: flume host's lock names its process
+### Requirement: flume host answers a read ask
 
-`flume host` SHALL write its process id in the host's lock in flume's state folder while it holds the lock.
+flume host's socket SHALL take `{"ask":"read"}`, bring the store into line, answer one `{"document": {"store": <id>, "places": [...]}}` line with the store's id and its places, and close the connection. Where its store is not open, it SHALL answer one `error` line naming why, and SHALL still answer status (`reads-go-through-the-resident`, `flume-host-serves-status-and-its-subscription-on-its-socket`).
 
-#### Scenario: The lock names flume host
+#### Scenario: A read
 
-- **WHEN** flume host runs and the host's lock in flume's state folder is read
-- **THEN** it holds flume host's process id
+- **WHEN** the unit test `a_read_gives_the_stores_document` asks `read` of flume host's socket, served in the kit over a store that holds one place
+- **THEN** it reads one document line with the store's id and that place, and the connection closes
 
-### Requirement: flume host opens its store before its socket
+#### Scenario: A store that is not open
 
-`flume host` SHALL open flume's store before it binds its socket. Where the store does not open, it SHALL be refused, naming the store's folder, and SHALL bind no socket.
-
-#### Scenario: A store held by another process
-
-- **WHEN** `flume host` starts while another process holds the lock of flume's store's folder
-- **THEN** it is refused, naming the store's folder, and binds no socket
+- **WHEN** flume host runs while another process holds its store's folder, and `flume store --json` is asked
+- **THEN** the answer is a refusal naming the store's folder, and status still answers
 
 ### Requirement: A command reaches flume host before it acts
 
-Each command that builds flume's core SHALL first reach the host's `flume host` on its socket. Where none answers, the command SHALL be refused before it acts, naming the socket and the host's service manager. It SHALL write nothing, commit nothing and start no process (`each-command-of-flume-asks-flume-host`, `the-service-manager-starts-each-resident`).
+Each command that builds flume's core SHALL first reach the host's `flume host` on its socket, before it builds the core. Where none answers, the command SHALL be refused before it acts, naming the socket and the host's service manager. It SHALL write nothing and start no process. `flume host` builds its own core and reaches no socket (`each-command-of-flume-asks-flume-host`, `reads-go-through-the-resident`).
 
 #### Scenario: A launch with no flume host
 
-- **WHEN** `flume launch` runs on a scratch host where nothing answers on flume host's socket
+- **WHEN** the end-to-end test `a_launch_with_no_flume_host_is_refused_before_it_acts` runs `flume launch` on a scratch host where nothing answers on flume host's socket
 - **THEN** it is refused, its words naming the socket and the service manager, and no place, worktree or branch is made
-
-#### Scenario: A launch with flume host
-
-- **WHEN** `flume launch` runs on a scratch host whose `flume host` the kit serves
-- **THEN** it launches the place, and its events are in flume's store
 
 ### Requirement: A hook that finds no flume host acts on nothing
 
 A hook of flume's plugin that needs flume's core, and finds no `flume host` on its socket, SHALL act on nothing and write nothing. It SHALL say the refusal on its error stream, naming the socket and the host's service manager, and SHALL exit 0, so it never holds up the agent (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
 
-#### Scenario: A hook with no flume host
+#### Scenario: A stop with no flume host
 
-- **WHEN** `flume hook user-prompt-submit` runs in an agent that flume started, where nothing answers on flume host's socket
-- **THEN** it exits 0, its error stream names the socket and the service manager, and the place's held state is as it was
-
-### Requirement: flume host answers a read ask
-
-flume host's socket SHALL take `{"ask":"read"}`, and `{"ask":"read","place":<id>}` for one place by its id in the store. It SHALL answer one `{"document": {"store": <id>, "places": [...]}}` line, with every place, or with the one place or none, and close the connection. It SHALL read the store as it stands and commit nothing (`reads-go-through-the-resident`).
-
-#### Scenario: Every place and one
-
-- **WHEN** a client asks `read` of a flume host whose store holds two places, and then asks `read` naming one of them
-- **THEN** the first document holds both places, and the second holds that place alone
-
-#### Scenario: A place the store lacks
-
-- **WHEN** a client asks `read` naming an id that the store does not hold
-- **THEN** the document holds no place
-
-### Requirement: flume host answers a commit ask
-
-flume host's socket SHALL take `{"ask":"commit","place":<id>,"base":<place or null>,"events":[...]}`. Where the store still holds that base of the place, it SHALL commit the events, answer `{"committed":true}` and close the connection. Where it does not, it SHALL answer `{"moved":true}` and commit nothing. A commit that the store refuses SHALL be answered by one `error` line with the store's words.
-
-#### Scenario: Committed, then moved
-
-- **WHEN** a client asks to commit a place's launch at the base of no place, and then asks the same commit again
-- **THEN** the first is answered `committed`, the second `moved`, and the store holds the place once
-
-#### Scenario: An event its schema refuses
-
-- **WHEN** a client asks to commit a `QuestionAsked` whose words are longer than its schema allows
-- **THEN** flume host answers an `error` naming `v1.QuestionAsked`, and the store holds nothing of it
+- **WHEN** the end-to-end test `with_no_flume_host_the_stop_leaves_no_process` runs `flume hook stop` in an agent that flume started, where nothing answers on flume host's socket
+- **THEN** it exits 0, its error stream names the socket and the service manager, it leaves no process, and the place's held state is as it was
 
 ### Requirement: A client that closes after its hello asked nothing
 
@@ -91,13 +80,13 @@ flume host SHALL take a connection whose client closes after the hello as a reac
 
 #### Scenario: A reach
 
-- **WHEN** a client says its hello to flume host and closes the connection
-- **THEN** flume host answers its hello, writes no line of its own, and goes on serving
+- **WHEN** the unit test `a_reach_is_said_nothing_of` says a hello to flume host's socket, served in the kit, and closes the connection
+- **THEN** flume host answers its hello, says no line of its own, and still answers the next client
 
 ## REMOVED Requirements
 
 ### Requirement: flume host answers a store ask
 
-**Reason**: The `read` ask gives flume's store as it stands, and flume host no longer brings the store into line before it answers. flume host does not run without its store open.
+**Reason**: The `read` ask reads flume's store in its place, as the one ask of flume host's socket that reads the store.
 
 **Migration**: `flume store` asks `read`. A client that asked `{"ask":"store"}` asks `{"ask":"read"}`.

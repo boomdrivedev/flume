@@ -4,28 +4,30 @@
 
 See proposal.md for why. The code on main stands so:
 
-- Every act writes a place's held state through `Engine::create`, `Engine::update` and `Engine::remove_held` (`crates/flume-core/src/held.rs`), in whichever process asked. Each command builds the core in its own process (`profiles::core`, through `commands::run_built`).
+- Every act writes a place's held state in whichever process asked. Each command builds the core in its own process, through the build that `commands::run_built` hands it, which `main` makes from `profiles::core`. A command builds the core only once it needs it.
 - flume host alone opens flume's store, `flume_local`, through flume's own LiveStore profile (`crates/flume/src/profiles/drive/livestore.rs`). That profile makes the folder, takes `leader.lock`, keeps `client-id`, runs one task with an inbox that owns LiveStore's store, waits on its own for the leader to take a commit, and drops the lock as soon as the session shuts, before LiveStore lets its databases go.
-- flume host brings the store into line with the held state: at its start, after each watch's settle, at each event in flume's state folder and at each `store` ask (`resident::lead`, `DriveLead`, `Engine::keep_drive`). The events are made by `events_between`, from `facts_of_held` of each document and the store's `places`.
-- No command reaches flume host before it acts. `flume status` and `flume store` ask flume host and are refused where none answers. A hook's Stop asks flume host to settle.
+- flume host leads the store (`resident::lead`, `DriveLead`, `Engine::keep_drive`): it opens the store where it is not open, and brings it into line with the held state at its start, after each watch's settle, at each event in flume's state folder and at each `store` ask, one run at a time.
+- flume host runs on a runtime of one thread, with a tracker and a token of its own, and its core's calls on `spawn_blocking`.
+- No command reaches flume host before it acts. `flume status` and `flume store` ask flume host and are refused where none answers.
 - The binary's tests start flume host with a test setup of their own (`crates/flume/tests/common/resident.rs`): a spawned child, a poll of its socket every 20 ms, a wait for its first settle, and a SIGTERM with its own wait. They start it only for a command that asks status or the store.
-- weir-resident at `434304cb` gives a tool's store (`store::open`, `OpenStore`), the tasks (`tasks::Tasks`, `tasks::runtime`), the child call (`children`) and the kit (`kit::run`, `Kit::serve`, `Kit::store`). It gives no start of a resident.
+- weir-resident at `434304cb` gives a tool's store (`store::open`, `OpenStore`), the tasks (`tasks::Tasks`, `tasks::runtime`), the child call (`children`) and the kit (`kit::run`, `Kit::serve`). It gives no start or reach of a resident.
 
-The claims this design rests on: `one-resident-per-tool`, `reads-go-through-the-resident`, `a-residents-core-stays-synchronous-behind-a-tokio-edge`, `one-weir-crate-holds-the-residents-skeleton-and-its-child-ownership`, `residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`, `each-tool-keeps-its-own-store-for-each-drive`, `the-service-manager-starts-each-resident`, `a-tool-opens-its-store-for-a-drive-through-weir-resident`, `a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate`, `the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock`, `a-place-document-is-written-whole-by-compare-and-set`, `each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`, `a-tool-has-no-mode-that-only-its-tests-use` and `logic-is-tested-as-units-and-few-tests-run-the-binary`.
+The claims this design rests on: `one-resident-per-tool`, `reads-go-through-the-resident`, `a-residents-core-stays-synchronous-behind-a-tokio-edge`, `one-weir-crate-holds-the-residents-skeleton-and-its-child-ownership`, `residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop`, `each-tool-keeps-its-own-store-for-each-drive`, `a-tool-opens-its-store-for-a-drive-through-weir-resident`, `flume-host-brings-flumes-store-into-line-with-the-held-state`, `flume-host-serves-status-and-its-subscription-on-its-socket`, `each-command-of-flume-asks-flume-host`, `the-service-manager-starts-each-resident`, `clients-never-fetch-or-start-a-tool`, `a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate`, `the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock`, `weir-residents-kit-makes-a-unit-test-the-easy-test`, `each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`, `a-tool-has-no-mode-that-only-its-tests-use` and `logic-is-tested-as-units-and-few-tests-run-the-binary`.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- One way into flume's store: flume host's process, which opens it through weir-resident. Every other process reads and commits through flume host's socket.
-- Each write of a place commits that place's events at the time it writes, at the base its writer read.
-- flume host's store, tasks and runtime, and the tests' start of flume host, rest on weir-resident.
+- flume host's store, its runtime and its tasks rest on weir-resident, and flume keeps no opening of its own.
+- Every command that builds the core has reached flume host first, so the next change can have each act commit its own event through flume host.
+- The tests start flume host through weir-resident's kit.
 
 **Non-Goals:**
 
+- No command commits to the store. flume host's lead of the store stays as it is. The commit ask comes with the next change, where each act commits its own event.
 - No new event, and no change to an event, a table or a materializer.
-- No start of flume host by a command, and no wait for one. A start on a bare install comes from weir-resident, in a change of weir's.
-- The held state stays the record that flume reads a place from. Reading a place from the store is the next change's.
+- No start of flume host by a command, and no wait for one.
+- The held state stays the record that flume reads a place from.
 - No move of `flume wait`'s or the core's other waits to the edge.
 - No move of the merge queue's resident's start in the tests. sluice moves its own.
 
@@ -33,80 +35,62 @@ The claims this design rests on: `one-resident-per-tool`, `reads-go-through-the-
 
 ### 1. flume host opens the store through weir-resident
 
-flume pins every weir crate at `434304cb`, adds `weir-resident`, and takes LiveStore's crates at weir's source and revision, `afterthought/livestore-contrib` at `fc59ceea`, with `livestore-sync-cf` as weir-resident needs. `weir-resident`'s `kit` feature is in flume's dev-dependencies alone.
+flume pins every weir crate at `434304cb`, adds `weir-resident`, and takes LiveStore's crates at weir's source and revision, `afterthought/livestore-contrib` at `fc59ceea`, with `livestore-sync-cf` as weir-resident needs. `weir-resident`'s `kit` feature is in flume's dev-dependencies alone. The generated Rust of flume's events and of flume host's socket is written again by weir's generator at the new revision, where it differs.
 
-`profiles::drive_store(state, tasks)` opens the store as `weir_resident::store::Opening::new(state, "flume", "local", schema())` with no attachment, on flume host's tracker under a child of its token. weir-resident names it `flume_local` and keeps it in `stores/flume_local/`, with `leader.lock` and `client-id` there, so a host's store opens as it stands. `LiveStoreDrive` holds the `OpenStore` and the runtime's handle. Its reads run `query_raw` on the open store's LiveStore store, as today. Its commit holds each event to its schema, then runs `OpenStore::commit` with `Handle::block_on`, from a thread of the blocking pool, where the core runs.
+`profiles::drive_store(state, tasks)` opens the store as `weir_resident::store::Opening::new(state, "flume", "local", schema())` with no attachment, on the tracker of the `Tasks` it is given and under a child of their token. weir-resident names it `flume_local` and keeps it in `stores/flume_local/`, with `leader.lock` and `client-id` there, so a host's store opens as it stands. `LiveStoreDrive` holds the `OpenStore` and the runtime's handle. Its reads run on the open store's LiveStore store, and answer that the store is shut once its end ran. Its commit holds each event to its schema, as today, then runs `OpenStore::commit` with `Handle::block_on`. It runs on a thread of the blocking pool, where the core runs `keep_drive`.
 
-What leaves `livestore.rs`: `open`, `close`, `take_lock`, `client_id`, `own`, `Ask`, its `commit` wait and the constants `LEADER_LOCK`, `CLIENT_ID`, `SESSION` and `TAKEN_WITHIN`. The race goes with them: flume let the store's lock go once the session shut, and weir-resident lets it go only once LiveStore let the databases go. The tables, the materializers and the reads stay.
+What leaves `livestore.rs`: `open`, `close`, `take_lock`, `client_id`, `own`, `Ask`, its own commit wait and the constants `LEADER_LOCK`, `CLIENT_ID`, `SESSION` and `TAKEN_WITHIN`. The race goes with them: flume let the store's lock go once the session shut, and weir-resident lets it go only once LiveStore let the databases go. The tables, the materializers and the reads stay. The watch of flume's state folder still passes over `stores/`.
 
 Not taken: keep flume's task and inbox in front of the `OpenStore`. weir-resident's open store already owns the store's end on the tracker, and an inbox would only move each call to one more task.
 
-### 2. flume host runs on weir-resident's tasks
+### 2. flume host runs on weir-resident's tasks, and its lead stays
 
-`resident::host` builds its runtime with `weir_resident::tasks::runtime(512)`, tokio's own bound of the blocking pool, and holds one `Tasks`. The store, the socket's server, the watch of the state folder and the merge queue's subscription run on it. Each core call, a watch's settle, a status read and a store call, runs through `Tasks::core`. SIGTERM and SIGINT cancel the token, and `Tasks::stop` waits on every task, the store's end among them (`the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock`, `a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate`).
+`resident::host` builds its runtime with `weir_resident::tasks::runtime(512)`, tokio's own bound of the blocking pool, and holds one `Tasks`. Every task of flume host runs on it: the lead of the store, the socket's server and each connection, the watch's run and the merge queue's subscription. Each core call runs through `Tasks::core`: a watch's settle, a status read, a run of the lead and its read of the store's document. SIGTERM and SIGINT cancel the token, and `Tasks::stop` waits on every task, the store's end among them (`a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate`, `the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock`).
 
-flume host takes `host.lock`, writes its process id in it, opens the store, and only then binds its socket. A store that does not open refuses flume host's start, naming the folder, and the service manager starts it again. `DriveLead`, `Keeps`, `lead`, `keep_once` and `StoreAsk` leave `resident.rs`. The watch of flume's state folder stays, and moves only the status subscriptions.
+The lead stays as it is (`flume-host-brings-flumes-store-into-line-with-the-held-state`). `DriveLead` opens the store through `profiles::drive_store` where it is not open, and brings it into line at flume host's start, after each settle, at each event in flume's state folder and at each `read` ask, one run at a time. A store that does not open is said once and opened again at the next run, and flume host serves status meanwhile.
+
+flume host writes its process id in `host.lock` once it holds the lock, so a stop call can name flume host's process by its state folder alone.
 
 Not taken: keep flume host's runtime of one thread. weir-resident's runtime is the one that a resident's `main` builds, and the kit's tests pause its clock.
 
-### 3. The drive store seam commits a place at a base
+### 3. A command reaches flume host before it builds the core
 
-`DriveStore` gains `place(id) -> Result<Option<PlaceFacts>, String>`, and its commit becomes `commit(place, base: Option<&PlaceFacts>, events) -> Result<Committed, String>`, where `Committed` is `Taken` or `Moved`. A profile takes the commit only where it holds `base` of the place now, whole, as `PlaceFacts` compares it. It reads, compares and commits as one turn: `LiveStoreDrive` under a `Mutex` held across the three, `FakeDriveStore` under its own lock. So two processes that read one base commit once, and a commit made at an older base never takes the store back.
+`served::reach` says the hello on flume host's socket, reads its answer and closes, with the client that `served` has and the socket's own 60 seconds. Where nothing answers, it is refused with the words `flume status` gives, naming the socket and the host's service manager.
 
-Not taken: flume host drops each event that changes nothing that the store holds. A commit made at an older base still changes something, and would take the store back past a newer commit. Not taken: a version column for each place. It changes the tables, which this change keeps.
+`commands::run_built`, the binary's entry, hands every command but `flume host` a build that reaches flume host and only then builds the core. A command builds the core only once it needs it, so every command that acts on a place reaches flume host before it acts, and one that is refused writes nothing and starts nothing. `flume status`, `flume store` and the help build no core and reach nothing more than they ask. `flume host` takes the build as it is given, since it is flume host. `main`'s build stays `profiles::core`, and the stand-in flume of the tests goes through `run_built` too, so it reaches flume host as flume does (`a-tool-has-no-mode-that-only-its-tests-use`).
 
-### 4. Each write commits its place's events
+A hook takes the same build. The hook's arm says a refused reach on the process's error stream, once. Each hook already takes a build that fails as one that acts on nothing and answers nothing, so the hook exits 0 (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`).
 
-`Engine::new` takes the drive store. After `create`, `update` or `remove_held` writes, the engine runs `keep_place(id)` for the place's id in the store, read from the state before the write for a removal:
+`commands::run`, which a test calls in-process with a core built over the fakes, hands its build on as it is.
 
-1. Read the store's place, the base, through the seam.
-2. Read every document of the held state that names the id, and follow the one furthest on (`held_places`).
-3. Make the events between the two with `events_between`, as today, for that one place. Where none differ, stop.
-4. Commit them at the base. Where the answer is moved, go back to the first step, up to 32 times, as `update` reads again.
+Not taken: reach in `profiles::core`. flume host builds its own core through the same function, and would reach its own socket. Not taken: a command that acts on the held state alone where no flume host answers. It leaves a host where commands act while flume host is down, which the next change cannot build on. Not taken: a start of flume host by a command. It is a child start and a wait of flume's own, which weir-resident does not yet give.
 
-A refusal, or a place still moved after 32 reads, is said through the engine's `said` function, naming the place and the words, and the write stands. `Engine::with_said` sets it. Its default writes to the host's log. A command sets the process's error stream, and flume host its own lines. The place's next write commits what the store still lacks, since its events are made from what differs. `keep_drive` and `Kept` leave the core.
+### 4. flume host's socket answers `read`
 
-Not taken: the command commits once, at the end of its act. It would commit what other processes wrote meanwhile, which is the compare step again, and it would lose the writes of an act that fails part way. Not taken: a `keep` ask, in which flume host reads the place's document and makes the events itself. The next change commits each act's own event through the commit ask, so the ask must carry events.
+`served::Ask` gains `Read` and loses `Store`, and the trait `Stores` becomes `Drives`. `Read` is answered as the store ask is today: once a run of the lead is done, one `{"document": {"store", "places"}}` line, or an `error` line where the store is not open. `flume store` asks `read`. `PROTOCOL` moves to 2, since an ask changed its name. A client that closes after its hello asked nothing, so flume host says nothing of it.
 
-### 5. A command reaches flume host through the drive store seam
+Not taken: a `read` that names one place. No command reads a place of the store in this change. The act that first reads one, in the next change, adds it.
 
-A new profile of the seam, `HostDrive` in `crates/flume/src/profiles/drive/host.rs`, reaches flume host's socket with the client that `served` has: one connection for each ask, its hello and then the ask, each bounded by the socket's own 60 seconds. `HostDrive::reach` says the hello and closes. A flume host that does not answer, or that speaks another protocol, refuses the reach, naming the socket and the host's service manager, or both versions. `places` and `place` ask `read`, and `commit` asks `commit`.
+### 5. The tests take the kit
 
-`profiles::core` reaches flume host before it builds anything else, so a command that builds the core is refused before it acts, and writes, commits and starts nothing (`each-command-of-flume-asks-flume-host`, `the-service-manager-starts-each-resident`). `flume status` and `flume store` keep their own asks and build no core. A hook that needs the core and is refused acts on nothing, says the refusal on its error stream and exits 0, as every hook does (`each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up`). flume host's own core is built over its `LiveStoreDrive`. `core_over` and `core_with` take the drive store, so a test passes a fake.
+The units that run tokio and that this change touches run through `weir_resident::kit::run`: the LiveStore profile's tests over flume's opening in the kit's state folder on the kit's tasks, and the socket's `read` and reach over a stand-in for the lead. The resident's tests of its run and its lead keep their own paused clock. The core's and the conformance suite's tests do not change.
 
-Not taken: a command that acts on the held state alone where no flume host answers, which flume host would bring into line later. That is the compare step again, and two paths. Not taken: a start of flume host by a command. It is a child start and a wait of flume's own, which weir-resident does not yet give.
+One helper in `crates/flume/tests/common/` serves flume host through the kit for a test's host. It runs `kit::run` on a thread of its own, with the limit that the test gives. In it, `Kit::serve` starts `flume host --every 1h` with the test's environment, and the stop call sends SIGTERM to the process id that `host.lock` holds. The helper reads flume host's error stream until its line that it serves on its socket, then a task of the kit copies the rest to the host's log. Its drop ends the kit, which runs the stop call and ends what it started. Each harness serves flume host through it before its first command, shared as today by the tests that share a host: commands.rs's `Host`, the walkthroughs' `Walk`, telemetry, the hooks' and herdr's. A harness made for a test with no flume host serves none.
 
-This departs from the accepted `the-service-manager-starts-each-resident`, under which the first command starts a resident on a bare install. Here a command on a bare install refuses, as it does where the service manager keeps flume host. The planner ruled so on 2026-12-02: "A command that finds no flume host refuses before it acts, as flume status does now, and names the socket and the service manager." It departs too from the person's words of 2026-12-01 in the proposed `each-command-of-flume-asks-flume-host`, that a command on a bare install starts flume host. The person decides both claims.
+From `tests/common/resident.rs`, flume host's start, its socket poll, its wait for the first settle, `asks_status` and the flume host half of `shared` leave. It keeps the merge queue's resident's start.
 
-### 6. flume host's socket answers `read` and `commit`
-
-`served::Ask` gains `Read { place: Option<String> }` and `Commit { place, base, events }`, and loses `Store`. `Read` answers `{"document": {"store", "places"}}` with every place, or the one place, or none. `Commit` answers `{"committed": true}`, or `{"moved": true}`, or an `error` line with the store's words. Each runs through `Tasks::core` on flume host's drive store. The trait `Stores` becomes `Drives`, with the two calls. A client that closes after its hello asked nothing, so flume host says nothing of it. `PROTOCOL` moves to 2, since the asks changed, and `flume store` asks `read`.
-
-### 7. The tests take the kit
-
-The units that run tokio run through `weir_resident::kit::run`: the LiveStore profile's tests over flume's opening in the kit's state folder on the kit's tasks, the socket's `read` and `commit` over the fake drive store, and the drive store scenarios over `HostDrive` served in the kit. The core's and the conformance suite's tests stay synchronous over the fakes.
-
-Each test that runs the binary and acts serves flume host through `Kit::serve` before its first command. The start call is `flume host --every 1h` with the test's environment. The stop call sends SIGTERM to the process id that `host.lock` holds. The test reads flume host's error stream until its line that it serves on its socket, then a task of the kit keeps that stream in the test's log. A test's synchronous body runs on the kit's blocking pool through `Tasks::core`. The common helper does this once for each harness: commands.rs's scratch host, the walkthroughs' `Walk`, telemetry, the hooks' and the kinds' tests, the stand-in's and the terminals'. From `tests/common/resident.rs`, flume host's start, its socket poll, its wait for the first settle and `asks_status` leave. It keeps the merge queue's resident's start.
-
-The end-to-end tests that this change adds are two: a launch where nothing answers on flume host's socket, refused with no place made; and a launch whose flume host the kit serves, its place in `flume store`. The walkthrough `a_fixs_store_agrees_with_status_as_it_lands` keeps holding the store and status alike at each step.
-
-### 8. The claims
-
-This design proposes two claims to Boom, in one batch:
-
-- A new version of `each-command-of-flume-asks-flume-host`, the planner's ruling on a command that finds no flume host: a command reaches flume host before it acts, and reaches the store only through flume host's socket. Where no flume host answers, it refuses, and a hook acts on nothing and exits 0.
-- A new decision, `a-write-commits-its-places-events-through-flume-host-at-the-base-it-read`: the seam's commit at a base, and each write's commit of its place's events. It changes the proposed `flume-host-brings-flumes-store-into-line-with-the-held-state`, and names the new version above as its cause.
+The end-to-end test that this change adds is `a_launch_with_no_flume_host_is_refused_before_it_acts`. `with_no_flume_host_the_stop_leaves_no_process` also holds the hook's refusal on its error stream. `store_asks_flume_host` and the walkthrough `a_fixs_store_agrees_with_status_as_it_lands` hold the store as flume host leads it.
 
 ## Risks / Trade-offs
 
-- [A host whose service manager does not run flume host can act no more.] → The nix modules run flume host on each host that installs flume. The refusal names the socket and the service manager. A start on a bare install comes from weir-resident.
-- [Each write now asks flume host twice, a read and a commit, and reads every document of the held state.] → A host holds tens of places, and a socket's ask takes a millisecond. The next change reads the place from the store and drops the document read.
-- [A commit refused after its write leaves the store behind that place until its next write.] → The process says it, naming the place. A place whose last write's commit was refused is moved once, by hand, by an agent.
-- [A test's body on the blocking pool blocks a thread of the kit's runtime.] → The kit's runtime of one thread runs flume host's error stream and the stop call while the body runs on the pool.
-- [Size.] → About 1,550 lines are added and 1,450 removed, Cargo.lock aside. The removals are flume's own store opening and its lead of the store with their tests, near 700, and the tests' own start of flume host, near 200. The additions are near 600 of code and 950 of tests, of which near 350 move the binary's tests onto the kit.
+- [On a bare install, a command now refuses where `the-service-manager-starts-each-resident` and the person's ruling in `each-command-of-flume-asks-flume-host` have the first command start flume host.] → This is a gap, not a rule. weir's skeleton design left the start or the reach of a resident to a change of its own, and flume adds no start of its own meanwhile. The nix modules run flume host on each host that installs flume, and the refusal names the socket and the service manager. The gap closes when weir-resident gives the start or the reach, and flume takes it.
+- [The lead still compares the held state with the store, so a fact that a command writes reaches the store only at flume host's next run.] → Each event in flume's state folder runs the lead, and each `read` runs it first. The next change replaces the lead with each act's own event.
+- [A test's flume host runs on a kit of its own thread, beside a test body that blocks.] → The kit's runtime runs flume host's error stream and the stop call, and the test body never runs on it.
+- [A store that LiveStore at the new revision cannot open as it stands.] → flume host says so and serves status. An agent removes `stores/flume_local/` once, by hand, and the lead commits every place again from the held state.
+- [Size.] → Near 1,300 changed lines, tests included, Cargo.lock and the generated Rust aside: about 700 added and 600 removed. The removals are flume's own opening of the store and its tests, near 300, and the tests' own start of flume host, near 150.
 
 ## Migration Plan
 
 1. Land the change. flume host's service restarts on the new package and opens `flume_local` through weir-resident, with its folder, lock and client id as they stand.
-2. No code moves a live place. Where a live place's store lags its held state, an agent moves it once, by hand.
+2. No code moves a live place. Where a host's store does not open, an agent removes its folder once, by hand, and flume host's lead fills it again.
 3. Rollback is the revert of the change. The store's folder and its events stay as they were.
