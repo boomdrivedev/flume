@@ -128,14 +128,28 @@ flume host's lead SHALL read the moves with no answer, and do each one at a time
 - **WHEN** the unit test `a_move_the_store_holds_wakes_the_lead` starts flume host's lead in weir-resident's kit over an open store holding a place whose code stage was read lost, and commits a `MoveMade` `drop` of its question to the open store as its sync would bring it, with no settle asked
 - **THEN** the store holds the move answered done, and the place ended `dropped`
 
-### Requirement: An answer the store refuses is committed again
+### Requirement: A move done is answered done after a restart
 
-Where the store refuses a move's answer, flume host SHALL say so in a line, keep the answer, commit it again before it does any other move, and do no move whose answer it keeps.
+Each act that a move runs SHALL record the move's id in the place's held state, in the write by which it first changes the place once past each refusal it makes before acting. flume host SHALL answer a move that the held state records done, done, with no act run again. It SHALL let go of the record of a move whose act refused before it commits the move's answer, and of each move whose answer the store holds. The tidy SHALL keep a place's document while it records a move done.
+
+#### Scenario: A restart before the answer
+
+- **WHEN** flume host does a member's `retry` of a lost code stage over the fakes while the store refuses each `MoveAnswered`, and a core built afresh over the same held state and a store that takes it reads the moves again
+- **THEN** the move is answered done, the code stage has one run started since the move, and the held state records the move no longer
+
+#### Scenario: A drop's record outlives its tidy
+
+- **WHEN** flume host does a member's `drop` of a place whose code stage was read lost over the fakes while the store refuses each `MoveAnswered`
+- **THEN** the place's worktree is removed and its document stands, recording the move; and once the store takes the answer and the moves are read again, the move is answered done, and the settle after it removes the document
+
+### Requirement: An answer the store refuses is answered again
+
+Where the store refuses a move's answer, flume host SHALL say so in a line, and SHALL answer the move again at its next run.
 
 #### Scenario: A refused answer
 
 - **WHEN** the unit test `a_refused_answer_is_committed_again` has flume host's lead do a member's `retry` of a lost code stage while its store refuses each `MoveAnswered`, and then run again once the store takes it
-- **THEN** the first run says the refusal in a line, the second commits the kept answer done, and the code stage has one run started since the move
+- **THEN** the first run says the refusal in a line, the second commits the answer done, and the code stage has one run started since the move
 
 ### Requirement: A member's answer reaches a stop-short through flume host
 

@@ -11,7 +11,7 @@ On 2026-12-03 the person chose to re-aim the cloud: its page shows each flume pl
 - flume host's lead commits each question's moves as they change, and asks again with no move each question whose wait moved on.
 - A new event, `MoveMade`, holds a member's move: `id`, `place`, `lease`, `question`, `move`, `words`, `by` and `made_at`. It needs `boomdrive.rail.answer`. `words` is 1 to 8,000 characters for `answer` and `hold`, and null for `retry` and `drop`.
 - A new event, `MoveAnswered`, holds flume's answer to a move: `id`, `place`, `lease`, `done`, `words`, `host` and `at`. It needs `boomdrive.host.report`.
-- flume host learns each `MoveMade` that its store holds with no answer, through LiveStore's reactive query of them and weir-resident's wait. It does each move once, by its id, through the act that its own command runs: `answer` as `flume retry --answers` or `flume answer`, `retry` as `flume retry`, `hold` as `flume hold --waiting`, and `drop` as `flume drop`. It does a move only while its question takes it, and answers a move that its question no longer takes not done, with the reason. It commits `MoveAnswered` once.
+- flume host learns each `MoveMade` that its store holds with no answer, through LiveStore's reactive query of them and weir-resident's wait. It does each move once, by its id, through the act that its own command runs: `answer` as `flume retry --answers` or `flume answer`, `retry` as `flume retry`, `hold` as `flume hold --waiting`, and `drop` as `flume drop`. It does a move only while its question takes it, and answers a move that its question no longer takes not done, with the reason. Each act records the move's id in the place's held state, in the write that records what it did, so a move done is answered done after a restart too. It commits `MoveAnswered` once.
 - A member's answer reaches `QuestionAnswered` with the member in `by`.
 - The store's guard takes a move's answer once, refuses an answer of a move that the store does not hold, and holds each question to one id.
 - The drive store seam gives each move with no answer.
@@ -32,7 +32,8 @@ On 2026-12-03 the person chose to re-aim the cloud: its page shows each flume pl
 ## Impact
 
 - `crates/flume-events/schema/v1/`: `QuestionAsked` changed; `MoveMade` and `MoveAnswered` added; `shared.schema.json` gains `question_id`, `move_id` and `move`. The generated Rust, `event.rs`, `schema.rs`, `places.rs` and the crate's tests with them.
-- `crates/flume-core/`: `drive.rs` (each wait's question, its id and its moves), a new module for the moves, `line.rs` (the word for a wait, shared), and its tests.
+- `crates/flume-core/`: `drive.rs` (each wait's question, its id and its moves), a new module for the moves, the acts that a move runs (`acts.rs` and the answers' paths, each recording the move's id), `tidy.rs` (a document that records a move done is kept), `line.rs` (the word for a wait, shared), and its tests.
+- `crates/flume-seams/src/held.rs`: a place's document holds `done_moves`, the ids of the moves that its acts did and whose answers the store does not yet hold.
 - `crates/flume-seams/src/drive.rs`, `crates/flume-fakes/src/drive.rs`, and `crates/flume-conformance/` (the drive store's seam and engine scenarios, the moves' engine scenarios, `facts_of_status` and `agreeing`).
 - `crates/flume/`: `profiles/drive/livestore.rs` (tables, materializers, the moves with no answer and their wait), `resident.rs` (the lead does the moves), and the tests.
 - The site's `reference/state.md`.

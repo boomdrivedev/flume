@@ -119,14 +119,14 @@ The profile also gives a wait on the same rows: `LiveStoreDrive::follow_moves`, 
 
 ### flume host does each move through flume's own act
 
-`Engine::answer_moves`, in a new module of the core, reads the moves with no answer and does each, one at a time, in order of its id. For each move it reads:
+`Engine::answer_moves`, in a new module of the core, reads the moves with no answer and does each, one at a time, in order of its id. For each move it reads first its record in the held state, as the next decision says, and then:
 
 1. The place. Where the store does not hold it, or holds it ended, the move is answered not done: no such place is in flume's store, or the place's work is over. Where the store holds it live and this host holds no document of it, the move is left unanswered for the host that holds it.
 2. The question. The store's place gives the question by the move's `question` id, and so its key. Where the store holds no such question, the move is answered not done, naming the id. The core then reads the question's moves again from the held state, by the rule above.
 3. The words. `answer` and `hold` need words, and `retry` and `drop` take none. A move whose words do not fit it is answered not done, naming the move and what it takes.
 4. The move. A move that the question takes no longer is answered not done, naming the move and the moves the question takes now, or that it takes none.
 
-Then flume host does the act that its own command runs:
+Then flume host does the act that its own command runs, with the move's id for its record:
 
 | Move | Act | As the command |
 |---|---|---|
@@ -147,11 +147,36 @@ Not taken:
 - The answer and the question's events in one batch. A refusal of the question's events would hold back the answer of an act already done.
 - The answer before the act. A move answered done whose act then failed would say what flume did not do.
 
+### A move done is recorded with its act, in the held state
+
+Each act that a move runs takes the move's id and writes it in the place's document, in `done_moves`, in the write by which it first changes the place, once past each refusal that it makes before it acts:
+
+| Move | The write that records it |
+|---|---|
+| `answer`, a stop-short, and `retry` | the write that records the answer on its stop-short and ends the holds that a retry ends, or, where an agent kept open or hibernated carries the answer, the write that records the answer there |
+| `answer`, a decision | the write that records the decision's answer |
+| `hold` | the write that puts the hold on the waiting move |
+| `drop` | the write that makes the place's work over |
+
+So a document that records a move's id holds what the move did, in one compare-and-set write (`a-place-document-is-written-whole-by-compare-and-set`). A command names no move, and its act records none.
+
+`Engine::answer_moves` reads the record before anything else of a move: a move that a document of this host records done is answered done, whatever its question takes now, and no act runs again. Where an act refuses after it wrote the record, as a retry whose start the terminal refuses, the core lets go of the record before it commits the move's answer, so the answer and the record say one thing. At each run, the core lets go of each record whose move the store holds answered.
+
+The tidy keeps a place's document while it records a move done. It does the rest of the tidy, and a settle after the record goes removes the document. So the record of a drop outlives the tidy that the drop itself runs.
+
+So a restart between a done act and its answer's commit, or a store that refused the answer, answers the move done at the lead's next run, and no act runs twice. The lead keeps no answer in memory: a move answered not done, whose answer the store refused, is read again at the next run, and is done only while its question takes it. This is the new version `f2bc8bf3231f` of `flume-host-does-a-members-move-once-while-its-question-takes-it`.
+
+Not taken:
+
+- The answer kept in the lead's memory alone. A restart loses it. The move then reads unanswered, its question takes it no longer, and it is answered not done, though it was done.
+- The record written by the core once the act answered. A restart between the act's write and the record's write loses it, as the memory does.
+- The record in a document of the host's own. It is not the act's own write, so it says that the move was about to be done, or that it was, and never both with the act.
+
 ### The lead does the moves at each of its runs and at each wake of its wait
 
-`resident::lead` holds the wait on the moves with no answer, which `DriveLead` takes from the profile when it opens the store. Its loop wakes at that wait too, beside `changed` and the `read` asks. Each run of `keep_once` opens the store where it is not open, commits each answer that it keeps, does the moves with no answer through `Tasks::core`, and then brings the store into line. So the moves run at flume host's start, at each move that the store brings, and at each other run of the lead, one run at a time.
+`resident::lead` holds the wait on the moves with no answer, which `DriveLead` takes from the profile when it opens the store. Its loop wakes at that wait too, beside `changed` and the `read` asks. Each run of `keep_once` opens the store where it is not open, does the moves with no answer through `Tasks::core`, and then brings the store into line. So the moves run at flume host's start, at each move that the store brings, and at each other run of the lead, one run at a time.
 
-Where the store refuses a move's answer, the lead says so in a line, keeps the answer, and commits it again at its next run, before it does any move. It does no move whose answer it keeps, so a refused answer never runs its act twice.
+Where the store refuses a move's answer, the lead says so in a line, and its next run answers the move again: one done from its record in the held state, with no act run again.
 
 Not taken:
 
@@ -168,13 +193,14 @@ The schema, the fold and the guard are units of `flume-events`. The questions of
 
 ## Risks / Trade-offs
 
-- [flume host ends between a move's act and its answer.] → At its next start the move is read again, and its question takes it no longer, so the act does not run twice. The move is then answered not done, and the question's moves and the place's runs show what was done.
+- [flume host ends between a move's act and its answer.] → At its next start the move is read again, and its record in the held state answers it done, with no act run again.
+- [A dropped place's document stays while it records a move done.] → The record goes at the lead's next run once the store holds the move's answer, and the settle after it removes the document.
 - [A move whose place the store holds live and no host holds stays unanswered, and the page shows it on its way.] → Only a place whose document went from every host while the store holds it live is so. Its `PlaceEnded`, once read, closes its questions.
 - [Two waits of one stage for one reason, read in one second, are one question.] → The second reopens the first with its moves, under the same id. A move made on the first is answered already.
 - [The cloud's store object takes a `retry` with words, which the schema cannot refuse.] → flume host answers it not done, naming why, and the page commits only what the question offers.
 - [Each run of the lead reads the moves with no answer.] → It is one query of an indexed table, local to the host.
 - [A move's act runs on the lead's run, so a `read` ask waits while a retry opens an agent.] → The terminal seam bounds each of its calls, and a member's move is a person's act, seldom more than one at a time.
-- [Size.] → Near 2,300 changed lines in `crates/` and `site/`, tests included, the generated Rust aside: the schema, the fold and the guard near 450; each wait's question, its id and its moves near 300; the profile's tables, its moves with no answer and its wait near 250; the moves done through the acts near 300; the lead near 150; the engine and seam scenarios near 600; the profile's and the lead's units and the end-to-end test near 250.
+- [Size.] → Near 2,300 changed lines in `crates/` and `site/`, tests included, the generated Rust aside: the schema, the fold and the guard near 450; each wait's question, its id and its moves near 300; the profile's tables, its moves with no answer and its wait near 250; the moves done through the acts and their record in the held state near 400; the lead near 150; the engine and seam scenarios near 600; the profile's and the lead's units and the end-to-end test near 250.
 
 ## Migration Plan
 
@@ -188,7 +214,7 @@ The schema, the fold and the guard are units of `flume-events`. The questions of
 | Claim | Version | What it is |
 |---|---|---|
 | `each-wait-of-a-place-on-its-caller-is-one-question` | `082e3a2197d9` | New decision, binding flume: each move a place waits on its caller for is one question, a stall and a lost agent among them, keyed and named once. |
-| `flume-host-does-a-members-move-once-while-its-question-takes-it` | `3637c2e5b4c4` | New invariant, binding flume: flume host does a member's move once, through the act its own command runs, only while its question takes it, and answers it once. |
+| `flume-host-does-a-members-move-once-while-its-question-takes-it` | `f2bc8bf3231f` | New invariant, binding flume: flume host does a member's move once, through the act its own command runs, only while its question takes it, and answers it once, done where its act ran, after a restart too. |
 | `flumes-events-name-the-permissions-a-host-a-planner-and-an-operator-hold` | `a0309a1d1f29` | New version, binding boomdrive-cloud and flume: a member's move needs `boomdrive.rail.answer`, with the cloud's names of each permission. |
 
 Each names `a-members-move-on-a-places-question-is-an-event-in-flumes-store` as its cause.
