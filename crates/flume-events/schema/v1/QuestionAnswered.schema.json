@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The answer that flume took for a question: its words, who gave it and when.",
+  "description": "The answer that flume took for a question, by the question's id: its words, who gave it and when.",
   "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
@@ -13,9 +13,7 @@
       "$ref": "shared.schema.json#/$defs/lease"
     },
     "question": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 400
+      "$ref": "shared.schema.json#/$defs/question_id"
     },
     "words": {
       "type": "string",
@@ -34,7 +32,7 @@
     {
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
-      "question": "stage/code/1/ended-short",
+      "question": "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91",
       "words": "main, as the brief names it.",
       "by": "design",
       "at": "2026-11-30T09:30:00Z"
@@ -45,7 +43,7 @@
         "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
         "number": 1
       },
-      "question": "stages#1",
+      "question": "019ad3a6-ec80-7f02-8b5d-2c4e6a8b0d13",
       "words": "retry",
       "by": null,
       "at": "2026-11-30T09:31:00Z"

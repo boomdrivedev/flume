@@ -83,6 +83,7 @@ events! {
     StageEnded(v1::StageEnded),
     QuestionAsked(v1::QuestionAsked),
     QuestionAnswered(v1::QuestionAnswered),
+    QuestionMovesChanged(v1::QuestionMovesChanged),
     LaunchOffered(v1::LaunchOffered),
     LeaseTaken(v1::LeaseTaken),
     LiveControlAsked(v1::LiveControlAsked),
@@ -93,7 +94,7 @@ events! {
 
 impl Event {
     /// The id of the place the event names, for an event of a place, a
-    /// member's move and its answer among them; none
+    /// question's, a member's move and its answer among them; none
     /// for a run's end, which names its place only through its run, and
     /// for an offer, a lease or a live control.
     pub fn place(&self) -> Option<&str> {
@@ -103,6 +104,7 @@ impl Event {
             Event::StageStarted(event) => Some(&event.place),
             Event::QuestionAsked(event) => Some(&event.place),
             Event::QuestionAnswered(event) => Some(&event.place),
+            Event::QuestionMovesChanged(event) => Some(&event.place),
             Event::MoveMade(event) => Some(&event.place),
             Event::MoveAnswered(event) => Some(&event.place),
             Event::StageEnded(_)

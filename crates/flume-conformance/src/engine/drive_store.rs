@@ -71,7 +71,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_question_asked,
         },
         Scenario {
-            name: "drive store: a lost code stage retried by flume retry has its wait's question asked again under its id with no move",
+            name: "drive store: a lost code stage retried by flume retry has its wait's question take no move, by its id",
             cites: &["45", "49", "130"],
             run: a_wait_that_moved_on,
         },
@@ -334,10 +334,13 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
 
 /// The facts of a place that status and the store hold alike: every fact
 /// but its times, its runs' ids, and its questions' ids and moves, which
-/// status does not give; and no question of a wait that moved on, which
-/// the store keeps with no move and status, which gives the move the place
-/// waits on now, does not
-/// (a-place-is-named-in-flumes-store-by-its-trace).
+/// status does not give; no stage and no words of a question answered,
+/// which the store keeps as the question was asked and status gives no
+/// more for a decision whose answer is applied; and no question of a wait
+/// that moved on, which the store keeps with no move and status, which
+/// gives the move the place waits on now, does not
+/// (a-place-is-named-in-flumes-store-by-its-trace,
+/// each-event-of-a-place-holds-its-own-facts).
 pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     let mut facts = facts.clone();
     facts
@@ -347,6 +350,10 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
         question.id.clear();
         question.asked_at.clear();
         question.moves.clear();
+        if question.answer.is_some() {
+            question.stage = None;
+            question.words = None;
+        }
     }
     facts.launch.launched_at.clear();
     if let Some(ended) = &mut facts.ended {
@@ -1705,13 +1712,13 @@ fn a_wait_that_moved_on(_: &()) -> Outcome {
     let committed = keep(&world)?;
     ensure_eq!(
         names(&committed),
-        vec!["v1.QuestionAsked"],
+        vec!["v1.QuestionMovesChanged"],
         "the events the lead committed once code started again"
     );
     ensure_eq!(
         questions(&world)?,
         vec![(key, question, vec![])],
-        "the wait's question, asked again under its id with no move"
+        "the wait's question, under its id, taking no move"
     );
     kept_and_agreeing(&world, "once code started again")
 }

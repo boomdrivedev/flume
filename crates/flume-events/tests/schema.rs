@@ -43,7 +43,7 @@ fn version_one_holds_each_event_with_its_permission() {
             .find(|event| event.name == name)
             .unwrap_or_else(|| panic!("version 1 holds no {name}"))
     };
-    let expected: [(&str, &str, &[&str]); 12] = [
+    let expected: [(&str, &str, &[&str]); 13] = [
         (
             "PlaceLaunched",
             "boomdrive.host.report",
@@ -64,7 +64,12 @@ fn version_one_holds_each_event_with_its_permission() {
         (
             "QuestionAnswered",
             "boomdrive.host.report",
-            &["place", "lease"],
+            &["place", "lease", "question"],
+        ),
+        (
+            "QuestionMovesChanged",
+            "boomdrive.host.report",
+            &["place", "lease", "question", "moves"],
         ),
         (
             "LaunchOffered",

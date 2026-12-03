@@ -500,65 +500,62 @@ pub fn held_places<'a>(
 
 /// The events that bring the store's places into line with the held
 /// state's, one list for each place that differs, in order of its id, each
-/// in an order the fold reads: for each place that both the store and the
-/// held state give, the event of each of its questions that differs. It
-/// makes no launch, no end, no run and no end of a run, which the acts
-/// that make them commit, and nothing for a place on one side only. Where
-/// nothing differs there are none
+/// in an order the fold reads, read at `at`: for each place that both the
+/// store and the held state give, the event of each of its questions that
+/// differs. It makes no launch, no end, no run and no end of a run, which
+/// the acts that make them commit, and nothing for a place on one side
+/// only. Where nothing differs there are none
 /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
 pub fn events_between(
     store: &[PlaceFacts],
     held: &BTreeMap<String, PlaceFacts>,
+    at: &str,
 ) -> Vec<Vec<Event>> {
     store
         .iter()
-        .filter_map(|stored| Some(facts_between(stored, held.get(&stored.id)?)))
+        .filter_map(|stored| Some(facts_between(stored, held.get(&stored.id)?, at)))
         .filter(|events| !events.is_empty())
         .collect()
 }
 
-/// The event of each question of `to`, its moves and its answer, that
-/// `from`, the same place, differs in, each named with the lease the store
-/// holds the place under: a question the store holds asked under the id
-/// and the time the store holds for its key, and made only for a key the
-/// store lacks; and each question the store holds with a move that `to`
-/// gives no longer, its wait moved on, asked again with no move
+/// The events of the questions of `to` that `from`, the same place, lacks,
+/// each named with the lease the store holds the place under and each
+/// holding only its own facts: `QuestionAsked` once for each question the
+/// store lacks, with the moves it takes now; `QuestionAnswered` of each
+/// answer the store lacks, by the question's id; and, read at `at`,
+/// `QuestionMovesChanged` of each question whose moves differ, and of each
+/// question the store holds with a move that `to` gives no longer, its wait
+/// moved on, with no move. A question the store holds keeps the id and the
+/// time the store holds for its key
 /// (a-rail-item-is-ordered-by-its-questions-time-ordered-id,
-/// each-wait-of-a-place-on-its-caller-is-one-question).
-fn facts_between(from: &PlaceFacts, to: &PlaceFacts) -> Vec<Event> {
+/// each-wait-of-a-place-on-its-caller-is-one-question,
+/// each-event-of-a-place-holds-its-own-facts).
+pub fn facts_between(from: &PlaceFacts, to: &PlaceFacts, at: &str) -> Vec<Event> {
     let mut to = to.clone();
     to.lease.clone_from(&from.lease);
     let mut events = vec![];
     for question in &to.questions {
         let held = from.questions.iter().find(|held| held.key == question.key);
         let mut question = question.clone();
-        if let Some(held) = held.filter(|held| !held.id.is_empty()) {
+        if let Some(held) = held {
             question.id.clone_from(&held.id);
             question.asked_at.clone_from(&held.asked_at);
-        }
-        let asked = |held: &QuestionFacts| {
-            !held.id.is_empty()
-                && (&held.stage, &held.words, &held.addressee, &held.moves)
-                    == (
-                        &question.stage,
-                        &question.words,
-                        &question.addressee,
-                        &question.moves,
-                    )
-        };
-        if !held.is_some_and(asked) {
+        } else {
             events.push(to.asked_event(&question));
         }
-        if held.and_then(|held| held.answer.as_ref()) != question.answer.as_ref() {
+        if held.is_none_or(|held| held.answer.is_none()) {
             events.extend(to.answered_event(&question));
+        }
+        if held.is_some_and(|held| held.moves != question.moves) {
+            events.push(to.moves_changed_event(&question, at));
         }
     }
     for held in &from.questions {
         let gone = !to.questions.iter().any(|question| question.key == held.key);
-        if gone && !held.moves.is_empty() && !held.id.is_empty() {
+        if gone && !held.moves.is_empty() {
             let mut closed = held.clone();
             closed.moves.clear();
-            events.push(to.asked_event(&closed));
+            events.push(to.moves_changed_event(&closed, at));
         }
     }
     events
@@ -596,7 +593,8 @@ impl crate::Engine {
             .places()
             .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?;
         let mut kept = Kept::default();
-        for events in events_between(&store, &held) {
+        let at = rfc3339_of(self.host.now());
+        for events in events_between(&store, &held, &at) {
             match drive.commit(&events) {
                 Ok(_) => kept.committed.push(events),
                 Err(why) => {

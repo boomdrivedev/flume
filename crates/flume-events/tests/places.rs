@@ -34,6 +34,22 @@ fn asked(key: &str, id: &str, at: &str, words: Option<&str>, moves: &[&str]) -> 
     )
 }
 
+/// `QuestionAnswered` of the place's question `id`, given by `by`.
+fn answered(id: &str, words: &str, by: Option<&str>) -> Event {
+    event(
+        "v1.QuestionAnswered",
+        json!({ "question": id, "words": words, "by": by, "at": "2026-11-30T09:30:00Z" }),
+    )
+}
+
+/// `QuestionMovesChanged` of the place's question `id`, taking `moves`.
+fn moves_changed(id: &str, moves: &[&str]) -> Event {
+    event(
+        "v1.QuestionMovesChanged",
+        json!({ "question": id, "moves": moves, "at": "2026-11-30T09:30:01Z" }),
+    )
+}
+
 /// `MoveMade` of the move `id` on the question `question`.
 fn made(id: &str, question: &str, made: &str, words: Option<&str>) -> Event {
     event(
@@ -138,11 +154,8 @@ fn the_fold_gives_each_events_meaning() {
             Some("Which drive?"),
             &["answer", "retry", "hold", "drop"],
         ),
-        event(
-            "v1.QuestionAnswered",
-            json!({ "question": "stage/code/1/ended-short", "words": "local",
-                    "by": "design", "at": "2026-11-30T09:30:00Z" }),
-        ),
+        answered(QUESTION, "local", Some("design")),
+        moves_changed(QUESTION, &[]),
         run_ended(RUN, 2, "delivered"),
     ] {
         places.apply(&change);
@@ -161,6 +174,7 @@ fn the_fold_gives_each_events_meaning() {
     );
     assert_eq!(place.questions.len(), 1);
     assert_eq!(place.questions[0].words.as_deref(), Some("Which drive?"));
+    assert!(place.questions[0].moves.is_empty());
     let answer = place.questions[0].answer.as_ref().expect("its answer");
     assert_eq!(
         (answer.words.as_str(), answer.by.as_deref()),
@@ -271,15 +285,16 @@ fn a_move_and_its_answer_fold_in_turn() {
         move_answered(MOVE, true, None),
         move_answered(MOVE, false, Some("the question takes no move now")),
         move_answered(EARLIER_MOVE, true, None),
-        // The question asked again under another id and time keeps its
-        // first, and takes the moves it is asked with now.
+        // The question asked again under another id, time and words keeps
+        // its first; a change of its moves sets them.
         asked(
             key,
             OTHER_QUESTION,
             "2026-11-30T09:31:00Z",
-            Some("Which drive?"),
-            &[],
+            Some("Which base?"),
+            &["drop"],
         ),
+        moves_changed(QUESTION, &[]),
     ] {
         places.apply(&change);
     }
@@ -308,8 +323,12 @@ fn a_move_and_its_answer_fold_in_turn() {
     assert_eq!((answer.done, answer.words.as_deref()), (true, None));
     let question = &place.questions[0];
     assert_eq!(
-        (question.id.as_str(), question.asked_at.as_str()),
-        (QUESTION, "2026-11-30T09:20:00Z")
+        (
+            question.id.as_str(),
+            question.asked_at.as_str(),
+            question.words.as_deref()
+        ),
+        (QUESTION, "2026-11-30T09:20:00Z", Some("Which drive?"))
     );
     assert!(question.moves.is_empty(), "{:?}", question.moves);
     assert_eq!(
@@ -332,6 +351,7 @@ fn a_move_and_its_answer_fold_in_turn() {
     let mut events = vec![facts.launched_event()];
     for question in &facts.questions {
         events.push(facts.asked_event(question));
+        events.push(facts.moves_changed_event(question, "2026-11-30T09:30:01Z"));
     }
     for held in &facts.moves {
         events.push(facts.made_event(held));
@@ -609,12 +629,10 @@ fn a_question_under_two_ids_is_refused() {
     let first = asked(key, QUESTION, "2026-11-30T09:20:00Z", None, &["answer"]);
     let held = Places::of([&launch, &first]).places();
 
-    // The question again under its id, its moves changed, passes.
-    let again = asked(key, QUESTION, "2026-11-30T09:20:00Z", None, &[]);
-    assert_eq!(
-        Places::admit(std::slice::from_ref(&again), &held),
-        Ok(vec![again])
-    );
+    // The question again under its id is a repeat, whatever its words and
+    // moves.
+    let again = asked(key, QUESTION, "2026-11-30T09:20:00Z", Some("Which?"), &[]);
+    assert_eq!(Places::admit(&[again], &held), Ok(vec![]));
 
     // Its key under another id, naming the question, with the batch's
     // other events.
@@ -640,4 +658,56 @@ fn a_question_under_two_ids_is_refused() {
         asked(key, OTHER_QUESTION, "2026-11-30T09:20:00Z", None, &[]),
     ];
     assert!(Places::admit(&twice, &unasked).is_err());
+}
+
+#[test]
+fn each_later_act_on_a_question_is_its_own_event() {
+    let key = "stage/code/1/ended-short";
+    let launch = launched("fix/store-drives", "2026-11-30T09:15:00Z");
+    let first = asked(
+        key,
+        QUESTION,
+        "2026-11-30T09:20:00Z",
+        Some("Which?"),
+        &["answer"],
+    );
+    let held = Places::of([&launch, &first]).places();
+
+    // An answer and a change of the moves, by the question's id, pass.
+    let later = [
+        answered(QUESTION, "local", Some("member-7f3a")),
+        moves_changed(QUESTION, &[]),
+    ];
+    assert_eq!(Places::admit(&later, &held), Ok(later.to_vec()));
+
+    // Then an answer again, with other words, and the same moves again,
+    // are repeats.
+    let done = Places::of([&launch, &first, &later[0], &later[1]]).places();
+    let again = [
+        answered(QUESTION, "elsewhere", None),
+        moves_changed(QUESTION, &[]),
+    ];
+    assert_eq!(Places::admit(&again, &done), Ok(vec![]));
+    assert_eq!(
+        done[0].questions[0]
+            .answer
+            .as_ref()
+            .map(|answer| answer.words.as_str()),
+        Some("local")
+    );
+
+    // An answer or a change of the moves of a question not asked is
+    // refused, naming the question.
+    for unasked in [
+        answered(OTHER_QUESTION, "local", None),
+        moves_changed(OTHER_QUESTION, &["drop"]),
+    ] {
+        let refused = Places::admit(&[unasked], &held).unwrap_err();
+        assert!(refused.contains(OTHER_QUESTION), "{refused}");
+    }
+
+    // A batch's own question takes its later events.
+    let unasked = Places::of([&launch]).places();
+    let batch = [first.clone(), later[0].clone(), later[1].clone()];
+    assert_eq!(Places::admit(&batch, &unasked), Ok(batch.to_vec()));
 }

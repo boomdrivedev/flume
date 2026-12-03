@@ -675,8 +675,8 @@ fn the_questions_moves_before_the_answer(_: &()) -> Outcome {
     let commits = world.drive.log.of("commit");
     let asked = commits
         .iter()
-        .position(|commit| commit.contains("v1.QuestionAsked"))
-        .ok_or("no question was asked again")?;
+        .position(|commit| commit.contains("v1.QuestionMovesChanged"))
+        .ok_or("no question's moves changed")?;
     let answered = commits
         .iter()
         .position(|commit| commit.contains("v1.MoveAnswered"))

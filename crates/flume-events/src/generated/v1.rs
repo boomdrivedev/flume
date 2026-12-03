@@ -311,7 +311,7 @@ pub struct PlaceLaunched {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub repository: ::std::option::Option<::std::string::String>,
 }
-///The answer that flume took for a question: its words, who gave it and when.
+///The answer that flume took for a question, by the question's id: its words, who gave it and when.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -327,10 +327,10 @@ pub struct QuestionAnswered {
     pub by: ::std::option::Option<::std::string::String>,
     pub lease: Lease,
     pub place: PlaceId,
-    pub question: ::std::string::String,
+    pub question: QuestionId,
     pub words: ::std::string::String,
 }
-///A question that waits on a place's caller, by its key: a stop-short that needs an answer, by its end's key; a decision of a statechart place, by its id `<region>#<n>`; or any other wait, by `wait/<why>/<target>/<since>`. Its id, kept for it; its stage, its words and whom it names; when flume first read it; and the moves it takes now, none once it takes no move.
+///A question that waits on a place's caller, committed once for each question, by its key: a stop-short that needs an answer, by its end's key; a decision of a statechart place, by its id `<region>#<n>`; or any other wait, by `wait/<why>/<target>/<since>`. Its id, kept for it; its stage, its words and whom it names; when flume first read it; and the moves it takes when asked.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -347,7 +347,7 @@ pub struct QuestionAsked {
     pub asked_at: Time,
     pub id: QuestionId,
     pub lease: Lease,
-    ///The moves the question takes now, in the order answer, retry, hold, drop; none once it takes no move.
+    ///The moves the question takes when asked, in the order answer, retry, hold, drop.
     pub moves: ::std::vec::Vec<Move>,
     pub place: PlaceId,
     pub question: ::std::string::String,
@@ -375,6 +375,24 @@ impl ::std::convert::From<::std::string::String> for QuestionId {
     fn from(value: ::std::string::String) -> Self {
         Self(value)
     }
+}
+///A change of the moves that a question takes, by the question's id: the moves it takes now, none once it takes no move, and when flume read them.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.QuestionMovesChanged")]
+#[serde(deny_unknown_fields)]
+pub struct QuestionMovesChanged {
+    pub at: Time,
+    pub lease: Lease,
+    ///The moves the question takes now, in the order answer, retry, hold, drop; none once it takes no move.
+    pub moves: ::std::vec::Vec<Move>,
+    pub place: PlaceId,
+    pub question: QuestionId,
 }
 ///A run's id: a UUID version 7, hyphenated and in lower case, which the start makes before flume opens the run's agent.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]

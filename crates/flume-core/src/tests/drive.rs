@@ -125,6 +125,7 @@ fn live(places: Vec<PlaceFacts>) -> BTreeMap<String, PlaceFacts> {
 type Change = Box<dyn Fn(&mut PlaceFacts)>;
 
 const ONE: &str = "0af7651916cd43dd8448eb211c80319c";
+const AT: &str = "2026-11-30T09:30:01Z";
 const TWO: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 
 #[test]
@@ -199,7 +200,7 @@ fn the_events_between_take_the_store_to_the_held_state() {
             events.extend(events_of(&other));
             let store = Places::of(&events).places();
             let held = live(vec![to.clone(), facts("ffffffffffffffffffffffffffffffff")]);
-            let between = events_between(&store, &held);
+            let between = events_between(&store, &held, AT);
             assert!(
                 between
                     .iter()
@@ -210,7 +211,9 @@ fn the_events_between_take_the_store_to_the_held_state() {
             assert!(
                 between.iter().flatten().all(|event| matches!(
                     event,
-                    Event::QuestionAsked(_) | Event::QuestionAnswered(_)
+                    Event::QuestionAsked(_)
+                        | Event::QuestionAnswered(_)
+                        | Event::QuestionMovesChanged(_)
                 )),
                 "from {from_name} to {to_name}: {between:?}"
             );
@@ -233,7 +236,7 @@ fn the_events_between_take_the_store_to_the_held_state() {
                 "from {from_name} to {to_name}"
             );
             assert_eq!(
-                events_between(&after.places(), &held),
+                events_between(&after.places(), &held, AT),
                 Vec::<Vec<Event>>::new(),
                 "a second run from {from_name} to {to_name}"
             );
@@ -263,9 +266,9 @@ fn the_lead_makes_nothing_for_a_place_the_store_lacks() {
         ended_at: String::new(),
     });
     let held = live(vec![place]);
-    assert_eq!(events_between(&[], &held), Vec::<Vec<Event>>::new());
+    assert_eq!(events_between(&[], &held, AT), Vec::<Vec<Event>>::new());
     let store = Places::of(&events_of(&facts(TWO))).places();
-    assert_eq!(events_between(&store, &held), Vec::<Vec<Event>>::new());
+    assert_eq!(events_between(&store, &held, AT), Vec::<Vec<Event>>::new());
 }
 
 #[test]
@@ -341,7 +344,7 @@ fn a_stages_change_makes_no_event() {
     assert!(facts.stages.is_empty(), "{facts:?}");
     let store = launched_store(&document);
     let held = held_places([(&document.phase, facts)]);
-    assert_eq!(events_between(&store, &held), Vec::<Vec<Event>>::new());
+    assert_eq!(events_between(&store, &held, AT), Vec::<Vec<Event>>::new());
 }
 
 #[test]
@@ -362,7 +365,7 @@ fn a_stop_short_makes_its_question_alone() {
         &document.phase,
         facts_of_held(&document).expect("a place with a trace"),
     )]);
-    let between = events_between(&store, &held);
+    let between = events_between(&store, &held, AT);
     assert_eq!(between.len(), 1, "{between:?}");
     match between[0].as_slice() {
         [Event::QuestionAsked(asked)] => {
@@ -677,7 +680,7 @@ fn bring_into_line(store: &flume_fakes::FakeDriveStore, document: &HeldState) ->
     )]);
     let places = store.places().expect("the store's places");
     let mut committed = vec![];
-    for events in events_between(&places, &held) {
+    for events in events_between(&places, &held, AT) {
         store.commit(&events).expect("the store takes them");
         committed.extend(events);
     }
@@ -711,6 +714,31 @@ fn asked_of(events: &[Event]) -> Vec<(String, String, String, Vec<String>)> {
         .collect()
 }
 
+/// Each `QuestionMovesChanged` of `events`, by its question's id, with
+/// its moves.
+fn changed_of(events: &[Event]) -> Vec<(String, Vec<String>)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::QuestionMovesChanged(changed) => Some((
+                changed.question.0.clone(),
+                changed
+                    .moves
+                    .iter()
+                    .map(|made| {
+                        serde_json::to_value(made)
+                            .unwrap()
+                            .as_str()
+                            .unwrap()
+                            .to_string()
+                    })
+                    .collect(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn a_questions_id_is_kept_as_its_moves_change() {
     let key = "stage/code/1/ended-short";
@@ -725,8 +753,8 @@ fn a_questions_id_is_kept_as_its_moves_change() {
     assert_eq!(takes, words(&["answer", "retry", "hold", "drop"]));
 
     // The stop-short answered, a fresh agent carrying the answer: the
-    // question is asked again under its id and time, taking no move, and
-    // answered.
+    // question is answered by its id, and then takes no move; it is not
+    // asked again.
     document.ends[0].answer = Some(AnswerHeld {
         words: "local".into(),
         act: Act::Retry,
@@ -738,16 +766,16 @@ fn a_questions_id_is_kept_as_its_moves_change() {
     document.stages[0].state = StageState::Begun;
     document.waiting = None;
     let second = bring_into_line(&store, &document);
-    assert_eq!(
-        asked_of(&second),
-        vec![(key.to_string(), id.clone(), at.clone(), vec![])]
-    );
+    assert_eq!(asked_of(&second), vec![]);
     assert!(
-        second
-            .iter()
-            .any(|event| matches!(event, Event::QuestionAnswered(_))),
+        matches!(
+            second.as_slice(),
+            [Event::QuestionAnswered(answered), Event::QuestionMovesChanged(_)]
+                if answered.question.0 == id
+        ),
         "{second:?}"
     );
+    assert_eq!(changed_of(&second), vec![(id.clone(), vec![])]);
 
     // A core built afresh over the same held state and store commits
     // nothing, though the question it reads would be made at another time.
@@ -757,31 +785,30 @@ fn a_questions_id_is_kept_as_its_moves_change() {
     let place = store.place(ONE).expect("the store").expect("the place");
     assert_eq!(
         (
+            place.questions[0].key.as_str(),
             place.questions[0].id.as_str(),
             place.questions[0].asked_at.as_str()
         ),
-        (id.as_str(), at.as_str())
+        (key, id.as_str(), at.as_str())
     );
 }
 
 #[test]
-fn a_wait_that_moved_on_is_asked_again_with_no_move() {
-    let key = "wait/lost/code/1764494400";
+fn a_wait_that_moved_on_takes_no_move() {
     let mut document = waiting(Waits::Lost, None);
     document.stages[0].state = StageState::Lost;
     let store = flume_fakes::FakeDriveStore::default();
     store.seed(&[launched_of(&document).expect("a launch")]);
     let first = asked_of(&bring_into_line(&store, &document));
     assert_eq!(first.len(), 1);
-    let (_, id, at, _) = first[0].clone();
+    let (_, id, _, _) = first[0].clone();
 
     // A retry starts the stage again: the wait moves on, and its question
-    // is asked again under its id with no move, once.
+    // takes no move, by its id, once.
     document.stages[0].state = StageState::Begun;
     document.waiting = None;
-    assert_eq!(
-        asked_of(&bring_into_line(&store, &document)),
-        vec![(key.to_string(), id, at, vec![])]
-    );
+    let moved = bring_into_line(&store, &document);
+    assert_eq!(asked_of(&moved), vec![]);
+    assert_eq!(changed_of(&moved), vec![(id, vec![])]);
     assert_eq!(bring_into_line(&store, &document), vec![]);
 }

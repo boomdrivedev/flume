@@ -89,6 +89,10 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "QuestionAnswered",
             holds::<v1::QuestionAnswered>("QuestionAnswered"),
         ),
+        (
+            "QuestionMovesChanged",
+            holds::<v1::QuestionMovesChanged>("QuestionMovesChanged"),
+        ),
         ("LaunchOffered", holds::<v1::LaunchOffered>("LaunchOffered")),
         ("LeaseTaken", holds::<v1::LeaseTaken>("LeaseTaken")),
         (
@@ -302,6 +306,36 @@ fn question_asked_holds_its_id_its_time_and_its_moves() {
         fails("QuestionAsked", &none),
         Vec::<String>::new(),
         "{none}"
+    );
+}
+
+#[test]
+fn a_later_event_of_a_question_names_it_by_its_id() {
+    let mut facts = ["place", "lease", "question", "words", "by", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionAnswered"), facts);
+    let mut facts = ["place", "lease", "question", "moves", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionMovesChanged"), facts);
+    for name in ["QuestionAnswered", "QuestionMovesChanged"] {
+        let examples = each_example_passes(name);
+        // A question's key is no question's id.
+        let mut keyed = examples[0].clone();
+        keyed["question"] = json!("stage/code/1/ended-short");
+        assert!(!fails(name, &keyed).is_empty(), "{keyed}");
+        // No later event repeats the question's words or its stage.
+        for field in ["stage", "addressee", "asked_at"] {
+            let mut again = examples[0].clone();
+            again[field] = json!(null);
+            assert!(!fails(name, &again).is_empty(), "{again}");
+        }
+    }
+    let changed = &each_example_passes("QuestionMovesChanged")[0];
+    let mut restart = changed.clone();
+    restart["moves"] = json!(["restart"]);
+    assert!(
+        !fails("QuestionMovesChanged", &restart).is_empty(),
+        "{restart}"
     );
 }
 

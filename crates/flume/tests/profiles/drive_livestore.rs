@@ -300,6 +300,7 @@ fn the_tables_give_what_the_events_mean() {
             "StageEnded",
             "QuestionAsked",
             "QuestionAnswered",
+            "QuestionMovesChanged",
             "MoveMade",
             "MoveAnswered",
             "PlaceEnded",
@@ -327,17 +328,18 @@ fn the_tables_give_what_the_events_mean() {
                 events.push(read(&format!("v1.{event}"), example));
             }
         }
-        // An answer to a question never asked.
-        events.push(read(
+        // An answer to a question never asked, which the store refuses.
+        let never = read(
             "v1.QuestionAnswered",
             serde_json::json!({
-                "place": PLACE, "lease": null, "question": "never#1", "words": "retry",
+                "place": PLACE, "lease": null,
+                "question": "019ad3ff-0000-7000-8000-000000000000", "words": "retry",
                 "by": null, "at": "2026-11-30T09:31:00Z"
             }),
-        ));
+        );
         let each = events.clone();
         let asked = drive.clone();
-        let places = kit
+        let (places, refused) = kit
             .tasks()
             .core(move || {
                 for event in &each {
@@ -345,9 +347,15 @@ fn the_tables_give_what_the_events_mean() {
                         .commit(std::slice::from_ref(event))
                         .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
                 }
-                asked.places().expect("the places")
+                let refused = asked.commit(&[never]);
+                (asked.places().expect("the places"), refused)
             })
             .await;
+        let refused = refused.expect_err("an answer to a question never asked");
+        assert!(
+            refused.contains("019ad3ff-0000-7000-8000-000000000000"),
+            "{refused}"
+        );
         let folded = Places::of(&events).places();
         assert!(
             folded.iter().all(|place| place.ended.is_some()),
@@ -370,7 +378,7 @@ fn the_tables_give_what_the_events_mean() {
                 .iter()
                 .map(|place| (place.questions.len(), place.moves.len()))
                 .collect::<Vec<_>>(),
-            vec![(3, 2), (1, 2)],
+            vec![(2, 2), (1, 2)],
             "each place's questions and moves"
         );
         assert_eq!(places, folded, "the tables and the fold");

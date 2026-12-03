@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A question that waits on a place's caller, by its key: a stop-short that needs an answer, by its end's key; a decision of a statechart place, by its id `<region>#<n>`; or any other wait, by `wait/<why>/<target>/<since>`. Its id, kept for it; its stage, its words and whom it names; when flume first read it; and the moves it takes now, none once it takes no move.",
+  "description": "A question that waits on a place's caller, committed once for each question, by its key: a stop-short that needs an answer, by its end's key; a decision of a statechart place, by its id `<region>#<n>`; or any other wait, by `wait/<why>/<target>/<since>`. Its id, kept for it; its stage, its words and whom it names; when flume first read it; and the moves it takes when asked.",
   "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
@@ -47,7 +47,7 @@
       "$ref": "shared.schema.json#/$defs/time"
     },
     "moves": {
-      "description": "The moves the question takes now, in the order answer, retry, hold, drop; none once it takes no move.",
+      "description": "The moves the question takes when asked, in the order answer, retry, hold, drop.",
       "type": "array",
       "maxItems": 4,
       "items": {
@@ -90,7 +90,7 @@
       "words": "lost",
       "addressee": null,
       "asked_at": "2026-11-30T09:20:00Z",
-      "moves": []
+      "moves": ["retry", "hold", "drop"]
     }
   ]
 }

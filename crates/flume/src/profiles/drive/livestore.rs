@@ -213,19 +213,20 @@ fn stage_ends_table() -> Table {
         .unique_index("ends_of_a_run", &["run_id", "end"])
 }
 
-/// Each question of a place, by its key, with its id, unique, its time,
-/// its moves as JSON text, and the answer flume took
+/// Each question of a place, by its key, with its id, unique, its stage,
+/// words and addressee as it was asked, its time, its moves now as JSON
+/// text, and the answer flume took
 /// (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
 fn questions_table() -> Table {
     Table::new("questions")
         .column(Column::text("place"))
         .column(Column::text("question"))
-        .column(Column::text("id").nullable())
+        .column(Column::text("id"))
         .column(Column::text("stage").nullable())
         .column(Column::text("words").nullable())
         .column(Column::text("addressee").nullable())
-        .column(Column::text("asked_at").nullable())
-        .column(Column::text("moves").nullable())
+        .column(Column::text("asked_at"))
+        .column(Column::text("moves"))
         .column(Column::text("answer_words").nullable())
         .column(Column::text("answer_by").nullable())
         .column(Column::text("answer_at").nullable())
@@ -417,8 +418,8 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
-        // A question of a place that stands keeps the first id and time it
-        // was asked under, and takes the rest of each asking.
+        // A question of a place that stands takes its row once by its key;
+        // an asking again changes nothing.
         .materialize::<v1::QuestionAsked, _>(|e, _| -> Made {
             let moves = serde_json::to_string(&e.moves)
                 .map_err(|error| MaterializeError::Other(error.to_string()))?;
@@ -426,11 +427,7 @@ pub fn schema() -> Arc<Schema> {
                 r#"insert into "questions" ("place", "question", "id", "stage", "words",
                      "addressee", "asked_at", "moves")
                    select ?, ?, ?, ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
-                   on conflict ("place", "question") do update set
-                     "id" = coalesce("questions"."id", excluded."id"),
-                     "asked_at" = coalesce("questions"."asked_at", excluded."asked_at"),
-                     "stage" = excluded."stage", "words" = excluded."words",
-                     "addressee" = excluded."addressee", "moves" = excluded."moves""#,
+                   on conflict do nothing"#,
                 vec![
                     text(&e.place),
                     text(&e.question),
@@ -444,22 +441,28 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
+        // A question's first answer sets its row's answer, by the
+        // question's id; an answer again changes nothing.
         .materialize::<v1::QuestionAnswered, _>(|e, _| -> Made {
             Ok(vec![statement(
-                r#"insert into "questions" ("place", "question", "answer_words", "answer_by",
-                     "answer_at")
-                   select ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
-                   on conflict ("place", "question") do update set
-                     "answer_words" = excluded."answer_words",
-                     "answer_by" = excluded."answer_by", "answer_at" = excluded."answer_at""#,
+                r#"update "questions" set "answer_words" = ?, "answer_by" = ?, "answer_at" = ?
+                   where "id" = ? and "place" = ? and "answer_at" is null"#,
                 vec![
-                    text(&e.place),
-                    text(&e.question),
                     text(&e.words),
                     maybe(e.by.as_deref()),
                     text(&e.at),
+                    text(&e.question),
                     text(&e.place),
                 ],
+            )])
+        })
+        // A change of a question's moves sets its row's moves, by its id.
+        .materialize::<v1::QuestionMovesChanged, _>(|e, _| -> Made {
+            let moves = serde_json::to_string(&e.moves)
+                .map_err(|error| MaterializeError::Other(error.to_string()))?;
+            Ok(vec![statement(
+                r#"update "questions" set "moves" = ? where "id" = ? and "place" = ?"#,
+                vec![text(&moves), text(&e.question), text(&e.place)],
             )])
         })
         // A move of a place that stands takes its row once by its id.
@@ -715,21 +718,17 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
                 }),
                 _ => None,
             };
-            let moves = match field(question, "moves") {
-                Some(moves) => serde_json::from_str(&moves).map_err(|error| {
-                    format!(
-                        "flume's store holds a question whose moves, {moves}, are no list: {error}"
-                    )
-                })?,
-                None => vec![],
-            };
+            let moves = needed(question, "moves")?;
+            let moves = serde_json::from_str(&moves).map_err(|error| {
+                format!("flume's store holds a question whose moves, {moves}, are no list: {error}")
+            })?;
             Ok(QuestionFacts {
                 key: needed(question, "question")?,
-                id: field(question, "id").unwrap_or_default(),
+                id: needed(question, "id")?,
                 stage: field(question, "stage"),
                 words: field(question, "words"),
                 addressee: field(question, "addressee"),
-                asked_at: field(question, "asked_at").unwrap_or_default(),
+                asked_at: needed(question, "asked_at")?,
                 moves,
                 answer,
             })
