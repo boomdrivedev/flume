@@ -14,7 +14,7 @@
 
 ## 3. flume host on weir-resident's tasks
 
-- [ ] 3.1 `resident::host` builds its runtime with `weir_resident::tasks::runtime(512)` and runs every task on one `Tasks`: the lead, the socket's server and each connection, the watch's run and the merge queue's subscription. A watch's settle, a status read, a run of the lead and its read of the store's document each run through `Tasks::core`. `DriveLead` opens the store through `profiles::drive_store` on those tasks, and the lead keeps its runs as they are. SIGTERM and SIGINT cancel the token, and `Tasks::stop` waits on every task. The resident's tests of its run and its lead pass as they stand. Check: `devenv shell -- cargo test -p flume --lib resident::tests`.
+- [x] 3.1 `resident::host` builds its runtime with `weir_resident::tasks::runtime(512)` and runs every task on one `Tasks`: the lead, the socket's server and each connection, the watch's run and the merge queue's subscription. A watch's settle, a status read, a run of the lead and its read of the store's document each run through `Tasks::core`. `DriveLead` opens the store through `profiles::drive_store` on those tasks, and the lead keeps its runs as they are. SIGTERM and SIGINT cancel the token, and `Tasks::stop` waits on every task. The resident's tests of its run and its lead pass as they stand. Check: `devenv shell -- cargo test -p flume --lib resident::tests`.
 - [ ] 3.2 `resident::lock` writes the process id of the process that takes `host.lock` into it. The unit test `the_lock_names_its_holder` takes the lock and reads the id back. Check: `devenv shell -- cargo test -p flume --lib resident::tests::the_lock_names_its_holder`.
 
 ## 4. flume host's socket answers read, and takes a reach
