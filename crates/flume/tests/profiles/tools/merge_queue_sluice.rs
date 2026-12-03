@@ -789,8 +789,8 @@ fn a_base_places_branch_over_a_scratch_repository() {
     );
     assert_eq!(
         commands.next(),
-        Some("submit main --head train/a --no-wait --json"),
-        "the submit by name: {asked}"
+        Some("submit main --head train/a --drive local --no-wait --json"),
+        "the submit by name, naming the place's drive: {asked}"
     );
     assert!(
         !asked.lines().any(|line| line.starts_with("inbox")),
@@ -1038,6 +1038,11 @@ fn a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session() {
         record["from"].get("session").is_none(),
         "the entry names a session: {record}"
     );
+    assert_eq!(
+        record["drive"].as_str(),
+        Some("local"),
+        "the entry's drive, the place's: {record}"
+    );
     assert!(
         matches!(record["state"].as_str(), Some("queued" | "testing")),
         "the entry before any verdict: {record}"
@@ -1078,6 +1083,11 @@ fn a_submission_from_a_rex_block_names_no_session() {
     assert!(
         record["from"].get("session").is_none(),
         "the entry names a session: {record}"
+    );
+    assert_eq!(
+        record["drive"].as_str(),
+        Some("local"),
+        "the entry's drive, the place's: {record}"
     );
     assert!(
         matches!(record["state"].as_str(), Some("queued" | "testing")),
