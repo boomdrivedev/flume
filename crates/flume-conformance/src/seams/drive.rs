@@ -25,7 +25,8 @@ pub trait DriveStoreHarness {
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 const OTHER: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
-const RUN: &str = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
+/// The id of the run the scenarios start, as [`run`] gives it.
+pub const RUN: &str = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
 const SECOND: &str = "019ad4b0-1a2b-7c3d-9e4f-5a6b7c8d9e0f";
 
 /// A place on the branch `branch`, as its launch gives it.
@@ -56,7 +57,7 @@ fn ended(mut place: PlaceFacts, outcome: &str, at: &str) -> PlaceFacts {
 
 /// The place with run 1 of its code stage under the id `run_id`, ended
 /// with each of `outcomes` in turn.
-fn run(mut place: PlaceFacts, run_id: &str, outcomes: &[&str]) -> PlaceFacts {
+pub fn run(mut place: PlaceFacts, run_id: &str, outcomes: &[&str]) -> PlaceFacts {
     let ends = (1..)
         .zip(outcomes)
         .map(|(end, outcome)| RunEndFacts {
@@ -78,7 +79,7 @@ fn run(mut place: PlaceFacts, run_id: &str, outcomes: &[&str]) -> PlaceFacts {
 }
 
 /// The events of the place's runs and their ends, in order.
-fn runs_of(place: &PlaceFacts) -> Vec<Event> {
+pub fn runs_of(place: &PlaceFacts) -> Vec<Event> {
     let mut events = vec![];
     for stage in &place.stages {
         for run in &stage.runs {

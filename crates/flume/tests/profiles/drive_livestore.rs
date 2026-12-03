@@ -17,7 +17,7 @@
 use flume::profiles::drive::livestore::LiveStoreDrive;
 use flume::profiles::drive_store;
 use flume_conformance::scenario::pass_all;
-use flume_conformance::seams::drive::{self, DriveStoreHarness};
+use flume_conformance::seams::drive::{self, runs_of, DriveStoreHarness, RUN};
 use flume_seams::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -120,42 +120,6 @@ fn launched_on(id: &str, branch: &str) -> PlaceFacts {
     )
 }
 
-const RUN: &str = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
-
-/// `place` with run 1 of its code stage under the id `RUN`, ended with each
-/// of `outcomes` in turn.
-fn with_a_run(mut place: PlaceFacts, outcomes: &[&str]) -> PlaceFacts {
-    place.stages = vec![StageFacts {
-        name: "code".into(),
-        runs: vec![RunFacts {
-            run_id: RUN.into(),
-            run: 1,
-            started_at: "2026-11-30T09:20:00Z".into(),
-            ends: (1..)
-                .zip(outcomes)
-                .map(|(end, outcome)| RunEndFacts {
-                    end,
-                    outcome: (*outcome).into(),
-                    ended_at: "2026-11-30T09:40:00Z".into(),
-                })
-                .collect(),
-        }],
-    }];
-    place
-}
-
-/// The events of `place`'s runs and their ends, in order.
-fn runs_of(place: &PlaceFacts) -> Vec<Event> {
-    let mut events = vec![];
-    for stage in &place.stages {
-        for run in &stage.runs {
-            events.push(place.started_event(&stage.name, run));
-            events.extend(run.ends.iter().map(|end| place.run_ended_event(run, end)));
-        }
-    }
-    events
-}
-
 /// A place launched, as `PlaceFacts` gives it.
 fn a_place(id: &str) -> PlaceFacts {
     launched_on(id, "fix/store-drives")
@@ -211,7 +175,7 @@ fn a_drives_store_is_a_folder_with_no_backend() {
 fn a_store_opened_again_keeps_its_places() {
     kit::run(Setup::default(), |kit| async move {
         let opened = Opened::at(kit.state()).await;
-        let mut place = with_a_run(a_place(PLACE), &["ended-short", "delivered"]);
+        let mut place = drive::run(a_place(PLACE), RUN, &["ended-short", "delivered"]);
         place.ended = Some(EndedFacts {
             outcome: "dropped".into(),
             commit: None,
@@ -411,8 +375,9 @@ fn a_place_reads_as_places_gives_it() {
                 .expect("the store opens"),
         );
         let first = a_place(PLACE);
-        let mut second = with_a_run(
+        let mut second = drive::run(
             launched_on("4bf92f3577b34da6a3ce929d0e0e4736", "fix/other"),
+            RUN,
             &["delivered"],
         );
         second.ended = Some(EndedFacts {
@@ -481,7 +446,7 @@ fn a_repeated_end_of_a_run_commits_nothing() {
     kit::run(Setup::default(), |kit| async move {
         let opened = Opened::at(kit.state()).await;
         let asked = opened.drive.clone();
-        let place = with_a_run(a_place(PLACE), &["delivered"]);
+        let place = drive::run(a_place(PLACE), RUN, &["delivered"]);
         let (started, ended, third, place_read) = kit
             .tasks()
             .core(move || {
@@ -492,7 +457,7 @@ fn a_repeated_end_of_a_run_commits_nothing() {
                 // the store reads the place of its run, and takes the second
                 // as a repeat.
                 let end = place.run_ended_event(run, &run.ends[0]);
-                let mut other = with_a_run(a_place(PLACE), &["ended-short"]);
+                let mut other = drive::run(a_place(PLACE), RUN, &["ended-short"]);
                 other.stages[0].runs[0].ends[0].ended_at = "2026-11-30T10:00:00Z".into();
                 let again = &other.stages[0].runs[0];
                 let ended = [
@@ -525,7 +490,7 @@ fn a_repeated_end_of_a_run_commits_nothing() {
         );
         assert_eq!(
             place_read,
-            Some(with_a_run(a_place(PLACE), &["delivered"])),
+            Some(drive::run(a_place(PLACE), RUN, &["delivered"])),
             "the run with its one end"
         );
         opened.stop().await;
