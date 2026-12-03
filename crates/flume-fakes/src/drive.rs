@@ -7,9 +7,10 @@ use std::sync::Mutex;
 const LOCAL: &str = "flume_local";
 
 /// The drive store seam: its events kept in order in memory, its places
-/// the fold of them, each commit logged with the names of its events, and
-/// each event held to its version's JSON Schema by flume-events' check
-/// before a commit is taken. A test scripts the next commit's
+/// the fold of them, each commit logged with the names of its events, each
+/// event held to its version's JSON Schema by flume-events' check, and the
+/// batch held against the places it names by the guard of a repeated
+/// commit, before a commit is taken. A test scripts the next commit's
 /// refusal, makes the store unreadable, and reads back every commit, those
 /// refused among them (each-tool-keeps-its-own-store-for-each-drive).
 pub struct FakeDriveStore {
@@ -64,6 +65,17 @@ impl FakeDriveStore {
         lock(&self.state).unreadable = reason.map(str::to_string);
     }
 
+    /// Commits `events` as a place's act would have, so a test's place
+    /// stands in the store before it is read; panics where the store
+    /// refuses them.
+    pub fn seed(&self, events: &[Event]) {
+        let mut state = lock(&self.state);
+        let held = Places::of(&state.events).places();
+        let taken = Places::admit(events, &held)
+            .unwrap_or_else(|why| panic!("the fake drive store refuses the seed: {why}"));
+        state.events.extend(taken);
+    }
+
     /// Every event the store took, in order.
     pub fn events(&self) -> Vec<Event> {
         lock(&self.state).events.clone()
@@ -98,7 +110,16 @@ impl DriveStore for FakeDriveStore {
         Ok(Places::of(&state.events).places())
     }
 
-    fn commit(&self, events: &[Event]) -> Result<(), String> {
+    fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
+        self.log.push(format!("place {id}"));
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(Places::of(&state.events).get(id).cloned())
+    }
+
+    fn commit(&self, events: &[Event]) -> Result<u64, String> {
         let names: Vec<&str> = events.iter().map(Event::name).collect();
         self.log.push(format!("commit {}", names.join(" ")));
         let mut state = lock(&self.state);
@@ -106,14 +127,16 @@ impl DriveStore for FakeDriveStore {
             .refuse_next
             .take()
             .or_else(|| state.refuse_every.clone());
-        let refusal = scripted.or_else(|| events.iter().find_map(|event| check(event).err()));
-        state.commits.push((events.to_vec(), refusal.is_none()));
-        match refusal {
+        let held = Places::of(&state.events).places();
+        let admitted = match scripted.or_else(|| events.iter().find_map(|event| check(event).err()))
+        {
             Some(words) => Err(words),
-            None => {
-                state.events.extend(events.iter().cloned());
-                Ok(())
-            }
-        }
+            None => Places::admit(events, &held),
+        };
+        state.commits.push((events.to_vec(), admitted.is_ok()));
+        let taken = admitted?;
+        let count = taken.len() as u64;
+        state.events.extend(taken);
+        Ok(count)
     }
 }

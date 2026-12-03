@@ -1124,12 +1124,15 @@ fn repository_id(host: &Walk) -> String {
     flume_core::repository_id(String::from_utf8_lossy(&common.stdout).trim())
 }
 
-/// flume's store as `flume store` gives it, and status's places read for
-/// the store, each place's facts but its times: once two readings of the
-/// store, one before status and one after, give the same places, so no
-/// settle of flume host's own fell between them.
+/// flume's store as `flume store` gives it, each place status gives, and
+/// status's places read for the store, each place's facts but its times:
+/// once two readings of the store, one before status and one after, give
+/// the same places, so no settle of flume host's own fell between them.
+/// The store keeps a place once its document goes, which status gives no
+/// longer.
 fn store_and_status(walk: &Walk) -> (Vec<flume_seams::PlaceFacts>, Vec<flume_seams::PlaceFacts>) {
-    use flume_core::drive::{agreeing, facts_of_status, held_places};
+    use flume_conformance::engine::drive_store::{agreeing, facts_of_status};
+    use flume_core::drive::held_places;
     let store = |walk: &Walk| -> Vec<flume_seams::PlaceFacts> {
         let document = walk.flume(&["store"]);
         assert_eq!(document["store"], "flume_local", "{document}");
@@ -1148,9 +1151,17 @@ fn store_and_status(walk: &Walk) -> (Vec<flume_seams::PlaceFacts>, Vec<flume_sea
         let flume_core::Answer::Status { places, .. } = answer else {
             panic!("status answered otherwise: {answer:?}");
         };
-        let status = held_places(places.iter().filter_map(facts_of_status).collect())
-            .into_values()
-            .map(|place| agreeing(&place))
+        let status: Vec<flume_seams::PlaceFacts> = held_places(
+            places
+                .iter()
+                .filter_map(|place| Some((&place.phase, facts_of_status(place)?))),
+        )
+        .into_values()
+        .map(|place| agreeing(&place))
+        .collect();
+        let after = after
+            .into_iter()
+            .filter(|stored| status.iter().any(|held| held.id == stored.id))
             .collect();
         return (after, status);
     }
@@ -1216,11 +1227,9 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
         .iter()
         .find(|stored| stored.id == id)
         .expect("the landed place kept for its ends");
-    assert_eq!(
-        (landed.phase.as_str(), landed.over.as_deref()),
-        ("tidied", Some("landed")),
-        "{landed:?}"
-    );
+    let ended = landed.ended.as_ref().expect("the landed place's end");
+    assert_eq!(ended.word, "landed", "{landed:?}");
+    assert!(ended.commit.is_some(), "{landed:?}");
     assert!(
         landed
             .ends

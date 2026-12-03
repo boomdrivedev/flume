@@ -45,7 +45,7 @@ fn a_refused_write_is_decided_again(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
     ensure!(
-        world.engine.create(&sample_held(&id, REPOSITORY)).is_some(),
+        world.engine.create(&sample_held(&id, REPOSITORY)).is_ok(),
         "the first write was refused"
     );
     let decisions = Arc::new(AtomicUsize::new(0));
@@ -114,12 +114,12 @@ fn a_second_first_write(_: &()) -> Outcome {
     let id = World::id("fix", "one");
     let mut held = sample_held(&id, REPOSITORY);
     ensure!(
-        world.engine.create(&held).is_some(),
+        world.engine.create(&held).is_ok(),
         "the first write was refused"
     );
     held.place.mark = Some("second".into());
     ensure!(
-        world.engine.create(&held).is_none(),
+        world.engine.create(&held).is_err(),
         "a second first write was taken"
     );
     ensure_eq!(

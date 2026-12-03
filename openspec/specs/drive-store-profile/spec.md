@@ -43,7 +43,7 @@ The store SHALL be held by one leader while it is open: an opening of a folder w
 
 ### Requirement: The tables are what the events mean
 
-The places that the profile's tables give SHALL equal the places that flume's fold of the same events gives, for every event of version 1.
+The places that the profile's tables give SHALL equal the places that flume's fold of the same events gives, for every event of version 1. A place's row SHALL hold its launch's facts and its end, and the store SHALL keep it once its document goes.
 
 #### Scenario: Each event of a place
 
@@ -67,3 +67,21 @@ The store's end SHALL run on flume host's tracker, under a child of its stop tok
 
 - **WHEN** the test `the_store_ends_with_its_token_and_lets_its_lock_go` commits a place through the profile, then stops the tasks the store was opened on as flume host's stop does, cancelling their token and waiting on each of their tasks
 - **THEN** a call on the profile answers that the store is shut, and the store opens again over the same folder with the place
+
+### Requirement: The profile reads one place
+
+The profile SHALL give one place's facts by its id from its tables, as `places` gives that place, or none where the store does not hold it.
+
+#### Scenario: One place
+
+- **WHEN** the test `a_place_reads_as_places_gives_it` commits two places' launches through the profile and reads each by its id, and an id it does not hold
+- **THEN** each read equals that place in `places`, and the id it does not hold reads as none
+
+### Requirement: The profile's commit holds each event against the store
+
+The profile SHALL hold a commit's launches and ends against the places its tables give, as the guard of a repeated commit says, and SHALL commit only what the guard takes, one commit at a time, so two commits at once never take one fact twice.
+
+#### Scenario: A launch committed twice
+
+- **WHEN** the test `a_repeated_launch_commits_nothing` commits one place's `PlaceLaunched` twice through the profile, and then a `PlaceLaunched` of that place with another branch
+- **THEN** the store's event log holds one `PlaceLaunched` of the place, and the third commit is refused, naming the place

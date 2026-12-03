@@ -1037,7 +1037,9 @@ fn survey_under(name: &str, config: &str, files: &[(&str, Value)]) -> (Repositor
             ("LANG", "C"),
         ]),
     )
-    .expect("the core");
+    .expect("the core")
+    // No flume host runs, so the core reaches a fake of flume's store.
+    .with_drive(std::sync::Arc::new(flume_fakes::FakeDriveStore::default()));
     std::fs::create_dir_all(scratch.path("kinds/prompts")).expect("prompts");
     std::fs::write(scratch.path("kinds/prompts/code.md"), "{{brief}}").expect("the prompt");
     std::fs::write(

@@ -3344,10 +3344,9 @@ fn launched(place: &str) -> flume_seams::Event {
     flume_seams::Event::read(
         "v1.PlaceLaunched",
         serde_json::json!({
-            "place": place, "lease": null, "name": "store-drives", "kind": "fix",
-            "version": 2, "identity": null, "repository": "madswan/atlas",
-            "branch": "fix/store-drives", "base": "main", "lands": true,
-            "stream": "default", "mark": null, "stages": ["code"], "launched_at": null
+            "place": place, "lease": null, "name": "store-drives", "kind": "flume/fix@2",
+            "repository": "madswan/atlas", "branch": "fix/store-drives", "base": "main",
+            "at": "2026-11-30T09:15:00Z"
         }),
     )
     .expect("a launch")
@@ -3383,11 +3382,17 @@ fn the_fake_drive_store_refuses_an_event_its_schema_refuses() {
         store.commit(&[launched(place)]),
         Err("the disk is full".to_string())
     );
-    assert_eq!(store.commit(&[launched(place)]), Ok(()));
+    assert_eq!(store.commit(&[launched(place)]), Ok(1));
+    assert_eq!(store.commit(&[launched(place)]), Ok(0), "a repeat");
     let places = store.places().expect("the places");
     assert_eq!(places.len(), 1);
     assert_eq!(places[0].id, place);
-    assert_eq!(store.log.count("commit"), 3);
-    assert_eq!(store.taken(), vec![vec![launched(place)]]);
+    assert_eq!(store.log.count("commit"), 4);
+    assert_eq!(
+        store.taken(),
+        vec![vec![launched(place)], vec![launched(place)]]
+    );
+    assert_eq!(store.events(), vec![launched(place)]);
+    assert_eq!(store.place(place), Ok(Some(places[0].clone())));
     assert_eq!(store.id(), "flume_local");
 }

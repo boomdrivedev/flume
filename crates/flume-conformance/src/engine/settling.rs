@@ -684,12 +684,13 @@ fn a_launch_that_died(_: &()) -> Outcome {
     held.phase = Phase::Making {
         by: world.host.another_command(),
     };
-    world.store.put(&id, held);
+    let held = world.seed(&id, held);
     world.settle(&id);
     ensure!(
         world.held(&id).is_some(),
         "a place its live launch makes was undone"
     );
+    ensure_eq!(world.ended(&held), None, "the store's end while it lives");
     if let Some(Phase::Making { by }) = world.held(&id).map(|held| held.phase) {
         world.host.end_command(&by);
     }
@@ -697,6 +698,11 @@ fn a_launch_that_died(_: &()) -> Outcome {
     ensure!(
         world.held(&id).is_none(),
         "the dead launch's held state is left"
+    );
+    ensure_eq!(
+        world.ended(&held),
+        Some("refused".to_string()),
+        "the store's end of the undone launch"
     );
     ensure!(
         !world.place.exists(&id.0),

@@ -1,21 +1,24 @@
-//! flume's store for the host's drive, brought into line with the held
-//! state over the world with a fake drive store, and held to agree with
-//! status at each step of a place's life
+//! flume's store for the host's drive, the world's fake drive store: a
+//! place's launch and end committed by the acts that make them, its
+//! stages, questions and ends brought into line with the held state, and
+//! held to agree with status at each step of a place's life
 //! (each-tool-keeps-its-own-store-for-each-drive,
+//! each-event-of-a-place-holds-its-own-facts,
 //! flume-host-brings-flumes-store-into-line-with-the-held-state,
 //! a-place-is-named-in-flumes-store-by-its-trace).
 
-use super::world::{kind, launch, launched, stage, World, CALLER, REPOSITORY};
+use super::world::{kind, launch, launched, refused, stage, World, CALLER, REPOSITORY};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::drive::{agreeing, facts_of_status, held_places};
-use flume_core::{Answer, Answering, Retry};
+use flume_core::drive::{self, held_places};
+use flume_core::{Answer, Answering, PlaceStatus, Retry};
 use flume_fakes::{FakeDriveStore, Plan};
 use flume_seams::*;
+use std::sync::{Arc, Mutex};
 
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "drive store: a launch reaches the store under its trace's id, the store_id status gives it",
+            name: "drive store: a launch reaches the store under its trace's id, the store_id status gives it, before any run of the lead",
             cites: &["56", "102", "103"],
             run: a_launch_reaches_the_store,
         },
@@ -25,7 +28,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: two_repositories_one_store,
         },
         Scenario {
-            name: "drive store: a place whose document is removed is removed from the store",
+            name: "drive store: a place whose document is removed is kept in the store, and the lead commits nothing of it",
             cites: &["102", "103"],
             run: a_removed_place,
         },
@@ -70,14 +73,49 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_delivery_and_a_landing,
         },
         Scenario {
-            name: "drive store: a place tidied with an end pending stays one place, tidied, under its id",
+            name: "drive store: a place tidied with an end pending stays one place under its id, with its end",
             cites: &["62", "43"],
             run: tidied_with_an_end_pending,
         },
         Scenario {
-            name: "drive store: a location launched again is a new place, the first removed",
+            name: "drive store: a location launched again is a new place beside the first, which keeps its end",
             cites: &["62", "56"],
             run: a_location_launched_again,
+        },
+        Scenario {
+            name: "drive store: a launch commits PlaceLaunched before the place's first document is written and before its worktree is made",
+            cites: &["2", "56", "102"],
+            run: a_launch_commits_before_it_makes,
+        },
+        Scenario {
+            name: "drive store: a launch the store refuses is refused with the store's words, writing no document and making nothing",
+            cites: &["2", "56", "102"],
+            run: a_launch_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a launch whose worktree the place seam refuses ends refused in the store before its document is removed",
+            cites: &["2", "56", "102"],
+            run: a_refused_make_ends_refused,
+        },
+        Scenario {
+            name: "drive store: a drop commits PlaceEnded dropped before its agent is closed, and a drop repeated holds one PlaceEnded",
+            cites: &["52", "63", "102"],
+            run: a_drop_commits_before_it_closes,
+        },
+        Scenario {
+            name: "drive store: a drop of an agent that is not quiet, unforced, is refused and commits no PlaceEnded",
+            cites: &["52", "63", "102"],
+            run: a_drop_not_quiet_commits_nothing,
+        },
+        Scenario {
+            name: "drive store: a landing ends the place landed with its commit, in the store and in status",
+            cites: &["43", "63", "102"],
+            run: a_landing_ends_landed,
+        },
+        Scenario {
+            name: "drive store: a landing the store refuses keeps the place live, and the next settle reads it again and ends it landed",
+            cites: &["43", "63", "102", "133"],
+            run: a_landing_the_store_refuses,
         },
         Scenario {
             name: "drive store: status and the store agree after each step of a fix from its launch to its landing and tidy",
@@ -87,10 +125,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// The core brings the store into line, as a command's engine does: each
-/// commit it made, or the words of each refusal.
-fn keep(world: &World, drive: &FakeDriveStore) -> Result<Vec<Vec<Event>>, String> {
-    let kept = world.engine().keep_drive(drive)?;
+/// The core brings the world's store into line, as a command's engine
+/// does: each commit it made, or the words of each refusal.
+fn keep(world: &World) -> Result<Vec<Vec<Event>>, String> {
+    kept(&world.engine())
+}
+
+/// `engine` brings its store into line: each commit it made, or the words
+/// of each refusal.
+fn kept(engine: &flume_core::Engine) -> Result<Vec<Vec<Event>>, String> {
+    let kept = engine.keep_drive()?;
     if kept.refused.is_empty() {
         Ok(kept.committed)
     } else {
@@ -103,25 +147,124 @@ fn names(committed: &[Vec<Event>]) -> Vec<&'static str> {
     committed.iter().flatten().map(Event::name).collect()
 }
 
+/// What status gives of a place, read for the store: the facts its
+/// answer gives of the place, by its `store_id`, so a reader of `flume
+/// status` and of the store can hold the two alike; none for a place
+/// status gives no `store_id`. Status gives no time for most of them, so
+/// those stay blank here and out of [`agreeing`]
+/// (a-place-is-named-in-flumes-store-by-its-trace).
+pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
+    let id = status.store_id.as_ref()?;
+    let launch = LaunchFacts {
+        name: status.name.clone(),
+        kind: status
+            .identity
+            .clone()
+            .unwrap_or_else(|| status.kind.clone()),
+        repository: status.address.clone(),
+        branch: status.branch.clone(),
+        base: status.base.clone(),
+        at: String::new(),
+    };
+    let mut facts = PlaceFacts::launched(id, None, launch);
+    facts.ended = drive::ended_of_phase(&status.phase);
+    facts.stages = status
+        .stages
+        .iter()
+        .map(|stage| StageFacts {
+            name: stage.name.clone(),
+            state: stage.state.word().to_string(),
+            starts: i64::from(stage.starts),
+            since: None,
+        })
+        .collect();
+    let mut questions: Vec<QuestionFacts> = status
+        .ends
+        .iter()
+        .filter_map(|end| drive::stop_short_question(&end.end))
+        .collect();
+    if let Some(chart) = &status.statechart {
+        let answers: Vec<AnswerGiven> = chart
+            .answers
+            .iter()
+            .map(|answer| answer.given.clone())
+            .collect();
+        let applied = |given: &AnswerGiven| {
+            chart
+                .answers
+                .iter()
+                .any(|answer| answer.given.id == given.id && answer.applied)
+        };
+        questions.extend(drive::decision_questions(
+            &chart.decisions,
+            &answers,
+            &applied,
+        ));
+    }
+    facts.questions = drive::by_key(questions, |question| &question.key);
+    facts.ends = drive::by_key(
+        status
+            .ends
+            .iter()
+            .map(|end| drive::end_facts(&end.end))
+            .collect(),
+        |end| &end.key,
+    );
+    Some(facts)
+}
+
+/// The facts of a place that status and the store hold alike: every fact
+/// but its times, which status does not give
+/// (a-place-is-named-in-flumes-store-by-its-trace).
+pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
+    let mut facts = facts.clone();
+    facts.launch.at.clear();
+    if let Some(ended) = &mut facts.ended {
+        ended.at.clear();
+    }
+    for stage in &mut facts.stages {
+        stage.since = None;
+    }
+    for answer in facts
+        .questions
+        .iter_mut()
+        .filter_map(|question| question.answer.as_mut())
+    {
+        answer.at.clear();
+    }
+    for end in &mut facts.ends {
+        end.read_at.clear();
+    }
+    facts
+}
+
 /// Every place status gives, read for the store: of two documents with
 /// one id, the one furthest on, as the store follows it.
 fn status_places(world: &World) -> Result<Vec<PlaceFacts>, String> {
     let Answer::Status { places, .. } = world.engine().status(None) else {
         return Err("status answered otherwise".into());
     };
-    Ok(
-        held_places(places.iter().filter_map(facts_of_status).collect())
-            .into_values()
-            .collect(),
+    Ok(held_places(
+        places
+            .iter()
+            .filter_map(|place| Some((&place.phase, facts_of_status(place)?))),
     )
+    .into_values()
+    .collect())
 }
 
-/// The store brought into line, then held to give exactly the places
-/// status gives, each with the same facts.
-fn kept_and_agreeing(world: &World, drive: &FakeDriveStore, step: &str) -> Outcome {
-    keep(world, drive).map_err(|why| format!("{step}: {why}"))?;
+/// The store brought into line, then held to give each place status gives
+/// with the same facts, and to hold every place status gives.
+fn kept_and_agreeing(world: &World, step: &str) -> Outcome {
+    keep(world).map_err(|why| format!("{step}: {why}"))?;
     let status: Vec<PlaceFacts> = status_places(world)?.iter().map(agreeing).collect();
-    let store: Vec<PlaceFacts> = drive.places()?.iter().map(agreeing).collect();
+    let store: Vec<PlaceFacts> = world
+        .drive
+        .places()?
+        .iter()
+        .filter(|place| status.iter().any(|held| held.id == place.id))
+        .map(agreeing)
+        .collect();
     ensure_eq!(
         store,
         status,
@@ -135,6 +278,11 @@ fn one_place(drive: &FakeDriveStore) -> Result<PlaceFacts, String> {
     let mut places = drive.places()?;
     ensure_eq!(places.len(), 1, "the store's places");
     Ok(places.remove(0))
+}
+
+/// The word the store's place ended with, where it ended.
+fn ended(place: &PlaceFacts) -> Option<&str> {
+    place.ended.as_ref().map(|ended| ended.word.as_str())
 }
 
 /// A one-stage kind that does not land, `work`.
@@ -151,14 +299,12 @@ fn a_launch_reaches_the_store(_: &()) -> Outcome {
     world
         .git
         .set_origin_url(REPOSITORY, "git@github.com:madswan/atlas.git");
-    let drive = FakeDriveStore::default();
     let status = launched(&world.engine.launch(&launch("fix", "one", Some("mend it"))))?;
     let id = World::id("fix", "one");
-    world.settle(&id);
-    kept_and_agreeing(&world, &drive, "after the launch")?;
     let held = world.held(&id).ok_or("the place holds no state")?;
     let trace = held.trace.as_ref().ok_or("the launch named no trace")?;
-    let place = one_place(&drive)?;
+    // The launch's place stands in the store before any run of the lead.
+    let place = one_place(&world.drive)?;
     ensure_eq!(place.id, trace.trace, "the place's id in the store");
     ensure_eq!(
         status.store_id.as_ref(),
@@ -170,16 +316,20 @@ fn a_launch_reaches_the_store(_: &()) -> Outcome {
             place.launch.kind.as_str(),
             place.launch.branch.as_str(),
             place.launch.base.as_str(),
-            place.phase.as_str()
+            ended(&place)
         ),
-        ("fix", "fix/one", "main", "live"),
-        "the place's kind, branch, base and phase"
+        ("flume/fix@1", "fix/one", "main", None),
+        "the place's kind as its source spells it, branch, base and end"
     );
     ensure_eq!(
         place.launch.repository.as_deref(),
         Some("madswan/atlas"),
         "the repository by its owner and name"
     );
+    world.settle(&id);
+    kept_and_agreeing(&world, "after the launch")?;
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    let place = one_place(&world.drive)?;
     let states: Vec<(&str, &str)> = held
         .stages
         .iter()
@@ -204,10 +354,10 @@ fn two_repositories_one_store(_: &()) -> Outcome {
     let mut second = launch("work", "two", Some("x"));
     second.repository = SECOND.into();
     launched(&world.engine.launch(&second))?;
-    let drive = FakeDriveStore::default();
-    kept_and_agreeing(&world, &drive, "after two launches")?;
-    ensure_eq!(drive.id(), "flume_local", "the store's id");
-    let mut names: Vec<String> = drive
+    kept_and_agreeing(&world, "after two launches")?;
+    ensure_eq!(world.drive.id(), "flume_local", "the store's id");
+    let mut names: Vec<String> = world
+        .drive
         .places()?
         .into_iter()
         .map(|place| place.launch.name)
@@ -222,8 +372,7 @@ fn a_removed_place(_: &()) -> Outcome {
     world.kinds.set_kinds(REPOSITORY, vec![work()]);
     launched(&world.engine.launch(&launch("work", "one", Some("x"))))?;
     launched(&world.engine.launch(&launch("work", "two", Some("x"))))?;
-    let drive = FakeDriveStore::default();
-    keep(&world, &drive)?;
+    keep(&world)?;
     let id = World::id("work", "one");
     let read = world.store.read(&id).ok_or("the place holds no state")?;
     let gone = facts_of_status(&world.status(&id)?)
@@ -236,17 +385,17 @@ fn a_removed_place(_: &()) -> Outcome {
         ),
         "the document was not removed"
     );
-    let committed = keep(&world, &drive)?;
+    let committed = keep(&world)?;
     ensure_eq!(
         names(&committed),
-        vec!["v1.PlaceRemoved"],
+        Vec::<&str>::new(),
         "the events committed"
     );
     ensure!(
-        drive.places()?.iter().all(|place| place.id != gone),
-        "the store still gives the removed place"
+        world.drive.places()?.iter().any(|place| place.id == gone),
+        "the store no longer gives the place whose document went"
     );
-    kept_and_agreeing(&world, &drive, "once the document is removed")
+    kept_and_agreeing(&world, "once the document is removed")
 }
 
 /// Writes the place's held state with its stage at `index` in `state`.
@@ -264,17 +413,16 @@ fn one_stages_change(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     let id = World::id("fix", "one");
-    let drive = FakeDriveStore::default();
     stage_in(&world, &id, 0, StageState::Starting)?;
-    keep(&world, &drive)?;
+    keep(&world)?;
     stage_in(&world, &id, 0, StageState::Begun)?;
-    let committed = keep(&world, &drive)?;
+    let committed = keep(&world)?;
     ensure_eq!(
         names(&committed),
         vec!["v1.StageChanged"],
         "the events committed"
     );
-    let place = one_place(&drive)?;
+    let place = one_place(&world.drive)?;
     ensure_eq!(
         (
             place.stages[0].name.as_str(),
@@ -283,24 +431,25 @@ fn one_stages_change(_: &()) -> Outcome {
         ("code", "begun"),
         "the code stage in the store"
     );
-    kept_and_agreeing(&world, &drive, "after the code stage begun")
+    kept_and_agreeing(&world, "after the code stage begun")
 }
 
 fn nothing_differs(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     world.settle(&World::id("fix", "one"));
-    let drive = FakeDriveStore::default();
-    ensure!(
-        !keep(&world, &drive)?.is_empty(),
-        "the first run committed nothing"
-    );
+    ensure!(!keep(&world)?.is_empty(), "the first run committed nothing");
+    let asked = world.drive.log.count("commit");
     ensure_eq!(
-        keep(&world, &drive)?,
+        keep(&world)?,
         Vec::<Vec<Event>>::new(),
         "the second run's commits"
     );
-    ensure_eq!(drive.log.count("commit"), 1, "commits asked of the store");
+    ensure_eq!(
+        world.drive.log.count("commit"),
+        asked,
+        "commits asked of the store by the second run"
+    );
     Ok(())
 }
 
@@ -308,13 +457,12 @@ fn a_restart_commits_nothing(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     world.settle(&World::id("fix", "one"));
-    let drive = FakeDriveStore::default();
-    keep(&world, &drive)?;
+    keep(&world)?;
     // The store opened again over what it holds, and a core built afresh.
-    let again = FakeDriveStore::default();
-    again.commit(&drive.events())?;
+    let again = std::sync::Arc::new(FakeDriveStore::default());
+    again.seed(&world.drive.events());
     ensure_eq!(
-        keep(&world, &again)?,
+        kept(&world.engine().with_drive(again))?,
         Vec::<Vec<Event>>::new(),
         "the commits after a restart"
     );
@@ -324,9 +472,8 @@ fn a_restart_commits_nothing(_: &()) -> Outcome {
 fn a_refused_commit_tried_again(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    let drive = FakeDriveStore::default();
-    drive.refuse_next("the store's disk is full");
-    let refused = keep(&world, &drive)
+    world.drive.refuse_next("the store's disk is full");
+    let refused = keep(&world)
         .err()
         .ok_or("a refused commit answered committed")?;
     ensure!(
@@ -334,26 +481,23 @@ fn a_refused_commit_tried_again(_: &()) -> Outcome {
         "the answer names not the refusal: {refused}"
     );
     ensure_eq!(
-        drive.places()?,
+        one_place(&world.drive)?.stages,
         vec![],
-        "the store's places after the refusal"
+        "the store's stages after the refusal"
     );
-    ensure!(
-        !keep(&world, &drive)?.is_empty(),
-        "the next run committed nothing"
-    );
-    kept_and_agreeing(&world, &drive, "once the store takes commits again")
+    ensure!(!keep(&world)?.is_empty(), "the next run committed nothing");
+    kept_and_agreeing(&world, "once the store takes commits again")
 }
 
 fn a_refused_place_holds_back_no_other(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
     launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
-    let drive = FakeDriveStore::default();
+    let before = world.drive.commits().len();
     // The store refuses the first place's commit, in order of the ids.
-    drive.refuse_next("the store's disk is full");
-    let kept = world.engine().keep_drive(&drive)?;
-    let (refused, committed) = match drive.commits().as_slice() {
+    world.drive.refuse_next("the store's disk is full");
+    let kept = world.engine().keep_drive()?;
+    let (refused, committed) = match &world.drive.commits()[before..] {
         [(refused, false), (committed, true)] => (refused.clone(), committed.clone()),
         commits => {
             return Err(format!(
@@ -381,15 +525,17 @@ fn a_refused_place_holds_back_no_other(_: &()) -> Outcome {
         kept.refused[0]
     );
     ensure_eq!(
-        drive
+        world
+            .drive
             .places()?
             .iter()
+            .filter(|held| !held.stages.is_empty())
             .map(|held| held.id.clone())
             .collect::<Vec<_>>(),
         vec![place(&committed)],
-        "the store's places after the run"
+        "the store's places with stages after the run"
     );
-    kept_and_agreeing(&world, &drive, "at the next run")
+    kept_and_agreeing(&world, "at the next run")
 }
 
 /// The words the code stage stops short with.
@@ -453,11 +599,10 @@ fn answer(world: &World, id: &PlaceId) -> Outcome {
 
 fn a_stop_short_asked_and_answered(_: &()) -> Outcome {
     let world = World::new();
-    let drive = FakeDriveStore::default();
     let id = fix_asking(&world, "one")?;
-    kept_and_agreeing(&world, &drive, "once code stopped short")?;
+    kept_and_agreeing(&world, "once code stopped short")?;
     let key = asking_key().to_string();
-    let place = one_place(&drive)?;
+    let place = one_place(&world.drive)?;
     let question = place
         .questions
         .iter()
@@ -469,8 +614,8 @@ fn a_stop_short_asked_and_answered(_: &()) -> Outcome {
         "the question's words and its answer"
     );
     answer(&world, &id)?;
-    kept_and_agreeing(&world, &drive, "once it is answered")?;
-    let place = one_place(&drive)?;
+    kept_and_agreeing(&world, "once it is answered")?;
+    let place = one_place(&world.drive)?;
     let answered = place
         .questions
         .iter()
@@ -487,9 +632,9 @@ fn a_stop_short_asked_and_answered(_: &()) -> Outcome {
 
 fn a_statechart_decision(_: &()) -> Outcome {
     let world = World::new();
-    let drive = FakeDriveStore::default();
+    let drive = &world.drive;
     let id = super::statecharts::to_decision(&world)?;
-    kept_and_agreeing(&world, &drive, "once the decision stands")?;
+    kept_and_agreeing(&world, "once the decision stands")?;
     let question = |drive: &FakeDriveStore| -> Result<QuestionFacts, String> {
         one_place(drive)?
             .questions
@@ -497,7 +642,7 @@ fn a_statechart_decision(_: &()) -> Outcome {
             .find(|question| question.key == "main#1")
             .ok_or_else(|| "the store holds no question main#1".to_string())
     };
-    let asked = question(&drive)?;
+    let asked = question(drive)?;
     ensure!(
         asked.answer.is_none() && asked.words.is_some(),
         "the decision's question: {asked:?}"
@@ -506,8 +651,8 @@ fn a_statechart_decision(_: &()) -> Outcome {
     if let Some(refusal) = answered.refusal() {
         return Err(format!("the answer was refused: {refusal}"));
     }
-    kept_and_agreeing(&world, &drive, "once the decision is answered")?;
-    let answer = question(&drive)?
+    kept_and_agreeing(&world, "once the decision is answered")?;
+    let answer = question(drive)?
         .answer
         .ok_or("the question holds no answer")?;
     ensure_eq!(
@@ -516,9 +661,9 @@ fn a_statechart_decision(_: &()) -> Outcome {
         "the decision's answer"
     );
     world.settle(&id);
-    kept_and_agreeing(&world, &drive, "once the answer is applied")?;
+    kept_and_agreeing(&world, "once the answer is applied")?;
     ensure!(
-        question(&drive)?.answer.is_some(),
+        question(drive)?.answer.is_some(),
         "the applied answer left the store"
     );
     Ok(())
@@ -528,29 +673,28 @@ fn a_statechart_decision(_: &()) -> Outcome {
 /// submission landed, its document kept for the caller's pending ends,
 /// the store brought into line and held to agree after each step; and the
 /// events committed at its landing.
-fn landed_fix(world: &World, drive: &FakeDriveStore) -> Result<Vec<Vec<Event>>, String> {
+fn landed_fix(world: &World) -> Result<Vec<Vec<Event>>, String> {
     world.queue.plan_submits(vec![Plan::Land]);
     launched(&world.engine.launch(&launch("fix", "one", Some("mend it"))))?;
     let id = World::id("fix", "one");
-    kept_and_agreeing(world, drive, "after the launch")?;
+    kept_and_agreeing(world, "after the launch")?;
     world.settle(&id);
-    kept_and_agreeing(world, drive, "once code began")?;
+    kept_and_agreeing(world, "once code began")?;
     world.commit("fix/one", &["fix.rs"]);
     world.settle(&id);
     ensure!(
         world.held(&id).is_none(),
         "the landed place's own document stands"
     );
-    let committed = keep(world, drive)?;
-    kept_and_agreeing(world, drive, "once it landed and was tidied")?;
+    let committed = keep(world)?;
+    kept_and_agreeing(world, "once it landed and was tidied")?;
     Ok(committed)
 }
 
 fn a_delivery_and_a_landing(_: &()) -> Outcome {
     let world = World::new();
-    let drive = FakeDriveStore::default();
-    landed_fix(&world, &drive)?;
-    let place = one_place(&drive)?;
+    landed_fix(&world)?;
+    let place = one_place(&world.drive)?;
     for key in ["stage/code/1/delivered", "submission/1/landed"] {
         ensure_eq!(
             place.ends.iter().filter(|end| end.key == key).count(),
@@ -558,7 +702,7 @@ fn a_delivery_and_a_landing(_: &()) -> Outcome {
             format!("the ends keyed {key}")
         );
     }
-    let events = drive.events();
+    let events = world.drive.events();
     let recorded: Vec<&str> = events
         .iter()
         .filter_map(|event| match event {
@@ -573,45 +717,51 @@ fn a_delivery_and_a_landing(_: &()) -> Outcome {
 
 fn tidied_with_an_end_pending(_: &()) -> Outcome {
     let world = World::new();
-    let drive = FakeDriveStore::default();
-    let committed = landed_fix(&world, &drive)?;
-    ensure!(
-        !names(&committed).contains(&"v1.PlaceRemoved"),
-        "the store read the tidied place removed: {:?}",
-        names(&committed)
-    );
-    let place = one_place(&drive)?;
+    landed_fix(&world)?;
+    let place = one_place(&world.drive)?;
+    let end = place.ended.as_ref().ok_or("the store holds no end")?;
+    ensure_eq!(end.word.as_str(), "landed", "the tidied place's end");
+    ensure!(end.commit.is_some(), "the landing holds no commit");
     ensure_eq!(
-        (place.phase.as_str(), place.over.as_deref()),
-        ("tidied", Some("landed")),
-        "the tidied place's phase"
-    );
-    ensure!(
-        drive
+        world
+            .drive
             .events()
             .iter()
-            .all(|event| event.name() != "v1.PlaceRemoved"),
-        "the store removed the place"
+            .filter(|event| event.name() == "v1.PlaceEnded")
+            .count(),
+        1,
+        "the ends of the place in the store"
     );
     Ok(())
 }
 
 fn a_location_launched_again(_: &()) -> Outcome {
     let world = World::new();
-    let drive = FakeDriveStore::default();
-    landed_fix(&world, &drive)?;
-    let first = one_place(&drive)?.id;
+    landed_fix(&world)?;
+    let first = one_place(&world.drive)?;
     world.confirm_every(CALLER);
     world.engine.settle_every(60);
-    kept_and_agreeing(&world, &drive, "once the kept document is removed")?;
-    ensure_eq!(drive.places()?, vec![], "the store's places");
+    kept_and_agreeing(&world, "once the kept document is removed")?;
+    ensure_eq!(
+        world.drive.places()?,
+        vec![first.clone()],
+        "the store keeps the first place"
+    );
     world.queue.plan_submits(vec![Plan::Hold]);
     launched(&world.engine.launch(&launch("fix", "one", Some("again"))))?;
-    kept_and_agreeing(&world, &drive, "after the location is launched again")?;
-    let second = one_place(&drive)?;
+    kept_and_agreeing(&world, "after the location is launched again")?;
+    let places = world.drive.places()?;
+    ensure_eq!(places.len(), 2, "the store's places");
+    let second = places
+        .iter()
+        .find(|place| place.id != first.id)
+        .ok_or("the second place took the first's id")?;
+    ensure_eq!(ended(second), None, "the second place's end");
     ensure!(
-        second.id != first,
-        "the second place took the first's id {first}"
+        places
+            .iter()
+            .any(|place| place.id == first.id && ended(place) == Some("landed")),
+        "the first place lost its end"
     );
     Ok(())
 }
@@ -619,24 +769,220 @@ fn a_location_launched_again(_: &()) -> Outcome {
 fn a_fix_through_its_life(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Land]);
-    let drive = FakeDriveStore::default();
     let id = fix_asking(&world, "one")?;
-    kept_and_agreeing(&world, &drive, "once code stopped short")?;
+    kept_and_agreeing(&world, "once code stopped short")?;
     answer(&world, &id)?;
-    kept_and_agreeing(&world, &drive, "once it is answered")?;
+    kept_and_agreeing(&world, "once it is answered")?;
     world.settle(&id);
-    kept_and_agreeing(&world, &drive, "once code started again")?;
+    kept_and_agreeing(&world, "once code started again")?;
     world.commit("fix/one", &["fix.rs"]);
     world.settle(&id);
-    kept_and_agreeing(&world, &drive, "once it landed and was tidied")?;
-    let place = one_place(&drive)?;
-    ensure_eq!(place.phase.as_str(), "tidied", "the place's phase");
+    kept_and_agreeing(&world, "once it landed and was tidied")?;
+    let place = one_place(&world.drive)?;
+    ensure_eq!(ended(&place), Some("landed"), "the place's end");
     ensure!(
         place
             .ends
             .iter()
             .any(|end| end.key == "submission/1/landed"),
         "the store holds no landing"
+    );
+    Ok(())
+}
+
+/// The word the store's one place ended with, where it ended.
+fn store_end(drive: &FakeDriveStore) -> Result<Option<String>, String> {
+    Ok(one_place(drive)?.ended.map(|ended| ended.word))
+}
+
+/// The `PlaceEnded` events the store took, in order.
+fn ends_taken(drive: &FakeDriveStore) -> usize {
+    drive
+        .events()
+        .iter()
+        .filter(|event| event.name() == "v1.PlaceEnded")
+        .count()
+}
+
+fn a_launch_commits_before_it_makes(_: &()) -> Outcome {
+    let world = World::new();
+    // At the store's first write, the launch is in the store and nothing
+    // is made.
+    let seen: Arc<Mutex<Option<(usize, usize)>>> = Arc::default();
+    let (drive, place, seeing) = (world.drive.clone(), world.place.clone(), seen.clone());
+    world.store.before_next_write(move || {
+        let launches = drive
+            .commits()
+            .iter()
+            .filter(|(events, taken)| {
+                *taken
+                    && events
+                        .iter()
+                        .any(|event| event.name() == "v1.PlaceLaunched")
+            })
+            .count();
+        *seeing.lock().expect("the seen") = Some((launches, place.log.count("make")));
+    });
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure_eq!(
+        *seen.lock().expect("the seen"),
+        Some((1, 0)),
+        "the launches committed and the makes asked at the first write"
+    );
+    ensure_eq!(world.place.log.count("make"), 1, "the makes once launched");
+    Ok(())
+}
+
+fn a_launch_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.refuse_every(Some("the store's disk is full"));
+    let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure!(
+        reason.contains("the store's disk is full"),
+        "the refusal names not the store's words: {reason}"
+    );
+    ensure!(
+        world.store.held(&World::id("fix", "one")).is_none(),
+        "the refused launch wrote a document"
+    );
+    ensure_eq!(world.place.log.count("make"), 0, "the makes asked");
+    ensure_eq!(world.drive.events(), vec![], "the events the store took");
+    Ok(())
+}
+
+fn a_refused_make_ends_refused(_: &()) -> Outcome {
+    let world = World::new();
+    world.place.refuse_makes("the disk is full");
+    // At the write that removes the first document, the store holds the
+    // launch's end.
+    let seen: Arc<Mutex<Option<usize>>> = Arc::default();
+    let (store, drive, seeing) = (world.store.clone(), world.drive.clone(), seen.clone());
+    world.store.before_next_write(move || {
+        store.before_next_write(move || {
+            *seeing.lock().expect("the seen") = Some(ends_taken(&drive));
+        });
+    });
+    let reason = refused(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    ensure!(
+        reason.contains("the disk is full"),
+        "the refusal names not why: {reason}"
+    );
+    ensure_eq!(
+        *seen.lock().expect("the seen"),
+        Some(1),
+        "the ends in the store at the document's removal"
+    );
+    ensure!(
+        world.store.held(&World::id("fix", "one")).is_none(),
+        "the refused launch left its document"
+    );
+    let place = one_place(&world.drive)?;
+    ensure_eq!(ended(&place), Some("refused"), "the place's end");
+    Ok(())
+}
+
+fn a_drop_commits_before_it_closes(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.settle(&id);
+    // The agent's close refused: the drop's end is in the store, so it was
+    // committed before the close was asked.
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.refuse_close(&code);
+    refused(&world.engine.drop_place(&id, false))?;
+    ensure_eq!(world.terminal.log.count("close"), 1, "the closes asked");
+    ensure_eq!(
+        store_end(&world.drive)?,
+        Some("dropped".to_string()),
+        "the place's end once the close was refused"
+    );
+    // The drop again takes, and the store holds one end.
+    world.terminal.allow_close(&code);
+    let answer = world.engine.drop_place(&id, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "the drop repeated was refused: {answer:?}"
+    );
+    ensure_eq!(ends_taken(&world.drive), 1, "the ends in the store");
+    ensure_eq!(
+        store_end(&world.drive)?,
+        Some("dropped".to_string()),
+        "the place's end"
+    );
+    Ok(())
+}
+
+fn a_drop_not_quiet_commits_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.settle(&id);
+    let code = World::identity("fix", "one", "code", 1);
+    world.terminal.set_state(&code, AgentState::Working);
+    let reason = refused(&world.engine.drop_place(&id, false))?;
+    ensure!(
+        reason.contains("not quiet"),
+        "the refusal names not the agent's state: {reason}"
+    );
+    ensure!(
+        world
+            .drive
+            .log
+            .calls()
+            .iter()
+            .all(|call| !call.contains("v1.PlaceEnded")),
+        "a commit of PlaceEnded was asked: {:?}",
+        world.drive.log.calls()
+    );
+    ensure_eq!(world.terminal.log.count("close"), 0, "the closes asked");
+    Ok(())
+}
+
+fn a_landing_ends_landed(_: &()) -> Outcome {
+    let world = World::new();
+    landed_fix(&world)?;
+    let place = one_place(&world.drive)?;
+    let end = place.ended.clone().ok_or("the store holds no end")?;
+    ensure_eq!(end.word.as_str(), "landed", "the store's end");
+    let status = status_places(&world)?;
+    ensure_eq!(status.len(), 1, "the places status gives");
+    let read = status[0].ended.clone().ok_or("status gives no end")?;
+    ensure_eq!(
+        (read.word.as_str(), read.commit.as_deref()),
+        ("landed", end.commit.as_deref()),
+        "status's end and the store's"
+    );
+    ensure!(end.commit.is_some(), "the landing holds no commit");
+    Ok(())
+}
+
+fn a_landing_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Land]);
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    world.settle(&id);
+    world.drive.refuse_every(Some("the store's disk is full"));
+    world.commit("fix/one", &["fix.rs"]);
+    world.settle(&id);
+    ensure_eq!(
+        world.held(&id).map(|held| held.phase),
+        Some(Phase::Live),
+        "the place once its landing's end was refused"
+    );
+    ensure_eq!(store_end(&world.drive)?, None, "the store's end");
+    world.drive.refuse_every(None);
+    world.settle(&id);
+    let place = one_place(&world.drive)?;
+    ensure_eq!(
+        ended(&place),
+        Some("landed"),
+        "the store's end at the next settle"
+    );
+    ensure!(
+        world.held(&id).is_none_or(|held| held.phase != Phase::Live),
+        "the place is still live"
     );
     Ok(())
 }

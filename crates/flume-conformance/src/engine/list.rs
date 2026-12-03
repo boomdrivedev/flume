@@ -144,7 +144,7 @@ fn copied(world: &World, from: &PlaceId, repository: &str, name: &str) -> Result
     held.place.location = place_location(repository, &held.place.short());
     held.place.id = PlaceId::new(held.place.location.clone());
     let id = held.place.id.clone();
-    world.store.put(&id, held);
+    world.seed(&id, held);
     Ok(id)
 }
 
@@ -152,7 +152,7 @@ fn copied(world: &World, from: &PlaceId, repository: &str, name: &str) -> Result
 fn phased(world: &World, id: &PlaceId, phase: Phase) -> Outcome {
     let mut held = world.held(id).ok_or("no place")?;
     held.phase = phase;
-    world.store.put(id, held);
+    world.seed(id, held);
     Ok(())
 }
 
@@ -877,13 +877,13 @@ fn every_long_word_left_to_status(_: &()) -> Outcome {
         passed: false,
         words: "no toolchain".into(),
     });
-    world.store.put(&unready, state);
+    world.seed(&unready, state);
     let failed = begun_fix(&world, "failed")?;
     let mut state = world.held(&failed).ok_or("no fix")?;
     state.submission.verdict = Some(Verdict::Failed {
         words: "check failed".into(),
     });
-    world.store.put(&failed, state);
+    world.seed(&failed, state);
     let worded = begun_fix(&world, "worded")?;
     world
         .agent

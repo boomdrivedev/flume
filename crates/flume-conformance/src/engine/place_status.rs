@@ -652,7 +652,7 @@ fn a_place_launched_before(_: &()) -> Outcome {
     let id = World::id("fix", "one");
     let mut held = world.held(&id).ok_or("no place")?;
     held.place.kind_from = None;
-    world.store.put(&id, held);
+    world.seed(&id, held);
     let status = world.status(&id)?;
     ensure_eq!(
         (status.identity, status.kind_from, status.declared),
@@ -2130,7 +2130,7 @@ fn a_move_recorded_before(_: &()) -> Outcome {
     let mut held = world.held(&id).ok_or("no held state")?;
     held.moves
         .push(serde_json::from_value(before.clone()).map_err(|error| error.to_string())?);
-    world.store.put(&id, held);
+    world.seed(&id, held);
     let status = world.status(&id)?;
     ensure_eq!(
         status

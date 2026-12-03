@@ -1,7 +1,9 @@
-//! What flume's store gives of each place, [`PlaceFacts`], and the fold
-//! that makes them from the store's events, [`Places::apply`]: the one
-//! meaning of the events in Rust
-//! (flume-host-brings-flumes-store-into-line-with-the-held-state).
+//! What flume's store gives of each place, [`PlaceFacts`], the fold that
+//! makes them from the store's events, [`Places::apply`], and the guard
+//! that holds a commit's launches and ends against the places a store
+//! holds, [`Places::admit`]: the one meaning of the events in Rust
+//! (each-place-is-a-state-machine-built-from-its-events,
+//! each-event-of-a-place-holds-its-own-facts).
 
 use crate::{v1, Event};
 use serde::{Deserialize, Serialize};
@@ -15,25 +17,29 @@ pub struct LeaseFacts {
     pub number: i64,
 }
 
-/// What a place was launched with, as `PlaceLaunched` gives it.
+/// A place's launch, as `PlaceLaunched` gives it: its name, its kind's
+/// identity as its source spells it, its repository, its branch and base,
+/// and the launch's time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchFacts {
     pub name: String,
+    /// The kind's identity, `<source>/<name>@<version>`.
     pub kind: String,
-    pub version: i64,
-    /// The kind's identity, `<source>/<name>@<version>`, where the launch
-    /// kept one.
-    pub identity: Option<String>,
     /// The repository's `owner/name`, where its clone has a forge origin.
     pub repository: Option<String>,
     pub branch: String,
     pub base: String,
-    pub lands: bool,
-    pub stream: String,
-    pub mark: Option<String>,
-    /// The kind's stages by name, in order.
-    pub stages: Vec<String>,
-    pub launched_at: Option<String>,
+    pub at: String,
+}
+
+/// A place's end, as `PlaceEnded` gives it: its word, the commit that
+/// landed, and when flume read or took it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndedFacts {
+    /// `landed`, `dropped`, `done` or `refused`.
+    pub word: String,
+    pub commit: Option<String>,
+    pub at: String,
 }
 
 /// A stage of a place: its name, its state in status's word, how many
@@ -78,56 +84,31 @@ pub struct EndFacts {
     pub read_at: String,
 }
 
-/// What flume's store gives of a place: its id, its lease, the facts it
-/// was launched with, its phase with why its work is over, the commit that
-/// landed and when its phase took its time, each stage by its index, and
-/// each question with its answer and each end, in order of its key.
+/// What flume's store gives of a place: its id, its lease, its launch,
+/// its end once it ended, each stage by its index, and each question with
+/// its answer and each end, in order of its key. The store keeps a place
+/// once it is launched, its end with it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceFacts {
     pub id: String,
     pub lease: Option<LeaseFacts>,
     pub launch: LaunchFacts,
-    /// `making`, `live`, `over`, `gone` or `tidied`.
-    pub phase: String,
-    /// `landed`, `dropped` or `done`, where its work is over.
-    pub over: Option<String>,
-    pub commit: Option<String>,
-    pub phase_at: Option<String>,
+    pub ended: Option<EndedFacts>,
     pub stages: Vec<StageFacts>,
     pub questions: Vec<QuestionFacts>,
     pub ends: Vec<EndFacts>,
 }
 
-/// The state a stage stands in before it is reached.
-pub const NOT_REACHED: &str = "not-reached";
-
-/// The phase a place stands in from its launch until a phase is given it.
-pub const MAKING: &str = "making";
-
 impl PlaceFacts {
-    /// A place as its `PlaceLaunched` alone makes it: its kind's stages not
-    /// reached and never started, its phase `making`, and nothing asked or
-    /// ended.
+    /// A place as its `PlaceLaunched` alone makes it: not ended, with no
+    /// stage, and nothing asked or ended.
     pub fn launched(id: &str, lease: Option<LeaseFacts>, launch: LaunchFacts) -> PlaceFacts {
-        let stages = launch
-            .stages
-            .iter()
-            .map(|name| StageFacts {
-                name: name.clone(),
-                state: NOT_REACHED.to_string(),
-                starts: 0,
-                since: None,
-            })
-            .collect();
         PlaceFacts {
             id: id.to_string(),
             lease,
             launch,
-            phase: MAKING.to_string(),
-            over: None,
-            commit: None,
-            phase_at: None,
-            stages,
+            ended: None,
+            stages: vec![],
             questions: vec![],
             ends: vec![],
         }
@@ -138,7 +119,7 @@ impl PlaceFacts {
 /// event of one fact of the place as it stands, so that the fold of the
 /// event gives that fact.
 impl PlaceFacts {
-    /// `PlaceLaunched` of the place's launch facts and its lease.
+    /// `PlaceLaunched` of the place's launch and its lease.
     pub fn launched_event(&self) -> Event {
         let launch = &self.launch;
         self.event(
@@ -146,36 +127,25 @@ impl PlaceFacts {
             json!({
                 "name": launch.name,
                 "kind": launch.kind,
-                "version": launch.version,
-                "identity": launch.identity,
                 "repository": launch.repository,
                 "branch": launch.branch,
                 "base": launch.base,
-                "lands": launch.lands,
-                "stream": launch.stream,
-                "mark": launch.mark,
-                "stages": launch.stages,
-                "launched_at": launch.launched_at,
+                "at": launch.at,
             }),
         )
     }
 
-    /// `PlacePhaseChanged` of the place's phase.
-    pub fn phase_event(&self) -> Event {
-        let mut fields = json!({
-            "phase": self.phase,
-            "commit": self.commit,
-            "at": self.phase_at,
-        });
-        if let Some(over) = &self.over {
-            fields["over"] = json!(over);
-        }
-        self.event("v1.PlacePhaseChanged", fields)
-    }
-
-    /// `PlaceRemoved` of the place, at `at`.
-    pub fn removed_event(&self, at: &str) -> Event {
-        self.event("v1.PlaceRemoved", json!({ "at": at }))
+    /// `PlaceEnded` of the place's end, where it ended.
+    pub fn ended_event(&self) -> Option<Event> {
+        let ended = self.ended.as_ref()?;
+        Some(self.event(
+            "v1.PlaceEnded",
+            json!({
+                "word": ended.word,
+                "commit": ended.commit,
+                "at": ended.at,
+            }),
+        ))
     }
 
     /// `StageChanged` of the place's stage at `index`.
@@ -272,39 +242,89 @@ impl Places {
         self.places.get(id)
     }
 
-    /// The fold of one event: `PlaceLaunched` makes a place or replaces its
-    /// launch facts and its lease, keeping what else it holds;
-    /// `PlacePhaseChanged`, `StageChanged`, `QuestionAsked`,
+    /// The guard of a commit: of `events`, the batch a commit gives, those
+    /// the store takes, held against `held`, the places the store holds of
+    /// the places the batch names, and against the batch's own events
+    /// before each. A `PlaceLaunched` of a place held with the same lease
+    /// and launch, its time aside, and a `PlaceEnded` of a place ended with
+    /// the same word and commit, are repeats, and drop out. A
+    /// `PlaceLaunched` that differs from the launch held, a `PlaceEnded`
+    /// that differs from the end held, and a `PlaceEnded` of a place not
+    /// held refuse the batch, naming the place. Every other event passes
+    /// (every-act-of-flume-is-safe-to-repeat,
+    /// each-leased-event-names-its-lease-and-each-act-runs-once).
+    pub fn admit(events: &[Event], held: &[PlaceFacts]) -> Result<Vec<Event>, String> {
+        let mut working = Places {
+            places: held
+                .iter()
+                .map(|place| (place.id.clone(), place.clone()))
+                .collect(),
+        };
+        let mut taken = vec![];
+        for event in events {
+            match event {
+                Event::PlaceLaunched(launched) => {
+                    if let Some(place) = working.get(&launched.place) {
+                        let mut again = launch_of(launched);
+                        again.at.clone_from(&place.launch.at);
+                        if place.launch == again && place.lease == lease_of(&launched.lease) {
+                            continue;
+                        }
+                        return Err(format!(
+                            "the place {} was launched as {} on {} from {}, and launches once",
+                            place.id, place.launch.name, place.launch.branch, place.launch.base
+                        ));
+                    }
+                }
+                Event::PlaceEnded(ended) => {
+                    let id = ended.place.as_str();
+                    let Some(place) = working.get(id) else {
+                        return Err(format!(
+                            "the place {id} is not launched in flume's store, so it cannot end"
+                        ));
+                    };
+                    if let Some(held) = &place.ended {
+                        let again = ended_of(ended);
+                        if (&held.word, &held.commit) == (&again.word, &again.commit) {
+                            continue;
+                        }
+                        return Err(format!(
+                            "the place {id} ended {}, and ends once: it cannot end {}",
+                            held.word, again.word
+                        ));
+                    }
+                }
+                _ => {}
+            }
+            working.apply(event);
+            taken.push(event.clone());
+        }
+        Ok(taken)
+    }
+
+    /// The fold of one event: the first `PlaceLaunched` of a place makes
+    /// it, and the store keeps it; the first `PlaceEnded` of a place that
+    /// stands sets its end; `StageChanged`, `QuestionAsked`,
     /// `QuestionAnswered` and `EndRecorded` change what they name of a
-    /// place that stands, and nothing of one that does not; `PlaceRemoved`
-    /// takes the place out; an offer, a lease and a live control change no
-    /// place.
+    /// place that stands, and nothing of one that does not; an offer, a
+    /// lease and a live control change no place. A place launches once and
+    /// ends once, so a launch or an end again changes nothing.
     pub fn apply(&mut self, event: &Event) {
         match event {
             Event::PlaceLaunched(launched) => {
-                let lease = lease_of(&launched.lease);
-                let launch = launch_of(launched);
-                match self.places.get_mut(launched.place.as_str()) {
-                    Some(place) => {
-                        place.lease = lease;
-                        place.launch = launch;
-                    }
-                    None => {
-                        let place = PlaceFacts::launched(&launched.place, lease, launch);
-                        self.places.insert(place.id.clone(), place);
-                    }
+                if !self.places.contains_key(launched.place.as_str()) {
+                    let place = PlaceFacts::launched(
+                        &launched.place,
+                        lease_of(&launched.lease),
+                        launch_of(launched),
+                    );
+                    self.places.insert(place.id.clone(), place);
                 }
             }
-            Event::PlacePhaseChanged(changed) => {
-                if let Some(place) = self.places.get_mut(changed.place.as_str()) {
-                    place.phase = word(&changed.phase);
-                    place.over = changed.over.as_ref().map(word);
-                    place.commit = changed.commit.clone();
-                    place.phase_at = changed.at.clone();
+            Event::PlaceEnded(ended) => {
+                if let Some(place) = self.places.get_mut(ended.place.as_str()) {
+                    place.ended.get_or_insert_with(|| ended_of(ended));
                 }
-            }
-            Event::PlaceRemoved(removed) => {
-                self.places.remove(removed.place.as_str());
             }
             Event::StageChanged(changed) => {
                 let Some(place) = self.places.get_mut(changed.place.as_str()) else {
@@ -412,15 +432,17 @@ fn launch_of(launched: &v1::PlaceLaunched) -> LaunchFacts {
     LaunchFacts {
         name: launched.name.clone(),
         kind: launched.kind.clone(),
-        version: launched.version,
-        identity: launched.identity.clone(),
         repository: launched.repository.clone(),
         branch: launched.branch.clone(),
         base: launched.base.clone(),
-        lands: launched.lands,
-        stream: launched.stream.clone(),
-        mark: launched.mark.clone(),
-        stages: launched.stages.clone(),
-        launched_at: launched.launched_at.clone(),
+        at: launched.at.0.clone(),
+    }
+}
+
+fn ended_of(ended: &v1::PlaceEnded) -> EndedFacts {
+    EndedFacts {
+        word: word(&ended.word),
+        commit: ended.commit.clone(),
+        at: ended.at.0.clone(),
     }
 }

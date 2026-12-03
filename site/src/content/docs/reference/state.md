@@ -50,7 +50,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     sessions/<digest>.json          a recipient's pane, found by its name
   stores/<store>/                   flume's store, which flume host alone opens through weir-resident: flume_local
     eventlog.db                     the store's events, kept by LiveStore's leader
-    state<hash>.db                  the tables the events make: places, stages, questions, ends, offers, leases and controls
+    state<hash>.db                  the tables the events make: places with their launch and end, stages, questions, ends, offers, leases and controls
     leader.lock                     held while flume host has the store open
     client-id                       the store's client, made at its first opening
 ```
@@ -60,11 +60,31 @@ flume made them and the places they make. flume host opens it through
 weir-resident in `stores/flume_local/`, as each tool of the family
 opens its store for a drive. weir-resident keeps its folder, its
 leader's lock and its client id. It lets the lock go only once LiveStore
-lets the store's files go. flume
-host brings it into line with each place's held state, which stays the
-one record flume reads, so a person and a test can hold `flume store`
-against `flume status`. The store has no sync backend, and nothing of
-it leaves the host.
+lets the store's files go. The store has no sync backend, and nothing
+of it leaves the host.
+
+The store holds each place's launch and its end. The act that makes
+each commits it, through flume host. A launch commits the place's
+`PlaceLaunched`, its name, kind, repository, branch, base and time,
+before it writes the place's first document or makes its worktree. A
+launch that makes no place commits its `PlaceEnded`, `refused`. A drop
+or a done commits `dropped` or `done` before flume ends the place's
+agent. A landing commits `landed`, with the commit that landed, and a
+role's run that is done commits `done`, each when flume reads it.
+The store keeps a place once its document goes, its end with it. A
+commit that repeats a launch or an end the store holds takes nothing,
+and one that contradicts it is refused, naming the place. flume host
+brings each place's stages, questions and ends into line with its held
+state, so a person and a test can hold `flume store` against
+`flume status`.
+
+A place's held document holds the rest of the place, and none of what
+the store holds. It holds no name, branch, base or repository, no
+spelling of its kind's identity and no launch time. Nor does it say why
+its work is over, or the commit that landed. Each read of a place joins its document
+with the store's launch and end of the place by its trace's id. A
+document whose place the store holds no launch of, or whose work is
+over while the store holds no end of it, reads as no place.
 
 `<place>` is the place's location with its leading `/` dropped and
 each `/` written `%`, one file name per place. Each act on a place

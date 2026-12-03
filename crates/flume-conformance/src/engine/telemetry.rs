@@ -125,7 +125,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_launch_names_the_trace,
         },
         Scenario {
-            name: "held state: a document written before is given its trace at its next write, its place's span from that write and its running start's from its start",
+            name: "held state: a document written before traces, with a stage running, reads as no place, and a settle writes nothing of it",
             cites: &["217", "77"],
             run: a_document_written_before,
         },
@@ -1025,28 +1025,27 @@ fn a_document_written_before(_: &()) -> Outcome {
     let mut before = world.held(&id).ok_or("the place")?;
     before.trace = None;
     before.waits.clear();
-    let started = before.stages[0]
+    before.stages[0]
         .start
         .as_mut()
-        .map(|start| {
-            start.span = None;
-            start.started_at
-        })
+        .map(|start| start.span = None)
         .ok_or("no start")?;
-    world.store.put(&id, before);
+    world.store.put(&id, before.clone());
     world.telemetry.clear();
     world.host.advance(HOUR);
-    let read = world.host.now();
     deliver_fix(&world, &id);
     world.settle(&id);
-    let trace = trace_of(&world, &id)?;
-    ensure_eq!(trace.from, read, "the place's span from that write");
-    let code = spans_named(&world, "code");
-    ensure_eq!(code.len(), 1, "code's spans");
+    let flume_core::Answer::Status { places, .. } = world.engine().status(None) else {
+        return Err("status answered otherwise".into());
+    };
+    ensure!(
+        places.iter().all(|place| place.place != id),
+        "status gives the document written before"
+    );
     ensure_eq!(
-        (code[0].from, code[0].to),
-        (started, read),
-        "from its start"
+        world.store.held(&id),
+        Some(before),
+        "the document once the host is settled"
     );
     Ok(())
 }

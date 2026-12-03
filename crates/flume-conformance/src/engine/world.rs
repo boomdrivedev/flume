@@ -29,6 +29,9 @@ pub struct World {
     pub agent: Arc<FakeAgent>,
     pub queue: Arc<FakeMergeQueue>,
     pub store: Arc<FakeStore>,
+    /// flume's store, which every engine of the world reads each place's
+    /// launch and end from and commits them to.
+    pub drive: Arc<FakeDriveStore>,
     pub history: Arc<FakeHistory>,
     pub resolver: Arc<FakeResolver>,
     pub defaults: Defaults,
@@ -88,6 +91,7 @@ impl World {
         let agent = Arc::new(FakeAgent::new(terminal.clone()));
         let queue = Arc::new(FakeMergeQueue::new(git.clone()));
         let store = Arc::new(FakeStore::default());
+        let drive = Arc::new(FakeDriveStore::default());
         let history = Arc::new(FakeHistory::new(git.clone()));
         let resolver = Arc::new(FakeResolver::new(kinds.clone()));
         resolver.bind_no_tool_place(place.clone());
@@ -109,6 +113,7 @@ impl World {
             resolver.clone(),
             terminal.clone(),
             store.clone(),
+            drive.clone(),
             history.clone(),
             host.clone(),
             defaults.clone(),
@@ -125,6 +130,7 @@ impl World {
             agent,
             queue,
             store,
+            drive,
             history,
             resolver,
             defaults,
@@ -150,11 +156,76 @@ impl World {
             self.resolver.clone(),
             self.terminal.clone(),
             self.store.clone(),
+            self.drive.clone(),
             self.history.clone(),
             self.host.clone(),
             self.defaults.clone(),
         )
         .with_telemetry(self.telemetry.clone())
+    }
+
+    /// Puts `held` at `place` as a launch would have left it: a trace named
+    /// where it names none, of the digest of `place`, launched now, and its
+    /// launch, and its end where its work is over, in flume's store before
+    /// the document, each where the store lacks it, so every engine of the
+    /// world reads it as a place
+    /// (each-event-of-a-place-holds-its-own-facts). The held state as put.
+    pub fn seed(&self, place: &PlaceId, mut held: HeldState) -> HeldState {
+        // A document an act of the world's launched stands in the store
+        // already; one a scenario made from it under other launch facts is
+        // a place of its own, under a trace of its own.
+        let launch = |held: &HeldState| {
+            flume_core::drive::facts_of_held(held).map(|mut facts| {
+                facts.launch.at.clear();
+                facts.launch
+            })
+        };
+        let id = held.trace.as_ref().map(|trace| trace.trace.clone());
+        let mut stored = id.and_then(|id| self.drive.place(&id).ok().flatten());
+        if let Some(place) = &stored {
+            let mut launched = place.launch.clone();
+            launched.at.clear();
+            if launch(&held) != Some(launched) {
+                held.trace = None;
+                stored = None;
+            }
+        }
+        if held.trace.is_none() {
+            let digest = digest_of(&place.0);
+            held.trace = Some(TraceHeld {
+                trace: digest[..32].to_string(),
+                span: digest[32..48].to_string(),
+                from: self.host.now(),
+                ended: None,
+            });
+            let id = digest[..32].to_string();
+            stored = self.drive.place(&id).ok().flatten();
+        }
+        let mut events = vec![];
+        if stored.is_none() {
+            events.extend(flume_core::drive::launched_of(&held));
+        }
+        if let (
+            Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. },
+            None,
+        ) = (
+            &held.phase,
+            stored.as_ref().and_then(|place| place.ended.as_ref()),
+        ) {
+            let commit = match over {
+                Over::Landed { commit } => Some(commit),
+                Over::Dropped | Over::Done => None,
+            };
+            events.extend(flume_core::drive::ended_of(
+                &held,
+                over.word(),
+                commit,
+                self.host.now(),
+            ));
+        }
+        self.drive.seed(&events);
+        self.store.put(place, held.clone());
+        held
     }
 
     /// A fake terminal of its own, which the resolver gives by `name` and
@@ -185,6 +256,13 @@ impl World {
 
     pub fn held(&self, place: &PlaceId) -> Option<HeldState> {
         self.store.held(place)
+    }
+
+    /// The word the world's drive store holds the end of `held`'s place
+    /// with, by its trace; none where it holds no end.
+    pub fn ended(&self, held: &HeldState) -> Option<String> {
+        let trace = &held.trace.as_ref()?.trace;
+        Some(self.drive.place(trace).ok()??.ended?.word)
     }
 
     /// The host's deliveries as the store holds them, in the order added
@@ -657,4 +735,16 @@ impl World {
             other => Err(format!("the stage did not begin: {other:?}")),
         }
     }
+}
+
+/// 64 hexadecimal digits that `text` alone gives.
+fn digest_of(text: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    (0..4u8)
+        .map(|part| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (part, text).hash(&mut hasher);
+            format!("{:016x}", hasher.finish())
+        })
+        .collect()
 }

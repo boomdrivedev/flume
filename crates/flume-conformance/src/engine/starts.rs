@@ -630,7 +630,7 @@ fn opened_by_another_command(_: &()) -> Outcome {
     // it waiting before it has drawn.
     let opener = world.host.another_command();
     start.opening = Some(opener.clone());
-    world.store.put(&id, held);
+    world.seed(&id, held);
     world.terminal.set_state(&code, AgentState::Waiting);
     world.settle(&id);
     ensure_eq!(

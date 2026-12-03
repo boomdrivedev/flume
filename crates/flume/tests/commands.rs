@@ -627,6 +627,18 @@ impl Host {
         }
     }
 
+    /// flume's store as a command of this host reaches it: through its
+    /// flume host's socket.
+    fn drive(&self) -> Arc<flume::served::SocketDrive> {
+        let (state, user) = (self.scratch.path("state"), self.user.clone());
+        let socket = flume::served::socket_from(|name| match name {
+            "XDG_STATE_HOME" => Some(state.clone().into_os_string()),
+            common::resident::USER_SCRATCH => Some(user.clone().into_os_string()),
+            _ => None,
+        });
+        Arc::new(flume::served::SocketDrive::new(socket))
+    }
+
     /// The place's own folder in the store.
     fn folder(&self, place: &str) -> String {
         StateDir::at(self.state()).folder(&PlaceId::new(place))
@@ -743,7 +755,8 @@ fn the_same_answer_through_the_command_line_and_the_core() {
         )),
         Some(vec![("HOME".into(), home.clone())]),
     )
-    .expect("the core over the same state");
+    .expect("the core over the same state")
+    .with_drive(host.drive());
     assert_eq!(ran.answer(), core.status(Some(&PlaceId::new(&place))));
     let person = host.flume(&repository.dir, &["status", &place], &[]);
     assert_eq!(person.code, 0);
@@ -1063,7 +1076,8 @@ fn the_list_through_the_command_line_and_the_core() {
         None,
         BuiltIn::with_login(&[("HOME", &host.home().to_string_lossy())]),
     )
-    .expect("the core over the same state");
+    .expect("the core over the same state")
+    .with_drive(host.drive());
     assert_eq!(ran.answer(), core.list(false));
     let ran = host.flume(&repository.dir, &["list", "--all", "--json"], &[]);
     assert_eq!(ran.code, 0, "{}", ran.text);
@@ -1845,7 +1859,23 @@ fn store_asks_flume_host() {
     let places = document["places"].as_array().expect("the store's places");
     assert_eq!(places.len(), 1, "{document}");
     assert_eq!(places[0]["id"], json!(store_id), "{document}");
-    assert_eq!(places[0]["launch"]["kind"], json!("fix"), "{document}");
+    let launch = &places[0]["launch"];
+    assert_eq!(
+        (
+            &launch["name"],
+            &launch["kind"],
+            &launch["branch"],
+            &launch["base"]
+        ),
+        (
+            &json!("one"),
+            &json!("launch/fix@1"),
+            &json!("fix/one"),
+            &json!("main")
+        ),
+        "{document}"
+    );
+    assert_eq!(places[0]["ended"], Value::Null, "{document}");
     // Without --json, the same document.
     let person = host.flume(&repository.dir, &["store"], &[]);
     assert_eq!(person.code, 0, "{}", person.text);
@@ -1854,6 +1884,68 @@ fn store_asks_flume_host() {
         host.state().join("stores/flume_local").is_dir(),
         "flume host keeps no store's folder"
     );
+}
+
+#[test]
+fn a_place_launches_and_ends_from_its_own_events() {
+    // The command-line spec's "A launch and a drop through flume host": the
+    // place's launch and its end are flume's store's, committed through
+    // flume host, and its document holds neither while it stands
+    // (each-event-of-a-place-holds-its-own-facts,
+    // each-command-of-flume-asks-flume-host).
+    let host = Host::new("own-events");
+    let repository = repository("own-events", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch", "--kind", "fix", "--name", "one", "--kinds", &kinds, "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    let file = StateDir::at(host.state()).places().join(format!(
+        "{}.json",
+        place.trim_start_matches('/').replace('/', "%")
+    ));
+    let text = std::fs::read_to_string(&file).expect("the place's document");
+    let document: Value = serde_json::from_str(&text).expect("the document's JSON");
+    for gone in [
+        "/state/place/name",
+        "/state/place/branch",
+        "/state/place/base",
+    ] {
+        assert!(document.pointer(gone).is_none(), "{gone} in {text}");
+    }
+    assert!(!text.contains("fix/one"), "the branch in {text}");
+    host.end_agent(&place, "code", 1);
+    let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
+    assert_eq!(dropped.code, 0, "{}", dropped.text);
+    let store = host.flume(dir, &["store", "--json"], &[]);
+    assert_eq!(store.code, 0, "{}", store.text);
+    let document = store.json();
+    let places = document["places"].as_array().expect("the store's places");
+    assert_eq!(places.len(), 1, "{document}");
+    let launch = &places[0]["launch"];
+    assert_eq!(
+        (
+            &launch["name"],
+            &launch["kind"],
+            &launch["branch"],
+            &launch["base"]
+        ),
+        (
+            &json!("one"),
+            &json!("launch/fix@1"),
+            &json!("fix/one"),
+            &json!("main")
+        ),
+        "{document}"
+    );
+    assert_eq!(places[0]["ended"]["word"], json!("dropped"), "{document}");
+    assert_eq!(places[0]["ended"]["commit"], Value::Null, "{document}");
 }
 
 #[test]
@@ -1947,36 +2039,5 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
                 );
             })
             .await;
-    });
-}
-
-#[test]
-fn a_store_ask_names_a_store_another_holds() {
-    // The command-line spec's "A store that is not open": flume host runs
-    // while another process holds its store's folder, opened through
-    // weir-resident as flume host opens it, so the read is refused naming
-    // the folder, and status still answers. The commands run on the kit's
-    // blocking pool, so the kit's one thread runs on beside them.
-    let host = Host::new("store-held");
-    let repository = repository("store-held", None);
-    host.flume_host(&[]);
-    let asked = |words: &[&str]| {
-        let mut command =
-            host.command(Path::new(env!("CARGO_BIN_EXE_flume")), &repository.dir, &[]);
-        command.args(words);
-        command
-    };
-    let (store, status) = (asked(&["store", "--json"]), asked(&["status", "--json"]));
-    let state = host.state();
-    let folder = state.join("stores/flume_local");
-    weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
-        let _held = flume::profiles::drive_store(&state, kit.tasks())
-            .await
-            .expect("the test holds the store");
-        let (store, status) = kit.tasks().core(move || (ran(store), ran(status))).await;
-        assert_ne!(store.code, 0, "{}", store.text);
-        let reason = store.answer().refusal().expect("a refusal").to_string();
-        assert!(reason.contains(&folder.display().to_string()), "{reason}");
-        assert_eq!(status.code, 0, "{}", status.text);
     });
 }

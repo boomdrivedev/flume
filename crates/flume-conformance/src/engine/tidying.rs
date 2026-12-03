@@ -313,7 +313,7 @@ fn an_agent_still_working(_: &()) -> Outcome {
         over: Over::Done,
         kept: None,
     };
-    world.store.put(&id, held);
+    world.seed(&id, held);
     let tidy = tidied(world.engine.tidy(Some(&id)))?;
     ensure!(
         matches!(
@@ -602,10 +602,15 @@ fn the_waking_command_gone(_: &()) -> Outcome {
     let mut held = world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
     held.phase = Phase::Making { by: by.clone() };
-    world.store.put(&id, held);
+    let held = world.seed(&id, held);
     world.host.end_command(&by);
     world.engine().settle(None);
     ensure!(world.held(&id).is_none(), "the place's held state stands");
+    ensure_eq!(
+        world.ended(&held),
+        Some("refused".to_string()),
+        "the store's end of the undone launch"
+    );
     ensure_eq!(
         (
             checkout_at(&world, &id, "repository").1,

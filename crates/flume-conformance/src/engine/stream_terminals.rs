@@ -323,7 +323,7 @@ fn a_start_written_before(_: &()) -> Outcome {
             start.terminal = None;
         }
     }
-    world.store.put(&id, held);
+    world.seed(&id, held);
     world
         .host
         .set_display(DEFAULT_STREAM, Some("other"), None, None);

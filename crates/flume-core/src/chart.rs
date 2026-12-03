@@ -234,14 +234,25 @@ impl Engine {
             if held.phase != Phase::Live {
                 return Step::Keep(vec![]);
             }
+            // A settle beside this one ticked first: its tick stands, and
+            // this one's is not taken (75).
+            if held.chart.as_ref().is_none_or(|chart| chart.state != from) {
+                return Step::Keep(vec![]);
+            }
+            // A role's run is done at its run's end, with no caller's word,
+            // its end committed before the write; where the store refuses
+            // it, nothing of the tick is written, and the next settle ticks
+            // again (114, 132; core.28).
+            let done = over
+                && held.chart.as_ref().is_some_and(|chart| !chart.over)
+                && !held.place.kind.lands
+                && held.role.is_some();
+            if done && self.commit_end(held, "done", None).is_err() {
+                return Step::Keep(vec![]);
+            }
             let Some(chart) = held.chart.as_mut() else {
                 return Step::Keep(vec![]);
             };
-            // A settle beside this one ticked first: its tick stands, and
-            // this one's is not taken (75).
-            if chart.state != from {
-                return Step::Keep(vec![]);
-            }
             chart.state = next.clone();
             chart.decisions = decisions.clone();
             let turned = over && !chart.over;
@@ -251,8 +262,6 @@ impl Engine {
                 held.submission.due = true;
                 held.submission.waiting = None;
             } else if turned && held.role.is_some() {
-                // A role's run is done at its run's end, with no caller's
-                // word (114, 132; core.28).
                 held.phase = Phase::Over {
                     over: Over::Done,
                     kept: None,

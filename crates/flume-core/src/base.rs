@@ -117,10 +117,12 @@ impl Engine {
         let revision = match queue.open(&place.repository, &place.branch, &place.base) {
             BranchOpened::Made { revision } => revision,
             BranchOpened::Refused { reason } => {
-                self.remove_held(id);
-                return Err(format!(
-                    "the merge queue would not open the branch {} from {}: {reason}",
-                    place.branch, place.base
+                return Err(self.refuse_launch(
+                    id,
+                    format!(
+                        "the merge queue would not open the branch {} from {}: {reason}",
+                        place.branch, place.base
+                    ),
                 ));
             }
         };

@@ -418,12 +418,13 @@ fn a_launch_that_died_while_making(_: &()) -> Outcome {
     let mut held = world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
     held.phase = Phase::Making { by: by.clone() };
-    world.store.put(&id, held);
+    let held = world.seed(&id, held);
     world.engine().settle(None);
     ensure!(
         world.held(&id).is_some(),
         "a base place its live launch makes was undone"
     );
+    ensure_eq!(world.ended(&held), None, "the store's end while it lives");
     ensure_eq!(world.queue.log.count("close"), 0, "closes while it lives");
     world.host.end_command(&by);
     world.engine().settle(None);
@@ -435,6 +436,11 @@ fn a_launch_that_died_while_making(_: &()) -> Outcome {
     ensure!(
         world.held(&id).is_none(),
         "the dead launch's held state stays"
+    );
+    ensure_eq!(
+        world.ended(&held),
+        Some("refused".to_string()),
+        "the store's end of the undone launch"
     );
     ensure!(
         world.git.branch_head(REPOSITORY, "train/spring").is_none(),

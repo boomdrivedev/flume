@@ -43,18 +43,13 @@ fn version_one_holds_each_event_with_its_permission() {
             .find(|event| event.name == name)
             .unwrap_or_else(|| panic!("version 1 holds no {name}"))
     };
-    let expected: [(&str, &str, &[&str]); 11] = [
+    let expected: [(&str, &str, &[&str]); 10] = [
         (
             "PlaceLaunched",
             "boomdrive.host.report",
             &["place", "lease"],
         ),
-        (
-            "PlacePhaseChanged",
-            "boomdrive.host.report",
-            &["place", "lease"],
-        ),
-        ("PlaceRemoved", "boomdrive.host.report", &["place", "lease"]),
+        ("PlaceEnded", "boomdrive.host.report", &["place", "lease"]),
         ("StageChanged", "boomdrive.host.report", &["place", "lease"]),
         (
             "QuestionAsked",
@@ -105,6 +100,12 @@ fn version_one_holds_each_event_with_its_permission() {
         for field in fields {
             assert!(required.contains(field), "{name} requires no {field}");
         }
+    }
+    for gone in ["PlacePhaseChanged", "PlaceRemoved"] {
+        assert!(
+            events.iter().all(|event| event.name != gone),
+            "version 1 still holds {gone}"
+        );
     }
 }
 

@@ -607,6 +607,12 @@ fn core_built(
         resolver,
         terminal,
         Arc::new(store::state_dir::StateDir::at(state)),
+        // Every process reaches flume's store through flume host's socket;
+        // flume host gives its own cores its open store
+        // (reads-go-through-the-resident).
+        Arc::new(crate::served::SocketDrive::new(crate::served::socket_of(
+            state,
+        ))),
         Arc::new(GitHistory),
         Arc::new(host),
         defaults(),

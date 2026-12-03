@@ -301,6 +301,7 @@ mod tests {
             resolver,
             Arc::new(FakeTerminal::new(host.clone())),
             Arc::new(FakeStore::default()),
+            Arc::new(FakeDriveStore::default()),
             Arc::new(FakeHistory::new(git)),
             host,
             Defaults {

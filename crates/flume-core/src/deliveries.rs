@@ -890,15 +890,18 @@ mod tests {
     use serde_json::{json, to_value};
     use std::sync::Arc;
 
-    /// An engine over fresh fakes, with its store and host.
-    fn engine() -> (Engine, Arc<FakeStore>, Arc<FakeHost>) {
+    /// An engine over fresh fakes, with its store, its drive store and
+    /// host.
+    fn engine() -> (Engine, Arc<FakeStore>, Arc<FakeDriveStore>, Arc<FakeHost>) {
         let git = FakeGit::new();
         let host = Arc::new(FakeHost::default());
         let store = Arc::new(FakeStore::default());
+        let drive = Arc::new(FakeDriveStore::default());
         let engine = Engine::new(
             Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
             Arc::new(FakeTerminal::new(host.clone())),
             store.clone(),
+            drive.clone(),
             Arc::new(FakeHistory::new(git)),
             host.clone(),
             Defaults {
@@ -906,7 +909,7 @@ mod tests {
                 send_backs: 2,
             },
         );
-        (engine, store, host)
+        (engine, store, drive, host)
     }
 
     /// The place `fix--one`, token `0a1b2c3d`, for `ops`, under `id` in
@@ -971,11 +974,11 @@ mod tests {
         // own, lets go of nothing of the place's while that document
         // stands; once no document of it stands, it lets go, and its log
         // says so.
-        let (engine, store, host) = engine();
+        let (engine, store, drive, host) = engine();
         let own = PlaceId::new("/r/places/fix--one");
         let kept = PlaceId::new("/r/places/fix--one@5");
-        store.put(
-            &own,
+        let first = crate::tests::seeded(
+            &drive,
             document(
                 &own.0,
                 Phase::Over {
@@ -984,21 +987,22 @@ mod tests {
                 },
             ),
         );
+        // The document the tidy keeps names the place's trace.
+        let mut moved = document(
+            &kept.0,
+            Phase::Tidied {
+                over: Over::Done,
+                at: 5,
+                pending_for: vec!["boomdrive".into()],
+            },
+        );
+        moved.trace.clone_from(&first.trace);
+        store.put(&own, first);
         done(&*store, &host);
         let moving = store.clone();
         let (from, to) = (own.clone(), kept.clone());
         store.during_next_read_every(move || {
-            moving.put(
-                &to,
-                document(
-                    &to.0,
-                    Phase::Tidied {
-                        over: Over::Done,
-                        at: 5,
-                        pending_for: vec!["boomdrive".into()],
-                    },
-                ),
-            );
+            moving.put(&to, moved);
             let version = moving.read(&from).unwrap().version;
             moving.write(&from, Some(version), None);
         });

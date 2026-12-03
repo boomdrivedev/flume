@@ -25,18 +25,26 @@
 //! that closes the agent's pane ends only the client (121;
 //! nothing-detached; one-resident-per-tool). A line flume
 //! host cannot read gets `{"error": <words>}`, and the connection closes.
-//! Or the client asks `{"ask":"read"}`, the one ask that reads flume's
-//! store: flume host brings the store into line, answers one
+//! Or the client asks `{"ask":"read"}`, which reads flume's store: flume
+//! host brings the store into line, answers one
 //! `{"document": {"store": <id>, "places": [...]}}` line, or
 //! `{"error": <words>}` where its store is not open, and closes the
-//! connection (each-tool-keeps-its-own-store-for-each-drive,
-//! reads-go-through-the-resident). A client that closes after its hello
-//! asked nothing: it reached flume host, which says nothing of it
-//! (each-command-of-flume-asks-flume-host).
+//! connection; or `{"ask":"read","place":<id>}`, answered with that place's
+//! facts alone, `{"place": <facts>}`, or `{"place": null}` where the store
+//! does not hold it, read from the open store with no run of the lead
+//! (each-tool-keeps-its-own-store-for-each-drive,
+//! reads-go-through-the-resident). Or the client asks
+//! `{"ask":"commit","events":[...]}`, each event written whole as
+//! `{"name": "v1.<Name>", "args": {...}}`: flume host commits them through
+//! its open store in one batch and answers `{"committed": <n>}`, how many
+//! the store took, or `{"error": <words>}` where the store refuses them or
+//! is not open (each-command-of-flume-asks-flume-host). A client that
+//! closes after its hello asked nothing: it reached flume host, which says
+//! nothing of it.
 
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
-use flume_seams::PlaceId;
+use flume_seams::{DriveStore, Event, PlaceFacts, PlaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::ffi::OsString;
@@ -55,9 +63,9 @@ use weir_resident::tasks::Tasks;
 /// which flume host's socket is in.
 pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 
-/// The version of the lines flume host speaks: 2 since the ask that reads
-/// flume's store is `read`.
-pub const PROTOCOL: u32 = 2;
+/// The version of the lines flume host speaks: 3 since the asks of flume's
+/// store are `read`, which may name a place, and `commit`.
+pub const PROTOCOL: u32 = 3;
 
 /// How long either side waits for the other's hello or ask, and a client
 /// for its answer.
@@ -75,8 +83,18 @@ pub enum Ask {
     /// settles the place.
     Settle(Settling),
     /// flume's store brought into line, its one document, then the
-    /// connection closes.
-    Read,
+    /// connection closes; or, naming a place by its id in the store, that
+    /// place's facts alone, or, asking its `places`, every place's, each
+    /// read with no run of the lead.
+    Read {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        places: bool,
+    },
+    /// The events committed through flume host's open store in one batch,
+    /// how many it took, then the connection closes.
+    Commit { events: Vec<Event> },
 }
 
 /// The place a client asks flume host to settle, by its location, and
@@ -120,13 +138,19 @@ pub fn socket_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, St
             .join("state"),
     }
     .join("flume");
+    socket_in(&state, &var)
+}
+
+/// The socket of the flume host whose state folder is `state`, in the
+/// user's own directory as `var` names it.
+fn socket_in(state: &Path, var: &impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, String> {
     let state = state.canonicalize().map_err(|error| {
         format!(
             "flume's state folder {} is not there ({error}): flume host has never run as this user",
             state.display()
         )
     })?;
-    Ok(user_dir(&var)?.join(format!("host-{}.sock", key(&state))))
+    Ok(user_dir(var)?.join(format!("host-{}.sock", key(&state))))
 }
 
 /// The socket of this process's own flume host.
@@ -186,7 +210,13 @@ pub fn status_at(socket: &Path, asked: &Asked) -> Result<String, String> {
 /// none came. It builds no core and opens no store
 /// (reads-go-through-the-resident).
 pub fn store_at(socket: &Path) -> Result<String, String> {
-    let answer = ask_at(socket, Some(&Ask::Read))?;
+    let answer = ask_at(
+        socket,
+        Some(&Ask::Read {
+            place: None,
+            places: false,
+        }),
+    )?;
     answer
         .get("document")
         .map(Value::to_string)
@@ -196,6 +226,71 @@ pub fn store_at(socket: &Path) -> Result<String, String> {
 /// flume's store, from this host's flume host.
 pub fn store() -> Result<String, String> {
     socket().and_then(|socket| store_at(&socket))
+}
+
+/// The socket of the flume host whose state folder is `state`, in the user's
+/// own directory as this process's environment names it.
+pub fn socket_of(state: &Path) -> Result<PathBuf, String> {
+    socket_in(state, &|name: &str| std::env::var_os(name))
+}
+
+/// The drive store seam over flume host's socket: every process of
+/// flume's but flume host reaches flume's store, `flume_local`, through it,
+/// reading its places by a `read` ask of its `places`, one place by a
+/// `read` ask naming it, neither running the lead, and committing by a
+/// `commit` ask (reads-go-through-the-resident,
+/// each-command-of-flume-asks-flume-host).
+pub struct SocketDrive {
+    socket: Result<PathBuf, String>,
+}
+
+impl SocketDrive {
+    /// The store of the flume host answering on `socket`, or the words
+    /// saying why there is no socket, which each read and commit answers.
+    pub fn new(socket: Result<PathBuf, String>) -> SocketDrive {
+        SocketDrive { socket }
+    }
+
+    fn ask(&self, ask: &Ask) -> Result<Value, String> {
+        ask_at(self.socket.as_ref().map_err(Clone::clone)?, Some(ask))
+    }
+}
+
+impl DriveStore for SocketDrive {
+    fn id(&self) -> &str {
+        "flume_local"
+    }
+
+    fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+        let answer = self.ask(&Ask::Read {
+            place: None,
+            places: true,
+        })?;
+        serde_json::from_value(answer["places"].clone())
+            .map_err(|error| format!("flume host's places, {answer}, are not flume's: {error}"))
+    }
+
+    fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
+        let answer = self.ask(&Ask::Read {
+            place: Some(id.to_string()),
+            places: false,
+        })?;
+        let place = answer
+            .get("place")
+            .ok_or_else(|| format!("flume host gave no place: {answer}"))?;
+        serde_json::from_value(place.clone())
+            .map_err(|error| format!("flume host's place, {place}, is not flume's: {error}"))
+    }
+
+    fn commit(&self, events: &[Event]) -> Result<u64, String> {
+        let answer = self.ask(&Ask::Commit {
+            events: events.to_vec(),
+        })?;
+        answer
+            .get("committed")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| format!("flume host gave no count of the events it took: {answer}"))
+    }
 }
 
 /// Asks the flume host answering on `socket` to settle the place
@@ -304,36 +399,52 @@ pub trait Settles: Send + Sync + 'static {
     fn settle(&self, place: &str, on_quiet: bool) -> impl Future<Output = ()> + Send;
 }
 
-/// How flume host answers a `read` ask, through its lead of flume's
-/// store of its drive.
+/// How flume host answers a `read` ask and a `commit` ask: through its
+/// lead of flume's store of its drive, and through its open store.
 pub trait Drives: Send + Sync + 'static {
     /// flume's store brought into line, then its document's JSON; or the
     /// words saying why it gives none.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
+    /// Every place, read from the open store with no run of the lead; or
+    /// the words saying why it gives none.
+    fn places(&self) -> impl Future<Output = Result<Vec<PlaceFacts>, String>> + Send;
+    /// The place of the id `id`, read from the open store with no run of
+    /// the lead, none where the store does not hold it; or the words
+    /// saying why it gives none.
+    fn place(&self, id: &str) -> impl Future<Output = Result<Option<PlaceFacts>, String>> + Send;
+    /// `events` committed through the open store in one batch: how many it
+    /// took, or the words saying why it took none.
+    fn commit(&self, events: Vec<Event>) -> impl Future<Output = Result<u64, String>> + Send;
 }
 
 /// The reads and settles of the host's own core: each builds the core
 /// afresh through [`Tasks::core`], as a settle does, and asks it status or
-/// a settle (a-residents-core-stays-synchronous-behind-a-tokio-edge); and
-/// a `read` ask handed to the task that leads flume's store.
+/// a settle (a-residents-core-stays-synchronous-behind-a-tokio-edge); a
+/// `read` ask handed to the task that leads flume's store; and a `read`
+/// that names a place and a `commit` answered from flume host's open
+/// store, on [`Tasks::core`].
 pub struct CoreReads {
     build: crate::commands::Build,
     tasks: Tasks,
     store: tokio::sync::mpsc::UnboundedSender<crate::resident::ReadAsk>,
+    opened: Arc<crate::resident::Opened>,
 }
 
 impl CoreReads {
     /// The core's reads on `tasks`, with each `read` ask handed to
-    /// `store`.
+    /// `store`, and each read of a place and each commit made through the
+    /// store `opened` holds.
     pub fn with_store(
         build: crate::commands::Build,
         tasks: Tasks,
         store: tokio::sync::mpsc::UnboundedSender<crate::resident::ReadAsk>,
+        opened: Arc<crate::resident::Opened>,
     ) -> CoreReads {
         CoreReads {
             build,
             tasks,
             store,
+            opened,
         }
     }
 }
@@ -347,6 +458,22 @@ impl Drives for CoreReads {
         answered
             .await
             .map_err(|_| "flume host's store ended before it answered".to_string())?
+    }
+
+    async fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+        let drive = self.opened.drive();
+        crate::resident::core(&self.tasks, move || drive.places()).await?
+    }
+
+    async fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
+        let drive = self.opened.drive();
+        let id = id.to_string();
+        crate::resident::core(&self.tasks, move || drive.place(&id)).await?
+    }
+
+    async fn commit(&self, events: Vec<Event>) -> Result<u64, String> {
+        let drive = self.opened.drive();
+        crate::resident::core(&self.tasks, move || drive.commit(&events)).await?
     }
 }
 
@@ -532,8 +659,22 @@ async fn connection<R: Reads + Settles + Drives>(
             let document = reads.read(&asked).await;
             send(&mut writer, &document_line(&document)).await
         }
-        Ask::Read => match reads.document().await {
+        Ask::Read {
+            place: Some(id), ..
+        } => match reads.place(&id).await {
+            Ok(place) => send(&mut writer, &json!({ "place": place })).await,
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::Read { places: true, .. } => match reads.places().await {
+            Ok(places) => send(&mut writer, &json!({ "places": places })).await,
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::Read { .. } => match reads.document().await {
             Ok(document) => send(&mut writer, &document_line(&document)).await,
+            Err(words) => send(&mut writer, &json!({ "error": words })).await,
+        },
+        Ask::Commit { events } => match reads.commit(events).await {
+            Ok(committed) => send(&mut writer, &json!({ "committed": committed })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
         Ask::Subscribe(asked) => {
@@ -663,6 +804,8 @@ mod tests {
         settles: Mutex<Vec<(String, bool, Instant)>>,
         settled: tokio::sync::Notify,
         drive: Mutex<Option<Arc<dyn flume_seams::DriveStore>>>,
+        /// How many runs of the lead the reads asked.
+        led: Mutex<usize>,
     }
 
     impl Reads for Held {
@@ -676,14 +819,32 @@ mod tests {
     /// the store it holds, as `DriveLead` gives it, where it holds one.
     impl Drives for Held {
         async fn document(&self) -> Result<String, String> {
-            let drive = self
-                .drive
+            *self.led.lock().unwrap() += 1;
+            let places = self.open()?.places()?;
+            Ok(json!({ "store": "flume_local", "places": places }).to_string())
+        }
+
+        async fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+            self.open()?.places()
+        }
+
+        async fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
+            self.open()?.place(id)
+        }
+
+        async fn commit(&self, events: Vec<Event>) -> Result<u64, String> {
+            self.open()?.commit(&events)
+        }
+    }
+
+    impl Held {
+        /// The store the test's flume host holds open.
+        fn open(&self) -> Result<Arc<dyn flume_seams::DriveStore>, String> {
+            self.drive
                 .lock()
                 .unwrap()
                 .clone()
-                .ok_or("the test's flume host leads no store")?;
-            let places = drive.places()?;
-            Ok(json!({ "store": drive.id(), "places": places }).to_string())
+                .ok_or_else(|| "the test's flume host holds no store open".to_string())
         }
     }
 
@@ -1028,17 +1189,11 @@ mod tests {
                 None,
                 flume_seams::LaunchFacts {
                     name: "store-drives".into(),
-                    kind: "fix".into(),
-                    version: 2,
-                    identity: None,
+                    kind: "flume/fix@2".into(),
                     repository: None,
                     branch: "fix/store-drives".into(),
                     base: "main".into(),
-                    lands: true,
-                    stream: "default".into(),
-                    mark: None,
-                    stages: vec!["code".into()],
-                    launched_at: None,
+                    at: "2026-11-30T09:15:00Z".into(),
                 },
             );
             flume_seams::DriveStore::commit(&store, &[place.launched_event()]).unwrap();
@@ -1058,6 +1213,152 @@ mod tests {
                 json!({"document": {"store": "flume_local", "places": [place]}})
             );
             assert_eq!(line(&mut lines).await, None, "flume host closed it");
+        });
+    }
+
+    /// A place launched on `branch`, as the store gives it.
+    fn a_place(id: &str, branch: &str) -> PlaceFacts {
+        PlaceFacts::launched(
+            id,
+            None,
+            flume_seams::LaunchFacts {
+                name: "store-drives".into(),
+                kind: "flume/fix@2".into(),
+                repository: None,
+                branch: branch.into(),
+                base: "main".into(),
+                at: "2026-11-30T09:15:00Z".into(),
+            },
+        )
+    }
+
+    const ONE: &str = "0af7651916cd43dd8448eb211c80319c";
+    const TWO: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+    /// flume host served in the kit over a fake store holding `places`.
+    fn over_a_store(
+        kit: &kit::Kit,
+        places: &[PlaceFacts],
+    ) -> (Served, Arc<flume_fakes::FakeDriveStore>) {
+        let store = Arc::new(flume_fakes::FakeDriveStore::new("flume_local"));
+        let launches: Vec<Event> = places.iter().map(PlaceFacts::launched_event).collect();
+        store.seed(&launches);
+        let held = Arc::new(Held::default());
+        *held.drive.lock().unwrap() = Some(store.clone());
+        let served = serving(
+            kit.state().join("host.sock"),
+            held,
+            kit.tasks().scope(),
+            quiet(),
+        );
+        (served, store)
+    }
+
+    /// The answer flume host gives `ask`, past its hello.
+    async fn answer(served: &Served, ask: &Value) -> Option<Value> {
+        let mut lines = client(&served.socket, &ask.to_string()).await;
+        line(&mut lines).await.expect("its hello");
+        let answer = line(&mut lines).await;
+        assert_eq!(line(&mut lines).await, None, "flume host closed it");
+        answer
+    }
+
+    #[test]
+    fn a_read_of_a_place_gives_its_facts_alone() {
+        kit::run(Setup::default(), |kit| async move {
+            let (one, two) = (a_place(ONE, "fix/one"), a_place(TWO, "fix/two"));
+            let (served, _) = over_a_store(&kit, &[one.clone(), two]);
+            assert_eq!(
+                answer(&served, &json!({"ask": "read", "place": ONE})).await,
+                Some(json!({ "place": one }))
+            );
+            assert_eq!(
+                answer(
+                    &served,
+                    &json!({"ask": "read", "place": "ffffffffffffffffffffffffffffffff"})
+                )
+                .await,
+                Some(json!({ "place": null }))
+            );
+            assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
+        });
+    }
+
+    #[test]
+    fn a_read_of_every_place_runs_no_lead() {
+        kit::run(Setup::default(), |kit| async move {
+            let (one, two) = (a_place(ONE, "fix/one"), a_place(TWO, "fix/two"));
+            let (served, _) = over_a_store(&kit, &[one.clone(), two.clone()]);
+            assert_eq!(
+                answer(&served, &json!({"ask": "read", "places": true})).await,
+                Some(json!({ "places": [one, two] }))
+            );
+            assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
+        });
+    }
+
+    #[test]
+    fn a_commit_ask_commits_through_the_open_store() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, store) = over_a_store(&kit, &[]);
+            let launch = a_place(ONE, "fix/one").launched_event();
+            let ask = json!({"ask": "commit", "events": [launch]});
+            assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 1 })));
+            assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 0 })));
+            assert_eq!(store.events(), vec![launch]);
+        });
+    }
+
+    #[test]
+    fn a_refused_commit_ask_commits_nothing() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, store) = over_a_store(&kit, &[]);
+            let mut place = a_place(ONE, "fix/one");
+            place.ended = Some(flume_seams::EndedFacts {
+                word: "dropped".into(),
+                commit: None,
+                at: "2026-11-30T09:55:00Z".into(),
+            });
+            let ended = place.ended_event().expect("its end");
+            let refused = answer(&served, &json!({"ask": "commit", "events": [ended]}))
+                .await
+                .expect("an answer");
+            let words = refused["error"].as_str().expect("an error line");
+            assert!(words.contains(ONE), "{refused}");
+            assert_eq!(store.events(), vec![]);
+        });
+    }
+
+    #[test]
+    fn the_socket_drive_reads_and_commits_through_flume_host() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, _) = over_a_store(&kit, &[]);
+            let drive = SocketDrive::new(Ok(served.socket.clone()));
+            let place = a_place(ONE, "fix/one");
+            let answered = kit
+                .tasks()
+                .core(move || {
+                    let launch = [place.launched_event()];
+                    (
+                        drive.id().to_string(),
+                        drive.commit(&launch),
+                        drive.commit(&launch),
+                        drive.places(),
+                        drive.place(ONE),
+                        drive.place(TWO),
+                        place,
+                    )
+                })
+                .await;
+            let (id, first, again, places, one, none, place) = answered;
+            assert_eq!(id, "flume_local");
+            assert_eq!((first, again), (Ok(1), Ok(0)));
+            assert_eq!(places, Ok(vec![place.clone()]));
+            assert_eq!((one, none), (Ok(Some(place)), Ok(None)));
+            assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
+            // A drive with no socket refuses each call with its words.
+            let unsocketed = SocketDrive::new(Err("no state folder".into()));
+            assert_eq!(unsocketed.places(), Err("no state folder".to_string()));
         });
     }
 
@@ -1099,7 +1400,12 @@ mod tests {
             let build: crate::commands::Build =
                 Arc::new(|| -> Result<Engine, String> { panic!("a core that panics") });
             let (store, _led) = tokio::sync::mpsc::unbounded_channel();
-            let reads = Arc::new(CoreReads::with_store(build, kit.tasks().clone(), store));
+            let reads = Arc::new(CoreReads::with_store(
+                build,
+                kit.tasks().clone(),
+                store,
+                Arc::default(),
+            ));
             let socket = kit.state().join("host.sock");
             let listener = bind(&socket).expect("the socket");
             let (_changed, following) = watch::channel(0);
