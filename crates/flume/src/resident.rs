@@ -596,23 +596,6 @@ fn kept_drives(state: &std::path::Path) -> Vec<String> {
     drives
 }
 
-/// The first of `waits` to return, by its place among them, with what it
-/// returned; never where there are none. Each other is dropped where it
-/// stands.
-async fn first_of<T>(
-    mut waits: Vec<std::pin::Pin<Box<dyn Future<Output = T> + Send + '_>>>,
-) -> (usize, T) {
-    std::future::poll_fn(|cx| {
-        for (at, wait) in waits.iter_mut().enumerate() {
-            if let std::task::Poll::Ready(value) = wait.as_mut().poll(cx) {
-                return std::task::Poll::Ready((at, value));
-            }
-        }
-        std::task::Poll::Pending
-    })
-    .await
-}
-
 /// flume host's lead of flume's stores, one for each drive it serves:
 /// `local`, each drive that an attachment of the host names, and each
 /// drive whose store's folder lies in flume's state folder, which this
@@ -916,14 +899,9 @@ impl Keeps for DriveLead {
             return;
         }
         let drives: Vec<String> = held.keys().cloned().collect();
-        let waits = held
-            .values_mut()
-            .map(|wait| {
-                Box::pin(wait.changed(stop))
-                    as std::pin::Pin<Box<dyn Future<Output = Result<(), String>> + Send + '_>>
-            })
-            .collect();
-        let (at, woke) = first_of(waits).await;
+        let (woke, at, _) =
+            futures::future::select_all(held.values_mut().map(|wait| Box::pin(wait.changed(stop))))
+                .await;
         if woke.is_err() {
             held.remove(&drives[at]);
         }

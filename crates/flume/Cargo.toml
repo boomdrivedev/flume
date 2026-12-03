@@ -25,6 +25,7 @@ sha1.workspace = true
 notify.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+futures.workspace = true
 weir-kinds.workspace = true
 weir-attach.workspace = true
 weir-bounded.workspace = true

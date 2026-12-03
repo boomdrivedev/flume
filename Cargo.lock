@@ -695,6 +695,7 @@ dependencies = [
  "flume-events",
  "flume-fakes",
  "flume-seams",
+ "futures",
  "libc",
  "livestore",
  "livestore-schema",
