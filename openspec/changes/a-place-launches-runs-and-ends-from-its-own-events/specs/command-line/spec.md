@@ -40,3 +40,19 @@ Each process of flume's but flume host SHALL read a place's launch and end, and 
 
 - **WHEN** the end-to-end test `a_place_launches_and_ends_from_its_own_events` launches a place on a scratch host whose flume host the kit serves, drops it, and asks `flume store --json`
 - **THEN** the store gives the place with its launch's name, kind, branch and base and its end `dropped`, and the place's document held no name, branch or base while it stood
+
+## MODIFIED Requirements
+
+### Requirement: flume host answers a read ask
+
+flume host's socket SHALL take `{"ask":"read"}`, bring the store into line, answer one `{"document": {"store": <id>, "places": [...]}}` line with the store's id and its places, and close the connection. Where its store is not open, it SHALL answer one `error` line naming why (`reads-go-through-the-resident`, `flume-host-serves-status-and-its-subscription-on-its-socket`).
+
+#### Scenario: A read
+
+- **WHEN** the unit test `a_read_gives_the_stores_document` asks `read` of flume host's socket, served in the kit over a store that holds one place
+- **THEN** it reads one document line with the store's id and that place, and the connection closes
+
+#### Scenario: A store that is not open
+
+- **WHEN** the unit test `it_brings_the_store_into_line_at_start_and_after_each_settle` asks a `read` of flume host's lead of a store that does not open
+- **THEN** the answer is the words saying why the store did not open

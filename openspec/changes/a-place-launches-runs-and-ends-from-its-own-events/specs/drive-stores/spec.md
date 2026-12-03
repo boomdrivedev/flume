@@ -137,6 +137,20 @@ A `PlaceLaunched` that differs from the launch of a place the store holds, a `Pl
 - **WHEN** the drive store scenario commits `PlaceEnded` `done` for a place that the store holds ended `dropped`
 - **THEN** the commit is refused, naming the place, and the store still gives the place ended `dropped`
 
+### Requirement: flume host opens its store before it serves
+
+flume host SHALL take its lock, open flume's store, and only then bind its socket, so no ask reaches it before its store is open. A store that does not open SHALL refuse flume host's start, naming why, with no socket bound, and the host's service manager starts it again (`one-resident-per-tool`, `the-service-manager-starts-each-resident`, `reads-go-through-the-resident`).
+
+#### Scenario: A commit at once
+
+- **WHEN** the unit test `a_commit_asked_at_once_after_flume_host_serves` starts flume host in the kit and, as soon as it serves, asks a commit of a place's `PlaceLaunched` on its socket
+- **THEN** the store takes the event, and a read of the place gives it
+
+#### Scenario: A store held by another opening
+
+- **WHEN** the unit test `a_store_that_does_not_open_refuses_flume_hosts_start` starts flume host in the kit while another opening holds its store's folder
+- **THEN** flume host's start is refused, its words naming the folder, and no socket is bound
+
 ## REMOVED Requirements
 
 ### Requirement: The store holds what the held state holds of each place
