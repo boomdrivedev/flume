@@ -25,6 +25,15 @@ A place's held document SHALL hold no stage's count of starts, and no outcome or
 - **WHEN** the test `a_written_document_holds_no_run_or_its_end` writes, through the state directory's store profile, a place's held state whose code stage delivered at its second run, and whose verify stage is stuck
 - **THEN** the file holds no count of the code stage's starts and no outcome or time of its end, and holds the stuck end whole
 
+### Requirement: A read document gives no fact of the store's before its join
+
+A place's document, as the store seam reads it, SHALL be a type of its own and no held state. It SHALL hold no count of a stage's starts, no outcome or time of a run's end, and none of the launch's facts or the place's end: each absent, and none a blank. It SHALL give each end of a run by its stage and start alone. A held state SHALL be read from it only by its join, which fills each fact from flume's store.
+
+#### Scenario: A document read alone
+
+- **WHEN** the test `the_documents_form_holds_no_run_or_its_end` reads the document of a held state whose code stage stopped short and then delivered, and whose verify stage is stuck
+- **THEN** the document gives the code stage's two ends of runs by their stage and start alone, and its join with the facts it lacks gives the state whole
+
 ### Requirement: Each read joins a stage's runs from the store
 
 Each read of a place SHALL give each stage's count of starts as the number of its runs in flume's store, and SHALL fill each run's end in the document with its outcome and time from the store, pairing the document's ends of a stage and run with the store's ends of that run, in order. A document that holds an end of a run that the store holds no end for SHALL read as no place.
