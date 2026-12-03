@@ -19,8 +19,12 @@ use std::time::Duration;
 
 /// A host's scratch and a repository bound to `git-worktree` alone.
 struct Host {
-    /// Ends first, before its state is taken away.
-    resident: std::cell::RefCell<Option<resident::Resident>>,
+    /// Ends first, before its state is taken away: flume host, served
+    /// through weir-resident's kit before the host's first command.
+    flume_host: std::cell::RefCell<Option<flume_host::FlumeHost>>,
+    /// Whether the host's service manager runs flume host, as it does
+    /// until a test ends it.
+    serves: std::cell::Cell<bool>,
     repository: Repository,
     user: PathBuf,
 }
@@ -94,7 +98,8 @@ impl Host {
         );
         repository.commit("the binding");
         let host = Host {
-            resident: std::cell::RefCell::new(None),
+            flume_host: std::cell::RefCell::new(None),
+            serves: std::cell::Cell::new(true),
             repository,
             user: resident::user_scratch(),
         };
@@ -151,22 +156,35 @@ impl Host {
         command
     }
 
-    /// The host's resident, started where none runs yet.
-    fn resident(&self) {
-        if self.resident.borrow().is_none() {
+    /// The host's flume host, served where none is served yet.
+    fn flume_host(&self) {
+        if self.serves.get() && self.flume_host.borrow().is_none() {
             let mut command = self.command(&[]);
-            command.args(["host", "--every", resident::EVERY]);
-            *self.resident.borrow_mut() = Some(resident::Resident::start(command, &self.user));
+            command.args(["host", "--every", flume_host::EVERY]);
+            *self.flume_host.borrow_mut() = Some(flume_host::FlumeHost::serve(
+                command,
+                &self.path("state/flume"),
+                self.user.join("host.log"),
+                weir_resident::kit::LIMIT,
+            ));
         }
+    }
+
+    /// The host's flume host ended, as where the host's service manager
+    /// stops it.
+    fn end_flume_host(&self) {
+        self.serves.set(false);
+        self.flume_host
+            .borrow_mut()
+            .take()
+            .expect("the host's flume host");
     }
 
     /// flume's binary in the repository, `env` over nothing of the
     /// caller's flume, terminal or Claude Code session, `input` on its
     /// standard input.
     fn flume(&self, words: &[&str], env: &[(&str, &str)], input: &str) -> Ran {
-        if resident::asks_status(words) {
-            self.resident();
-        }
+        self.flume_host();
         let mut command = self.command(env);
         command
             .args(words)
@@ -565,11 +583,7 @@ fn with_no_flume_host_the_stop_leaves_no_process() {
         json!({ "prompt": agent.prompt }),
     );
     commit_in(&agent.place, "parser.rs");
-    host.resident
-        .borrow()
-        .as_ref()
-        .expect("the host's resident")
-        .kill();
+    host.end_flume_host();
     let (ran, left) = host.hook_leaving(&agent, "stop", json!({ "stop_hook_active": false }));
     assert_eq!(decision(&ran), None, "the stop let through");
     assert!(!left, "the Stop hook left a process running");

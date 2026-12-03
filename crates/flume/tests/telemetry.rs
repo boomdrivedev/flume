@@ -164,8 +164,9 @@ fn serve(mut stream: TcpStream, answers: &Mutex<Answers>, requests: &Mutex<Vec<R
 /// repository bound to `git-worktree`, and a kind `fix` of one stage whose
 /// agent a person runs, its brief holding [`PHRASE`].
 struct Host {
-    /// Ends first, before its state is taken away.
-    resident: std::cell::RefCell<Option<common::resident::Resident>>,
+    /// Ends first, before its state is taken away: flume host, served
+    /// through weir-resident's kit before the host's first command.
+    flume_host: std::cell::RefCell<Option<common::flume_host::FlumeHost>>,
     scratch: Scratch,
     repository: Repository,
     kinds: String,
@@ -207,7 +208,7 @@ impl Host {
         );
         repository.commit("the binding");
         Host {
-            resident: std::cell::RefCell::new(None),
+            flume_host: std::cell::RefCell::new(None),
             scratch,
             repository,
             kinds: kinds.to_string_lossy().into_owned(),
@@ -232,9 +233,7 @@ impl Host {
     /// nothing of the caller's flume, terminal or OpenTelemetry, read as
     /// it runs: when its answer came and when it exited.
     fn flume(&self, words: &[&str], env: &[(&str, &str)]) -> Ran {
-        if common::resident::asks_status(words) {
-            self.resident();
-        }
+        self.flume_host();
         let mut child = self
             .command(env)
             .args(words)
@@ -258,13 +257,17 @@ impl Host {
         }
     }
 
-    /// The host's resident, started where none runs yet.
-    fn resident(&self) {
-        if self.resident.borrow().is_none() {
+    /// The host's flume host, served where none is served yet.
+    fn flume_host(&self) {
+        if self.flume_host.borrow().is_none() {
             let mut command = self.command(&[]);
-            command.args(["host", "--every", common::resident::EVERY]);
-            *self.resident.borrow_mut() =
-                Some(common::resident::Resident::start(command, &self.user));
+            command.args(["host", "--every", common::flume_host::EVERY]);
+            *self.flume_host.borrow_mut() = Some(common::flume_host::FlumeHost::serve(
+                command,
+                &self.scratch.path("state/flume"),
+                self.user.join("host.log"),
+                weir_resident::kit::LIMIT,
+            ));
         }
     }
 

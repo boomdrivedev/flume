@@ -440,11 +440,15 @@ fn stand_in_flume() {
 }
 
 /// One host's scratch: flume's state, its configuration, a home, and
-/// its resident once a command asks status, run as the stand-in flume
-/// (flume-host-serves-status-and-its-subscription-on-its-socket).
+/// its flume host, run as the stand-in flume and served through
+/// weir-resident's kit before the host's first command, where the host
+/// has one (flume-host-serves-status-and-its-subscription-on-its-socket,
+/// each-command-of-flume-asks-flume-host).
 struct Host {
     /// Ends first, before its state is taken away.
-    resident: std::cell::RefCell<Option<common::resident::Resident>>,
+    flume_host: std::cell::RefCell<Option<common::flume_host::FlumeHost>>,
+    /// Whether the host's service manager runs flume host.
+    serves: bool,
     scratch: Scratch,
     user: PathBuf,
 }
@@ -466,26 +470,37 @@ impl Ran {
 }
 
 impl Host {
+    /// A host whose flume host is served before its first command.
     fn new(label: &str) -> Host {
+        Host::serving(label, true)
+    }
+
+    /// A host whose service manager runs no flume host.
+    fn with_no_flume_host(label: &str) -> Host {
+        Host::serving(label, false)
+    }
+
+    fn serving(label: &str, serves: bool) -> Host {
         let scratch = Scratch::new(label);
         for dir in ["state", "config/flume", "home"] {
             std::fs::create_dir_all(scratch.path(dir)).expect("the host's directory");
         }
         Host {
             scratch,
+            serves,
             user: common::resident::user_scratch(),
-            resident: std::cell::RefCell::new(None),
+            flume_host: std::cell::RefCell::new(None),
         }
     }
 
-    /// The host's resident, started where none runs yet, with `env` over
-    /// the host's own.
-    fn resident(&self, env: &[(&str, &str)]) {
-        if self.resident.borrow().is_some() {
+    /// The host's flume host, served where the host has one and none is
+    /// served yet, with `env` over the host's own.
+    fn flume_host(&self, env: &[(&str, &str)]) {
+        if !self.serves || self.flume_host.borrow().is_some() {
             return;
         }
         let me = std::env::current_exe().expect("the test binary");
-        let words = ["host", "--every", common::resident::EVERY];
+        let words = ["host", "--every", common::flume_host::EVERY];
         let mut command = self.command(&me, &self.scratch.root, env);
         command
             .env(AS_FLUME, serde_json::to_string(&words).expect("words"))
@@ -496,7 +511,12 @@ impl Host {
                 "--test-threads=1",
                 "-q",
             ]);
-        *self.resident.borrow_mut() = Some(common::resident::Resident::start(command, &self.user));
+        *self.flume_host.borrow_mut() = Some(common::flume_host::FlumeHost::serve(
+            command,
+            &self.state(),
+            self.user.join("host.log"),
+            weir_resident::kit::LIMIT,
+        ));
     }
 
     fn state(&self) -> PathBuf {
@@ -562,9 +582,7 @@ impl Host {
 
     /// flume's own binary.
     fn flume(&self, dir: &Path, words: &[&str], env: &[(&str, &str)]) -> Ran {
-        if common::resident::asks_status(words) {
-            self.resident(env);
-        }
+        self.flume_host(env);
         let env = launch_env(words, env);
         let output = self
             .command(Path::new(env!("CARGO_BIN_EXE_flume")), dir, &env)
@@ -579,9 +597,7 @@ impl Host {
 
     /// This test binary as flume, with the stand-ins.
     fn stand_in(&self, dir: &Path, words: &[&str], env: &[(&str, &str)]) -> Ran {
-        if common::resident::asks_status(words) {
-            self.resident(env);
-        }
+        self.flume_host(env);
         let me = std::env::current_exe().expect("the test binary");
         let env = launch_env(words, env);
         let output = self
@@ -772,7 +788,6 @@ fn a_watch_over_a_scratch_repository() {
             .filter(|line| line.starts_with("step "))
             .count()
     };
-    host.resident(&env);
     let before = steps();
     let began = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1841,7 +1856,7 @@ fn store_with_no_flume_host_is_refused() {
     // The command-line spec's "No flume host": refused, its words naming
     // the socket and the host's service manager, and no store's folder
     // made (reads-go-through-the-resident).
-    let host = Host::new("store-alone");
+    let host = Host::with_no_flume_host("store-alone");
     std::fs::create_dir_all(host.state()).expect("flume's state folder");
     let output = host
         .command(
@@ -1869,35 +1884,22 @@ fn store_with_no_flume_host_is_refused() {
 #[test]
 fn a_store_ask_names_a_store_another_holds() {
     // The command-line spec's "A store that is not open": flume host runs
-    // while another process holds its store's folder, so the store ask is
-    // refused naming the folder, and status still answers.
-    use std::os::fd::AsRawFd as _;
+    // while another process holds its store's folder, opened through
+    // weir-resident as flume host opens it, so the read is refused naming
+    // the folder, and status still answers.
     let host = Host::new("store-held");
-    let folder = host.state().join("stores/flume_local");
-    std::fs::create_dir_all(&folder).expect("the store's folder");
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(folder.join("leader.lock"))
-        .expect("the store's lock");
-    // SAFETY: flock on a descriptor this test holds open.
-    assert_eq!(
-        unsafe { libc_flock(lock.as_raw_fd()) },
-        0,
-        "the test takes the store's lock"
-    );
     let repository = repository("store-held", None);
-    let store = host.flume(&repository.dir, &["store", "--json"], &[]);
-    assert_ne!(store.code, 0, "{}", store.text);
-    let reason = store.answer().refusal().expect("a refusal").to_string();
-    assert!(reason.contains(&folder.display().to_string()), "{reason}");
-    let status = host.flume(&repository.dir, &["status", "--json"], &[]);
-    assert_eq!(status.code, 0, "{}", status.text);
-    drop(lock);
-}
-
-/// Takes an exclusive lock on the open file `fd` without waiting.
-unsafe fn libc_flock(fd: i32) -> i32 {
-    nix::libc::flock(fd, nix::libc::LOCK_EX | nix::libc::LOCK_NB)
+    let folder = host.state().join("stores/flume_local");
+    let (host, repository, folder) = (&host, &repository, &folder);
+    weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
+        let _held = flume::profiles::drive_store(&host.state(), kit.tasks())
+            .await
+            .expect("the test holds the store");
+        let store = host.flume(&repository.dir, &["store", "--json"], &[]);
+        assert_ne!(store.code, 0, "{}", store.text);
+        let reason = store.answer().refusal().expect("a refusal").to_string();
+        assert!(reason.contains(&folder.display().to_string()), "{reason}");
+        let status = host.flume(&repository.dir, &["status", "--json"], &[]);
+        assert_eq!(status.code, 0, "{}", status.text);
+    });
 }
