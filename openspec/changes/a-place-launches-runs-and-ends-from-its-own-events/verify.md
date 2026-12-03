@@ -2,55 +2,66 @@
 
 The verify stage of `a-place-launches-runs-and-ends-from-its-own-events`,
 on `change/a-place-launches-runs-and-ends-from-its-own-events` at
-`60504c57`, cut from `main` at `96b60915`.
+`c109a0c1`, cut from `main` at `96b60915`.
 
-**Outcome: archived.** The whole checks pass, OpenSpec reads every task
-done and the change valid, and each requirement and scenario of the
-delta specs is met by the work.
+**Outcome: not archived.** The whole checks did not run: the sluice
+that the tree pins refuses the host's sluice configuration, so no task
+ran and no result was recorded. OpenSpec reads every task done and the
+change valid, and each requirement and scenario of the delta specs has
+a test or a scenario in the tree that holds it. The change is
+unarchived until the whole checks run and pass.
 
 ## The whole checks
 
-`sluice exec main` ran once, at `60504c57`, the checks that the
-worktree's changes since `96b6091` on `main` affect. It passed 26
-tasks, 14 of them replayed from moon's cache, and it recorded 12
-results under their keys for `60504c5`. No task failed.
+`devenv shell -- sluice exec main` ran once, at `c109a0c1`, and exited
+3 before it ran any task:
 
-- `conformance:test`: `the_drive_store_agrees_with_status` and
-  `the_engine_passes_its_scenarios` passed, with
-  `the_fake_drive_store_passes_the_drive_store_scenarios` and the other
-  seam scenarios.
-- `root:changes`: one open change, valid under
-  `openspec validate --strict` and archiving to specs that are valid.
-- `flume:test`: 435 unit tests and every integration suite passed.
-- `flume:tools`: 152 passed, `a_fixs_store_agrees_with_status_as_it_lands`
-  among them.
-- `core:test` (95), `seams:test` (140), `fakes:test` (70),
-  `events:test`, `conformance:coverage`, `plugin-claude:test`,
-  `nix:test`, `nix:typecheck`, `site:install`, `site:build`,
-  `root:format`, and each crate's format and lint passed.
+```text
+sluice: reading ~/.config/sluice/config.toml: TOML parse error at line 25, column 2
+   |
+25 | [daemon]
+   |  ^^^^^^
+unknown field `daemon`, expected one of `runs`, `forge`, `signing`, `peers`, `deliveries`, `caches`, `telemetry`, `aws`
+```
 
-The two failures that the earlier verify found are fixed.
-`a_launch_reaches_the_store` expects the kind as its source spells it,
-`flume/fix@1` (task 4.5). The `command-line` delta gives the read of
-one place a requirement of its own and leaves "flume host answers a
-read ask" as `main` has it (task 5.7).
+The shell's sluice is the tree's pin, `sluiceVersion = "0.110.0"` in
+`devenv.nix`, the same on `main` at `96b60915`. The host's own sluice
+is 0.112.4, and the host's configuration holds `[daemon] managed =
+true`, which 0.110.0 does not know. `devenv.nix` says of the pin: "an
+older release refuses a key it does not know, and no place's checks
+run". That is the case on this host, for this branch and for `main`.
+
+The failure is in no file that this change touches, and the change's
+code stage cannot fix it within the change. Either the pin moves to a
+release that reads the host's configuration, through its own change on
+`main`, or the host's configuration drops the key. The checks were not
+run a second time, and not with the host's sluice outside the shell,
+since the repository's instructions run every tool through
+`devenv shell`.
 
 ## OpenSpec
 
+Each command ran in the devenv shell.
+
 - `openspec instructions apply --change a-place-launches-runs-and-ends-from-its-own-events --json`:
-  `state: all_done`, 24 of 24 tasks complete.
+  `state: all_done`, 29 of 29 tasks complete.
 - `openspec validate a-place-launches-runs-and-ends-from-its-own-events --strict`:
   `Change 'a-place-launches-runs-and-ends-from-its-own-events' is valid`.
 
 ## Requirements and scenarios against the work
 
 Each scenario that the delta specs name has a test or a scenario in the
-tree that holds it, and each passed in the whole checks.
+tree that holds it. None of them ran in this stage, since the whole
+checks did not run.
 
 ### command-line
 
 - A read of one place: `a_read_of_a_place_gives_its_facts_alone`,
   `crates/flume/src/served.rs`.
+- A read of every place: `a_read_of_every_place_runs_no_lead` and
+  `the_socket_drive_reads_and_commits_through_flume_host`, the same
+  file. `serve` answers `Ask::Read { places: true }` from the open
+  store's `places`, and `SocketDrive::places` asks it.
 - A commit: `a_commit_ask_commits_through_the_open_store`, `served.rs`.
 - A commit the store refuses: `a_refused_commit_ask_commits_nothing`,
   `served.rs`.
@@ -58,7 +69,8 @@ tree that holds it, and each passed in the whole checks.
   `a_place_launches_and_ends_from_its_own_events`,
   `crates/flume/tests/commands.rs`.
 - A store that is not open refuses each read and commit:
-  `a_shut_store_refuses_each_read_and_commit`,
+  `a_shut_store_refuses_each_read_and_commit` and
+  `flume_hosts_cores_take_its_open_store`,
   `crates/flume/src/resident.rs`.
 
 ### drive-store-profile
@@ -74,35 +86,45 @@ tree that holds it, and each passed in the whole checks.
 - A place's events and their permission:
   `version_one_holds_each_event_with_its_permission`,
   `crates/flume-events/tests/schema.rs`.
-- A launch's facts: `place_launched_holds_the_launchs_facts_alone`, the
-  same file.
+- A launch's facts: `place_launched_holds_the_launchs_facts_alone`,
+  `crates/flume-events/tests/examples.rs`.
 - An end's facts: `place_ended_holds_the_works_end`, the same file.
 
 ### drive-stores
 
 - No flume host: `store_with_no_flume_host_is_refused`,
   `crates/flume/tests/commands.rs`.
-- One stage's change, nothing differs, a restart: the drive store
-  scenarios "one stage's change commits one StageChanged", "brought
-  into line twice" and "a core built afresh", in
+- One stage's change, nothing differs, a restart: `one_stages_change`,
+  `nothing_differs` and `a_restart_commits_nothing`, in
   `crates/flume-conformance/src/engine/drive_store.rs`.
 - A place the store does not hold:
   `the_lead_makes_nothing_for_a_place_the_store_lacks`,
   `crates/flume-core/src/tests/drive.rs`.
-- Tidied with ends pending, a location launched again: the drive store
-  scenarios of those names.
-- Through a place's life over the fakes: the drive store scenario
-  "status and the store agree after each step of a fix".
+- Tidied with ends pending, a location launched again:
+  `tidied_with_an_end_pending` and `a_location_launched_again`,
+  `drive_store.rs`.
+- Through a place's life over the fakes: `a_fix_through_its_life`,
+  `drive_store.rs`, under `the_drive_store_agrees_with_status`.
 - Through a fix's life on a real host:
   `a_fixs_store_agrees_with_status_as_it_lands`,
   `crates/flume/tests/profiles/tools/walkthroughs.rs`.
-- A launch, a launch the store refuses, a make that is refused, a drop,
-  a drop of an agent that is not quiet, a landing, a landing the store
-  refuses, a drop repeated: the drive store scenarios of those names.
-  Each holds the order of the commit against the fake store's write,
-  the fake place's make or the fake agent's close.
-- A done after a drop: the drive store seam's scenario "a done after a
-  drop is refused", `crates/flume-conformance/src/seams/drive.rs`.
+- A launch, a launch the store refuses, a make that is refused:
+  `a_launch_commits_before_it_makes`, `a_launch_the_store_refuses` and
+  `a_refused_make_ends_refused`, `drive_store.rs`.
+- A launch whose command is gone: `a_launch_that_died`
+  (`engine/settling.rs`), `a_launch_that_died_while_making`
+  (`engine/base_places.rs`) and `the_waking_command_gone`
+  (`engine/tidying.rs`), each holding the store's end `refused` once
+  the place is undone.
+- A drop, a drop of an agent that is not quiet, a drop repeated:
+  `a_drop_commits_before_it_closes` and
+  `a_drop_not_quiet_commits_nothing`, `drive_store.rs`.
+- A landing, a landing the store refuses: `a_landing_ends_landed` and
+  `a_landing_the_store_refuses`, `drive_store.rs`.
+- A done after a drop: the drive store seam's scenario,
+  `crates/flume-conformance/src/seams/drive.rs`, and
+  `a_launch_or_end_that_contradicts_the_store_is_refused`,
+  `crates/flume-events/tests/places.rs`.
 
 ### held-state
 
@@ -113,19 +135,22 @@ tree that holds it, and each passed in the whole checks.
 - A written document: `a_written_document_holds_no_launch_or_end`,
   `crates/flume/tests/profiles/store_state_dir.rs`.
 - The store seam's scenarios: the write-then-read scenario over the fake
-  store and the state directory's profile.
+  store and the state directory's profile, with
+  `the_documents_form_holds_no_launch_or_end`,
+  `crates/flume-seams/src/round_trip.rs`.
 - A read joined, a document the store does not hold:
-  `a_read_joins_the_document_with_the_store` and
-  `a_document_the_store_lacks_reads_as_no_place`,
-  `crates/flume-core/src/tests/joined.rs`.
+  `a_read_joins_the_document_with_the_store`,
+  `a_document_the_store_lacks_reads_as_no_place` and
+  `a_joined_read_gives_no_blank`, `crates/flume-core/src/tests/joined.rs`.
 
 ### The acts against the design
 
 The commit order in the code agrees with decision 6. `Engine::create`
 in `crates/flume-core/src/held.rs` commits `PlaceLaunched` before its
 first write, and commits `PlaceEnded` `refused` where the write finds a
-document. `refuse_launch` commits `refused` before it removes the
-document. `give_up` in `acts.rs` refuses an agent that is not quiet
-before it commits, and commits the end before `end_agent`. `submit.rs`,
-`settle.rs` and `chart.rs` commit `landed` or `done` before their
-writes.
+document; `refuse_launch` commits `refused` before it removes the
+document. `undo` in `settle.rs` commits `refused` before it removes
+anything, and removes nothing where the store refuses. `give_up` in
+`acts.rs` refuses an agent that is not quiet before it commits, and
+commits the end before `end_agent`. `submit.rs`, `settle.rs` and
+`chart.rs` commit `landed` or `done` before their writes.
