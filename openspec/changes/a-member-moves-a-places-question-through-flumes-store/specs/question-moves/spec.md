@@ -113,7 +113,7 @@ flume host SHALL answer each move once, by its id, with `MoveAnswered`: its plac
 #### Scenario: The question's moves before the answer
 
 - **WHEN** a member's `retry` of a lost code stage is done by flume host over the fakes
-- **THEN** the fake drive store's log holds the commit of the question's `QuestionMovesChanged` with no move before the commit of the move's `MoveAnswered`
+- **THEN** the events of the fake drive store's commits hold the `QuestionMovesChanged` of the question's id with no move before the move's `MoveAnswered`
 
 #### Scenario: A move changes its own place
 
@@ -159,7 +159,7 @@ A `read` ask's run of flume host's lead SHALL bring the store into line and do n
 
 ### Requirement: A move's record decides its answer
 
-The act's claim SHALL record the move in the place's held state. A move recorded SHALL be done, with the words of a refusal of the act after its claim, kept with the record, and no act run again; a move not recorded is not done. A record SHALL go once the store holds its move's answer, by the move's id. The tidy SHALL keep a document that records a move as it keeps one for pending ends.
+The act's claim SHALL reserve the move in the place's held state, and the act's first write that changes the place SHALL mark it taken. A move taken SHALL be done, with the words of a later refusal of the act, kept with the record, and no act run again. A claim never taken SHALL be let go, and its move answered not done with the act's words, after a restart too. A record SHALL go once the store holds its move's answer. The tidy SHALL keep a document that records a move.
 
 #### Scenario: A restart before the answer
 
@@ -170,6 +170,11 @@ The act's claim SHALL record the move in the place's held state. A move recorded
 
 - **WHEN** a member's `answer` to a stop-short whose agent ended is done over the fakes while the terminal opens no agent and the store refuses each `MoveAnswered`, and a core built afresh reads the moves again once the store takes it
 - **THEN** the record holds the terminal's words, the move is answered done with them, the store's `QuestionAnswered` names the member, and the record goes
+
+#### Scenario: An act that refuses before it changes the place
+
+- **WHEN** a member's `answer` to a stop-short whose agent is kept open for it is done over the fakes while the terminal sends nothing and the store refuses each `MoveAnswered`, and a core built afresh reads the moves again once the store takes it
+- **THEN** the claim is let go, the move is answered not done with the terminal's words, and the store's question holds no answer and still takes `answer`, `retry`, `hold` and `drop`
 
 #### Scenario: A record goes with its answer
 

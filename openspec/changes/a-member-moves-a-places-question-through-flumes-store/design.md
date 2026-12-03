@@ -167,20 +167,20 @@ Not taken:
 - The whole store brought into line before each answer. A move would change every place, and read every document for each move.
 - The host's id of the first account attached. With two attachments, an answer could name another account's host.
 
-### The act claims a move in its own write, and the record decides the answer
+### The act claims a move in its own write, and takes it in its first change
 
-Each act that a move runs claims the move in the place's document, `done_moves`, in a compare-and-set write before it changes anything else, and past each refusal that changes nothing:
+Each act that a move runs claims the move in the place's document, `done_moves`, in a compare-and-set write before it changes anything else, and past each refusal that changes nothing. The record has two states: reserved by the claim, and taken by the act's first write that changes the place. An answer to a decision and a hold claim and take the move in their one write:
 
-| Move | The write that claims it |
-|---|---|
-| `answer`, a stop-short, and `retry` | a write of its own, once the place is live and, for a base place, its submission due, before the act answers a kept-open agent, claims the stop-short or ends an agent |
-| `answer`, a decision | the write that records the decision's answer |
-| `hold` | the write that puts the hold on the waiting move |
-| `drop` | a write of its own, once the agent is quiet, before the drop commits the place's end |
+| Move | The write that claims it | The write that takes it |
+|---|---|---|
+| `answer`, a stop-short, and `retry` | a write of its own, once the place is live and, for a base place, its submission due | the write that records an answer on the agent kept open for it, or on the agent hibernated; the write of a statechart stage's retry; or the retry's write that ends its holds and records its answer |
+| `answer`, a decision | the write that records the decision's answer | the same write |
+| `hold` | the write that puts the hold on the waiting move | the same write |
+| `drop` | a write of its own, once the agent is quiet, before the drop commits the place's end | a write just after the place's end is committed |
 
 The claim reads the question the move names in the document as that write reads it, and records the move only while the question takes it. Where it does not, the write is not made, and the act refuses, naming the moves the question takes. So a `flume retry` at the host between flume host's read and the act cannot make a member's retry a second retry. A command claims no move.
 
-The record decides the move's answer. A move that a document of this host records is done, and its act does not run again. Where the act refuses after its claim, as a retry whose start the terminal refuses, the core writes the act's words into the record, and the answer is done with those words. A restart before the answer reads the record, and gives the same answer. A move the act did not claim is not done, with the act's words. The failed start is then the place's next wait, and so a question of its own that a member can move.
+The record decides the move's answer. A move taken is done, and its act does not run again. Where the act refuses after it took the move, as a retry whose start the terminal refuses, the core writes the act's words into the record, and the answer is done with those words. A move claimed and not taken was refused before the act changed the place, as an answer that the terminal does not hand to the agent kept open for it: its claim is let go, and the move is answered not done with the act's words. A move the act did not claim is not done, with the act's words. A restart reads the record alike: a move taken is answered done, and a claim not taken changed nothing, so it is let go and the move read again, each step before the act's first write being safe to repeat (`every-act-of-flume-is-safe-to-repeat`). A failed act is then the place's next wait, and so a question of its own that a member can move.
 
 A record goes once the store holds its move's answer, by the move's id: after the answer's commit, and at each run for each record whose answer the store holds. A record whose move this store does not hold stays, so a second drive's store does not let it go. A place whose work is over, its records gone, is settled. The tidy keeps a document that records a move as it keeps one for an end that stands pending, under `<location>@<at>` (`keep_for_ends`), and goes on with the rest of the tidy, its report of what it closed with it. The settle of that document removes it once nothing stands pending and it records no move.
 
@@ -188,9 +188,9 @@ So a restart between an act and its answer's commit, or a store that refused the
 
 Not taken:
 
+- One state, the move recorded by its claim. A refusal between the claim and the act's first change, as `hand` refusing the words of a member's answer, would answer done a move whose act changed nothing (`flume-host-does-a-members-move-once-while-its-question-takes-it`: done where its act ran).
+- The claim in the act's first change alone. The claim then cannot sit before a retry ends an agent or a drop commits its end, so a `flume retry` at the host between the read and the act could make a member's retry a second retry.
 - The answer kept in the lead's memory alone. A restart loses it. The move then reads unanswered, its question takes it no longer, and it is answered not done, though it was done.
-- The record written by the core once the act answered. A restart between the act's write and the record's write loses it, as the memory does.
-- The record let go of where the act refused after its claim. The answer would be not done while the document holds what the act did, and a restart before the answer would answer it done.
 - A record let go of where its move is missing from the store's moves with no answer. Once each drive has its own store, a second drive's run would let go of a record its own store does not hold.
 - The tidy returning early while the document holds a record. That is a second way to keep a document, and it loses the tidy's report of what it closed.
 - The moves checked only before the act. A command at the host between the check and the act would make the move a second act.
@@ -218,7 +218,8 @@ The schema, the fold and the guard are units of `flume-events`. The questions of
 ## Risks / Trade-offs
 
 - [flume host ends between a move's act and its answer.] → At its next start the move is read again, and its record in the held state answers it alike, with no act run again.
-- [flume host ends between an act's refusal after its claim and the write of its words into the record.] → The move is answered done with no words, and the refusal shows as the place's next wait.
+- [flume host ends between an act's refusal after it took the move and the write of its words into the record.] → The move is answered done with no words, and the refusal shows as the place's next wait.
+- [flume host ends after an act's claim and before its first change, once the act ended an agent.] → The claim is let go and the move read again. A retry ends no agent twice, and a drop's end committed again is a repeat.
 - [A dropped place's document is kept while it records a move.] → The record goes at the lead's next run once the store holds the move's answer, and the settle after it removes the kept document.
 - [A move whose place the store holds live and no host holds stays unanswered, and the page shows it on its way.] → Only a place whose document went from every host while the store holds it live is so. Its `PlaceEnded`, once read, closes its questions.
 - [Two waits of one stage for one reason, read in one second, are one question.] → The second reopens the first with its moves, under the same id. A move made on the first is answered already.
@@ -240,7 +241,7 @@ The schema, the fold and the guard are units of `flume-events`. The questions of
 | Claim | Version | What it is |
 |---|---|---|
 | `each-wait-of-a-place-on-its-caller-is-one-question` | `1c9e002179b7` | New decision, binding flume: each move a place waits on its caller for is one question, a stall and a lost agent among them, keyed and named once, and a hold on the wait is its question's hold. |
-| `flume-host-does-a-members-move-once-while-its-question-takes-it` | `98de700bf1a3` | New invariant, binding flume: flume host does a member's move once, through the act its own command runs, which claims it in its own write only while its question takes it, and answers it once, as the claim decides, after a restart too. |
+| `flume-host-does-a-members-move-once-while-its-question-takes-it` | `2afbcabbd4da` | New version, binding flume: flume host does a member's move once, through the act its own command runs, which claims it in its own write only while its question takes it and takes it in its first change of the place, and answers it once, done only where the act changed the place, after a restart too. |
 | `flumes-events-name-the-permissions-a-host-a-planner-and-an-operator-hold` | `a0309a1d1f29` | New version, binding boomdrive-cloud and flume: a member's move needs `boomdrive.rail.answer`, and each event flume host commits, a question's later acts among them, `boomdrive.host.report`, with the cloud's names of each permission. |
 
 Each names `a-members-move-on-a-places-question-is-an-event-in-flumes-store` as its cause.

@@ -128,6 +128,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_act_that_refuses_after_its_record,
         },
         Scenario {
+            name: "question moves: a member's answer that the terminal does not send to the agent kept open for it is answered not done with the terminal's words, its claim let go, and its question still takes answer, alike after a restart before the answer",
+            cites: &["42", "49", "77", "198"],
+            run: an_answer_the_terminal_does_not_hand,
+        },
+        Scenario {
             name: "question moves: a member's retry claimed after flume retry started the stage again is refused in the act's own write, and starts no second run",
             cites: &["45", "49"],
             run: a_retry_claimed_after_a_retry,
@@ -995,6 +1000,48 @@ fn an_act_that_refuses_after_its_record(_: &()) -> Outcome {
     Ok(())
 }
 
+fn an_answer_the_terminal_does_not_hand(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_asking(&world, "one")?;
+    let key = asking_key().to_string();
+    ensure!(
+        world
+            .held(&id)
+            .and_then(|held| held.stages[0].start.clone())
+            .is_some_and(|start| start.live),
+        "the stop-short kept no agent open"
+    );
+    // The terminal types nothing into the agent kept open for the answer.
+    world.terminal.cannot_send();
+    let made = make_on(&world, &id, &key, "answer", Some("main"), 1)?;
+    // The store refuses the first answer, as a restart before it would
+    // leave it: the claim the act never took is let go all the same.
+    world
+        .drive
+        .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
+    let first = world.engine.answer_moves(None)?;
+    ensure_eq!(first.refused.len(), 1, "the answers the store refused");
+    ensure_eq!(recorded(&world, &id), Vec::<String>::new(), "the records");
+    // A core built afresh reads the move again, and answers it alike.
+    world.drive.refuse_holding("v1.MoveAnswered", None);
+    let again = world.engine().answer_moves(None)?;
+    ensure!(
+        again.refused.is_empty(),
+        "the store refused: {:?}",
+        again.refused
+    );
+    answered_not_done(&world, &made, &["the terminal did not send the words"])?;
+    ensure_eq!(recorded(&world, &id), Vec::<String>::new(), "the records");
+    keep(&world)?;
+    let asked = question(&world, &id, &key)?;
+    ensure_eq!(
+        (asked.answer, asked.moves),
+        (None, words(&["answer", "retry", "hold", "drop"])),
+        "the store's question, its answer and its moves"
+    );
+    agreeing_with_status(&world, &id)
+}
+
 fn a_retry_claimed_after_a_retry(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_lost(&world, "one")?;
@@ -1050,6 +1097,7 @@ fn a_record_goes_with_its_answer(_: &()) -> Outcome {
     world.engine.update(&id, |held| {
         held.done_moves.push(MoveDone {
             id: elsewhere.into(),
+            taken: true,
             words: None,
         });
         Step::Write(())

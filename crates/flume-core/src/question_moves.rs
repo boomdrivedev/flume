@@ -83,11 +83,13 @@ pub(crate) fn taking(held: &HeldState, key: &str, made: &str) -> Result<HeldQues
     }
 }
 
-/// Records the member's move `made`, where an act runs one, in the act's
-/// own write of `held`: only while its question takes it, as that write
-/// reads the place, and once; or why not, so the write is not made
+/// Claims the member's move `made`, where an act runs one, in a write of
+/// `held`: only while its question takes it, as that write reads the place,
+/// and once, recorded `taken` where the write is the act's first change of
+/// the place, and reserved where the act changes it later; or why not, so
+/// the write is not made
 /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
-pub(crate) fn record_move(held: &mut HeldState, made: Option<&MemberMove>) -> Result<(), String> {
+fn claim(held: &mut HeldState, made: Option<&MemberMove>, taken: bool) -> Result<(), String> {
     let Some(made) = made else {
         return Ok(());
     };
@@ -97,9 +99,30 @@ pub(crate) fn record_move(held: &mut HeldState, made: Option<&MemberMove>) -> Re
     taking(held, &made.question, &made.r#move)?;
     held.done_moves.push(MoveDone {
         id: made.id.clone(),
+        taken,
         words: None,
     });
     Ok(())
+}
+
+/// Claims and takes the member's move `made` in the act's one write that
+/// changes the place, as the answer to a decision and a hold make it.
+pub(crate) fn record_move(held: &mut HeldState, made: Option<&MemberMove>) -> Result<(), String> {
+    claim(held, made, true)
+}
+
+/// Marks the member's move `made`, which the act claimed before, taken, in
+/// the act's first write that changes the place: a retry's write that ends
+/// its holds and records its answer, an answer recorded on the agent kept
+/// open for it or on the agent hibernated, a statechart stage's retry, and
+/// the write after a drop commits its end. Nothing for a command's act.
+pub(crate) fn take_move(held: &mut HeldState, made: Option<&MemberMove>) {
+    let Some(made) = made else {
+        return;
+    };
+    for done in held.done_moves.iter_mut().filter(|done| done.id == made.id) {
+        done.taken = true;
+    }
 }
 
 /// A document of this host: where it is, and how far on its place is.
@@ -110,9 +133,10 @@ struct Document {
 
 impl Engine {
     /// Claims the member's move `made` on the place, in a write of its own
-    /// before the act changes anything else: recorded only while its
-    /// question takes it, as that write reads the place; or why not.
-    /// Nothing for a command's act.
+    /// before the act changes anything else: reserved only while its
+    /// question takes it, as that write reads the place, and taken by the
+    /// act's first write that changes the place; or why not. Nothing for a
+    /// command's act.
     pub(crate) fn claim_move(
         &self,
         place: &PlaceId,
@@ -121,7 +145,7 @@ impl Engine {
         if made.is_none() {
             return Ok(());
         }
-        let claimed = self.update(place, |held| match record_move(held, made) {
+        let claimed = self.update(place, |held| match claim(held, made, false) {
             Ok(()) => Step::Write(None),
             Err(why) => Step::Keep(Some(why)),
         });
@@ -332,13 +356,16 @@ impl Engine {
     }
 
     /// What flume host makes of the move `made` on the place `stored`, of
-    /// which this host holds `document`: a move its document records is
-    /// done, with the record's words. Otherwise its place, its question,
-    /// its words and the moves its question takes now are read in turn,
-    /// and the act its own command runs is done only where each allows it.
-    /// The record that act writes decides the answer: done, with the act's
-    /// words where it refused after it took the move; or not done, with
-    /// the act's words, where it took none.
+    /// which this host holds `document`: a move its document records taken
+    /// is done, with the record's words, and a claim its act never took,
+    /// which changed nothing, is let go of and the move read again.
+    /// Otherwise its place, its question, its words and the moves its
+    /// question takes now are read in turn, and the act its own command
+    /// runs is done only where each allows it. The record that act writes
+    /// decides the answer: done, with the act's words where it refused
+    /// after it took the move; or not done, with the act's words, where it
+    /// claimed the move and took it in no change of the place, or claimed
+    /// none.
     fn move_outcome(
         &self,
         made: &MoveFacts,
@@ -346,18 +373,27 @@ impl Engine {
         document: Option<&Document>,
     ) -> Outcome {
         let place = made.place.as_str();
-        let held = document.and_then(|document| self.document_of(place, &document.place));
         let recorded = |held: &HeldState| {
             held.done_moves
                 .iter()
                 .find(|done| done.id == made.id)
                 .cloned()
         };
-        if let Some(record) = held.as_ref().and_then(recorded) {
-            return Outcome::Answered {
-                done: true,
-                words: record.words,
-            };
+        let mut held = document.and_then(|document| self.document_of(place, &document.place));
+        if let Some((before, record)) = held
+            .as_ref()
+            .and_then(|held| recorded(held).map(|record| (held, record)))
+        {
+            if record.taken {
+                return Outcome::Answered {
+                    done: true,
+                    words: record.words,
+                };
+            }
+            // A claim its act never took, as a restart before the act's
+            // first change leaves it: let go of, and the move read again.
+            self.change_record(before, &made.id, None);
+            held = document.and_then(|document| self.document_of(place, &document.place));
         }
         if stored.ended.is_some() {
             return not_done(format!("the work of the place {place} is over"));
@@ -386,11 +422,19 @@ impl Engine {
         let answer = self.act_of_move(&held, &asked, made, &claim);
         let refusal = answer.refusal().map(str::to_string);
         let after = self.document_of(place, &held.place.id);
-        match after.as_ref().and_then(recorded) {
-            Some(_) => {
+        let untaken = || {
+            refusal.clone().unwrap_or_else(|| {
+                format!(
+                    "the question {} took no {} of the place {place}",
+                    question.key, made.r#move
+                )
+            })
+        };
+        match (&after, after.as_ref().and_then(recorded)) {
+            (Some(after), Some(record)) if record.taken => {
                 // The words the act refused with after it took the move,
                 // kept with the record, so a restart answers alike.
-                if let (Some(after), Some(_)) = (&after, &refusal) {
+                if refusal.is_some() {
                     self.change_record(after, &made.id, Some(refusal.clone()));
                 }
                 Outcome::Answered {
@@ -398,12 +442,13 @@ impl Engine {
                     words: refusal,
                 }
             }
-            None => not_done(refusal.unwrap_or_else(|| {
-                format!(
-                    "the question {} took no {} of the place {place}",
-                    question.key, made.r#move
-                )
-            })),
+            // The act claimed the move and refused before it changed the
+            // place: the claim goes, and the move is not done.
+            (Some(after), Some(_)) => {
+                self.change_record(after, &made.id, None);
+                not_done(untaken())
+            }
+            _ => not_done(untaken()),
         }
     }
 

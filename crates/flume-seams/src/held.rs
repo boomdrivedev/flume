@@ -113,21 +113,26 @@ pub struct HeldState {
     /// 176).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart: Option<ChartHeld>,
-    /// Each member's move that an act took on the place, written by the
+    /// Each member's move that an act claimed on the place, written by the
     /// act's own write and let go of once flume's store holds the move's
-    /// answer; an empty list is not written
+    /// answer, or, where the act never took it, once the move is answered
+    /// not done; an empty list is not written
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub done_moves: Vec<MoveDone>,
 }
 
-/// A member's move that an act of the place took, by its id, with what
-/// flume says of it: the act's refusal after it took the move, none where
-/// the act refused nothing. It decides the move's answer: done, with these
-/// words (flume-host-does-a-members-move-once-while-its-question-takes-it).
+/// A member's move that an act of the place claimed, by its id: whether
+/// the act took it, in its first write that changed the place, and what
+/// flume says of it, the act's refusal after it took the move, none where
+/// the act refused nothing. A move taken is answered done, with these
+/// words; a move claimed and not taken changed nothing, and is answered
+/// not done
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveDone {
     pub id: String,
+    pub taken: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
 }

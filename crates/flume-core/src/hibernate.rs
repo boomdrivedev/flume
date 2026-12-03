@@ -32,6 +32,7 @@
 
 use crate::acts::{asked, waited_key, Answering};
 use crate::open_sessions::waits_on_answer;
+use crate::question_moves::take_move;
 use crate::start::{Start, StartReason};
 use crate::{Answer, Engine, Step, MESSAGE_BOUND};
 use flume_seams::*;
@@ -178,6 +179,7 @@ impl Engine {
             };
             end.answer = Some(answer.clone());
             end.claim = None;
+            take_move(held, answering.made.as_ref());
             if let Some(start) = held.stages[index].start.as_mut() {
                 start.answered += 1;
             }

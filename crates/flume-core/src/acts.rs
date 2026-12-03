@@ -10,7 +10,7 @@ use crate::held::refresh_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
 use crate::launch::and_list;
 use crate::open_sessions::{answer_index, waits_on_answer};
-use crate::question_moves::{record_move, MemberMove};
+use crate::question_moves::{record_move, take_move, MemberMove};
 use crate::start::{Start, Starts};
 use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Step, Tidied, MESSAGE_BOUND, POLL, RECEIVED_WITHIN};
@@ -245,8 +245,9 @@ impl Engine {
             }
         }
         // The member's move the retry runs is claimed, while its question
-        // takes it, before the retry changes anything else; every refusal
-        // after it is the move's answer's words
+        // takes it, before the retry changes anything else, and taken by its
+        // first write that changes the place; a refusal before that write
+        // lets the claim go, and one after it is the move's answer's words
         // (flume-host-does-a-members-move-once-while-its-question-takes-it).
         if let Err(why) = self.claim_move(place, answering.made.as_ref()) {
             return Answer::refused(why);
@@ -258,7 +259,7 @@ impl Engine {
                 // A statechart kind's stage by its path: its hold ended and
                 // each of its sessions it held started (47, 175).
                 None if crate::chart::is_chart_stage(&held, name) => {
-                    return self.retry_chart_stage(place, name);
+                    return self.retry_chart_stage(place, name, answering.made.as_ref());
                 }
                 None => return Answer::refused(format!("the place {place} has no stage {name}")),
             },
@@ -344,6 +345,7 @@ impl Engine {
             ))
         });
         self.update(place, |held| {
+            take_move(held, answering.made.as_ref());
             held.holds
                 .retain(|hold| hold.on != ends && hold.on != HoldOn::Waiting);
             if let Some((key, answer)) = &answer {
@@ -781,6 +783,13 @@ impl Engine {
             }
             if let Err(why) = self.commit_end(&read.state, over.word(), None) {
                 return Answer::refused(why);
+            }
+            // The place's end is committed: the move is taken.
+            if made.is_some() {
+                self.update(place, |held| {
+                    take_move(held, made);
+                    Step::Write(())
+                });
             }
             if let Err(reason) = self.end_agent(place, force) {
                 return Answer::refused(reason);
