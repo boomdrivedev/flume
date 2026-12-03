@@ -1357,8 +1357,8 @@ The drive store seam (`each-tool-keeps-its-own-store-for-each-drive`) SHALL give
 
 #### Scenario: A commit read back
 
-- **WHEN** the drive store scenarios commit a place's `PlaceLaunched` and a `StageChanged` of it
-- **THEN** `places` gives the place with that stage's state and starts
+- **WHEN** the drive store scenarios commit a place's `PlaceLaunched`, a `StageStarted` of its code stage and a `StageEnded` of that run
+- **THEN** `places` gives the place with the code stage, its run under its id and number, and the run's end with its outcome
 
 #### Scenario: A commit refused whole
 
@@ -1367,14 +1367,14 @@ The drive store seam (`each-tool-keeps-its-own-store-for-each-drive`) SHALL give
 
 ### Requirement: The types of the drive store
 
-The seam SHALL pass flume's events, each of one version of flume's store's schema, and a place as the store gives it: its id, the facts it was launched with, its phase with why its work is over and its commit, its lease, its stages, its questions with their answers, and its ends.
+The seam SHALL pass flume's events, each of one version of flume's store's schema, and a place as the store gives it: its id, its lease, the facts it was launched with, its end with its outcome and commit, its stages by their names, each with its runs and each run's ends, and its questions with their answers.
 
 #### Scenario: A place launched twice
 
-- **WHEN** the drive store scenarios commit two `PlaceLaunched` events for one place, the second naming another mark
-- **THEN** `places` gives the place once, with the second mark
+- **WHEN** the drive store scenarios commit two `PlaceLaunched` events for one place, the second at another time
+- **THEN** `places` gives the place once, launched at the first's time
 
 #### Scenario: A place removed
 
-- **WHEN** the drive store scenarios commit `PlaceRemoved` for a place
-- **THEN** `places` no longer gives it
+- **WHEN** the drive store scenarios commit a place's `PlaceEnded`
+- **THEN** `places` still gives the place, with its end
