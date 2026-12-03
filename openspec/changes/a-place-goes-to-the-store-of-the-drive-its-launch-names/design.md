@@ -65,7 +65,7 @@ pub trait DriveStores: Send + Sync {
 }
 ```
 
-`Engine` holds `drives: Arc<dyn DriveStores>` in place of `drive`, and `Engine::with_drives` replaces `with_drive`. Each act that writes a place commits through `self.drives.store(drive_of(&place))`. `Joined::read` reads a place's facts from the store of its document's drive. `Joined::read_every` reads the places of each drive's store, and joins each document with the store of its own drive. `Engine::keep_drive(drive)` brings one drive's store into line with the held places of that drive. `Engine::answer_moves(drive, host)` does the moves of one drive's store, and names the host's id for that drive.
+`Engine` holds `drives: Arc<dyn DriveStores>` in place of `drive`, and `Engine::with_drives` replaces `with_drive`. Each act that writes a place commits through `self.drives.store(drive_of(&place))`. `Joined::read` reads a place's facts from the store of its document's drive. `Joined::read_every` reads the places of each drive's store, and joins each document with the store of its own drive. `Engine::keep_drives(drives)` brings the stores of those drives into line in one run: it reads each store's places once and every document once, joins them through `Joined::read_every_in`, and splits the held places by their drive, so a run over several drives reads no store twice. `Engine::answer_moves(drive, host)` does the moves of one drive's store, and names the host's id for that drive.
 
 The fakes give `FakeDriveStores`, a fake store for each drive by its id, each the fake drive store as it stands. The fake that a test gives for `local` is the one that a test of one store reads. The conformance suite's world holds the fake stores, and its engine scenarios read the store of each place's drive.
 

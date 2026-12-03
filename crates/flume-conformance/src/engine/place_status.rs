@@ -422,7 +422,12 @@ fn a_launched_places_id(_: &()) -> Outcome {
         .ok_or("the document names no trace")?;
     ensure_eq!(status.store_id, Some(trace.trace.clone()), "the store_id");
     ensure_eq!(status.drive, "local", "the drive");
-    world.engine().keep_drive(LOCAL_DRIVE)?;
+    let kept = world.engine().keep_drives(&[LOCAL_DRIVE.to_string()]);
+    ensure!(
+        kept.refused.is_empty(),
+        "local's store refused: {:?}",
+        kept.refused
+    );
     ensure!(
         world.drive.place(&trace.trace)?.is_some(),
         "local's store holds no place {}",

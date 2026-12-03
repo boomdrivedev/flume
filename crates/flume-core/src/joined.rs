@@ -102,6 +102,32 @@ fn joined(read: HeldRead, place: &PlaceFacts) -> Option<Versioned> {
     })
 }
 
+/// Each of `documents` of a drive that `stores` holds, joined with the
+/// place of its trace among that drive's places.
+fn joined_every(
+    documents: Vec<HeldRead>,
+    stores: &BTreeMap<String, Vec<PlaceFacts>>,
+) -> Vec<Versioned> {
+    let by_id: BTreeMap<&str, BTreeMap<&str, &PlaceFacts>> = stores
+        .iter()
+        .map(|(drive, places)| {
+            let places = places
+                .iter()
+                .map(|place| (place.id.as_str(), place))
+                .collect();
+            (drive.as_str(), places)
+        })
+        .collect();
+    documents
+        .into_iter()
+        .filter_map(|read| {
+            let places = by_id.get(read.document.drive())?;
+            let place = *places.get(read.document.trace()?)?;
+            joined(read, place)
+        })
+        .collect()
+}
+
 impl Joined {
     /// The place's document joined with the place of its trace in the
     /// store of the drive the document names; none for a document with no
@@ -120,26 +146,30 @@ impl Joined {
     /// cannot be read.
     pub fn read_every(&self) -> Vec<Versioned> {
         let documents = self.store.read_every();
-        let mut stores: BTreeMap<String, Option<BTreeMap<String, PlaceFacts>>> = BTreeMap::new();
+        let mut stores: BTreeMap<String, Vec<PlaceFacts>> = BTreeMap::new();
+        let mut unread = std::collections::BTreeSet::new();
         for drive in documents.iter().map(|read| read.document.drive()) {
-            if !stores.contains_key(drive) {
-                let places = self.drives.store(drive).places().ok().map(|places| {
-                    places
-                        .into_iter()
-                        .map(|place| (place.id.clone(), place))
-                        .collect()
-                });
-                stores.insert(drive.to_string(), places);
+            if stores.contains_key(drive) || unread.contains(drive) {
+                continue;
+            }
+            match self.drives.store(drive).places() {
+                Ok(places) => {
+                    stores.insert(drive.to_string(), places);
+                }
+                Err(_) => {
+                    unread.insert(drive.to_string());
+                }
             }
         }
-        documents
-            .into_iter()
-            .filter_map(|read| {
-                let places = stores.get(read.document.drive())?.as_ref()?;
-                let place = places.get(read.document.trace()?)?;
-                joined(read, place)
-            })
-            .collect()
+        joined_every(documents, &stores)
+    }
+
+    /// Every document of a drive that `stores` holds, joined with the
+    /// places `stores` gives for its drive, as one read of each store gave
+    /// them; none of a document of another drive. A run that reads each
+    /// store once reads every place through it.
+    pub fn read_every_in(&self, stores: &BTreeMap<String, Vec<PlaceFacts>>) -> Vec<Versioned> {
+        joined_every(self.store.read_every(), stores)
     }
 
     /// The place's next held state, written by the profile as its

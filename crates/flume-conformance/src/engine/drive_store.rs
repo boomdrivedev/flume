@@ -51,6 +51,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: each_drives_places,
         },
         Scenario {
+            name: "drive store: one run brings the stores of two drives into line, reading each store's places once",
+            cites: &["103"],
+            run: one_run_reads_each_store_once,
+        },
+        Scenario {
             name: "drive store: a place whose document is removed is kept in the store, and the lead commits nothing of it",
             cites: &["102", "103"],
             run: a_removed_place,
@@ -247,12 +252,12 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 /// lead does, in order of its drive's id: each commit it made, or the
 /// words of each refusal.
 fn keep(world: &World) -> Result<Vec<Vec<Event>>, String> {
-    let engine = world.engine();
-    let mut committed = vec![];
-    for drive in world.drives.drives()? {
-        committed.extend(kept_of(&engine, &drive)?);
+    let kept = world.engine().keep_drives(&world.drives.drives()?);
+    if kept.refused.is_empty() {
+        Ok(kept.committed)
+    } else {
+        Err(kept.refused.join("; "))
     }
-    Ok(committed)
 }
 
 /// `engine` brings its store of `local` into line: each commit it made, or
@@ -264,7 +269,7 @@ fn kept(engine: &flume_core::Engine) -> Result<Vec<Vec<Event>>, String> {
 /// `engine` brings its store of `drive` into line: each commit it made,
 /// or the words of each refusal.
 fn kept_of(engine: &flume_core::Engine, drive: &str) -> Result<Vec<Vec<Event>>, String> {
-    let kept = engine.keep_drive(drive)?;
+    let kept = engine.keep_drives(&[drive.to_string()]);
     if kept.refused.is_empty() {
         Ok(kept.committed)
     } else {
@@ -823,7 +828,7 @@ fn a_refused_place_holds_back_no_other(_: &()) -> Outcome {
     let before = world.drive.commits().len();
     // The store refuses the first place's commit, in order of the ids.
     world.drive.refuse_next("the store's disk is full");
-    let kept = world.engine().keep_drive(LOCAL_DRIVE)?;
+    let kept = world.engine().keep_drives(&[LOCAL_DRIVE.to_string()]);
     let (refused, committed) = match &world.drive.commits()[before..] {
         [(refused, false), (committed, true)] => (refused.clone(), committed.clone()),
         commits => {
@@ -2287,6 +2292,42 @@ fn status_joins_each_place_with_its_own_store(_: &()) -> Outcome {
         "every place status gives, each with its drive"
     );
     kept_and_agreeing(&world, "after two launches of two drives")
+}
+
+/// How many times `store`'s places were read.
+fn reads_of_places(store: &FakeDriveStore) -> usize {
+    store
+        .log
+        .calls()
+        .iter()
+        .filter(|call| *call == "places")
+        .count()
+}
+
+/// drive-stores' "One run reads each store once".
+fn one_run_reads_each_store_once(_: &()) -> Outcome {
+    let world = attached_to_drv_a();
+    fix_asking_in(&world, "one", Some("drv-a"))?;
+    fix_asking_in(&world, "two", None)?;
+    let stores = world.drives.open_stores();
+    let before: Vec<usize> = stores
+        .iter()
+        .map(|(_, store)| reads_of_places(store))
+        .collect();
+    let committed = keep(&world)?;
+    ensure_eq!(
+        committed.len(),
+        2,
+        "the commits of one run, one for each place"
+    );
+    for ((drive, store), before) in stores.iter().zip(before) {
+        ensure_eq!(
+            reads_of_places(store) - before,
+            1,
+            format!("the reads of {drive}'s places in one run")
+        );
+    }
+    Ok(())
 }
 
 /// drive-stores' "Each drive's places".

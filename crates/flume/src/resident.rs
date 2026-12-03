@@ -852,22 +852,11 @@ impl Keeps for DriveLead {
         }
         let build = self.build.clone();
         core(&self.tasks, move || {
-            let core = build().map_err(|why| vec![why])?;
-            let mut committed = 0;
-            let mut refused = vec![];
-            for drive in drives {
-                match core.keep_drive(&drive) {
-                    Ok(kept) => {
-                        committed += kept.committed.len();
-                        refused.extend(kept.refused);
-                    }
-                    Err(why) => refused.push(why),
-                }
-            }
-            if refused.is_empty() {
-                Ok(committed)
+            let kept = build().map_err(|why| vec![why])?.keep_drives(&drives);
+            if kept.refused.is_empty() {
+                Ok(kept.committed.len())
             } else {
-                Err(refused)
+                Err(kept.refused)
             }
         })
         .await

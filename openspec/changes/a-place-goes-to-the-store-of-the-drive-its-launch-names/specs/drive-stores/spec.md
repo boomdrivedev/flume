@@ -78,7 +78,7 @@ flume host SHALL be the one process of flume's that opens a drive's store, throu
 
 ### Requirement: flume host brings the store into line at each change it learns of
 
-flume host SHALL bring each store into line with the held places of its drive once its stores are open at its start, after each watch's settle, at each event in flume's state folder and at each `read` ask, one run at a time, each store in order of its drive's id. Each commit refused SHALL be said in a line of its own of flume host's, naming its store and its place, and tried again at the next run.
+flume host SHALL bring each store into line with the held places of its drive once its stores are open at its start, after each watch's settle, at each event in flume's state folder and at each `read` ask, one run at a time, each store in order of its drive's id. One run SHALL read each store's places once, and every place's document once, and split the places by their drive. Each commit refused SHALL be said in a line of its own of flume host's, naming its store and its place, and tried again at the next run.
 
 #### Scenario: A launch heard by flume host
 
@@ -89,6 +89,11 @@ flume host SHALL bring each store into line with the held places of its drive on
 
 - **WHEN** the fake drive store refuses a commit, and the core brings it into line again once it takes commits
 - **THEN** the first answer names the refusal, and the second commits what the first did not
+
+#### Scenario: One run reads each store once
+
+- **WHEN** a place of an attached drive and a place of `local` each wait on an answer over the fakes, and the core brings both fake stores into line in one run
+- **THEN** the run commits each place's question, and reads each fake store's places once
 
 #### Scenario: Each drive's places
 

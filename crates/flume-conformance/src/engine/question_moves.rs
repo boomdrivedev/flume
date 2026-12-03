@@ -172,7 +172,7 @@ fn words(moves: &[&str]) -> Vec<String> {
 /// The world's store brought into line, as each run of flume host's lead
 /// does first.
 fn keep(world: &World) -> Outcome {
-    let kept = world.engine().keep_drive(LOCAL_DRIVE)?;
+    let kept = world.engine().keep_drives(&[LOCAL_DRIVE.to_string()]);
     ensure!(
         kept.refused.is_empty(),
         "the store refused: {:?}",
@@ -1189,14 +1189,12 @@ fn a_move_in_an_attached_drives_store(_: &()) -> Outcome {
         "the code stage"
     );
     let hosts = |drive: &str| (drive == "drv-a").then_some("hst-a");
-    for drive in world.drives.drives()? {
-        let kept = world.engine().keep_drive(&drive)?;
-        ensure!(
-            kept.refused.is_empty(),
-            "{drive} refused: {:?}",
-            kept.refused
-        );
-    }
+    let kept = world.engine().keep_drives(&world.drives.drives()?);
+    ensure!(
+        kept.refused.is_empty(),
+        "the stores refused: {:?}",
+        kept.refused
+    );
     let place = store_id(&world, &id)?;
     let stored = attached
         .place(&place)?
