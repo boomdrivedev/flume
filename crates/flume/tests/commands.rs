@@ -2165,18 +2165,15 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
     host.drive()
         .commit(&[made])
         .expect("flume host takes the move");
-    // flume host does it of itself: the store gives the move answered
-    // within a bound.
-    let mut answered = Value::Null;
-    for _ in 0..100 {
-        let stored = host.flume(dir, &["store", "--json"], &[]).json();
-        if !stored["places"][0]["moves"][0]["answer"].is_null() {
-            answered = stored;
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    assert!(!answered.is_null(), "flume host answered no move");
+    // flume host does it of itself. The commit moves flume host's changes,
+    // and its lead does the moves in the run that change calls for before
+    // it answers the read that follows, whose own run does no move; the
+    // resident's unit proves the wake on the moves that a sync brings.
+    let answered = host.flume(dir, &["store", "--json"], &[]).json();
+    assert!(
+        !answered["places"][0]["moves"][0]["answer"].is_null(),
+        "flume host answered no move: {answered}"
+    );
     let answer = &answered["places"][0]["moves"][0]["answer"];
     assert_eq!(
         (&answer["done"], &answer["words"]),

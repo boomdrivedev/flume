@@ -232,6 +232,12 @@ pub trait Keeps: Send + Sync + 'static {
     /// Opens the store where it is not open; the words saying why it
     /// cannot be.
     fn open(&self) -> impl Future<Output = Result<(), String>> + Send;
+    /// One run of the members' moves the open store holds with no answer,
+    /// each done and answered, the wait on them taken where it is not
+    /// held: or the words of each refusal, an answer the store refused, a
+    /// place it could not bring into line, and a wait on the moves that
+    /// could not be taken among them.
+    fn moves(&self) -> impl Future<Output = Result<(), Vec<String>>> + Send;
     /// One run bringing the open store into line with the held state: how
     /// many commits it made, or the words of each refusal, one for each
     /// place the store refused and one where the run could not be made.
@@ -239,24 +245,38 @@ pub trait Keeps: Send + Sync + 'static {
     /// The open store's document, as a `read` ask's answer gives it.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
     /// Returns once a commit changed the open store's moves with no
-    /// answer since the last run, or at the minute; never while the store
-    /// is not open (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+    /// answer since the last run, at the minute, or once the wait on them
+    /// ended, so the next run takes it again; never while no wait is held
+    /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
     fn moved(&self, stop: &CancellationToken) -> impl Future<Output = ()> + Send;
     /// Closes the store, where it is open.
     fn close(&self) -> impl Future<Output = ()> + Send;
 }
 
+/// What a run of [`lead`] does: the members' moves, then the store brought
+/// into line; or, for a `read` ask, the store brought into line alone, so
+/// a read never acts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Run {
+    Acting,
+    Reading,
+}
+
 /// Leads flume's store until `stop` is cancelled: a run at once, then one
-/// at each move of `changed`, which moves after each settle and at each
-/// event in flume's state folder, one at each wake of the wait on the
-/// store's moves with no answer, which a move its sync brings wakes, and
-/// one at each `read` ask of the
-/// store's document, `flume store`'s, which it answers once that run is
-/// done; a `read` of one place or of every place runs none. One run is in flight at a time, and
-/// every move heard while one runs makes one more run after it. A store
-/// that cannot be opened is said in one line and opened again at the next
-/// run; each refused commit is one line of its own, and the next run tries
-/// again (flume-host-brings-flumes-store-into-line-with-the-held-state).
+/// at each move of `changed`, which moves after each settle, at each
+/// commit the store takes and at each event in flume's state folder, and
+/// one at each wake of the wait on the store's moves with no answer,
+/// which a move its sync brings wakes; each does the members' moves. A
+/// `read` ask of the store's document, `flume store`'s, is answered once a
+/// run of its own brings the store into line, which does no member's
+/// move, and only after each run that a change heard before it calls
+/// for; a `read` of one place or of every place runs none. One run is in
+/// flight at a time, and every move heard while one runs makes one more
+/// run after it. A store that cannot be opened is said in one line and
+/// opened again at the next run; each refused commit is one line of its
+/// own, and the next run tries again
+/// (flume-host-brings-flumes-store-into-line-with-the-held-state,
+/// flume-host-does-a-members-move-once-while-its-question-takes-it).
 pub async fn lead<K: Keeps>(
     keeps: &K,
     mut changed: watch::Receiver<u64>,
@@ -270,9 +290,10 @@ pub async fn lead<K: Keeps>(
         if due {
             due = false;
             changed.borrow_and_update();
-            keep_once(keeps, &mut unopened, &say).await;
+            keep_once(keeps, &mut unopened, &say, Run::Acting).await;
         }
         tokio::select! {
+            biased;
             _ = stop.cancelled() => break,
             moved = changed.changed() => {
                 if moved.is_err() {
@@ -283,8 +304,7 @@ pub async fn lead<K: Keeps>(
             () = keeps.moved(&stop) => due = true,
             asked = asks.recv() => {
                 let Some(answer) = asked else { continue };
-                changed.borrow_and_update();
-                keep_once(keeps, &mut unopened, &say).await;
+                keep_once(keeps, &mut unopened, &say, Run::Reading).await;
                 let document = match &unopened {
                     Some(why) => Err(why.clone()),
                     None => keeps.document().await,
@@ -296,11 +316,11 @@ pub async fn lead<K: Keeps>(
     keeps.close().await;
 }
 
-/// One run of [`lead`]: the store opened where it is not, its moves with no
-/// answer done, then brought into line, each failure said once in one
-/// line, an answer the store refused among them, which the next run
-/// answers again.
-async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say) {
+/// One run of [`lead`]: the store opened where it is not, its members'
+/// moves with no answer done where the run acts, then the store brought
+/// into line, each failure said once in one line, an answer the store
+/// refused among them, which the next run answers again.
+async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say, run: Run) {
     match keeps.open().await {
         Ok(()) => *unopened = None,
         Err(why) => {
@@ -313,10 +333,17 @@ async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say
             return;
         }
     }
-    if let Err(refusals) = keeps.keep().await {
-        for why in refusals {
-            say(&format!("{why}; tried again at the next change"));
+    let mut refusals = vec![];
+    if run == Run::Acting {
+        if let Err(refused) = keeps.moves().await {
+            refusals.extend(refused);
         }
+    }
+    if let Err(refused) = keeps.keep().await {
+        refusals.extend(refused);
+    }
+    for why in refusals {
+        say(&format!("{why}; tried again at the next change"));
     }
 }
 
@@ -458,9 +485,12 @@ pub struct DriveLead {
     tasks: Tasks,
     opened: Arc<Opened>,
     opening: tokio::sync::Mutex<()>,
+    /// The store the lead opened, as the drive store's profile gives it.
+    drive: tokio::sync::Mutex<Option<Arc<crate::profiles::OpenDrive>>>,
     /// The wait on the open store's moves with no answer, which the
-    /// profile gives where it opens the store.
+    /// profile gives, and why the last try to take it failed.
     moves: tokio::sync::Mutex<Option<crate::profiles::MovesWait>>,
+    unwatched: tokio::sync::Mutex<Option<String>>,
     /// The host's own id for the drive of the store, as the attachment of
     /// the account that holds the drive names it, which each move's answer
     /// names; none where no attachment holds the drive.
@@ -483,7 +513,9 @@ impl DriveLead {
             tasks,
             opened,
             opening: tokio::sync::Mutex::new(()),
+            drive: tokio::sync::Mutex::new(None),
             moves: tokio::sync::Mutex::new(None),
+            unwatched: tokio::sync::Mutex::new(None),
             host: None,
         }
     }
@@ -493,6 +525,17 @@ impl DriveLead {
         self.host = host;
         self
     }
+
+    /// A wait on the moves with no answer of the store the lead opened,
+    /// as the profile gives it; or why there is none.
+    pub async fn follow_moves(&self) -> Result<crate::profiles::MovesWait, String> {
+        self.drive
+            .lock()
+            .await
+            .as_ref()
+            .ok_or("flume host has not opened flume's store")?
+            .follow_moves()
+    }
 }
 
 impl Keeps for DriveLead {
@@ -501,8 +544,10 @@ impl Keeps for DriveLead {
         if self.opened.open().is_none() {
             match crate::profiles::drive_store(&self.state, &self.tasks).await {
                 Ok(opened) => {
-                    *self.moves.lock().await = opened.follow_moves().ok();
-                    self.opened.fill(Ok(Arc::new(opened)));
+                    let opened = Arc::new(opened);
+                    *self.drive.lock().await = Some(opened.clone());
+                    *self.moves.lock().await = None;
+                    self.opened.fill(Ok(opened));
                 }
                 Err(why) => {
                     self.opened.fill(Err(why.clone()));
@@ -513,29 +558,68 @@ impl Keeps for DriveLead {
         Ok(())
     }
 
+    async fn moves(&self) -> Result<(), Vec<String>> {
+        if self.opened.open().is_none() {
+            return Err(vec!["flume's store is not open".to_string()]);
+        }
+        let mut refused = vec![];
+        // The wait on the moves, taken again where it is not held; its
+        // failure said once, and the moves done at each other run meanwhile.
+        let mut held = self.moves.lock().await;
+        if held.is_none() {
+            let mut unwatched = self.unwatched.lock().await;
+            match self.follow_moves().await {
+                Ok(wait) => {
+                    *held = Some(wait);
+                    *unwatched = None;
+                }
+                Err(why) => {
+                    if unwatched.as_ref() != Some(&why) {
+                        refused.push(format!(
+                            "the wait on the moves of flume's store did not open: {why}; flume host does them at each of its other runs"
+                        ));
+                    }
+                    *unwatched = Some(why);
+                }
+            }
+        }
+        // The moves marked seen before they are read, so that a move
+        // committed during the run wakes the next.
+        if let Some(wait) = held.as_mut() {
+            wait.seen();
+        }
+        drop(held);
+        let build = self.build.clone();
+        let host = self.host.clone();
+        let done = core(&self.tasks, move || {
+            let core = build()?;
+            core.answer_moves(host.as_deref())
+        })
+        .await
+        .and_then(|done| done);
+        match done {
+            Ok(done) => refused.extend(done.refused),
+            Err(why) => refused.push(why),
+        }
+        if refused.is_empty() {
+            Ok(())
+        } else {
+            Err(refused)
+        }
+    }
+
     async fn keep(&self) -> Result<usize, Vec<String>> {
         if self.opened.open().is_none() {
             return Err(vec!["flume's store is not open".to_string()]);
         }
-        // The moves marked seen before they are read, so that a move
-        // committed during the run wakes the next.
-        if let Some(wait) = self.moves.lock().await.as_mut() {
-            wait.seen();
-        }
         let build = self.build.clone();
-        let host = self.host.clone();
         core(&self.tasks, move || {
             let core = build().map_err(|why| vec![why])?;
-            let mut refused = match core.answer_moves(host.as_deref()) {
-                Ok(done) => done.refused,
-                Err(why) => vec![why],
-            };
             let kept = core.keep_drive().map_err(|why| vec![why])?;
-            refused.extend(kept.refused);
-            if refused.is_empty() {
+            if kept.refused.is_empty() {
                 Ok(kept.committed.len())
             } else {
-                Err(refused)
+                Err(kept.refused)
             }
         })
         .await
@@ -558,10 +642,10 @@ impl Keeps for DriveLead {
     async fn moved(&self, stop: &CancellationToken) {
         let mut held = self.moves.lock().await;
         if let Some(wait) = held.as_mut() {
-            if wait.changed(stop).await.is_ok() {
-                return;
+            if wait.changed(stop).await.is_err() {
+                *held = None;
             }
-            *held = None;
+            return;
         }
         drop(held);
         std::future::pending::<()>().await;
@@ -829,6 +913,7 @@ mod tests {
     #[derive(Default)]
     struct Kept {
         runs: Mutex<usize>,
+        acts: Mutex<usize>,
         opens: Mutex<bool>,
         refuses: Mutex<bool>,
         said: Mutex<Vec<String>>,
@@ -841,6 +926,11 @@ mod tests {
             } else {
                 Err("another leader holds its lock".into())
             }
+        }
+
+        async fn moves(&self) -> Result<(), Vec<String>> {
+            *self.acts.lock().unwrap() += 1;
+            Ok(())
         }
 
         async fn keep(&self) -> Result<usize, Vec<String>> {
@@ -920,12 +1010,16 @@ mod tests {
             (2, 3),
             "after the backstop's settle"
         );
-        // A read ask runs once more, then answers.
+        // A read ask runs once more, then answers; its run does no
+        // member's move.
+        let acts = *kept.acts.lock().unwrap();
+        assert_eq!(acts, 3, "each run of the lead's own does the moves");
         let (answer, answered) = oneshot::channel();
         asks.send(answer).unwrap();
         let document = answered.await.unwrap().unwrap();
         assert_eq!(kept.runs(), 4, "the run a read ask makes");
         assert!(document.contains(r#""runs":4"#), "{document}");
+        assert_eq!(*kept.acts.lock().unwrap(), acts, "the moves a read did");
         // Each refused commit is one line of its own, tried again at the
         // next.
         *kept.refuses.lock().unwrap() = true;
@@ -1412,49 +1506,46 @@ mod tests {
                 kit.tasks()
                     .core(move || drive.place(&place).expect("the store").expect("the place"))
             };
-            // The lead's first run asks the lost wait's question; no
-            // change moves and no read is asked after it.
+            // A run of the lead asks the lost wait's question.
+            let say: Say = Arc::new(|_| {});
+            keep_once(&keeps, &mut None, &say, Run::Acting).await;
+            let question = lost_question(&read(drive.clone(), place.clone()).await)
+                .expect("the lead asked the lost wait's question");
+            // The lead waits; no change moves and no read is asked.
+            let mut answered = keeps.follow_moves().await.expect("a wait on the moves");
             let (_changed, changes) = watch::channel(0u64);
             let (_asks, asked) = mpsc::unbounded_channel();
             let stop = kit.tasks().token().child_token();
+            let keeps = Arc::new(keeps);
             let leading = {
+                let keeps = keeps.clone();
                 let stop = stop.clone();
-                let say: Say = Arc::new(|_| {});
-                tokio::spawn(async move { lead(&keeps, changes, asked, stop, say).await })
+                tokio::spawn(async move { lead(&*keeps, changes, asked, stop, say).await })
             };
-            let mut question = None;
-            for _ in 0..50 {
-                question = lost_question(&read(drive.clone(), place.clone()).await);
-                if question.is_some() {
-                    break;
-                }
-                sleep(Duration::from_millis(100)).await;
-            }
-            let question = question.expect("the lead asked the lost wait's question");
             // A member's drop, committed to the open store as its sync
             // would bring it, with no settle asked.
             let held = read(drive.clone(), place.clone()).await;
-            let made = held.made_event(&a_move(&place, &question, "drop"));
+            let made = a_move(&place, &question, "drop");
+            let event = held.made_event(&made);
             let committing = drive.clone();
-            let before = Instant::now();
+            let before = tokio::time::Instant::now();
             kit.tasks()
-                .core(move || committing.commit(&[made]))
+                .core(move || committing.commit(&[event]))
                 .await
                 .expect("the store takes the move");
-            let mut answered = None;
-            for _ in 0..50 {
-                let held = read(drive.clone(), place.clone()).await;
-                if held.moves.first().is_some_and(|made| made.answer.is_some()) {
-                    answered = Some(held);
-                    break;
-                }
-                sleep(Duration::from_millis(100)).await;
-            }
-            let held = answered.expect("the lead answered the move");
+            // The move's answer wakes the wait once the lead commits it,
+            // before the wait's minute.
+            answered
+                .until(&stop, |unanswered| {
+                    (!unanswered.contains(&made.id)).then_some(())
+                })
+                .await
+                .expect("the lead answered the move");
             assert!(
-                before.elapsed() < Duration::from_secs(60),
+                tokio::time::Instant::now() - before < Duration::from_secs(60),
                 "the lead woke at the wait's minute"
             );
+            let held = read(drive.clone(), place.clone()).await;
             let answer = held.moves[0].answer.clone().expect("its answer");
             assert_eq!((answer.done, answer.words), (true, None));
             assert_eq!(
@@ -1511,7 +1602,7 @@ mod tests {
             world
                 .drive
                 .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-            keep_once(&lead, &mut None, &say).await;
+            keep_once(&lead, &mut None, &say, Run::Acting).await;
             assert!(
                 said.lock().unwrap().iter().any(|words| words
                     .contains(&format!("refused the answer of the move {}", made.id))
@@ -1524,10 +1615,22 @@ mod tests {
             // The next run, once the store takes it, commits the answer
             // done, and starts nothing again.
             world.drive.refuse_holding("v1.MoveAnswered", None);
-            keep_once(&lead, &mut None, &say).await;
+            keep_once(&lead, &mut None, &say, Run::Acting).await;
             let answer = answer(&world).expect("the move's answer");
             assert_eq!((answer.done, answer.words), (true, None));
             assert_eq!(runs(&world), Some(2), "the code stage's runs, once more");
+            // The lead opened no store of the profile's here, so it holds
+            // no wait on the moves: said once, at the first run, and the
+            // moves done at each run all the same.
+            let unwatched = said
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|words| {
+                    words.contains("the wait on the moves of flume's store did not open")
+                })
+                .count();
+            assert_eq!(unwatched, 1, "{:?}", said.lock().unwrap());
         });
     }
 
@@ -1556,9 +1659,12 @@ mod tests {
                 })
                 .count()
         };
-        // Each read ask runs the lead once more, whose run panics and is
-        // said, then answers with the store's panic as a refusal.
-        for runs in [2, 3] {
+        // The lead's first run does the moves and then brings the store
+        // into line, each on a core that panics, each said. Each read ask
+        // runs the lead once more, bringing the store into line alone,
+        // whose core panics and is said, then answers with the store's
+        // panic as a refusal.
+        for runs in [3, 4] {
             let (answer, answered) = oneshot::channel();
             asks.send(answer).unwrap();
             let refused = answered

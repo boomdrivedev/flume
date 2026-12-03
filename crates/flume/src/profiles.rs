@@ -670,6 +670,11 @@ pub async fn drive_store(
     ))
 }
 
+/// flume's store of a drive as the drive store's profile opens it, which
+/// gives the wait on its moves with no answer
+/// (code-outside-a-profile-names-no-tool).
+pub type OpenDrive = drive::livestore::LiveStoreDrive;
+
 /// weir-resident's wait on the moves with no answer in flume's store, as
 /// the drive store's profile gives it, `LiveStoreDrive::follow_moves`, so
 /// that flume host's lead names no item of LiveStore

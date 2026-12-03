@@ -103,6 +103,20 @@ impl MovesWait {
             .await
             .map_err(|ended| ended.to_string())
     }
+
+    /// Runs `fact` on the ids of the moves with no answer at the start and
+    /// at each wake, and returns its first answer; or the words why the
+    /// wait ended, at the stop or where the store shut.
+    pub async fn until<A>(
+        &mut self,
+        stop: &CancellationToken,
+        fact: impl FnMut(&Vec<String>) -> Option<A>,
+    ) -> Result<A, String> {
+        self.watch
+            .until(stop, fact)
+            .await
+            .map_err(|ended| ended.to_string())
+    }
 }
 
 impl DriveStore for LiveStoreDrive {
