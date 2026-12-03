@@ -711,16 +711,16 @@ host serves, which every process of flume's but flume host reaches
 through these asks:
 
 - `{"ask":"read"}`: flume host brings each store into line, answers one
-  `{"document": {"stores": [{"store": …, "drive": …, "places": […]}, …]}}`
-  line, each store in order of its drive's id, and closes the
-  connection;
+  `{"document": {"stores": [{"store": …, "drive": …, "places": […]}, …], "closed": [{"store": …, "drive": …, "why": …}, …]}}`
+  line, each open store in order of its drive's id and each store that
+  is not open with why, and closes the connection;
 - `{"ask":"place","drive":<id>,"place":<id>}`: that place's facts alone,
   read from the store of that drive with no run of the lead, as
   `{"place": {…}}`, or `{"place": null}` where the store does not hold
   it;
-- `{"ask":"places","drive":<id>}`: every place's facts,
-  read from the store of that drive with no run of the lead, as
-  `{"places": […]}`, which each command's read of a store's places asks;
+- `{"ask":"places","drive":<id>}`: every place's facts, read from the
+  store of that drive with no run of the lead, as `{"places": […]}`,
+  which each command's read of a store's places asks;
 - `{"ask":"commit","drive":<id>,"events":[…]}`, each event written whole
   as `{"name": "v1.<Name>", "args": {…}}`: flume host commits them
   through the store of that drive in one batch and answers
@@ -730,13 +730,15 @@ through these asks:
   store is open, in order of its id.
 
 A `place`, a `places` and a `commit` ask each require their drive: a
-line that names none is not read, and its answer is `{"error": <words>}`. Where the drive's store is not open,
-flume host reads the host's attachments again and opens it where one
-names the drive, so an attach made while flume host runs takes effect at
-the first ask that names one of its drives. Where none names it, where a
-store is not open, as when another process holds its folder, or where
-the store refuses a commit, the answer is `{"error": <words>}` naming
-the drive and why, and nothing is committed; status still answers. The
+line that names none is not read, and its answer is
+`{"error": <words>}`. Where the drive's store is not open, flume host
+reads the host's attachments and its places again, and opens the store
+where one names the drive, so an attach made while flume host runs takes
+effect at the first ask that names one of its drives. Where none names
+it, where the store does not open, as when another process holds its
+folder, or where the store refuses a commit, the answer is
+`{"error": <words>}` naming the drive and why, and nothing is
+committed; status and the other stores still answer. The
 socket takes no `store` ask. A client that says its hello and closes
 asked nothing: it reached flume host, which says nothing of it. Each
 command that builds flume's core reaches flume host so before it acts.
@@ -746,8 +748,11 @@ the host's own drive, `local`, each drive that an attachment of the host
 names, and each drive that a place it holds names
 ([flume's stores](/flume/reference/state/)). Each place's
 events go to the store of its drive. flume host opens every store at
-its start, before it binds its socket, and a store that does not open
-refuses its start. Each core it builds reads and commits through them.
+its start, before it binds its socket. The store of `local` that does
+not open refuses its start. The store of another drive that does not
+open stays closed with its words, which flume host says once on its
+standard error; the other stores serve, and each run of the lead opens
+it again. Each core it builds reads and commits through them.
 It brings each place's stages, questions and ends into line with its
 held state in the store of its drive, one run at a time, each store in
 order of its drive's id. It runs at once, after each settle, after each
@@ -822,18 +827,23 @@ flume store [--json]
 
 Asks flume host to read flume's stores: for each drive it serves, in
 order of the drive's id, its store's id, `flume_<drive>`, the drive and
-each place the store holds. flume host brings each store into line
+each place the store holds, or, for a store that is not open, why. flume host brings each store into line
 before it reads it, and does no member's move for the read. It answers
 only after each run that a change heard before the read calls for, and
 that run does the members' moves. With or without `--json`, it prints
 the document:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}]}]}
+{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}]}], "closed": []}
 ```
 
 A host that is not attached serves `local` alone, so its document holds
-one store, `flume_local`.
+one store, `flume_local`. A store that is not open is in `closed`, with
+its id, its drive and why, and the open stores answer as ever:
+
+```json
+{"stores": [{"store": "flume_local", "drive": "local", "places": […]}], "closed": [{"store": "flume_drv-a", "drive": "drv-a", "why": "…/accounts/acct-1/host.toml does not read: …"}]}
+```
 
 Each place's `id` is its id in the store, the `store_id` that
 `flume status` gives it: its trace's 32 hexadecimal digits. Its

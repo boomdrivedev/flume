@@ -19,8 +19,10 @@
 //! (each-tool-keeps-its-own-store-for-each-drive,
 //! flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
 //! It takes its lock, opens each store, and only then binds its socket, so
-//! no ask reaches it before its stores are open; a store that does not
-//! open refuses its start, and the host's service manager starts it again
+//! no ask reaches it before its stores are open. The store of `local` that
+//! does not open refuses its start, and the host's service manager starts
+//! it again; the store of another drive that does not open stays closed
+//! with its words, holds back no other, and is opened again at each run
 //! (flume-host-opens-its-store-before-it-binds-its-socket). An ask that
 //! names a drive attached after its start opens that drive's store. It
 //! brings each store into line with the held state at once, after each
@@ -230,8 +232,9 @@ impl Settles for Watch {
 /// What flume host's socket asks of the lead of its stores.
 pub enum LeadAsk {
     /// A `read` ask: each store brought into line, then their document,
-    /// `{"stores": [{"store", "drive", "places"}, ...]}`, as its JSON, or the
-    /// words saying why it gives none.
+    /// `{"stores": [{"store", "drive", "places"}, ...], "closed": [{"store",
+    /// "drive", "why"}, ...]}`, as its JSON, or the words saying why it
+    /// gives none.
     Read(oneshot::Sender<Result<String, String>>),
     /// The store of the drive opened where it is not, as an ask that names
     /// it calls for; or the words saying why it is not.
@@ -241,8 +244,10 @@ pub enum LeadAsk {
 /// How flume host leads flume's stores of the drives it serves.
 pub trait Keeps: Send + Sync + 'static {
     /// Opens the store of each drive flume host serves where it is not
-    /// open; the words saying why one cannot be.
-    fn open(&self) -> impl Future<Output = Result<(), String>> + Send;
+    /// open: the words of each store that did not open, naming its drive
+    /// and why, none where each is open. A store that does not open holds
+    /// back no other.
+    fn open(&self) -> impl Future<Output = Vec<String>> + Send;
     /// Opens the store of the drive `drive` where it is not open, where
     /// flume host serves the drive as its attachments stand now; the words
     /// saying why not, naming the drive.
@@ -257,7 +262,8 @@ pub trait Keeps: Send + Sync + 'static {
     /// many commits it made, or the words of each refusal, one for each
     /// place a store refused and one where the run could not be made.
     fn keep(&self) -> impl Future<Output = Result<usize, Vec<String>>> + Send;
-    /// The open stores' document, as a `read` ask's answer gives it.
+    /// The stores' document, as a `read` ask's answer gives it: each open
+    /// store with its places, and each store that is not open with why.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
     /// Returns once a commit changed the moves with no answer of an open
     /// store since the last run, at the minute, or once a wait on them
@@ -289,8 +295,9 @@ enum Run {
 /// store is not open opens it, where flume host serves the drive. One run
 /// is in flight at a time, and every move heard while one runs makes one
 /// more run after it. A store that cannot be opened is said in one line
-/// and opened again at the next run; each refused commit is one line of
-/// its own, and the next run tries again
+/// while it stands, holds back no other, and is opened again at the next
+/// run; each refused commit is one line of its own, and the next run tries
+/// again
 /// (flume-host-brings-flumes-store-into-line-with-the-held-state,
 /// flume-host-does-a-members-move-once-while-its-question-takes-it,
 /// flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
@@ -301,7 +308,7 @@ pub async fn lead<K: Keeps>(
     stop: CancellationToken,
     say: Say,
 ) {
-    let mut unopened: Option<String> = None;
+    let mut unopened = BTreeSet::new();
     let mut due = true;
     loop {
         if due {
@@ -323,11 +330,7 @@ pub async fn lead<K: Keeps>(
                 None => {}
                 Some(LeadAsk::Read(answer)) => {
                     keep_once(keeps, &mut unopened, &say, Run::Reading).await;
-                    let document = match &unopened {
-                        Some(why) => Err(why.clone()),
-                        None => keeps.document().await,
-                    };
-                    let _ = answer.send(document);
+                    let _ = answer.send(keeps.document().await);
                 }
                 Some(LeadAsk::Open(drive, answer)) => {
                     let _ = answer.send(keeps.open_drive(&drive).await);
@@ -342,19 +345,16 @@ pub async fn lead<K: Keeps>(
 /// moves with no answer done where the run acts, then each open store
 /// brought into line, each failure said once in one line, an answer a store
 /// refused among them, which the next run answers again. A store that does
-/// not open holds back none that is open.
-async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say, run: Run) {
-    match keeps.open().await {
-        Ok(()) => *unopened = None,
-        Err(why) => {
-            if unopened.as_ref() != Some(&why) {
-                say(&format!(
-                    "flume's store is not open: {why}; opened again at the next change"
-                ));
-            }
-            *unopened = Some(why);
-        }
+/// not open is said once while its words stand, and holds back none that
+/// is open.
+async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut BTreeSet<String>, say: &Say, run: Run) {
+    let closed: BTreeSet<String> = keeps.open().await.into_iter().collect();
+    for why in closed.difference(unopened) {
+        say(&format!(
+            "{why}; flume host serves the other stores, and opens it again at the next run"
+        ));
     }
+    *unopened = closed;
     let mut refusals = vec![];
     if run == Run::Acting {
         if let Err(refused) = keeps.moves().await {
@@ -434,6 +434,24 @@ impl Opened {
     /// The open store of `drive`, where it is open.
     pub fn open_store(&self, drive: &str) -> Option<Arc<dyn DriveStore>> {
         self.held().open.get(drive).cloned()
+    }
+
+    /// Each drive whose store did not open, with why, in order of the
+    /// drive's id.
+    pub fn closed(&self) -> Vec<(String, String)> {
+        self.held()
+            .unopened
+            .iter()
+            .map(|(drive, why)| (drive.clone(), why.clone()))
+            .collect()
+    }
+
+    /// Forgets why the store of each drive not among `served` did not
+    /// open, once flume host no longer serves the drive.
+    fn forget_unserved(&self, served: &[String]) {
+        self.held()
+            .unopened
+            .retain(|drive, _| served.contains(drive));
     }
 
     /// Each open store, by its drive, in order of the drive's id.
@@ -710,22 +728,23 @@ impl DriveLead {
 }
 
 impl Keeps for DriveLead {
-    async fn open(&self) -> Result<(), String> {
+    async fn open(&self) -> Vec<String> {
         let _one = self.opening.lock().await;
+        let served = self.served().await;
+        self.opened.forget_unserved(&served);
         let mut refused = vec![];
-        for drive in self.served().await {
+        for drive in served {
             if self.opened.open_store(&drive).is_some() {
                 continue;
             }
             if let Err(why) = self.open_one(&drive).await {
-                refused.push(why);
+                refused.push(format!(
+                    "flume's store {} of the drive {drive} is not open: {why}",
+                    flume_core::drive::store_id_of(&drive)
+                ));
             }
         }
-        if refused.is_empty() {
-            Ok(())
-        } else {
-            Err(refused.join("; "))
-        }
+        refused
     }
 
     async fn open_drive(&self, drive: &str) -> Result<(), String> {
@@ -849,6 +868,18 @@ impl Keeps for DriveLead {
 
     async fn document(&self) -> Result<String, String> {
         let open = self.opened.open_stores();
+        let closed: Vec<serde_json::Value> = self
+            .opened
+            .closed()
+            .into_iter()
+            .map(|(drive, why)| {
+                serde_json::json!({
+                    "store": flume_core::drive::store_id_of(&drive),
+                    "drive": drive,
+                    "why": why,
+                })
+            })
+            .collect();
         core(&self.tasks, move || {
             let mut stores = vec![];
             for (drive, store) in open {
@@ -858,7 +889,7 @@ impl Keeps for DriveLead {
                     "places": store.places()?,
                 }));
             }
-            serde_json::to_string(&serde_json::json!({ "stores": stores }))
+            serde_json::to_string(&serde_json::json!({ "stores": stores, "closed": closed }))
                 .map_err(|error| error.to_string())
         })
         .await?
@@ -923,9 +954,11 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 /// only then is its socket bound at `socket`, so no ask reaches flume host
 /// before its stores are open. Then the lead of the stores, the socket's
 /// server and the watch, with `every` as its bound, each run as a task of
-/// `tasks`. The words that kept it from serving: a store that does not
-/// open refuses flume host's start, and the host's service manager starts
-/// it again (flume-host-opens-its-store-before-it-binds-its-socket).
+/// `tasks`. The words that kept it from serving: the store of `local` that
+/// does not open refuses flume host's start, and the host's service
+/// manager starts it again. The store of another drive that does not open
+/// stays closed with its words, which the lead's first run says, and holds
+/// back no other (flume-host-opens-its-store-before-it-binds-its-socket).
 #[allow(clippy::too_many_arguments)]
 pub async fn serves<Q: Subscribes>(
     build: Build,
@@ -949,9 +982,17 @@ pub async fn serves<Q: Subscribes>(
         opened.clone(),
     )
     .with_accounts(accounts);
-    keeps.open().await.map_err(|why| {
-        format!("flume's store did not open, so flume host does not serve: {why}")
-    })?;
+    keeps
+        .open_drive(flume_core::drive::LOCAL_DRIVE)
+        .await
+        .map_err(|why| {
+            format!(
+                "flume's store of the drive local did not open, so flume host does not serve: {why}"
+            )
+        })?;
+    // Each other store that does not open stays closed in its slot with its
+    // words, which the lead's first run says as it opens it again.
+    keeps.open().await;
     let listener = crate::served::bind(socket)?;
     say(&format!(
         "flume {} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
@@ -1166,16 +1207,19 @@ mod tests {
     }
 
     impl Keeps for Arc<Kept> {
-        async fn open(&self) -> Result<(), String> {
+        async fn open(&self) -> Vec<String> {
             if *self.opens.lock().unwrap() {
-                Ok(())
+                vec![]
             } else {
-                Err("another leader holds its lock".into())
+                vec!["flume's store flume_local is not open: another leader holds its lock".into()]
             }
         }
 
         async fn open_drive(&self, _: &str) -> Result<(), String> {
-            self.open().await
+            match self.open().await.pop() {
+                None => Ok(()),
+                Some(why) => Err(why),
+            }
         }
 
         /// No store is open while it does not open, so a run does no move.
@@ -1206,8 +1250,9 @@ mod tests {
         }
 
         async fn document(&self) -> Result<String, String> {
+            let closed = self.open().await;
             Ok(format!(
-                r#"{{"store":"flume_local","runs":{}}}"#,
+                r#"{{"store":"flume_local","runs":{},"closed":{closed:?}}}"#,
                 self.runs()
             ))
         }
@@ -1310,10 +1355,12 @@ mod tests {
             .filter(|line| line.contains("not open"))
             .count();
         assert_eq!(unopened, 1, "the store not opened, said once");
+        // A read still answers the document, which names the store that
+        // is not open and why.
         let (answer, answered) = oneshot::channel();
         asks.send(LeadAsk::Read(answer)).unwrap();
-        let refused = answered.await.unwrap().unwrap_err();
-        assert!(refused.contains("another leader"), "{refused}");
+        let document = answered.await.unwrap().unwrap();
+        assert!(document.contains("another leader"), "{document}");
         stop.cancel();
         running.await.unwrap();
         leading.await.unwrap();
@@ -1680,7 +1727,7 @@ mod tests {
             .expect_err("flume host's start is refused");
             let folder = kit.state().join("stores/flume_local");
             assert!(
-                refused.contains("flume's store did not open")
+                refused.contains("flume's store of the drive local did not open")
                     && refused.contains(&folder.display().to_string()),
                 "{refused}"
             );
@@ -1790,7 +1837,7 @@ mod tests {
                 kit.tasks().clone(),
                 opened.clone(),
             );
-            keeps.open().await.expect("the store opens");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the store opens");
             // The open store holds the place's launch and its run, as its
             // acts committed them.
             let drive = opened.store(flume_core::drive::LOCAL_DRIVE);
@@ -1806,7 +1853,7 @@ mod tests {
             };
             // A run of the lead asks the lost wait's question.
             let say: Say = Arc::new(|_| {});
-            keep_once(&keeps, &mut None, &say, Run::Acting).await;
+            keep_once(&keeps, &mut BTreeSet::new(), &say, Run::Acting).await;
             let question = lost_question(&read(drive.clone(), place.clone()).await)
                 .expect("the lead asked the lost wait's question");
             // The lead waits; no change moves and no read is asked.
@@ -1917,7 +1964,7 @@ mod tests {
                     "local".to_string()
                 ]
             );
-            keeps.open().await.expect("the stores open");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
             assert_eq!(
                 opened.drives(),
                 Ok(vec![
@@ -1934,6 +1981,73 @@ mod tests {
                     folder.display()
                 );
             }
+            keeps.close().await;
+        });
+    }
+
+    /// drive-stores' "A store that does not open holds back no other": the
+    /// lead over a held place of `drv-a` while the one `host.toml` does not
+    /// read opens `local`'s store, holds `drv-a`'s closed with its words,
+    /// gives both in its document, and opens `drv-a`'s at the run after the
+    /// file goes.
+    #[test]
+    fn a_drives_store_that_does_not_open_holds_back_no_other() {
+        use flume_conformance::engine::world::{launch, World};
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let world = Arc::new(World::new());
+            world.host.set_attached_drives(&["drv-a"]);
+            world.drives.open("drv-a");
+            let named = flume_seams::Launch {
+                drive: Some("drv-a".into()),
+                ..launch("fix", "one", Some("x"))
+            };
+            let answer = world.engine.launch(&named);
+            assert!(answer.refusal().is_none(), "{answer:?}");
+            let accounts = accounts_in(kit.state());
+            let file = accounts.folder.join("acct-0/host.toml");
+            std::fs::create_dir_all(file.parent().expect("the account's folder"))
+                .expect("the account's folder");
+            std::fs::write(&file, "not toml [").expect("a host.toml that does not read");
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                world_cores(&world),
+                kit.state().to_path_buf(),
+                kit.tasks().clone(),
+                opened.clone(),
+            )
+            .with_accounts(accounts);
+            let refused = keeps.open().await;
+            assert!(
+                refused.len() == 1
+                    && refused[0].contains("flume_drv-a")
+                    && refused[0].contains(&file.display().to_string()),
+                "{refused:?}"
+            );
+            assert_eq!(opened.drives(), Ok(vec!["local".to_string()]));
+            let document: serde_json::Value =
+                serde_json::from_str(&keeps.document().await.expect("the stores' document"))
+                    .expect("the document's JSON");
+            assert_eq!(document["stores"][0]["drive"], "local", "{document}");
+            assert_eq!(document["stores"].as_array().map(Vec::len), Some(1));
+            assert_eq!(document["closed"][0]["store"], "flume_drv-a", "{document}");
+            let why = document["closed"][0]["why"].as_str().unwrap_or_default();
+            assert!(why.contains(&file.display().to_string()), "{document}");
+            let shut = opened.store("drv-a");
+            let words = kit
+                .tasks()
+                .core(move || shut.places())
+                .await
+                .expect_err("drv-a's store is not open");
+            assert!(words.contains("drv-a"), "{words}");
+            // The file goes, and the next run opens drv-a's store.
+            std::fs::remove_file(&file).expect("the file goes");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(
+                opened.drives(),
+                Ok(vec!["drv-a".to_string(), "local".to_string()])
+            );
+            assert_eq!(opened.closed(), vec![]);
             keeps.close().await;
         });
     }
@@ -2038,7 +2152,7 @@ mod tests {
                 opened.clone(),
             )
             .with_accounts(accounts);
-            keeps.open().await.expect("the stores open");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
             assert_eq!(
                 opened.drives(),
                 Ok(vec!["drv-a".to_string(), "local".to_string()])
@@ -2055,7 +2169,7 @@ mod tests {
                     .core(move || drive.place(&place).expect("the store").expect("the place"))
             };
             let say: Say = Arc::new(|_| {});
-            keep_once(&keeps, &mut None, &say, Run::Acting).await;
+            keep_once(&keeps, &mut BTreeSet::new(), &say, Run::Acting).await;
             let question = lost_question(&read(drive.clone(), place.clone()).await)
                 .expect("the lead asked the lost wait's question in drv-a's store");
             let mut answered = keeps
@@ -2270,7 +2384,7 @@ mod tests {
             let saying = said.clone();
             let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.to_string()));
             for _ in 0..3 {
-                keep_once(&lead, &mut None, &say, Run::Acting).await;
+                keep_once(&lead, &mut BTreeSet::new(), &say, Run::Acting).await;
             }
             let lines = said
                 .lock()
@@ -2327,7 +2441,7 @@ mod tests {
             world
                 .drive
                 .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-            keep_once(&lead, &mut None, &say, Run::Acting).await;
+            keep_once(&lead, &mut BTreeSet::new(), &say, Run::Acting).await;
             assert!(
                 said.lock().unwrap().iter().any(|words| words
                     .contains(&format!("refused the answer of the move {}", made.id))
@@ -2340,7 +2454,7 @@ mod tests {
             // The next run, once the store takes it, commits the answer
             // done, and starts nothing again.
             world.drive.refuse_holding("v1.MoveAnswered", None);
-            keep_once(&lead, &mut None, &say, Run::Acting).await;
+            keep_once(&lead, &mut BTreeSet::new(), &say, Run::Acting).await;
             let answer = answer(&world).expect("the move's answer");
             assert_eq!((answer.done, answer.words), (true, None));
             assert_eq!(runs(&world), Some(2), "the code stage's runs, once more");

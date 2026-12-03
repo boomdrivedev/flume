@@ -75,7 +75,8 @@ object in the cloud: flume host opens it with the first
 reads and names the drive, and its sync asks each token of the cloud at
 that file's origin, signed by the host's key for that file. A
 `host.toml` that does not read keeps a drive that no file that reads
-names from opening, naming the file. A drive that no file names opens
+names from opening, naming the file; the store of each other drive
+opens and serves. A drive that no file names opens
 with no backend.
 
 The store holds each place's launch and its end, each run of its

@@ -27,7 +27,7 @@ flume host's socket SHALL take `{"ask":"drives"}`, answer one `{"drives": [...]}
 
 ### Requirement: store asks flume host for flume's store
 
-`flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket to read flume's stores and print their document: for each store of the host, in order of its drive's id, its id, its drive and each place that it holds. The command SHALL build no core and open no store. Where no `flume host` answers, it SHALL be refused, naming the socket and the host's service manager (`reads-go-through-the-resident`).
+`flume store`, with or without `--json`, SHALL ask the host's `flume host` on its socket to read flume's stores and print their document: for each store of the host, in order of its drive's id, its id, its drive and each place that it holds, and for each store that is not open, its id, its drive and why. The command SHALL build no core and open no store. Where no `flume host` answers, it SHALL be refused, naming the socket and the host's service manager (`reads-go-through-the-resident`).
 
 #### Scenario: Asked through the resident
 
@@ -41,7 +41,7 @@ flume host's socket SHALL take `{"ask":"drives"}`, answer one `{"drives": [...]}
 
 ### Requirement: flume host answers a read ask
 
-flume host's socket SHALL take `{"ask":"read"}`, bring each store into line, answer one `{"document": {"stores": [...]}}` line, each store with its id, its drive and its places, in order of its drive's id, and close the connection. Where a store is not open, it SHALL answer one `error` line naming why (`reads-go-through-the-resident`, `flume-host-serves-status-and-its-subscription-on-its-socket`).
+flume host's socket SHALL take `{"ask":"read"}`, bring each store into line, answer one `{"document": {"stores": [...], "closed": [...]}}` line, each open store with its id, its drive and its places, in order of its drive's id, and each store that is not open with its id, its drive and why, and close the connection. A store that is not open SHALL hold back no other store's places (`reads-go-through-the-resident`, `flume-host-serves-status-and-its-subscription-on-its-socket`).
 
 #### Scenario: A read
 
@@ -51,7 +51,7 @@ flume host's socket SHALL take `{"ask":"read"}`, bring each store into line, ans
 #### Scenario: A store that is not open
 
 - **WHEN** the unit test `it_brings_the_store_into_line_at_start_and_after_each_settle` asks a `read` of flume host's lead of a store that does not open
-- **THEN** the answer is the words saying why the store did not open
+- **THEN** the answer is the stores' document, which names the store that is not open and why
 
 ### Requirement: flume host answers a read of one place
 

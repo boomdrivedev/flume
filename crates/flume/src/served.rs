@@ -30,9 +30,9 @@
 //! host cannot read gets `{"error": <words>}`, and the connection closes.
 //! Or the client asks `{"ask":"read"}`, which reads flume's stores: flume
 //! host brings each store into line, answers one
-//! `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...]}, ...]}}`
-//! line, each store in order of its drive's id, or `{"error": <words>}`
-//! where a store is not open, and closes the connection; or
+//! `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...]}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...]}}`
+//! line, each open store in order of its drive's id and each store that
+//! is not open with why, and closes the connection; or
 //! `{"ask":"place","drive":<id>,"place":<id>}`, answered with that place's
 //! facts alone from the store of that drive, `{"place": <facts>}`, or
 //! `{"place": null}` where the store does not hold it, and

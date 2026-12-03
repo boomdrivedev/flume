@@ -102,7 +102,7 @@ flume host SHALL bring each store into line with the held places of its drive on
 
 ### Requirement: flume host opens its store before it serves
 
-flume host SHALL take its lock, open the store of each drive that it serves, and only then bind its socket, so no ask reaches it before its stores are open. A store that does not open SHALL refuse flume host's start, naming why, with no socket bound, and the host's service manager starts it again (`flume-host-opens-its-store-before-it-binds-its-socket`, `one-resident-per-tool`, `the-service-manager-starts-each-resident`).
+flume host SHALL take its lock, open the store of each drive that it serves, and only then bind its socket, so no ask reaches it before its stores are open. The store of `local` that does not open SHALL refuse flume host's start, naming why, with no socket bound, and the host's service manager starts it again. The store of another drive that does not open SHALL stay closed with its words, SHALL hold back no other store, and SHALL be opened again at each run of the lead and at each ask that names its drive (`flume-host-opens-its-store-before-it-binds-its-socket`, `places-are-independent`, `one-resident-per-tool`, `the-service-manager-starts-each-resident`).
 
 #### Scenario: A commit at once
 
@@ -111,8 +111,13 @@ flume host SHALL take its lock, open the store of each drive that it serves, and
 
 #### Scenario: A store held by another opening
 
-- **WHEN** the unit test `a_store_that_does_not_open_refuses_flume_hosts_start` starts flume host in the kit while another opening holds the folder of one of its stores
+- **WHEN** the unit test `a_store_that_does_not_open_refuses_flume_hosts_start` starts flume host in the kit while another opening holds the folder of the store of `local`
 - **THEN** flume host's start is refused, its words naming the folder, and no socket is bound
+
+#### Scenario: A store that does not open holds back no other
+
+- **WHEN** the unit test `a_drives_store_that_does_not_open_holds_back_no_other` opens flume host's stores through its lead over a held place of a drive, while the one `host.toml` does not read, and then removes the file
+- **THEN** the store of `local` opens and the drive's store stays closed, the lead's words and its document name the drive's store and the file, a read of the drive's store is refused naming the drive, and the run after the file goes opens the drive's store
 
 #### Scenario: Two drives end to end
 
