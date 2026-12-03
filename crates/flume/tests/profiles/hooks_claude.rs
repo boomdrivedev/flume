@@ -11,6 +11,8 @@
 use super::agent_claude::fixture;
 use crate::common::*;
 use flume::profiles::place::git_worktree;
+use flume::profiles::store::state_dir::StateDir;
+use flume_seams::{PlaceId, Store};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -47,6 +49,8 @@ struct Agent {
 /// What a command printed and its exit status.
 struct Ran {
     out: String,
+    /// What it said on its error stream.
+    err: String,
     code: i32,
 }
 
@@ -201,6 +205,7 @@ impl Host {
         let output = child.wait_with_output().expect("flume ends");
         Ran {
             out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
             code: output.status.code().unwrap_or(-1),
         }
     }
@@ -397,6 +402,7 @@ impl Host {
         };
         let ran = Ran {
             out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
             code: output.status.code().unwrap_or(-1),
         };
         assert_eq!(ran.code, 0, "the hook {event} exits 0: {}", ran.out);
@@ -573,7 +579,9 @@ fn the_stop_asks_flume_host_and_leaves_no_process() {
 #[test]
 fn with_no_flume_host_the_stop_leaves_no_process() {
     // Where nothing answers on flume host's socket, the Stop hook lets the
-    // stop through and starts no process (nothing-detached).
+    // stop through, acts on nothing, says the refusal once on its error
+    // stream and exits 0, and starts no process (nothing-detached;
+    // each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
     let host = Host::new("stop-no-host");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -583,8 +591,23 @@ fn with_no_flume_host_the_stop_leaves_no_process() {
         json!({ "prompt": agent.prompt }),
     );
     commit_in(&agent.place, "parser.rs");
+    let store = StateDir::at(host.path("state/flume"));
+    let id = PlaceId::new(&agent.place);
+    let before = store.read(&id).expect("the place's held state");
     host.end_flume_host();
     let (ran, left) = host.hook_leaving(&agent, "stop", json!({ "stop_hook_active": false }));
+    assert_eq!(ran.code, 0, "{}", ran.err);
     assert_eq!(decision(&ran), None, "the stop let through");
     assert!(!left, "the Stop hook left a process running");
+    let said: Vec<&str> = ran.err.lines().collect();
+    assert!(
+        said.len() == 1 && said[0].contains(".sock") && said[0].contains("service manager"),
+        "the refusal said once: {}",
+        ran.err
+    );
+    assert_eq!(
+        store.read(&id).expect("the place's held state"),
+        before,
+        "the place's held state as it was"
+    );
 }
