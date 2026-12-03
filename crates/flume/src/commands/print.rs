@@ -5212,6 +5212,7 @@ mod tests {
                     since: 160,
                     bound: Some(3600),
                     lapsed: None,
+                    by: None,
                 }),
             }],
             messages: vec![],
@@ -5569,6 +5570,7 @@ mod tests {
             since: 100,
             bound: Some(3600),
             lapsed: None,
+            by: None,
         };
         let lapsed = Hold {
             lapsed: Some(3700),

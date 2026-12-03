@@ -300,6 +300,7 @@ fn the_tables_give_what_the_events_mean() {
             "StageEnded",
             "QuestionAsked",
             "QuestionAnswered",
+            "QuestionHeld",
             "QuestionMovesChanged",
             "MoveMade",
             "MoveAnswered",

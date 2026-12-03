@@ -237,7 +237,7 @@ fn a_hold_for_a_cards_answer(_: &()) -> Outcome {
     world.host.advance(30);
     let held_at = world.host.now();
     let words = "waiting on the user's card about the schema";
-    let status = acted(&world.engine.hold(&id, on_stage("code"), words, None))?;
+    let status = acted(&world.engine.hold(&id, on_stage("code"), words, None, None))?;
     ensure_eq!(
         hold_of(&status, &on_stage("code")),
         Some(Hold {
@@ -246,6 +246,7 @@ fn a_hold_for_a_cards_answer(_: &()) -> Outcome {
             since: held_at,
             bound: None,
             lapsed: None,
+            by: None,
         }),
         "the hold the act answers"
     );
@@ -296,7 +297,11 @@ fn a_hold_on_the_submission(_: &()) -> Outcome {
     world.queue.plan_submits(vec![Plan::Hold]);
     let id = fix_begun(&world, "one")?;
     let words = "until the release window opens";
-    acted(&world.engine.hold(&id, HoldOn::Submission, words, None))?;
+    acted(
+        &world
+            .engine
+            .hold(&id, HoldOn::Submission, words, None, None),
+    )?;
     deliver_fix(&world, &id);
     world.settle(&id);
     world.settle(&id);
@@ -377,7 +382,7 @@ fn a_hold_on_a_running_stage(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_begun(&world, "one")?;
     let before = world.held(&id).ok_or("no place")?;
-    let reason = refused(&world.engine.hold(&id, on_stage("code"), "wait", None))?;
+    let reason = refused(&world.engine.hold(&id, on_stage("code"), "wait", None, None))?;
     ensure!(reason.contains("code"), "the refusal: {reason}");
     ensure_eq!(world.held(&id), Some(before), "the held state");
     ensure!(
@@ -402,7 +407,7 @@ fn a_hold_on_a_running_repeating_stage(_: &()) -> Outcome {
         "the repetition working"
     );
     let words = "waiting on the user's card about group 3's schema";
-    let status = acted(&world.engine.hold(&id, on_stage("code"), words, None))?;
+    let status = acted(&world.engine.hold(&id, on_stage("code"), words, None, None))?;
     ensure_eq!(
         hold_of(&status, &on_stage("code")).and_then(|hold| hold.words),
         Some(words.to_string()),
@@ -483,10 +488,18 @@ fn holds_refused(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
     let id = construct_begun(&world, "plan")?;
-    let reason = refused(&world.engine.hold(&id, on_stage("review"), "x", None))?;
+    let reason = refused(&world.engine.hold(&id, on_stage("review"), "x", None, None))?;
     ensure!(reason.contains("review"), "no stage: {reason}");
-    acted(&world.engine.hold(&id, on_stage("code"), "first", None))?;
-    let reason = refused(&world.engine.hold(&id, on_stage("code"), "second", None))?;
+    acted(
+        &world
+            .engine
+            .hold(&id, on_stage("code"), "first", None, None),
+    )?;
+    let reason = refused(
+        &world
+            .engine
+            .hold(&id, on_stage("code"), "second", None, None),
+    )?;
     ensure!(
         reason.contains("code") && reason.contains("already"),
         "a second hold: {reason}"
@@ -495,14 +508,14 @@ fn holds_refused(_: &()) -> Outcome {
     deliver_fix(&world, &fix);
     world.settle(&fix);
     ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
-    let reason = refused(&world.engine.hold(&fix, HoldOn::Submission, "x", None))?;
+    let reason = refused(&world.engine.hold(&fix, HoldOn::Submission, "x", None, None))?;
     ensure!(
         reason.contains("submission"),
         "a submission undecided: {reason}"
     );
     let dropped = world.engine.drop_place(&fix, true);
     ensure!(dropped.refusal().is_none(), "the drop: {dropped:?}");
-    let reason = refused(&world.engine.hold(&fix, on_stage("code"), "x", None))?;
+    let reason = refused(&world.engine.hold(&fix, on_stage("code"), "x", None, None))?;
     ensure!(
         reason.contains("over") || reason.contains("no place"),
         "a place whose work is over: {reason}"
@@ -523,7 +536,7 @@ fn a_hold_on_a_stage_waiting_for_room(_: &()) -> Outcome {
     acted(
         &world
             .engine
-            .hold(&two, on_stage("code"), "after one lands", None),
+            .hold(&two, on_stage("code"), "after one lands", None, None),
     )?;
     ensure_eq!(
         world.stage_state(&two, "code"),
@@ -609,7 +622,7 @@ fn another_place_lands(_: &()) -> Outcome {
     acted(
         &world
             .engine
-            .hold(&id, on_stage("code"), "until fix--one lands", None),
+            .hold(&id, on_stage("code"), "until fix--one lands", None, None),
     )?;
     write_change(&world, "plan");
     world.settle(&id);
@@ -753,7 +766,7 @@ fn a_held_place_is_not_stalled(_: &()) -> Outcome {
     let id = construct_begun(&world, "plan")?;
     let words = "until the user rules on the schema";
     let held_at = world.host.now();
-    acted(&world.engine.hold(&id, on_stage("code"), words, None))?;
+    acted(&world.engine.hold(&id, on_stage("code"), words, None, None))?;
     write_change(&world, "plan");
     world.settle(&id);
     for _ in 0..24 {
@@ -769,6 +782,7 @@ fn a_held_place_is_not_stalled(_: &()) -> Outcome {
             since: held_at,
             bound: None,
             lapsed: None,
+            by: None,
         }),
         "the hold and since when"
     );
@@ -1146,7 +1160,7 @@ fn a_role_takes_the_question(_: &()) -> Outcome {
     let status = acted(
         &world
             .engine
-            .hold(&id, HoldOn::Waiting, words, Some(60 * 60)),
+            .hold(&id, HoldOn::Waiting, words, Some(60 * 60), None),
     )?;
     let due = Hold {
         on: HoldOn::Waiting,
@@ -1154,6 +1168,7 @@ fn a_role_takes_the_question(_: &()) -> Outcome {
         since: held_at,
         bound: Some(60 * 60),
         lapsed: None,
+        by: None,
     };
     ensure_eq!(waiting_hold(&status), Some(due.clone()), "the hold acted");
     for _ in 0..10 {
@@ -1178,11 +1193,13 @@ fn the_question_passed_on(_: &()) -> Outcome {
     let world = World::new();
     east_and_west(&world);
     let (id, _) = asks_in_east(&world, &["east/planner"], None)?;
-    acted(
-        &world
-            .engine
-            .hold(&id, HoldOn::Waiting, "east-planner has it", Some(60 * 60)),
-    )?;
+    acted(&world.engine.hold(
+        &id,
+        HoldOn::Waiting,
+        "east-planner has it",
+        Some(60 * 60),
+        None,
+    ))?;
     world.host.advance(20 * 60);
     world.settle(&id);
     let passed_at = world.host.now();
@@ -1190,7 +1207,7 @@ fn the_question_passed_on(_: &()) -> Outcome {
     acted(
         &world
             .engine
-            .hold(&id, HoldOn::Waiting, words, Some(60 * 60)),
+            .hold(&id, HoldOn::Waiting, words, Some(60 * 60), None),
     )?;
     let status = world.status(&id)?;
     ensure_eq!(
@@ -1210,6 +1227,7 @@ fn the_question_passed_on(_: &()) -> Outcome {
             since: passed_at,
             bound: Some(60 * 60),
             lapsed: None,
+            by: None,
         }),
         "the hold in place of the first"
     );
@@ -1226,11 +1244,13 @@ fn the_move_made(_: &()) -> Outcome {
     let world = World::new();
     east_and_west(&world);
     let (id, _) = asks_in_east(&world, &["east/planner"], None)?;
-    acted(
-        &world
-            .engine
-            .hold(&id, HoldOn::Waiting, "east-planner has it", Some(60 * 60)),
-    )?;
+    acted(&world.engine.hold(
+        &id,
+        HoldOn::Waiting,
+        "east-planner has it",
+        Some(60 * 60),
+        None,
+    ))?;
     let retried = world.engine.retry(
         &id,
         Retry::Stage("construct".into()),
@@ -1249,7 +1269,11 @@ fn the_move_made(_: &()) -> Outcome {
     let other = World::new();
     east_and_west(&other);
     let (dropped, _) = asks_in_east(&other, &["east/planner"], None)?;
-    acted(&other.engine.hold(&dropped, HoldOn::Waiting, "mine", None))?;
+    acted(
+        &other
+            .engine
+            .hold(&dropped, HoldOn::Waiting, "mine", None, None),
+    )?;
     other.engine.drop_place(&dropped, true);
     ensure!(
         other
@@ -1264,12 +1288,20 @@ fn nothing_waits(_: &()) -> Outcome {
     let world = World::new();
     let id = construct_begun(&world, "plan")?;
     let before = world.held(&id).ok_or("no place")?;
-    let reason = refused(&world.engine.hold(&id, HoldOn::Waiting, "mine", Some(60)))?;
+    let reason = refused(
+        &world
+            .engine
+            .hold(&id, HoldOn::Waiting, "mine", Some(60), None),
+    )?;
     ensure!(
         reason.contains(&id.0) && reason.contains("waits on no move of its caller's"),
         "the refusal: {reason}"
     );
-    let reason = refused(&world.engine.hold(&id, on_stage("code"), "later", Some(60)))?;
+    let reason = refused(
+        &world
+            .engine
+            .hold(&id, on_stage("code"), "later", Some(60), None),
+    )?;
     ensure!(
         reason.contains("bound"),
         "the refusal of a stage's bound: {reason}"
@@ -1303,7 +1335,7 @@ fn s98_the_users_question_held_and_lapsed(_: &()) -> Outcome {
     acted(
         &world
             .engine
-            .hold(&id, HoldOn::Waiting, words, Some(24 * 60 * 60)),
+            .hold(&id, HoldOn::Waiting, words, Some(24 * 60 * 60), None),
     )?;
     for _ in 0..23 {
         world.host.advance(60 * 60);
@@ -1324,6 +1356,7 @@ fn s98_the_users_question_held_and_lapsed(_: &()) -> Outcome {
             since: held_at,
             bound: Some(24 * 60 * 60),
             lapsed: Some(lapsed_at),
+            by: None,
         }),
         "the hold lapsed, and when, as status gives it"
     );
@@ -1350,6 +1383,7 @@ fn s98_the_users_question_held_and_lapsed(_: &()) -> Outcome {
         HoldOn::Waiting,
         "east-operator: the user was asked on req_01K",
         Some(24 * 60 * 60),
+        None,
     ))?;
     for _ in 0..3 {
         world.host.advance(60 * 60);

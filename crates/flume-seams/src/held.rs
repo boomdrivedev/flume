@@ -508,6 +508,11 @@ pub struct Hold {
     /// holds nothing and the place stalls again (130).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lapsed: Option<Seconds>,
+    /// Who put the hold: the member whose move put it, or the recipient
+    /// that `flume hold` acts as; none where no recipient is read
+    /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// What a hold holds: a stage, the submission (47), or the move the place

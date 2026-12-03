@@ -115,6 +115,7 @@ fn question(key: &str, id: &str, moves: &[&str]) -> QuestionFacts {
         addressee: None,
         asked_at: "2026-11-30T09:20:00Z".into(),
         moves: moves.iter().map(|word| (*word).into()).collect(),
+        hold: None,
         answer: None,
     }
 }
@@ -293,6 +294,7 @@ fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
         addressee: None,
         asked_at: "2026-11-30T09:20:00Z".into(),
         moves: vec![],
+        hold: None,
         answer: None,
     });
     let refused = store

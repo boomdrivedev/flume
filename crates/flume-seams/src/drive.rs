@@ -5,8 +5,9 @@
 //! them.
 
 pub use flume_events::{
-    unanswered_of, AnswerFacts, EndedFacts, Event, LaunchFacts, LeaseFacts, MoveAnswerFacts,
-    MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts, StageFacts,
+    unanswered_of, AnswerFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
+    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts,
+    StageFacts,
 };
 
 /// The drive store seam, the host's and no repository's, as the store seam

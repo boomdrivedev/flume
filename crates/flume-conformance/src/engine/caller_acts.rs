@@ -1345,6 +1345,7 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
         HoldOn::Waiting,
         "east/ops reads the deployed settings",
         Some(60 * 60),
+        None,
     ))?;
     world.host.advance(20 * 60);
     let by = world

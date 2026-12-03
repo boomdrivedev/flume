@@ -88,6 +88,7 @@ pub fn stop_short_question(end: &EndHeld) -> Option<QuestionFacts> {
         id: String::new(),
         asked_at: String::new(),
         moves: vec![],
+        hold: None,
         stage: Some(stage.clone()),
         words: read.words.clone(),
         addressee: read.addressee.clone(),
@@ -130,6 +131,7 @@ pub fn decision_questions(
                 id: String::new(),
                 asked_at: String::new(),
                 moves: vec![],
+                hold: None,
                 stage: waiting.map(|decision| decision.state.clone()),
                 words: waiting.map(decision_words),
                 addressee: None,
@@ -157,6 +159,7 @@ pub fn decision_questions(
             id: String::new(),
             asked_at: String::new(),
             moves: vec![],
+            hold: None,
             stage: Some(decision.state.clone()),
             words: Some(decision_words(decision)),
             addressee: None,
@@ -217,6 +220,7 @@ pub fn wait_question(on: &WaitingOn) -> Option<QuestionFacts> {
         addressee: None,
         asked_at: String::new(),
         moves: vec![],
+        hold: None,
         answer: None,
     })
 }
@@ -226,17 +230,23 @@ pub fn wait_question(on: &WaitingOn) -> Option<QuestionFacts> {
 /// answered, `open` false; `answer` where it is `answerable`, a stop-short
 /// the place waits on or a decision standing; `retry` where it is the move
 /// the place waits on, `waited`, and that move is a retry; `hold` where it
-/// is the move the place waits on, but a stage or a submission on hold;
-/// and `drop` where it takes any other
+/// is the move the place waits on, but a stage or a submission on hold,
+/// and while no hold on that move stands, `holding` false; and `drop`
+/// where it takes any other, or a hold stands on it
 /// (each-wait-of-a-place-on-its-caller-is-one-question,
 /// flume-host-does-a-members-move-once-while-its-question-takes-it).
-pub fn moves_now(open: bool, answerable: bool, waited: Option<&WaitingOn>) -> Vec<String> {
+pub fn moves_now(
+    open: bool,
+    answerable: bool,
+    waited: Option<&WaitingOn>,
+    holding: bool,
+) -> Vec<String> {
     if !open {
         return vec![];
     }
     let retry = waited.is_some_and(|on| on.act == Act::Retry);
-    let hold = waited.is_some_and(|on| on.why != Waits::OnHold);
-    let drop = answerable || retry || hold;
+    let hold = waited.is_some_and(|on| on.why != Waits::OnHold) && !holding;
+    let drop = answerable || retry || hold || (waited.is_some() && holding);
     [
         ("answer", answerable),
         ("retry", retry),
@@ -247,6 +257,16 @@ pub fn moves_now(open: bool, answerable: bool, waited: Option<&WaitingOn>) -> Ve
     .filter(|(_, takes)| *takes)
     .map(|(word, _)| word.to_string())
     .collect()
+}
+
+/// The hold on the move a place waits on, as the store holds a question's
+/// hold: its words, who held it and when; none for a hold with no words.
+pub fn hold_facts(hold: &Hold) -> Option<HoldFacts> {
+    Some(HoldFacts {
+        words: hold.words.clone().filter(|words| !words.is_empty())?,
+        by: hold.by.clone(),
+        at: rfc3339_of(hold.since),
+    })
 }
 
 /// A question's id: a UUID version 7 of the milliseconds of `at`, the time
@@ -287,6 +307,14 @@ fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Questio
     let waited_end = waiting
         .filter(|on| on.why == Waits::Answer)
         .and_then(|_| crate::acts::waited_key(held));
+    // The hold on the waiting move is its question's: the last put, and
+    // whether it stands.
+    let hold = held
+        .holds
+        .iter()
+        .find(|hold| hold.on == HoldOn::Waiting)
+        .and_then(hold_facts);
+    let holding = held.waiting_hold().is_some();
     let mut questions = vec![];
     let mut waits_asked = false;
     for end in &held.ends {
@@ -299,7 +327,10 @@ fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Questio
         let waited = live && waited_end.as_ref() == Some(&end.of.end_key());
         waits_asked |= waited;
         let mut question = asked(question, place, end.read_at);
-        question.moves = moves_now(open, waited, waiting.filter(|_| waited));
+        question.moves = moves_now(open, waited, waiting.filter(|_| waited), holding);
+        if waited {
+            question.hold.clone_from(&hold);
+        }
         questions.push(question);
     }
     if let Some(chart) = &held.chart {
@@ -324,14 +355,18 @@ fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Questio
                 .find(|given| given.id == question.key)
                 .map(|given| given.at);
             let mut question = asked(question, place, since.or(given).unwrap_or(launched));
-            question.moves = moves_now(open, open, waited);
+            question.moves = moves_now(open, open, waited, holding);
+            if waited.is_some() {
+                question.hold.clone_from(&hold);
+            }
             questions.push(question);
         }
     }
     if let Some(on) = waiting.filter(|_| !waits_asked) {
         if let (Some(question), Some(since)) = (wait_question(on), on.since) {
             let mut question = asked(question, place, since);
-            question.moves = moves_now(true, false, Some(on));
+            question.moves = moves_now(true, false, Some(on), holding);
+            question.hold = hold;
             questions.push(question);
         }
     }
@@ -521,8 +556,9 @@ pub fn events_between(
 /// The events of the questions of `to` that `from`, the same place, lacks,
 /// each named with the lease the store holds the place under and each
 /// holding only its own facts: `QuestionAsked` once for each question the
-/// store lacks, with the moves it takes now; `QuestionAnswered` of each
-/// answer the store lacks, by the question's id; and, read at `at`,
+/// store lacks, with the moves it takes now; `QuestionHeld` of each hold
+/// the store lacks, and `QuestionAnswered` of each answer the store lacks,
+/// by the question's id; and, read at `at`,
 /// `QuestionMovesChanged` of each question whose moves differ, and of each
 /// question the store holds with a move that `to` gives no longer, its wait
 /// moved on, with no move. A question the store holds keeps the id and the
@@ -542,6 +578,9 @@ pub fn facts_between(from: &PlaceFacts, to: &PlaceFacts, at: &str) -> Vec<Event>
             question.asked_at.clone_from(&held.asked_at);
         } else {
             events.push(to.asked_event(&question));
+        }
+        if held.is_none_or(|held| held.hold != question.hold) {
+            events.extend(to.held_event(&question));
         }
         if held.is_none_or(|held| held.answer.is_none()) {
             events.extend(to.answered_event(&question));

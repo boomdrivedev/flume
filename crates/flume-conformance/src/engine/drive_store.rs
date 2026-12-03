@@ -86,6 +86,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_holds_words,
         },
         Scenario {
+            name: "drive store: a hold on a lost code stage's wait by flume hold --waiting is its question's hold, with its words and who held it, and the question takes no hold while it stands",
+            cites: &["49", "130"],
+            run: a_hold_on_a_wait,
+        },
+        Scenario {
             name: "drive store: a statechart decision is a question by its id, then holds its answer",
             cites: &["176", "43"],
             run: a_statechart_decision,
@@ -298,10 +303,13 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
         .collect();
     // The move the place waits on is its own question where it is neither
     // a stop-short's waiting on its answer nor a decision's.
+    let waited_stop_short = |question: &QuestionFacts, on: &WaitingOn| {
+        on.why == Waits::Answer && question.answer.is_none() && question.stage == on.stage
+    };
     let wait = status.waiting_on.as_ref().filter(|on| match on.why {
         Waits::Answer => !questions
             .iter()
-            .any(|question| question.answer.is_none() && question.stage == on.stage),
+            .any(|question| waited_stop_short(question, on)),
         Waits::Decision => false,
         _ => true,
     });
@@ -323,9 +331,32 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
             &applied,
         ));
     }
+    // The hold on the waiting move, as status gives it, is the hold of the
+    // question the place waits on.
+    let hold = status
+        .holds
+        .iter()
+        .find(|hold| hold.on == HoldOn::Waiting)
+        .and_then(drive::hold_facts);
+    let holding = status
+        .holds
+        .iter()
+        .any(|hold| hold.on == HoldOn::Waiting && hold.lapsed.is_none());
+    if let Some(on) = &status.waiting_on {
+        let region = |key: &str| key.rsplit_once('#').map(|(region, _)| region.to_string());
+        for question in &mut questions {
+            let decided = on.why == Waits::Decision
+                && question.answer.is_none()
+                && region(&question.key) == on.stage;
+            if decided || waited_stop_short(question, on) {
+                question.hold.clone_from(&hold);
+            }
+        }
+    }
     questions.extend(wait.and_then(|on| {
         let mut question = drive::wait_question(on)?;
-        question.moves = drive::moves_now(true, false, Some(on));
+        question.moves = drive::moves_now(true, false, Some(on), holding);
+        question.hold = hold;
         Some(question)
     }));
     facts.questions = drive::by_key(questions, |question| &question.key);
@@ -338,11 +369,13 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
 /// which the store keeps as the question was asked and status gives no
 /// more for a decision whose answer is applied; and no question of a wait
 /// that moved on, which the store keeps with no move and status, which
-/// gives the move the place waits on now, does not
+/// gives the move the place waits on now, does not; and no member's move,
+/// which is the store's alone
 /// (a-place-is-named-in-flumes-store-by-its-trace,
 /// each-event-of-a-place-holds-its-own-facts).
 pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     let mut facts = facts.clone();
+    facts.moves.clear();
     facts
         .questions
         .retain(|question| !(question.key.starts_with("wait/") && question.moves.is_empty()));
@@ -372,6 +405,13 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
         .filter_map(|question| question.answer.as_mut())
     {
         answer.at.clear();
+    }
+    for hold in facts
+        .questions
+        .iter_mut()
+        .filter_map(|question| question.hold.as_mut())
+    {
+        hold.at.clear();
     }
     facts
 }
@@ -1746,6 +1786,70 @@ fn a_lost_agent_and_its_stall(_: &()) -> Outcome {
         words_of(&world)?,
         vec![(key, Some("lost".to_string()))],
         "the store's one question once the place stalled"
+    );
+    Ok(())
+}
+
+fn a_hold_on_a_wait(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, key) = fix_lost(&world, "one")?;
+    kept_and_agreeing(&world, "once code was lost")?;
+    let held = world.engine.hold(
+        &id,
+        HoldOn::Waiting,
+        "on the person's desk",
+        Some(60 * 60),
+        Some("east/ops"),
+    );
+    ensure!(held.refusal().is_none(), "the hold: {held:?}");
+    let committed = keep(&world)?;
+    ensure_eq!(
+        names(&committed),
+        vec!["v1.QuestionHeld", "v1.QuestionMovesChanged"],
+        "the events the lead committed once the wait was held"
+    );
+    let question = one_place(&world.drive)?
+        .questions
+        .into_iter()
+        .find(|question| question.key == key)
+        .ok_or("the store holds no question of the wait")?;
+    ensure_eq!(
+        (
+            question.words.as_deref(),
+            question.hold.as_ref().map(|hold| hold.words.as_str()),
+            question.hold.as_ref().and_then(|hold| hold.by.as_deref()),
+            question.moves,
+        ),
+        (
+            Some("lost"),
+            Some("on the person's desk"),
+            Some("east/ops"),
+            words(&["retry", "drop"])
+        ),
+        "the held wait's question"
+    );
+    kept_and_agreeing(&world, "once the wait was held")?;
+    // The hold lapses at its bound: the question takes a hold again, and
+    // keeps the hold's words.
+    world.host.advance(60 * 60);
+    world.settle(&id);
+    ensure!(
+        world.status(&id)?.stalled,
+        "the lapsed hold's place stalled"
+    );
+    kept_and_agreeing(&world, "once the hold lapsed")?;
+    let question = one_place(&world.drive)?
+        .questions
+        .into_iter()
+        .find(|question| question.key == key)
+        .ok_or("the store holds no question of the wait")?;
+    ensure_eq!(
+        (question.hold.map(|hold| hold.words), question.moves),
+        (
+            Some("on the person's desk".to_string()),
+            words(&["retry", "hold", "drop"])
+        ),
+        "the wait's question once its hold lapsed"
     );
     Ok(())
 }

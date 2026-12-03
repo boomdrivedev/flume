@@ -338,7 +338,14 @@ impl Engine {
                     },
                 )
             }
-            "hold" => self.hold_made(place, HoldOn::Waiting, &words, None, Some(&made.id)),
+            "hold" => self.hold_made(
+                place,
+                HoldOn::Waiting,
+                &words,
+                None,
+                Some(&made.by),
+                Some(&made.id),
+            ),
             "drop" => self.drop_made(place, false, Some(&made.id)),
             other => Answer::refused(format!("flume takes no move {other}")),
         }

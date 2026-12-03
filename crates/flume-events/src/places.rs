@@ -80,12 +80,22 @@ pub struct AnswerFacts {
     pub at: String,
 }
 
+/// A hold on a question the place waits on, as `QuestionHeld` gives it:
+/// its words, who held it and when.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldFacts {
+    pub words: String,
+    pub by: Option<String>,
+    pub at: String,
+}
+
 /// A question that waits on a place's caller, by its key: a stop-short's
 /// end's key, a decision's id `<region>#<n>`, or any other wait's
 /// `wait/<why>/<target>/<since>`; its id, a UUID version 7 kept for it; its
 /// stage, its words and whom it names, as it was asked; when flume first
 /// read it; the moves it takes now, in the order `answer`, `retry`,
-/// `hold`, `drop`; and the answer flume took for it, once it took one
+/// `hold`, `drop`; the last hold put on it, once one was; and the answer
+/// flume took for it, once it took one
 /// (each-wait-of-a-place-on-its-caller-is-one-question,
 /// each-event-of-a-place-holds-its-own-facts).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +107,7 @@ pub struct QuestionFacts {
     pub addressee: Option<String>,
     pub asked_at: String,
     pub moves: Vec<String>,
+    pub hold: Option<HoldFacts>,
     pub answer: Option<AnswerFacts>,
 }
 
@@ -271,6 +282,20 @@ impl PlaceFacts {
         ))
     }
 
+    /// `QuestionHeld` of `question`'s hold, by its id, where it has one.
+    pub fn held_event(&self, question: &QuestionFacts) -> Option<Event> {
+        let hold = question.hold.as_ref()?;
+        Some(self.event(
+            "v1.QuestionHeld",
+            json!({
+                "question": question.id,
+                "words": hold.words,
+                "by": hold.by,
+                "at": hold.at,
+            }),
+        ))
+    }
+
     /// `QuestionMovesChanged` of `question`, by its id: the moves it takes
     /// now, read at `at`.
     pub fn moves_changed_event(&self, question: &QuestionFacts, at: &str) -> Event {
@@ -418,16 +443,17 @@ impl Places {
     /// `StageEnded` of an end held by its run and number, are repeats, and
     /// drop out, whatever their times, ids or outcomes; so do a
     /// `QuestionAsked` of a question held by its key and id, a
-    /// `QuestionAnswered` of a question held answered and a
+    /// `QuestionAnswered` of a question held answered, whatever its words
+    /// and time, a `QuestionHeld` of the hold a question holds, and a
     /// `QuestionMovesChanged` of a question held with the same moves,
-    /// whatever their words and times, a `MoveMade` of a move held, and a
+    /// whatever its time, a `MoveMade` of a move held, and a
     /// `MoveAnswered` of a move held answered, whatever its words. A
     /// `PlaceLaunched` that differs from the launch held, a `PlaceEnded`
     /// that differs from the end held, a `PlaceEnded` or a `StageStarted`
     /// of a place not held, a run or an end that is not one past the last,
     /// a run under an id held of another run, an end of a run not held, a
     /// `QuestionAsked` of a key held under another id or under an id held
-    /// of another question, a `QuestionAnswered` or a
+    /// of another question, a `QuestionAnswered`, a `QuestionHeld` or a
     /// `QuestionMovesChanged` of a question not held, and a `MoveAnswered`
     /// of a move not held, refuse the batch, naming the place, the stage
     /// and the run, the run, the question or the move. Every other event
@@ -478,6 +504,12 @@ impl Places {
                 Event::QuestionAnswered(answered) => {
                     let held = working.asked(&answered.place, &answered.question)?;
                     if held.answer.is_some() {
+                        continue;
+                    }
+                }
+                Event::QuestionHeld(held_on) => {
+                    let held = working.asked(&held_on.place, &held_on.question)?;
+                    if held.hold.as_ref() == Some(&hold_of(held_on)) {
                         continue;
                     }
                 }
@@ -620,7 +652,8 @@ impl Places {
     /// end to the run its id names, where its number is one past the run's
     /// last; the first `QuestionAsked` of a key of a place that stands makes
     /// its question; a `QuestionAnswered` sets the first answer of the
-    /// question its id names, and a `QuestionMovesChanged` its moves; a
+    /// question its id names, a `QuestionHeld` its hold, in place of any
+    /// before, and a `QuestionMovesChanged` its moves; a
     /// `MoveMade` of a place that stands pushes its move once
     /// by its id; a `MoveAnswered` sets the first answer of the move its id
     /// names; and any other run, end or event of a place that does not
@@ -724,6 +757,7 @@ impl Places {
                             addressee: asked.addressee.clone(),
                             asked_at: asked.asked_at.0.clone(),
                             moves: asked.moves.iter().map(word).collect(),
+                            hold: None,
                             answer: None,
                         },
                     );
@@ -736,6 +770,11 @@ impl Places {
                         by: answered.by.clone(),
                         at: answered.at.0.clone(),
                     });
+                }
+            }
+            Event::QuestionHeld(held_on) => {
+                if let Some(question) = self.question_mut(&held_on.place, &held_on.question) {
+                    question.hold = Some(hold_of(held_on));
                 }
             }
             Event::QuestionMovesChanged(changed) => {
@@ -794,6 +833,14 @@ fn word<T: Serialize>(value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(word)) => word,
         other => panic!("a word of the schema writes as text, not {other:?}"),
+    }
+}
+
+fn hold_of(held: &v1::QuestionHeld) -> HoldFacts {
+    HoldFacts {
+        words: held.words.clone(),
+        by: held.by.clone(),
+        at: held.at.0.clone(),
     }
 }
 

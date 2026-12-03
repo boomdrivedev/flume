@@ -546,7 +546,7 @@ fn hibernated_waiting_on_its_answer(_: &()) -> Outcome {
     // does not stall it (130).
     if let Some(reason) = world
         .engine()
-        .hold(&id, HoldOn::Waiting, "on the user's card", None)
+        .hold(&id, HoldOn::Waiting, "on the user's card", None, None)
         .refusal()
     {
         return Err(format!("the hold was refused: {reason}"));

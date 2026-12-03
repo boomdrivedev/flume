@@ -159,6 +159,7 @@ fn the_events_between_take_the_store_to_the_held_state() {
                     id: question_id_of(ONE, "stage/code/1/ended-short", SINCE),
                     asked_at: "2025-11-30T09:20:00Z".into(),
                     moves: vec!["answer".into(), "drop".into()],
+                    hold: None,
                     stage: Some("code".into()),
                     words: Some("Which drive?".into()),
                     addressee: None,
@@ -174,6 +175,7 @@ fn the_events_between_take_the_store_to_the_held_state() {
                     id: question_id_of(ONE, "stages#1", SINCE),
                     asked_at: "2025-11-30T09:20:00Z".into(),
                     moves: vec![],
+                    hold: None,
                     stage: None,
                     words: None,
                     addressee: None,
@@ -255,6 +257,7 @@ fn the_lead_makes_nothing_for_a_place_the_store_lacks() {
         id: String::new(),
         asked_at: String::new(),
         moves: vec![],
+        hold: None,
         stage: Some("code".into()),
         words: None,
         addressee: None,
@@ -643,6 +646,103 @@ fn a_holds_question_takes_retry_and_drop() {
     let mut document = waiting(Waits::OnHold, Some("waiting on the schema card"));
     document.stages[0].state = StageState::OnHold;
     assert_eq!(moves(&document)[0].1, words(&["retry", "drop"]));
+}
+
+/// A hold on the waiting move of `document`, with `words`, put by
+/// `member-7f3a` at `SINCE + 60`, lapsed at `lapsed`.
+fn waiting_hold(document: &mut HeldState, words: &str, lapsed: Option<Seconds>) {
+    document.holds.push(Hold {
+        on: HoldOn::Waiting,
+        words: Some(words.into()),
+        since: SINCE + 60,
+        bound: lapsed.map(|_| 60),
+        lapsed,
+        by: Some("member-7f3a".into()),
+    });
+}
+
+#[test]
+fn a_held_waits_question_holds_its_hold_and_takes_no_hold() {
+    let mut document = waiting(Waits::Lost, None);
+    document.stages[0].state = StageState::Lost;
+    waiting_hold(&mut document, "on the person's desk", None);
+    let asked = questions(&document);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].moves, words(&["retry", "drop"]));
+    assert_eq!(
+        asked[0].words.as_deref(),
+        Some("lost"),
+        "the wait's own words"
+    );
+    assert_eq!(
+        asked[0].hold,
+        Some(HoldFacts {
+            words: "on the person's desk".into(),
+            by: Some("member-7f3a".into()),
+            at: rfc3339_of(SINCE + 60),
+        })
+    );
+    // A dialog held takes a drop alone.
+    let mut dialog = waiting(Waits::Dialog, None);
+    dialog.waiting.as_mut().expect("its wait").on.act = Act::Answer;
+    waiting_hold(&mut dialog, "east-planner has it", None);
+    assert_eq!(moves(&dialog)[0].1, words(&["drop"]));
+    // The stop-short the place waits on holds the hold, and takes no hold.
+    let mut stopped = stopped_short();
+    waiting_hold(&mut stopped, "east-planner has it", None);
+    let asked = questions(&stopped);
+    assert_eq!(asked[0].moves, words(&["answer", "retry", "drop"]));
+    assert_eq!(
+        asked[0].hold.as_ref().map(|hold| hold.words.as_str()),
+        Some("east-planner has it")
+    );
+    // A hold that lapsed stands no more: the question takes a hold again,
+    // and keeps the last hold put on it.
+    let mut lapsed = waiting(Waits::Lost, None);
+    lapsed.stages[0].state = StageState::Lost;
+    waiting_hold(&mut lapsed, "for an hour", Some(SINCE + 120));
+    let asked = questions(&lapsed);
+    assert_eq!(asked[0].moves, words(&["retry", "hold", "drop"]));
+    assert_eq!(
+        asked[0].hold.as_ref().map(|hold| hold.words.as_str()),
+        Some("for an hour")
+    );
+}
+
+#[test]
+fn a_hold_on_a_question_is_an_event_of_its_own() {
+    let mut document = waiting(Waits::Lost, None);
+    document.stages[0].state = StageState::Lost;
+    let store = flume_fakes::FakeDriveStore::default();
+    store.seed(&[launched_of(&document).expect("a launch")]);
+    let first = asked_of(&bring_into_line(&store, &document));
+    let (_, id, _, _) = first[0].clone();
+    // A hold on the wait: its hold, by the question's id, and the moves
+    // without a hold; the question is not asked again.
+    waiting_hold(&mut document, "on the person's desk", None);
+    let held = bring_into_line(&store, &document);
+    assert!(
+        matches!(
+            held.as_slice(),
+            [Event::QuestionHeld(hold), Event::QuestionMovesChanged(_)]
+                if hold.question.0 == id && hold.words == "on the person's desk"
+                    && hold.by.as_deref() == Some("member-7f3a")
+        ),
+        "{held:?}"
+    );
+    assert_eq!(
+        changed_of(&held),
+        vec![(id.clone(), words(&["retry", "drop"]))]
+    );
+    assert_eq!(bring_into_line(&store, &document), vec![]);
+    let place = store.place(ONE).expect("the store").expect("the place");
+    assert_eq!(
+        place.questions[0]
+            .hold
+            .as_ref()
+            .map(|hold| hold.words.as_str()),
+        Some("on the person's desk")
+    );
 }
 
 #[test]

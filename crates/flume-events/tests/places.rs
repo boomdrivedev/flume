@@ -42,6 +42,14 @@ fn answered(id: &str, words: &str, by: Option<&str>) -> Event {
     )
 }
 
+/// `QuestionHeld` of the place's question `id`, with `words`, at `at`.
+fn held_on(id: &str, words: &str, at: &str) -> Event {
+    event(
+        "v1.QuestionHeld",
+        json!({ "question": id, "words": words, "by": "member-7f3a", "at": at }),
+    )
+}
+
 /// `QuestionMovesChanged` of the place's question `id`, taking `moves`.
 fn moves_changed(id: &str, moves: &[&str]) -> Event {
     event(
@@ -673,21 +681,43 @@ fn each_later_act_on_a_question_is_its_own_event() {
     );
     let held = Places::of([&launch, &first]).places();
 
-    // An answer and a change of the moves, by the question's id, pass.
+    // A hold, an answer and a change of the moves, by the question's id,
+    // pass.
     let later = [
+        held_on(QUESTION, "on the person's desk", "2026-11-30T09:24:00Z"),
         answered(QUESTION, "local", Some("member-7f3a")),
         moves_changed(QUESTION, &[]),
     ];
     assert_eq!(Places::admit(&later, &held), Ok(later.to_vec()));
 
-    // Then an answer again, with other words, and the same moves again,
-    // are repeats.
-    let done = Places::of([&launch, &first, &later[0], &later[1]]).places();
+    // Then the same hold, an answer again with other words, and the same
+    // moves again, are repeats; a later hold replaces the first.
+    let done = Places::of([&launch, &first, &later[0], &later[1], &later[2]]).places();
     let again = [
+        held_on(QUESTION, "on the person's desk", "2026-11-30T09:24:00Z"),
         answered(QUESTION, "elsewhere", None),
         moves_changed(QUESTION, &[]),
     ];
     assert_eq!(Places::admit(&again, &done), Ok(vec![]));
+    let replaced = held_on(QUESTION, "on the planner's desk", "2026-11-30T09:26:00Z");
+    assert_eq!(
+        Places::admit(std::slice::from_ref(&replaced), &done),
+        Ok(vec![replaced.clone()])
+    );
+    let mut places = Places::of([&launch, &first, &later[0]]);
+    places.apply(&replaced);
+    let hold = the_place(&places).questions[0]
+        .hold
+        .clone()
+        .expect("its hold");
+    assert_eq!(
+        (hold.words.as_str(), hold.by.as_deref(), hold.at.as_str()),
+        (
+            "on the planner's desk",
+            Some("member-7f3a"),
+            "2026-11-30T09:26:00Z"
+        )
+    );
     assert_eq!(
         done[0].questions[0]
             .answer
@@ -696,9 +726,10 @@ fn each_later_act_on_a_question_is_its_own_event() {
         Some("local")
     );
 
-    // An answer or a change of the moves of a question not asked is
-    // refused, naming the question.
+    // A hold, an answer or a change of the moves of a question not asked
+    // is refused, naming the question.
     for unasked in [
+        held_on(OTHER_QUESTION, "later", "2026-11-30T09:24:00Z"),
         answered(OTHER_QUESTION, "local", None),
         moves_changed(OTHER_QUESTION, &["drop"]),
     ] {
@@ -708,6 +739,11 @@ fn each_later_act_on_a_question_is_its_own_event() {
 
     // A batch's own question takes its later events.
     let unasked = Places::of([&launch]).places();
-    let batch = [first.clone(), later[0].clone(), later[1].clone()];
+    let batch = [
+        first.clone(),
+        later[0].clone(),
+        later[1].clone(),
+        later[2].clone(),
+    ];
     assert_eq!(Places::admit(&batch, &unasked), Ok(batch.to_vec()));
 }

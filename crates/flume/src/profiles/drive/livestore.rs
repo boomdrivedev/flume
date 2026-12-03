@@ -19,8 +19,9 @@
 //! (every-act-of-flume-is-safe-to-repeat).
 
 use flume_seams::{
-    AnswerFacts, DriveStore, EndedFacts, Event, LaunchFacts, LeaseFacts, MoveAnswerFacts,
-    MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts, StageFacts,
+    AnswerFacts, DriveStore, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
+    MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts,
+    StageFacts,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput, Store};
@@ -215,7 +216,7 @@ fn stage_ends_table() -> Table {
 
 /// Each question of a place, by its key, with its id, unique, its stage,
 /// words and addressee as it was asked, its time, its moves now as JSON
-/// text, and the answer flume took
+/// text, the last hold put on it, and the answer flume took
 /// (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
 fn questions_table() -> Table {
     Table::new("questions")
@@ -227,6 +228,9 @@ fn questions_table() -> Table {
         .column(Column::text("addressee").nullable())
         .column(Column::text("asked_at"))
         .column(Column::text("moves"))
+        .column(Column::text("hold_words").nullable())
+        .column(Column::text("hold_by").nullable())
+        .column(Column::text("hold_at").nullable())
         .column(Column::text("answer_words").nullable())
         .column(Column::text("answer_by").nullable())
         .column(Column::text("answer_at").nullable())
@@ -447,6 +451,21 @@ pub fn schema() -> Arc<Schema> {
             Ok(vec![statement(
                 r#"update "questions" set "answer_words" = ?, "answer_by" = ?, "answer_at" = ?
                    where "id" = ? and "place" = ? and "answer_at" is null"#,
+                vec![
+                    text(&e.words),
+                    maybe(e.by.as_deref()),
+                    text(&e.at),
+                    text(&e.question),
+                    text(&e.place),
+                ],
+            )])
+        })
+        // A hold on a question sets its row's hold, by the question's id,
+        // in place of any before.
+        .materialize::<v1::QuestionHeld, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"update "questions" set "hold_words" = ?, "hold_by" = ?, "hold_at" = ?
+                   where "id" = ? and "place" = ?"#,
                 vec![
                     text(&e.words),
                     maybe(e.by.as_deref()),
@@ -718,6 +737,14 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
                 }),
                 _ => None,
             };
+            let hold = match (field(question, "hold_words"), field(question, "hold_at")) {
+                (Some(words), Some(at)) => Some(HoldFacts {
+                    words,
+                    by: field(question, "hold_by"),
+                    at,
+                }),
+                _ => None,
+            };
             let moves = needed(question, "moves")?;
             let moves = serde_json::from_str(&moves).map_err(|error| {
                 format!("flume's store holds a question whose moves, {moves}, are no list: {error}")
@@ -730,6 +757,7 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
                 addressee: field(question, "addressee"),
                 asked_at: needed(question, "asked_at")?,
                 moves,
+                hold,
                 answer,
             })
         })

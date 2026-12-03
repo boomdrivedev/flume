@@ -8,6 +8,7 @@
 //! cites the clauses of the waits it holds.
 
 use super::caller_waits::stall_and_settle;
+use super::drive_store::{agreeing, facts_of_status};
 use super::settling::{fix_begun, write_change};
 use super::world::{launch, launched, World};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -169,6 +170,21 @@ fn question(world: &World, id: &PlaceId, key: &str) -> Result<QuestionFacts, Str
         .into_iter()
         .find(|question| question.key.starts_with(key))
         .ok_or_else(|| format!("the store holds no question {key}"))
+}
+
+/// Status and the store hold the place `id` alike, as the drive store's
+/// agreement reads them.
+fn agreeing_with_status(world: &World, id: &PlaceId) -> Outcome {
+    let place = store_id(world, id)?;
+    let status = world.status(id)?;
+    let status = facts_of_status(&status).ok_or("status gives the place no store id")?;
+    let stored = stored(world, id)?;
+    ensure_eq!(
+        agreeing(&stored),
+        agreeing(&status),
+        format!("the store's place {place} and status's")
+    );
+    Ok(())
 }
 
 /// A member's move `made` with `words` on the question `asked` of the
@@ -502,6 +518,7 @@ fn a_place_this_host_does_not_hold(_: &()) -> Outcome {
         addressee: None,
         asked_at: "2026-11-30T09:20:00Z".into(),
         moves: words(&["retry", "hold", "drop"]),
+        hold: None,
         answer: None,
     };
     elsewhere.questions = vec![asked.clone()];
@@ -616,10 +633,27 @@ fn a_members_hold(_: &()) -> Outcome {
         .find(|hold| hold.on == HoldOn::Waiting)
         .ok_or("no hold on the waiting move")?;
     ensure_eq!(
-        hold.words.as_deref(),
-        Some("on the person's desk"),
-        "the hold's words"
+        (hold.words.as_deref(), hold.by.as_deref()),
+        (Some("on the person's desk"), Some(MEMBER)),
+        "the hold's words and who held it"
     );
+    // The store's question holds the hold, with who held it, and takes no
+    // hold while it stands; status and the store agree.
+    let asked = question(&world, &id, "wait/lost/code/")?;
+    ensure_eq!(
+        (
+            asked.hold.as_ref().map(|hold| hold.words.as_str()),
+            asked.hold.as_ref().and_then(|hold| hold.by.as_deref()),
+            asked.moves,
+        ),
+        (
+            Some("on the person's desk"),
+            Some(MEMBER),
+            vec!["retry".to_string(), "drop".to_string()]
+        ),
+        "the store's question of the held wait"
+    );
+    agreeing_with_status(&world, &id)?;
     stall_and_settle(&world, &id);
     ensure!(!world.status(&id)?.stalled, "the held place stalled");
     Ok(())

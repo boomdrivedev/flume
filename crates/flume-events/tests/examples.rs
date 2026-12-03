@@ -89,6 +89,7 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "QuestionAnswered",
             holds::<v1::QuestionAnswered>("QuestionAnswered"),
         ),
+        ("QuestionHeld", holds::<v1::QuestionHeld>("QuestionHeld")),
         (
             "QuestionMovesChanged",
             holds::<v1::QuestionMovesChanged>("QuestionMovesChanged"),
@@ -314,10 +315,13 @@ fn a_later_event_of_a_question_names_it_by_its_id() {
     let mut facts = ["place", "lease", "question", "words", "by", "at"];
     facts.sort_unstable();
     assert_eq!(required("QuestionAnswered"), facts);
+    let mut facts = ["place", "lease", "question", "words", "by", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionHeld"), facts);
     let mut facts = ["place", "lease", "question", "moves", "at"];
     facts.sort_unstable();
     assert_eq!(required("QuestionMovesChanged"), facts);
-    for name in ["QuestionAnswered", "QuestionMovesChanged"] {
+    for name in ["QuestionAnswered", "QuestionHeld", "QuestionMovesChanged"] {
         let examples = each_example_passes(name);
         // A question's key is no question's id.
         let mut keyed = examples[0].clone();
@@ -329,6 +333,13 @@ fn a_later_event_of_a_question_names_it_by_its_id() {
             again[field] = json!(null);
             assert!(!fails(name, &again).is_empty(), "{again}");
         }
+    }
+    // A hold holds words.
+    let held = &each_example_passes("QuestionHeld")[0];
+    for words in [json!(""), json!(null), json!("w".repeat(8001))] {
+        let mut wordless = held.clone();
+        wordless["words"] = words;
+        assert!(!fails("QuestionHeld", &wordless).is_empty(), "{wordless}");
     }
     let changed = &each_example_passes("QuestionMovesChanged")[0];
     let mut restart = changed.clone();

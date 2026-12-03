@@ -729,7 +729,9 @@ fn a_hold_put(_: &()) -> Outcome {
     let id = fix_begun(&world, "one")?;
     let trace = trace_of(&world, &id)?;
     let words = format!("until the {PHRASE} is signed off");
-    let answer = world.engine.hold(&id, HoldOn::Submission, &words, None);
+    let answer = world
+        .engine
+        .hold(&id, HoldOn::Submission, &words, None, None);
     ensure!(answer.refusal().is_none(), "the hold: {answer:?}");
     let held = records(&world, "hold");
     ensure_eq!(held.len(), 1, "the hold's records");

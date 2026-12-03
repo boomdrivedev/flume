@@ -469,9 +469,17 @@ impl Engine {
     /// bound and since when, the place is not stalled while it holds, and
     /// the move made, a retry or a drop ends it; refused on a place that
     /// waits on no move of its caller's. A bound is the waiting move's
-    /// alone (47, 49, 52, 130; core.24).
-    pub fn hold(&self, place: &PlaceId, on: HoldOn, words: &str, bound: Option<Seconds>) -> Answer {
-        self.hold_made(place, on, words, bound, None)
+    /// alone. The hold records who put it, `by`
+    /// (47, 49, 52, 130; core.24).
+    pub fn hold(
+        &self,
+        place: &PlaceId,
+        on: HoldOn,
+        words: &str,
+        bound: Option<Seconds>,
+        by: Option<&str>,
+    ) -> Answer {
+        self.hold_made(place, on, words, bound, by, None)
     }
 
     /// A hold, as [`Engine::hold`] puts one, that runs the member's move
@@ -483,6 +491,7 @@ impl Engine {
         on: HoldOn,
         words: &str,
         bound: Option<Seconds>,
+        by: Option<&str>,
         made: Option<&str>,
     ) -> Answer {
         self.settle_attended();
@@ -493,7 +502,7 @@ impl Engine {
             }
             if on == HoldOn::Waiting {
                 let on_branch = self.on_branch_count(held);
-                let step = hold_waiting(held, on_branch, place, words, bound, now);
+                let step = hold_waiting(held, on_branch, place, (words, by), bound, now);
                 if matches!(step, Step::Write(None)) {
                     record_move(held, made);
                 }
@@ -591,6 +600,7 @@ impl Engine {
                 since: now,
                 bound: None,
                 lapsed: None,
+                by: by.map(str::to_string),
             });
             record_move(held, made);
             Step::Write(None)
@@ -1527,15 +1537,15 @@ fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
     }
 }
 
-/// Holds the move the place waits on its caller for with `words`, for
-/// `bound` where given, in place of any hold on it before, lapsed or not,
-/// the place no longer stalled; refused, naming the place, where it waits
-/// on no move of its caller's (130).
+/// Holds the move the place waits on its caller for with `words`, put by
+/// `by`, for `bound` where given, in place of any hold on it before, lapsed
+/// or not, the place no longer stalled; refused, naming the place, where it
+/// waits on no move of its caller's (130).
 fn hold_waiting(
     held: &mut HeldState,
     on_branch: Option<usize>,
     place: &PlaceId,
-    words: &str,
+    (words, by): (&str, Option<&str>),
     bound: Option<Seconds>,
     now: Seconds,
 ) -> Step<Option<String>> {
@@ -1552,6 +1562,7 @@ fn hold_waiting(
         since: now,
         bound,
         lapsed: None,
+        by: by.map(str::to_string),
     });
     if let Some(waiting) = &mut held.waiting {
         waiting.stalled = false;

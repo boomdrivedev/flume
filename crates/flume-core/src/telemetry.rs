@@ -1203,6 +1203,7 @@ pub(crate) mod tests {
             since: 600,
             bound: None,
             lapsed: None,
+            by: None,
         });
         let signals = write(Some(&lost), &mut held_on, 600, &mut ids);
         assert_eq!(named(&signals), ["hold"]);
@@ -1340,6 +1341,7 @@ pub(crate) mod tests {
             since: 200,
             bound: None,
             lapsed: None,
+            by: None,
         });
         steps.push(short);
         let mut dropped = steps.last().unwrap().clone();
@@ -1625,6 +1627,7 @@ pub(crate) mod tests {
                 since: 1,
                 bound: None,
                 lapsed: None,
+                by: None,
             });
             Step::Write(())
         });

@@ -40,6 +40,7 @@ files! {
         "PlaceLaunched.schema.json",
         "QuestionAnswered.schema.json",
         "QuestionAsked.schema.json",
+        "QuestionHeld.schema.json",
         "QuestionMovesChanged.schema.json",
         "StageEnded.schema.json",
         "StageStarted.schema.json",

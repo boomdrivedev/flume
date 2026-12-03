@@ -356,6 +356,27 @@ pub struct QuestionAsked {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
 }
+///A hold on a question that the place waits on, by the question's id: its words, who held it and when. A later hold on the question replaces it.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.QuestionHeld")]
+#[serde(deny_unknown_fields)]
+pub struct QuestionHeld {
+    pub at: Time,
+    ///Who held it: the member whose move held it, or the recipient that flume hold acted as; null where flume read none.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub by: ::std::option::Option<::std::string::String>,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub question: QuestionId,
+    ///What the hold waits for, in the words of who held it.
+    pub words: ::std::string::String,
+}
 ///A question's id: a UUID version 7, hyphenated and in lower case, of the time flume first read the question, which flume makes when it first asks the question and keeps for it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
