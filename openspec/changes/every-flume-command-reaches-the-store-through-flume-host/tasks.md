@@ -27,7 +27,7 @@
 - [x] 5.2 `crates/flume/tests/telemetry.rs` serves flume host through the helper before its `Host`'s first command. Check: `devenv shell -- cargo test -p flume --test telemetry`.
 - [x] 5.3 `crates/flume/tests/profiles/hooks_claude.rs` serves flume host through the helper before its `Host`'s first command, but in `with_no_flume_host_the_stop_leaves_no_process`. Check: `devenv shell -- cargo test -p flume --test profiles hooks_claude`.
 - [x] 5.4 `Walk` in `crates/flume/tests/profiles/tools/walk.rs` serves flume host through the helper before its first command, shared by the tests that share its host. `a_fixs_store_agrees_with_status_as_it_lands` still holds the store and status alike after each step. Check: `devenv shell -- cargo test -p flume --features tools --test tools a_fixs_store_agrees_with_status_as_it_lands`.
-- [ ] 5.5 `resident_under` in `crates/flume/tests/profiles/tools/terminal_herdr.rs` serves flume host under herdr's environment through the helper. Check: `devenv shell -- cargo test -p flume --features tools --test tools a_startups_setup_is_given_by_status_while_its_server_runs`.
+- [x] 5.5 `resident_under` in `crates/flume/tests/profiles/tools/terminal_herdr.rs` serves flume host under herdr's environment through the helper. Check: `devenv shell -- cargo test -p flume --features tools --test tools a_startups_setup_is_given_by_status_while_its_server_runs`.
 
 ## 6. Each command reaches flume host
 
