@@ -36,4 +36,4 @@
 
 ## 7. The site
 
-- [ ] 7.1 `site/src/content/docs/reference/commands.md` says that a command that builds the core reaches flume host first and is refused where none answers, that a hook then acts on nothing and exits 0, that flume host's socket takes `read` and no `store`, and that flume host's lock holds its process id. `site/src/content/docs/reference/state.md` says that flume host opens the store through weir-resident in `stores/flume_local/`. Check: `devenv shell -- prose`.
+- [x] 7.1 `site/src/content/docs/reference/commands.md` says that a command that builds the core reaches flume host first and is refused where none answers, that a hook then acts on nothing and exits 0, that flume host's socket takes `read` and no `store`, and that flume host's lock holds its process id. `site/src/content/docs/reference/state.md` says that flume host opens the store through weir-resident in `stores/flume_local/`. Check: `devenv shell -- prose`.

@@ -48,7 +48,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     tabs/<digest>.json              a place's tab
     workspaces/<digest>.json        a repository and base's workspace
     sessions/<digest>.json          a recipient's pane, found by its name
-  stores/<store>/                   flume's store, which flume host alone opens: flume_local
+  stores/<store>/                   flume's store, which flume host alone opens through weir-resident: flume_local
     eventlog.db                     the store's events, kept by LiveStore's leader
     state<hash>.db                  the tables the events make: places, stages, questions, ends, offers, leases and controls
     leader.lock                     held while flume host has the store open
@@ -56,7 +56,11 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
 ```
 
 `stores/` holds flume's store, `flume_local`, its events in the order
-flume made them and the places they make. flume
+flume made them and the places they make. flume host opens it through
+weir-resident in `stores/flume_local/`, as each tool of the family
+opens its store for a drive. weir-resident keeps its folder, its
+leader's lock and its client id. It lets the lock go only once LiveStore
+lets the store's files go. flume
 host brings it into line with each place's held state, which stays the
 one record flume reads, so a person and a test can hold `flume store`
 against `flume status`. The store has no sync backend, and nothing of
