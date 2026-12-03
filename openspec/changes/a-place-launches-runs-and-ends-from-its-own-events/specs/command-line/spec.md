@@ -1,25 +1,13 @@
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: flume host answers a read ask
+### Requirement: flume host answers a read of one place
 
-flume host's socket SHALL take `{"ask":"read"}`, bring the store into line, answer one `{"document": {"store": <id>, "places": [...]}}` line with the store's id and its places, and close the connection. Where its store is not open, it SHALL answer one `error` line naming why, and SHALL still answer status (`reads-go-through-the-resident`, `flume-host-serves-status-and-its-subscription-on-its-socket`). A read that names a place SHALL answer that place's facts alone, read from the store's tables with no run of the lead first.
-
-#### Scenario: A read
-
-- **WHEN** the unit test `a_read_gives_the_stores_document` asks `read` of flume host's socket, served in the kit over a store that holds one place
-- **THEN** it reads one document line with the store's id and that place, and the connection closes
-
-#### Scenario: A store that is not open
-
-- **WHEN** flume host runs while another process holds its store's folder, and `flume store --json` is asked
-- **THEN** the answer is a refusal naming the store's folder, and status still answers
+flume host's socket SHALL take `{"ask":"read","place":<id>}` and answer one `{"place": <facts>|null}` line with that place's facts alone, or none where the store does not hold it, read from the store's tables with no run of the lead first, and close the connection. Where its store is not open, it SHALL answer one `error` line naming why (`reads-go-through-the-resident`).
 
 #### Scenario: A read of one place
 
 - **WHEN** the unit test `a_read_of_a_place_gives_its_facts_alone` asks `read` naming a place of flume host's socket, served in the kit over a store that holds two places, and then names an id the store does not hold
 - **THEN** the first answer holds that place alone, the second holds none, and the lead ran no run for either
-
-## ADDED Requirements
 
 ### Requirement: flume host answers a commit ask
 
