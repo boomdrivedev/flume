@@ -808,11 +808,13 @@ pub(crate) mod tests {
     }
 
     /// A key store in memory that a store's sync can hold: each key kept
-    /// under its name's account, and a count of its reads.
+    /// under its name's account, a count of its reads, and the account of
+    /// each name read.
     #[derive(Default)]
     pub(crate) struct MemoryKeys {
         keys: std::sync::Mutex<BTreeMap<String, HostKey>>,
         pub(crate) reads: std::sync::atomic::AtomicUsize,
+        pub(crate) named: std::sync::Mutex<Vec<String>>,
     }
 
     impl KeyStore for MemoryKeys {
@@ -826,6 +828,10 @@ pub(crate) mod tests {
 
         fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
             self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.named
+                .lock()
+                .expect("the names")
+                .push(name.account().to_string());
             Ok(self
                 .keys
                 .lock()

@@ -2157,6 +2157,103 @@ mod tests {
         });
     }
 
+    /// drive-stores' "Two drives end to end": flume host served in the kit
+    /// with a scratch accounts folder whose `host.toml` names `drv-a` and a
+    /// key store in memory, one place launched through a core over its
+    /// socket naming `drv-a` and one naming none, then flume host stopped:
+    /// each store's folder holds its own place alone, and `drv-a`'s synced
+    /// through that file, its sync asking the key the file names.
+    #[test]
+    fn two_drives_places_go_to_their_own_stores() {
+        use flume_conformance::engine::world::{launch, World};
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            let keys = Arc::new(crate::host::attach::tests::MemoryKeys::default());
+            let accounts = crate::host::attach::Accounts {
+                keys: keys.clone(),
+                ..accounts_in(kit.state())
+            };
+            attach_drives(&accounts, &["drv-a"]);
+            let file = crate::host::attach::account_file(&accounts.folder, "acct-1")
+                .expect("the account's file");
+            let world = Arc::new(World::new());
+            world.host.set_attached_drives(&["drv-a"]);
+            let socket = kit.state().join("host.sock");
+            let tasks = kit.tasks().scope();
+            serves(
+                world_cores(&world),
+                Driven::default(),
+                3600,
+                kit.state(),
+                &socket,
+                accounts,
+                &tasks,
+                quiet(),
+            )
+            .await
+            .expect("flume host serves");
+            // Two launches through a core over flume host's socket, as a
+            // command of flume's makes them.
+            let launching = world.clone();
+            let traces = kit
+                .tasks()
+                .core(move || {
+                    let core = launching
+                        .engine()
+                        .with_drives(Arc::new(crate::served::SocketDrives::new(Ok(socket))));
+                    let mut traces = vec![];
+                    for (name, drive) in [("one", Some("drv-a")), ("two", None)] {
+                        let named = flume_seams::Launch {
+                            drive: drive.map(str::to_string),
+                            ..launch("fix", name, Some("x"))
+                        };
+                        let answer = core.launch(&named);
+                        assert!(answer.refusal().is_none(), "{answer:?}");
+                        let trace = launching
+                            .held(&World::id("fix", name))
+                            .and_then(|held| held.trace)
+                            .expect("its trace")
+                            .trace;
+                        traces.push(trace);
+                    }
+                    traces
+                })
+                .await;
+            tasks.stop().await;
+            let log = |drive: &str| {
+                std::fs::read(
+                    kit.state()
+                        .join(format!("stores/flume_{drive}"))
+                        .join("eventlog.db"),
+                )
+                .expect("the store's event log")
+            };
+            let holds =
+                |log: &[u8], trace: &str| memchr::memmem::find(log, trace.as_bytes()).is_some();
+            let (attached, local) = (log("drv-a"), log("local"));
+            assert!(holds(&attached, &traces[0]), "drv-a's store lacks fix--one");
+            assert!(
+                !holds(&attached, &traces[1]),
+                "drv-a's store holds fix--two"
+            );
+            assert!(holds(&local, &traces[1]), "local's store lacks fix--two");
+            assert!(!holds(&local, &traces[0]), "local's store holds fix--one");
+            // drv-a's store synced with the cloud at the file's origin: its
+            // sync asked the key that the file's path names, which the key
+            // store holds none of, so nothing left the host.
+            let name = weir_attach::KeyName::of(&file).expect("the file's key's name");
+            assert!(
+                keys.named
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|named| named == name.account()),
+                "drv-a's sync asked no key of {}",
+                file.display()
+            );
+        });
+    }
+
     /// A drive store that gives, among its moves with no answer, a move of
     /// a place it holds no launch of, as a store whose fold lost the place
     /// would.
