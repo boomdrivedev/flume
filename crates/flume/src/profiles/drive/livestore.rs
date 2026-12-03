@@ -25,7 +25,7 @@ use flume_seams::{
 use livestore::Store;
 use livestore_schema::{Column, MaterializeError, Schema, SqlStatement, SqlValue, Table};
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 use weir_resident::store::OpenStore;
@@ -464,6 +464,21 @@ fn place_of_run(store: &Store, run_id: &str) -> Result<Option<String>, String> {
 /// The stages of the place `place` with their runs, in order of their
 /// names, each run with its ends, in order of their numbers.
 fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, String> {
+    // Every end of the place's runs in one query, by its run's id.
+    let mut ends: BTreeMap<String, Vec<RunEndFacts>> = BTreeMap::new();
+    for end in rows(
+        store,
+        r#"select "stage_ends".* from "stage_ends" join "stage_starts" on "stage_starts"."run_id" = "stage_ends"."run_id" where "stage_starts"."place" = ? order by "stage_ends"."run_id", "stage_ends"."end""#,
+        place,
+    )? {
+        ends.entry(needed(&end, "run_id")?)
+            .or_default()
+            .push(RunEndFacts {
+                end: whole(&end, "end").unwrap_or_default(),
+                outcome: needed(&end, "outcome")?,
+                ended_at: needed(&end, "ended_at")?,
+            });
+    }
     let mut stages: Vec<StageFacts> = vec![];
     for row in rows(
         store,
@@ -471,20 +486,7 @@ fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, Strin
         place,
     )? {
         let run_id = needed(&row, "run_id")?;
-        let ends = rows(
-            store,
-            r#"select * from "stage_ends" where "run_id" = ? order by "end""#,
-            &[text(&run_id)],
-        )?
-        .iter()
-        .map(|end| {
-            Ok(RunEndFacts {
-                end: whole(end, "end").unwrap_or_default(),
-                outcome: needed(end, "outcome")?,
-                ended_at: needed(end, "ended_at")?,
-            })
-        })
-        .collect::<Result<_, String>>()?;
+        let ends = ends.remove(&run_id).unwrap_or_default();
         let run = RunFacts {
             run_id,
             run: whole(&row, "run").unwrap_or_default(),
