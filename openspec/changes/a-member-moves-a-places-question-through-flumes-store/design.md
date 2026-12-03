@@ -243,7 +243,7 @@ The schema, the fold and the guard are units of `flume-events`. The questions of
 
 | Claim | Version | What it is |
 |---|---|---|
-| `each-wait-of-a-place-on-its-caller-is-one-question` | `1c9e002179b7` | New decision, binding flume: each move a place waits on its caller for is one question, a stall and a lost agent among them, keyed and named once, and a hold on the wait is its question's hold. |
+| `each-wait-of-a-place-on-its-caller-is-one-question` | `3663c02081dd` | New version, binding flume: each move a place waits on its caller for is one question, a stall and a lost agent among them, keyed and named once, and a hold on the wait is its question's hold; its new words and its hold's end are events of their own. |
 | `flume-host-does-a-members-move-once-while-its-question-takes-it` | `2afbcabbd4da` | New version, binding flume: flume host does a member's move once, through the act its own command runs, which claims it in its own write only while its question takes it and takes it in its first change of the place, and answers it once, done only where the act changed the place, after a restart too. |
 | `flumes-events-name-the-permissions-a-host-a-planner-and-an-operator-hold` | `a0309a1d1f29` | New version, binding boomdrive-cloud and flume: a member's move needs `boomdrive.rail.answer`, and each event flume host commits, a question's later acts among them, `boomdrive.host.report`, with the cloud's names of each permission. |
 
