@@ -723,11 +723,6 @@ store refuses is one line on flume host's standard error, naming the
 place; the run goes on with the next place, and the next run tries
 again.
 
-While it runs, flume host holds `host.lock` in flume's state folder,
-and the lock holds flume host's process id, so a stop can name its
-process by the state folder alone. A second `flume host` on the host is
-refused while the first holds the lock.
-
 ### `flume host attach`
 
 ```sh
