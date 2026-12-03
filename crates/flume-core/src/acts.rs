@@ -1556,7 +1556,9 @@ fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
 /// Holds the move the place waits on its caller for with `words`, put by
 /// `by`, for `bound` where given, in place of any hold on it before, lapsed
 /// or not, the place no longer stalled; refused, naming the place, where it
-/// waits on no move of its caller's (130).
+/// waits on no move of its caller's, and naming the bound, where its words
+/// hold more characters than a question's hold holds in flume's store
+/// (130; each-wait-of-a-place-on-its-caller-is-one-question).
 fn hold_waiting(
     held: &mut HeldState,
     on_branch: Option<usize>,
@@ -1565,6 +1567,13 @@ fn hold_waiting(
     bound: Option<Seconds>,
     now: Seconds,
 ) -> Step<Option<String>> {
+    let count = words.chars().count();
+    if count > crate::drive::WORDS {
+        return Step::Keep(Some(format!(
+            "a hold's words hold at most {} characters, and these hold {count}",
+            crate::drive::WORDS
+        )));
+    }
     if waiting_on(held, on_branch).is_none() {
         return Step::Keep(Some(format!(
             "the place {place} waits on no move of its caller's"

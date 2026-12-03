@@ -93,6 +93,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_members_hold,
         },
         Scenario {
+            name: "question moves: flume hold on the waiting move with words of more than 8,000 characters is refused, naming the bound, and one of 8,000 reaches the store's question whole",
+            cites: &["47", "130"],
+            run: a_holds_words_bounded,
+        },
+        Scenario {
             name: "question moves: a member's drop ends the place dropped in the store, and is answered done",
             cites: &["52", "63"],
             run: a_members_drop,
@@ -677,6 +682,39 @@ fn a_members_hold(_: &()) -> Outcome {
     stall_and_settle(&world, &id);
     ensure!(!world.status(&id)?.stalled, "the held place stalled");
     Ok(())
+}
+
+fn a_holds_words_bounded(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_lost(&world, "one")?;
+    let long = "w".repeat(8001);
+    let refused = world
+        .engine
+        .hold(&id, HoldOn::Waiting, &long, None, Some("east/ops"));
+    let refusal = refused.refusal().ok_or("the long hold was taken")?;
+    ensure!(
+        refusal.contains("8000") && refusal.contains("8001"),
+        "the refusal: {refusal}"
+    );
+    ensure!(
+        world
+            .held(&id)
+            .is_some_and(|held| held.holds.iter().all(|hold| hold.on != HoldOn::Waiting)),
+        "a hold stands on the waiting move"
+    );
+    let whole = "w".repeat(8000);
+    let taken = world
+        .engine
+        .hold(&id, HoldOn::Waiting, &whole, None, Some("east/ops"));
+    ensure!(taken.refusal().is_none(), "flume hold: {taken:?}");
+    keep(&world)?;
+    let asked = question(&world, &id, "wait/lost/code/")?;
+    ensure_eq!(
+        asked.hold.map(|hold| hold.words),
+        Some(whole),
+        "the store's hold of the question"
+    );
+    agreeing_with_status(&world, &id)
 }
 
 fn a_members_drop(_: &()) -> Outcome {

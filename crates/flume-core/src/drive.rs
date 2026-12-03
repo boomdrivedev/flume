@@ -236,8 +236,9 @@ pub fn decision_questions(
     questions
 }
 
-/// The most characters a question's words hold, as the schema allows.
-const WORDS: usize = 8000;
+/// The most characters a question's words and a hold's words hold, as the
+/// schema allows.
+pub(crate) const WORDS: usize = 8000;
 
 /// A wait's reason as status's JSON writes it: `lost`, `on_hold` and the
 /// rest.

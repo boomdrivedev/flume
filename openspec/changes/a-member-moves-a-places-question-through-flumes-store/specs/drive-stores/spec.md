@@ -66,12 +66,17 @@ A wait's key SHALL be its reason as status writes it, its stage or `submission`,
 
 ### Requirement: A hold on a wait is its question's hold
 
-A hold on the move a place waits on SHALL be the hold of that move's question in the store, `QuestionHeld`, with its words and who held it: the member whose move held it, or the recipient that `flume hold --waiting` acted as. A later hold SHALL replace it. Status and the store SHALL agree on it.
+A hold on the move a place waits on SHALL be the hold of that move's question in the store, `QuestionHeld`, with its words and who held it: the member whose move held it, or the recipient that `flume hold --waiting` acted as. A later hold SHALL replace it. Status and the store SHALL agree on it. A hold on the waiting move whose words hold more than 8,000 characters SHALL be refused, naming the bound.
 
 #### Scenario: A hold flume hold puts on a wait
 
 - **WHEN** the drive store scenario holds a fix's lost code stage's wait by `flume hold --waiting` with words as `east/ops`, the core brings the store into line, and the hold's bound then passes
 - **THEN** the lead commits `QuestionHeld` and `QuestionMovesChanged`, the store's question holds the hold's words and `east/ops`, keeps its own words `lost`, and takes `retry` and `drop`; once the hold lapsed it takes `retry`, `hold` and `drop` again and keeps the hold's words; and status and the store agree at each step
+
+#### Scenario: A hold's words over the bound
+
+- **WHEN** `flume hold --waiting` holds a fix's lost code stage's wait with words of 8,001 characters, and then with words of 8,000
+- **THEN** the first is refused, naming the bound, and puts no hold; the second is taken, and the store's question holds its words whole
 
 ### Requirement: A question's id is made once and kept
 
