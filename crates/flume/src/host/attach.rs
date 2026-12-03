@@ -308,6 +308,18 @@ impl Attach<'_> {
     }
 }
 
+/// The host's id as its `host.toml` names it, the first account's in the
+/// order of the accounts' ids; none on a host that is not attached, or
+/// whose attachments cannot be read.
+pub fn host_id() -> Option<String> {
+    let accounts = accounts().ok()?;
+    held(&accounts)
+        .ok()?
+        .into_iter()
+        .next()
+        .map(|held| held.attachment.host_id)
+}
+
 /// Each account's attachment under `accounts`, in the order of the
 /// accounts' ids. A `host.toml` that a person wrote, or one of the
 /// attach's that does not read, is refused, naming it.
