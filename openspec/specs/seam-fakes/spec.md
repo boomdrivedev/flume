@@ -524,3 +524,17 @@ The fake drive store SHALL hold each event of a commit to its version's JSON Sch
 
 - **WHEN** a test commits to the fake drive store a `PlaceLaunched` and then a `StageStarted` whose place is `abc`
 - **THEN** the fake refuses the commit, naming `v1.StageStarted` and `/place`, and takes neither event
+
+### Requirement: The fake stores keep each drive's events apart
+
+The fakes SHALL give a fake drive store for each drive a test opens, each one the fake drive store, which keeps its own events and holds each to its schema. The fake for `local` SHALL be open in every world. The fake host SHALL script the drives its attachments name, none unless a test sets them.
+
+#### Scenario: Two drives' fakes
+
+- **WHEN** a test opens the fake store of `drv-a` beside that of `local`, and commits a place's `PlaceLaunched` to each under two ids
+- **THEN** each fake gives its own place alone, and its commits hold its own event alone
+
+#### Scenario: A world's stores
+
+- **WHEN** a test builds the conformance suite's world and opens no store
+- **THEN** the core reads one drive, `local`, and the fake host names no attached drive
