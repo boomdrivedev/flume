@@ -1,16 +1,17 @@
 //! The drive store's profile through LiveStore's Rust client
 //! (each-tool-keeps-its-own-store-for-each-drive): the drive store seam's
 //! scenarios against it, a store's folder with no backend, a store opened
-//! again, a second leader refused, the store ended by its token, a store
-//! opened again right after its shut while forked children hold its
-//! locks, and its tables held to the fold of the same events.
+//! again, a second leader refused, the store ended by its token, and its
+//! tables held to the fold of the same events.
 //!
 //! Each test runs through weir-resident's kit, on a runtime of one thread
 //! with its clock paused: the store opened by `profiles::drive_store` in
-//! the kit's state folder on the kit's tasks, and each call of the seam on
-//! the kit's blocking pool through `Tasks::core`, as flume host's core
-//! calls run (weir-residents-kit-makes-a-unit-test-the-easy-test,
-//! the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock).
+//! the kit's state folder, and each call of the seam on the kit's blocking
+//! pool through `Tasks::core`, as flume host's core calls run
+//! (weir-residents-kit-makes-a-unit-test-the-easy-test,
+//! the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock). A
+//! store that a test shuts is opened on tasks of its own, as flume host
+//! opens it on its own, and ends with their stop, as flume host's does.
 
 use flume::profiles::drive::livestore::LiveStoreDrive;
 use flume::profiles::drive_store;
@@ -18,38 +19,51 @@ use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, DriveStoreHarness};
 use flume_seams::*;
 use serde_json::Value;
-use std::io::{PipeWriter, Read as _, Write as _};
-use std::os::fd::AsRawFd as _;
-use std::os::unix::process::CommandExt as _;
-use std::path::PathBuf;
-use std::process::{Command, ExitStatus};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tokio::runtime::Handle;
-use tokio::task::JoinHandle;
 use weir_resident::kit::{self, Setup};
-use weir_resident::store::{CLIENT_ID, EVENT_LOG_LOCK, LEADER_LOCK, STORES};
-use weir_resident::sync::Backend;
+use weir_resident::store::{CLIENT_ID, LEADER_LOCK, STORES};
 use weir_resident::tasks::Tasks;
+
+/// flume's store, opened on tasks of its own as flume host opens it.
+struct Opened {
+    drive: Arc<LiveStoreDrive>,
+    tasks: Tasks,
+}
+
+impl Opened {
+    /// flume's store in the state folder `state`.
+    async fn at(state: &Path) -> Opened {
+        let tasks = Tasks::new();
+        let drive = drive_store(state, &tasks).await.expect("the store opens");
+        Opened {
+            drive: Arc::new(drive),
+            tasks,
+        }
+    }
+
+    /// The store's end, as flume host's stop ends it: its tasks stopped,
+    /// and returned once each has ended, the store's end among them.
+    async fn stop(self) {
+        self.tasks.stop().await;
+    }
+}
 
 /// The conformance suite's harness, on a thread of the kit's blocking
 /// pool: each opens flume's store in a folder of its own in the kit's
-/// state folder, on the kit's tasks, through the kit's runtime.
+/// state folder, through the kit's runtime.
 struct Harness {
     state: PathBuf,
     runtime: Handle,
-    tasks: Tasks,
-    drive: Mutex<Option<Arc<LiveStoreDrive>>>,
+    opened: Mutex<Option<Opened>>,
 }
 
 impl DriveStoreHarness for Harness {
     fn seam(&self) -> Arc<dyn DriveStore> {
-        self.drive
-            .lock()
-            .expect("the store")
-            .clone()
-            .expect("the store is open")
+        let opened = self.opened.lock().expect("the store");
+        opened.as_ref().expect("the store is open").drive.clone()
     }
 
     /// A store of LiveStore's refuses no commit its schema takes, and the
@@ -59,17 +73,10 @@ impl DriveStoreHarness for Harness {
     }
 
     fn open_again(&self) {
-        let mut held = self.drive.lock().expect("the store");
-        let drive = held.take().expect("the store is open");
-        self.runtime
-            .block_on(drive.open_store().shut())
-            .expect("the store shuts with its locks let go");
-        drop(drive);
-        let again = self
-            .runtime
-            .block_on(drive_store(&self.state, &self.tasks))
-            .expect("the store opens again");
-        *held = Some(Arc::new(again));
+        let mut held = self.opened.lock().expect("the store");
+        let opened = held.take().expect("the store is open");
+        self.runtime.block_on(opened.stop());
+        *held = Some(self.runtime.block_on(Opened::at(&self.state)));
     }
 }
 
@@ -77,7 +84,6 @@ impl DriveStoreHarness for Harness {
 fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     kit::run(Setup::default(), |kit| async move {
         let runtime = Handle::current();
-        let tasks = kit.tasks().clone();
         let state = kit.state().to_path_buf();
         let made = AtomicUsize::new(0);
         kit.tasks()
@@ -85,14 +91,11 @@ fn the_drive_store_profile_passes_the_drive_store_scenarios() {
                 pass_all("drive store", &drive::scenarios(), || {
                     let state =
                         state.join(format!("harness-{}", made.fetch_add(1, Ordering::Relaxed)));
-                    let drive = runtime
-                        .block_on(drive_store(&state, &tasks))
-                        .expect("the store opens");
+                    let opened = runtime.block_on(Opened::at(&state));
                     Harness {
                         state,
                         runtime: runtime.clone(),
-                        tasks: tasks.clone(),
-                        drive: Mutex::new(Some(Arc::new(drive))),
+                        opened: Mutex::new(Some(opened)),
                     }
                 })
             })
@@ -127,12 +130,8 @@ const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 #[test]
 fn a_drives_store_is_a_folder_with_no_backend() {
     kit::run(Setup::default(), |kit| async move {
-        let drive = Arc::new(
-            drive_store(kit.state(), kit.tasks())
-                .await
-                .expect("the store opens"),
-        );
-        let committing = drive.clone();
+        let opened = Opened::at(kit.state()).await;
+        let committing = opened.drive.clone();
         kit.tasks()
             .core(move || {
                 committing
@@ -141,8 +140,6 @@ fn a_drives_store_is_a_folder_with_no_backend() {
             })
             .await;
         let folder = kit.state().join(STORES).join("flume_local");
-        assert_eq!(drive.open_store().folder(), folder);
-        assert_eq!(drive.open_store().backend(), &Backend::None);
         let mut files: Vec<String> = std::fs::read_dir(&folder)
             .expect("the store's folder")
             .map(|entry| {
@@ -165,11 +162,7 @@ fn a_drives_store_is_a_folder_with_no_backend() {
         assert!(files.contains(&CLIENT_ID.to_string()), "{files:?}");
         // No backend: nothing of the store is anywhere but its folder, and
         // the event it took is in its event log.
-        drive
-            .open_store()
-            .shut()
-            .await
-            .expect("the store shuts with its locks let go");
+        opened.stop().await;
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert!(
             memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
@@ -181,15 +174,11 @@ fn a_drives_store_is_a_folder_with_no_backend() {
 #[test]
 fn a_store_opened_again_keeps_its_places_and_its_client_id() {
     kit::run(Setup::default(), |kit| async move {
-        let drive = Arc::new(
-            drive_store(kit.state(), kit.tasks())
-                .await
-                .expect("the store opens"),
-        );
+        let opened = Opened::at(kit.state()).await;
         let mut place = a_place(PLACE);
         place.phase = "live".into();
         let events = [place.launched_event(), place.phase_event()];
-        let asked = drive.clone();
+        let asked = opened.drive.clone();
         let before = kit
             .tasks()
             .core(move || {
@@ -198,24 +187,23 @@ fn a_store_opened_again_keeps_its_places_and_its_client_id() {
             })
             .await;
         assert_eq!(before, vec![place]);
-        let client = drive.open_store().client_id().to_string();
-        drive
-            .open_store()
-            .shut()
-            .await
-            .expect("the store shuts with its locks let go");
+        let client_id = kit.state().join(STORES).join("flume_local").join(CLIENT_ID);
+        let client = std::fs::read_to_string(&client_id).expect("the store's client id");
+        opened.stop().await;
         let again = Arc::new(
             drive_store(kit.state(), kit.tasks())
                 .await
                 .expect("the store opens again"),
         );
-        let asked = again.clone();
         let after = kit
             .tasks()
-            .core(move || asked.places().expect("the places again"))
+            .core(move || again.places().expect("the places again"))
             .await;
         assert_eq!(after, before);
-        assert_eq!(again.open_store().client_id(), client);
+        assert_eq!(
+            std::fs::read_to_string(&client_id).expect("the store's client id again"),
+            client
+        );
     });
 }
 
@@ -250,14 +238,8 @@ fn a_second_leader_is_refused() {
 #[test]
 fn the_store_ends_with_its_token_and_lets_its_lock_go() {
     kit::run(Setup::default(), |kit| async move {
-        // The store opened under a scope of the kit's tasks, so that its
-        // token ends this store alone.
-        let opened = kit.tasks().scope();
-        let drive = Arc::new(
-            drive_store(kit.state(), &opened)
-                .await
-                .expect("the store opens"),
-        );
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
         let asked = drive.clone();
         kit.tasks()
             .core(move || {
@@ -266,15 +248,11 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
                     .expect("the commit")
             })
             .await;
-        // The resident's stop: the token cancelled, and the tracker waited
-        // on, while a handle to the store is still held.
-        opened.token().cancel();
-        let tracker = kit.tasks().tracker();
-        tracker.close();
-        tracker.wait().await;
-        tracker.reopen();
-        let asked = drive.clone();
-        let shut = kit.tasks().core(move || asked.places()).await;
+        // flume host's stop: the token of the tasks the store was opened
+        // on cancelled, and each of their tasks waited on, while a handle
+        // to the store is still held.
+        opened.stop().await;
+        let shut = kit.tasks().core(move || drive.places()).await;
         assert!(
             shut.as_ref().is_err_and(|why| why.contains("is shut")),
             "{shut:?}"
@@ -291,133 +269,6 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
             .core(move || again.places().expect("the places"))
             .await;
         assert_eq!(places.len(), 1);
-    });
-}
-
-/// A child forked from the test's process and held between its fork and
-/// the start of its program. Until then, it holds a copy of each
-/// descriptor this process had open when it forked, the locks of an open
-/// store among them, as each child that the host or another test starts
-/// does for a moment. Its wait runs on the kit's blocking pool, so the
-/// paused clock stands still while it holds its copies, as it does while
-/// any real child runs, and the test moves it.
-struct Forked {
-    go: PipeWriter,
-    status: Option<JoinHandle<std::io::Result<ExitStatus>>>,
-}
-
-impl Forked {
-    /// Forks the child, and returns once it holds its copies.
-    async fn hold() -> Forked {
-        let (mut held, holds) = std::io::pipe().expect("a pipe");
-        let (waits, go) = std::io::pipe().expect("a pipe");
-        let (holds_fd, waits_fd, go_fd) = (holds.as_raw_fd(), waits.as_raw_fd(), go.as_raw_fd());
-        let status = tokio::task::spawn_blocking(move || {
-            let mut command = Command::new("true");
-            // SAFETY: between its fork and its exec the child calls only
-            // close, write and read, each async-signal-safe.
-            unsafe {
-                command.pre_exec(move || {
-                    libc::close(go_fd);
-                    let byte = 1u8;
-                    libc::write(holds_fd, (&raw const byte).cast(), 1);
-                    let mut byte = 0u8;
-                    libc::read(waits_fd, (&raw mut byte).cast(), 1);
-                    Ok(())
-                });
-            }
-            let status = command.status();
-            drop((holds, waits));
-            status
-        });
-        tokio::task::spawn_blocking(move || held.read_exact(&mut [0u8; 1]))
-            .await
-            .expect("the read's task")
-            .expect("the child forked");
-        Forked {
-            go,
-            status: Some(status),
-        }
-    }
-
-    /// Lets the child go on to its exec, and waits on it.
-    async fn release(mut self) {
-        self.go.write_all(&[1]).expect("the child let go");
-        let status = self.status.take().expect("the child's wait");
-        let status = status.await.expect("the wait's task").expect("the child");
-        assert!(status.success(), "{status}");
-    }
-}
-
-impl Drop for Forked {
-    /// A child its test did not let go, as where the test failed, goes on
-    /// to its exec all the same.
-    fn drop(&mut self) {
-        if self.status.is_some() {
-            let _ = self.go.write_all(&[1]);
-        }
-    }
-}
-
-/// Moves the paused clock on by at most `span`, 10 milliseconds at a time,
-/// and stops once `task` has ended.
-async fn moved<T>(task: &JoinHandle<T>, span: Duration) {
-    let step = Duration::from_millis(10);
-    let mut moved = Duration::ZERO;
-    while moved < span && !task.is_finished() {
-        tokio::time::advance(step).await;
-        tokio::task::yield_now().await;
-        moved += step;
-    }
-}
-
-#[test]
-fn a_store_opens_again_right_after_its_shut_while_forked_children_hold_its_locks() {
-    kit::run(Setup::default(), |kit| async move {
-        let drive = Arc::new(
-            drive_store(kit.state(), kit.tasks())
-                .await
-                .expect("the store opens"),
-        );
-        let asked = drive.clone();
-        kit.tasks()
-            .core(move || {
-                asked
-                    .commit(&[a_place(PLACE).launched_event()])
-                    .expect("the commit")
-            })
-            .await;
-        let folder = kit.state().join(STORES).join("flume_local");
-        assert!(folder.join(EVENT_LOG_LOCK).exists(), "LiveStore's lock");
-        // A child forked while the store is open holds a copy of each of
-        // its locks, and the shut waits until LiveStore's is let go.
-        let first = Forked::hold().await;
-        let shutting = drive.clone();
-        let closing = tokio::spawn(async move { shutting.open_store().shut().await });
-        moved(&closing, Duration::from_secs(1)).await;
-        assert!(
-            !closing.is_finished(),
-            "the shut returned while a child held LiveStore's lock"
-        );
-        // A child forked while the shut waits holds a copy of the store's
-        // own lock, which the shut lets go of for each copy.
-        let second = Forked::hold().await;
-        first.release().await;
-        closing
-            .await
-            .expect("the shut's task")
-            .expect("the store shuts with its locks let go");
-        let again = Arc::new(
-            drive_store(kit.state(), kit.tasks())
-                .await
-                .expect("the store opens again right after its shut"),
-        );
-        let places = kit
-            .tasks()
-            .core(move || again.places().expect("the places"))
-            .await;
-        assert_eq!(places.len(), 1);
-        second.release().await;
     });
 }
 

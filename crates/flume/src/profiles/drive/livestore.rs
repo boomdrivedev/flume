@@ -38,12 +38,6 @@ impl LiveStoreDrive {
         LiveStoreDrive { open, runtime }
     }
 
-    /// weir-resident's open store: its folder, its client id and its shut,
-    /// which returns once the folder's locks are let go.
-    pub fn open_store(&self) -> &OpenStore {
-        &self.open
-    }
-
     /// LiveStore's store, or the words that it is shut.
     fn store(&self) -> Result<Store, String> {
         self.open
