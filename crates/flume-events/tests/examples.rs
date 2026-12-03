@@ -146,3 +146,54 @@ fn the_schema_refuses_what_no_event_may_carry() {
     assert!(!fails("PlaceLaunched", &launched).is_empty());
     assert!(serde_json::from_value::<v1::PlaceLaunched>(launched).is_err());
 }
+
+/// The fields the event `name`'s schema requires, sorted.
+fn required(name: &str) -> Vec<String> {
+    let mut required: Vec<String> = read(&format!("{name}.schema.json"))["required"]
+        .as_array()
+        .expect("the fields it requires")
+        .iter()
+        .filter_map(|field| field.as_str().map(str::to_string))
+        .collect();
+    required.sort_unstable();
+    required
+}
+
+#[test]
+fn place_launched_holds_the_launchs_facts_alone() {
+    let mut facts = [
+        "place",
+        "lease",
+        "name",
+        "kind",
+        "repository",
+        "branch",
+        "base",
+        "at",
+    ];
+    facts.sort_unstable();
+    assert_eq!(required("PlaceLaunched"), facts);
+    let example = &read("PlaceLaunched.schema.json")["examples"][0];
+    let mut streamed = example.clone();
+    streamed["stream"] = json!("default");
+    assert!(!fails("PlaceLaunched", &streamed).is_empty(), "{streamed}");
+    let mut timeless = example.clone();
+    timeless["at"] = Value::Null;
+    assert!(!fails("PlaceLaunched", &timeless).is_empty(), "{timeless}");
+}
+
+#[test]
+fn place_ended_holds_the_works_end() {
+    let mut facts = ["place", "lease", "word", "commit", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("PlaceEnded"), facts);
+    let example = &read("PlaceEnded.schema.json")["examples"][0];
+    for word in ["landed", "dropped", "done", "refused"] {
+        let mut ended = example.clone();
+        ended["word"] = json!(word);
+        assert_eq!(fails("PlaceEnded", &ended), Vec::<String>::new(), "{ended}");
+    }
+    let mut gone = example.clone();
+    gone["word"] = json!("gone");
+    assert!(!fails("PlaceEnded", &gone).is_empty(), "{gone}");
+}
