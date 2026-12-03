@@ -49,6 +49,32 @@ pub const BLOCKING: usize = 512;
 /// queue writes its records several times as it decides a submission.
 pub const GATHER: Duration = Duration::from_secs(2);
 
+/// Runs `call`, a call of the core, through [`Tasks::core`]: its answer,
+/// or the words of its panic. A panic in the core ends that call alone.
+/// The task that asked it says the words where it says a refusal, and
+/// goes on: the watch settles again at its next change, the lead runs
+/// again, and a client is answered a refusal. Each call builds the core
+/// afresh from the held state, so a panic leaves nothing in flume host
+/// that a later call reads, and flume host serves on rather than ending
+/// every client's subscription, as sluice host says its worker's panic.
+pub async fn core<T: Send + 'static>(
+    tasks: &Tasks,
+    call: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tasks
+        .core(move || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).map_err(|panic| {
+                let words = panic
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| panic.downcast_ref::<&str>().map(|words| words.to_string()))
+                    .unwrap_or_default();
+                format!("the core panicked: {words}")
+            })
+        })
+        .await
+}
+
 /// A watch's settle as the resident asks it: the places where something
 /// is pending settled as a watch's settle settles them, then the
 /// repositories a change in their merge queue can move a place of.
@@ -173,14 +199,12 @@ impl Settles for Watch {
     async fn settle(&self) -> Result<BTreeSet<String>, String> {
         let build = self.build.clone();
         let bound = self.bound;
-        let (answer, followed) = self
-            .tasks
-            .core(move || {
-                let core = build()?;
-                let answer = core.settle_every(bound);
-                Ok::<_, String>((answer, core.followed()))
-            })
-            .await?;
+        let (answer, followed) = core(&self.tasks, move || {
+            let core = build()?;
+            let answer = core.settle_every(bound);
+            Ok::<_, String>((answer, core.followed()))
+        })
+        .await??;
         match answer {
             Answer::Settled { places, .. } if !places.is_empty() => (self.say)(&format!(
                 "settled {} place(s) where something was pending",
@@ -328,31 +352,30 @@ impl Keeps for DriveLead {
             .await
             .ok_or_else(|| vec!["flume's store is not open".to_string()])?;
         let build = self.build.clone();
-        self.tasks
-            .core(move || {
-                let core = build().map_err(|why| vec![why])?;
-                let kept = core.keep_drive(&*drive).map_err(|why| vec![why])?;
-                if kept.refused.is_empty() {
-                    Ok(kept.committed.len())
-                } else {
-                    Err(kept.refused)
-                }
-            })
-            .await
+        core(&self.tasks, move || {
+            let core = build().map_err(|why| vec![why])?;
+            let kept = core.keep_drive(&*drive).map_err(|why| vec![why])?;
+            if kept.refused.is_empty() {
+                Ok(kept.committed.len())
+            } else {
+                Err(kept.refused)
+            }
+        })
+        .await
+        .map_err(|why| vec![why])?
     }
 
     async fn document(&self) -> Result<String, String> {
         let drive = self.opened().await.ok_or("flume's store is not open")?;
-        self.tasks
-            .core(move || {
-                let places = drive.places()?;
-                serde_json::to_string(&serde_json::json!({
-                    "store": drive.id(),
-                    "places": places,
-                }))
-                .map_err(|error| error.to_string())
-            })
-            .await
+        core(&self.tasks, move || {
+            let places = drive.places()?;
+            serde_json::to_string(&serde_json::json!({
+                "store": drive.id(),
+                "places": places,
+            }))
+            .map_err(|error| error.to_string())
+        })
+        .await?
     }
 
     /// Lets the store go: its end shuts it, its session drained, and the
@@ -367,11 +390,8 @@ impl Keeps for DriveLead {
 pub const LOCK: &str = "host.lock";
 
 /// Takes the host's resident's lock in `state`, held while the file it
-/// gives is open, and writes the id of this process in it, so a stop can
-/// name flume host's process by its state folder alone; the words naming
-/// why not where another holds it.
+/// gives is open; the words naming why not where another holds it.
 pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
-    use std::io::Write as _;
     use std::os::fd::AsRawFd as _;
     std::fs::create_dir_all(state)
         .map_err(|error| format!("making flume's state folder {}: {error}", state.display()))?;
@@ -389,10 +409,6 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
             path.display()
         ));
     }
-    let mut held = &file;
-    file.set_len(0)
-        .and_then(|()| writeln!(held, "{}", std::process::id()))
-        .map_err(|error| format!("writing flume host's id in {}: {error}", path.display()))?;
     Ok(file)
 }
 
@@ -715,6 +731,41 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_panic_in_the_core_is_said_and_the_watch_goes_on() {
+        let said: Arc<Mutex<Vec<String>>> = Arc::default();
+        let saying = said.clone();
+        let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.to_string()));
+        let tasks = Tasks::new();
+        let build: Build =
+            Arc::new(|| -> Result<flume_core::Engine, String> { panic!("a core that panics") });
+        let watching = Watch::new(build, 60, say.clone(), tasks.clone());
+        let (changed, mut settled) = watch::channel(0);
+        let ran = tasks.clone();
+        let handle = tokio::spawn(async move {
+            run(&watching, Driven::default(), MINUTE, changed, &ran, say).await
+        });
+        settled.changed().await.expect("the settle at once");
+        settled
+            .changed()
+            .await
+            .expect("the backstop's settle after it");
+        tasks.token().cancel();
+        handle
+            .await
+            .expect("the watch ends at its stop, not at the panic");
+        let said = said.lock().unwrap().clone();
+        let panicked = said
+            .iter()
+            .filter(|words| {
+                words.contains(
+                    "the watch's settle was not asked: the core panicked: a core that panics",
+                )
+            })
+            .count();
+        assert_eq!(panicked, 2, "{said:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_change_heard_settles_and_moves_the_backstop() {
         let settles = Counted::new(&["/repository"]);
         let queue = Driven::default();
@@ -854,17 +905,6 @@ mod tests {
         assert!(words.contains("flume host already runs"), "{words}");
         drop(held);
         lock(&state).expect("the lock once the first resident ended");
-        let _ = std::fs::remove_dir_all(&state);
-    }
-
-    #[test]
-    fn the_lock_names_its_holder() {
-        let state =
-            std::env::temp_dir().join(format!("flume-resident-holder-{}", std::process::id()));
-        let held = lock(&state).expect("the lock");
-        let named = std::fs::read_to_string(state.join(LOCK)).expect("the lock's file");
-        assert_eq!(named.trim(), std::process::id().to_string());
-        drop(held);
         let _ = std::fs::remove_dir_all(&state);
     }
 
