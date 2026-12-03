@@ -2041,34 +2041,3 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
             .await;
     });
 }
-
-#[test]
-fn a_store_ask_names_a_store_another_holds() {
-    // The command-line spec's "A store that is not open": flume host runs
-    // while another process holds its store's folder, opened through
-    // weir-resident as flume host opens it, so the read is refused naming
-    // the folder, and status still answers. The commands run on the kit's
-    // blocking pool, so the kit's one thread runs on beside them.
-    let host = Host::new("store-held");
-    let repository = repository("store-held", None);
-    host.flume_host(&[]);
-    let asked = |words: &[&str]| {
-        let mut command =
-            host.command(Path::new(env!("CARGO_BIN_EXE_flume")), &repository.dir, &[]);
-        command.args(words);
-        command
-    };
-    let (store, status) = (asked(&["store", "--json"]), asked(&["status", "--json"]));
-    let state = host.state();
-    let folder = state.join("stores/flume_local");
-    weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
-        let _held = flume::profiles::drive_store(&state, kit.tasks())
-            .await
-            .expect("the test holds the store");
-        let (store, status) = kit.tasks().core(move || (ran(store), ran(status))).await;
-        assert_ne!(store.code, 0, "{}", store.text);
-        let reason = store.answer().refusal().expect("a refusal").to_string();
-        assert!(reason.contains(&folder.display().to_string()), "{reason}");
-        assert_eq!(status.code, 0, "{}", status.text);
-    });
-}

@@ -13,8 +13,11 @@
 //! (flume-host-serves-status-and-its-subscription-on-its-socket).
 //!
 //! It leads flume's store, `flume_local`
-//! (each-tool-keeps-its-own-store-for-each-drive): it opens the store at
-//! its start and brings it into line with the held state at once, after
+//! (each-tool-keeps-its-own-store-for-each-drive): it takes its lock,
+//! opens the store, and only then binds its socket, so no ask reaches it
+//! before its store is open; a store that does not open refuses its start,
+//! and the host's service manager starts it again. It brings the store
+//! into line with the held state at once, after
 //! each settle, at each event in flume's state folder and at each `read`
 //! ask, one run at a time
 //! (flume-host-brings-flumes-store-into-line-with-the-held-state).
@@ -499,11 +502,97 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
+/// flume host's start, then its serving on `tasks` until their token is
+/// cancelled. flume's store in the state folder `state` is opened into the
+/// slot that each core flume host builds takes, and only then is its
+/// socket bound at `socket`, so no ask reaches flume host before its store
+/// is open. Then the lead of the store, the socket's server and the watch,
+/// with `every` as its bound, each run as a task of `tasks`. The words
+/// that kept it from serving: a store that does not open refuses flume
+/// host's start, and the host's service manager starts it again.
+pub async fn serves<Q: Subscribes>(
+    build: Build,
+    queue: Q,
+    every: Seconds,
+    state: &std::path::Path,
+    socket: &std::path::Path,
+    tasks: &Tasks,
+    say: Say,
+) -> Result<(), String> {
+    // flume host's one slot of its open store, which each core it builds
+    // takes (reads-go-through-the-resident).
+    let opened = Arc::new(Opened::default());
+    let keeps = DriveLead::new(
+        build.clone(),
+        state.to_path_buf(),
+        tasks.clone(),
+        opened.clone(),
+    );
+    keeps.open().await.map_err(|why| {
+        format!("flume's store did not open, so flume host does not serve: {why}")
+    })?;
+    let listener = crate::served::bind(socket)?;
+    say(&format!(
+        "flume {} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
+        crate::VERSION,
+        socket.display()
+    ));
+    let (changed, following) = watch::channel(0u64);
+    match crate::served::watch_state(state, changed.clone()) {
+        Ok(events) => {
+            tasks.spawn(move |stop| async move {
+                let _events = events;
+                stop.cancelled().await;
+            });
+        }
+        Err(words) => say(&format!(
+            "{words}; status is read again only after a settle"
+        )),
+    }
+    let (store_asks, asked) = mpsc::unbounded_channel();
+    {
+        let changes = changed.subscribe();
+        let say = say.clone();
+        tasks.spawn(move |stop| async move {
+            lead(&keeps, changes, asked, stop, say).await;
+        });
+    }
+    {
+        let reads = Arc::new(crate::served::CoreReads::with_store(
+            opened.cores(build.clone()),
+            tasks.clone(),
+            store_asks,
+            opened.clone(),
+        ));
+        let served = tasks.clone();
+        let say = say.clone();
+        tasks.spawn(move |_| async move {
+            crate::served::serve(listener, reads, following, &served, say).await;
+        });
+    }
+    {
+        let watch = Watch::new(opened.cores(build), every, say.clone(), tasks.clone());
+        let ran = tasks.clone();
+        tasks.spawn(move |_| async move {
+            run(
+                &watch,
+                queue,
+                Duration::from_secs(every),
+                changed,
+                &ran,
+                say,
+            )
+            .await;
+        });
+    }
+    Ok(())
+}
+
 /// `flume host`: the host's resident over its own core and the merge
-/// queue's subscription, keeping watch with `every` as its bound and
-/// serving status on its socket until a SIGTERM or a SIGINT, on
-/// weir-resident's runtime, every task on one [`Tasks`] and the core's
-/// calls on its blocking pool, bounded by [`BLOCKING`]
+/// queue's subscription, holding its lock, then serving as [`serves`]
+/// starts it until a SIGTERM or a SIGINT, on weir-resident's runtime,
+/// every task on one [`Tasks`] and the core's calls on its blocking pool,
+/// bounded by [`BLOCKING`]
 /// (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock);
 /// the words that kept it from running otherwise.
 pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(), String> {
@@ -518,50 +607,11 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             .map_err(|error| format!("listening for SIGTERM: {error}"))?;
         let mut interrupt = signal(SignalKind::interrupt())
             .map_err(|error| format!("listening for SIGINT: {error}"))?;
-        let listener = crate::served::bind(&socket)?;
         let tasks = Tasks::new();
         let say: Say = Arc::new(|words| eprintln!("flume host: {words}"));
-        say(&format!(
-            "flume {} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
-            crate::VERSION,
-            socket.display()
-        ));
-        let (changed, following) = watch::channel(0u64);
-        let _events = crate::served::watch_state(&state, changed.clone())
-            .map_err(|words| say(&format!("{words}; status is read again only after a settle")))
-            .ok();
-        let (store_asks, asked) = mpsc::unbounded_channel();
-        // flume host's one slot of its open store, which each core it
-        // builds takes (reads-go-through-the-resident).
-        let opened = Arc::new(Opened::default());
-        {
-            let keeps = DriveLead::new(build.clone(), state.clone(), tasks.clone(), opened.clone());
-            let changes = changed.subscribe();
-            let say = say.clone();
-            tasks.spawn(move |stop| async move {
-                lead(&keeps, changes, asked, stop, say).await;
-            });
-        }
-        {
-            let reads = Arc::new(crate::served::CoreReads::with_store(
-                opened.cores(build.clone()),
-                tasks.clone(),
-                store_asks,
-                opened.clone(),
-            ));
-            let served = tasks.clone();
-            let say = say.clone();
-            tasks.spawn(move |_| async move {
-                crate::served::serve(listener, reads, following, &served, say).await;
-            });
-        }
-        {
-            let watch = Watch::new(opened.cores(build), every, say.clone(), tasks.clone());
-            let ran = tasks.clone();
-            let say = say.clone();
-            tasks.spawn(move |_| async move {
-                run(&watch, queue, Duration::from_secs(every), changed, &ran, say).await;
-            });
+        if let Err(why) = serves(build, queue, every, &state, &socket, &tasks, say.clone()).await {
+            tasks.stop().await;
+            return Err(why);
         }
         tokio::select! {
             _ = terminate.recv() => {}
@@ -945,6 +995,94 @@ mod tests {
                 .iter()
                 .any(|event| event.name() == "v1.StageChanged"));
             assert_eq!(socket.log.calls(), Vec::<String>::new());
+        });
+    }
+
+    /// A place launched as the store gives it.
+    fn launched(id: &str) -> flume_seams::PlaceFacts {
+        flume_seams::PlaceFacts::launched(
+            id,
+            None,
+            flume_seams::LaunchFacts {
+                name: "one".into(),
+                kind: "flume/fix@1".into(),
+                repository: None,
+                branch: "fix/one".into(),
+                base: "main".into(),
+                at: "2026-12-03T09:15:00Z".into(),
+            },
+        )
+    }
+
+    #[test]
+    fn a_commit_asked_at_once_after_flume_host_serves() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            // flume host's start, as `host` makes it, in the kit's state
+            // folder: once it serves, its store is open, so a commit asked
+            // at once on its socket is taken, with no wait and no retry.
+            let socket = kit.state().join("host.sock");
+            let tasks = kit.tasks().scope();
+            serves(
+                fake_core(Arc::default(), Arc::default()),
+                Driven::default(),
+                3600,
+                kit.state(),
+                &socket,
+                &tasks,
+                quiet(),
+            )
+            .await
+            .expect("flume host serves");
+            let drive = crate::served::SocketDrive::new(Ok(socket));
+            let place = launched("0af7651916cd43dd8448eb211c80319c");
+            let asked = place.clone();
+            let (committed, read) = kit
+                .tasks()
+                .core(move || {
+                    (
+                        drive.commit(&[asked.launched_event()]),
+                        drive.place(&asked.id),
+                    )
+                })
+                .await;
+            assert_eq!(committed, Ok(1));
+            assert_eq!(read, Ok(Some(place)));
+            tasks.stop().await;
+        });
+    }
+
+    #[test]
+    fn a_store_that_does_not_open_refuses_flume_hosts_start() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            // Another process holds the store's folder, opened through
+            // weir-resident as flume host opens it: flume host does not
+            // start, its words name the folder, and it binds no socket.
+            let _held = crate::profiles::drive_store(kit.state(), kit.tasks())
+                .await
+                .expect("the test holds the store");
+            let socket = kit.state().join("host.sock");
+            let tasks = kit.tasks().scope();
+            let refused = serves(
+                fake_core(Arc::default(), Arc::default()),
+                Driven::default(),
+                3600,
+                kit.state(),
+                &socket,
+                &tasks,
+                quiet(),
+            )
+            .await
+            .expect_err("flume host's start is refused");
+            let folder = kit.state().join("stores/flume_local");
+            assert!(
+                refused.contains("flume's store did not open")
+                    && refused.contains(&folder.display().to_string()),
+                "{refused}"
+            );
+            assert!(!socket.exists(), "flume host bound its socket");
+            tasks.stop().await;
         });
     }
 
