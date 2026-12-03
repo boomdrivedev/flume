@@ -11,12 +11,12 @@ tasks:
   format:
     command: 'cargo fmt --check -p flume-conformance'
     inputs: ['/crates/flume-conformance/**/*', '/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
     command: 'cargo clippy -p flume-conformance --all-targets -- -D warnings'
     inputs: ['/crates/flume-conformance/**/*', '/crates/flume-events/**/*', '/crates/flume-seams/**/*', '/crates/flume-fakes/**/*', '/crates/flume-core/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The no-tool test reads every crate's sources, so each is an input.
   test:

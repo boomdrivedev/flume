@@ -117,15 +117,18 @@ gives them.
 | `devenv.nix` | the shell: moon through proto, Vale, bun, and Playwright with its Chromium |
 | `styles/Flume` | the prose rules, the design books' voice in Vale, for the pages' writers to run |
 
-moon runs the checks (`.moon/workspace.yml`), each tagged with its
-layer: `check-fast` (every crate's format, lint and tests, the plugin's,
-the site's build, and the root's checks over the whole tree),
-`check-tools` (the sluice and herdr profiles against the pinned tools,
-and the walkthroughs) and `check-live` (the walkthroughs with the pinned
-Claude Code under herdr, run by hand with a test account's token in
-`FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
+moon runs the checks (`.moon/workspace.yml`). sluice's gate on every
+branch requires `check-static` alone: each project's format, lint and
+typecheck, which run no test and build nothing. Each check is tagged
+with its layer too, run by hand: `check-fast` (every crate's format,
+lint and tests, the plugin's, the site's build, and the root's checks
+over the whole tree), `check-tools` (the sluice and herdr profiles
+against the pinned tools, and the walkthroughs) and `check-live` (the
+walkthroughs with the pinned Claude Code under herdr, with a test
+account's token in `FLUME_LIVE_CLAUDE_CODE_OAUTH_TOKEN`).
 
 ```sh
+devenv shell -- moon run :#check-static
 devenv shell -- moon run :#check-fast
 devenv shell -- site-build   # the site, through moon
 devenv shell -- prose        # the prose, through Vale, for its writers

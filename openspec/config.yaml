@@ -42,9 +42,11 @@ context: |
   directory under plugins/, and site/ is a moon project of its own in
   .moon/workspace.yml (each-part-is-a-moon-project), and every tool a
   task runs is the version the tree pins (tools-at-their-pinned-versions).
-  sluice gates every merge into a bolt and onto main on the layers
-  .config/sluice.toml requires. treefmt fails on a tracked file no
-  formatter claims and no exclude names (treefmt.nix).
+  sluice gates every merge into a bolt and onto main on the tasks tagged
+  check-static alone, each project's format, lint and typecheck, which
+  run no test and build nothing; the layers are run by hand. treefmt
+  fails on a tracked file no formatter claims and no exclude names
+  (treefmt.nix).
 
   Commits: stage by pathspec and commit the paths you wrote, git add
   <paths>, then git commit -m "<subject>" -- <paths>; never -a, never
