@@ -37,4 +37,4 @@
 
 ## 5. The site
 
-- [ ] 5.1 `site/src/content/docs/reference/state.md` says that each move a place waits on its caller for is a question in flume's store, with its key's three forms, its id, `asked_at` and `moves`; that the store's tables hold `questions` and `moves`; and that flume host does a member's `MoveMade` through flume's own act, only while its question takes it, and answers it once with `MoveAnswered`. Check: `devenv shell -- prose`.
+- [x] 5.1 `site/src/content/docs/reference/state.md` says that each move a place waits on its caller for is a question in flume's store, with its key's three forms, its id, `asked_at` and `moves`; that the store's tables hold `questions` and `moves`; and that flume host does a member's `MoveMade` through flume's own act, only while its question takes it, and answers it once with `MoveAnswered`. Check: `devenv shell -- prose`.
