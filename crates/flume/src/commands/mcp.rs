@@ -222,7 +222,9 @@ fn act(
         ]);
     }
     argv.extend(words(name, arguments)?);
-    let outcome = super::run(argv, env, build);
+    // `build` is the one the server was handed, which reaches flume host
+    // before each build, so the act reaches it once.
+    let outcome = super::run(argv, env, build, &|| Ok(()));
     Some(json!({
         "content": [{ "type": "text", "text": outcome.text.trim() }],
         "isError": outcome.code != 0,

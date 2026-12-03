@@ -62,6 +62,13 @@ repository, such as `fix--the-parser-reads-tabs`.
 Words that name no command or flag exit `2`, with the usage on standard
 error. `flume wait` has exits of its own.
 
+**flume host first.** Every command that builds flume's core reaches
+the host's `flume host` on its socket before it acts. Where none
+answers, it is refused before it acts, naming the socket and the host's
+service manager, which runs flume host, and it writes nothing and
+starts nothing. `flume host` itself, `flume status`, `flume store` and
+a command's help reach nothing more than they ask.
+
 **Settling first.** Every command that acts, `launch`, `message`,
 `hold`, `retry`, `stop`, `finish`, `drop`, `done`, `hibernate`,
 `resume`, `priority`, `tidy`, `wait`, `inbox` and `wake`, settles the
@@ -697,16 +704,20 @@ Either ask may name a `place` by its location, and ask each place's
 `line`. Status is read again after each settle, after each change heard
 in the merge queue, and after each change of flume's state folder.
 
-A client may instead ask `{"ask":"store"}`: flume host brings flume's
-store into line, answers one `{"document": {"store": …, "places": […]}}`
-line, and closes the connection. Where its store is not open, as when
-another process holds its folder, the answer is `{"error": <words>}`
-naming why, and status still answers.
+A client may instead ask `{"ask":"read"}`, the one ask that reads
+flume's store: flume host brings the store into line, answers one
+`{"document": {"store": …, "places": […]}}` line, and closes the
+connection. Where its store is not open, as when another process holds
+its folder, the answer is `{"error": <words>}` naming why, and status
+still answers. The socket takes no `store` ask. A client that says its
+hello and closes asked nothing: it reached flume host, which says
+nothing of it. Each command that builds flume's core reaches flume host
+so before it acts.
 
 flume host leads flume's store, `flume_local`, which holds each place
 of the host. flume host opens it at its start and brings it into line
 with each place's held state at once, after each settle, after each
-change of flume's state folder and at each `store` ask, one run at a
+change of flume's state folder and at each `read` ask, one run at a
 time. A run commits the events of each place on its own. A commit the
 store refuses is one line on flume host's standard error, naming the
 place; the run goes on with the next place, and the next run tries
@@ -776,9 +787,9 @@ address or no code, an option it does not take, or `--every`.
 flume store [--json]
 ```
 
-flume's store, as flume host leads it: the store's id, `flume_local`,
+Asks flume host to read flume's store: the store's id, `flume_local`,
 and each place it holds. flume host brings the store into line before
-it answers. With or without `--json`, it prints the document:
+it reads it. With or without `--json`, it prints the document:
 
 ```json
 {"store": "flume_local", "places": [{"id": "0af7…", "launch": {…}, "phase": "live", "stages": […], "questions": […], "ends": […]}]}
@@ -1183,3 +1194,9 @@ module runs `flume hook status-line` to pin the place's line,
 agent's program takes words by its own channel, `flume hook deliver`;
 [the Claude Code plugin](/flume/guides/claude-code/#what-each-hook-does)
 says what each does.
+
+A hook that needs flume's core reaches flume host first, as every
+command does. Where none answers, the hook acts on nothing and writes
+nothing. It says the refusal once on its standard error, naming the
+socket and the host's service manager. It still gives its answer and
+exits `0`, so it never holds up the agent.

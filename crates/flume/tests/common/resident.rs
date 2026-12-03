@@ -1,10 +1,11 @@
-//! flume host for a test's scratch host
-//! (a-tool-has-no-mode-that-only-its-tests-use): the resident run as a
-//! host's service manager runs it, with its watch, its socket in a short
-//! folder of its own under the system's temporary directory, which every
-//! command of the test names by `FLUME_USER_SCRATCH`. It ends at its
-//! drop, and a test whose resident would not end fails (a-leaked-child-
-//! fails-its-test).
+//! The merge queue's resident for a test's scratch host
+//! (a-tool-has-no-mode-that-only-its-tests-use), run as a host's service
+//! manager runs it beside flume host, which the tests serve through
+//! weir-resident's kit (`flume_host`); and the short folder of flume
+//! host's socket under the system's temporary directory, which every
+//! command of the test names by `FLUME_USER_SCRATCH`. A resident ends at
+//! its drop, and a test whose resident would not end fails
+//! (a-leaked-child-fails-its-test).
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -15,27 +16,6 @@ static COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /// The variable flume's commands find their resident's socket by.
 pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
-
-/// The watch's bound the tests' resident keeps: long enough that it
-/// settles only at once and at each change its merge queue's subscription
-/// hears, so a test settles by its own commands.
-pub const EVERY: &str = "1h";
-
-/// Whether a command's `words` ask status or flume's store, which flume
-/// host answers.
-pub fn asks_status(words: &[&str]) -> bool {
-    let mut words = words.iter();
-    while let Some(word) = words.next() {
-        match *word {
-            "--repository" => {
-                words.next();
-            }
-            word if word.starts_with('-') => {}
-            word => return word == "status" || word == "store",
-        }
-    }
-    false
-}
 
 /// A short folder for a scratch host's resident's socket, made now.
 pub fn user_scratch() -> PathBuf {
@@ -49,81 +29,17 @@ pub fn user_scratch() -> PathBuf {
     dir.canonicalize().expect("the resident's folder's path")
 }
 
-/// A running resident: `flume host`, or the merge queue's resident a host's
-/// service manager runs beside it.
+/// A running resident: the merge queue's resident a host's service
+/// manager runs beside flume host.
 pub struct Resident {
     child: std::sync::Mutex<Child>,
-    /// The folder it is answered in, taken away at its end: flume host's.
-    dir: Option<PathBuf>,
     log: PathBuf,
 }
 
 impl Resident {
-    /// Starts `command`, a `flume host` whose environment names `dir` as
-    /// its `FLUME_USER_SCRATCH`, and waits until its socket answers; panics
-    /// with what it said where it ended or never answered.
-    pub fn start(mut command: Command, dir: &Path) -> Resident {
-        command.env(USER_SCRATCH, dir);
-        let answers = |dir: &Path| {
-            std::fs::read_dir(dir)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|entry| entry.file_name().to_string_lossy().ends_with(".sock"))
-                .any(|entry| std::os::unix::net::UnixStream::connect(entry.path()).is_ok())
-        };
-        let watched = dir.to_path_buf();
-        let resident = Resident::until(command, dir.join("host.log"), Some(dir), move || {
-            answers(&watched)
-        });
-        resident.until_settled(dir);
-        resident
-    }
-
-    /// Waits until the resident's first settle has ended, as its status
-    /// gives its watch, so it writes no place's state after the test reads
-    /// it until it hears a change or its bound passes.
-    fn until_settled(&self, dir: &Path) {
-        let socket = std::fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .find(|path| path.extension().is_some_and(|ext| ext == "sock"))
-            .expect("the resident's socket");
-        let until = Instant::now() + Duration::from_secs(60);
-        loop {
-            let read = flume::served::status_at(&socket, &flume::served::Asked::default())
-                .ok()
-                .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok());
-            let host = read.as_ref().map(|read| &read["status"]["host"]);
-            let ended = host.is_some_and(|host| {
-                host["watch_ended"].as_u64().is_some_and(|ended| {
-                    host["watch_settled"]
-                        .as_u64()
-                        .is_some_and(|began| ended >= began)
-                })
-            });
-            if ended {
-                return;
-            }
-            assert!(
-                Instant::now() < until,
-                "the resident's first settle never ended: {read:?} {}",
-                self.said()
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-
     /// Starts `command`, its errors logged to `log`, and waits until
-    /// `ready`; `dir`, where given, taken away at its end.
-    pub fn until(
-        mut command: Command,
-        log: PathBuf,
-        dir: Option<&Path>,
-        ready: impl Fn() -> bool,
-    ) -> Resident {
+    /// `ready`.
+    pub fn until(mut command: Command, log: PathBuf, ready: impl Fn() -> bool) -> Resident {
         let child = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -132,7 +48,6 @@ impl Resident {
             .expect("the resident starts");
         let resident = Resident {
             child: std::sync::Mutex::new(child),
-            dir: dir.map(Path::to_path_buf),
             log: log.clone(),
         };
         let dir = log.parent().unwrap_or(Path::new("/")).to_path_buf();
@@ -189,9 +104,6 @@ impl Drop for Resident {
             .get_mut()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Ok(Some(_)) = child.try_wait() {
-            if let Some(dir) = &self.dir {
-                let _ = std::fs::remove_dir_all(dir);
-            }
             return;
         }
         // SAFETY: a signal to the child this guard started and still holds.
@@ -210,9 +122,6 @@ impl Drop for Resident {
         if !ended {
             let _ = child.kill();
             let _ = child.wait();
-        }
-        if let Some(dir) = &self.dir {
-            let _ = std::fs::remove_dir_all(dir);
         }
         if !ended && !std::thread::panicking() {
             panic!("the resident did not end within a minute of its SIGTERM");
@@ -240,20 +149,14 @@ pub fn user_scratch_of(state_home: &Path) -> PathBuf {
     dir.canonicalize().expect("the resident's folder's path")
 }
 
-/// The resident whose socket is in `dir`, shared by each test of this
+/// The merge queue's resident keyed by `key`, shared by each test of this
 /// process that shares its host: the one running, else one started by
-/// `command`. It ends once the last test holding it lets it go.
-pub fn shared(dir: &Path, command: impl FnOnce() -> Command) -> std::sync::Arc<Resident> {
-    shared_until(dir, command, None)
-}
-
-/// The resident keyed by `key`, as [`shared`] gives it, started by
-/// `command` and ready once a connection to `socket` is taken, where
-/// given: the merge queue's resident, its log beside `key`.
+/// `command` and ready once a connection to `socket` is taken, its log
+/// beside `key`. It ends once the last test holding it lets it go.
 pub fn shared_until(
     key: &Path,
     command: impl FnOnce() -> Command,
-    socket: Option<&Path>,
+    socket: &Path,
 ) -> std::sync::Arc<Resident> {
     let dir = key;
     use std::collections::HashMap;
@@ -266,19 +169,11 @@ pub fn shared_until(
     if let Some(resident) = running.get(dir).and_then(Weak::upgrade) {
         return resident;
     }
-    let resident = match socket {
-        None => {
-            std::fs::create_dir_all(dir).expect("the resident's folder");
-            Arc::new(Resident::start(command(), dir))
-        }
-        Some(socket) => {
-            let socket = socket.to_path_buf();
-            let log = PathBuf::from(format!("{}.log", dir.display()));
-            Arc::new(Resident::until(command(), log, None, move || {
-                std::os::unix::net::UnixStream::connect(&socket).is_ok()
-            }))
-        }
-    };
+    let socket = socket.to_path_buf();
+    let log = PathBuf::from(format!("{}.log", dir.display()));
+    let resident = Arc::new(Resident::until(command(), log, move || {
+        std::os::unix::net::UnixStream::connect(&socket).is_ok()
+    }));
     running.insert(dir.to_path_buf(), Arc::downgrade(&resident));
     resident
 }

@@ -25,10 +25,14 @@
 //! that closes the agent's pane ends only the client (121;
 //! nothing-detached; one-resident-per-tool). A line flume
 //! host cannot read gets `{"error": <words>}`, and the connection closes.
-//! Or the client asks `{"ask":"store"}`: flume host brings flume's store
-//! into line, answers one `{"document": {"store": <id>, "places": [...]}}`
-//! line, or `{"error": <words>}` where its store is not open, and closes
-//! the connection (each-tool-keeps-its-own-store-for-each-drive).
+//! Or the client asks `{"ask":"read"}`, the one ask that reads flume's
+//! store: flume host brings the store into line, answers one
+//! `{"document": {"store": <id>, "places": [...]}}` line, or
+//! `{"error": <words>}` where its store is not open, and closes the
+//! connection (each-tool-keeps-its-own-store-for-each-drive,
+//! reads-go-through-the-resident). A client that closes after its hello
+//! asked nothing: it reached flume host, which says nothing of it
+//! (each-command-of-flume-asks-flume-host).
 
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
@@ -45,14 +49,15 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 use tokio::time::{sleep, timeout, Instant};
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
+use weir_resident::tasks::Tasks;
 
 /// The variable the tests and a host name the user's own directory in,
 /// which flume host's socket is in.
 pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 
-/// The version of the lines flume host speaks.
-pub const PROTOCOL: u32 = 1;
+/// The version of the lines flume host speaks: 2 since the ask that reads
+/// flume's store is `read`.
+pub const PROTOCOL: u32 = 2;
 
 /// How long either side waits for the other's hello or ask, and a client
 /// for its answer.
@@ -71,7 +76,7 @@ pub enum Ask {
     Settle(Settling),
     /// flume's store brought into line, its one document, then the
     /// connection closes.
-    Store,
+    Read,
 }
 
 /// The place a client asks flume host to settle, by its location, and
@@ -169,19 +174,19 @@ fn unanswered(socket: &Path, error: impl std::fmt::Display) -> String {
 /// answer's JSON as `flume --json status` prints it, or the words saying
 /// why none came. It builds no core and starts no process.
 pub fn status_at(socket: &Path, asked: &Asked) -> Result<String, String> {
-    let answer = ask_at(socket, &Ask::Status(asked.clone()))?;
+    let answer = ask_at(socket, Some(&Ask::Status(asked.clone())))?;
     answer
         .get("document")
         .map(Value::to_string)
         .ok_or_else(|| format!("flume host gave no document: {answer}"))
 }
 
-/// Asks the flume host answering on `socket` for flume's store: its
+/// Asks the flume host answering on `socket` to read flume's store: its
 /// document's JSON, the store's id and its places, or the words saying why
 /// none came. It builds no core and opens no store
 /// (reads-go-through-the-resident).
 pub fn store_at(socket: &Path) -> Result<String, String> {
-    let answer = ask_at(socket, &Ask::Store)?;
+    let answer = ask_at(socket, Some(&Ask::Read))?;
     answer
         .get("document")
         .map(Value::to_string)
@@ -198,7 +203,7 @@ pub fn store() -> Result<String, String> {
 /// waits for no settle, builds no core and starts no process
 /// (nothing-detached).
 pub fn settle_at(socket: &Path, settling: &Settling) -> Result<(), String> {
-    let answer = ask_at(socket, &Ask::Settle(settling.clone()))?;
+    let answer = ask_at(socket, Some(&Ask::Settle(settling.clone())))?;
     match answer.get("taken") {
         Some(Value::Bool(true)) => Ok(()),
         _ => Err(format!("flume host did not take the settle: {answer}")),
@@ -211,10 +216,24 @@ pub fn settle(settling: &Settling) -> Result<(), String> {
     socket().and_then(|socket| settle_at(&socket, settling))
 }
 
-/// Says the hello to the flume host answering on `socket`, asks `ask`,
-/// and gives the first line of its answer; the words saying why none came,
-/// or its refusal.
-fn ask_at(socket: &Path, ask: &Ask) -> Result<Value, String> {
+/// Reaches the flume host answering on `socket`: says the hello, reads
+/// its answer and closes, asking nothing; or is refused with the words
+/// [`status_at`] gives where nothing answers, naming the socket and the
+/// host's service manager. It builds no core and starts no process
+/// (each-command-of-flume-asks-flume-host).
+pub fn reach_at(socket: &Path) -> Result<(), String> {
+    ask_at(socket, None).map(drop)
+}
+
+/// Reaches this host's flume host, as [`reach_at`] does.
+pub fn reach() -> Result<(), String> {
+    socket().and_then(|socket| reach_at(&socket))
+}
+
+/// Says the hello to the flume host answering on `socket`, asks `ask`
+/// where given, and gives the first line of its answer, or its hello
+/// where it asks nothing; the words saying why none came, or its refusal.
+fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
     use std::io::{BufRead, Write};
     let stream =
         std::os::unix::net::UnixStream::connect(socket).map_err(|e| unanswered(socket, e))?;
@@ -242,6 +261,9 @@ fn ask_at(socket: &Path, ask: &Ask) -> Result<Value, String> {
     if named.get("version").and_then(Value::as_str).is_none() {
         return Err(format!("flume host's hello names no version: {named}"));
     }
+    let Some(ask) = ask else {
+        return Ok(named);
+    };
     send(&serde_json::to_value(ask).map_err(|e| e.to_string())?)?;
     let answer = next("its answer")?;
     if let Some(words) = answer.get("error") {
@@ -282,42 +304,43 @@ pub trait Settles: Send + Sync + 'static {
     fn settle(&self, place: &str, on_quiet: bool) -> impl Future<Output = ()> + Send;
 }
 
-/// How flume host answers a `store` ask.
-pub trait Stores: Send + Sync + 'static {
+/// How flume host answers a `read` ask, through its lead of flume's
+/// store of its drive.
+pub trait Drives: Send + Sync + 'static {
     /// flume's store brought into line, then its document's JSON; or the
     /// words saying why it gives none.
-    fn store(&self) -> impl Future<Output = Result<String, String>> + Send;
+    fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
 }
 
 /// The reads and settles of the host's own core: each builds the core
-/// afresh on tokio's blocking pool, as a settle does, and asks it status
-/// or a settle (a-residents-core-stays-synchronous-behind-a-tokio-edge);
-/// and a `store` ask handed to the task that leads flume's store.
+/// afresh through [`Tasks::core`], as a settle does, and asks it status or
+/// a settle (a-residents-core-stays-synchronous-behind-a-tokio-edge); and
+/// a `read` ask handed to the task that leads flume's store.
 pub struct CoreReads {
     build: crate::commands::Build,
-    store: Option<tokio::sync::mpsc::UnboundedSender<crate::resident::StoreAsk>>,
+    tasks: Tasks,
+    store: tokio::sync::mpsc::UnboundedSender<crate::resident::ReadAsk>,
 }
 
 impl CoreReads {
-    pub fn new(build: crate::commands::Build) -> CoreReads {
-        CoreReads { build, store: None }
-    }
-
-    /// The core's reads, with each `store` ask handed to `store`.
+    /// The core's reads on `tasks`, with each `read` ask handed to
+    /// `store`.
     pub fn with_store(
         build: crate::commands::Build,
-        store: tokio::sync::mpsc::UnboundedSender<crate::resident::StoreAsk>,
+        tasks: Tasks,
+        store: tokio::sync::mpsc::UnboundedSender<crate::resident::ReadAsk>,
     ) -> CoreReads {
         CoreReads {
             build,
-            store: Some(store),
+            tasks,
+            store,
         }
     }
 }
 
-impl Stores for CoreReads {
-    async fn store(&self) -> Result<String, String> {
-        let asks = self.store.as_ref().ok_or("flume host leads no store")?;
+impl Drives for CoreReads {
+    async fn document(&self) -> Result<String, String> {
+        let asks = &self.store;
         let (answer, answered) = tokio::sync::oneshot::channel();
         asks.send(answer)
             .map_err(|_| "flume host's store is no longer led".to_string())?;
@@ -331,11 +354,9 @@ impl Reads for CoreReads {
     async fn read(&self, asked: &Asked) -> String {
         let build = self.build.clone();
         let asked = asked.clone();
-        tokio::task::spawn_blocking(move || read_core(&*build, &asked))
+        crate::resident::core(&self.tasks, move || read_core(&*build, &asked))
             .await
-            .unwrap_or_else(|error| {
-                Answer::refused(format!("the status's task ended: {error}")).to_json()
-            })
+            .unwrap_or_else(|words| Answer::refused(words).to_json())
     }
 }
 
@@ -343,7 +364,7 @@ impl Settles for CoreReads {
     async fn quiet(&self, place: &str) -> bool {
         let build = self.build.clone();
         let place = PlaceId::new(place);
-        tokio::task::spawn_blocking(move || {
+        crate::resident::core(&self.tasks, move || {
             build().map_or(true, |core| crate::commands::quiet(&core, &place))
         })
         .await
@@ -353,7 +374,7 @@ impl Settles for CoreReads {
     async fn settle(&self, place: &str, on_quiet: bool) {
         let build = self.build.clone();
         let place = PlaceId::new(place);
-        let _ = tokio::task::spawn_blocking(move || {
+        let _ = crate::resident::core(&self.tasks, move || {
             let Ok(core) = build() else {
                 return;
             };
@@ -416,19 +437,21 @@ pub fn bind(socket: &Path) -> Result<UnixListener, String> {
     })
 }
 
-/// Serves `listener` until `stop` is cancelled: each connection on a task
-/// of its own, a subscription read again at each move of `changed`, the
-/// moves that come within [`GATHER`] of the first making one read, and a
-/// settle asked run on its connection's task. It ends once every
-/// connection's task has (workers-end-with-their-owner).
-pub async fn serve<R: Reads + Settles + Stores>(
+/// Serves `listener` until the token of `tasks` is cancelled: each
+/// connection on a task of its own, on a scope of `tasks`, a subscription
+/// read again at each move of `changed`, the moves that come within
+/// [`GATHER`] of the first making one read, and a settle asked run on its
+/// connection's task. It ends once every connection's task has
+/// (workers-end-with-their-owner).
+pub async fn serve<R: Reads + Settles + Drives>(
     listener: UnixListener,
     reads: Arc<R>,
     changed: watch::Receiver<u64>,
-    stop: CancellationToken,
+    tasks: &Tasks,
     say: Say,
 ) {
-    let tasks = TaskTracker::new();
+    let connections = tasks.scope();
+    let stop = tasks.token().clone();
     loop {
         tokio::select! {
             _ = stop.cancelled() => break,
@@ -436,9 +459,8 @@ pub async fn serve<R: Reads + Settles + Stores>(
                 Ok((stream, _)) => {
                     let reads = reads.clone();
                     let changed = changed.clone();
-                    let stop = stop.clone();
                     let say = say.clone();
-                    tasks.spawn(async move {
+                    connections.spawn(move |stop| async move {
                         if let Err(words) = connection(stream, &*reads, changed, stop).await {
                             say(&format!("a client's connection ended: {words}"));
                         }
@@ -448,12 +470,11 @@ pub async fn serve<R: Reads + Settles + Stores>(
             },
         }
     }
-    tasks.close();
-    tasks.wait().await;
+    connections.stop().await;
 }
 
 /// One client's connection: its hello, then its one ask.
-async fn connection<R: Reads + Settles + Stores>(
+async fn connection<R: Reads + Settles + Drives>(
     stream: UnixStream,
     reads: &R,
     mut changed: watch::Receiver<u64>,
@@ -487,7 +508,11 @@ async fn connection<R: Reads + Settles + Stores>(
         }),
     )
     .await?;
-    let line = next().await?.ok_or("the client closed before its ask")?;
+    // A client that closes after its hello reached flume host and asked
+    // nothing, which flume host says nothing of.
+    let Some(line) = next().await? else {
+        return Ok(());
+    };
     let ask = match serde_json::from_str::<Ask>(&line) {
         Ok(ask) => ask,
         Err(error) => {
@@ -507,7 +532,7 @@ async fn connection<R: Reads + Settles + Stores>(
             let document = reads.read(&asked).await;
             send(&mut writer, &document_line(&document)).await
         }
-        Ask::Store => match reads.store().await {
+        Ask::Read => match reads.document().await {
             Ok(document) => send(&mut writer, &document_line(&document)).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
@@ -624,6 +649,7 @@ pub fn watch_state(
 mod tests {
     use super::*;
     use std::sync::Mutex;
+    use weir_resident::kit::{self, Setup};
 
     /// Reads that give the answer the test holds, counting themselves;
     /// and settles that record when they ran, the agent read quiet from
@@ -636,6 +662,7 @@ mod tests {
         quiet_reads: Mutex<Vec<(String, Instant)>>,
         settles: Mutex<Vec<(String, bool, Instant)>>,
         settled: tokio::sync::Notify,
+        drive: Mutex<Option<Arc<dyn flume_seams::DriveStore>>>,
     }
 
     impl Reads for Held {
@@ -645,9 +672,18 @@ mod tests {
         }
     }
 
-    impl Stores for Held {
-        async fn store(&self) -> Result<String, String> {
-            Err("the test's flume host leads no store".into())
+    /// The stand-in for flume host's lead of its store: the document of
+    /// the store it holds, as `DriveLead` gives it, where it holds one.
+    impl Drives for Held {
+        async fn document(&self) -> Result<String, String> {
+            let drive = self
+                .drive
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or("the test's flume host leads no store")?;
+            let places = drive.places()?;
+            Ok(json!({ "store": drive.id(), "places": places }).to_string())
         }
     }
 
@@ -690,19 +726,21 @@ mod tests {
     }
 
     fn served(test: &str) -> Served {
-        let socket = scratch(test).join("host.sock");
-        let listener = bind(&socket).expect("the socket");
         let held = Arc::new(Held::default());
         *held.answer.lock().unwrap() = r#"{"status":{"n":1}}"#.into();
+        serving(scratch(test).join("host.sock"), held, Tasks::new(), quiet())
+    }
+
+    /// `held` served on `socket`, on `tasks`, saying each line of its own
+    /// to `say`.
+    fn serving(socket: PathBuf, held: Arc<Held>, tasks: Tasks, say: Say) -> Served {
+        let listener = bind(&socket).expect("the socket");
         let (changed, following) = watch::channel(0);
-        let stop = CancellationToken::new();
-        let handle = tokio::spawn(serve(
-            listener,
-            held.clone(),
-            following,
-            stop.clone(),
-            quiet(),
-        ));
+        let stop = tasks.token().clone();
+        let (reads, serving) = (held.clone(), tasks.clone());
+        let handle = tasks.spawn(move |_| async move {
+            serve(listener, reads, following, &serving, say).await;
+        });
         Served {
             socket,
             held,
@@ -979,5 +1017,130 @@ mod tests {
         assert_eq!(served.held.settles.lock().unwrap()[0].0, "/p");
         served.stop.cancel();
         served.handle.await.unwrap();
+    }
+
+    #[test]
+    fn a_read_gives_the_stores_document() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = flume_fakes::FakeDriveStore::new("flume_local");
+            let place = flume_seams::PlaceFacts::launched(
+                "0af7651916cd43dd8448eb211c80319c",
+                None,
+                flume_seams::LaunchFacts {
+                    name: "store-drives".into(),
+                    kind: "fix".into(),
+                    version: 2,
+                    identity: None,
+                    repository: None,
+                    branch: "fix/store-drives".into(),
+                    base: "main".into(),
+                    lands: true,
+                    stream: "default".into(),
+                    mark: None,
+                    stages: vec!["code".into()],
+                    launched_at: None,
+                },
+            );
+            flume_seams::DriveStore::commit(&store, &[place.launched_event()]).unwrap();
+            let held = Arc::new(Held::default());
+            *held.drive.lock().unwrap() = Some(Arc::new(store));
+            let served = serving(
+                kit.state().join("host.sock"),
+                held,
+                kit.tasks().scope(),
+                quiet(),
+            );
+            let mut lines = client(&served.socket, r#"{"ask":"read"}"#).await;
+            let named = line(&mut lines).await.unwrap();
+            assert_eq!(named["protocol"], PROTOCOL);
+            assert_eq!(
+                line(&mut lines).await.unwrap(),
+                json!({"document": {"store": "flume_local", "places": [place]}})
+            );
+            assert_eq!(line(&mut lines).await, None, "flume host closed it");
+        });
+    }
+
+    #[test]
+    fn a_reach_is_said_nothing_of() {
+        kit::run(Setup::default(), |kit| async move {
+            let said: Arc<Mutex<Vec<String>>> = Arc::default();
+            let saying = said.clone();
+            let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.into()));
+            let held = Arc::new(Held::default());
+            *held.answer.lock().unwrap() = r#"{"status":{"n":1}}"#.into();
+            let served = serving(
+                kit.state().join("host.sock"),
+                held,
+                kit.tasks().scope(),
+                say,
+            );
+            let reached = served.socket.clone();
+            kit.tasks()
+                .core(move || reach_at(&reached))
+                .await
+                .expect("flume host answers the hello");
+            let asked = served.socket.clone();
+            let read = kit
+                .tasks()
+                .core(move || status_at(&asked, &Asked::default()))
+                .await;
+            assert_eq!(read.unwrap(), r#"{"status":{"n":1}}"#, "the next client");
+            // The server stopped, so each connection's task has ended.
+            served.stop.cancel();
+            served.handle.await.unwrap();
+            assert_eq!(said.lock().unwrap().clone(), Vec::<String>::new());
+        });
+    }
+
+    #[test]
+    fn a_panic_in_a_status_read_is_answered_with_a_refusal() {
+        kit::run(Setup::default(), |kit| async move {
+            let build: crate::commands::Build =
+                Arc::new(|| -> Result<Engine, String> { panic!("a core that panics") });
+            let (store, _led) = tokio::sync::mpsc::unbounded_channel();
+            let reads = Arc::new(CoreReads::with_store(build, kit.tasks().clone(), store));
+            let socket = kit.state().join("host.sock");
+            let listener = bind(&socket).expect("the socket");
+            let (_changed, following) = watch::channel(0);
+            let tasks = kit.tasks().scope();
+            let serving = tasks.clone();
+            let handle = tasks.spawn(move |_| async move {
+                serve(listener, reads, following, &serving, quiet()).await;
+            });
+            // Each ask is answered with the panic as a refusal, the second
+            // once the first panicked, so flume host serves on.
+            for _ in 0..2 {
+                let asked = socket.clone();
+                let read = kit
+                    .tasks()
+                    .core(move || status_at(&asked, &Asked::default()))
+                    .await
+                    .expect("flume host answers the status ask");
+                let answer: Answer = serde_json::from_str(&read).expect("an answer's JSON");
+                assert_eq!(
+                    answer.refusal(),
+                    Some("the core panicked: a core that panics"),
+                    "{read}"
+                );
+            }
+            tasks.stop().await;
+            handle.await.expect("flume host's server ends at its stop");
+        });
+    }
+
+    #[test]
+    fn a_reach_with_no_flume_host_names_the_socket_and_the_service_manager() {
+        kit::run(Setup::default(), |kit| async move {
+            let socket = kit.state().join("host.sock");
+            let reached = socket.clone();
+            let words = kit
+                .tasks()
+                .core(move || reach_at(&reached))
+                .await
+                .unwrap_err();
+            assert!(words.contains(&socket.display().to_string()), "{words}");
+            assert!(words.contains("service manager runs flume host"), "{words}");
+        });
     }
 }

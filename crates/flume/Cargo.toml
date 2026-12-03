@@ -28,6 +28,11 @@ tokio-util.workspace = true
 weir-kinds.workspace = true
 weir-attach.workspace = true
 weir-bounded.workspace = true
+# weir's skeleton of a resident: flume host opens flume's store through
+# it, and builds its runtime and tracks its tasks on it
+# (a-tool-opens-its-store-for-a-drive-through-weir-resident,
+# a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
+weir-resident.workspace = true
 toml.workspace = true
 clap.workspace = true
 libc.workspace = true
@@ -43,13 +48,10 @@ flume-events = { path = "../flume-events" }
 # tables and materializers are built with
 # (the-shared-framework-is-livestore-and-effect).
 livestore.workspace = true
-livestore-sync.workspace = true
 livestore-schema.workspace = true
 # The machine's name, which an attach gives the cloud and telemetry gives as
 # `host.name`, through nix's own gethostname.
 nix = { version = "0.31", features = ["hostname"] }
-futures.workspace = true
-getrandom.workspace = true
 
 [features]
 # The profiles' tests against the tools the tree pins, the check-tools
@@ -93,3 +95,7 @@ ureq = { version = "3.5.2", default-features = false }
 uuid = { version = "1", features = ["v4"] }
 # The time the cloud proof asks a sync token at.
 time.workspace = true
+# weir-resident's kit, which runs a unit on a resident's runtime with a
+# state folder and tasks of its own, and serves flume host for the
+# binary's tests (weir-residents-kit-makes-a-unit-test-the-easy-test).
+weir-resident = { workspace = true, features = ["kit"] }

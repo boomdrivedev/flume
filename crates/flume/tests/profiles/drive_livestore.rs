@@ -1,108 +1,69 @@
 //! The drive store's profile through LiveStore's Rust client
 //! (each-tool-keeps-its-own-store-for-each-drive): the drive store seam's
-//! scenarios against it over a scratch state directory, a store's folder
-//! with no backend, a store opened again, a second leader refused, the
-//! store's task ended by its token, a store opened again right after its
-//! shut while forked children hold its locks, and its tables held to the
-//! fold of the same events.
+//! scenarios against it, a store's folder with no backend, a store opened
+//! again, a second leader refused, the store ended by its token, and its
+//! tables held to the fold of the same events.
+//!
+//! Each test runs through weir-resident's kit, on a runtime of one thread
+//! with its clock paused: the store opened by `profiles::drive_store` in
+//! the kit's state folder, and each call of the seam on the kit's blocking
+//! pool through `Tasks::core`, as flume host's core calls run
+//! (weir-residents-kit-makes-a-unit-test-the-easy-test,
+//! the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock). A
+//! store that a test shuts is opened on tasks of its own, as flume host
+//! opens it on its own, and ends with their stop, as flume host's does.
 
-use crate::common::*;
-use flume::profiles::drive::livestore::{
-    LiveStoreDrive, CLIENT_ID, EVENT_LOG_LOCK, LEADER_LOCK, STORES,
-};
+use flume::profiles::drive::livestore::LiveStoreDrive;
+use flume::profiles::drive_store;
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, DriveStoreHarness};
 use flume_seams::*;
 use serde_json::Value;
-use std::io::{PipeWriter, Read as _, Write as _};
-use std::os::fd::AsRawFd as _;
-use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
-use std::time::Duration;
 use tokio::runtime::Handle;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
+use weir_resident::kit::{self, Setup};
+use weir_resident::store::{CLIENT_ID, LEADER_LOCK, STORES};
+use weir_resident::tasks::Tasks;
 
-// Each test runs on tokio's test runtime, one thread with its clock
-// paused, which runs the store's task while the test's calls wait on a
-// thread of its blocking pool, as the core's calls do under flume host
-// (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock).
-
-/// The store `flume_local` opened over `state` on the current runtime,
-/// its task on `tasks`, ended once `stop` is cancelled.
-async fn open(
-    state: &Path,
-    tasks: &TaskTracker,
-    stop: CancellationToken,
-) -> Result<Arc<LiveStoreDrive>, String> {
-    LiveStoreDrive::open(state, "flume_local", tasks, stop)
-        .await
-        .map(Arc::new)
+/// flume's store, opened on tasks of its own as flume host opens it.
+struct Opened {
+    drive: Arc<LiveStoreDrive>,
+    tasks: Tasks,
 }
 
-/// `call` run on a thread of the runtime's blocking pool, as the core
-/// runs, its panic the test's.
-async fn blocking<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> T {
-    match tokio::task::spawn_blocking(call).await {
-        Ok(answer) => answer,
-        Err(error) => std::panic::resume_unwind(error.into_panic()),
-    }
-}
-
-/// The store's seam call `call`, from a thread of the blocking pool.
-async fn asked<T: Send + 'static>(
-    drive: &Arc<LiveStoreDrive>,
-    call: impl FnOnce(&LiveStoreDrive) -> T + Send + 'static,
-) -> T {
-    let drive = drive.clone();
-    blocking(move || call(&drive)).await
-}
-
-/// Closes the store, which no call holds.
-async fn close(drive: Arc<LiveStoreDrive>) {
-    Arc::try_unwrap(drive)
-        .unwrap_or_else(|_| panic!("the store is still asked of"))
-        .close()
-        .await;
-}
-
-/// The conformance suite's harness, on a thread of the blocking pool: it
-/// opens and closes the store on the test's runtime through `runtime`.
-struct Harness {
-    _scratch: Scratch,
-    state: PathBuf,
-    runtime: Handle,
-    tasks: TaskTracker,
-    drive: Mutex<Option<Arc<LiveStoreDrive>>>,
-}
-
-impl Harness {
-    fn new(runtime: &Handle, tasks: &TaskTracker) -> Harness {
-        let scratch = Scratch::new("drive-livestore");
-        let state = scratch.path("state/flume");
-        let drive = runtime
-            .block_on(open(&state, tasks, CancellationToken::new()))
-            .expect("the store opens");
-        Harness {
-            _scratch: scratch,
-            state,
-            runtime: runtime.clone(),
-            tasks: tasks.clone(),
-            drive: Mutex::new(Some(drive)),
+impl Opened {
+    /// flume's store in the state folder `state`.
+    async fn at(state: &Path) -> Opened {
+        let tasks = Tasks::new();
+        let drive = drive_store(state, &tasks).await.expect("the store opens");
+        Opened {
+            drive: Arc::new(drive),
+            tasks,
         }
     }
+
+    /// The store's end, as flume host's stop ends it: its tasks stopped,
+    /// and returned once each has ended, the store's end among them.
+    async fn stop(self) {
+        self.tasks.stop().await;
+    }
+}
+
+/// The conformance suite's harness, on a thread of the kit's blocking
+/// pool: each opens flume's store in a folder of its own in the kit's
+/// state folder, through the kit's runtime.
+struct Harness {
+    state: PathBuf,
+    runtime: Handle,
+    opened: Mutex<Option<Opened>>,
 }
 
 impl DriveStoreHarness for Harness {
     fn seam(&self) -> Arc<dyn DriveStore> {
-        self.drive
-            .lock()
-            .expect("the store")
-            .clone()
-            .expect("the store is open")
+        let opened = self.opened.lock().expect("the store");
+        opened.as_ref().expect("the store is open").drive.clone()
     }
 
     /// A store of LiveStore's refuses no commit its schema takes, and the
@@ -112,40 +73,34 @@ impl DriveStoreHarness for Harness {
     }
 
     fn open_again(&self) {
-        let mut held = self.drive.lock().expect("the store");
-        let drive = held.take().expect("the store is open");
-        self.runtime.block_on(close(drive));
-        *held = Some(
-            self.runtime
-                .block_on(open(&self.state, &self.tasks, CancellationToken::new()))
-                .expect("the store opens again"),
-        );
+        let mut held = self.opened.lock().expect("the store");
+        let opened = held.take().expect("the store is open");
+        self.runtime.block_on(opened.stop());
+        *held = Some(self.runtime.block_on(Opened::at(&self.state)));
     }
 }
 
-impl Drop for Harness {
-    fn drop(&mut self) {
-        if let Some(drive) = self.drive.lock().expect("the store").take() {
-            if let Ok(drive) = Arc::try_unwrap(drive) {
-                self.runtime.block_on(drive.close());
-            }
-        }
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_drive_store_profile_passes_the_drive_store_scenarios() {
-    let runtime = Handle::current();
-    let tasks = TaskTracker::new();
-    let harness_tasks = tasks.clone();
-    blocking(move || {
-        pass_all("drive store", &drive::scenarios(), || {
-            Harness::new(&runtime, &harness_tasks)
-        })
-    })
-    .await;
-    tasks.close();
-    tasks.wait().await;
+#[test]
+fn the_drive_store_profile_passes_the_drive_store_scenarios() {
+    kit::run(Setup::default(), |kit| async move {
+        let runtime = Handle::current();
+        let state = kit.state().to_path_buf();
+        let made = AtomicUsize::new(0);
+        kit.tasks()
+            .core(move || {
+                pass_all("drive store", &drive::scenarios(), || {
+                    let state =
+                        state.join(format!("harness-{}", made.fetch_add(1, Ordering::Relaxed)));
+                    let opened = runtime.block_on(Opened::at(&state));
+                    Harness {
+                        state,
+                        runtime: runtime.clone(),
+                        opened: Mutex::new(Some(opened)),
+                    }
+                })
+            })
+            .await;
+    });
 }
 
 /// A place launched, as `PlaceFacts` gives it.
@@ -172,224 +127,143 @@ fn a_place(id: &str) -> PlaceFacts {
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 
-#[tokio::test(start_paused = true)]
-async fn a_drives_store_is_a_folder_with_no_backend() {
-    let scratch = Scratch::new("drive-folder");
-    let state = scratch.path("state/flume");
-    let tasks = TaskTracker::new();
-    let drive = open(&state, &tasks, CancellationToken::new())
-        .await
-        .expect("the store opens");
-    asked(&drive, |drive| {
-        drive
-            .commit(&[a_place(PLACE).launched_event()])
-            .expect("the commit")
-    })
-    .await;
-    let folder = state.join(STORES).join("flume_local");
-    assert_eq!(drive.folder(), folder);
-    let mut files: Vec<String> = std::fs::read_dir(&folder)
-        .expect("the store's folder")
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    files.sort();
-    assert!(files.contains(&"eventlog.db".to_string()), "{files:?}");
-    assert!(
-        files
-            .iter()
-            .any(|file| file.starts_with("state") && file.ends_with(".db")),
-        "{files:?}"
-    );
-    assert!(files.contains(&LEADER_LOCK.to_string()), "{files:?}");
-    assert!(files.contains(&CLIENT_ID.to_string()), "{files:?}");
-    // No backend: nothing of the store is anywhere but its folder, and the
-    // event it took is in its event log.
-    close(drive).await;
-    let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
-    assert!(
-        memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
-        "the event log holds no PlaceLaunched"
-    );
+#[test]
+fn a_drives_store_is_a_folder_with_no_backend() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let committing = opened.drive.clone();
+        kit.tasks()
+            .core(move || {
+                committing
+                    .commit(&[a_place(PLACE).launched_event()])
+                    .expect("the commit")
+            })
+            .await;
+        let folder = kit.state().join(STORES).join("flume_local");
+        let mut files: Vec<String> = std::fs::read_dir(&folder)
+            .expect("the store's folder")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        files.sort();
+        assert!(files.contains(&"eventlog.db".to_string()), "{files:?}");
+        assert!(
+            files
+                .iter()
+                .any(|file| file.starts_with("state") && file.ends_with(".db")),
+            "{files:?}"
+        );
+        assert!(files.contains(&LEADER_LOCK.to_string()), "{files:?}");
+        assert!(files.contains(&CLIENT_ID.to_string()), "{files:?}");
+        // No backend: nothing of the store is anywhere but its folder, and
+        // the event it took is in its event log.
+        opened.stop().await;
+        let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
+        assert!(
+            memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
+            "the event log holds no PlaceLaunched"
+        );
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_store_opened_again_keeps_its_places_and_its_client_id() {
-    let scratch = Scratch::new("drive-again");
-    let state = scratch.path("state/flume");
-    let tasks = TaskTracker::new();
-    let drive = open(&state, &tasks, CancellationToken::new())
-        .await
-        .expect("the store opens");
-    let mut place = a_place(PLACE);
-    place.phase = "live".into();
-    let events = [place.launched_event(), place.phase_event()];
-    asked(&drive, move |drive| {
-        drive.commit(&events).expect("the commit")
-    })
-    .await;
-    let client = drive.client_id().to_string();
-    let before = asked(&drive, |drive| drive.places().expect("the places")).await;
-    assert_eq!(before, vec![place]);
-    close(drive).await;
-    let again = open(&state, &tasks, CancellationToken::new())
-        .await
-        .expect("the store opens again");
-    let after = asked(&again, |drive| drive.places().expect("the places again")).await;
-    assert_eq!(after, before);
-    assert_eq!(again.client_id(), client);
-    close(again).await;
+#[test]
+fn a_store_opened_again_keeps_its_places() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let mut place = a_place(PLACE);
+        place.phase = "live".into();
+        let events = [place.launched_event(), place.phase_event()];
+        let asked = opened.drive.clone();
+        let before = kit
+            .tasks()
+            .core(move || {
+                asked.commit(&events).expect("the commit");
+                asked.places().expect("the places")
+            })
+            .await;
+        assert_eq!(before, vec![place]);
+        opened.stop().await;
+        let again = Arc::new(
+            drive_store(kit.state(), kit.tasks())
+                .await
+                .expect("the store opens again"),
+        );
+        let after = kit
+            .tasks()
+            .core(move || again.places().expect("the places again"))
+            .await;
+        assert_eq!(after, before);
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_second_leader_is_refused() {
-    let scratch = Scratch::new("drive-leader");
-    let state = scratch.path("state/flume");
-    let tasks = TaskTracker::new();
-    let first = open(&state, &tasks, CancellationToken::new())
-        .await
-        .expect("the store opens");
-    let refused = open(&state, &tasks, CancellationToken::new())
-        .await
-        .err()
-        .expect("a second leader is refused");
-    let folder = state.join(STORES).join("flume_local");
-    assert!(refused.contains(&folder.display().to_string()), "{refused}");
-    let places = asked(&first, |drive| {
-        drive
-            .commit(&[a_place(PLACE).launched_event()])
-            .expect("the first still commits");
-        drive.places().expect("the places")
-    })
-    .await;
-    assert_eq!(places.len(), 1);
-    close(first).await;
+#[test]
+fn a_second_leader_is_refused() {
+    kit::run(Setup::default(), |kit| async move {
+        let first = Arc::new(
+            drive_store(kit.state(), kit.tasks())
+                .await
+                .expect("the store opens"),
+        );
+        let refused = drive_store(kit.state(), kit.tasks())
+            .await
+            .err()
+            .expect("a second leader is refused");
+        let folder = kit.state().join(STORES).join("flume_local");
+        assert!(refused.contains(&folder.display().to_string()), "{refused}");
+        let asked = first.clone();
+        let places = kit
+            .tasks()
+            .core(move || {
+                asked
+                    .commit(&[a_place(PLACE).launched_event()])
+                    .expect("the first still commits");
+                asked.places().expect("the places")
+            })
+            .await;
+        assert_eq!(places.len(), 1);
+    });
 }
 
-#[tokio::test(start_paused = true)]
-async fn the_stores_task_ends_with_its_token_and_lets_its_lock_go() {
-    let scratch = Scratch::new("drive-token");
-    let state = scratch.path("state/flume");
-    let tasks = TaskTracker::new();
-    let root = CancellationToken::new();
-    let drive = open(&state, &tasks, root.child_token())
-        .await
-        .expect("the store opens");
-    asked(&drive, |drive| {
-        drive
-            .commit(&[a_place(PLACE).launched_event()])
-            .expect("the commit")
-    })
-    .await;
-    // The resident's stop: its root token cancelled, and its tracker
-    // waited on, while a handle to the store is still held.
-    root.cancel();
-    tasks.close();
-    tasks.wait().await;
-    let closed = asked(&drive, |drive| drive.places()).await;
-    assert!(
-        closed.as_ref().is_err_and(|why| why.contains("closed")),
-        "{closed:?}"
-    );
-    // Its lock went with it, and the store opened again holds the place.
-    let tasks = TaskTracker::new();
-    let again = open(&state, &tasks, CancellationToken::new())
-        .await
-        .expect("the store opens again once its task ended");
-    let places = asked(&again, |drive| drive.places().expect("the places")).await;
-    assert_eq!(places.len(), 1);
-    close(again).await;
-}
-
-/// A child forked from this process and held between its fork and its
-/// exec. Until it execs, it holds a copy of each descriptor this process
-/// had open when it forked, the locks of an open store among them, as
-/// each child that the host or another test starts does for a moment.
-struct Forked {
-    go: PipeWriter,
-    child: JoinHandle<std::io::Result<ExitStatus>>,
-}
-
-impl Forked {
-    /// Forks the child, and returns once it holds its copies.
-    fn hold() -> Forked {
-        let (mut held, holds) = std::io::pipe().expect("a pipe");
-        let (waits, go) = std::io::pipe().expect("a pipe");
-        let (holds_fd, waits_fd, go_fd) = (holds.as_raw_fd(), waits.as_raw_fd(), go.as_raw_fd());
-        let child = std::thread::spawn(move || {
-            let mut command = Command::new("true");
-            // SAFETY: between its fork and its exec the child calls only
-            // close, write and read, each async-signal-safe.
-            unsafe {
-                command.pre_exec(move || {
-                    libc::close(go_fd);
-                    let byte = 1u8;
-                    libc::write(holds_fd, (&raw const byte).cast(), 1);
-                    let mut byte = 0u8;
-                    libc::read(waits_fd, (&raw mut byte).cast(), 1);
-                    Ok(())
-                });
-            }
-            let status = command.status();
-            drop((holds, waits));
-            status
-        });
-        held.read_exact(&mut [0u8; 1]).expect("the child forked");
-        Forked { go, child }
-    }
-
-    /// Lets the child go on to its exec, and waits on it.
-    fn release(mut self) {
-        self.go.write_all(&[1]).expect("the child let go");
-        drop(self.go);
-        let status = self.child.join().expect("its thread").expect("the child");
-        assert!(status.success(), "{status}");
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_store_opens_again_right_after_its_shut_while_forked_children_hold_its_locks() {
-    let scratch = Scratch::new("drive-forked");
-    let state = scratch.path("state/flume");
-    let tasks = TaskTracker::new();
-    let drive = open(&state, &tasks, CancellationToken::new())
-        .await
-        .expect("the store opens");
-    asked(&drive, |drive| {
-        drive
-            .commit(&[a_place(PLACE).launched_event()])
-            .expect("the commit")
-    })
-    .await;
-    let folder = state.join(STORES).join("flume_local");
-    assert!(folder.join(EVENT_LOG_LOCK).exists(), "LiveStore's lock");
-    // A child forked while the store is open holds a copy of each of its
-    // locks, and the shut waits until LiveStore's is let go: it has not
-    // returned once the paused clock ran a minute on.
-    let first = blocking(Forked::hold).await;
-    let closing = tokio::spawn(close(drive));
-    tokio::time::sleep(Duration::from_secs(60)).await;
-    assert!(
-        !closing.is_finished(),
-        "the shut returned while a child held LiveStore's lock"
-    );
-    // A child forked while the shut waits holds a copy of flume's lock
-    // alone, which the shut lets go of for each copy.
-    let second = blocking(Forked::hold).await;
-    blocking(move || first.release()).await;
-    closing.await.expect("the shut");
-    let again = open(&state, &tasks, CancellationToken::new())
-        .await
-        .expect("the store opens again right after its shut");
-    let places = asked(&again, |drive| drive.places().expect("the places")).await;
-    assert_eq!(places.len(), 1);
-    close(again).await;
-    blocking(move || second.release()).await;
+#[test]
+fn the_store_ends_with_its_token_and_lets_its_lock_go() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let drive = opened.drive.clone();
+        let asked = drive.clone();
+        kit.tasks()
+            .core(move || {
+                asked
+                    .commit(&[a_place(PLACE).launched_event()])
+                    .expect("the commit")
+            })
+            .await;
+        // flume host's stop: the token of the tasks the store was opened
+        // on cancelled, and each of their tasks waited on, while a handle
+        // to the store is still held.
+        opened.stop().await;
+        let shut = kit.tasks().core(move || drive.places()).await;
+        assert!(
+            shut.as_ref().is_err_and(|why| why.contains("is shut")),
+            "{shut:?}"
+        );
+        // Its lock went with it, and the store opened again holds the
+        // place.
+        let again = Arc::new(
+            drive_store(kit.state(), kit.tasks())
+                .await
+                .expect("the store opens again once its end ran"),
+        );
+        let places = kit
+            .tasks()
+            .core(move || again.places().expect("the places"))
+            .await;
+        assert_eq!(places.len(), 1);
+    });
 }
 
 /// The examples of each event of version 1, by its name.
@@ -399,81 +273,89 @@ fn examples(event: &str) -> Vec<Value> {
     schema["examples"].as_array().cloned().unwrap_or_default()
 }
 
-#[tokio::test(start_paused = true)]
-async fn the_tables_give_what_the_events_mean() {
-    let scratch = Scratch::new("drive-tables");
-    let state = scratch.path("state/flume");
-    let tasks = TaskTracker::new();
-    let drive = open(&state, &tasks, CancellationToken::new())
-        .await
-        .expect("the store opens");
-    // The examples of each event, in an order the fold reads: the places
-    // launched first, then what changes them, and the place removed last.
-    let mut events = vec![];
-    for event in [
-        "PlaceLaunched",
-        "PlacePhaseChanged",
-        "StageChanged",
-        "QuestionAsked",
-        "QuestionAnswered",
-        "EndRecorded",
-        "LaunchOffered",
-        "LeaseTaken",
-        "LiveControlAsked",
-        "LiveControlAnswered",
-    ] {
-        for example in examples(event) {
-            events.push(Event::read(&format!("v1.{event}"), example).expect("an example"));
+#[test]
+fn the_tables_give_what_the_events_mean() {
+    kit::run(Setup::default(), |kit| async move {
+        let drive = Arc::new(
+            drive_store(kit.state(), kit.tasks())
+                .await
+                .expect("the store opens"),
+        );
+        // The examples of each event, in an order the fold reads: the
+        // places launched first, then what changes them, and the place
+        // removed last.
+        let mut events = vec![];
+        for event in [
+            "PlaceLaunched",
+            "PlacePhaseChanged",
+            "StageChanged",
+            "QuestionAsked",
+            "QuestionAnswered",
+            "EndRecorded",
+            "LaunchOffered",
+            "LeaseTaken",
+            "LiveControlAsked",
+            "LiveControlAnswered",
+        ] {
+            for example in examples(event) {
+                events.push(Event::read(&format!("v1.{event}"), example).expect("an example"));
+            }
         }
-    }
-    // A stage past the last held, and an answer to a question never asked.
-    let mut second = a_place("4bf92f3577b34da6a3ce929d0e0e4736");
-    second.stages.push(StageFacts {
-        name: "stages.test#1/1".into(),
-        state: "starting".into(),
-        starts: 1,
-        since: None,
+        // A stage past the last held, and an answer to a question never
+        // asked.
+        let mut second = a_place("4bf92f3577b34da6a3ce929d0e0e4736");
+        second.stages.push(StageFacts {
+            name: "stages.test#1/1".into(),
+            state: "starting".into(),
+            starts: 1,
+            since: None,
+        });
+        events.push(second.stage_event(1));
+        events.push(
+            Event::read(
+                "v1.QuestionAnswered",
+                serde_json::json!({
+                    "place": PLACE, "lease": null, "question": "never#1", "words": "retry",
+                    "by": null, "at": "2026-11-30T09:31:00Z"
+                }),
+            )
+            .expect("an answer"),
+        );
+        let each = events.clone();
+        let asked = drive.clone();
+        let places = kit
+            .tasks()
+            .core(move || {
+                for event in &each {
+                    asked
+                        .commit(std::slice::from_ref(event))
+                        .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
+                }
+                asked.places().expect("the places")
+            })
+            .await;
+        assert_eq!(
+            places,
+            Places::of(&events).places(),
+            "the tables and the fold"
+        );
+        let removed = Event::read("v1.PlaceRemoved", examples("PlaceRemoved").remove(0)).unwrap();
+        let removal = removed.clone();
+        let asked = drive.clone();
+        let places = kit
+            .tasks()
+            .core(move || {
+                asked
+                    .commit(std::slice::from_ref(&removal))
+                    .expect("the removal");
+                asked.places().expect("the places")
+            })
+            .await;
+        events.push(removed);
+        assert_eq!(
+            places,
+            Places::of(&events).places(),
+            "the tables and the fold once a place is removed"
+        );
     });
-    events.push(second.stage_event(1));
-    events.push(
-        Event::read(
-            "v1.QuestionAnswered",
-            serde_json::json!({
-                "place": PLACE, "lease": null, "question": "never#1", "words": "retry",
-                "by": null, "at": "2026-11-30T09:31:00Z"
-            }),
-        )
-        .expect("an answer"),
-    );
-    let each = events.clone();
-    let places = asked(&drive, move |drive| {
-        for event in &each {
-            drive
-                .commit(std::slice::from_ref(event))
-                .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
-        }
-        drive.places().expect("the places")
-    })
-    .await;
-    assert_eq!(
-        places,
-        Places::of(&events).places(),
-        "the tables and the fold"
-    );
-    let removed = Event::read("v1.PlaceRemoved", examples("PlaceRemoved").remove(0)).unwrap();
-    let removal = removed.clone();
-    let places = asked(&drive, move |drive| {
-        drive
-            .commit(std::slice::from_ref(&removal))
-            .expect("the removal");
-        drive.places().expect("the places")
-    })
-    .await;
-    events.push(removed);
-    assert_eq!(
-        places,
-        Places::of(&events).places(),
-        "the tables and the fold once a place is removed"
-    );
-    close(drive).await;
 }

@@ -15,14 +15,18 @@
 //! It leads flume's store, `flume_local`
 //! (each-tool-keeps-its-own-store-for-each-drive): it opens the store at
 //! its start and brings it into line with the held state at once, after
-//! each settle, at each event in flume's state folder and at each `store`
+//! each settle, at each event in flume's state folder and at each `read`
 //! ask, one run at a time
 //! (flume-host-brings-flumes-store-into-line-with-the-held-state).
 //!
+//! Its runtime and its tasks are weir-resident's: one [`Tasks`], every
+//! task of flume host on it, and each call of its core on the bounded
+//! blocking pool through [`Tasks::core`]
+//! (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
 //! The core stays synchronous behind this tokio edge: a settle is built
-//! and run on tokio's blocking pool, and the edge decides when to ask
-//! again. The edge names no merge queue (core.1): what it subscribes to is
-//! the profile's, through [`Subscribes`].
+//! and run on the blocking pool, and the edge decides when to ask again.
+//! The edge names no merge queue (core.1): what it subscribes to is the
+//! profile's, through [`Subscribes`].
 
 use crate::commands::Build;
 use flume_core::Answer;
@@ -34,12 +38,43 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio::time::{sleep, sleep_until, Instant};
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
+use weir_resident::tasks::Tasks;
+
+/// The most threads of flume host's blocking pool, which its core's calls
+/// run on: tokio's own bound.
+pub const BLOCKING: usize = 512;
 
 /// How long the resident waits after a change it heard before it
 /// settles, so the changes that come with it make one settle: a merge
 /// queue writes its records several times as it decides a submission.
 pub const GATHER: Duration = Duration::from_secs(2);
+
+/// Runs `call`, a call of the core, through [`Tasks::core`]: its answer,
+/// or the words of its panic. A panic in the core ends that call alone.
+/// The task that asked it says the words where it says a refusal, and
+/// goes on: the watch settles again at its next change, the lead runs
+/// again, and a client is answered a refusal. Each call builds the core
+/// afresh from the held state, so a panic leaves nothing in flume host
+/// that a later call reads, and flume host serves on rather than ending
+/// every client's subscription, as the merge queue's resident says its
+/// worker's panic.
+pub async fn core<T: Send + 'static>(
+    tasks: &Tasks,
+    call: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tasks
+        .core(move || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).map_err(|panic| {
+                let words = panic
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| panic.downcast_ref::<&str>().map(|words| words.to_string()))
+                    .unwrap_or_default();
+                format!("the core panicked: {words}")
+            })
+        })
+        .await
+}
 
 /// A watch's settle as the resident asks it: the places where something
 /// is pending settled as a watch's settle settles them, then the
@@ -68,31 +103,31 @@ pub trait Subscribes: Send + Sync + 'static {
 /// Where the resident says what it did, a line at a time.
 pub type Say = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// Runs the resident until `stop` is cancelled: a settle at once, then
-/// one each time `queue`'s subscription hears a change, the changes heard
-/// within [`GATHER`] of the first and while a settle runs making one
-/// settle (one-read-in-flight), and one `every` after the last settle
-/// where none was heard. The subscription follows the repositories the
-/// newest settle gave, and is held again `every` after it ended. It ends
-/// once its subscription's task has (workers-end-with-their-owner).
-/// `changed` moves after each settle, so the subscriptions to status read
-/// it again.
+/// Runs the resident until the token of `tasks` is cancelled: a settle
+/// at once, then one each time `queue`'s subscription hears a change, the
+/// changes heard within [`GATHER`] of the first and while a settle runs
+/// making one settle (one-read-in-flight), and one `every` after the last
+/// settle where none was heard. The subscription follows the repositories
+/// the newest settle gave, runs on a scope of `tasks`, and is held again
+/// `every` after it ended. It ends once its subscription's task has
+/// (workers-end-with-their-owner). `changed` moves after each settle, so
+/// the subscriptions to status read it again.
 pub async fn run<S: Settles, Q: Subscribes>(
     settles: &S,
     queue: Q,
     every: Duration,
     changed: watch::Sender<u64>,
-    stop: CancellationToken,
+    tasks: &Tasks,
     say: Say,
 ) {
-    let tasks = TaskTracker::new();
+    let subscription = tasks.scope();
+    let stop = tasks.token().clone();
     let (follow, following) = watch::channel(BTreeSet::new());
     let heard = Arc::new(Notify::new());
     {
         let heard = heard.clone();
-        let stop = stop.clone();
         let say = say.clone();
-        tasks.spawn(async move {
+        subscription.spawn(move |stop| async move {
             loop {
                 let words = queue
                     .hold(following.clone(), heard.clone(), stop.child_token())
@@ -135,23 +170,29 @@ pub async fn run<S: Settles, Q: Subscribes>(
             }
         }
     }
-    tasks.close();
-    tasks.wait().await;
+    subscription.stop().await;
 }
 
 /// The settles of the host's own core: each builds the core afresh, so
 /// it reads the host's configuration as it stands, and runs a watch's
 /// settle with `bound` on tokio's blocking pool, then reads the
-/// repositories to follow (208, 225; core.45).
+/// repositories to follow (208, 225; core.45), each through
+/// [`Tasks::core`].
 pub struct Watch {
     build: Build,
     bound: Seconds,
     say: Say,
+    tasks: Tasks,
 }
 
 impl Watch {
-    pub fn new(build: Build, bound: Seconds, say: Say) -> Watch {
-        Watch { build, bound, say }
+    pub fn new(build: Build, bound: Seconds, say: Say, tasks: Tasks) -> Watch {
+        Watch {
+            build,
+            bound,
+            say,
+            tasks,
+        }
     }
 }
 
@@ -159,13 +200,12 @@ impl Settles for Watch {
     async fn settle(&self) -> Result<BTreeSet<String>, String> {
         let build = self.build.clone();
         let bound = self.bound;
-        let (answer, followed) = tokio::task::spawn_blocking(move || {
+        let (answer, followed) = core(&self.tasks, move || {
             let core = build()?;
             let answer = core.settle_every(bound);
             Ok::<_, String>((answer, core.followed()))
         })
-        .await
-        .map_err(|error| format!("the settle's task ended: {error}"))??;
+        .await??;
         match answer {
             Answer::Settled { places, .. } if !places.is_empty() => (self.say)(&format!(
                 "settled {} place(s) where something was pending",
@@ -178,10 +218,10 @@ impl Settles for Watch {
     }
 }
 
-/// A `store` ask of flume host's socket: where to answer with the store's
+/// A `read` ask of flume host's socket: where to answer with the store's
 /// document, `{"store": <id>, "places": [...]}`, as its JSON, or the words
 /// saying why the store gives none.
-pub type StoreAsk = oneshot::Sender<Result<String, String>>;
+pub type ReadAsk = oneshot::Sender<Result<String, String>>;
 
 /// How flume host leads flume's store of its drive.
 pub trait Keeps: Send + Sync + 'static {
@@ -192,7 +232,7 @@ pub trait Keeps: Send + Sync + 'static {
     /// many commits it made, or the words of each refusal, one for each
     /// place the store refused and one where the run could not be made.
     fn keep(&self) -> impl Future<Output = Result<usize, Vec<String>>> + Send;
-    /// The open store's document, as a `store` ask's answer gives it.
+    /// The open store's document, as a `read` ask's answer gives it.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
     /// Closes the store, where it is open.
     fn close(&self) -> impl Future<Output = ()> + Send;
@@ -200,7 +240,7 @@ pub trait Keeps: Send + Sync + 'static {
 
 /// Leads flume's store until `stop` is cancelled: a run at once, then one
 /// at each move of `changed`, which moves after each settle and at each
-/// event in flume's state folder, and one at each `store` ask, which it
+/// event in flume's state folder, and one at each `read` ask, which it
 /// answers once that run is done. One run is in flight at a time, and
 /// every move heard while one runs makes one more run after it. A store
 /// that cannot be opened is said in one line and opened again at the next
@@ -209,7 +249,7 @@ pub trait Keeps: Send + Sync + 'static {
 pub async fn lead<K: Keeps>(
     keeps: &K,
     mut changed: watch::Receiver<u64>,
-    mut asks: mpsc::UnboundedReceiver<StoreAsk>,
+    mut asks: mpsc::UnboundedReceiver<ReadAsk>,
     stop: CancellationToken,
     say: Say,
 ) {
@@ -266,33 +306,28 @@ async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say
     }
 }
 
-/// flume host's lead of flume's store, `flume_local`, in
-/// flume's state folder, which this process alone opens, its task on the
-/// resident's tracker under a child of the resident's token, brought into
-/// line by the core built afresh for each run on tokio's blocking pool
-/// (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
+/// flume host's lead of flume's store, `flume_local`, in flume's state
+/// folder, which this process alone opens through weir-resident, its end
+/// on the resident's tracker under a child of the resident's token,
+/// brought into line by the core built afresh for each run through
+/// [`Tasks::core`]
+/// (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate,
+/// a-tool-opens-its-store-for-a-drive-through-weir-resident).
 pub struct DriveLead {
     build: Build,
     state: std::path::PathBuf,
-    tasks: TaskTracker,
-    stop: CancellationToken,
+    tasks: Tasks,
     drive: tokio::sync::Mutex<Option<Arc<dyn DriveStore>>>,
 }
 
 impl DriveLead {
-    /// The lead, which opens its store with its task on `tasks`, ended
-    /// once `stop` is cancelled.
-    pub fn new(
-        build: Build,
-        state: std::path::PathBuf,
-        tasks: TaskTracker,
-        stop: CancellationToken,
-    ) -> DriveLead {
+    /// The lead, which opens its store on `tasks`, its end once their
+    /// token is cancelled.
+    pub fn new(build: Build, state: std::path::PathBuf, tasks: Tasks) -> DriveLead {
         DriveLead {
             build,
             state,
             tasks,
-            stop,
             drive: tokio::sync::Mutex::new(None),
         }
     }
@@ -306,15 +341,8 @@ impl Keeps for DriveLead {
     async fn open(&self) -> Result<(), String> {
         let mut drive = self.drive.lock().await;
         if drive.is_none() {
-            let id = flume_core::drive::store_id_of(flume_core::drive::LOCAL_DRIVE);
-            let opened = crate::profiles::drive_store(
-                &self.state,
-                &id,
-                &self.tasks,
-                self.stop.child_token(),
-            )
-            .await?;
-            *drive = Some(opened);
+            let opened = crate::profiles::drive_store(&self.state, &self.tasks).await?;
+            *drive = Some(Arc::new(opened));
         }
         Ok(())
     }
@@ -325,7 +353,7 @@ impl Keeps for DriveLead {
             .await
             .ok_or_else(|| vec!["flume's store is not open".to_string()])?;
         let build = self.build.clone();
-        tokio::task::spawn_blocking(move || {
+        core(&self.tasks, move || {
             let core = build().map_err(|why| vec![why])?;
             let kept = core.keep_drive(&*drive).map_err(|why| vec![why])?;
             if kept.refused.is_empty() {
@@ -335,12 +363,12 @@ impl Keeps for DriveLead {
             }
         })
         .await
-        .map_err(|error| vec![format!("the store's run ended: {error}")])?
+        .map_err(|why| vec![why])?
     }
 
     async fn document(&self) -> Result<String, String> {
         let drive = self.opened().await.ok_or("flume's store is not open")?;
-        tokio::task::spawn_blocking(move || {
+        core(&self.tasks, move || {
             let places = drive.places()?;
             serde_json::to_string(&serde_json::json!({
                 "store": drive.id(),
@@ -348,12 +376,11 @@ impl Keeps for DriveLead {
             }))
             .map_err(|error| error.to_string())
         })
-        .await
-        .map_err(|error| format!("the store's read ended: {error}"))?
+        .await?
     }
 
-    /// Lets the store go: its task shuts it down, its events drained to
-    /// its leader, and the resident's tracker waits on that task.
+    /// Lets the store go: its end shuts it, its session drained, and the
+    /// resident's tracker waits on that end.
     async fn close(&self) {
         self.drive.lock().await.take();
     }
@@ -388,17 +415,16 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 
 /// `flume host`: the host's resident over its own core and the merge
 /// queue's subscription, keeping watch with `every` as its bound and
-/// serving status on its socket until a SIGTERM or a SIGINT, on a runtime
-/// of one thread, the core's calls on its blocking pool (the-runtime-
-/// flavour-is-chosen-in-main-and-tests-pause-tokios-clock); the words that
-/// kept it from running otherwise.
+/// serving status on its socket until a SIGTERM or a SIGINT, on
+/// weir-resident's runtime, every task on one [`Tasks`] and the core's
+/// calls on its blocking pool, bounded by [`BLOCKING`]
+/// (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock);
+/// the words that kept it from running otherwise.
 pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(), String> {
     let state = crate::host::config::flume_state()?;
     let _lock = lock(&state)?;
     let socket = crate::served::socket()?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
+    let runtime = weir_resident::tasks::runtime(BLOCKING)
         .map_err(|error| format!("building flume host's runtime: {error}"))?;
     let ran = runtime.block_on(async {
         use tokio::signal::unix::{signal, SignalKind};
@@ -407,7 +433,7 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         let mut interrupt = signal(SignalKind::interrupt())
             .map_err(|error| format!("listening for SIGINT: {error}"))?;
         let listener = crate::served::bind(&socket)?;
-        let stop = CancellationToken::new();
+        let tasks = Tasks::new();
         let say: Say = Arc::new(|words| eprintln!("flume host: {words}"));
         say(&format!(
             "flume {} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
@@ -418,45 +444,40 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         let _events = crate::served::watch_state(&state, changed.clone())
             .map_err(|words| say(&format!("{words}; status is read again only after a settle")))
             .ok();
-        let tasks = TaskTracker::new();
         let (store_asks, asked) = mpsc::unbounded_channel();
         {
-            let keeps = DriveLead::new(build.clone(), state.clone(), tasks.clone(), stop.child_token());
+            let keeps = DriveLead::new(build.clone(), state.clone(), tasks.clone());
             let changes = changed.subscribe();
-            let stop = stop.clone();
             let say = say.clone();
-            tasks.spawn(async move {
+            tasks.spawn(move |stop| async move {
                 lead(&keeps, changes, asked, stop, say).await;
             });
         }
-        tasks.spawn(crate::served::serve(
-            listener,
-            Arc::new(crate::served::CoreReads::with_store(
+        {
+            let reads = Arc::new(crate::served::CoreReads::with_store(
                 build.clone(),
+                tasks.clone(),
                 store_asks,
-            )),
-            following,
-            stop.clone(),
-            say.clone(),
-        ));
-        let stopping = stop.clone();
-        let watch = Watch::new(build, every, say.clone());
-        let running = run(
-            &watch,
-            queue,
-            Duration::from_secs(every),
-            changed,
-            stop,
-            say.clone(),
-        );
-        tokio::pin!(running);
-        tokio::select! {
-            _ = &mut running => {}
-            _ = terminate.recv() => { stopping.cancel(); running.await; }
-            _ = interrupt.recv() => { stopping.cancel(); running.await; }
+            ));
+            let served = tasks.clone();
+            let say = say.clone();
+            tasks.spawn(move |_| async move {
+                crate::served::serve(listener, reads, following, &served, say).await;
+            });
         }
-        tasks.close();
-        tasks.wait().await;
+        {
+            let watch = Watch::new(build, every, say.clone(), tasks.clone());
+            let ran = tasks.clone();
+            let say = say.clone();
+            tasks.spawn(move |_| async move {
+                run(&watch, queue, Duration::from_secs(every), changed, &ran, say).await;
+            });
+        }
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+        tasks.stop().await;
         say("stopped");
         Ok(())
     });
@@ -548,11 +569,11 @@ mod tests {
         settles: Arc<Counted>,
         queue: Driven,
     ) -> (CancellationToken, tokio::task::JoinHandle<()>) {
-        let stop = CancellationToken::new();
-        let run_stop = stop.clone();
+        let tasks = Tasks::new();
+        let stop = tasks.token().clone();
         let handle = tokio::spawn(async move {
             let (changed, _) = watch::channel(0);
-            run(&settles, queue, MINUTE, changed, run_stop, quiet()).await
+            run(&settles, queue, MINUTE, changed, &tasks, quiet()).await
         });
         (stop, handle)
     }
@@ -611,7 +632,8 @@ mod tests {
         let settles = Counted::new(&[]);
         let kept = Arc::new(Kept::default());
         *kept.opens.lock().unwrap() = true;
-        let stop = CancellationToken::new();
+        let tasks = Tasks::new();
+        let stop = tasks.token().clone();
         let (changed, changes) = watch::channel(0u64);
         let (asks, asked) = mpsc::unbounded_channel();
         let said = kept.clone();
@@ -624,9 +646,16 @@ mod tests {
         };
         let running = {
             let settles = settles.clone();
-            let stop = stop.clone();
             tokio::spawn(async move {
-                run(&settles, Driven::default(), MINUTE, changed, stop, quiet()).await
+                run(
+                    &settles,
+                    Driven::default(),
+                    MINUTE,
+                    changed,
+                    &tasks,
+                    quiet(),
+                )
+                .await
             })
         };
         sleep(Duration::from_secs(1)).await;
@@ -641,11 +670,11 @@ mod tests {
             (2, 3),
             "after the backstop's settle"
         );
-        // A store ask runs once more, then answers.
+        // A read ask runs once more, then answers.
         let (answer, answered) = oneshot::channel();
         asks.send(answer).unwrap();
         let document = answered.await.unwrap().unwrap();
-        assert_eq!(kept.runs(), 4, "the run a store ask makes");
+        assert_eq!(kept.runs(), 4, "the run a read ask makes");
         assert!(document.contains(r#""runs":4"#), "{document}");
         // Each refused commit is one line of its own, tried again at the
         // next.
@@ -700,6 +729,101 @@ mod tests {
         assert_eq!(settles.count(), 5, "one each minute");
         stop.cancel();
         handle.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_panic_in_the_core_is_said_and_the_watch_goes_on() {
+        let said: Arc<Mutex<Vec<String>>> = Arc::default();
+        let saying = said.clone();
+        let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.to_string()));
+        let tasks = Tasks::new();
+        let build: Build =
+            Arc::new(|| -> Result<flume_core::Engine, String> { panic!("a core that panics") });
+        let watching = Watch::new(build, 60, say.clone(), tasks.clone());
+        let (changed, mut settled) = watch::channel(0);
+        let ran = tasks.clone();
+        let handle = tokio::spawn(async move {
+            run(&watching, Driven::default(), MINUTE, changed, &ran, say).await
+        });
+        settled.changed().await.expect("the settle at once");
+        settled
+            .changed()
+            .await
+            .expect("the backstop's settle after it");
+        tasks.token().cancel();
+        handle
+            .await
+            .expect("the watch ends at its stop, not at the panic");
+        let said = said.lock().unwrap().clone();
+        let panicked = said
+            .iter()
+            .filter(|words| {
+                words.contains(
+                    "the watch's settle was not asked: the core panicked: a core that panics",
+                )
+            })
+            .count();
+        assert_eq!(panicked, 2, "{said:?}");
+    }
+
+    /// A store whose every call panics, as a store's call on the core's
+    /// pool may.
+    struct Panics;
+
+    impl DriveStore for Panics {
+        fn id(&self) -> &str {
+            "flume_local"
+        }
+
+        fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+            panic!("a store that panics")
+        }
+
+        fn commit(&self, _: &[flume_seams::Event]) -> Result<(), String> {
+            panic!("a store that panics")
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_panic_in_the_lead_is_said_and_the_lead_goes_on() {
+        let said: Arc<Mutex<Vec<String>>> = Arc::default();
+        let saying = said.clone();
+        let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.to_string()));
+        let tasks = Tasks::new();
+        let build: Build =
+            Arc::new(|| -> Result<flume_core::Engine, String> { panic!("a core that panics") });
+        let keeps = DriveLead::new(build, std::path::PathBuf::new(), tasks.clone());
+        *keeps.drive.lock().await = Some(Arc::new(Panics));
+        let (_changed, changes) = watch::channel(0u64);
+        let (asks, asked) = mpsc::unbounded_channel();
+        let stop = tasks.token().clone();
+        let leading = tokio::spawn(async move { lead(&keeps, changes, asked, stop, say).await });
+        let kept = |said: &Mutex<Vec<String>>| {
+            said.lock()
+                .unwrap()
+                .iter()
+                .filter(|words| {
+                    *words
+                        == "the core panicked: a core that panics; tried again at the next change"
+                })
+                .count()
+        };
+        // Each read ask runs the lead once more, whose run panics and is
+        // said, then answers with the store's panic as a refusal.
+        for runs in [2, 3] {
+            let (answer, answered) = oneshot::channel();
+            asks.send(answer).unwrap();
+            let refused = answered
+                .await
+                .expect("the lead answers the read ask")
+                .unwrap_err();
+            assert_eq!(refused, "the core panicked: a store that panics");
+            assert_eq!(kept(&said), runs, "{:?}", said.lock().unwrap());
+        }
+        tasks.token().cancel();
+        leading
+            .await
+            .expect("the lead ends at its stop, not at a panic");
     }
 
     #[tokio::test(start_paused = true)]
@@ -811,8 +935,8 @@ mod tests {
     async fn each_settle_moves_the_subscriptions_to_read_again() {
         let settles = Counted::new(&[]);
         let (changed, mut following) = watch::channel(0u64);
-        let stop = CancellationToken::new();
-        let run_stop = stop.clone();
+        let tasks = Tasks::new();
+        let stop = tasks.token().clone();
         let run_settles = settles.clone();
         let handle = tokio::spawn(async move {
             run(
@@ -820,7 +944,7 @@ mod tests {
                 Driven::default(),
                 MINUTE,
                 changed,
-                run_stop,
+                &tasks,
                 quiet(),
             )
             .await

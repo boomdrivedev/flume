@@ -2976,13 +2976,14 @@ fn flume_under(server: &TestServer, flume: &Path, user: &Path) -> Command {
     command
 }
 
-/// The scratch host's resident, `flume host` as a host's service manager
-/// runs it, which answers status.
-fn resident_under(server: &TestServer, flume: &Path) -> crate::common::resident::Resident {
+/// The scratch host's flume host, `flume host` as a host's service
+/// manager runs it under herdr's environment, served through
+/// weir-resident's kit, which answers status.
+fn resident_under(server: &TestServer, flume: &Path) -> crate::common::flume_host::FlumeHost {
     let user = crate::common::resident::user_scratch_of(&server.scratch.path("state"));
     let mut command = flume_under(server, flume, &user);
-    command.args(["host", "--every", crate::common::resident::EVERY]);
-    crate::common::resident::Resident::start(command, &user)
+    command.args(["host", "--every", crate::common::flume_host::EVERY]);
+    crate::common::flume_host::FlumeHost::serve(command, user, weir_resident::kit::LIMIT)
 }
 
 /// `flume status --json` under the scratch host, the herdr terminal

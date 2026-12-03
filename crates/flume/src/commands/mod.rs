@@ -401,10 +401,10 @@ enum Command {
         /// named.
         session: Option<String>,
     },
-    /// flume's store, as the host's `flume host` leads it: the store's id
+    /// Asks the host's `flume host` to read flume's store: the store's id
     /// and each place it holds, by its id in the store, which status gives
     /// each place as `store_id`. flume host brings the store into line
-    /// before it answers; this command builds no core and opens no store,
+    /// before it reads it; this command builds no core and opens no store,
     /// and is refused where no flume host answers
     /// (reads-go-through-the-resident).
     Store,
@@ -615,35 +615,64 @@ pub fn process_env(name: &str) -> Option<String> {
 pub type Build = std::sync::Arc<dyn Fn() -> Result<Engine, String> + Send + Sync>;
 
 /// Runs the command `args` give, the core built by `build` once it is
-/// needed (design 16), `flume host` building the profiles' own.
-pub fn run<I, T>(args: I, env: &Env<'_>, build: &dyn Fn() -> Result<Engine, String>) -> Outcome
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    run_in(args, env, build, None)
-}
-
-/// Runs the command `args` give, the core built by `build` once it is
-/// needed, `flume host`'s among them (design 16).
-pub fn run_built<I, T>(args: I, env: &Env<'_>, build: &Build) -> Outcome
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    run_in(args, env, &**build, Some(build.clone()))
-}
-
-fn run_in<I, T>(
+/// needed, each build after `reach` answers, as [`run_built`] runs it
+/// over flume host's socket (design 16), `flume host` building the
+/// profiles' own.
+pub fn run<I, T>(
     args: I,
     env: &Env<'_>,
     build: &dyn Fn() -> Result<Engine, String>,
-    hosted: Option<Build>,
+    reach: &dyn Fn() -> Result<(), String>,
 ) -> Outcome
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    run_in(args, env, build, None, reach)
+}
+
+/// Runs the command `args` give, the binary's entry: every command but
+/// `flume host` reaches the host's `flume host` on its socket before it
+/// builds the core, once it needs it, and is refused before it acts where
+/// none answers; `flume host` takes `build` as it is, since it is flume
+/// host (design 16; each-command-of-flume-asks-flume-host).
+pub fn run_built<I, T>(args: I, env: &Env<'_>, build: &Build) -> Outcome
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    run_in(
+        args,
+        env,
+        &**build,
+        Some(build.clone()),
+        &crate::served::reach,
+    )
+}
+
+/// Runs the command `args` give: `flume host` over `hosted`, else the
+/// profiles' core, and every other command over `build`, `reach` run
+/// before each build.
+fn run_in<I, T>(
+    args: I,
+    env: &Env<'_>,
+    build: &dyn Fn() -> Result<Engine, String>,
+    hosted: Option<Build>,
+    reach: &dyn Fn() -> Result<(), String>,
+) -> Outcome
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    // The first refusal of a reach, which a hook says on its error stream.
+    let unreached = std::cell::RefCell::new(None::<String>);
+    let reached = || -> Result<Engine, String> {
+        reach().inspect_err(|why| {
+            unreached.borrow_mut().get_or_insert_with(|| why.clone());
+        })?;
+        build()
+    };
+    let build: &dyn Fn() -> Result<Engine, String> = &reached;
     let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(error) => {
@@ -716,8 +745,15 @@ where
             if crate::profiles::hook_reads_input(event) {
                 let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
             }
+            let text = crate::profiles::hook(event, &input, build);
+            // A hook that found no flume host acted on nothing: it says so
+            // once, and still answers and exits 0
+            // (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+            if let Some(why) = unreached.borrow().as_deref() {
+                eprintln!("flume hook {event}: {why}");
+            }
             return Outcome {
-                text: crate::profiles::hook(event, &input, build),
+                text,
                 usage: false,
                 code: 0,
             };
@@ -1241,7 +1277,12 @@ mod tests {
 
     #[test]
     fn words_that_are_no_command_are_for_the_error_stream() {
-        let outcome = run(["flume", "launch"], &|_| None, &|| Err("not built".into()));
+        let outcome = run(
+            ["flume", "launch"],
+            &|_| None,
+            &|| Err("not built".into()),
+            &|| panic!("flume host is reached"),
+        );
         assert!(outcome.usage);
         assert_eq!(outcome.code, 2);
     }
@@ -1255,9 +1296,12 @@ mod tests {
             ["flume", "settle", "--every", "0"].as_slice(),
             ["flume", "settle", "--every", "soon"].as_slice(),
         ] {
-            let outcome = run(words.iter().copied(), &|_| None, &|| {
-                panic!("the core is built")
-            });
+            let outcome = run(
+                words.iter().copied(),
+                &|_| None,
+                &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
+            );
             assert_eq!(outcome.code, 1, "{words:?}: {}", outcome.text);
             assert!(!outcome.usage, "{words:?}");
             assert!(outcome.text.starts_with("refused: "), "{}", outcome.text);
@@ -1272,9 +1316,12 @@ mod tests {
             ["flume", "host", "--every", "0"].as_slice(),
             ["flume", "host", "--every", "soon"].as_slice(),
         ] {
-            let outcome = run(words.iter().copied(), &|_| None, &|| {
-                panic!("the core is built")
-            });
+            let outcome = run(
+                words.iter().copied(),
+                &|_| None,
+                &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
+            );
             assert_eq!(outcome.code, 1, "{words:?}: {}", outcome.text);
             assert!(!outcome.usage, "{words:?}");
             assert!(outcome.text.starts_with("refused: "), "{}", outcome.text);
@@ -1319,6 +1366,7 @@ mod tests {
             ["flume", "host", "attach", "--cloud", "http://127.0.0.1:9"],
             &|_| None,
             &|| panic!("the core is built"),
+            &|| panic!("flume host is reached"),
         );
         assert_eq!(outcome.code, 2, "{}", outcome.text);
         assert!(outcome.usage, "{}", outcome.text);
@@ -1352,9 +1400,12 @@ mod tests {
             ]
             .as_slice(),
         ] {
-            let outcome = run(words.iter().copied(), &|_| None, &|| {
-                panic!("the core is built")
-            });
+            let outcome = run(
+                words.iter().copied(),
+                &|_| None,
+                &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
+            );
             assert_eq!(outcome.code, 2, "{words:?}: {}", outcome.text);
             assert!(outcome.usage, "{words:?}: {}", outcome.text);
         }
@@ -1390,9 +1441,12 @@ mod tests {
             ]
             .as_slice(),
         ] {
-            let outcome = run(words.iter().copied(), &|_| None, &|| {
-                panic!("the core is built")
-            });
+            let outcome = run(
+                words.iter().copied(),
+                &|_| None,
+                &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
+            );
             assert_eq!(outcome.code, 2, "{words:?}: {}", outcome.text);
             assert!(outcome.usage, "{words:?}: {}", outcome.text);
             assert!(outcome.text.contains("--repository"), "{}", outcome.text);
@@ -1409,6 +1463,7 @@ mod tests {
                 ["flume", "needs", "--found", "more work", "--json"],
                 &|name| (name == AGENT).then(|| env.map(str::to_string)).flatten(),
                 &|| panic!("the core is built"),
+                &|| panic!("flume host is reached"),
             );
             assert_eq!(outcome.code, 1, "{}", outcome.text);
             assert!(outcome.text.contains(named), "{}", outcome.text);

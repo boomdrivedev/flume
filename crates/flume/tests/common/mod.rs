@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 pub mod engine;
+pub mod flume_host;
 pub mod resident;
 pub mod window;
 

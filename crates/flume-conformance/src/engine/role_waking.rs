@@ -30,7 +30,7 @@ use flume_core::{
     AddressStatus, Answer, Answering, Engine, PendingEnd, PlaceStatus, Retry, StandingFound,
     StandingStatus, Woke,
 };
-use flume_fakes::{FakeHistory, FakeStore};
+use flume_fakes::{FakeAgent, FakeHistory, FakeStore};
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -156,6 +156,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "role waking: an end for east/planner whose run's agent waits in its session before its start took its prompt is typed into its pane never, and goes in that prompt, recorded handed to the address once the prompt is received and sent by no settle again, a role's run's first prompt carrying its batch",
             cites: &["37", "38", "43", "132", "214"],
             run: a_run_not_yet_given_its_prompt,
+        },
+        Scenario {
+            name: "role waking: an end east/planner's run's prompt carries, which the run's inbox hands to east/planner while flume runs unattended, after a settle read the claim standing and before it reads the prompt received, is recorded handed by that inbox alone: the start's claim is let go, and no notice is recorded after the inbox's hand-over",
+            cites: &["43", "75", "214"],
+            run: an_inbox_before_the_prompt_is_read_received,
         },
         Scenario {
             name: "role waking: an end pending for north/planner, which acme declares carried and whose stream the host does not declare, launches nothing and stays pending, status naming it carried and its wake refused so",
@@ -1522,6 +1527,103 @@ fn a_run_not_yet_given_its_prompt(_: &()) -> Outcome {
     Ok(())
 }
 
+/// Runs `then` at the first write after the run's agent was read for
+/// whether its prompt was received, as a settle writes that it was; re-armed
+/// at each write before that.
+fn at_the_receipt(store: Arc<FakeStore>, agent: Arc<FakeAgent>, then: Box<dyn FnOnce() + Send>) {
+    let again = store.clone();
+    store.before_next_write(move || {
+        if agent.log.count("received") > 0 {
+            then();
+        } else {
+            at_the_receipt(again, agent, then);
+        }
+    });
+}
+
+/// A role's run's start claims the end its prompt carries. While flume
+/// runs unattended its inbox settles nothing first, so the run's own
+/// inbox can hand the end over while a settle runs: after the settle read
+/// the start's claim standing, and before it reads the prompt received.
+/// The claim no longer stands then, so that settle lets it go and records
+/// nothing, and the end is handed to the address by the inbox alone (43,
+/// 75, 214, C.7).
+fn an_inbox_before_the_prompt_is_read_received(_: &()) -> Outcome {
+    let world = World::new();
+    world.keep_watch();
+    configure(
+        &world,
+        "Read what is pending for you.",
+        planner_run(None, None),
+    );
+    let agent = World::identity("turn", "east-planner", "plan", 1);
+    world.agent.set_started(&agent, Reading::No);
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let one = delivered_for_planner(&world, "one")?;
+    ensure_eq!(runs(&world), vec![planner_id()], "the run woken");
+    world.settle(&planner_id());
+    world.settle(&one);
+    let prompt = world
+        .held(&planner_id())
+        .and_then(|held| held.stages[0].start.clone())
+        .map(|start| start.prompt.text)
+        .unwrap_or_default();
+    ensure!(
+        prompt.contains(&world.confirming(&code_delivered("one"), PLANNER)),
+        "the run's prompt carries not the end: {prompt}"
+    );
+    let end = world
+        .delivery_key("fix--one", "stage/code/1/delivered")
+        .ok_or("no delivery of code's end")?;
+    // The run's agent says it started, and the next settle reads its
+    // prompt received; the run's inbox hands the end over in between.
+    world.agent.set_started(&agent, Reading::Yes);
+    world.agent.log.clear();
+    let inbox = world.engine();
+    let collected_then: Arc<Mutex<Option<Collected>>> = Arc::default();
+    let into = collected_then.clone();
+    at_the_receipt(
+        world.store.clone(),
+        world.agent.clone(),
+        Box::new(move || {
+            *into.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                Some(collected(&inbox, PLANNER));
+        }),
+    );
+    world.settle(&planner_id());
+    let (_, ends) = collected_then
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+        .ok_or("the run's inbox did not run within the settle")??;
+    ensure_eq!(
+        ends,
+        vec![format!("fix--one {CODE_DELIVERED}")],
+        "what the run's inbox collected"
+    );
+    ensure_eq!(
+        world.stage_state(&planner_id(), "plan"),
+        Some(StageState::Begun),
+        "the run's stage once its prompt was read received"
+    );
+    world.settle(&one);
+    ensure_eq!(
+        world.owing().deliveries.get(&end).map(|delivery| delivery
+            .handovers
+            .iter()
+            .map(|handover| (handover.recipient.clone(), handover.by))
+            .collect::<Vec<_>>()),
+        Some(vec![(PLANNER.to_string(), DeliveredBy::Inbox)]),
+        "the end's hand-overs once the prompt was read received"
+    );
+    ensure_eq!(
+        world.terminal.notices(PLANNER),
+        Vec::<String>::new(),
+        "the notices into the run's pane"
+    );
+    Ok(())
+}
+
 /// The role-waking spec's "A carried address" (132, 193).
 fn a_carried_address(_: &()) -> Outcome {
     let world = World::new();
@@ -2247,9 +2349,13 @@ fn handed_by_inbox(end: &flume_core::EndStatus, recipient: &str) -> bool {
         .any(|delivery| delivery.recipient == recipient && delivery.by == DeliveredBy::Inbox)
 }
 
+/// What an inbox collected: the recipient it collected as and each end's
+/// place and key, or why it collected nothing.
+type Collected = Result<(String, Vec<String>), String>;
+
 /// What the calling command's inbox collects, confirming nothing: the
 /// recipient it collected as and each end's place and key.
-fn collected(engine: &Engine, recipient: &str) -> Result<(String, Vec<String>), String> {
+fn collected(engine: &Engine, recipient: &str) -> Collected {
     match engine.inbox(recipient, None, false) {
         Answer::Inbox {
             recipient, ends, ..

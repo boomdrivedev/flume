@@ -165,9 +165,10 @@ pub struct Walk {
     /// The folder the stand-in reads each start's script from, which its
     /// account gives as `STAND_IN_SCRIPTS`, on a host under herdr.
     scripts: Option<PathBuf>,
-    /// The host's resident, once a command asked status, shared with each
-    /// walkthrough of the same home.
-    resident: std::cell::RefCell<Option<std::sync::Arc<resident::Resident>>>,
+    /// The host's flume host, served through weir-resident's kit before
+    /// the walkthrough's first command, shared with each walkthrough of
+    /// the same home.
+    flume_host: std::cell::RefCell<Option<std::sync::Arc<flume_host::FlumeHost>>>,
     /// The pinned sluice's host process, run as `sluice daemon` as a
     /// host's service manager runs it, so flume asks its socket and starts
     /// none (flume-reads-sluices-records-on-sluice-hosts-socket).
@@ -180,10 +181,10 @@ pub struct Walk {
 
 impl Drop for Walk {
     fn drop(&mut self) {
-        // The resident first, so it settles nothing more; then released,
-        // so every run ends and the host process of the walk's state
-        // folder ends with nothing in play.
-        self.resident.borrow_mut().take();
+        // flume host first, so it settles nothing more; then released, so
+        // every run ends and the host process of the walk's state folder
+        // ends with nothing in play.
+        self.flume_host.borrow_mut().take();
         self.release();
         self.sluice.borrow_mut().take();
         unlink_user_scratch(&self.repository);
@@ -286,7 +287,7 @@ impl Walk {
             runs: std::cell::Cell::new(0),
             account,
             scripts: None,
-            resident: std::cell::RefCell::new(None),
+            flume_host: std::cell::RefCell::new(None),
             sluice: std::cell::RefCell::new(None),
             sluice_seen: std::cell::RefCell::new(None),
         };
@@ -372,7 +373,7 @@ impl Walk {
                 command.arg("daemon").env(USER_SCRATCH, &scratch);
                 command
             },
-            Some(&socket),
+            &socket,
         );
         *self.sluice.borrow_mut() = Some(started);
     }
@@ -487,9 +488,7 @@ impl Walk {
     /// names no recipient and finds no role behind its stream is refused
     /// (7, 193).
     fn flume_command(&self, words: &[&str]) -> Command {
-        if resident::asks_status(words) {
-            self.resident();
-        }
+        self.flume_host();
         let mut command = self.command(env!("CARGO_BIN_EXE_flume"), &self.repository.dir);
         if words.contains(&"launch") {
             command.env("FLUME_RECIPIENT", "caller");
@@ -497,20 +496,25 @@ impl Walk {
         command
     }
 
-    /// The host's resident, `flume host` as the host's service manager
-    /// runs it, started where none runs yet for the walkthrough's home
+    /// The host's flume host, `flume host` as the host's service manager
+    /// runs it, served through weir-resident's kit where none is served yet
+    /// for the walkthrough's home
     /// (a-tool-has-no-mode-that-only-its-tests-use).
-    pub fn resident(&self) {
-        if self.resident.borrow().is_some() {
+    pub fn flume_host(&self) {
+        if self.flume_host.borrow().is_some() {
             return;
         }
-        let dir = resident::user_scratch_of(&self.home.join("state"));
-        let started = resident::shared(&dir, || {
+        let state = self.home.join("state/flume");
+        let served = flume_host::shared(&state, || {
             let mut command = self.command(env!("CARGO_BIN_EXE_flume"), &self.repository.dir);
-            command.args(["host", "--every", resident::EVERY]);
-            command
+            command.args(["host", "--every", flume_host::EVERY]);
+            flume_host::FlumeHost::serve(
+                command,
+                resident::user_scratch_of(&self.home.join("state")),
+                weir_resident::kit::LIMIT,
+            )
         });
-        *self.resident.borrow_mut() = Some(started);
+        *self.flume_host.borrow_mut() = Some(served);
     }
 
     /// flume's answer to `words`, as JSON, and whether it refused.
@@ -523,9 +527,7 @@ impl Walk {
     /// from the session `env` names, or from none where it names none (7,
     /// 193).
     pub fn flume_ran_from(&self, words: &[&str], env: &[(&str, &str)]) -> (Value, bool) {
-        if resident::asks_status(words) {
-            self.resident();
-        }
+        self.flume_host();
         let mut command = self.command(env!("CARGO_BIN_EXE_flume"), &self.repository.dir);
         command.envs(env.iter().copied());
         Walk::answered(command, words)
@@ -1702,6 +1704,11 @@ impl Walk {
                 .iter()
                 .map(|(name, value)| (*name, value.to_string())),
         );
+        // And the folder of flume host's socket, which each of flume's
+        // commands in a block reaches before it acts, as a host user's
+        // flume finds its own.
+        let user = resident::user_scratch_of(&walk.home().join("state"));
+        exports.push((resident::USER_SCRATCH, user.to_string_lossy().into_owned()));
         login_shell_exporting(walk.login_shell(), &walk.login_path(), &exports);
         let host = UnderRex { walk, link };
         host.walk

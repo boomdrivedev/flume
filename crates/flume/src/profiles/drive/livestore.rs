@@ -1,319 +1,74 @@
 //! The drive store seam through LiveStore's Rust client
-//! (the-shared-framework-is-livestore-and-effect): a drive's store in a
-//! folder of the host's state directory, `stores/<store id>/`, its events
-//! kept by LiveStore's leader in that folder with no sync backend, its
-//! tables made from the events by flume's materializers, and one leader at
-//! a time, which holds the folder's `leader.lock`. This is the one module
-//! of flume that names LiveStore's store.
+//! (the-shared-framework-is-livestore-and-effect): flume's store as
+//! weir-resident opens a tool's store for a drive, the store `flume` of the
+//! drive `local` in `stores/flume_local/` of flume's state folder, with no
+//! sync backend, its tables made from the events by flume's materializers.
+//! weir-resident keeps its folder, its one leader's lock, its client id and
+//! its end (a-tool-opens-its-store-for-a-drive-through-weir-resident). This
+//! is the one module of flume that names LiveStore's store.
 //!
-//! LiveStore's store runs as tasks on the tokio runtime it is opened on.
-//! The seam's calls are synchronous, so each is answered by one task of
-//! that runtime which owns the store, tracked by the resident's tracker
-//! and ended by its token: a call sends its ask and waits on the answer,
-//! from a thread of the runtime's blocking pool or any thread outside the
-//! runtime, never from one of its own
-//! (a-residents-core-stays-synchronous-behind-a-tokio-edge,
-//! a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
+//! The seam's calls are synchronous, and each runs on a thread of the
+//! runtime's blocking pool, as the core runs: a read runs on the open
+//! store's LiveStore store, and a commit waits on weir-resident's commit
+//! through the runtime's handle
+//! (a-residents-core-stays-synchronous-behind-a-tokio-edge).
 
 use flume_seams::{
     AnswerFacts, DriveStore, EndFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, QuestionFacts,
     StageFacts,
 };
-use futures::StreamExt as _;
-use livestore::adapter::InMemoryAdapter;
-use livestore::{create_store, Store, StoreOptions};
+use livestore::Store;
 use livestore_schema::{Column, MaterializeError, Schema, SqlStatement, SqlValue, Table};
-use livestore_sync::Storage;
 use serde_json::{Map, Value};
-use std::fs::{File, TryLockError};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
+use tokio::runtime::Handle;
+use weir_resident::store::OpenStore;
 
-/// The folder under the host's state directory that holds each drive's
-/// store, one folder for each by its id.
-pub const STORES: &str = "stores";
-
-/// The lock a store's one leader holds in its folder while it is open.
-pub const LEADER_LOCK: &str = "leader.lock";
-
-/// The lock LiveStore's leader holds on the event log in a store's
-/// folder while it leads it: the event log's name with `.lock` added.
-pub const EVENT_LOG_LOCK: &str = "eventlog.db.lock";
-
-/// The file in a store's folder that keeps its client's id, made at its
-/// first opening.
-pub const CLIENT_ID: &str = "client-id";
-
-/// The session the store's one client opens.
-const SESSION: &str = "flume-host";
-
-/// How long a commit waits for the leader to take its events.
-const TAKEN_WITHIN: Duration = Duration::from_secs(30);
-
-/// One ask of the task that owns the store.
-enum Ask {
-    Commit(Vec<Event>, oneshot::Sender<Result<(), String>>),
-    Places(oneshot::Sender<Result<Vec<PlaceFacts>, String>>),
-    Close(oneshot::Sender<()>),
-}
-
-/// A drive's store, open: its id, its folder, its client's id, and the
-/// task that owns LiveStore's store on the runtime it was opened on. The
-/// task holds the folder's lock until the store is shut down: once it is
-/// closed, dropped, or its token is cancelled.
+/// flume's store, open: weir-resident's open store, and the handle of the
+/// runtime it runs on, which a commit waits on.
 pub struct LiveStoreDrive {
-    id: String,
-    folder: PathBuf,
-    client_id: String,
-    asks: mpsc::UnboundedSender<Ask>,
+    open: OpenStore,
+    runtime: Handle,
 }
 
 impl LiveStoreDrive {
-    /// Opens the store `store_id` in `<state>/stores/<store_id>/` on the
-    /// current tokio runtime: its folder made, its lock taken, its client
-    /// id read or made, LiveStore's store created over its folder with no
-    /// sync backend, and the task that owns it started on `tasks`, which
-    /// shuts the store down once `stop` is cancelled; or why not, naming
-    /// the folder.
-    pub async fn open(
-        state: &Path,
-        store_id: &str,
-        tasks: &TaskTracker,
-        stop: CancellationToken,
-    ) -> Result<LiveStoreDrive, String> {
-        let folder = state.join(STORES).join(store_id);
-        let named = |why: String| format!("flume's store at {}: {why}", folder.display());
-        std::fs::create_dir_all(&folder).map_err(|error| named(error.to_string()))?;
-        let lock = take_lock(&folder.join(LEADER_LOCK)).map_err(named)?;
-        let client_id = client_id(&folder.join(CLIENT_ID)).map_err(named)?;
-        let leader_folder = folder.clone();
-        let adapter = InMemoryAdapter {
-            client_id: client_id.clone(),
-            session_id: SESSION.into(),
-            leader_builder: Some(Arc::new(move |builder| {
-                builder.storage(Storage::Folder(leader_folder.clone()))
-            })),
-            ..InMemoryAdapter::default()
-        }
-        .build();
-        let store = create_store(StoreOptions::new(schema(), adapter, store_id))
-            .await
-            .map_err(|error| named(format!("LiveStore could not open it: {error}")))?;
-        let (asks, asked) = mpsc::unbounded_channel();
-        tasks.spawn(own(store, folder.clone(), asked, stop, lock));
-        Ok(LiveStoreDrive {
-            id: store_id.to_string(),
-            folder,
-            client_id,
-            asks,
-        })
+    /// The profile over `open`, a store of flume's schema that
+    /// weir-resident opened on the runtime of `runtime`.
+    pub fn new(open: OpenStore, runtime: Handle) -> LiveStoreDrive {
+        LiveStoreDrive { open, runtime }
     }
 
-    /// The store's folder.
-    pub fn folder(&self) -> &Path {
-        &self.folder
-    }
-
-    /// The id of the store's one client, kept in its folder.
-    pub fn client_id(&self) -> &str {
-        &self.client_id
-    }
-
-    /// Closes the store, its events drained to its leader, and returns
-    /// once its folder's locks are let go, so the store opens again at
-    /// once.
-    pub async fn close(self) {
-        let (closed, done) = oneshot::channel();
-        if self.asks.send(Ask::Close(closed)).is_ok() {
-            let _ = done.await;
-        }
-    }
-
-    /// Sends `ask` to the store's task and waits on its answer.
-    fn ask<T>(
-        &self,
-        ask: impl FnOnce(oneshot::Sender<Result<T, String>>) -> Ask,
-    ) -> Result<T, String> {
-        let (answer, answered) = oneshot::channel();
-        self.asks
-            .send(ask(answer))
-            .map_err(|_| format!("flume's store {} is closed", self.id))?;
-        answered
-            .blocking_recv()
-            .map_err(|_| format!("flume's store {} closed before it answered", self.id))?
+    /// LiveStore's store, or the words that it is shut.
+    fn store(&self) -> Result<Store, String> {
+        self.open
+            .store()
+            .ok_or_else(|| format!("flume's store {} is shut", self.open.id()))
     }
 }
 
 impl DriveStore for LiveStoreDrive {
     fn id(&self) -> &str {
-        &self.id
+        self.open.id()
     }
 
     fn places(&self) -> Result<Vec<PlaceFacts>, String> {
-        self.ask(Ask::Places)
+        places(&self.store()?)
     }
 
     /// Holds each event to its version's JSON Schema, then commits them:
     /// an event that fails it refuses the commit whole, before the store
     /// is asked
     /// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+    /// The commit is answered once the store's leader holds it in the
+    /// store's folder.
     fn commit(&self, events: &[Event]) -> Result<(), String> {
         for event in events {
             flume_events::schema::check(event)?;
         }
-        let events = events.to_vec();
-        self.ask(|answer| Ask::Commit(events, answer))
-    }
-}
-
-/// The task that owns `store`, led in `folder`: it answers each ask in
-/// turn until the store is closed, every handle to it is dropped, or
-/// `stop` is cancelled, then shuts the store and lets `lock` go.
-async fn own(
-    store: Store,
-    folder: PathBuf,
-    mut asked: mpsc::UnboundedReceiver<Ask>,
-    stop: CancellationToken,
-    lock: File,
-) {
-    loop {
-        let ask = tokio::select! {
-            _ = stop.cancelled() => break,
-            ask = asked.recv() => ask,
-        };
-        match ask {
-            Some(Ask::Commit(events, answer)) => {
-                let _ = answer.send(commit(&store, &events).await);
-            }
-            Some(Ask::Places(answer)) => {
-                let _ = answer.send(places(&store));
-            }
-            Some(Ask::Close(closed)) => {
-                shut(store, &folder, lock).await;
-                let _ = closed.send(());
-                return;
-            }
-            None => break,
-        }
-    }
-    shut(store, &folder, lock).await;
-}
-
-/// Shuts `store` down, led in `folder`, and returns once its leader let
-/// go of the folder's locks: LiveStore's on the event log, then `lock`.
-///
-/// LiveStore's leader lets its lock go once the last of its tasks ends,
-/// which can be after its shutdown returns. And a child that this
-/// process forks holds a copy of each of its descriptors until the child
-/// execs, while a lock taken with `flock` is held as long as any copy of
-/// its descriptor is open. So the shut waits until LiveStore's lock is
-/// free, while `lock` keeps a second leader out, and then unlocks `lock`
-/// for each of its copies before it closes it.
-async fn shut(store: Store, folder: &Path, lock: File) {
-    store.shutdown(None).await;
-    drop(store);
-    let event_log = folder.join(EVENT_LOG_LOCK);
-    let (free, freed) = oneshot::channel();
-    // The wait has a thread of its own, not one of the runtime's
-    // blocking pool, so a paused clock runs on while it waits. Where the
-    // thread cannot start, `free` is dropped and the shut waits no more.
-    let _ = std::thread::Builder::new()
-        .name("flume-store-shut".into())
-        .spawn(move || {
-            wait_until_free(&event_log);
-            let _ = free.send(());
-        });
-    let _ = freed.await;
-    let _ = lock.unlock();
-}
-
-/// Returns once no one holds the lock at `path`, which it takes and then
-/// unlocks for each copy of its descriptor; or at once where the lock
-/// cannot be opened or taken.
-fn wait_until_free(path: &Path) {
-    if let Ok(file) = File::open(path) {
-        if file.lock().is_ok() {
-            let _ = file.unlock();
-        }
-    }
-}
-
-/// The lock at `path`, taken without waiting; or why not.
-fn take_lock(path: &Path) -> Result<File, String> {
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)
-        .map_err(|error| format!("its lock {} could not be opened: {error}", path.display()))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => {
-            Err(format!("another leader holds its lock {}", path.display()))
-        }
-        Err(TryLockError::Error(error)) => Err(format!(
-            "its lock {} could not be taken: {error}",
-            path.display()
-        )),
-    }
-}
-
-/// The client id kept at `path`, made there where it has none.
-fn client_id(path: &Path) -> Result<String, String> {
-    match std::fs::read_to_string(path) {
-        Ok(kept) if !kept.trim().is_empty() => return Ok(kept.trim().to_string()),
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("its client id could not be read: {error}")),
-    }
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|error| format!("no client id could be made: {error}"))?;
-    let made: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    let beside = path.with_extension("new");
-    std::fs::write(&beside, format!("{made}\n"))
-        .and_then(|()| std::fs::rename(&beside, path))
-        .map_err(|error| format!("its client id could not be kept: {error}"))?;
-    Ok(made)
-}
-
-/// Commits `events` in one batch, all or none, and waits on the store's
-/// sync states until the leader took them, so a commit answered is kept
-/// in the store's folder.
-async fn commit(store: &Store, events: &[Event]) -> Result<(), String> {
-    let inputs: Vec<_> = events.iter().map(Event::input).collect();
-    let processor = store.sync_processor();
-    // Every state published from now: one shared queue, read from before
-    // the commit so the state that takes it is not missed.
-    let mut states = processor.sync_state_changes();
-    store
-        .commit(inputs)
-        .map_err(|error| format!("LiveStore refused the commit: {error}"))?;
-    // The leader took the commit once the head it confirmed reaches the
-    // session's head after it.
-    let head = processor.sync_state().local_head;
-    if processor.sync_state().upstream_head.compare(&head).is_ge() {
-        return Ok(());
-    }
-    let waited = tokio::time::timeout(TAKEN_WITHIN, async {
-        while let Some(state) = states.next().await {
-            if state.upstream_head.compare(&head).is_ge() {
-                return true;
-            }
-        }
-        false
-    })
-    .await;
-    match waited {
-        Ok(true) => Ok(()),
-        Ok(false) => Err("LiveStore's store shut down before its leader took the commit".into()),
-        Err(_) => Err(format!(
-            "LiveStore's leader did not take the commit within {} seconds",
-            TAKEN_WITHIN.as_secs()
-        )),
+        let inputs = events.iter().map(Event::input).collect();
+        self.runtime
+            .block_on(self.open.commit(inputs))
+            .map_err(|error| error.to_string())
     }
 }
 
