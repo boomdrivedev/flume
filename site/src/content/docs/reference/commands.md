@@ -714,11 +714,11 @@ through these asks:
   `{"document": {"stores": [{"store": …, "drive": …, "places": […]}, …]}}`
   line, each store in order of its drive's id, and closes the
   connection;
-- `{"ask":"read","drive":<id>,"place":<id>}`: that place's facts alone,
+- `{"ask":"place","drive":<id>,"place":<id>}`: that place's facts alone,
   read from the store of that drive with no run of the lead, as
   `{"place": {…}}`, or `{"place": null}` where the store does not hold
   it;
-- `{"ask":"read","drive":<id>,"places":true}`: every place's facts,
+- `{"ask":"places","drive":<id>}`: every place's facts,
   read from the store of that drive with no run of the lead, as
   `{"places": […]}`, which each command's read of a store's places asks;
 - `{"ask":"commit","drive":<id>,"events":[…]}`, each event written whole
@@ -729,8 +729,8 @@ through these asks:
 - `{"ask":"drives"}`: one `{"drives": [<id>, …]}` line, each drive whose
   store is open, in order of its id.
 
-A read of a place or of the places, and a commit, name their drive, and
-are refused where they name none. Where the drive's store is not open,
+A `place`, a `places` and a `commit` ask each require their drive: a
+line that names none is not read, and its answer is `{"error": <words>}`. Where the drive's store is not open,
 flume host reads the host's attachments again and opens it where one
 names the drive, so an attach made while flume host runs takes effect at
 the first ask that names one of its drives. Where none names it, where a

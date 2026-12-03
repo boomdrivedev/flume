@@ -69,7 +69,7 @@ pub trait DriveStores: Send + Sync {
 
 The fakes give `FakeDriveStores`, a fake store for each drive by its id, each the fake drive store as it stands. The fake that a test gives for `local` is the one that a test of one store reads. The conformance suite's world holds the fake stores, and its engine scenarios read the store of each place's drive.
 
-`served::SocketDrives` is the seam over flume host's socket for every other process. `store(drive)` gives a `SocketDrive` of that drive, whose `read` and `commit` asks name it, and `drives()` asks `drives`. flume host's own cores take its open stores (decision 3).
+`served::SocketDrives` is the seam over flume host's socket for every other process. `store(drive)` gives a `SocketDrive` of that drive, whose `place`, `places` and `commit` asks name it, and `drives()` asks `drives`. flume host's own cores take its open stores (decision 3).
 
 Alternatives: a `drive` argument on each call of `DriveStore`. Each store has its own id, its own wait and its own lead, so one store stays one value, and the set of them is its own seam.
 
@@ -92,11 +92,11 @@ Alternatives:
 flume host's socket speaks protocol 4:
 
 - `{"ask":"read"}` brings each store into line, and answers `{"document": {"stores": [{"store": "flume_<drive>", "drive": <id>, "places": [...]}, ...]}}`, each store in order of its drive's id.
-- `{"ask":"read","drive":<id>,"place":<id>}` and `{"ask":"read","drive":<id>,"places":true}` read that drive's store with no run of the lead.
+- `{"ask":"place","drive":<id>,"place":<id>}` and `{"ask":"places","drive":<id>}` read that drive's store with no run of the lead.
 - `{"ask":"commit","drive":<id>,"events":[...]}` commits through that drive's store.
 - `{"ask":"drives"}` answers `{"drives": [<id>, ...]}`, each drive whose store is open.
 
-A `read` that names a place or its places, and a `commit`, require `drive`. Where the drive's store is not open and no attachment names the drive, the answer is `{"error": <words>}` naming the drive. `flume store`, with or without `--json`, prints the `read` document, so it gives every store of the host.
+Each of `place`, `places` and `commit` is a form of its own whose `drive` is a string, so a line that names no drive is not read, and no arm of the socket's code checks for one. Where the drive's store is not open and no attachment names the drive, the answer is `{"error": <words>}` naming the drive. `flume store`, with or without `--json`, prints the `read` document, so it gives every store of the host.
 
 Alternatives: `drive` left out to mean `local`. Every client of the socket is the same binary as flume host, and a missing drive is a fault, not a place of `local`.
 

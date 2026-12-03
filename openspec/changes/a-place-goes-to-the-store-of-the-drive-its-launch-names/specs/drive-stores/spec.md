@@ -69,7 +69,7 @@ On a host that is not attached, every place SHALL go to one drive, the host's ow
 
 ### Requirement: flume host alone leads the store
 
-flume host SHALL be the one process of flume's that opens a drive's store, through weir-resident. Every other process SHALL reach each store only through flume host's socket, by `read` and `commit` asks that name the drive (`each-tool-keeps-its-own-store-for-each-drive`, `reads-go-through-the-resident`). flume SHALL read a place's launch, end and runs from its drive's store, and the rest from its held state.
+flume host SHALL be the one process of flume's that opens a drive's store, through weir-resident. Every other process SHALL reach each store only through flume host's socket, by `place`, `places` and `commit` asks that name the drive (`each-tool-keeps-its-own-store-for-each-drive`, `reads-go-through-the-resident`). flume SHALL read a place's launch, end and runs from its drive's store, and the rest from its held state.
 
 #### Scenario: No flume host
 

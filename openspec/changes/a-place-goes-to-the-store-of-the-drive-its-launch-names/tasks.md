@@ -26,6 +26,7 @@
 - [x] 3.6 `flume host` gives its lead `Accounts` of `host::attach::accounts()`, a key store that reaches `weir_attach::credential_store` only when a sync asks a token, and `host::attach::words()`. Check: `devenv shell -- cargo clippy -p flume --all-targets --all-features -- -D warnings`.
 - [x] 3.7 `crates/flume/src/resident.rs` holds the end-to-end test `two_drives_places_go_to_their_own_stores`, as the `drive-stores` delta's "Two drives end to end" says. Check: `devenv shell -- cargo test -p flume --lib resident::tests::two_drives_places_go_to_their_own_stores`.
 - [x] 3.8 `DriveLead::moved` wakes at the first of its waits on the stores' moves through `futures::future::select_all`, and `resident.rs` writes no select of its own. Check: `devenv shell -- cargo test -p flume --lib resident::tests`.
+- [x] 3.9 Each socket ask of one store has a form of its own whose `drive` is a string: `{"ask":"place","drive","place"}`, `{"ask":"places","drive"}` and `{"ask":"commit","drive","events"}`, beside `{"ask":"read"}` and `{"ask":"drives"}`. A line that names no drive is not read, and `connection` holds no arm that refuses a missing drive. `served.rs`'s `asks_read_back_as_written` reads each form and refuses each that names no drive, and `site/src/content/docs/reference/commands.md` gives the forms. Check: `devenv shell -- cargo test -p flume --lib served::tests` and `sluice exec <base> -- moon run site:build`.
 
 ## 4. The command line and the pages
 
