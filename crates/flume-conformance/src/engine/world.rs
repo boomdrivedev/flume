@@ -258,6 +258,13 @@ impl World {
         self.store.held(place)
     }
 
+    /// The word the world's drive store holds the end of `held`'s place
+    /// with, by its trace; none where it holds no end.
+    pub fn ended(&self, held: &HeldState) -> Option<String> {
+        let trace = &held.trace.as_ref()?.trace;
+        Some(self.drive.place(trace).ok()??.ended?.word)
+    }
+
     /// The host's deliveries as the store holds them, in the order added
     /// (C.7; weir 112).
     pub fn deliveries(&self) -> Vec<weir_delivery::Record> {

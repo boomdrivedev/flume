@@ -515,11 +515,22 @@ impl Engine {
     /// made it, and nothing asked of the place seam; a standing role's
     /// checkouts made so far, and what stands at its location, removed by
     /// the place seam with no teardown, and no branch (2, 76, 193, 206).
+    /// The launch's end, `refused`, is committed before anything is
+    /// removed, so no launch leaves a place the store reads as live; where
+    /// the store refuses it, nothing is removed, and the next settle tries
+    /// again (a-launch-makes-one-place-whole-or-leaves-nothing).
     fn undo(&self, held: &HeldState) -> bool {
         let place = &held.place;
         let Ok(bound) = self.bound(place) else {
             return false;
         };
+        if let Err(why) = self.commit_end(held, "refused", None) {
+            self.log(&format!(
+                "the launch of {}, whose command died, was not undone: {why}",
+                place.id
+            ));
+            return false;
+        }
         if place.standing_role() {
             let checkouts = crate::standing_role::checkouts(place);
             if let Removed::Refused { step, words } =

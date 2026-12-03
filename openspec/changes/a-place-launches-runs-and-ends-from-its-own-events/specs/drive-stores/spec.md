@@ -79,12 +79,17 @@ A launch SHALL commit `PlaceLaunched` before it writes the place's first documen
 
 ### Requirement: A launch that makes no place ends refused
 
-A launch that committed its `PlaceLaunched` and then makes no place SHALL commit `PlaceEnded` with the word `refused` before it answers: where its first document finds the place already standing, and where the place seam cannot make its worktree.
+A launch that committed its `PlaceLaunched` and then makes no place SHALL commit `PlaceEnded` `refused` before it removes the place's document: where its first document finds the place standing; where the place seam cannot make its worktree or a standing role's checkouts; where the merge queue will not open a base place's branch; and where a settle undoes a launch whose command is gone, which SHALL remove nothing while the store refuses the end.
 
 #### Scenario: A make that is refused
 
 - **WHEN** the fake place refuses the make of a launched place's worktree
 - **THEN** the store holds the place ended `refused`, the launch is refused naming why, and the fake store holds no document of the place
+
+#### Scenario: A launch whose command is gone
+
+- **WHEN** a settle over the fakes undoes a place, a base place and a standing role, each left making by a launching command that is gone, in the engine's scenarios `a_launch_that_died`, `a_launch_that_died_while_making` and `the_waking_command_gone`
+- **THEN** the fake drive store holds each place ended `refused`, and the fake store holds no document of it
 
 ### Requirement: A drop or a done commits its end before it acts
 
