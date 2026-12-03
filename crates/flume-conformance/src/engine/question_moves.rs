@@ -722,22 +722,39 @@ fn a_drop_flume_drop_refuses(_: &()) -> Outcome {
 fn the_questions_moves_before_the_answer(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_lost(&world, "one")?;
+    let asked = question(&world, &id, "wait/lost/code/")?;
     let made = make_on(&world, &id, "wait/lost/code/", "retry", None, 1)?;
-    world.drive.log.clear();
+    let before = world.drive.commits().len();
     answer_moves(&world)?;
     answered_done(&world, &made)?;
-    let commits = world.drive.log.of("commit");
-    let asked = commits
+    // The events the run committed, in order.
+    let events: Vec<Event> = world
+        .drive
+        .commits()
+        .into_iter()
+        .skip(before)
+        .filter(|(_, taken)| *taken)
+        .flat_map(|(events, _)| events)
+        .collect();
+    let closed = events
         .iter()
-        .position(|commit| commit.contains("v1.QuestionMovesChanged"))
-        .ok_or("no question's moves changed")?;
-    let answered = commits
+        .position(|event| {
+            matches!(event, Event::QuestionMovesChanged(changed)
+                if *changed.question == asked.id && changed.moves.is_empty())
+        })
+        .ok_or_else(|| {
+            format!(
+                "no QuestionMovesChanged of the question {} with no move: {events:?}",
+                asked.id
+            )
+        })?;
+    let answered = events
         .iter()
-        .position(|commit| commit.contains("v1.MoveAnswered"))
-        .ok_or("no answer was committed")?;
+        .position(|event| matches!(event, Event::MoveAnswered(answer) if *answer.id == made))
+        .ok_or("no answer of the move was committed")?;
     ensure!(
-        asked < answered,
-        "the answer was committed before the question's moves: {commits:?}"
+        closed < answered,
+        "the move's answer was committed before its question's moves: {events:?}"
     );
     Ok(())
 }
@@ -917,7 +934,12 @@ fn an_act_that_refuses_after_its_record(_: &()) -> Outcome {
     );
     // A core built afresh answers it done, with the terminal's words.
     world.drive.refuse_holding("v1.MoveAnswered", None);
-    answer_moves(&world)?;
+    let again = world.engine().answer_moves(None)?;
+    ensure!(
+        again.refused.is_empty(),
+        "the store refused: {:?}",
+        again.refused
+    );
     let answer = answer_of(&world, &made)?;
     ensure_eq!(
         (answer.done, answer.words.as_deref()),
@@ -1028,20 +1050,21 @@ fn a_move_changes_its_own_place(_: &()) -> Outcome {
         .retry(&other, Retry::Stage("code".into()), None, false);
     ensure!(retried.refusal().is_none(), "flume retry: {retried:?}");
     let made = make_on(&world, &id, "wait/lost/code/", "drop", None, 1)?;
-    world.drive.log.clear();
+    let before = world.drive.commits().len();
     answer_moves(&world)?;
     answered_done(&world, &made)?;
-    let named: Vec<String> = world
+    let named: Vec<Event> = world
         .drive
-        .log
-        .of("commit")
+        .commits()
         .into_iter()
-        .filter(|commit| commit.contains(&other_place))
+        .skip(before)
+        .flat_map(|(events, _)| events)
+        .filter(|event| event.place() == Some(other_place.as_str()))
         .collect();
     ensure_eq!(
-        named,
-        Vec::<String>::new(),
-        "the commits of the other place"
+        named.len(),
+        0,
+        format!("the commits of the other place: {named:?}")
     );
     ensure_eq!(
         question(&world, &other, "wait/lost/code/")?.moves,
