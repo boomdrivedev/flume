@@ -105,6 +105,8 @@ pub struct FakeMergeQueue {
 struct QueueState {
     bases: BTreeMap<(String, String), BaseRevision>,
     submits: VecDeque<Plan>,
+    /// The place each submit was given, in order, its drive among it.
+    given: Vec<PlaceRef>,
     submissions: BTreeMap<(String, String), Vec<Submission>>,
     /// Each submission's plan and the place it came from, by id.
     plans: BTreeMap<String, (Plan, Option<String>)>,
@@ -158,6 +160,12 @@ impl FakeMergeQueue {
         lock(&self.state)
             .lands
             .insert((repository.into(), base.into()), answer);
+    }
+
+    /// The place each submit was given, in order, as the core handed it,
+    /// its drive among it (a-submissions-drive-is-the-one-its-caller-names).
+    pub fn given(&self) -> Vec<PlaceRef> {
+        lock(&self.state).given.clone()
     }
 
     /// What the next submissions come to, in order; each one not planned
@@ -589,6 +597,7 @@ impl MergeQueue for FakeMergeQueue {
             }
         };
         let mut queue = lock(&self.state);
+        queue.given.push(place.clone());
         if let Some(reason) = &queue.unreadable {
             return Submitted::Refused {
                 reason: reason.clone(),
