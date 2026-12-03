@@ -220,9 +220,12 @@ fn an_event_its_schema_refuses<H: DriveStoreHarness>(harness: &H) -> Outcome {
     // A question's words past the 8000 characters its schema allows.
     let asked = launched.asked_event(&QuestionFacts {
         key: "code#1".into(),
+        id: "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91".into(),
         stage: Some("code".into()),
         words: Some("w".repeat(8001)),
         addressee: None,
+        asked_at: "2026-11-30T09:20:00Z".into(),
+        moves: vec![],
         answer: None,
     });
     let refused = store

@@ -155,6 +155,9 @@ fn the_events_between_take_the_store_to_the_held_state() {
             Box::new(|place| {
                 place.questions.push(QuestionFacts {
                     key: "stage/code/1/ended-short".into(),
+                    id: String::new(),
+                    asked_at: String::new(),
+                    moves: vec![],
                     stage: Some("code".into()),
                     words: Some("Which drive?".into()),
                     addressee: None,
@@ -167,6 +170,9 @@ fn the_events_between_take_the_store_to_the_held_state() {
             Box::new(|place| {
                 place.questions.push(QuestionFacts {
                     key: "stages#1".into(),
+                    id: String::new(),
+                    asked_at: String::new(),
+                    moves: vec![],
                     stage: None,
                     words: None,
                     addressee: None,
@@ -243,6 +249,9 @@ fn the_lead_makes_nothing_for_a_place_the_store_lacks() {
     let mut place = facts(ONE);
     place.questions.push(QuestionFacts {
         key: "stage/code/1/ended-short".into(),
+        id: String::new(),
+        asked_at: String::new(),
+        moves: vec![],
         stage: Some("code".into()),
         words: None,
         addressee: None,

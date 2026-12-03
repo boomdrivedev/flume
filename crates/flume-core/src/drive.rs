@@ -84,6 +84,9 @@ pub fn stop_short_question(end: &EndHeld) -> Option<QuestionFacts> {
     }
     Some(QuestionFacts {
         key: end.of.end_key().to_string(),
+        id: String::new(),
+        asked_at: String::new(),
+        moves: vec![],
         stage: Some(stage.clone()),
         words: read.words.clone(),
         addressee: read.addressee.clone(),
@@ -122,6 +125,9 @@ pub fn decision_questions(
             let waiting = (!applied(given)).then(|| standing(&given.region)).flatten();
             QuestionFacts {
                 key: given.id.clone(),
+                id: String::new(),
+                asked_at: String::new(),
+                moves: vec![],
                 stage: waiting.map(|decision| decision.state.clone()),
                 words: waiting.map(decision_words),
                 addressee: None,
@@ -146,6 +152,9 @@ pub fn decision_questions(
             .count();
         questions.push(QuestionFacts {
             key: format!("{}#{n}", decision.region),
+            id: String::new(),
+            asked_at: String::new(),
+            moves: vec![],
             stage: Some(decision.state.clone()),
             words: Some(decision_words(decision)),
             addressee: None,

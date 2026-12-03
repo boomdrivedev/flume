@@ -558,9 +558,12 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             };
             Ok(QuestionFacts {
                 key: needed(question, "question")?,
+                id: String::new(),
                 stage: field(question, "stage"),
                 words: field(question, "words"),
                 addressee: field(question, "addressee"),
+                asked_at: String::new(),
+                moves: vec![],
                 answer,
             })
         })
@@ -572,6 +575,7 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             ended,
             stages,
             questions,
+            moves: vec![],
         });
     }
     Ok(places)

@@ -19,6 +19,39 @@ fn event(name: &str, mut fields: Value) -> Event {
     Event::read(name, fields).unwrap_or_else(|why| panic!("{why}"))
 }
 
+const QUESTION: &str = "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91";
+const OTHER_QUESTION: &str = "019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081";
+const MOVE: &str = "019ad3b0-1a00-7b11-8c22-3d44e55f6071";
+const EARLIER_MOVE: &str = "019ad3af-0000-7b11-8c22-3d44e55f6071";
+
+/// `QuestionAsked` of the place's question `key` under the id `id`,
+/// asked at `at`, with `words`, taking `moves`.
+fn asked(key: &str, id: &str, at: &str, words: Option<&str>, moves: &[&str]) -> Event {
+    event(
+        "v1.QuestionAsked",
+        json!({ "id": id, "question": key, "stage": "code", "words": words,
+                "addressee": null, "asked_at": at, "moves": moves }),
+    )
+}
+
+/// `MoveMade` of the move `id` on the question `question`.
+fn made(id: &str, question: &str, made: &str, words: Option<&str>) -> Event {
+    event(
+        "v1.MoveMade",
+        json!({ "id": id, "question": question, "move": made, "words": words,
+                "by": "member-7f3a", "made_at": "2026-11-30T09:30:00Z" }),
+    )
+}
+
+/// `MoveAnswered` of the move `id`, done or not.
+fn move_answered(id: &str, done: bool, words: Option<&str>) -> Event {
+    event(
+        "v1.MoveAnswered",
+        json!({ "id": id, "done": done, "words": words, "host": null,
+                "at": "2026-11-30T09:30:02Z" }),
+    )
+}
+
 fn launched(branch: &str, at: &str) -> Event {
     event(
         "v1.PlaceLaunched",
@@ -98,10 +131,12 @@ fn the_fold_gives_each_events_meaning() {
     for change in [
         started("code", 1, RUN),
         run_ended(RUN, 1, "ended-short"),
-        event(
-            "v1.QuestionAsked",
-            json!({ "question": "stage/code/1/ended-short", "stage": "code",
-                    "words": "Which drive?", "addressee": null }),
+        asked(
+            "stage/code/1/ended-short",
+            QUESTION,
+            "2026-11-30T09:20:00Z",
+            Some("Which drive?"),
+            &["answer", "retry", "hold", "drop"],
         ),
         event(
             "v1.QuestionAnswered",
@@ -197,6 +232,112 @@ fn the_fold_gives_each_events_meaning() {
     for question in &facts.questions {
         events.push(facts.asked_event(question));
         events.extend(facts.answered_event(question));
+    }
+    assert_eq!(the_place(&Places::of(&events)), facts);
+}
+
+#[test]
+fn a_move_and_its_answer_fold_in_turn() {
+    let key = "stage/code/1/ended-short";
+    let mut places = Places::of([
+        &launched("fix/store-drives", "2026-11-30T09:15:00Z"),
+        &asked(
+            key,
+            QUESTION,
+            "2026-11-30T09:20:00Z",
+            Some("Which drive?"),
+            &["answer", "retry", "hold", "drop"],
+        ),
+    ]);
+    let question = the_place(&places).questions[0].clone();
+    assert_eq!(
+        (question.id.as_str(), question.asked_at.as_str()),
+        (QUESTION, "2026-11-30T09:20:00Z")
+    );
+    assert_eq!(question.moves, ["answer", "retry", "hold", "drop"]);
+
+    for change in [
+        // A move, then the same move again with other words.
+        made(MOVE, QUESTION, "answer", Some("local")),
+        made(MOVE, QUESTION, "answer", Some("elsewhere")),
+        // A move of a place that does not stand makes none.
+        event(
+            "v1.MoveMade",
+            json!({ "place": "ffffffffffffffffffffffffffffffff", "id": EARLIER_MOVE,
+                    "question": QUESTION, "move": "drop", "words": null,
+                    "by": "member-7f3a", "made_at": "2026-11-30T09:30:00Z" }),
+        ),
+        // Its answer, then an answer again, then an answer of no move.
+        move_answered(MOVE, true, None),
+        move_answered(MOVE, false, Some("the question takes no move now")),
+        move_answered(EARLIER_MOVE, true, None),
+        // The question asked again under another id and time keeps its
+        // first, and takes the moves it is asked with now.
+        asked(
+            key,
+            OTHER_QUESTION,
+            "2026-11-30T09:31:00Z",
+            Some("Which drive?"),
+            &[],
+        ),
+    ] {
+        places.apply(&change);
+    }
+    let place = the_place(&places);
+    assert_eq!(place.moves.len(), 1, "{:?}", place.moves);
+    let made_once = &place.moves[0];
+    assert_eq!(
+        (
+            made_once.id.as_str(),
+            made_once.place.as_str(),
+            made_once.question.as_str(),
+            made_once.r#move.as_str(),
+            made_once.words.as_deref(),
+            made_once.by.as_str(),
+        ),
+        (
+            MOVE,
+            PLACE,
+            QUESTION,
+            "answer",
+            Some("local"),
+            "member-7f3a"
+        )
+    );
+    let answer = made_once.answer.as_ref().expect("its answer");
+    assert_eq!((answer.done, answer.words.as_deref()), (true, None));
+    let question = &place.questions[0];
+    assert_eq!(
+        (question.id.as_str(), question.asked_at.as_str()),
+        (QUESTION, "2026-11-30T09:20:00Z")
+    );
+    assert!(question.moves.is_empty(), "{:?}", question.moves);
+    assert_eq!(
+        place.question_of_id(QUESTION).map(|held| held.key.as_str()),
+        Some(key)
+    );
+    assert!(place.question_of_id(OTHER_QUESTION).is_none());
+
+    // Moves stand in order of their ids, whatever order they come in.
+    places.apply(&made(EARLIER_MOVE, QUESTION, "drop", None));
+    let ids: Vec<String> = the_place(&places)
+        .moves
+        .iter()
+        .map(|held| held.id.clone())
+        .collect();
+    assert_eq!(ids, [EARLIER_MOVE, MOVE]);
+
+    // The events a place's moves make fold back into them.
+    let facts = the_place(&places);
+    let mut events = vec![facts.launched_event()];
+    for question in &facts.questions {
+        events.push(facts.asked_event(question));
+    }
+    for held in &facts.moves {
+        events.push(facts.made_event(held));
+        if let Some(answer) = &held.answer {
+            events.push(facts.move_answered_event(&held.id, answer));
+        }
     }
     assert_eq!(the_place(&Places::of(&events)), facts);
 }
@@ -298,10 +439,12 @@ fn a_repeated_launch_or_end_is_dropped() {
     assert_eq!(Places::admit(&first, &[]), Ok(vec![launch.clone(), end]));
 
     // Every other event passes.
-    let asked = event(
-        "v1.QuestionAsked",
-        json!({ "question": "stage/code/1/ended-short", "stage": "code",
-                "words": "Which drive?", "addressee": null }),
+    let asked = asked(
+        "stage/code/1/ended-short",
+        QUESTION,
+        "2026-11-30T09:20:00Z",
+        Some("Which drive?"),
+        &[],
     );
     assert_eq!(
         Places::admit(&[launch, asked.clone()], &held),
@@ -350,10 +493,12 @@ fn a_run_or_end_out_of_turn_is_refused() {
 
     // A run skipped, naming the place, the stage and the run, with the
     // batch's other events.
-    let asked = event(
-        "v1.QuestionAsked",
-        json!({ "question": "stage/code/1/ended-short", "stage": "code",
-                "words": null, "addressee": null }),
+    let asked = asked(
+        "stage/code/1/ended-short",
+        QUESTION,
+        "2026-11-30T09:20:00Z",
+        None,
+        &[],
     );
     let skipped = refused(&[asked, started("code", 3, SECOND)], &held);
     assert!(
@@ -405,4 +550,94 @@ fn a_launch_or_end_that_contradicts_the_store_is_refused() {
     )
     .unwrap_err();
     assert!(refused.contains(PLACE), "{refused}");
+}
+
+#[test]
+fn a_repeated_answer_of_a_move_is_dropped() {
+    let key = "stage/code/1/ended-short";
+    let launch = launched("fix/store-drives", "2026-11-30T09:15:00Z");
+    let question = asked(key, QUESTION, "2026-11-30T09:20:00Z", None, &["drop"]);
+    let move_made = made(MOVE, QUESTION, "drop", None);
+    let done = move_answered(MOVE, true, None);
+    let held = Places::of([&launch, &question, &move_made, &done]).places();
+
+    // A move again, and an answer again with other words, are repeats.
+    let again = [
+        move_made.clone(),
+        move_answered(MOVE, false, Some("the place's work is over")),
+    ];
+    assert_eq!(Places::admit(&again, &held), Ok(vec![]));
+
+    // A batch's own move takes its answer, and their repeats drop out.
+    let unanswered = Places::of([&launch, &question]).places();
+    let first = [
+        move_made.clone(),
+        move_made.clone(),
+        done.clone(),
+        move_answered(MOVE, false, None),
+    ];
+    assert_eq!(
+        Places::admit(&first, &unanswered),
+        Ok(vec![move_made, done])
+    );
+}
+
+#[test]
+fn an_answer_of_no_move_is_refused() {
+    let launch = launched("fix/store-drives", "2026-11-30T09:15:00Z");
+    let held = Places::of([&launch]).places();
+    let question = asked(
+        "stage/code/1/ended-short",
+        QUESTION,
+        "2026-11-30T09:20:00Z",
+        None,
+        &[],
+    );
+    let refused = Places::admit(&[question, move_answered(MOVE, true, None)], &held)
+        .expect_err("the guard refuses the batch");
+    assert!(refused.contains(MOVE), "{refused}");
+    // Nor is it taken where its place is not held.
+    let refused = Places::admit(&[move_answered(MOVE, true, None)], &[]).unwrap_err();
+    assert!(refused.contains(MOVE), "{refused}");
+}
+
+#[test]
+fn a_question_under_two_ids_is_refused() {
+    let key = "stage/code/1/ended-short";
+    let other = "wait/lost/code/1764494400";
+    let launch = launched("fix/store-drives", "2026-11-30T09:15:00Z");
+    let first = asked(key, QUESTION, "2026-11-30T09:20:00Z", None, &["answer"]);
+    let held = Places::of([&launch, &first]).places();
+
+    // The question again under its id, its moves changed, passes.
+    let again = asked(key, QUESTION, "2026-11-30T09:20:00Z", None, &[]);
+    assert_eq!(
+        Places::admit(std::slice::from_ref(&again), &held),
+        Ok(vec![again])
+    );
+
+    // Its key under another id, naming the question, with the batch's
+    // other events.
+    let elsewhere = asked(key, OTHER_QUESTION, "2026-11-30T09:21:00Z", None, &[]);
+    let refused = Places::admit(&[started("code", 1, RUN), elsewhere], &held).unwrap_err();
+    assert!(
+        refused.contains(key) && refused.contains(OTHER_QUESTION),
+        "{refused}"
+    );
+
+    // Another key under its id.
+    let taken = asked(other, QUESTION, "2026-11-30T09:21:00Z", Some("lost"), &[]);
+    let refused = Places::admit(&[taken], &held).unwrap_err();
+    assert!(
+        refused.contains(other) && refused.contains(QUESTION),
+        "{refused}"
+    );
+
+    // A batch's own question holds its id against the batch's next.
+    let unasked = Places::of([&launch]).places();
+    let twice = [
+        asked(key, QUESTION, "2026-11-30T09:20:00Z", None, &[]),
+        asked(key, OTHER_QUESTION, "2026-11-30T09:20:00Z", None, &[]),
+    ];
+    assert!(Places::admit(&twice, &unasked).is_err());
 }
