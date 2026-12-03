@@ -152,6 +152,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["52", "62", "63"],
             run: a_drops_record_outlives_its_tidy,
         },
+        Scenario {
+            name: "question moves: a member's drop of a lost code stage in the store of an attached drive is answered done there, naming the host's id for that drive, and local's store holds nothing of it",
+            cites: &["45", "52", "103"],
+            run: a_move_in_an_attached_drives_store,
+        },
     ]
 }
 
@@ -1156,6 +1161,94 @@ fn a_move_changes_its_own_place(_: &()) -> Outcome {
         question(&world, &other, "wait/lost/code/")?.moves,
         words(&["retry", "hold", "drop"]),
         "the other place's question, which the lead brings into line"
+    );
+    Ok(())
+}
+
+/// question-moves' "A move in an attached drive's store": flume host does
+/// the moves of each drive's store, in order of the drive's id, each
+/// naming the host's id for that drive, as its attachment names it.
+fn a_move_in_an_attached_drives_store(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_attached_drives(&["drv-a"]);
+    let attached = world.drives.open("drv-a");
+    let named = Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    };
+    launched(&world.engine.launch(&named))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "the code stage"
+    );
+    let hosts = |drive: &str| (drive == "drv-a").then_some("hst-a");
+    for drive in world.drives.drives()? {
+        let kept = world.engine().keep_drive(&drive)?;
+        ensure!(
+            kept.refused.is_empty(),
+            "{drive} refused: {:?}",
+            kept.refused
+        );
+    }
+    let place = store_id(&world, &id)?;
+    let stored = attached
+        .place(&place)?
+        .ok_or_else(|| format!("drv-a's store holds no place {place}"))?;
+    let asked = stored
+        .questions
+        .iter()
+        .find(|question| question.key.starts_with("wait/lost/code/"))
+        .ok_or("drv-a's store holds no question of the lost stage")?;
+    let made = MoveFacts {
+        id: "019ad3b0-1a00-7b11-8c22-3d44e55f60a1".into(),
+        place: place.clone(),
+        question: asked.id.clone(),
+        r#move: "drop".into(),
+        words: None,
+        by: MEMBER.into(),
+        made_at: "2026-11-30T09:30:00Z".into(),
+        answer: None,
+    };
+    attached.commit(&[stored.made_event(&made)])?;
+    for drive in world.drives.drives()? {
+        let done = world.engine.answer_moves(&drive, hosts(&drive))?;
+        ensure!(
+            done.refused.is_empty(),
+            "{drive} refused: {:?}",
+            done.refused
+        );
+    }
+    let after = attached
+        .place(&place)?
+        .ok_or_else(|| format!("drv-a's store holds no place {place}"))?;
+    let answer = after
+        .move_of(&made.id)
+        .and_then(|made| made.answer.clone())
+        .ok_or("drv-a's store holds no answer of the move")?;
+    ensure_eq!(
+        (answer.done, answer.host.as_deref()),
+        (true, Some("hst-a")),
+        "the move's answer"
+    );
+    ensure_eq!(
+        after.ended.map(|ended| ended.outcome),
+        Some("dropped".to_string()),
+        "the place's end in drv-a's store"
+    );
+    ensure!(
+        world
+            .drive
+            .events()
+            .iter()
+            .all(|event| event.place() != Some(place.as_str())),
+        "local's store holds an event of the place {place}"
     );
     Ok(())
 }
