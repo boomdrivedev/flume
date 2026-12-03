@@ -1124,46 +1124,75 @@ fn repository_id(host: &Walk) -> String {
     flume_core::repository_id(String::from_utf8_lossy(&common.stdout).trim())
 }
 
-/// flume's store as `flume store` gives it, each place status gives, and
-/// status's places read for the store, each place's facts but its times:
-/// once two readings of the store, one before status and one after, give
-/// the same places, so no settle of flume host's own fell between them.
-/// The store keeps a place once its document goes, which status gives no
-/// longer.
-fn store_and_status(walk: &Walk) -> (Vec<flume_seams::PlaceFacts>, Vec<flume_seams::PlaceFacts>) {
+/// flume's stores as `flume store` gives them, each place of each with its
+/// drive, and status's places read for the store, each with the drive
+/// status gives it, each place's facts but its times: once two readings
+/// of the stores, one before status and one after, give the same places,
+/// so no settle of flume host's own fell between them. The store keeps a
+/// place once its document goes, which status gives no longer.
+type DrivePlaces = Vec<(String, flume_seams::PlaceFacts)>;
+
+fn store_and_status(walk: &Walk) -> (DrivePlaces, DrivePlaces) {
     use flume_conformance::engine::drive_store::{agreeing, agreeing_with, facts_of_status};
     use flume_core::drive::held_places;
-    let store = |walk: &Walk| -> Vec<flume_seams::PlaceFacts> {
+    let store = |walk: &Walk| -> DrivePlaces {
         let document = walk.flume(&["store"]);
-        assert_eq!(document["store"], "flume_local", "{document}");
-        serde_json::from_value(document["places"].clone()).expect("the store's places")
+        let stores = document["stores"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no stores in {document}"));
+        let mut places = vec![];
+        for store in stores {
+            let drive = store["drive"].as_str().expect("the store's drive");
+            assert_eq!(store["store"], format!("flume_{drive}"), "{document}");
+            let held: Vec<flume_seams::PlaceFacts> =
+                serde_json::from_value(store["places"].clone()).expect("the store's places");
+            places.extend(held.into_iter().map(|place| (drive.to_string(), place)));
+        }
+        places
+    };
+    let agreed = |places: &DrivePlaces| -> DrivePlaces {
+        places
+            .iter()
+            .map(|(drive, place)| (drive.clone(), agreeing(place)))
+            .collect()
     };
     loop {
         let before = store(walk);
         let answer: flume_core::Answer =
             serde_json::from_value(walk.flume(&["status"])).expect("status's answer");
         let after = store(walk);
-        if before.iter().map(agreeing).ne(after.iter().map(agreeing)) {
+        if agreed(&before) != agreed(&after) {
             continue;
         }
         let flume_core::Answer::Status { places, .. } = answer else {
             panic!("status answered otherwise: {answer:?}");
         };
-        let given: Vec<flume_seams::PlaceFacts> = held_places(
-            places
-                .iter()
-                .filter_map(|place| Some((&place.phase, facts_of_status(place)?.1))),
-        )
-        .into_values()
-        .collect();
-        let after = after
+        let read: Vec<_> = places
             .iter()
-            .filter_map(|stored| {
-                let held = given.iter().find(|held| held.id == stored.id)?;
-                Some(agreeing_with(stored, held))
+            .filter_map(|place| Some((&place.phase, facts_of_status(place)?)))
+            .collect();
+        let drives: std::collections::BTreeMap<String, String> = read
+            .iter()
+            .map(|(_, (drive, facts))| (facts.id.clone(), drive.clone()))
+            .collect();
+        let given: DrivePlaces =
+            held_places(read.into_iter().map(|(phase, (_, facts))| (phase, facts)))
+                .into_values()
+                .map(|facts| (drives[&facts.id].clone(), facts))
+                .collect();
+        let mut after: DrivePlaces = after
+            .iter()
+            .filter_map(|(drive, stored)| {
+                let (_, held) = given
+                    .iter()
+                    .find(|(of, held)| of == drive && held.id == stored.id)?;
+                Some((drive.clone(), agreeing_with(stored, held)))
             })
             .collect();
-        return (after, given.iter().map(agreeing).collect());
+        let mut given = agreed(&given);
+        after.sort_by(|a, b| (&a.0, &a.1.id).cmp(&(&b.0, &b.1.id)));
+        given.sort_by(|a, b| (&a.0, &a.1.id).cmp(&(&b.0, &b.1.id)));
+        return (after, given);
     }
 }
 
@@ -1199,10 +1228,10 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     assert_eq!(
         store
             .iter()
-            .map(|place| place.id.as_str())
+            .map(|(drive, place)| (drive.as_str(), place.id.as_str()))
             .collect::<Vec<_>>(),
-        vec![id.as_str()],
-        "the store's places"
+        vec![("local", id.as_str())],
+        "the stores' places"
     );
 
     let midway = walk.signal("midway");
@@ -1230,7 +1259,7 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     let (store, _) = store_and_status(&walk);
     let waits: Vec<&str> = store
         .iter()
-        .flat_map(|stored| &stored.questions)
+        .flat_map(|(_, stored)| &stored.questions)
         .map(|question| question.key.as_str())
         .filter(|key| key.starts_with("wait/on_hold/submission/"))
         .collect();
@@ -1243,9 +1272,9 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     until_landed(&walk, &place);
     agree(&walk, "once it landed and was tidied");
     let (store, _) = store_and_status(&walk);
-    let landed = store
+    let (_, landed) = store
         .iter()
-        .find(|stored| stored.id == id)
+        .find(|(_, stored)| stored.id == id)
         .expect("the landed place kept for its ends");
     let ended = landed.ended.as_ref().expect("the landed place's end");
     assert_eq!(ended.outcome, "landed", "{landed:?}");
