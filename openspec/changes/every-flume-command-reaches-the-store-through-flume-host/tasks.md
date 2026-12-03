@@ -30,6 +30,7 @@
 - [x] 5.5 `resident_under` in `crates/flume/tests/profiles/tools/terminal_herdr.rs` serves flume host under herdr's environment through the helper. Check: `devenv shell -- cargo test -p flume --features tools --test tools a_startups_setup_is_given_by_status_while_its_server_runs`.
 - [x] 5.6 Under Rex, the walkthrough's login shell names the folder of flume host's socket as `FLUME_USER_SCRATCH`, beside flume's state folder, so the agent's hooks reach the walk's flume host. The tests that serve flume host through the helper under the pinned tools pass. Check: `sluice exec main -- moon run flume:tools`.
 - [x] 5.7 `plugins/claude/tests/hooks.sh` starts flume host before its first launch, and again before the launch on the pane's state folder. Check: `sluice exec main -- moon run plugin-claude:test`.
+- [x] 5.8 `run_through` in `crates/flume/tests/telemetry.rs` takes the repository's path out of an answer before the host's scratch's, since the repository's own scratch's path can begin with the host's, so `a_refusing_collector_changes_nothing` compares two hosts whatever their scratches' numbers. Check: `devenv shell -- cargo test -p flume --test telemetry`.
 
 ## 6. Each command reaches flume host
 
