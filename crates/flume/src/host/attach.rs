@@ -24,6 +24,7 @@ use super::config;
 use flume_core::{Answer, AttachedDrive};
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use weir_attach::{
     can_write_attachment, key_of, read_attachment, write_attachment, Attachment, CallError,
     Failure, HostKey, KeyError, KeyName, KeyStore, Origin, Words,
@@ -318,13 +319,122 @@ pub fn host_of_drive(drive: &str) -> Option<String> {
 }
 
 /// The host's id for the drive `drive`, of the attachments under
-/// `accounts`.
+/// `accounts`: the host the file that attaches the drive's store names
+/// ([`Accounts::attached`]).
 fn host_of_drive_in(accounts: &Path, drive: &str) -> Option<String> {
-    held(accounts)
-        .ok()?
-        .into_iter()
-        .find(|held| held.attachment.drives.iter().any(|held| held.id == drive))
-        .map(|held| held.attachment.host_id)
+    attaching(accounts, drive)
+        .ok()
+        .flatten()
+        .map(|(_, attachment)| attachment.host_id)
+}
+
+/// The host's credential store, reached through
+/// `weir_attach::credential_store` at each ask and at no other time: only
+/// a store's sync that asks for a token reads it, so no opening, and no
+/// store with no backend, does.
+pub struct HostCredentials;
+
+impl KeyStore for HostCredentials {
+    fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
+        weir_attach::credential_store()?.keep(name, key)
+    }
+
+    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
+        weir_attach::credential_store()?.read(name)
+    }
+}
+
+/// Where the host's attachments lie, and what signs a store's sync tokens:
+/// flume's accounts folder, each account's `host.toml` in a folder of its
+/// own, the store that keeps each host's key, and the calls' words
+/// (a-hosts-attachment-lies-in-flumes-configuration-folder,
+/// a-hosts-key-is-kept-under-the-path-of-its-host-toml).
+#[derive(Clone)]
+pub struct Accounts {
+    pub folder: PathBuf,
+    pub keys: Arc<dyn KeyStore + Send + Sync>,
+    pub words: Words,
+}
+
+impl Accounts {
+    /// The host's own: [`accounts`], the host's credential store reached
+    /// only when a sync asks a token ([`HostCredentials`]), and [`words`].
+    pub fn of_host() -> Result<Accounts, String> {
+        Ok(Accounts {
+            folder: accounts()?,
+            keys: Arc::new(HostCredentials),
+            words: words()?,
+        })
+    }
+
+    /// What attaches the store of `drive`: the first `host.toml` of the
+    /// accounts folder, in the order of the accounts' ids, that reads and
+    /// names the drive, with the sync tokens that the host's key for that
+    /// file signs; none for `local`, or where no file names it and every
+    /// file reads. Where none that reads names it and a file does not
+    /// read, it is refused, naming each such file and why
+    /// (a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it,
+    /// a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+    pub fn attached(&self, drive: &str) -> Result<Option<weir_resident::sync::Attached>, String> {
+        Ok(attaching(&self.folder, drive)?.map(|(path, _)| {
+            let tokens = weir_resident::sync::AttachedTokens::new(
+                &path,
+                self.keys.clone(),
+                self.words.clone(),
+            );
+            weir_resident::sync::Attached {
+                host_toml: path,
+                tokens: Arc::new(tokens),
+            }
+        }))
+    }
+
+    /// The host's own id for the drive `drive`, as the file that attaches
+    /// its store names it; none where no file attaches it.
+    pub fn host_of(&self, drive: &str) -> Option<String> {
+        host_of_drive_in(&self.folder, drive)
+    }
+
+    /// Each drive that a `host.toml` of the accounts folder that reads
+    /// names, in order of its id ([`attached_drives`]).
+    pub fn drives(&self) -> Vec<String> {
+        attached_drives(&self.folder)
+    }
+}
+
+/// The first `host.toml` under `accounts`, in the order of the accounts'
+/// ids, that reads and names `drive`, with its attachment; none for
+/// `local`, or where none names it and every file reads; or the words
+/// naming each file that does not read, where none that reads names it.
+fn attaching(accounts: &Path, drive: &str) -> Result<Option<(PathBuf, Attachment)>, String> {
+    if drive == flume_core::drive::LOCAL_DRIVE {
+        return Ok(None);
+    }
+    let paths = account_files(accounts).map_err(|error| {
+        format!(
+            "the accounts folder {} cannot be read: {error}",
+            accounts.display()
+        )
+    })?;
+    let mut unread = vec![];
+    for path in paths {
+        match read_attachment(&path) {
+            Ok(Some(attachment)) if attachment.drives.iter().any(|named| named.id == drive) => {
+                return Ok(Some((path, attachment)));
+            }
+            Ok(_) => {}
+            Err(error) => unread.push(error.to_string()),
+        }
+    }
+    if unread.is_empty() {
+        Ok(None)
+    } else {
+        Err(format!(
+            "no host.toml that reads names the drive {drive}, so its store {} stays closed: {}",
+            flume_core::drive::store_id_of(drive),
+            unread.join("; ")
+        ))
+    }
 }
 
 /// Each drive that a `host.toml` under `accounts` that reads names, by
@@ -695,6 +805,94 @@ mod tests {
                 .collect(),
             tools: toml::Table::new(),
         }
+    }
+
+    /// A key store in memory that a store's sync can hold: each key kept
+    /// under its name's account, and a count of its reads.
+    #[derive(Default)]
+    pub(crate) struct MemoryKeys {
+        keys: std::sync::Mutex<BTreeMap<String, HostKey>>,
+        pub(crate) reads: std::sync::atomic::AtomicUsize,
+    }
+
+    impl KeyStore for MemoryKeys {
+        fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
+            self.keys
+                .lock()
+                .expect("the keys")
+                .insert(name.account().to_string(), key.clone());
+            Ok(())
+        }
+
+        fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(self
+                .keys
+                .lock()
+                .expect("the keys")
+                .get(name.account())
+                .cloned())
+        }
+    }
+
+    /// Writes the attachment of `account` naming `drives`, as the attach
+    /// writes it, under `accounts`.
+    pub(crate) fn write_account(accounts: &Path, account: &str, drives: &[&str]) -> PathBuf {
+        let file = account_file(accounts, account).expect("an account's file");
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
+        write_attachment(&file, &attachment_of(HOST_ID, account, drives)).expect("host.toml");
+        file
+    }
+
+    /// drive-stores' "The store of a drive syncs through its account's
+    /// host.toml": two accounts' files, the second in order naming the
+    /// drive, its opening taking the second's, and `local`'s none; then a
+    /// file that does not read beside one that names another drive,
+    /// refusing a drive neither names, naming the file.
+    #[test]
+    fn a_drives_store_takes_the_first_accounts_host_toml_that_names_it() {
+        let host = host("drives-store");
+        let keys = Arc::new(MemoryKeys::default());
+        let accounts = Accounts {
+            folder: host.accounts.clone(),
+            keys: keys.clone(),
+            words: words().expect("the calls' words"),
+        };
+        write_account(&host.accounts, "acct-1", &["drv-b"]);
+        let second = write_account(&host.accounts, "acct-2", &["drv-a", "drv-c"]);
+        let attached = accounts
+            .attached("drv-a")
+            .expect("the files read")
+            .expect("a file names drv-a");
+        assert_eq!(attached.host_toml, second);
+        assert!(accounts.attached("local").expect("no file").is_none());
+        assert!(accounts
+            .attached("drv-z")
+            .expect("every file reads")
+            .is_none());
+        assert_eq!(accounts.host_of("drv-a").as_deref(), Some(HOST_ID));
+        assert_eq!(accounts.host_of("local"), None);
+        assert_eq!(accounts.drives(), vec!["drv-a", "drv-b", "drv-c"]);
+        assert_eq!(
+            keys.reads.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "no key read before a sync asks a token"
+        );
+
+        host.write("acct-0", "not an attachment");
+        let unread = host.file("acct-0");
+        let words = accounts
+            .attached("drv-z")
+            .expect_err("a file that does not read could name drv-z");
+        assert!(words.contains(&unread.display().to_string()), "{words}");
+        assert!(words.contains("drv-z"), "{words}");
+        assert_eq!(
+            accounts
+                .attached("drv-b")
+                .expect("a file that reads names drv-b")
+                .map(|attached| attached.host_toml),
+            Some(host.file("acct-1"))
+        );
     }
 
     // The checks, in their order, each sending nothing.
