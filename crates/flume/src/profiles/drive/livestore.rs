@@ -22,13 +22,16 @@ use flume_seams::{
     AnswerFacts, DriveStore, EndedFacts, Event, LaunchFacts, LeaseFacts, MoveAnswerFacts,
     MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts, StageFacts,
 };
-use livestore::Store;
+use livestore::live_queries::Decoder;
+use livestore::{query_db, DbQueryDef, QueryInput, Store};
 use livestore_schema::{Column, MaterializeError, Schema, SqlStatement, SqlValue, Table};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
+use tokio_util::sync::CancellationToken;
 use weir_resident::store::OpenStore;
+use weir_resident::wait::Watch;
 
 /// flume's store, open: weir-resident's open store, the handle of the
 /// runtime it runs on, which a commit waits on, and the lock that one
@@ -50,11 +53,54 @@ impl LiveStoreDrive {
         }
     }
 
+    /// A wait on the moves with no answer, which a commit that changes them
+    /// wakes, whether flume committed it or the store's sync brought it, and
+    /// the minute wakes where none does; or the words that the store is
+    /// shut (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+    pub fn follow_moves(&self) -> Result<MovesWait, String> {
+        let decode: Decoder<Vec<String>> = Arc::new(|rows| {
+            Ok(rows
+                .iter()
+                .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect())
+        });
+        let moves = query_db(QueryInput::new(UNANSWERED, vec![], decode));
+        self.open
+            .watch(moves)
+            .map(|watch| MovesWait { watch })
+            .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
+    }
+
     /// LiveStore's store, or the words that it is shut.
     fn store(&self) -> Result<Store, String> {
         self.open
             .store()
             .ok_or_else(|| format!("flume's store {} is shut", self.open.id()))
+    }
+}
+
+/// weir-resident's wait on the moves with no answer in flume's store: the
+/// ids of those moves, as the query that `unanswered` reads gives them.
+pub struct MovesWait {
+    watch: Watch<DbQueryDef<Vec<String>>>,
+}
+
+impl MovesWait {
+    /// Marks the moves with no answer as they stand seen, and gives their
+    /// ids, so that a commit during the read that follows still wakes the
+    /// next [`MovesWait::changed`].
+    pub fn seen(&mut self) -> Vec<String> {
+        self.watch.seen()
+    }
+
+    /// Returns at the first of a commit that changed the moves with no
+    /// answer since they were last seen, the minute, and `stop`; or the
+    /// words why the wait ended, at the stop or where the store shut.
+    pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
+        self.watch
+            .changed(stop)
+            .await
+            .map_err(|ended| ended.to_string())
     }
 }
 

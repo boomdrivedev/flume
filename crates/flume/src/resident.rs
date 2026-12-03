@@ -1262,6 +1262,7 @@ mod tests {
             for answer in [
                 drive.places().map(drop),
                 drive.place("0af7651916cd43dd8448eb211c80319c").map(drop),
+                drive.unanswered().map(drop),
                 drive.commit(&[]).map(drop),
             ] {
                 let words = answer.expect_err("a shut store refuses");

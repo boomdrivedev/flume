@@ -670,6 +670,13 @@ pub async fn drive_store(
     ))
 }
 
+/// weir-resident's wait on the moves with no answer in flume's store, as
+/// the drive store's profile gives it, `LiveStoreDrive::follow_moves`, so
+/// that flume host's lead names no item of LiveStore
+/// (code-outside-a-profile-names-no-tool,
+/// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+pub use drive::livestore::MovesWait;
+
 /// Whether the hook for `event` reads its input on standard input: every
 /// hook of the agent program's does, and the usage windows' report, and
 /// the status line reads none (211; design 5).
