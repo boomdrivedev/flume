@@ -124,7 +124,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_start_commits_its_run_first,
         },
         Scenario {
-            name: "drive store: a start the store refuses answers the store's words, opens nothing and leaves the stage as the claim found it, and the next settle starts it",
+            name: "drive store: a start the store refuses answers the store's words, opens nothing and leaves the stage as the claim found it, and the next retry starts it",
             cites: &["30", "48", "102"],
             run: a_start_the_store_refuses,
         },
@@ -1216,17 +1216,28 @@ fn a_start_the_store_refuses(_: &()) -> Outcome {
         vec![],
         "the store's stages"
     );
+    // The stage stands as the claim found it, waiting on its caller's
+    // retry, so a settle starts nothing and the next retry starts it.
     world.drive.refuse_every(None);
     world.settle(&id);
     ensure_eq!(
         world.terminal.log.count("open"),
+        opens,
+        "the agents opened by a settle while code waits on its retry"
+    );
+    let retried = world
+        .engine
+        .retry(&id, Retry::Stage("code".into()), None, false);
+    ensure!(retried.refusal().is_none(), "the next retry: {retried:?}");
+    ensure_eq!(
+        world.terminal.log.count("open"),
         opens + 1,
-        "the agents opened by the next settle"
+        "the agents opened by the next retry"
     );
     ensure_eq!(
         runs(&one_place(&world.drive)?),
         vec![stage_runs("code", &[(1, &[])])],
-        "the store's runs once the next settle started code"
+        "the store's runs once the next retry started code"
     );
     Ok(())
 }
