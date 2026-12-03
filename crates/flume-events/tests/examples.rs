@@ -81,11 +81,7 @@ fn holds<T: Serialize + DeserializeOwned>(name: &str) -> usize {
 fn each_example_reads_through_its_type_and_its_schema() {
     let held = [
         ("PlaceLaunched", holds::<v1::PlaceLaunched>("PlaceLaunched")),
-        (
-            "PlacePhaseChanged",
-            holds::<v1::PlacePhaseChanged>("PlacePhaseChanged"),
-        ),
-        ("PlaceRemoved", holds::<v1::PlaceRemoved>("PlaceRemoved")),
+        ("PlaceEnded", holds::<v1::PlaceEnded>("PlaceEnded")),
         ("StageChanged", holds::<v1::StageChanged>("StageChanged")),
         ("QuestionAsked", holds::<v1::QuestionAsked>("QuestionAsked")),
         (

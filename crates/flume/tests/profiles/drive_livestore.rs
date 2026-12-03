@@ -1,8 +1,9 @@
 //! The drive store's profile through LiveStore's Rust client
 //! (each-tool-keeps-its-own-store-for-each-drive): the drive store seam's
 //! scenarios against it, a store's folder with no backend, a store opened
-//! again, a second leader refused, the store ended by its token, and its
-//! tables held to the fold of the same events.
+//! again, a second leader refused, the store ended by its token, its
+//! tables held to the fold of the same events, one place read by its id,
+//! and a launch committed again.
 //!
 //! Each test runs through weir-resident's kit, on a runtime of one thread
 //! with its clock paused: the store opened by `profiles::drive_store` in
@@ -103,26 +104,25 @@ fn the_drive_store_profile_passes_the_drive_store_scenarios() {
     });
 }
 
-/// A place launched, as `PlaceFacts` gives it.
-fn a_place(id: &str) -> PlaceFacts {
+/// A place launched on the branch `branch`, as `PlaceFacts` gives it.
+fn launched_on(id: &str, branch: &str) -> PlaceFacts {
     PlaceFacts::launched(
         id,
         None,
         LaunchFacts {
             name: "store-drives".into(),
-            kind: "fix".into(),
-            version: 2,
-            identity: None,
+            kind: "flume/fix@2".into(),
             repository: Some("madswan/atlas".into()),
-            branch: "fix/store-drives".into(),
+            branch: branch.into(),
             base: "main".into(),
-            lands: true,
-            stream: "default".into(),
-            mark: None,
-            stages: vec!["code".into()],
-            launched_at: None,
+            at: "2026-11-30T09:15:00Z".into(),
         },
     )
+}
+
+/// A place launched, as `PlaceFacts` gives it.
+fn a_place(id: &str) -> PlaceFacts {
+    launched_on(id, "fix/store-drives")
 }
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
@@ -176,8 +176,15 @@ fn a_store_opened_again_keeps_its_places() {
     kit::run(Setup::default(), |kit| async move {
         let opened = Opened::at(kit.state()).await;
         let mut place = a_place(PLACE);
-        place.phase = "live".into();
-        let events = [place.launched_event(), place.phase_event()];
+        place.ended = Some(EndedFacts {
+            word: "dropped".into(),
+            commit: None,
+            at: "2026-11-30T09:55:00Z".into(),
+        });
+        let events = [
+            place.launched_event(),
+            place.ended_event().expect("its end"),
+        ];
         let asked = opened.drive.clone();
         let before = kit
             .tasks()
@@ -282,16 +289,15 @@ fn the_tables_give_what_the_events_mean() {
                 .expect("the store opens"),
         );
         // The examples of each event, in an order the fold reads: the
-        // places launched first, then what changes them, and the place
-        // removed last.
+        // places launched first, then what changes them, and their ends.
         let mut events = vec![];
         for event in [
             "PlaceLaunched",
-            "PlacePhaseChanged",
             "StageChanged",
             "QuestionAsked",
             "QuestionAnswered",
             "EndRecorded",
+            "PlaceEnded",
             "LaunchOffered",
             "LeaseTaken",
             "LiveControlAsked",
@@ -301,16 +307,22 @@ fn the_tables_give_what_the_events_mean() {
                 events.push(Event::read(&format!("v1.{event}"), example).expect("an example"));
             }
         }
-        // A stage past the last held, and an answer to a question never
-        // asked.
+        // A stage past the last held, one far past it, and an answer to a
+        // question never asked.
         let mut second = a_place("4bf92f3577b34da6a3ce929d0e0e4736");
-        second.stages.push(StageFacts {
-            name: "stages.test#1/1".into(),
-            state: "starting".into(),
-            starts: 1,
-            since: None,
-        });
+        for name in ["code", "stages.test#1/1"] {
+            second.stages.push(StageFacts {
+                name: name.into(),
+                state: "starting".into(),
+                starts: 1,
+                since: None,
+            });
+        }
+        events.push(second.stage_event(0));
         events.push(second.stage_event(1));
+        second.stages.push(second.stages[1].clone());
+        second.stages.push(second.stages[1].clone());
+        events.push(second.stage_event(3));
         events.push(
             Event::read(
                 "v1.QuestionAnswered",
@@ -334,28 +346,91 @@ fn the_tables_give_what_the_events_mean() {
                 asked.places().expect("the places")
             })
             .await;
-        assert_eq!(
-            places,
-            Places::of(&events).places(),
-            "the tables and the fold"
+        let folded = Places::of(&events).places();
+        assert!(
+            folded.iter().all(|place| place.ended.is_some()),
+            "{folded:?}"
         );
-        let removed = Event::read("v1.PlaceRemoved", examples("PlaceRemoved").remove(0)).unwrap();
-        let removal = removed.clone();
+        assert_eq!(places, folded, "the tables and the fold");
+    });
+}
+
+#[test]
+fn a_place_reads_as_places_gives_it() {
+    kit::run(Setup::default(), |kit| async move {
+        let drive = Arc::new(
+            drive_store(kit.state(), kit.tasks())
+                .await
+                .expect("the store opens"),
+        );
+        let first = a_place(PLACE);
+        let mut second = launched_on("4bf92f3577b34da6a3ce929d0e0e4736", "fix/other");
+        second.ended = Some(EndedFacts {
+            word: "landed".into(),
+            commit: Some("3213e81e".into()),
+            at: "2026-11-30T09:50:00Z".into(),
+        });
+        second.stages.push(StageFacts {
+            name: "code".into(),
+            state: "delivered".into(),
+            starts: 1,
+            since: None,
+        });
+        let events = vec![
+            first.launched_event(),
+            second.launched_event(),
+            second.stage_event(0),
+            second.ended_event().expect("its end"),
+        ];
         let asked = drive.clone();
-        let places = kit
+        let (places, read, none) = kit
             .tasks()
             .core(move || {
-                asked
-                    .commit(std::slice::from_ref(&removal))
-                    .expect("the removal");
-                asked.places().expect("the places")
+                asked.commit(&events).expect("the commit");
+                let places = asked.places().expect("the places");
+                let read: Vec<Option<PlaceFacts>> = places
+                    .iter()
+                    .map(|place| asked.place(&place.id).expect("the place"))
+                    .collect();
+                let none = asked
+                    .place("ffffffffffffffffffffffffffffffff")
+                    .expect("a place it does not hold");
+                (places, read, none)
             })
             .await;
-        events.push(removed);
+        assert_eq!(places, vec![first, second]);
+        assert_eq!(read, places.into_iter().map(Some).collect::<Vec<_>>());
+        assert_eq!(none, None);
+    });
+}
+
+#[test]
+fn a_repeated_launch_commits_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let (taken, refused) = kit
+            .tasks()
+            .core(move || {
+                let launch = a_place(PLACE).launched_event();
+                let taken = [
+                    asked.commit(std::slice::from_ref(&launch)),
+                    asked.commit(std::slice::from_ref(&launch)),
+                ];
+                let elsewhere = launched_on(PLACE, "fix/elsewhere").launched_event();
+                (taken, asked.commit(&[elsewhere]))
+            })
+            .await;
+        assert_eq!(taken, [Ok(1), Ok(0)]);
+        let refused = refused.expect_err("a launch with another branch is refused");
+        assert!(refused.contains(PLACE), "{refused}");
+        opened.stop().await;
+        let folder = kit.state().join(STORES).join("flume_local");
+        let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert_eq!(
-            places,
-            Places::of(&events).places(),
-            "the tables and the fold once a place is removed"
+            memchr::memmem::find_iter(&log, b"v1.PlaceLaunched").count(),
+            1,
+            "the PlaceLaunched events the event log holds"
         );
     });
 }

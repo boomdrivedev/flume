@@ -5,8 +5,8 @@
 //! them.
 
 pub use flume_events::{
-    AnswerFacts, EndFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, Places, QuestionFacts,
-    StageFacts,
+    AnswerFacts, EndFacts, EndedFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, Places,
+    QuestionFacts, StageFacts,
 };
 
 /// The drive store seam, the host's and no repository's, as the store seam
@@ -17,10 +17,18 @@ pub trait DriveStore: Send + Sync {
     /// not attached.
     fn id(&self) -> &str;
 
-    /// Each place that the store's events make and that is not removed, in
-    /// order of its id; or why the store cannot be read.
+    /// Each place that the store's events make, in order of its id; or
+    /// why the store cannot be read. The store keeps a place once it is
+    /// launched.
     fn places(&self) -> Result<Vec<PlaceFacts>, String>;
 
-    /// Commits `events` in order, all or none; or why not.
-    fn commit(&self, events: &[Event]) -> Result<(), String>;
+    /// The place of the id `id`, as `places` gives it, or none where the
+    /// store does not hold it; or why the store cannot be read.
+    fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String>;
+
+    /// Commits of `events`, in order, what the guard of a repeated commit
+    /// takes ([`Places::admit`]), all or none, and answers how many events
+    /// the store took; or why not, naming the place whose launch or end
+    /// the store refuses (every-act-of-flume-is-safe-to-repeat).
+    fn commit(&self, events: &[Event]) -> Result<u64, String>;
 }

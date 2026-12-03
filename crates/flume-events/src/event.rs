@@ -78,8 +78,7 @@ macro_rules! events {
 
 events! {
     PlaceLaunched(v1::PlaceLaunched),
-    PlacePhaseChanged(v1::PlacePhaseChanged),
-    PlaceRemoved(v1::PlaceRemoved),
+    PlaceEnded(v1::PlaceEnded),
     StageChanged(v1::StageChanged),
     QuestionAsked(v1::QuestionAsked),
     QuestionAnswered(v1::QuestionAnswered),
@@ -96,8 +95,7 @@ impl Event {
     pub fn place(&self) -> Option<&str> {
         match self {
             Event::PlaceLaunched(event) => Some(&event.place),
-            Event::PlacePhaseChanged(event) => Some(&event.place),
-            Event::PlaceRemoved(event) => Some(&event.place),
+            Event::PlaceEnded(event) => Some(&event.place),
             Event::StageChanged(event) => Some(&event.place),
             Event::QuestionAsked(event) => Some(&event.place),
             Event::QuestionAnswered(event) => Some(&event.place),

@@ -1,25 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A place was launched: its name, its kind, its repository, its branch and base, whether it lands, its stream, its mark and its kind's stages by name in order. A second one for the same place replaces those facts.",
+  "description": "A place was launched: its name, its kind's identity, its repository, its branch and base, and when it was launched. A place launches once.",
   "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "place",
-    "lease",
-    "name",
-    "kind",
-    "version",
-    "identity",
-    "repository",
-    "branch",
-    "base",
-    "lands",
-    "stream",
-    "mark",
-    "stages",
-    "launched_at"
-  ],
+  "required": ["place", "lease", "name", "kind", "repository", "branch", "base", "at"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -35,16 +20,8 @@
     "kind": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 200
-    },
-    "version": {
-      "type": "integer",
-      "minimum": 0
-    },
-    "identity": {
-      "type": ["string", "null"],
       "maxLength": 300,
-      "description": "The kind's identity, `<source>/<name>@<version>`, or null where the launch kept none."
+      "description": "The kind's identity as its source spells it, `<source>/<name>@<version>`."
     },
     "repository": {
       "type": ["string", "null"],
@@ -62,32 +39,9 @@
       "minLength": 1,
       "maxLength": 300
     },
-    "lands": {
-      "type": "boolean"
-    },
-    "stream": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 200
-    },
-    "mark": {
-      "type": ["string", "null"],
-      "maxLength": 200
-    },
-    "stages": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 200
-      },
-      "maxItems": 200,
-      "description": "The kind's stages by name, in order; none for a statechart kind, whose stages come as they are entered."
-    },
-    "launched_at": {
-      "type": ["string", "null"],
-      "format": "date-time",
-      "description": "When the place was launched, or null where its document names no trace."
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "The launch's time."
     }
   },
   "examples": [
@@ -95,17 +49,11 @@
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
       "name": "store-drives",
-      "kind": "fix",
-      "version": 2,
-      "identity": "flume/fix@2",
+      "kind": "flume/fix@2",
       "repository": "madswan/atlas",
       "branch": "fix/store-drives",
       "base": "main",
-      "lands": true,
-      "stream": "default",
-      "mark": null,
-      "stages": ["code"],
-      "launched_at": "2026-11-30T09:15:00Z"
+      "at": "2026-11-30T09:15:00Z"
     },
     {
       "place": "4bf92f3577b34da6a3ce929d0e0e4736",
@@ -114,17 +62,11 @@
         "number": 1
       },
       "name": "keeps-a-store",
-      "kind": "change",
-      "version": 5,
-      "identity": null,
+      "kind": "madswan/change@5",
       "repository": null,
       "branch": "change/keeps-a-store",
       "base": "bolt/stores",
-      "lands": true,
-      "stream": "fast",
-      "mark": "F1",
-      "stages": ["construct", "code", "verify"],
-      "launched_at": null
+      "at": "2026-11-30T09:20:00Z"
     }
   ]
 }

@@ -11,31 +11,42 @@
 //! runtime's blocking pool, as the core runs: a read runs on the open
 //! store's LiveStore store, and a commit waits on weir-resident's commit
 //! through the runtime's handle
-//! (a-residents-core-stays-synchronous-behind-a-tokio-edge).
+//! (a-residents-core-stays-synchronous-behind-a-tokio-edge). A commit holds
+//! the profile's own lock while it reads the places its batch names, holds
+//! the batch against them by the guard of a repeated commit, and commits
+//! what the guard takes, so two commits at once never take one fact twice
+//! (every-act-of-flume-is-safe-to-repeat).
 
 use flume_seams::{
-    AnswerFacts, DriveStore, EndFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, QuestionFacts,
-    StageFacts,
+    AnswerFacts, DriveStore, EndFacts, EndedFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts,
+    Places, QuestionFacts, StageFacts,
 };
 use livestore::Store;
 use livestore_schema::{Column, MaterializeError, Schema, SqlStatement, SqlValue, Table};
 use serde_json::{Map, Value};
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 use weir_resident::store::OpenStore;
 
-/// flume's store, open: weir-resident's open store, and the handle of the
-/// runtime it runs on, which a commit waits on.
+/// flume's store, open: weir-resident's open store, the handle of the
+/// runtime it runs on, which a commit waits on, and the lock that one
+/// commit holds at a time.
 pub struct LiveStoreDrive {
     open: OpenStore,
     runtime: Handle,
+    committing: Mutex<()>,
 }
 
 impl LiveStoreDrive {
     /// The profile over `open`, a store of flume's schema that
     /// weir-resident opened on the runtime of `runtime`.
     pub fn new(open: OpenStore, runtime: Handle) -> LiveStoreDrive {
-        LiveStoreDrive { open, runtime }
+        LiveStoreDrive {
+            open,
+            runtime,
+            committing: Mutex::new(()),
+        }
     }
 
     /// LiveStore's store, or the words that it is shut.
@@ -52,28 +63,51 @@ impl DriveStore for LiveStoreDrive {
     }
 
     fn places(&self) -> Result<Vec<PlaceFacts>, String> {
-        places(&self.store()?)
+        places(&self.store()?, None)
     }
 
-    /// Holds each event to its version's JSON Schema, then commits them:
-    /// an event that fails it refuses the commit whole, before the store
-    /// is asked
-    /// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
-    /// The commit is answered once the store's leader holds it in the
-    /// store's folder.
-    fn commit(&self, events: &[Event]) -> Result<(), String> {
+    fn place(&self, id: &str) -> Result<Option<PlaceFacts>, String> {
+        Ok(places(&self.store()?, Some(id))?.pop())
+    }
+
+    /// Holds each event to its version's JSON Schema, then, under the
+    /// profile's lock, holds the batch against the places it names by the
+    /// guard of a repeated commit, and commits what the guard takes: an
+    /// event that fails its schema, or a launch or an end that the guard
+    /// refuses, refuses the commit whole, before the store is asked
+    /// (each-stores-schema-is-closed-json-schema-one-folder-per-version,
+    /// every-act-of-flume-is-safe-to-repeat). The commit is answered, with
+    /// how many events the store took, once the store's leader holds them
+    /// in the store's folder.
+    fn commit(&self, events: &[Event]) -> Result<u64, String> {
         for event in events {
             flume_events::schema::check(event)?;
         }
-        let inputs = events.iter().map(Event::input).collect();
+        let _one = self
+            .committing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let store = self.store()?;
+        let named: BTreeSet<&str> = events.iter().filter_map(Event::place).collect();
+        let mut held = vec![];
+        for id in named {
+            held.extend(places(&store, Some(id))?);
+        }
+        let taken = Places::admit(events, &held)?;
+        if taken.is_empty() {
+            return Ok(0);
+        }
+        let inputs = taken.iter().map(Event::input).collect();
         self.runtime
             .block_on(self.open.commit(inputs))
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        Ok(taken.len() as u64)
     }
 }
 
 // ---- the store's tables, and what each event makes of them ----
 
+/// A place's launch and its end, once it ended.
 fn places_table() -> Table {
     Table::new("places")
         .column(Column::text("id").primary_key())
@@ -81,20 +115,13 @@ fn places_table() -> Table {
         .column(Column::integer("lease_number").nullable())
         .column(Column::text("name"))
         .column(Column::text("kind"))
-        .column(Column::integer("version"))
-        .column(Column::text("identity").nullable())
         .column(Column::text("repository").nullable())
         .column(Column::text("branch"))
         .column(Column::text("base"))
-        .column(Column::boolean("lands"))
-        .column(Column::text("stream"))
-        .column(Column::text("mark").nullable())
-        .column(Column::text("stages"))
-        .column(Column::text("launched_at").nullable())
-        .column(Column::text("phase"))
-        .column(Column::text("over_word").nullable())
-        .column(Column::text("landed_commit").nullable())
-        .column(Column::text("phase_at").nullable())
+        .column(Column::text("launched_at"))
+        .column(Column::text("ended_word").nullable())
+        .column(Column::text("ended_commit").nullable())
+        .column(Column::text("ended_at").nullable())
 }
 
 fn stages_table() -> Table {
@@ -216,88 +243,41 @@ pub fn schema() -> Arc<Schema> {
         .table(offers_table())
         .table(leases_table())
         .table(controls_table())
+        // A place's first launch makes its row, which the store keeps; a
+        // launch again changes nothing.
         .materialize::<v1::PlaceLaunched, _>(|e, _| -> Made {
             let (launch, number_) = lease_of(&e.lease);
-            let stages = serde_json::to_string(&e.stages)
-                .map_err(|error| MaterializeError::Other(error.to_string()))?;
-            // A new place's stages, not reached, before the place is
-            // written; a place launched again keeps its own.
-            let mut made: Vec<SqlStatement> = e
-                .stages
-                .iter()
-                .enumerate()
-                .map(|(index, name)| {
-                    statement(
-                        r#"insert into "stages" ("place", "idx", "name", "state", "starts", "since")
-                           select ?, ?, ?, 'not-reached', 0, null
-                           where not exists (select 1 from "places" where "id" = ?)"#,
-                        vec![
-                            text(&e.place),
-                            number(index as i64),
-                            text(name),
-                            text(&e.place),
-                        ],
-                    )
-                })
-                .collect();
-            made.push(statement(
+            Ok(vec![statement(
                 r#"insert into "places" ("id", "lease_launch", "lease_number", "name", "kind",
-                     "version", "identity", "repository", "branch", "base", "lands", "stream",
-                     "mark", "stages", "launched_at", "phase")
-                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'making')
-                   on conflict ("id") do update set
-                     "lease_launch" = excluded."lease_launch",
-                     "lease_number" = excluded."lease_number",
-                     "name" = excluded."name", "kind" = excluded."kind",
-                     "version" = excluded."version", "identity" = excluded."identity",
-                     "repository" = excluded."repository", "branch" = excluded."branch",
-                     "base" = excluded."base", "lands" = excluded."lands",
-                     "stream" = excluded."stream", "mark" = excluded."mark",
-                     "stages" = excluded."stages", "launched_at" = excluded."launched_at""#,
+                     "repository", "branch", "base", "launched_at")
+                   values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   on conflict ("id") do nothing"#,
                 vec![
                     text(&e.place),
                     launch,
                     number_,
                     text(&e.name),
                     text(&e.kind),
-                    number(e.version),
-                    maybe(e.identity.as_deref()),
                     maybe(e.repository.as_deref()),
                     text(&e.branch),
                     text(&e.base),
-                    number(i64::from(e.lands)),
-                    text(&e.stream),
-                    maybe(e.mark.as_deref()),
-                    text(&stages),
-                    maybe(e.launched_at.as_deref()),
-                ],
-            ));
-            Ok(made)
-        })
-        .materialize::<v1::PlacePhaseChanged, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"update "places" set "phase" = ?, "over_word" = ?, "landed_commit" = ?,
-                     "phase_at" = ? where "id" = ?"#,
-                vec![
-                    word(&e.phase),
-                    e.over.as_ref().map_or(SqlValue::Null, word),
-                    maybe(e.commit.as_deref()),
-                    maybe(e.at.as_deref()),
-                    text(&e.place),
+                    text(&e.at),
                 ],
             )])
         })
-        .materialize::<v1::PlaceRemoved, _>(|e, _| -> Made {
-            Ok(["places", "stages", "questions", "ends"]
-                .into_iter()
-                .map(|table| {
-                    let column = if table == "places" { "id" } else { "place" };
-                    statement(
-                        &format!(r#"delete from "{table}" where "{column}" = ?"#),
-                        vec![text(&e.place)],
-                    )
-                })
-                .collect())
+        // A place's first end sets its row's end; an end again changes
+        // nothing.
+        .materialize::<v1::PlaceEnded, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"update "places" set "ended_word" = ?, "ended_commit" = ?, "ended_at" = ?
+                   where "id" = ? and "ended_word" is null"#,
+                vec![
+                    word(&e.word),
+                    maybe(e.commit.as_deref()),
+                    text(&e.at),
+                    text(&e.place),
+                ],
+            )])
         })
         .materialize::<v1::StageChanged, _>(|e, _| -> Made {
             let binds = || {
@@ -469,31 +449,37 @@ fn needed(row: &Map<String, Value>, name: &str) -> Result<String, String> {
     field(row, name).ok_or_else(|| format!("flume's store holds a row with no {name}: {row:?}"))
 }
 
-/// Each place the store's tables hold, in order of its id, with its
-/// stages by index, and its questions and ends in order of their keys.
-fn places(store: &Store) -> Result<Vec<PlaceFacts>, String> {
+/// Each place the store's tables hold, or the place of the id `id` alone,
+/// in order of its id, with its launch and its end, its stages by index,
+/// and its questions and ends in order of their keys.
+fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
+    let (sql, binds) = match id {
+        Some(id) => (r#"select * from "places" where "id" = ?"#, vec![text(id)]),
+        None => (r#"select * from "places" order by "id""#, vec![]),
+    };
     let mut places = vec![];
-    for row in rows(store, r#"select * from "places" order by "id""#, &[])? {
+    for row in rows(store, sql, &binds)? {
         let id = needed(&row, "id")?;
         let place = [text(&id)];
         let launch = LaunchFacts {
             name: needed(&row, "name")?,
             kind: needed(&row, "kind")?,
-            version: whole(&row, "version").unwrap_or_default(),
-            identity: field(&row, "identity"),
             repository: field(&row, "repository"),
             branch: needed(&row, "branch")?,
             base: needed(&row, "base")?,
-            lands: whole(&row, "lands").is_some_and(|lands| lands != 0),
-            stream: needed(&row, "stream")?,
-            mark: field(&row, "mark"),
-            stages: serde_json::from_str(&needed(&row, "stages")?)
-                .map_err(|error| format!("flume's store holds stages it cannot read: {error}"))?,
-            launched_at: field(&row, "launched_at"),
+            at: needed(&row, "launched_at")?,
         };
         let lease = match (field(&row, "lease_launch"), whole(&row, "lease_number")) {
             (Some(launch), Some(number)) => Some(LeaseFacts { launch, number }),
             _ => None,
+        };
+        let ended = match field(&row, "ended_word") {
+            Some(word) => Some(EndedFacts {
+                word,
+                commit: field(&row, "ended_commit"),
+                at: needed(&row, "ended_at")?,
+            }),
+            None => None,
         };
         let stages = rows(
             store,
@@ -558,10 +544,7 @@ fn places(store: &Store) -> Result<Vec<PlaceFacts>, String> {
             id,
             lease,
             launch,
-            phase: needed(&row, "phase")?,
-            over: field(&row, "over_word"),
-            commit: field(&row, "landed_commit"),
-            phase_at: field(&row, "phase_at"),
+            ended,
             stages,
             questions,
             ends,

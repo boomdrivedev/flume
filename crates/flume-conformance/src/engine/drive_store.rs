@@ -109,11 +109,13 @@ fn status_places(world: &World) -> Result<Vec<PlaceFacts>, String> {
     let Answer::Status { places, .. } = world.engine().status(None) else {
         return Err("status answered otherwise".into());
     };
-    Ok(
-        held_places(places.iter().filter_map(facts_of_status).collect())
-            .into_values()
-            .collect(),
+    Ok(held_places(
+        places
+            .iter()
+            .filter_map(|place| Some((&place.phase, facts_of_status(place)?))),
     )
+    .into_values()
+    .collect())
 }
 
 /// The store brought into line, then held to give exactly the places
@@ -170,10 +172,10 @@ fn a_launch_reaches_the_store(_: &()) -> Outcome {
             place.launch.kind.as_str(),
             place.launch.branch.as_str(),
             place.launch.base.as_str(),
-            place.phase.as_str()
+            place.ended.is_none()
         ),
-        ("fix", "fix/one", "main", "live"),
-        "the place's kind, branch, base and phase"
+        ("fix", "fix/one", "main", true),
+        "the place's kind, branch, base and whether it ended"
     );
     ensure_eq!(
         place.launch.repository.as_deref(),
@@ -582,9 +584,9 @@ fn tidied_with_an_end_pending(_: &()) -> Outcome {
     );
     let place = one_place(&drive)?;
     ensure_eq!(
-        (place.phase.as_str(), place.over.as_deref()),
-        ("tidied", Some("landed")),
-        "the tidied place's phase"
+        place.ended.as_ref().map(|ended| ended.word.as_str()),
+        Some("landed"),
+        "the tidied place's end"
     );
     ensure!(
         drive
@@ -630,7 +632,11 @@ fn a_fix_through_its_life(_: &()) -> Outcome {
     world.settle(&id);
     kept_and_agreeing(&world, &drive, "once it landed and was tidied")?;
     let place = one_place(&drive)?;
-    ensure_eq!(place.phase.as_str(), "tidied", "the place's phase");
+    ensure_eq!(
+        place.ended.as_ref().map(|ended| ended.word.as_str()),
+        Some("landed"),
+        "the place's end"
+    );
     ensure!(
         place
             .ends

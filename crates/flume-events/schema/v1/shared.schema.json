@@ -52,10 +52,10 @@
         "hibernating"
       ]
     },
-    "over": {
-      "description": "Why a place's work is over.",
+    "ended": {
+      "description": "Why a place's work ended: its submission landed, it was dropped, it was done, or its launch made no place.",
       "type": "string",
-      "enum": ["landed", "dropped", "done"]
+      "enum": ["landed", "dropped", "done", "refused"]
     },
     "control_act": {
       "description": "A live control's act: pause, resume or drain a stream, give a place a priority, or move a place's agent to a stream.",

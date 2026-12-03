@@ -49,6 +49,18 @@ pub enum EndRecordedOf {
     #[serde(rename = "over")]
     Over,
 }
+///Why a place's work ended: its submission landed, it was dropped, it was done, or its launch made no place.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum Ended {
+    #[serde(rename = "landed")]
+    Landed,
+    #[serde(rename = "dropped")]
+    Dropped,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "refused")]
+    Refused,
+}
 ///A launch's id, as planning gives it.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -175,15 +187,25 @@ pub struct LiveControlAsked {
     pub control: ControlAct,
     pub id: LaunchId,
 }
-///Why a place's work is over.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum Over {
-    #[serde(rename = "landed")]
-    Landed,
-    #[serde(rename = "dropped")]
-    Dropped,
-    #[serde(rename = "done")]
-    Done,
+///A place's work ended: landed, dropped, done or refused, with the commit that landed, and when flume read or took the end. A place ends once.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.PlaceEnded")]
+#[serde(deny_unknown_fields)]
+pub struct PlaceEnded {
+    ///When flume read or took the end.
+    pub at: Time,
+    ///The commit that landed, by its id, or null for an end that landed nothing.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub commit: ::std::option::Option<::std::string::String>,
+    pub lease: Lease,
+    pub place: PlaceId,
+    pub word: Ended,
 }
 ///A place's id in flume's store: the 32 hexadecimal digits of its launch's trace.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -205,7 +227,7 @@ impl ::std::convert::From<::std::string::String> for PlaceId {
         Self(value)
     }
 }
-///A place was launched: its name, its kind, its repository, its branch and base, whether it lands, its stream, its mark and its kind's stages by name in order. A second one for the same place replaces those facts.
+///A place was launched: its name, its kind's identity, its repository, its branch and base, and when it was launched. A place launches once.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -216,80 +238,18 @@ impl ::std::convert::From<::std::string::String> for PlaceId {
 #[event(name = "v1.PlaceLaunched")]
 #[serde(deny_unknown_fields)]
 pub struct PlaceLaunched {
+    ///The launch's time.
+    pub at: Time,
     pub base: ::std::string::String,
     pub branch: ::std::string::String,
-    ///The kind's identity, `<source>/<name>@<version>`, or null where the launch kept none.
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub identity: ::std::option::Option<::std::string::String>,
+    ///The kind's identity as its source spells it, `<source>/<name>@<version>`.
     pub kind: ::std::string::String,
-    pub lands: bool,
-    ///When the place was launched, or null where its document names no trace.
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub launched_at: ::std::option::Option<::std::string::String>,
     pub lease: Lease,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub mark: ::std::option::Option<::std::string::String>,
     pub name: ::std::string::String,
     pub place: PlaceId,
     ///The repository by its `owner/name` on its forge alone, or null where its clone has no forge origin.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub repository: ::std::option::Option<::std::string::String>,
-    ///The kind's stages by name, in order; none for a statechart kind, whose stages come as they are entered.
-    pub stages: ::std::vec::Vec<::std::string::String>,
-    pub stream: ::std::string::String,
-    pub version: i64,
-}
-///A place's phase changed: making, live, over, gone or tidied, with why its work is over, where it is, and the commit that landed.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.PlacePhaseChanged")]
-#[serde(deny_unknown_fields)]
-pub struct PlacePhaseChanged {
-    ///When it went or was tidied, or null where its phase has no time.
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub at: ::std::option::Option<::std::string::String>,
-    ///The commit that landed, by its id, or null.
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub commit: ::std::option::Option<::std::string::String>,
-    pub lease: Lease,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub over: ::std::option::Option<Over>,
-    pub phase: PlacePhaseChangedPhase,
-    pub place: PlaceId,
-}
-///`PlacePhaseChangedPhase`
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum PlacePhaseChangedPhase {
-    #[serde(rename = "making")]
-    Making,
-    #[serde(rename = "live")]
-    Live,
-    #[serde(rename = "over")]
-    Over,
-    #[serde(rename = "gone")]
-    Gone,
-    #[serde(rename = "tidied")]
-    Tidied,
-}
-///A place's document is gone from its host.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.PlaceRemoved")]
-#[serde(deny_unknown_fields)]
-pub struct PlaceRemoved {
-    pub at: Time,
-    pub lease: Lease,
-    pub place: PlaceId,
 }
 ///The answer that flume took for a question: its words, who gave it and when.
 #[derive(
@@ -461,6 +421,16 @@ impl ::livestore_schema::SchemaType for EndRecordedOf {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for Ended {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals([
+            "landed",
+            "dropped",
+            "done",
+            "refused",
+        ])
+    }
+}
 impl ::livestore_schema::SchemaType for LaunchId {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
@@ -479,25 +449,9 @@ impl ::livestore_schema::SchemaType for LeaseInner {
         ])
     }
 }
-impl ::livestore_schema::SchemaType for Over {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::literals(["landed", "dropped", "done"])
-    }
-}
 impl ::livestore_schema::SchemaType for PlaceId {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
-    }
-}
-impl ::livestore_schema::SchemaType for PlacePhaseChangedPhase {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::literals([
-            "making",
-            "live",
-            "over",
-            "gone",
-            "tidied",
-        ])
     }
 }
 impl ::livestore_schema::SchemaType for StageState {

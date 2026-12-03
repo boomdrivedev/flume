@@ -779,7 +779,11 @@ mod tests {
             panic!("a store that panics")
         }
 
-        fn commit(&self, _: &[flume_seams::Event]) -> Result<(), String> {
+        fn place(&self, _: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
+            panic!("a store that panics")
+        }
+
+        fn commit(&self, _: &[flume_seams::Event]) -> Result<u64, String> {
             panic!("a store that panics")
         }
     }

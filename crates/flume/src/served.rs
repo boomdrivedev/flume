@@ -1028,17 +1028,11 @@ mod tests {
                 None,
                 flume_seams::LaunchFacts {
                     name: "store-drives".into(),
-                    kind: "fix".into(),
-                    version: 2,
-                    identity: None,
+                    kind: "flume/fix@2".into(),
                     repository: None,
                     branch: "fix/store-drives".into(),
                     base: "main".into(),
-                    lands: true,
-                    stream: "default".into(),
-                    mark: None,
-                    stages: vec!["code".into()],
-                    launched_at: None,
+                    at: "2026-11-30T09:15:00Z".into(),
                 },
             );
             flume_seams::DriveStore::commit(&store, &[place.launched_event()]).unwrap();

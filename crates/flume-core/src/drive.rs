@@ -1,8 +1,10 @@
-//! flume's store for each drive its host serves, kept in line with the
-//! held state (each-tool-keeps-its-own-store-for-each-drive): a place's id
-//! in the store, the drive a place goes to, what the store holds of a
-//! place, the events that take the store's places to the held state's, and
-//! what status gives of a place read for the store.
+//! flume's store for each drive its host serves
+//! (each-tool-keeps-its-own-store-for-each-drive): a place's id in the
+//! store, the drive a place goes to, what the store holds of a place, the
+//! events of a place's stages, questions and ends that bring the store into
+//! line with the held state, and what status gives of a place read for the
+//! store. A place's launch and its end are committed by the acts that make
+//! them, never by the lead (each-event-of-a-place-holds-its-own-facts).
 
 use crate::PlaceStatus;
 use flume_seams::*;
@@ -35,26 +37,33 @@ pub fn store_id(trace: Option<&TraceHeld>) -> Option<String> {
     trace.map(|trace| trace.trace.clone())
 }
 
-/// A phase's word, why its work is over, the commit that landed, and the
-/// time its phase holds.
-fn phase_facts(phase: &Phase) -> (String, Option<String>, Option<String>, Option<String>) {
-    let (word, over, at) = match phase {
-        Phase::Making { .. } => ("making", None, None),
-        Phase::Live => ("live", None, None),
-        Phase::Over { over, .. } => ("over", Some(over), None),
-        Phase::Gone { over, at } => ("gone", Some(over), *at),
-        Phase::Tidied { over, at, .. } => ("tidied", Some(over), Some(*at)),
+/// The kind's identity as its source spells it, where the launch read
+/// where the kind came from; the kind's name where it did not.
+pub fn kind_identity(place: &PlaceRecord) -> String {
+    place.kind_from.as_ref().map_or_else(
+        || place.kind.name.clone(),
+        |from| from.identity.spelled.clone(),
+    )
+}
+
+/// A place's end as its phase gives it: why its work is over and the
+/// commit that landed, for a phase that is over, gone or tidied; none for
+/// one that is making or live. A phase holds no time of its end, so the
+/// end's time is blank (each-place-is-a-state-machine-built-from-its-events).
+fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
+    let over = match phase {
+        Phase::Making { .. } | Phase::Live => return None,
+        Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } => over,
     };
     let commit = match over {
-        Some(Over::Landed { commit }) => Some(commit.0.clone()),
-        _ => None,
+        Over::Landed { commit } => Some(commit.0.clone()),
+        Over::Dropped | Over::Done => None,
     };
-    (
-        word.to_string(),
-        over.map(|over| over.word().to_string()),
+    Some(EndedFacts {
+        word: over.word().to_string(),
         commit,
-        at.map(rfc3339_of),
-    )
+        at: String::new(),
+    })
 }
 
 /// An end's facts, by its key as callers name it.
@@ -179,38 +188,23 @@ fn decision_questions(
 }
 
 /// What the store holds of a place, as its held state gives it: its id,
-/// the facts it was launched with, its phase, each stage, each question,
+/// its launch, its end where its work is over, each stage, each question,
 /// a stop-short that needs an answer or a statechart decision, with the
 /// answer flume took, and each end, by its key; none for a document that
-/// names no trace
-/// (flume-host-brings-flumes-store-into-line-with-the-held-state).
+/// names no trace (flume-host-brings-flumes-store-into-line-with-the-held-state).
 pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
-    let id = store_id(held.trace.as_ref())?;
+    let trace = held.trace.as_ref()?;
     let place = &held.place;
     let launch = LaunchFacts {
         name: place.name.clone(),
-        kind: place.kind.name.clone(),
-        version: i64::from(place.kind.version),
-        identity: place
-            .kind_from
-            .as_ref()
-            .map(|from| from.identity.spelled.clone()),
+        kind: kind_identity(place),
         repository: place.address.clone(),
         branch: place.branch.clone(),
         base: place.base.clone(),
-        lands: place.kind.lands,
-        stream: place.stream.name.clone(),
-        mark: place.mark.clone(),
-        stages: place
-            .kind
-            .stages
-            .iter()
-            .map(|stage| stage.name.clone())
-            .collect(),
-        launched_at: held.trace.as_ref().map(|trace| rfc3339_of(trace.from)),
+        at: rfc3339_of(trace.from),
     };
-    let mut facts = PlaceFacts::launched(&id, None, launch);
-    (facts.phase, facts.over, facts.commit, facts.phase_at) = phase_facts(&held.phase);
+    let mut facts = PlaceFacts::launched(&trace.trace, None, launch);
+    facts.ended = ended_of_phase(&held.phase);
     facts.stages = held
         .stages
         .iter()
@@ -246,114 +240,66 @@ fn by_key<T>(items: Vec<T>, key: impl Fn(&T) -> &String) -> Vec<T> {
     kept.into_values().collect()
 }
 
-/// How far on a phase is, by its word: a place made, live, over, gone,
-/// then tidied.
-fn phase_rank(phase: &str) -> u8 {
+/// How far on a phase is: a place made, live, over, gone, then tidied.
+fn phase_rank(phase: &Phase) -> u8 {
     match phase {
-        "making" => 0,
-        "live" => 1,
-        "over" => 2,
-        "gone" => 3,
-        "tidied" => 4,
-        _ => 0,
+        Phase::Making { .. } => 0,
+        Phase::Live => 1,
+        Phase::Over { .. } => 2,
+        Phase::Gone { .. } => 3,
+        Phase::Tidied { .. } => 4,
     }
 }
 
-/// The held state's places by their ids: of two documents that name one
-/// id, as a tidied place's does for a moment while its document moves to
-/// `<location>@<at>`, the one whose phase is furthest on.
-pub fn held_places(held: Vec<PlaceFacts>) -> BTreeMap<String, PlaceFacts> {
-    let mut places: BTreeMap<String, PlaceFacts> = BTreeMap::new();
-    for place in held {
+/// The held state's places by their ids, each given with its phase: of
+/// two documents that name one id, as a tidied place's does for a moment
+/// while its document moves to `<location>@<at>`, the one whose phase is
+/// furthest on.
+pub fn held_places<'a>(
+    held: impl IntoIterator<Item = (&'a Phase, PlaceFacts)>,
+) -> BTreeMap<String, PlaceFacts> {
+    let mut places: BTreeMap<String, (u8, PlaceFacts)> = BTreeMap::new();
+    for (phase, place) in held {
+        let rank = phase_rank(phase);
         match places.get(&place.id) {
-            Some(kept) if phase_rank(&kept.phase) >= phase_rank(&place.phase) => {}
+            Some((kept, _)) if *kept >= rank => {}
             _ => {
-                places.insert(place.id.clone(), place);
+                places.insert(place.id.clone(), (rank, place));
             }
         }
     }
     places
+        .into_iter()
+        .map(|(id, (_, place))| (id, place))
+        .collect()
 }
 
-/// The events that take the store's places to the held state's, one list
-/// for each place that differs, in order of its id, each in an order the
-/// fold reads: for a place the store does not hold, `PlaceLaunched`, then
-/// its phase, its stages, its questions, their answers and its ends; for a
-/// place it holds, the event of each fact that differs; and for a place
-/// whose document is gone, `PlaceRemoved` at `now`. The fold of the
-/// store's events and these gives the held state's places, and where
-/// nothing differs there are none
+/// The events that bring the store's places into line with the held
+/// state's, one list for each place that differs, in order of its id, each
+/// in an order the fold reads: for each place that both the store and the
+/// held state give, the event of each of its stages, questions and ends
+/// that differs. It makes no launch and no end, which the acts that make
+/// them commit, and nothing for a place on one side only. Where nothing
+/// differs there are none
 /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
 pub fn events_between(
     store: &[PlaceFacts],
     held: &BTreeMap<String, PlaceFacts>,
-    now: Seconds,
 ) -> Vec<Vec<Event>> {
-    let stored: BTreeMap<&str, &PlaceFacts> = store
+    store
         .iter()
-        .map(|place| (place.id.as_str(), place))
-        .collect();
-    let mut ids: Vec<&str> = stored.keys().copied().collect();
-    ids.extend(held.keys().map(String::as_str));
-    ids.sort_unstable();
-    ids.dedup();
-    ids.into_iter()
-        .map(|id| match (stored.get(id), held.get(id)) {
-            (Some(stored), None) => vec![stored.removed_event(&rfc3339_of(now))],
-            (Some(stored), Some(held)) if takes_back(stored, held) => {
-                let mut events = vec![stored.removed_event(&rfc3339_of(now))];
-                events.extend(launch_of(held));
-                events
-            }
-            (Some(stored), Some(held)) => facts_between(stored, held),
-            (None, Some(held)) => launch_of(held),
-            (None, None) => vec![],
-        })
+        .filter_map(|stored| Some(facts_between(stored, held.get(&stored.id)?)))
         .filter(|events| !events.is_empty())
         .collect()
 }
 
-/// The events that make `held` in a store that lacks it: its launch, then
-/// each fact its launch alone does not give.
-fn launch_of(held: &PlaceFacts) -> Vec<Event> {
-    let launched = held.launched_event();
-    let made = Places::of([&launched])
-        .get(&held.id)
-        .cloned()
-        .expect("a place's launch makes it");
-    let mut events = vec![launched];
-    events.extend(facts_between(&made, held));
-    events
-}
-
-/// Whether the store holds of the place something its held state no
-/// longer does, which no event takes back: a stage past its last, a
-/// question or an end it lacks, or an answer to a question it holds
-/// unanswered. The store then reads the place removed and made again.
-fn takes_back(stored: &PlaceFacts, held: &PlaceFacts) -> bool {
-    let question = |key: &str| held.questions.iter().find(|held| held.key == key);
-    stored.stages.len() > held.stages.len()
-        || stored.questions.iter().any(|stored| {
-            question(&stored.key)
-                .is_none_or(|held| stored.answer.is_some() && held.answer.is_none())
-        })
-        || stored
-            .ends
-            .iter()
-            .any(|stored| !held.ends.iter().any(|end| end.key == stored.key))
-}
-
-/// The event of each fact of `to` that `from`, the same place, differs in.
+/// The event of each stage, question and end of `to` that `from`, the same
+/// place, differs in, each named with the lease the store holds the place
+/// under.
 fn facts_between(from: &PlaceFacts, to: &PlaceFacts) -> Vec<Event> {
+    let mut to = to.clone();
+    to.lease.clone_from(&from.lease);
     let mut events = vec![];
-    if from.launch != to.launch || from.lease != to.lease {
-        events.push(to.launched_event());
-    }
-    if (&from.phase, &from.over, &from.commit, &from.phase_at)
-        != (&to.phase, &to.over, &to.commit, &to.phase_at)
-    {
-        events.push(to.phase_event());
-    }
     for (index, stage) in to.stages.iter().enumerate() {
         if from.stages.get(index) != Some(stage) {
             events.push(to.stage_event(index));
@@ -383,27 +329,24 @@ fn facts_between(from: &PlaceFacts, to: &PlaceFacts) -> Vec<Event> {
 /// What status gives of a place, read for the store: the facts its
 /// answer gives of the place, by its `store_id`, so a reader of `flume
 /// status` and of the store can hold the two alike; none for a place
-/// status gives no `store_id`. Status gives no time for most of them, nor
-/// the kind's stages by name, so those stay empty here and out of
-/// [`agreeing`] (a-place-is-named-in-flumes-store-by-its-trace).
+/// status gives no `store_id`. Status gives no time for most of them, so
+/// those stay blank here and out of [`agreeing`]
+/// (a-place-is-named-in-flumes-store-by-its-trace).
 pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
     let id = status.store_id.as_ref()?;
     let launch = LaunchFacts {
         name: status.name.clone(),
-        kind: status.kind.clone(),
-        version: i64::from(status.version),
-        identity: status.identity.clone(),
+        kind: status
+            .identity
+            .clone()
+            .unwrap_or_else(|| status.kind.clone()),
         repository: status.address.clone(),
         branch: status.branch.clone(),
         base: status.base.clone(),
-        lands: status.lands,
-        stream: status.stream.name.clone(),
-        mark: status.mark.clone(),
-        stages: vec![],
-        launched_at: None,
+        at: String::new(),
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
-    (facts.phase, facts.over, facts.commit, facts.phase_at) = phase_facts(&status.phase);
+    facts.ended = ended_of_phase(&status.phase);
     facts.stages = status
         .stages
         .iter()
@@ -442,13 +385,14 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
 }
 
 /// The facts of a place that status and the store hold alike: every fact
-/// but its times and its kind's stages by name, which status does not
-/// give (a-place-is-named-in-flumes-store-by-its-trace).
+/// but its times, which status does not give
+/// (a-place-is-named-in-flumes-store-by-its-trace).
 pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     let mut facts = facts.clone();
-    facts.launch.stages.clear();
-    facts.launch.launched_at = None;
-    facts.phase_at = None;
+    facts.launch.at.clear();
+    if let Some(ended) = &mut facts.ended {
+        ended.at.clear();
+    }
     for stage in &mut facts.stages {
         stage.since = None;
     }
@@ -478,28 +422,26 @@ impl crate::Engine {
     /// Brings flume's store of a drive into line with the held state: every
     /// place's held state read through the store seam, those of the
     /// drive's store read for it, the store's places read, and the events
-    /// between them committed, one commit for each place, in order of its
-    /// id. A place whose commit the store refuses holds back no other: the
+    /// of each place's stages, questions and ends between them committed,
+    /// one commit for each place, in order of its id. A place whose commit the store refuses holds back no other: the
     /// run goes on past it, and the next run commits what this one did
     /// not. It answers each commit made and each refusal, or why the store
     /// cannot be read
     /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
     pub fn keep_drive(&self, drive: &dyn DriveStore) -> Result<Kept, String> {
+        let read = self.store.read_every();
         let held = held_places(
-            self.store
-                .read_every()
-                .into_iter()
+            read.iter()
                 .filter(|read| store_id_of(drive_of(&read.state.place)) == drive.id())
-                .filter_map(|read| facts_of_held(&read.state))
-                .collect(),
+                .filter_map(|read| Some((&read.state.phase, facts_of_held(&read.state)?))),
         );
         let store = drive
             .places()
             .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?;
         let mut kept = Kept::default();
-        for events in events_between(&store, &held, self.host.now()) {
+        for events in events_between(&store, &held) {
             match drive.commit(&events) {
-                Ok(()) => kept.committed.push(events),
+                Ok(_) => kept.committed.push(events),
                 Err(why) => {
                     let place = events.first().and_then(Event::place).unwrap_or_default();
                     kept.refused.push(format!(
