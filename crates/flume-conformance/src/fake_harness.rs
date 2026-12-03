@@ -608,6 +608,7 @@ fn a_place() -> PlaceRef {
         location: place_location(REPOSITORY, "fix--one"),
         branch: "fix/one".into(),
         base: "main".into(),
+        drive: "local".into(),
     }
 }
 

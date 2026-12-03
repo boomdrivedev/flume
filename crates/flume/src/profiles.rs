@@ -610,7 +610,7 @@ fn core_built(
         // Every process reaches flume's store through flume host's socket;
         // flume host gives its own cores its open store
         // (reads-go-through-the-resident).
-        Arc::new(crate::served::SocketDrive::new(crate::served::socket_of(
+        Arc::new(crate::served::SocketDrives::new(crate::served::socket_of(
             state,
         ))),
         Arc::new(GitHistory),
@@ -645,22 +645,29 @@ pub fn merge_queue_subscription() -> merge_queue::sluice::subscription::Subscrip
 /// which the watch of flume's state folder passes over.
 pub const DRIVE_STORES: &str = weir_resident::store::STORES;
 
-/// flume's store of the drive `local`, opened through weir-resident in
-/// flume's state folder `state` on the current runtime, its end on the
-/// tracker of `tasks` under a child of their token: LiveStore's, the drive
-/// store seam's one profile; or why it cannot be opened, naming the folder
+/// flume's store of the drive `drive`, `flume_<drive>`, opened through
+/// weir-resident in flume's state folder `state` on the current runtime
+/// with `attached`, the `host.toml` that attaches the drive and the source
+/// of its sync tokens, or none, its end on the tracker of `tasks` under a
+/// child of their token: LiveStore's, the drive store seam's one profile;
+/// or why it cannot be opened, naming the folder. weir-resident gives the
+/// store its backend from `attached`, and the profile chooses none
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed,
-/// a-tool-opens-its-store-for-a-drive-through-weir-resident).
+/// a-tool-opens-its-store-for-a-drive-through-weir-resident,
+/// a-store-syncs-with-its-object-while-host-toml-names-its-drive).
 pub async fn drive_store(
     state: &Path,
+    drive: &str,
+    attached: Option<weir_resident::sync::Attached>,
     tasks: &weir_resident::tasks::Tasks,
 ) -> Result<drive::livestore::LiveStoreDrive, String> {
-    let opening = weir_resident::store::Opening::new(
+    let mut opening = weir_resident::store::Opening::new(
         state,
         flume_core::drive::STORE,
-        flume_core::drive::LOCAL_DRIVE,
+        drive,
         drive::livestore::schema(),
     );
+    opening.attached = attached;
     let open = weir_resident::store::open(opening, tasks.tracker(), tasks.token().child_token())
         .await
         .map_err(|error| error.to_string())?;

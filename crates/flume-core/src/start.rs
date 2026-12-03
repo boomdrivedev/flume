@@ -1071,10 +1071,11 @@ impl Engine {
         let stage = &held.stages[index].name;
         let started = crate::drive::started_of(held, stage, run, &self.new_run_id(), at)
             .ok_or_else(|| format!("the place {} names no trace", held.place.id))?;
-        self.drive.commit(&[started]).map(|_| ()).map_err(|why| {
+        let drive = self.drive_of(&held.place);
+        drive.commit(&[started]).map(|_| ()).map_err(|why| {
             format!(
                 "flume's store {} refused run {run} of the place {}'s stage {stage}: {why}",
-                self.drive.id(),
+                drive.id(),
                 held.place.id
             )
         })

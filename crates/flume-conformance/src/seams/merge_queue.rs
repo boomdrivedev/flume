@@ -612,6 +612,7 @@ fn base_place(place: &PlaceRef) -> PlaceRef {
             .into_owned(),
         branch: OPENED.into(),
         base: place.base.clone(),
+        drive: "local".into(),
     }
 }
 

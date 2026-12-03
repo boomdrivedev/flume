@@ -392,6 +392,15 @@ impl Host for RealHost {
         Some(dir.join(config::KINDS_LOCK).to_string_lossy().into_owned())
     }
 
+    /// Each drive that a `host.toml` of the accounts folder names, read as
+    /// the files stand; none where the folder cannot be found or read
+    /// (a-hosts-attachment-lies-in-flumes-configuration-folder).
+    fn attached_drives(&self) -> Vec<String> {
+        attach::accounts()
+            .map(|accounts| attach::attached_drives(&accounts))
+            .unwrap_or_default()
+    }
+
     /// A line appended to `$XDG_STATE_HOME/flume/flume.log` with the
     /// host's clock; a log that cannot be written loses the line and
     /// fails nothing (139).

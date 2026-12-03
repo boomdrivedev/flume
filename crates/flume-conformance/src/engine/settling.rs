@@ -228,6 +228,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["130", "112", "43"],
             run: a_held_landing_stalls,
         },
+        Scenario {
+            name: "submit: a fix of an attached drive whose code stage delivers is submitted, the place the merge queue is given naming that drive",
+            cites: &["111", "113"],
+            run: a_submissions_place_names_its_drive,
+        },
     ]
 }
 
@@ -2388,6 +2393,34 @@ fn a_held_landing_stalls(_: &()) -> Outcome {
     ensure!(
         matches!(notices.as_slice(), [one] if one.contains("a retry of code")),
         "the stall notices to ops: {notices:?}"
+    );
+    Ok(())
+}
+
+/// seam-contracts' "A submission's place names its drive".
+fn a_submissions_place_names_its_drive(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_attached_drives(&["drv-a"]);
+    world.drives.open("drv-a");
+    let named = Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    };
+    launched(&world.engine.launch(&named))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    deliver_fix(&world, &id);
+    world.engine().settle(None);
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    ensure_eq!(
+        world
+            .queue
+            .given()
+            .into_iter()
+            .map(|place| (place.branch, place.drive))
+            .collect::<Vec<_>>(),
+        vec![("fix/one".to_string(), "drv-a".to_string())],
+        "the place the merge queue was given"
     );
     Ok(())
 }

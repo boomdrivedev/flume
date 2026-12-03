@@ -1,6 +1,7 @@
 //! The drive store's profile through LiveStore's Rust client
 //! (each-tool-keeps-its-own-store-for-each-drive): the drive store seam's
-//! scenarios against it, a store's folder with no backend, a store opened
+//! scenarios against it, a store's folder with no backend, an attached
+//! drive's store synced at its `host.toml`'s origin, a store opened
 //! again, a second leader refused, the store ended by its token, its
 //! tables held to the fold of the same events, one place read by its id,
 //! a launch, an end of a run and an answer of a move committed again, and
@@ -27,6 +28,7 @@ use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 use weir_resident::kit::{self, Setup};
 use weir_resident::store::{CLIENT_ID, LEADER_LOCK, STORES};
+use weir_resident::sync::Backend;
 use weir_resident::tasks::Tasks;
 
 /// flume's store, opened on tasks of its own as flume host opens it.
@@ -39,7 +41,9 @@ impl Opened {
     /// flume's store in the state folder `state`.
     async fn at(state: &Path) -> Opened {
         let tasks = Tasks::new();
-        let drive = drive_store(state, &tasks).await.expect("the store opens");
+        let drive = drive_store(state, LOCAL_DRIVE, None, &tasks)
+            .await
+            .expect("the store opens");
         Opened {
             drive: Arc::new(drive),
             tasks,
@@ -128,10 +132,13 @@ fn a_place(id: &str) -> PlaceFacts {
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 
+/// drive-store-profile's "The store's folder": the store of `local`,
+/// opened with no attachment, has no backend.
 #[test]
 fn a_drives_store_is_a_folder_with_no_backend() {
     kit::run(Setup::default(), |kit| async move {
         let opened = Opened::at(kit.state()).await;
+        assert_eq!(opened.drive.backend(), &Backend::None);
         let committing = opened.drive.clone();
         kit.tasks()
             .core(move || {
@@ -172,6 +179,92 @@ fn a_drives_store_is_a_folder_with_no_backend() {
     });
 }
 
+/// A key store in memory that holds no key, so no sync can be given a
+/// token and nothing of the store leaves the host.
+struct NoKeys;
+
+impl weir_attach::KeyStore for NoKeys {
+    fn keep(
+        &self,
+        _: &weir_attach::KeyName,
+        _: &weir_attach::HostKey,
+    ) -> Result<(), weir_attach::KeyError> {
+        Ok(())
+    }
+
+    fn read(
+        &self,
+        _: &weir_attach::KeyName,
+    ) -> Result<Option<weir_attach::HostKey>, weir_attach::KeyError> {
+        Ok(None)
+    }
+}
+
+/// drive-store-profile's "An attached drive's store": the store of a drive
+/// that a scratch `host.toml` names at an origin where nothing answers,
+/// opened with that file and a key store that holds no key, syncs with the
+/// cloud at the file's origin, and its commit returns with no network.
+#[test]
+fn an_attached_drives_store_syncs_at_its_files_origin() {
+    const DRIVE: &str = "drv-a";
+    kit::run(Setup::default(), |kit| async move {
+        let accounts = kit.state().join("accounts");
+        let file = flume::host::attach::account_file(&accounts, "acct-1").expect("a file");
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
+        let origin = weir_attach::Origin::of_address("http://127.0.0.1:9").expect("an origin");
+        weir_attach::write_attachment(
+            &file,
+            &weir_attach::Attachment {
+                host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
+                account_id: "acct-1".into(),
+                cloud_origin: origin.clone(),
+                drives: vec![weir_attach::Drive {
+                    id: DRIVE.into(),
+                    name: None,
+                }],
+                tools: Default::default(),
+            },
+        )
+        .expect("host.toml");
+        let attached = flume::host::attach::Accounts {
+            folder: accounts,
+            keys: Arc::new(NoKeys),
+            words: flume::host::attach::words().expect("the calls' words"),
+        }
+        .attached(DRIVE)
+        .expect("the file reads")
+        .expect("the file names the drive");
+        assert_eq!(attached.host_toml, file);
+        let tasks = Tasks::new();
+        let drive = Arc::new(
+            drive_store(kit.state(), DRIVE, Some(attached), &tasks)
+                .await
+                .expect("the store opens"),
+        );
+        assert_eq!(drive.backend(), &Backend::Cloud { origin });
+        assert_eq!(drive.id(), "flume_drv-a");
+        let committing = drive.clone();
+        let taken = kit
+            .tasks()
+            .core(move || committing.commit(&[a_place(PLACE).launched_event()]))
+            .await;
+        assert_eq!(taken, Ok(1), "the commit returns with no network");
+        drop(drive);
+        tasks.stop().await;
+        let log = std::fs::read(
+            kit.state()
+                .join(STORES)
+                .join("flume_drv-a")
+                .join("eventlog.db"),
+        )
+        .expect("the event log");
+        assert!(
+            memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
+            "the event log holds no PlaceLaunched"
+        );
+    });
+}
+
 #[test]
 fn a_store_opened_again_keeps_its_places() {
     kit::run(Setup::default(), |kit| async move {
@@ -196,7 +289,7 @@ fn a_store_opened_again_keeps_its_places() {
         assert_eq!(before, vec![place]);
         opened.stop().await;
         let again = Arc::new(
-            drive_store(kit.state(), kit.tasks())
+            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens again"),
         );
@@ -212,11 +305,11 @@ fn a_store_opened_again_keeps_its_places() {
 fn a_second_leader_is_refused() {
     kit::run(Setup::default(), |kit| async move {
         let first = Arc::new(
-            drive_store(kit.state(), kit.tasks())
+            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens"),
         );
-        let refused = drive_store(kit.state(), kit.tasks())
+        let refused = drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
             .await
             .err()
             .expect("a second leader is refused");
@@ -261,7 +354,7 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
         // Its lock went with it, and the store opened again holds the
         // place.
         let again = Arc::new(
-            drive_store(kit.state(), kit.tasks())
+            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens again once its end ran"),
         );
@@ -284,7 +377,7 @@ fn examples(event: &str) -> Vec<Value> {
 fn the_tables_give_what_the_events_mean() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(kit.state(), kit.tasks())
+            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens"),
         );
@@ -392,7 +485,7 @@ fn the_tables_give_what_the_events_mean() {
 fn a_place_reads_as_places_gives_it() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(kit.state(), kit.tasks())
+            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens"),
         );
@@ -588,7 +681,7 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
 fn a_move_committed_wakes_the_wait_on_the_moves() {
     kit::run(Setup::default(), |kit| async move {
         let drive = Arc::new(
-            drive_store(kit.state(), kit.tasks())
+            drive_store(kit.state(), LOCAL_DRIVE, None, kit.tasks())
                 .await
                 .expect("the store opens"),
         );

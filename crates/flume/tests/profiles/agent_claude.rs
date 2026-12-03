@@ -336,6 +336,7 @@ impl AgentHarness for Harness {
                 .into(),
             branch: "fix/one".into(),
             base: "main".into(),
+            drive: "local".into(),
         }
     }
 
@@ -1039,7 +1040,7 @@ fn survey_under(name: &str, config: &str, files: &[(&str, Value)]) -> (Repositor
     )
     .expect("the core")
     // No flume host runs, so the core reaches a fake of flume's store.
-    .with_drive(std::sync::Arc::new(flume_fakes::FakeDriveStore::default()));
+    .with_drives(std::sync::Arc::new(flume_fakes::FakeDriveStores::default()));
     std::fs::create_dir_all(scratch.path("kinds/prompts")).expect("prompts");
     std::fs::write(scratch.path("kinds/prompts/code.md"), "{{brief}}").expect("the prompt");
     std::fs::write(

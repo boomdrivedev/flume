@@ -397,7 +397,75 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56", "61"],
             run: a_place_of_a_run_gives_no_checkouts,
         },
+        Scenario {
+            name: "status: A launched place's id: its store_id is its document's trace, its drive local, and local's store holds it under that id once brought into line",
+            cites: &["56", "102"],
+            run: a_launched_places_id,
+        },
+        Scenario {
+            name: "status: A place of an attached drive: its drive is the attached drive its launch named, whose store holds it under its store_id",
+            cites: &["56", "102"],
+            run: a_place_of_an_attached_drive,
+        },
     ]
+}
+
+/// place-status' "A launched place's id".
+fn a_launched_places_id(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let status = world.status(&id)?;
+    let trace = world
+        .held(&id)
+        .and_then(|held| held.trace)
+        .ok_or("the document names no trace")?;
+    ensure_eq!(status.store_id, Some(trace.trace.clone()), "the store_id");
+    ensure_eq!(status.drive, "local", "the drive");
+    let kept = world.engine().keep_drives(&[LOCAL_DRIVE.to_string()]);
+    ensure!(
+        kept.refused.is_empty(),
+        "local's store refused: {:?}",
+        kept.refused
+    );
+    ensure!(
+        world.drive.place(&trace.trace)?.is_some(),
+        "local's store holds no place {}",
+        trace.trace
+    );
+    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+    ensure_eq!(json["drive"], "local", "the drive status's JSON gives");
+    Ok(())
+}
+
+/// place-status' "A place of an attached drive".
+fn a_place_of_an_attached_drive(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_attached_drives(&["drv-a"]);
+    let attached = world.drives.open("drv-a");
+    let id = World::id("fix", "one");
+    let named = Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    };
+    let answered = launched(&world.engine.launch(&named))?;
+    ensure_eq!(
+        answered.drive,
+        "drv-a",
+        "the drive the launch's answer gives"
+    );
+    let status = world.status(&id)?;
+    ensure_eq!(status.drive, "drv-a", "the drive");
+    let store_id = status.store_id.ok_or("status gives no store_id")?;
+    ensure!(
+        attached.place(&store_id)?.is_some(),
+        "drv-a's store holds no place {store_id}"
+    );
+    ensure!(
+        world.drive.place(&store_id)?.is_none(),
+        "local's store holds the place {store_id}"
+    );
+    Ok(())
 }
 
 /// A fix in the stream `work`, its agent given own settings from the

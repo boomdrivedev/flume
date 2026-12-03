@@ -11,19 +11,17 @@
 use flume_seams::*;
 use std::collections::BTreeMap;
 
-/// The drive of a host that is not attached: its own, `local`
-/// (a-host-that-is-not-attached-serves-one-drive-named-local).
-pub const LOCAL_DRIVE: &str = "local";
+pub use flume_seams::LOCAL_DRIVE;
 
 /// The name of flume's store, which a drive's store's id begins with
 /// (a-store-of-a-drive-is-named-by-its-store-and-its-drive).
 pub const STORE: &str = "flume";
 
-/// The drive a place's repository goes to. A host that is not attached
-/// serves one drive, its own, `local`, so every place goes to it
-/// (a-host-that-is-not-attached-serves-one-drive-named-local).
-pub fn drive_of(_place: &PlaceRecord) -> &'static str {
-    LOCAL_DRIVE
+/// The drive whose store holds a place's events: the one its record
+/// keeps, which its launch gave it
+/// (a-places-drive-is-the-one-its-launch-names).
+pub fn drive_of(place: &PlaceRecord) -> &str {
+    &place.drive
 }
 
 /// The id of flume's store of `drive`: `flume_<drive>`.
@@ -686,9 +684,10 @@ pub fn facts_between(from: &PlaceFacts, to: &PlaceFacts, at: &str) -> Vec<Event>
     events
 }
 
-/// One run bringing flume's store of a drive into line: each commit it
-/// made, its events, and the words of each place whose commit the store
-/// refused, each in order of the place's id.
+/// One run bringing flume's stores of some drives into line: each commit
+/// it made, its events, and the words of each store it could not read and
+/// of each place whose commit a store refused, each drive in order of its
+/// id and each place in order of its id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Kept {
     pub committed: Vec<Vec<Event>>,
@@ -696,42 +695,62 @@ pub struct Kept {
 }
 
 impl crate::Engine {
-    /// Brings flume's store, the engine's drive, into line with the held
-    /// state: every place's held state read joined through the store seam,
-    /// those of the drive's store read for it, the store's places read,
-    /// and the events of each place's questions between them committed,
-    /// one commit for each place, in order of its id. A place whose commit
-    /// the store refuses holds back no other: the
-    /// run goes on past it, and the next run commits what this one did
-    /// not. It answers each commit made and each refusal, or why the store
-    /// cannot be read
+    /// Each drive that a held place's document names, in order of its id:
+    /// with the drives of the host's attachments and `local`, the drives
+    /// flume host serves
+    /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
+    pub fn held_drives(&self) -> std::collections::BTreeSet<String> {
+        self.store.drives()
+    }
+
+    /// Brings flume's store of each drive of `drives` into line with the
+    /// held state in one run: each store's places read once, every
+    /// place's document read once and joined with them, and for each
+    /// drive in order of its id the events of each of its places'
+    /// questions between the two committed, one commit for each place, in
+    /// order of its id. A store that cannot be read, and a place whose
+    /// commit a store refuses, hold back no other: the run goes on past
+    /// each, and the next run commits what this one did not. It answers
+    /// each commit made and the words of each refusal
     /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
-    pub fn keep_drive(&self) -> Result<Kept, String> {
-        let drive = &*self.drive;
-        let read = self.store.read_every();
-        let held = held_places(
-            read.iter()
-                .filter(|read| store_id_of(drive_of(&read.state.place)) == drive.id())
-                .filter_map(|read| Some((&read.state.phase, facts_of_held(&read.state)?))),
-        );
-        let store = drive
-            .places()
-            .map_err(|why| format!("flume's store {} cannot be read: {why}", drive.id()))?;
+    pub fn keep_drives(&self, drives: &[String]) -> Kept {
         let mut kept = Kept::default();
+        let mut stores: BTreeMap<String, Vec<PlaceFacts>> = BTreeMap::new();
+        for of in drives {
+            let drive = self.drives.store(of);
+            match drive.places() {
+                Ok(places) => {
+                    stores.insert(of.clone(), places);
+                }
+                Err(why) => kept.refused.push(format!(
+                    "flume's store {} cannot be read: {why}",
+                    drive.id()
+                )),
+            }
+        }
+        let read = self.store.read_every_in(&stores);
         let at = rfc3339_of(self.host.now());
-        for events in events_between(&store, &held, &at) {
-            match drive.commit(&events) {
-                Ok(_) => kept.committed.push(events),
-                Err(why) => {
-                    let place = events.first().and_then(Event::place).unwrap_or_default();
-                    kept.refused.push(format!(
-                        "flume's store {} refused the events of the place {place}: {why}",
-                        drive.id()
-                    ));
+        for (of, store) in &stores {
+            let drive = self.drives.store(of);
+            let held = held_places(
+                read.iter()
+                    .filter(|read| drive_of(&read.state.place) == of)
+                    .filter_map(|read| Some((&read.state.phase, facts_of_held(&read.state)?))),
+            );
+            for events in events_between(store, &held, &at) {
+                match drive.commit(&events) {
+                    Ok(_) => kept.committed.push(events),
+                    Err(why) => {
+                        let place = events.first().and_then(Event::place).unwrap_or_default();
+                        kept.refused.push(format!(
+                            "flume's store {} refused the events of the place {place}: {why}",
+                            drive.id()
+                        ));
+                    }
                 }
             }
         }
-        Ok(kept)
+        kept
     }
 }
 

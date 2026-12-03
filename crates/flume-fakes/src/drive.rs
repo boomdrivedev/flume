@@ -1,7 +1,10 @@
 use crate::{lock, Log};
 use flume_events::schema::check;
-use flume_seams::{unanswered_of, DriveStore, Event, MoveFacts, PlaceFacts, Places};
-use std::sync::Mutex;
+use flume_seams::{
+    unanswered_of, DriveStore, DriveStores, Event, MoveFacts, PlaceFacts, Places, LOCAL_DRIVE,
+};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 /// The id of the store the fake is unless a test names another.
 const LOCAL: &str = "flume_local";
@@ -163,5 +166,113 @@ impl DriveStore for FakeDriveStore {
         let count = taken.len() as u64;
         state.events.extend(taken);
         Ok(count)
+    }
+}
+
+/// The stores of the drives a test opens, each the fake drive store of
+/// its own drive, `flume_<drive>`, which keeps its own events; `local`'s
+/// open in each. A drive with no fake store is refused at each read and
+/// commit, its words naming the drive
+/// (each-tool-keeps-its-own-store-for-each-drive).
+pub struct FakeDriveStores {
+    stores: Mutex<BTreeMap<String, Arc<FakeDriveStore>>>,
+}
+
+impl Default for FakeDriveStores {
+    fn default() -> Self {
+        FakeDriveStores::with_local(Arc::new(FakeDriveStore::default()))
+    }
+}
+
+impl FakeDriveStores {
+    /// The stores with `local`'s alone open, as `local`.
+    pub fn with_local(local: Arc<FakeDriveStore>) -> FakeDriveStores {
+        FakeDriveStores {
+            stores: Mutex::new(BTreeMap::from([(LOCAL_DRIVE.to_string(), local)])),
+        }
+    }
+
+    /// The fake store of `drive`, opened empty where none is open.
+    pub fn open(&self, drive: &str) -> Arc<FakeDriveStore> {
+        lock(&self.stores)
+            .entry(drive.to_string())
+            .or_insert_with(|| Arc::new(FakeDriveStore::new(&format!("flume_{drive}"))))
+            .clone()
+    }
+
+    /// The fake store of `drive`, where one is open.
+    pub fn get(&self, drive: &str) -> Option<Arc<FakeDriveStore>> {
+        lock(&self.stores).get(drive).cloned()
+    }
+
+    /// The fake store of `local`.
+    pub fn local(&self) -> Arc<FakeDriveStore> {
+        self.open(LOCAL_DRIVE)
+    }
+
+    /// Each open fake store, by its drive, in order of the drive's id.
+    pub fn open_stores(&self) -> Vec<(String, Arc<FakeDriveStore>)> {
+        lock(&self.stores)
+            .iter()
+            .map(|(drive, store)| (drive.clone(), store.clone()))
+            .collect()
+    }
+}
+
+impl DriveStores for FakeDriveStores {
+    fn store(&self, drive: &str) -> Arc<dyn DriveStore> {
+        match self.get(drive) {
+            Some(store) => store,
+            None => Arc::new(Unopened::new(drive)),
+        }
+    }
+
+    fn drives(&self) -> Result<Vec<String>, String> {
+        Ok(lock(&self.stores).keys().cloned().collect())
+    }
+}
+
+/// The store of a drive with no fake store: each read and commit refused,
+/// naming the drive.
+struct Unopened {
+    id: String,
+    drive: String,
+}
+
+impl Unopened {
+    fn new(drive: &str) -> Unopened {
+        Unopened {
+            id: format!("flume_{drive}"),
+            drive: drive.to_string(),
+        }
+    }
+
+    fn refused<T>(&self) -> Result<T, String> {
+        Err(format!(
+            "no store of the drive {} is open: no fake store was opened for it",
+            self.drive
+        ))
+    }
+}
+
+impl DriveStore for Unopened {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn places(&self) -> Result<Vec<PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn place(&self, _: &str) -> Result<Option<PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn unanswered(&self) -> Result<Vec<MoveFacts>, String> {
+        self.refused()
+    }
+
+    fn commit(&self, _: &[Event]) -> Result<u64, String> {
+        self.refused()
     }
 }

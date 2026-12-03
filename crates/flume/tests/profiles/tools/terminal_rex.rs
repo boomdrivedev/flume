@@ -525,6 +525,7 @@ impl Fixture {
             location: location.to_string_lossy().into(),
             branch: format!("fix/{short}"),
             base: base.into(),
+            drive: "local".into(),
         }
     }
 
@@ -2539,7 +2540,7 @@ fn engine(fixture: &Fixture, world: &World) -> Engine {
         world.resolver.clone(),
         rex,
         Arc::new(StateDir::at(&state)),
-        world.drive.clone(),
+        world.drives.clone(),
         world.history.clone(),
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),

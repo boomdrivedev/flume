@@ -1091,6 +1091,14 @@ pub trait Host: Send + Sync {
     fn telemetry(&self) -> Option<TelemetryTable> {
         None
     }
+
+    /// Each drive that an attachment of the host names, by its id, in
+    /// order of the id, as the attachments stand now; none on a host that
+    /// is not attached or whose attachments cannot be read, and none by
+    /// default (a-places-drive-is-the-one-its-launch-names).
+    fn attached_drives(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// flume's own span after which an end pending for a recipient is

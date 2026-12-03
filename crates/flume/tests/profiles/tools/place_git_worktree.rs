@@ -93,20 +93,27 @@ fn path_without_moon() -> String {
 /// A place of the clone `repository` made and readied at its launch's
 /// revision through the resolver's data and the git worktree profile,
 /// its steps run under the pinned sluice with a state folder in the
-/// scratch home and the test's own user scratch (core.51): the readiness,
-/// and the clone's common git directory.
+/// scratch home, a temporary folder in the scratch, as a host user's login
+/// gives its `TMPDIR`, and the test's own user scratch (core.51): the
+/// readiness, and the clone's common git directory. The pinned sluice's
+/// equip starts each child with its output in unnamed temporary files,
+/// which with no `TMPDIR` go in `/tmp`, where the gate's sandbox refuses
+/// them and no child starts.
 fn readied(repository: &Repository, name: &str) -> (Readiness, String) {
     let launched = Revision::new(repository.head());
     let data = place_data(&repository.name(), Some("sluice"), "main", Some(&launched))
         .expect("the place's data");
     let home = repository.scratch.path("home");
     std::fs::create_dir_all(&home).expect("a scratch home");
+    let temporary = repository.scratch.path("tmp");
+    std::fs::create_dir_all(&temporary).expect("a scratch temporary folder");
     let profile = GitWorktree::with_login(
         data,
         Login::given(&[
             ("HOME", &home.to_string_lossy()),
             ("PATH", &path_without_moon()),
             ("LANG", "C"),
+            ("TMPDIR", &temporary.to_string_lossy()),
             ("XDG_STATE_HOME", &home.join("state").to_string_lossy()),
             (USER_SCRATCH, &user_scratch(repository).to_string_lossy()),
         ]),
@@ -119,6 +126,7 @@ fn readied(repository: &Repository, name: &str) -> (Readiness, String) {
             .expect("the place's location"),
         branch: format!("change/{name}"),
         base: "main".into(),
+        drive: "local".into(),
     };
     assert_eq!(
         profile.make(&place.repository, &launched, &place.branch, &place.location),

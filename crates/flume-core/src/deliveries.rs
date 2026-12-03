@@ -902,7 +902,7 @@ mod tests {
             Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
             Arc::new(FakeTerminal::new(host.clone())),
             store.clone(),
-            drive.clone(),
+            Arc::new(flume_fakes::FakeDriveStores::with_local(drive.clone())),
             Arc::new(FakeHistory::new(git)),
             host.clone(),
             Defaults {

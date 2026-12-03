@@ -807,6 +807,7 @@ mod tests {
                 location: "/r/places/fix--one".into(),
                 branch: "fix/one".into(),
                 base: "main".into(),
+                drive: "local".into(),
             },
             &identity,
             &Secret("s3cret".into()),

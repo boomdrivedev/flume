@@ -432,6 +432,7 @@ impl Engine {
         PlaceStatus {
             place: place.id.clone(),
             store_id: crate::drive::store_id(held.trace.as_ref()),
+            drive: place.drive.clone(),
             repository: place.repository.clone(),
             address: place.address.clone(),
             kind: place.kind.name.clone(),

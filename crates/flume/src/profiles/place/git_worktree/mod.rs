@@ -430,6 +430,7 @@ impl GitWorktree {
                 location: format!("{location}/{}", checkout.folder),
                 branch: String::new(),
                 base: String::new(),
+                drive: "local".into(),
             };
             match self.read(&place) {
                 PlaceRead::CouldNotRead { reason } => return refused(reason),
@@ -479,6 +480,7 @@ impl GitWorktree {
             location: location.to_string(),
             branch: String::new(),
             base: String::new(),
+            drive: "local".into(),
         })
     }
 }

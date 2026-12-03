@@ -206,6 +206,7 @@ mod tests {
             location: "/state/places/r/fix--one".into(),
             branch: "fix/one".into(),
             base: "bolt/the-surfaces".into(),
+            drive: "local".into(),
         };
         assert_eq!(base_label(&place), "acme bolt/the-surfaces");
     }

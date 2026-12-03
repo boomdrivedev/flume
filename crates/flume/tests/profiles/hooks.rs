@@ -106,7 +106,7 @@ impl Host {
             self.world.resolver.clone(),
             self.printed.clone(),
             self.store.clone(),
-            self.world.drive.clone(),
+            self.world.drives.clone(),
             self.world.history.clone(),
             self.world.host.clone(),
             Defaults {

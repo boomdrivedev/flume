@@ -46,10 +46,12 @@ Once the last stage has delivered and its agent has ended, a settle
 runs, in the place:
 
 ```sh
-sluice submit <base> --no-wait --json
+sluice submit <base> --drive <drive> --no-wait --json
 ```
 
-flume strips every terminal multiplexer's session from that command's
+`<drive>` is the place's drive, the one status gives it, `local` among
+them, so sluice keeps the submission in its store of that drive. flume
+strips every terminal multiplexer's session from that command's
 environment: herdr's `HERDR_*`, tmux's and zellij's. So sluice records
 the place's worktree as the submitter and pushes no outcome into a
 pane. flume never passes `--check`, never waits on the verdict, and
@@ -85,7 +87,8 @@ sluice's own host process, which the submit starts, a daemon on this
 machine or another, or a forge's jobs. flume runs no round of it. Each
 settle only reads the outcome, and that read starts sluice's host
 process again where work waits and none runs. So flume needs sluice
-0.97.0 or later, the first release whose own process moves its queues.
+0.114.0 or later, the first release that takes a submission's drive,
+whose own process moves its queues as every release from 0.97.0 does.
 flume reads sluice's version, `sluice --version`, before each submit.
 From an older sluice, or one whose version names no release, as a build
 of sluice's main does, it submits nothing: the place waits for you, with
@@ -264,7 +267,7 @@ The retry is refused, naming them, while a place on its branch is live.
 Otherwise flume runs, in the repository,
 
 ```sh
-sluice submit main --head train/spring --no-wait --json
+sluice submit main --head train/spring --drive local --no-wait --json
 ```
 
 since the place has no worktree to submit from. That needs sluice

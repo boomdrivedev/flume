@@ -233,7 +233,159 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["7", "8", "132"],
             run: a_launch_from_the_pane_of_two_addresses,
         },
+        Scenario {
+            name: "launch: a fix naming drv-a, on a host whose attachments name drv-a and drv-b, takes drv-a, its launch in drv-a's store alone",
+            cites: &["7", "8", "102"],
+            run: a_drive_an_attachment_names,
+        },
+        Scenario {
+            name: "launch: a fix naming drv-z, on a host whose attachments name drv-a alone, takes local",
+            cites: &["7", "8", "102"],
+            run: a_drive_no_attachment_names,
+        },
+        Scenario {
+            name: "launch: a fix naming no drive, on a host whose attachments name drv-a, takes local",
+            cites: &["7", "8"],
+            run: no_drive_named,
+        },
+        Scenario {
+            name: "launch: a place keeps its attached drive once the attachments name it no more, its next stage's run committed in that drive's store by a core built afresh",
+            cites: &["8", "77", "103"],
+            run: the_drive_after_a_restart,
+        },
+        Scenario {
+            name: "launch: a place of local holds no drive in its document",
+            cites: &["8", "103"],
+            run: a_place_of_local,
+        },
     ]
+}
+
+/// A world whose host's attachments name each of `drives`, the fake store
+/// of each open beside `local`'s, as flume host opens each.
+fn attached_to(drives: &[&str]) -> World {
+    let world = World::new();
+    world.host.set_attached_drives(drives);
+    for drive in drives {
+        world.drives.open(drive);
+    }
+    world
+}
+
+/// `launch("fix", name, ...)` naming the drive `drive`.
+fn naming(name: &str, drive: Option<&str>) -> Launch {
+    Launch {
+        drive: drive.map(str::to_string),
+        ..launch("fix", name, Some("x"))
+    }
+}
+
+/// The drive the held record of the place `fix--<name>` keeps, and the
+/// drives whose fake stores hold its launch, by its trace.
+fn drive_and_stores(world: &World, name: &str) -> Result<(String, Vec<String>), String> {
+    let held = world
+        .held(&World::id("fix", name))
+        .ok_or_else(|| format!("no place fix--{name}"))?;
+    let trace = held.trace.as_ref().ok_or("the place names no trace")?;
+    let holding = world
+        .drives
+        .open_stores()
+        .into_iter()
+        .filter(|(_, store)| store.place(&trace.trace).ok().flatten().is_some())
+        .map(|(drive, _)| drive)
+        .collect();
+    Ok((held.place.drive, holding))
+}
+
+/// launching's "A drive that an attachment names".
+fn a_drive_an_attachment_names(_: &()) -> Outcome {
+    let world = attached_to(&["drv-a", "drv-b"]);
+    launched(&world.engine.launch(&naming("one", Some("drv-a"))))?;
+    ensure_eq!(
+        drive_and_stores(&world, "one")?,
+        ("drv-a".to_string(), vec!["drv-a".to_string()]),
+        "the place's drive, and the stores that hold its launch"
+    );
+    Ok(())
+}
+
+/// launching's "A drive that no attachment names".
+fn a_drive_no_attachment_names(_: &()) -> Outcome {
+    let world = attached_to(&["drv-a"]);
+    launched(&world.engine.launch(&naming("one", Some("drv-z"))))?;
+    ensure_eq!(
+        drive_and_stores(&world, "one")?,
+        ("local".to_string(), vec!["local".to_string()]),
+        "the place's drive, and the stores that hold its launch"
+    );
+    ensure!(world.drives.get("drv-z").is_none(), "a store of drv-z made");
+    Ok(())
+}
+
+/// launching's "No drive".
+fn no_drive_named(_: &()) -> Outcome {
+    let world = attached_to(&["drv-a"]);
+    launched(&world.engine.launch(&naming("one", None)))?;
+    ensure_eq!(
+        drive_and_stores(&world, "one")?,
+        ("local".to_string(), vec!["local".to_string()]),
+        "the place's drive, and the stores that hold its launch"
+    );
+    Ok(())
+}
+
+/// launching's "The drive after a restart": the code stage held at the
+/// launch, the attachments then naming no drive, and the stage started by
+/// a core built afresh.
+fn the_drive_after_a_restart(_: &()) -> Outcome {
+    let world = attached_to(&["drv-a"]);
+    let mut held = naming("one", Some("drv-a"));
+    held.hold = vec!["code".into()];
+    launched(&world.engine.launch(&held))?;
+    world.host.set_attached_drives(&[]);
+    world.terminal.comes_up(AgentState::Unknown);
+    let id = World::id("fix", "one");
+    let answer = world.engine().retry(&id, Retry::Current, None, false);
+    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Started),
+        "the code stage"
+    );
+    let started = |drive: &str| {
+        world.drives.get(drive).map_or(0, |store| {
+            store
+                .events()
+                .iter()
+                .filter(|event| event.name() == "v1.StageStarted")
+                .count()
+        })
+    };
+    ensure_eq!(started("drv-a"), 1, "runs started in drv-a's store");
+    ensure_eq!(started("local"), 0, "runs started in local's store");
+    ensure_eq!(
+        drive_and_stores(&world, "one")?.0,
+        "drv-a",
+        "the drive the place keeps"
+    );
+    Ok(())
+}
+
+/// launching's "A place of local".
+fn a_place_of_local(_: &()) -> Outcome {
+    let world = World::new();
+    launched(&world.engine.launch(&naming("one", None)))?;
+    let read = world
+        .store
+        .read(&World::id("fix", "one"))
+        .ok_or("no document of the place")?;
+    let document = serde_json::to_value(&read.document).map_err(|error| error.to_string())?;
+    ensure!(
+        document.pointer("/place/drive").is_none(),
+        "the document names a drive: {document}"
+    );
+    ensure_eq!(read.document.drive(), "local", "the document's drive");
+    Ok(())
 }
 
 /// The host's settings giving every stage of a kind's agents `model`.

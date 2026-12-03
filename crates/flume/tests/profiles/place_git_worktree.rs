@@ -346,6 +346,7 @@ fn made(seam: &dyn Place, repository: &Repository, name: &str) -> PlaceRef {
             .expect("the place's location"),
         branch: format!("fix/{name}"),
         base: "main".into(),
+        drive: "local".into(),
     };
     let outcome = seam.make(
         &place.repository,
@@ -715,6 +716,7 @@ fn a_bare_repositorys_places_go_under_flumes_own_data_directory() {
         location,
         branch: "fix/beside".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     let head = Revision::new(origin.head());
     assert_eq!(
@@ -816,6 +818,7 @@ fn a_place_made_inside_the_main_worktree_is_read_and_removed_where_it_stands() {
         location: format!("{}/places/fix--inside", repository.name()),
         branch: "fix/inside".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     assert_ne!(
         profile.location(&place.repository, "fix--inside"),
@@ -862,6 +865,7 @@ fn a_place_made_beside_a_bare_repositorys_worktrees_is_read_and_removed_where_it
         location: format!("{name}/places/fix--beside"),
         branch: "fix/beside".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     assert_ne!(
         profile.location(&name, "fix--beside"),
@@ -909,6 +913,7 @@ fn the_main_worktree_is_never_removed() {
         location: repository.name(),
         branch: "main".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     assert!(matches!(profile.remove(&main), Removed::Refused { .. }));
     assert!(repository.dir.join("README").is_file());
@@ -1071,6 +1076,7 @@ fn a_worktree_another_repository_holds_at_a_places_location_is_kept() {
         location: location.clone(),
         branch: "fix/held".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     assert_eq!(profile.read(&place), PlaceRead::Gone);
 
@@ -1121,6 +1127,7 @@ fn only_a_folder_flume_made_goes_from_a_places_location() {
         location: elsewhere.to_string_lossy().into_owned(),
         branch: "fix/stray".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     let profile = profile_of(&stray);
     assert_eq!(profile.read(&place), PlaceRead::Gone);
@@ -1142,6 +1149,7 @@ fn only_a_folder_flume_made_goes_from_a_places_location() {
         location: location.clone(),
         branch: "fix/theirs".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     assert_eq!(profile.read(&place), PlaceRead::Gone);
     let words = refused(
@@ -1164,6 +1172,7 @@ fn only_a_folder_flume_made_goes_from_a_places_location() {
         location: location.clone(),
         branch: "fix/clone".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     assert_eq!(profile.read(&place), PlaceRead::Gone);
     refused(profile.remove(&place), "a repository of its own");
@@ -1400,6 +1409,7 @@ fn checkout_ref(location: &str, checkout: &Checkout) -> PlaceRef {
         location: format!("{location}/{}", checkout.folder),
         branch: String::new(),
         base: "main".into(),
+        drive: "local".into(),
     }
 }
 

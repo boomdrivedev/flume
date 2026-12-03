@@ -6,7 +6,7 @@
 use super::*;
 use crate::drive::{ended_of, launched_of};
 use crate::telemetry::tests::held;
-use flume_fakes::{FakeDriveStore, FakeStore};
+use flume_fakes::{FakeDriveStore, FakeDriveStores, FakeStore};
 
 const TRACE: &str = "0af7651916cd43dd8448eb211c80319c";
 
@@ -54,7 +54,10 @@ fn join(states: &[HeldState], events: &[Event]) -> (Joined, Arc<FakeStore>) {
     }
     let drive = Arc::new(FakeDriveStore::default());
     drive.seed(events);
-    (Joined::new(store.clone(), drive), store)
+    (
+        Joined::new(store.clone(), Arc::new(FakeDriveStores::with_local(drive))),
+        store,
+    )
 }
 
 /// The place's launch and its end, as the acts that make them commit them.

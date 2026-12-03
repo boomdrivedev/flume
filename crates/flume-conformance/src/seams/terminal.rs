@@ -1096,7 +1096,7 @@ fn readings(terminal: Arc<dyn Terminal>) -> (Vec<bool>, usize) {
         world.resolver.clone(),
         counted,
         world.store.clone(),
-        world.drive.clone(),
+        world.drives.clone(),
         world.history.clone(),
         world.host.clone(),
         world.defaults.clone(),

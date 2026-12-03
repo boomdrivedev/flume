@@ -75,6 +75,9 @@ tokio = { version = "1", features = [
   "signal",
 ] }
 tokio-util = { version = "0.7", features = ["rt"] }
+# The first of flume host's waits on its stores' moves to wake, by
+# `future::select_all`.
+futures = { version = "0.3", default-features = false, features = ["alloc"] }
 # The key sluice names its host's socket by, the SHA-1 of its state
 # folder's path (record 0082).
 sha1 = "0.10"

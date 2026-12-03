@@ -852,6 +852,7 @@ impl Engine {
             Some(_) => (launch.recipients.clone(), Some(RecipientsFrom::BasePlace)),
             None => self.recipients_of(launch, role, &stream.name)?,
         };
+        let drive = self.drive_named(launch);
         let held = HeldState {
             place: PlaceRecord {
                 id: id.clone(),
@@ -884,6 +885,7 @@ impl Engine {
                 fixes_as,
                 token: Some(crate::deliveries::token(&self.host.secret())),
                 checkouts: checkouts.map(<[CheckoutHeld]>::to_vec).unwrap_or_default(),
+                drive,
             },
             phase: Phase::Making {
                 by: self.host.command(),
@@ -1559,4 +1561,19 @@ fn chart_stage_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+impl Engine {
+    /// The drive a place launched by `launch` takes: the one the launch
+    /// names, where an attachment of the host names it, as the host's
+    /// attachments stand at the launch; `local` otherwise
+    /// (a-places-drive-is-the-one-its-launch-names).
+    pub(crate) fn drive_named(&self, launch: &Launch) -> String {
+        launch
+            .drive
+            .as_deref()
+            .filter(|named| self.host.attached_drives().iter().any(|held| held == named))
+            .unwrap_or(crate::drive::LOCAL_DRIVE)
+            .to_string()
+    }
 }

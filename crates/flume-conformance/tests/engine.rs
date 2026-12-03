@@ -12,3 +12,16 @@ fn the_engine_passes_its_scenarios() {
 fn the_drive_store_agrees_with_status() {
     pass_all("drive store", &engine::drive_store::scenarios(), || ());
 }
+
+/// seam-fakes' "A world's stores": a world that opens no store holds the
+/// store of `local` alone, the fake a scenario of one store reads, and its
+/// fake host names no attached drive.
+#[test]
+fn a_world_holds_the_store_of_local_alone() {
+    use flume_seams::{DriveStore, DriveStores, Host};
+    let world = engine::world::World::new();
+    assert_eq!(world.drives.drives(), Ok(vec!["local".to_string()]));
+    assert_eq!(world.drives.store("local").id(), world.drive.id());
+    assert!(std::sync::Arc::ptr_eq(&world.drives.local(), &world.drive));
+    assert!(world.host.attached_drives().is_empty());
+}

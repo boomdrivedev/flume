@@ -152,6 +152,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["52", "62", "63"],
             run: a_drops_record_outlives_its_tidy,
         },
+        Scenario {
+            name: "question moves: a member's drop of a lost code stage in the store of an attached drive is answered done there, naming the host's id for that drive, and local's store holds nothing of it",
+            cites: &["45", "52", "103"],
+            run: a_move_in_an_attached_drives_store,
+        },
     ]
 }
 
@@ -167,7 +172,7 @@ fn words(moves: &[&str]) -> Vec<String> {
 /// The world's store brought into line, as each run of flume host's lead
 /// does first.
 fn keep(world: &World) -> Outcome {
-    let kept = world.engine().keep_drive()?;
+    let kept = world.engine().keep_drives(&[LOCAL_DRIVE.to_string()]);
     ensure!(
         kept.refused.is_empty(),
         "the store refused: {:?}",
@@ -207,7 +212,7 @@ fn question(world: &World, id: &PlaceId, key: &str) -> Result<QuestionFacts, Str
 fn agreeing_with_status(world: &World, id: &PlaceId) -> Outcome {
     let place = store_id(world, id)?;
     let status = world.status(id)?;
-    let status = facts_of_status(&status).ok_or("status gives the place no store id")?;
+    let (_, status) = facts_of_status(&status).ok_or("status gives the place no store id")?;
     let stored = stored(world, id)?;
     ensure_eq!(
         agreeing_with(&stored, &status),
@@ -264,7 +269,7 @@ fn make_on(
 /// flume host doing the moves with no answer, through the world's
 /// engine, as a host that is not attached.
 fn answer_moves(world: &World) -> Result<MovesDone, String> {
-    let done = world.engine.answer_moves(None)?;
+    let done = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         done.refused.is_empty(),
         "the store refused: {:?}",
@@ -807,7 +812,7 @@ fn a_move_read_again(_: &()) -> Outcome {
     let id = fix_lost(&world, "one")?;
     make_on(&world, &id, "wait/lost/code/", "retry", None, 1)?;
     answer_moves(&world)?;
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(again, MovesDone::default(), "a second read of the moves");
     let answers = world
         .drive
@@ -835,7 +840,7 @@ fn a_restart_before_the_answer(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     ensure!(
         answer_of(&world, &made).is_err(),
@@ -849,7 +854,7 @@ fn a_restart_before_the_answer(_: &()) -> Outcome {
     ensure_eq!(code_runs(&world, &id)?, 2, "the code stage's runs");
     // flume host restarts, and its store takes the answer.
     world.drive.refuse_holding("v1.MoveAnswered", None);
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         again.refused.is_empty(),
         "the store refused: {:?}",
@@ -877,7 +882,7 @@ fn a_drops_record_outlives_its_tidy(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     // The drop's tidy ran whole: its worktree removed, its document moved
     // to the one the tidy keeps, which records the drop.
@@ -897,7 +902,7 @@ fn a_drops_record_outlives_its_tidy(_: &()) -> Outcome {
     );
     ensure_eq!(world.place.log.count("remove"), 1, "the worktree's removes");
     world.drive.refuse_holding("v1.MoveAnswered", None);
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         again.refused.is_empty(),
         "the store refused: {:?}",
@@ -964,7 +969,7 @@ fn an_act_that_refuses_after_its_record(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     let words = world
         .held(&id)
@@ -977,7 +982,7 @@ fn an_act_that_refuses_after_its_record(_: &()) -> Outcome {
     );
     // A core built afresh answers it done, with the terminal's words.
     world.drive.refuse_holding("v1.MoveAnswered", None);
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         again.refused.is_empty(),
         "the store refused: {:?}",
@@ -1019,12 +1024,12 @@ fn an_answer_the_terminal_does_not_hand(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     ensure_eq!(recorded(&world, &id), Vec::<String>::new(), "the records");
     // A core built afresh reads the move again, and answers it alike.
     world.drive.refuse_holding("v1.MoveAnswered", None);
-    let again = world.engine().answer_moves(None)?;
+    let again = world.engine().answer_moves(LOCAL_DRIVE, None)?;
     ensure!(
         again.refused.is_empty(),
         "the store refused: {:?}",
@@ -1089,7 +1094,7 @@ fn a_record_goes_with_its_answer(_: &()) -> Outcome {
     world
         .drive
         .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
-    let first = world.engine.answer_moves(None)?;
+    let first = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(first.refused.len(), 1, "the answers the store refused");
     // A record of a move this store does not hold, as one of another
     // drive's store.
@@ -1103,7 +1108,7 @@ fn a_record_goes_with_its_answer(_: &()) -> Outcome {
         Step::Write(())
     });
     // A run whose answer the store refuses again keeps both.
-    let again = world.engine.answer_moves(None)?;
+    let again = world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(again.refused.len(), 1, "the answers the store refused");
     ensure_eq!(
         recorded(&world, &id),
@@ -1115,7 +1120,7 @@ fn a_record_goes_with_its_answer(_: &()) -> Outcome {
     world.drive.refuse_holding("v1.MoveAnswered", None);
     answer_moves(&world)?;
     answered_done(&world, &made)?;
-    world.engine.answer_moves(None)?;
+    world.engine.answer_moves(LOCAL_DRIVE, None)?;
     ensure_eq!(
         recorded(&world, &id),
         vec![elsewhere.to_string()],
@@ -1156,6 +1161,92 @@ fn a_move_changes_its_own_place(_: &()) -> Outcome {
         question(&world, &other, "wait/lost/code/")?.moves,
         words(&["retry", "hold", "drop"]),
         "the other place's question, which the lead brings into line"
+    );
+    Ok(())
+}
+
+/// question-moves' "A move in an attached drive's store": flume host does
+/// the moves of each drive's store, in order of the drive's id, each
+/// naming the host's id for that drive, as its attachment names it.
+fn a_move_in_an_attached_drives_store(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_attached_drives(&["drv-a"]);
+    let attached = world.drives.open("drv-a");
+    let named = Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    };
+    launched(&world.engine.launch(&named))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    world
+        .terminal
+        .kill(&World::identity("fix", "one", "code", 1));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "the code stage"
+    );
+    let hosts = |drive: &str| (drive == "drv-a").then_some("hst-a");
+    let kept = world.engine().keep_drives(&world.drives.drives()?);
+    ensure!(
+        kept.refused.is_empty(),
+        "the stores refused: {:?}",
+        kept.refused
+    );
+    let place = store_id(&world, &id)?;
+    let stored = attached
+        .place(&place)?
+        .ok_or_else(|| format!("drv-a's store holds no place {place}"))?;
+    let asked = stored
+        .questions
+        .iter()
+        .find(|question| question.key.starts_with("wait/lost/code/"))
+        .ok_or("drv-a's store holds no question of the lost stage")?;
+    let made = MoveFacts {
+        id: "019ad3b0-1a00-7b11-8c22-3d44e55f60a1".into(),
+        place: place.clone(),
+        question: asked.id.clone(),
+        r#move: "drop".into(),
+        words: None,
+        by: MEMBER.into(),
+        made_at: "2026-11-30T09:30:00Z".into(),
+        answer: None,
+    };
+    attached.commit(&[stored.made_event(&made)])?;
+    for drive in world.drives.drives()? {
+        let done = world.engine.answer_moves(&drive, hosts(&drive))?;
+        ensure!(
+            done.refused.is_empty(),
+            "{drive} refused: {:?}",
+            done.refused
+        );
+    }
+    let after = attached
+        .place(&place)?
+        .ok_or_else(|| format!("drv-a's store holds no place {place}"))?;
+    let answer = after
+        .move_of(&made.id)
+        .and_then(|made| made.answer.clone())
+        .ok_or("drv-a's store holds no answer of the move")?;
+    ensure_eq!(
+        (answer.done, answer.host.as_deref()),
+        (true, Some("hst-a")),
+        "the move's answer"
+    );
+    ensure_eq!(
+        after.ended.map(|ended| ended.outcome),
+        Some("dropped".to_string()),
+        "the place's end in drv-a's store"
+    );
+    ensure!(
+        world
+            .drive
+            .events()
+            .iter()
+            .all(|event| event.place() != Some(place.as_str())),
+        "local's store holds an event of the place {place}"
     );
     Ok(())
 }

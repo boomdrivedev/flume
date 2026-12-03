@@ -3,13 +3,17 @@
 use crate::Revision;
 use serde::{Deserialize, Serialize};
 
-/// A place as the place seam is handed it.
+/// A place as the place seam is handed it, with the drive whose store
+/// holds it, which the merge queue is given with its submission
+/// (a-submissions-drive-is-the-one-its-caller-names).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceRef {
     pub repository: String,
     pub location: String,
     pub branch: String,
     pub base: String,
+    #[serde(default = "crate::local_drive")]
+    pub drive: String,
 }
 
 /// make: a worktree on a new branch, or a refusal because the branch or

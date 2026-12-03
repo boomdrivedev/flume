@@ -408,6 +408,11 @@ pub struct PlaceStatus {
     /// document names no trace (a-place-is-named-in-flumes-store-by-its-trace).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store_id: Option<String>,
+    /// The drive whose store holds the place: the one its launch named
+    /// where an attachment of the host named it, `local` otherwise
+    /// (a-places-drive-is-the-one-its-launch-names).
+    #[serde(default = "flume_seams::local_drive")]
+    pub drive: String,
     pub repository: String,
     /// The repository's address, `<owner>/<name>`, as the launch read it
     /// from its clone's origin, by which the host's configuration names

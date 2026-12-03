@@ -96,6 +96,7 @@ exit 2
             location: location.to_string_lossy().into_owned(),
             branch: "fix/one".into(),
             base: "main".into(),
+            drive: "local".into(),
         };
         StandIn {
             repository,
