@@ -16,7 +16,7 @@ On a host that is not attached, every place SHALL go to one drive, the host's ow
 
 ### Requirement: flume host alone leads the store
 
-flume host SHALL be the one process of flume's that opens the store, and every other process SHALL reach it only through flume host's socket (`each-tool-keeps-its-own-store-for-each-drive`, `reads-go-through-the-resident`). The held state SHALL stay the one record that flume reads.
+flume host SHALL be the one process of flume's that opens the store, through weir-resident's opening of a tool's store, and every other process SHALL reach it only through flume host's socket, by its `read` ask (`each-tool-keeps-its-own-store-for-each-drive`, `reads-go-through-the-resident`, `a-tool-opens-its-store-for-a-drive-through-weir-resident`). The held state SHALL stay the one record that flume reads.
 
 #### Scenario: No flume host
 
@@ -100,11 +100,11 @@ A place whose document moves to `<location>@<at>` when it is tidied SHALL stay o
 
 ### Requirement: flume host brings the store into line at each change it learns of
 
-flume host SHALL bring the store into line once its store is open at its start, after each watch's settle, at each event in flume's state folder and at each `store` ask, one at a time. Each commit refused SHALL be said in a line of its own of flume host's, naming its place, and tried again at the next run.
+flume host SHALL bring the store into line once its store is open at its start, after each watch's settle, at each event in flume's state folder and at each `read` ask, one at a time. Each commit refused SHALL be said in a line of its own of flume host's, naming its place, and tried again at the next run.
 
 #### Scenario: A launch heard by flume host
 
-- **WHEN** a place is launched on a scratch host whose flume host runs, and `flume store` is asked
+- **WHEN** a place is launched on a scratch host whose flume host the kit serves, and `flume store` is asked
 - **THEN** the store holds the place
 
 #### Scenario: A refused commit
