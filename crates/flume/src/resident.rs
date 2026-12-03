@@ -766,6 +766,66 @@ mod tests {
         assert_eq!(panicked, 2, "{said:?}");
     }
 
+    /// A store whose every call panics, as a store's call on the core's
+    /// pool may.
+    struct Panics;
+
+    impl DriveStore for Panics {
+        fn id(&self) -> &str {
+            "flume_local"
+        }
+
+        fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+            panic!("a store that panics")
+        }
+
+        fn commit(&self, _: &[flume_seams::Event]) -> Result<(), String> {
+            panic!("a store that panics")
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_panic_in_the_lead_is_said_and_the_lead_goes_on() {
+        let said: Arc<Mutex<Vec<String>>> = Arc::default();
+        let saying = said.clone();
+        let say: Say = Arc::new(move |words| saying.lock().unwrap().push(words.to_string()));
+        let tasks = Tasks::new();
+        let build: Build =
+            Arc::new(|| -> Result<flume_core::Engine, String> { panic!("a core that panics") });
+        let keeps = DriveLead::new(build, std::path::PathBuf::new(), tasks.clone());
+        *keeps.drive.lock().await = Some(Arc::new(Panics));
+        let (_changed, changes) = watch::channel(0u64);
+        let (asks, asked) = mpsc::unbounded_channel();
+        let stop = tasks.token().clone();
+        let leading = tokio::spawn(async move { lead(&keeps, changes, asked, stop, say).await });
+        let kept = |said: &Mutex<Vec<String>>| {
+            said.lock()
+                .unwrap()
+                .iter()
+                .filter(|words| {
+                    *words
+                        == "the core panicked: a core that panics; tried again at the next change"
+                })
+                .count()
+        };
+        // Each read ask runs the lead once more, whose run panics and is
+        // said, then answers with the store's panic as a refusal.
+        for runs in [2, 3] {
+            let (answer, answered) = oneshot::channel();
+            asks.send(answer).unwrap();
+            let refused = answered
+                .await
+                .expect("the lead answers the read ask")
+                .unwrap_err();
+            assert_eq!(refused, "the core panicked: a store that panics");
+            assert_eq!(kept(&said), runs, "{:?}", said.lock().unwrap());
+        }
+        tasks.token().cancel();
+        leading
+            .await
+            .expect("the lead ends at its stop, not at a panic");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_change_heard_settles_and_moves_the_backstop() {
         let settles = Counted::new(&["/repository"]);
