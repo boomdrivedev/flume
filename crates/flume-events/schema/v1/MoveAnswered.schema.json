@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "flume's answer to a member's move, by the move's id: done or not, why not, the host, and when.",
+  "description": "flume's answer to a member's move, by the move's id: done or not, what flume says of the move, the host, and when.",
   "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
@@ -19,12 +19,12 @@
       "type": "boolean"
     },
     "words": {
-      "description": "Why flume did not do the move, or null.",
+      "description": "What flume says of the move: why it did not do it, or, for a move done, what the act refused after it took the move; or null.",
       "type": ["string", "null"],
       "maxLength": 8000
     },
     "host": {
-      "description": "The host's id as its attachment names it, or null on a host that is not attached.",
+      "description": "The host's own id for the store's drive, as the attachment of the account that holds the drive names it, or null where no attachment holds the drive.",
       "type": ["string", "null"],
       "maxLength": 200
     },

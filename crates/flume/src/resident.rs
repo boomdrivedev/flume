@@ -461,8 +461,9 @@ pub struct DriveLead {
     /// The wait on the open store's moves with no answer, which the
     /// profile gives where it opens the store.
     moves: tokio::sync::Mutex<Option<crate::profiles::MovesWait>>,
-    /// The host's id as its `host.toml` names it, which each move's answer
-    /// names; none on a host that is not attached.
+    /// The host's own id for the drive of the store, as the attachment of
+    /// the account that holds the drive names it, which each move's answer
+    /// names; none where no attachment holds the drive.
     host: Option<String>,
 }
 
@@ -628,7 +629,9 @@ pub async fn serves<Q: Subscribes>(
         tasks.clone(),
         opened.clone(),
     )
-    .with_host(crate::host::attach::host_id());
+    .with_host(crate::host::attach::host_of_drive(
+        flume_core::drive::LOCAL_DRIVE,
+    ));
     keeps.open().await.map_err(|why| {
         format!("flume's store did not open, so flume host does not serve: {why}")
     })?;

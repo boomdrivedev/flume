@@ -165,7 +165,7 @@ pub enum Move {
     #[serde(rename = "drop")]
     Drop,
 }
-///flume's answer to a member's move, by the move's id: done or not, why not, the host, and when.
+///flume's answer to a member's move, by the move's id: done or not, what flume says of the move, the host, and when.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -178,13 +178,13 @@ pub enum Move {
 pub struct MoveAnswered {
     pub at: Time,
     pub done: bool,
-    ///The host's id as its attachment names it, or null on a host that is not attached.
+    ///The host's own id for the store's drive, as the attachment of the account that holds the drive names it, or null where no attachment holds the drive.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub host: ::std::option::Option<::std::string::String>,
     pub id: MoveId,
     pub lease: Lease,
     pub place: PlaceId,
-    ///Why flume did not do the move, or null.
+    ///What flume says of the move: why it did not do it, or, for a move done, what the act refused after it took the move; or null.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
 }

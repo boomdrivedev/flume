@@ -308,15 +308,22 @@ impl Attach<'_> {
     }
 }
 
-/// The host's id as its `host.toml` names it, the first account's in the
-/// order of the accounts' ids; none on a host that is not attached, or
-/// whose attachments cannot be read.
-pub fn host_id() -> Option<String> {
-    let accounts = accounts().ok()?;
-    held(&accounts)
+/// The host's own id for the drive `drive`, as the `host.toml` of the
+/// account that holds the drive names it; none where no attachment holds
+/// the drive, as on a host that is not attached and for its own drive,
+/// `local`, or where the attachments cannot be read
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it).
+pub fn host_of_drive(drive: &str) -> Option<String> {
+    host_of_drive_in(&accounts().ok()?, drive)
+}
+
+/// The host's id for the drive `drive`, of the attachments under
+/// `accounts`.
+fn host_of_drive_in(accounts: &Path, drive: &str) -> Option<String> {
+    held(accounts)
         .ok()?
         .into_iter()
-        .next()
+        .find(|held| held.attachment.drives.iter().any(|held| held.id == drive))
         .map(|held| held.attachment.host_id)
 }
 
@@ -649,6 +656,20 @@ mod tests {
     const ACCT_2: Told = Told::Attach("acct-2");
 
     // The checks, in their order, each sending nothing.
+
+    #[test]
+    fn the_hosts_id_for_a_drive_is_the_one_its_accounts_attachment_names() {
+        let host = host("drive-host");
+        let cloud = fake(ACCT_1);
+        let Answer::Attached { host: id, .. } = host.attach(&cloud, &Memory::default()) else {
+            panic!("the host was not attached");
+        };
+        assert_eq!(host_of_drive_in(&host.accounts, "drv-0d4f"), Some(id));
+        // No attachment holds the host's own drive, nor a drive of none.
+        assert_eq!(host_of_drive_in(&host.accounts, "local"), None);
+        assert_eq!(host_of_drive_in(&host.accounts, "drv-ffff"), None);
+        assert_eq!(host_of_drive_in(&host.root.join("none"), "drv-0d4f"), None);
+    }
 
     #[test]
     fn checked_a_host_toml_a_person_wrote() {
