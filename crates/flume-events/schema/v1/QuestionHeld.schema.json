@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A hold on a question that the place waits on, by the question's id: its words, who held it and when. A later hold on the question replaces it.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "question", "words", "by", "at"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "question": {
+      "$ref": "shared.schema.json#/$defs/question_id"
+    },
+    "words": {
+      "description": "What the hold waits for, in the words of who held it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    },
+    "by": {
+      "description": "Who held it: the member whose move held it, or the recipient that flume hold acted as; null where flume read none.",
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "question": "019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081",
+      "words": "on the person's desk",
+      "by": "member-7f3a",
+      "at": "2026-11-30T09:24:00Z"
+    },
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "question": "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91",
+      "words": "east-planner has it",
+      "by": null,
+      "at": "2026-11-30T09:21:00Z"
+    }
+  ]
+}

@@ -805,7 +805,9 @@ flume store [--json]
 
 Asks flume host to read flume's store: the store's id, `flume_local`,
 and each place it holds. flume host brings the store into line before
-it reads it. With or without `--json`, it prints the document:
+it reads it, and does no member's move for the read. It answers only
+after each run that a change heard before the read calls for, and that
+run does the members' moves. With or without `--json`, it prints the document:
 
 ```json
 {"store": "flume_local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "at": "…"}, "ended": {"word": "landed", "commit": "3213e81e", "at": "…"}, "stages": […], "questions": […], "ends": […]}]}

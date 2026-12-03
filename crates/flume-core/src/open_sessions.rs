@@ -32,6 +32,7 @@
 //! its answer still (42, 47 to 50, 53 to 55).
 
 use crate::acts::{asked, Answering};
+use crate::question_moves::take_move;
 use crate::reading::AgentReading;
 use crate::start::Starts;
 use crate::{Answer, Engine, Step, MESSAGE_BOUND};
@@ -148,6 +149,7 @@ impl Engine {
                     key: answering.key.clone(),
                 });
                 end.claim = None;
+                take_move(held, answering.made.as_ref());
                 let stage = &mut held.stages[kept.index];
                 if let Some(start) = stage.start.as_mut() {
                     start.live = true;

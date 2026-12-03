@@ -930,6 +930,7 @@ impl Engine {
             trace: None,
             waits: vec![],
             chart,
+            done_moves: vec![],
         };
         let programs = kind
             .stages
@@ -1213,6 +1214,7 @@ fn launch_holds(launch: &Launch, now: Seconds) -> Vec<Hold> {
             since: now,
             bound: None,
             lapsed: None,
+            by: None,
         })
         .collect();
     if launch.hold_submission {
@@ -1222,6 +1224,7 @@ fn launch_holds(launch: &Launch, now: Seconds) -> Vec<Hold> {
             since: now,
             bound: None,
             lapsed: None,
+            by: None,
         });
     }
     holds

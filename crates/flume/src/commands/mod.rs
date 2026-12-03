@@ -1009,7 +1009,9 @@ fn act(
                 (None, false) => HoldOn::Submission,
             };
             let bound = bound.as_deref().map(read_span).transpose()?;
-            build()?.hold(&place, on, words, bound)
+            let core = build()?;
+            let by = recipient_of(&core, env, &None).ok();
+            core.hold(&place, on, words, bound, by.as_deref())
         }
         Command::Tidy { place } => {
             let place = maybe(place)?;
@@ -1152,6 +1154,7 @@ fn answering(core: &Engine, env: &Env<'_>, key: Option<EndKey>) -> Answering {
     Answering {
         key,
         by: recipient_of(core, env, &None).ok(),
+        made: None,
     }
 }
 

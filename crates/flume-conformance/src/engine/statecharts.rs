@@ -1105,6 +1105,7 @@ fn a_session_asks_and_is_answered(_: &()) -> Outcome {
         &Answering {
             key: Some(key),
             by: Some("ops".into()),
+            made: None,
         },
     );
     ensure!(

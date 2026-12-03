@@ -25,6 +25,28 @@ pub const NOT_ITS_AGENT: &str = "this session is not its agent";
 /// What joins a line's parts, the list's among them (200).
 pub(crate) const SEPARATOR: &str = " · ";
 
+/// The word a place's line gives the reason it waits on its caller, which
+/// the question of the wait in flume's store begins with too (56, 130;
+/// each-wait-of-a-place-on-its-caller-is-one-question).
+pub fn wait_word(why: Waits) -> &'static str {
+    match why {
+        Waits::OnHold => "held",
+        Waits::Answer => "waiting on an answer",
+        Waits::Dialog => "asking",
+        Waits::Lost => "lost",
+        Waits::NeverBegun => "never begun",
+        Waits::Unready => "not ready",
+        Waits::Refused => "refused",
+        Waits::Stopped => "stopped",
+        Waits::PastBound => "past its bound",
+        Waits::Submission => "submission refused",
+        Waits::ForgeRefused => "landing refused",
+        Waits::Delivered => "waiting on done",
+        Waits::Unsubmitted => "waiting on its caller",
+        Waits::Decision => "waiting on a decision",
+    }
+}
+
 impl Engine {
     /// The line of each place, of the place named or of every place on
     /// the host, a place tidied whose document stays for its pending ends
@@ -283,23 +305,7 @@ pub(crate) fn state_words(
         return "hibernating".into();
     }
     if let Some(waiting) = &waiting {
-        return match waiting.on.why {
-            Waits::OnHold => "held",
-            Waits::Answer => "waiting on an answer",
-            Waits::Dialog => "asking",
-            Waits::Lost => "lost",
-            Waits::NeverBegun => "never begun",
-            Waits::Unready => "not ready",
-            Waits::Refused => "refused",
-            Waits::Stopped => "stopped",
-            Waits::PastBound => "past its bound",
-            Waits::Submission => "submission refused",
-            Waits::ForgeRefused => "landing refused",
-            Waits::Delivered => "waiting on done",
-            Waits::Unsubmitted => "waiting on its caller",
-            Waits::Decision => "waiting on a decision",
-        }
-        .into();
+        return wait_word(waiting.on.why).into();
     }
     if session_wait(held).is_some() {
         return "waiting on its session".into();

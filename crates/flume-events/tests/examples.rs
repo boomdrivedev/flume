@@ -89,6 +89,19 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "QuestionAnswered",
             holds::<v1::QuestionAnswered>("QuestionAnswered"),
         ),
+        ("QuestionHeld", holds::<v1::QuestionHeld>("QuestionHeld")),
+        (
+            "QuestionHoldEnded",
+            holds::<v1::QuestionHoldEnded>("QuestionHoldEnded"),
+        ),
+        (
+            "QuestionMovesChanged",
+            holds::<v1::QuestionMovesChanged>("QuestionMovesChanged"),
+        ),
+        (
+            "QuestionWordsChanged",
+            holds::<v1::QuestionWordsChanged>("QuestionWordsChanged"),
+        ),
         ("LaunchOffered", holds::<v1::LaunchOffered>("LaunchOffered")),
         ("LeaseTaken", holds::<v1::LeaseTaken>("LeaseTaken")),
         (
@@ -99,6 +112,8 @@ fn each_example_reads_through_its_type_and_its_schema() {
             "LiveControlAnswered",
             holds::<v1::LiveControlAnswered>("LiveControlAnswered"),
         ),
+        ("MoveMade", holds::<v1::MoveMade>("MoveMade")),
+        ("MoveAnswered", holds::<v1::MoveAnswered>("MoveAnswered")),
     ];
     // Every event file of the version is among them.
     let mut files: Vec<String> = std::fs::read_dir(version_one())
@@ -253,4 +268,163 @@ fn stage_ended_holds_the_runs_end() {
     let mut placed = example.clone();
     placed["place"] = json!("0af7651916cd43dd8448eb211c80319c");
     assert!(!fails("StageEnded", &placed).is_empty(), "{placed}");
+}
+
+/// Each example of the event `name`'s schema passes it, each holds its
+/// fields alone, and the first is given back for its refusals.
+fn each_example_passes(name: &str) -> Vec<Value> {
+    let examples = read(&format!("{name}.schema.json"))["examples"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    for example in &examples {
+        assert_eq!(fails(name, example), Vec::<String>::new(), "{example}");
+    }
+    examples
+}
+
+#[test]
+fn question_asked_holds_its_id_its_time_and_its_moves() {
+    let mut facts = [
+        "id",
+        "place",
+        "lease",
+        "question",
+        "stage",
+        "words",
+        "addressee",
+        "asked_at",
+        "moves",
+    ];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionAsked"), facts);
+    let examples = each_example_passes("QuestionAsked");
+    let example = &examples[0];
+    // A UUID version 4 is no question's id.
+    let mut four = example.clone();
+    four["id"] = json!("0b2c7a4e-5d6f-4a1b-8c9d-0e1f2a3b4c5d");
+    assert!(!fails("QuestionAsked", &four).is_empty(), "{four}");
+    // A move is one of the four.
+    let mut restart = example.clone();
+    restart["moves"] = json!(["restart"]);
+    assert!(!fails("QuestionAsked", &restart).is_empty(), "{restart}");
+    // A question that takes no move holds none.
+    let mut none = example.clone();
+    none["moves"] = json!([]);
+    assert_eq!(
+        fails("QuestionAsked", &none),
+        Vec::<String>::new(),
+        "{none}"
+    );
+}
+
+#[test]
+fn a_later_event_of_a_question_names_it_by_its_id() {
+    let mut facts = ["place", "lease", "question", "words", "by", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionAnswered"), facts);
+    let mut facts = ["place", "lease", "question", "words", "by", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionHeld"), facts);
+    let mut facts = ["place", "lease", "question", "moves", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionMovesChanged"), facts);
+    let mut facts = ["place", "lease", "question", "words", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionWordsChanged"), facts);
+    let mut facts = ["place", "lease", "question", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("QuestionHoldEnded"), facts);
+    for name in [
+        "QuestionAnswered",
+        "QuestionHeld",
+        "QuestionHoldEnded",
+        "QuestionMovesChanged",
+        "QuestionWordsChanged",
+    ] {
+        let examples = each_example_passes(name);
+        // A question's key is no question's id.
+        let mut keyed = examples[0].clone();
+        keyed["question"] = json!("stage/code/1/ended-short");
+        assert!(!fails(name, &keyed).is_empty(), "{keyed}");
+        // No later event repeats the question's words or its stage.
+        for field in ["stage", "addressee", "asked_at"] {
+            let mut again = examples[0].clone();
+            again[field] = json!(null);
+            assert!(!fails(name, &again).is_empty(), "{again}");
+        }
+    }
+    // A hold and a change of words hold words.
+    for name in ["QuestionHeld", "QuestionWordsChanged"] {
+        let held = &each_example_passes(name)[0];
+        for words in [json!(""), json!(null), json!("w".repeat(8001))] {
+            let mut wordless = held.clone();
+            wordless["words"] = words;
+            assert!(!fails(name, &wordless).is_empty(), "{wordless}");
+        }
+    }
+    // A hold's end repeats none of the hold's facts.
+    let ended = &each_example_passes("QuestionHoldEnded")[0];
+    for field in ["words", "by"] {
+        let mut again = ended.clone();
+        again[field] = json!("east/ops");
+        assert!(!fails("QuestionHoldEnded", &again).is_empty(), "{again}");
+    }
+    let changed = &each_example_passes("QuestionMovesChanged")[0];
+    let mut restart = changed.clone();
+    restart["moves"] = json!(["restart"]);
+    assert!(
+        !fails("QuestionMovesChanged", &restart).is_empty(),
+        "{restart}"
+    );
+}
+
+#[test]
+fn move_made_holds_a_members_move() {
+    let mut facts = [
+        "id", "place", "lease", "question", "move", "words", "by", "made_at",
+    ];
+    facts.sort_unstable();
+    assert_eq!(required("MoveMade"), facts);
+    let examples = each_example_passes("MoveMade");
+    let mut moves: Vec<&str> = examples
+        .iter()
+        .filter_map(|example| example["move"].as_str())
+        .collect();
+    moves.sort_unstable();
+    assert_eq!(
+        moves,
+        ["answer", "drop", "hold", "retry"],
+        "one of each move"
+    );
+    let example = &examples[0];
+    let refused = |field: &str, value: Value| {
+        let mut made = example.clone();
+        made[field] = value;
+        assert!(!fails("MoveMade", &made).is_empty(), "{made}");
+    };
+    refused("words", json!(""));
+    refused("words", json!("w".repeat(8001)));
+    refused("move", json!("resume"));
+    refused("by", json!(""));
+}
+
+#[test]
+fn move_answered_holds_the_moves_answer() {
+    let mut facts = ["id", "place", "lease", "done", "words", "host", "at"];
+    facts.sort_unstable();
+    assert_eq!(required("MoveAnswered"), facts);
+    let examples = each_example_passes("MoveAnswered");
+    let done: Vec<bool> = examples
+        .iter()
+        .filter_map(|example| example["done"].as_bool())
+        .collect();
+    assert!(done.contains(&true) && done.contains(&false), "{done:?}");
+    let example = &examples[0];
+    let mut yes = example.clone();
+    yes["done"] = json!("yes");
+    assert!(!fails("MoveAnswered", &yes).is_empty(), "{yes}");
+    let mut asked = example.clone();
+    asked["question"] = json!("019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91");
+    assert!(!fails("MoveAnswered", &asked).is_empty(), "{asked}");
 }

@@ -1,11 +1,24 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "A question that waits on a person: a stop-short that needs an answer, by its end's key, or a decision of a statechart place, by its id `<region>#<n>`; its stage, its words and whom it names.",
+  "description": "A question that waits on a place's caller, committed once for each question, by its key: a stop-short that needs an answer, by its end's key; a decision of a statechart place, by its id `<region>#<n>`; or any other wait, by `wait/<why>/<target>/<since>`. Its id, kept for it; its stage, its words and whom it names; when flume first read it; and the moves it takes when asked.",
   "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "question", "stage", "words", "addressee"],
+  "required": [
+    "id",
+    "place",
+    "lease",
+    "question",
+    "stage",
+    "words",
+    "addressee",
+    "asked_at",
+    "moves"
+  ],
   "properties": {
+    "id": {
+      "$ref": "shared.schema.json#/$defs/question_id"
+    },
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
     },
@@ -29,18 +42,33 @@
       "type": ["string", "null"],
       "maxLength": 200,
       "description": "The role's address it names, or null."
+    },
+    "asked_at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    },
+    "moves": {
+      "description": "The moves the question takes when asked, in the order answer, retry, hold, drop.",
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "$ref": "shared.schema.json#/$defs/move"
+      }
     }
   },
   "examples": [
     {
+      "id": "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91",
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
       "question": "stage/code/1/ended-short",
       "stage": "code",
       "words": "Which base does this fix land on?",
-      "addressee": null
+      "addressee": null,
+      "asked_at": "2026-11-30T09:20:00Z",
+      "moves": ["answer", "retry", "hold", "drop"]
     },
     {
+      "id": "019ad3a6-ec80-7f02-8b5d-2c4e6a8b0d13",
       "place": "4bf92f3577b34da6a3ce929d0e0e4736",
       "lease": {
         "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
@@ -49,7 +77,20 @@
       "question": "stages#1",
       "stage": "stages.stopped",
       "words": "stalled: retry or drop",
-      "addressee": "default/planner"
+      "addressee": "default/planner",
+      "asked_at": "2026-11-30T09:23:00Z",
+      "moves": ["answer", "hold", "drop"]
+    },
+    {
+      "id": "019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081",
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "question": "wait/lost/code/1764494400",
+      "stage": "code",
+      "words": "lost",
+      "addressee": null,
+      "asked_at": "2026-11-30T09:20:00Z",
+      "moves": ["retry", "hold", "drop"]
     }
   ]
 }

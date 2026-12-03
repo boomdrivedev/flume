@@ -1747,9 +1747,13 @@ fn a_holds_bound_passes(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
     let id = fix_waiting_on_an_answer(&world, "one")?;
-    let held = world
-        .engine
-        .hold(&id, HoldOn::Waiting, "on the user's card", Some(10 * 60));
+    let held = world.engine.hold(
+        &id,
+        HoldOn::Waiting,
+        "on the user's card",
+        Some(10 * 60),
+        None,
+    );
     ensure!(held.refusal().is_none(), "the hold was refused: {held:?}");
     world.host.advance(9 * 60);
     clear_seams(&world);

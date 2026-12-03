@@ -393,8 +393,14 @@ impl Engine {
     /// A retry naming a statechart place's stage by its path: the hold on
     /// it ended, and each of its sessions it held, but those held by their
     /// own names, started; refused, naming its sessions, where no hold names
-    /// it (47, 49, 175).
-    pub(crate) fn retry_chart_stage(&self, place: &PlaceId, path: &str) -> Answer {
+    /// it (47, 49, 175). The member's move `made` the retry runs, claimed
+    /// before, is taken in the write that ends the hold.
+    pub(crate) fn retry_chart_stage(
+        &self,
+        place: &PlaceId,
+        path: &str,
+        made: Option<&crate::MemberMove>,
+    ) -> Answer {
         let on = HoldOn::Stage {
             stage: path.to_string(),
         };
@@ -402,6 +408,7 @@ impl Engine {
             if !held.holds.iter().any(|hold| hold.on == on) {
                 return Step::Keep(None);
             }
+            crate::question_moves::take_move(held, made);
             held.holds.retain(|hold| hold.on != on);
             let sessions: Vec<usize> = (0..held.stages.len())
                 .filter(|index| {

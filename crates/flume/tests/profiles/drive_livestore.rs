@@ -3,7 +3,8 @@
 //! scenarios against it, a store's folder with no backend, a store opened
 //! again, a second leader refused, the store ended by its token, its
 //! tables held to the fold of the same events, one place read by its id,
-//! and a launch and an end of a run committed again.
+//! a launch, an end of a run and an answer of a move committed again, and
+//! the wait on the moves with no answer.
 //!
 //! Each test runs through weir-resident's kit, on a runtime of one thread
 //! with its clock paused: the store opened by `profiles::drive_store` in
@@ -299,6 +300,12 @@ fn the_tables_give_what_the_events_mean() {
             "StageEnded",
             "QuestionAsked",
             "QuestionAnswered",
+            "QuestionHeld",
+            "QuestionHoldEnded",
+            "QuestionWordsChanged",
+            "QuestionMovesChanged",
+            "MoveMade",
+            "MoveAnswered",
             "PlaceEnded",
             "LaunchOffered",
             "LeaseTaken",
@@ -324,17 +331,18 @@ fn the_tables_give_what_the_events_mean() {
                 events.push(read(&format!("v1.{event}"), example));
             }
         }
-        // An answer to a question never asked.
-        events.push(read(
+        // An answer to a question never asked, which the store refuses.
+        let never = read(
             "v1.QuestionAnswered",
             serde_json::json!({
-                "place": PLACE, "lease": null, "question": "never#1", "words": "retry",
+                "place": PLACE, "lease": null,
+                "question": "019ad3ff-0000-7000-8000-000000000000", "words": "retry",
                 "by": null, "at": "2026-11-30T09:31:00Z"
             }),
-        ));
+        );
         let each = events.clone();
         let asked = drive.clone();
-        let places = kit
+        let (places, refused) = kit
             .tasks()
             .core(move || {
                 for event in &each {
@@ -342,9 +350,15 @@ fn the_tables_give_what_the_events_mean() {
                         .commit(std::slice::from_ref(event))
                         .unwrap_or_else(|why| panic!("{}: {why}", event.name()));
                 }
-                asked.places().expect("the places")
+                let refused = asked.commit(&[never]);
+                (asked.places().expect("the places"), refused)
             })
             .await;
+        let refused = refused.expect_err("an answer to a question never asked");
+        assert!(
+            refused.contains("019ad3ff-0000-7000-8000-000000000000"),
+            "{refused}"
+        );
         let folded = Places::of(&events).places();
         assert!(
             folded.iter().all(|place| place.ended.is_some()),
@@ -361,6 +375,14 @@ fn the_tables_give_what_the_events_mean() {
                 .collect::<Vec<_>>(),
             vec![1, 2],
             "each place's runs"
+        );
+        assert_eq!(
+            folded
+                .iter()
+                .map(|place| (place.questions.len(), place.moves.len()))
+                .collect::<Vec<_>>(),
+            vec![(2, 2), (1, 2)],
+            "each place's questions and moves"
         );
         assert_eq!(places, folded, "the tables and the fold");
     });
@@ -501,5 +523,123 @@ fn a_repeated_end_of_a_run_commits_nothing() {
             1,
             "the StageEnded events the event log holds"
         );
+    });
+}
+
+#[test]
+fn a_repeated_answer_of_a_move_commits_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let made = flume_seams::MoveFacts {
+            id: "019ad3b0-1a00-7b11-8c22-3d44e55f6071".into(),
+            place: PLACE.into(),
+            question: "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91".into(),
+            r#move: "drop".into(),
+            words: None,
+            by: "member-7f3a".into(),
+            made_at: "2026-11-30T09:30:00Z".into(),
+            answer: None,
+        };
+        let answer = |done: bool, words: Option<&str>| flume_seams::MoveAnswerFacts {
+            done,
+            words: words.map(str::to_string),
+            host: None,
+            at: "2026-11-30T09:30:02Z".into(),
+        };
+        let id = made.id.clone();
+        let place = a_place(PLACE);
+        let (taken, unanswered, read) = kit
+            .tasks()
+            .core(move || {
+                let taken = [
+                    asked.commit(&[place.launched_event(), place.made_event(&made)]),
+                    asked.commit(&[place.move_answered_event(&id, &answer(true, None))]),
+                    asked.commit(&[place.move_answered_event(
+                        &id,
+                        &answer(false, Some("the place's work is over")),
+                    )]),
+                ];
+                (
+                    taken,
+                    asked.unanswered().expect("the moves with no answer"),
+                    asked.place(PLACE).expect("the place"),
+                )
+            })
+            .await;
+        assert_eq!(taken, [Ok(2), Ok(1), Ok(0)]);
+        assert_eq!(unanswered, vec![]);
+        let held = read.expect("the place");
+        assert_eq!(held.moves.len(), 1);
+        let answer = held.moves[0].answer.as_ref().expect("its answer");
+        assert_eq!((answer.done, answer.words.as_deref()), (true, None));
+        opened.stop().await;
+        let folder = kit.state().join(STORES).join("flume_local");
+        let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
+        assert_eq!(
+            memchr::memmem::find_iter(&log, b"v1.MoveAnswered").count(),
+            1,
+            "the MoveAnswered events the event log holds"
+        );
+    });
+}
+
+#[test]
+fn a_move_committed_wakes_the_wait_on_the_moves() {
+    kit::run(Setup::default(), |kit| async move {
+        let drive = Arc::new(
+            drive_store(kit.state(), kit.tasks())
+                .await
+                .expect("the store opens"),
+        );
+        let stop = tokio_util::sync::CancellationToken::new();
+        let mut wait = drive.follow_moves().expect("the wait on the moves");
+        assert_eq!(wait.seen(), Vec::<String>::new());
+        let place = a_place(PLACE);
+        let made = flume_seams::MoveFacts {
+            id: "019ad3b0-1a00-7b11-8c22-3d44e55f6071".into(),
+            place: PLACE.into(),
+            question: "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91".into(),
+            r#move: "retry".into(),
+            words: None,
+            by: "member-7f3a".into(),
+            made_at: "2026-11-30T09:30:00Z".into(),
+            answer: None,
+        };
+        let commit = |events: Vec<Event>| {
+            let asked = drive.clone();
+            kit.tasks().core(move || {
+                asked.commit(&events).expect("the commit");
+                asked.unanswered().expect("the moves with no answer")
+            })
+        };
+        // The move wakes the wait at once, not at its minute, and the
+        // profile gives it as a move with no answer.
+        let before = tokio::time::Instant::now();
+        let unanswered = commit(vec![place.launched_event(), place.made_event(&made)]).await;
+        wait.changed(&stop).await.expect("the wait wakes");
+        assert_eq!(
+            tokio::time::Instant::now(),
+            before,
+            "the wait woke at its minute"
+        );
+        assert_eq!(wait.seen(), vec![made.id.clone()]);
+        assert_eq!(unanswered, vec![made.clone()]);
+        // Its answer wakes it again, and the profile gives no move.
+        let answer = flume_seams::MoveAnswerFacts {
+            done: true,
+            words: None,
+            host: None,
+            at: "2026-11-30T09:30:02Z".into(),
+        };
+        let unanswered = commit(vec![place.move_answered_event(&made.id, &answer)]).await;
+        wait.changed(&stop).await.expect("the wait wakes");
+        assert_eq!(
+            tokio::time::Instant::now(),
+            before,
+            "the wait woke at its minute"
+        );
+        assert_eq!(wait.seen(), Vec::<String>::new());
+        assert_eq!(unanswered, vec![]);
     });
 }

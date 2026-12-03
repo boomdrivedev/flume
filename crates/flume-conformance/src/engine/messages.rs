@@ -100,6 +100,7 @@ pub(crate) fn from(by: Option<&str>) -> Answering {
     Answering {
         key: None,
         by: by.map(str::to_string),
+        made: None,
     }
 }
 
@@ -222,6 +223,7 @@ fn a_bound_with_an_address(_: &()) -> Outcome {
                 .map_err(|_| "a key")?,
         ),
         by: Some("ops".into()),
+        made: None,
     };
     let answer = world.engine.message_address(PLANNER, "words", None, &keyed);
     let reason = answer.refusal().ok_or("the message with a key was taken")?;

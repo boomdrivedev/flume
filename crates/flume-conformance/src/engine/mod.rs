@@ -29,6 +29,7 @@ pub mod own_settings;
 pub mod place_line;
 pub mod place_status;
 pub mod places;
+pub mod question_moves;
 pub mod relay;
 pub mod repeating_stages;
 pub mod restart;
@@ -95,5 +96,6 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(relay::scenarios());
     every.extend(telemetry::scenarios());
     every.extend(statecharts::scenarios());
+    every.extend(question_moves::scenarios());
     every
 }

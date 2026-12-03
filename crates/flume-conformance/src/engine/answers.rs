@@ -414,6 +414,7 @@ fn place_status() -> PlaceStatus {
                 since: 100,
                 bound: None,
                 lapsed: None,
+                by: None,
             },
             Hold {
                 on: HoldOn::Submission,
@@ -421,6 +422,7 @@ fn place_status() -> PlaceStatus {
                 since: 100,
                 bound: None,
                 lapsed: None,
+                by: None,
             },
             Hold {
                 on: HoldOn::Waiting,
@@ -428,6 +430,7 @@ fn place_status() -> PlaceStatus {
                 since: 110,
                 bound: Some(3600),
                 lapsed: Some(3710),
+                by: None,
             },
         ],
         priority: 2,
@@ -1159,6 +1162,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                         since: 160,
                         bound: Some(3600),
                         lapsed: None,
+                        by: None,
                     }),
                 }],
                 messages: vec![CollectedMessage {

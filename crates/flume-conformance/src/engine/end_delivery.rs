@@ -2062,7 +2062,7 @@ fn a_held_question_in_the_inbox(_: &()) -> Outcome {
     let words = "east-planner has it";
     let answer = world
         .engine
-        .hold(&id, HoldOn::Waiting, words, Some(60 * 60));
+        .hold(&id, HoldOn::Waiting, words, Some(60 * 60), None);
     ensure!(
         answer.refusal().is_none(),
         "the hold was refused: {answer:?}"
@@ -2073,6 +2073,7 @@ fn a_held_question_in_the_inbox(_: &()) -> Outcome {
         since: held_at,
         bound: Some(60 * 60),
         lapsed: None,
+        by: None,
     });
     for read in ["the first", "the next"] {
         let waits = waiting(&world.engine.inbox("east/planner", None, true))?;

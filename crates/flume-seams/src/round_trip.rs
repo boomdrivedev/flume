@@ -595,6 +595,7 @@ fn held() -> HeldState {
         waits: vec![],
         forecast: None,
         chart: None,
+        done_moves: vec![],
     }
 }
 
@@ -640,6 +641,7 @@ fn holds_put() -> Vec<Hold> {
             since: 10,
             bound: None,
             lapsed: None,
+            by: None,
         },
         Hold {
             on: HoldOn::Submission,
@@ -647,6 +649,7 @@ fn holds_put() -> Vec<Hold> {
             since: 10,
             bound: None,
             lapsed: None,
+            by: None,
         },
         Hold {
             on: HoldOn::Waiting,
@@ -654,6 +657,7 @@ fn holds_put() -> Vec<Hold> {
             since: 40,
             bound: Some(3600),
             lapsed: Some(3640),
+            by: None,
         },
     ]
 }

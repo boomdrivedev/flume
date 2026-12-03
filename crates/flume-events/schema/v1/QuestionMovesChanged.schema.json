@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A change of the moves that a question takes, by the question's id: the moves it takes now, none once it takes no move, and when flume read them.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["place", "lease", "question", "moves", "at"],
+  "properties": {
+    "place": {
+      "$ref": "shared.schema.json#/$defs/place_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "question": {
+      "$ref": "shared.schema.json#/$defs/question_id"
+    },
+    "moves": {
+      "description": "The moves the question takes now, in the order answer, retry, hold, drop; none once it takes no move.",
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "$ref": "shared.schema.json#/$defs/move"
+      }
+    },
+    "at": {
+      "$ref": "shared.schema.json#/$defs/time"
+    }
+  },
+  "examples": [
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "question": "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91",
+      "moves": [],
+      "at": "2026-11-30T09:30:01Z"
+    },
+    {
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "lease": null,
+      "question": "019ad3a9-7c00-7d44-a1b2-3c4d5e6f7081",
+      "moves": ["retry", "drop"],
+      "at": "2026-11-30T09:25:00Z"
+    }
+  ]
+}
