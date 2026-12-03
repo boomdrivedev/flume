@@ -227,8 +227,8 @@ fn a_launch_reaches_the_store(_: &()) -> Outcome {
             place.launch.base.as_str(),
             ended(&place)
         ),
-        ("fix", "fix/one", "main", None),
-        "the place's kind, branch, base and end"
+        ("flume/fix@1", "fix/one", "main", None),
+        "the place's kind as its source spells it, branch, base and end"
     );
     ensure_eq!(
         place.launch.repository.as_deref(),
