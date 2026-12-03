@@ -87,7 +87,7 @@ The end-to-end test that this change adds is `a_launch_with_no_flume_host_is_ref
 - [The lead still compares the held state with the store, so a fact that a command writes reaches the store only at flume host's next run.] → Each event in flume's state folder runs the lead, and each `read` runs it first. The next change replaces the lead with each act's own event.
 - [A test's flume host runs on a kit of its own thread, beside a test body that blocks.] → The kit's runtime runs flume host's error stream and the stop call, and the test body never runs on it.
 - [A store that LiveStore at the new revision cannot open as it stands.] → flume host says so and serves status. An agent removes `stores/flume_local/` once, by hand, and the lead commits every place again from the held state.
-- [Size.] → Near 1,300 changed lines, tests included, Cargo.lock and the generated Rust aside: about 700 added and 600 removed. The removals are flume's own opening of the store and its tests, near 300, and the tests' own start of flume host, near 150.
+- [Size.] → Near 2,500 changed lines in `crates/`, `Cargo.toml` and `nix/`, tests included, Cargo.lock and the generated Rust aside: about 1,300 added and 1,200 removed. The removals are flume's own opening of the store, near 280, its own end test and helpers, and the tests' own start of flume host, near 130. The helper that serves flume host through the kit adds near 150. The rest is mostly the tests that move into the kit: every line of a test run through `kit::run` is indented again, and the profile's tests alone change near 690 lines.
 
 ## Migration Plan
 
