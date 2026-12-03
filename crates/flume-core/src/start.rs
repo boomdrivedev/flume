@@ -80,8 +80,9 @@ pub(crate) enum Start {
     AgentLive,
     /// The terminal refused to open the agent.
     NotOpened(String),
-    /// flume's store refused the start's run, with its words: nothing is
-    /// written and nothing opened, and the stage stands as it stood
+    /// flume's store refused the start's run, with its words: no start is
+    /// written and nothing opened, and the stage waits to start again at
+    /// the next settle, its words kept
     /// (an-act-is-done-only-after-its-event-is-committed).
     Unrecorded(String),
     /// The stage's settings name a program no agent profile answers for,
@@ -826,6 +827,31 @@ impl Engine {
                     return Step::Write(Err(Start::WaitingForRoom));
                 }
             }
+            // A fresh run is committed to flume's store before the claim
+            // writes its start, and a resume goes on with its start's run,
+            // committing nothing. Where the store refuses, no start is
+            // written and nothing opens: the stage waits to start, its words
+            // and its carry kept and current at it, as a wait for room keeps
+            // them, so the next settle starts it, whichever act started it
+            // (an-act-is-done-only-after-its-event-is-committed).
+            if resumes.is_none() {
+                if let Err(why) = self.commit_run(held, index, identity.start, now) {
+                    if let Admit::Queue(queue) = admit {
+                        let stage = &mut held.stages[index];
+                        stage.state = StageState::WaitingForRoom;
+                        stage.room = Some(RoomWait {
+                            order: queue.next_order(),
+                            words: words.clone(),
+                            carry: after.clone(),
+                            ..RoomWait::default()
+                        });
+                        held.current = Some(index);
+                    }
+                    return Step::Write(Err(Start::Unrecorded(format!(
+                        "{why}; the stage waits to start again at the next settle"
+                    ))));
+                }
+            }
             let account = match &chosen {
                 Choice::Chose { held, .. } => Some(held.clone()),
                 _ => None,
@@ -995,15 +1021,6 @@ impl Engine {
                 held.terminals.push(named.clone());
             }
             held.current = Some(index);
-            // A fresh run is committed to flume's store as the claim's last
-            // step, before its write: a refusal writes nothing, and a resume
-            // goes on with its start's run, committing nothing
-            // (an-act-is-done-only-after-its-event-is-committed).
-            if resumes.is_none() {
-                if let Err(why) = self.commit_run(held, index, n, now) {
-                    return Step::Keep(Err(Start::Unrecorded(why)));
-                }
-            }
             Step::Write(Ok(Claim {
                 identity,
                 secret,
@@ -1022,6 +1039,11 @@ impl Engine {
             }))
         });
         let claimed = claimed.unwrap_or(Err(Start::NoPlace));
+        if let Err(Start::Unrecorded(why)) = &claimed {
+            self.log(&format!(
+                "the start of {id}'s stage {stage_name} was not made: {why}"
+            ));
+        }
         if let Some(batched) = &batched {
             if !matches!(&claimed, Ok(claim) if claim.identity == batched.identity) {
                 self.release_start(&batched.identity);

@@ -27,6 +27,9 @@ struct DriveState {
     /// The words every commit is refused in, until a test lets them be
     /// taken again.
     refuse_every: Option<String>,
+    /// The name of an event and the words every commit holding one is
+    /// refused in, until a test lets them be taken again.
+    refuse_holding: Option<(String, String)>,
     /// Why the store cannot be read, where a test made it so.
     unreadable: Option<String>,
     /// Each commit asked, with whether it was taken.
@@ -58,6 +61,13 @@ impl FakeDriveStore {
     /// none.
     pub fn refuse_every(&self, words: Option<&str>) {
         lock(&self.state).refuse_every = words.map(str::to_string);
+    }
+
+    /// Every commit from now holding an event named `name`, as
+    /// `v1.StageStarted`, is refused in `words`, or taken again where none;
+    /// the store takes every other commit.
+    pub fn refuse_holding(&self, name: &str, words: Option<&str>) {
+        lock(&self.state).refuse_holding = words.map(|words| (name.to_string(), words.to_string()));
     }
 
     /// The store cannot be read, for `reason`, or can again where none.
@@ -123,10 +133,16 @@ impl DriveStore for FakeDriveStore {
         let names: Vec<&str> = events.iter().map(Event::name).collect();
         self.log.push(format!("commit {}", names.join(" ")));
         let mut state = lock(&self.state);
+        let holding = state
+            .refuse_holding
+            .clone()
+            .filter(|(name, _)| names.contains(&name.as_str()))
+            .map(|(_, words)| words);
         let scripted = state
             .refuse_next
             .take()
-            .or_else(|| state.refuse_every.clone());
+            .or_else(|| state.refuse_every.clone())
+            .or(holding);
         let held = Places::of(&state.events).places();
         let admitted = match scripted.or_else(|| events.iter().find_map(|event| check(event).err()))
         {

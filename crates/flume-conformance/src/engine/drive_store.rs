@@ -124,9 +124,29 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_start_commits_its_run_first,
         },
         Scenario {
-            name: "drive store: a start the store refuses answers the store's words, opens nothing and leaves the stage as the claim found it, and the next retry starts it",
+            name: "drive store: a retry's start the store refuses answers the store's words, opens nothing and leaves the stage waiting to start, and the next settle starts it",
             cites: &["30", "48", "102"],
             run: a_start_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a launch whose first start the store refuses leaves its first stage waiting to start, and the next settle starts it",
+            cites: &["30", "48", "102"],
+            run: a_launchs_start_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a fix round whose start the store refuses leaves code waiting to start with the merge queue's words, and the next settle starts it with them",
+            cites: &["30", "102", "112"],
+            run: a_fix_rounds_start_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a standing role woken whose start the store refuses leaves its talk waiting to start, and the next settle starts it",
+            cites: &["30", "102", "193"],
+            run: a_standing_roles_start_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a statechart session whose start the store refuses waits to start, and the next settle starts it",
+            cites: &["30", "102", "175"],
+            run: a_sessions_start_the_store_refuses,
         },
         Scenario {
             name: "drive store: a resume of a hibernated stage goes on with its run, and the store holds one run of it",
@@ -1193,7 +1213,7 @@ fn a_start_the_store_refuses(_: &()) -> Outcome {
     let mut held_launch = launch("fix", "one", Some("x"));
     held_launch.hold = vec!["code".into()];
     launched(&world.engine.launch(&held_launch))?;
-    world.drive.refuse_every(Some("the store's disk is full"));
+    world.drive.refuse_every(Some(FULL));
     let opens = world.terminal.log.count("open");
     let reason = refused(
         &world
@@ -1201,45 +1221,153 @@ fn a_start_the_store_refuses(_: &()) -> Outcome {
             .retry(&id, Retry::Stage("code".into()), None, false),
     )?;
     ensure!(
-        reason.contains("the store's disk is full"),
+        reason.contains(FULL),
         "the refusal names not the store's words: {reason}"
     );
-    ensure_eq!(world.terminal.log.count("open"), opens, "the agents opened");
-    let held = world.held(&id).ok_or("the place holds no state")?;
-    ensure!(
-        held.stages[0].start.is_none() && held.stages[0].state != StageState::Starting,
-        "code once its start was refused: {:?}",
-        held.stages[0].state
-    );
+    waits_to_start(&world, &id, "code", opens)?;
     ensure_eq!(
         one_place(&world.drive)?.stages,
         vec![],
         "the store's stages"
     );
-    // The stage stands as the claim found it, waiting on its caller's
-    // retry, so a settle starts nothing and the next retry starts it.
     world.drive.refuse_every(None);
     world.settle(&id);
+    started_again(&world, opens, &one_place(&world.drive)?, "code", &[])
+}
+
+/// The words the fake drive store refuses a commit in.
+const FULL: &str = "the store's disk is full";
+
+/// The stage `stage` of the place `id` once flume's store refused its
+/// start: nothing opened since `opens`, no live start, and the stage
+/// waiting to start, current, so the next settle starts it.
+fn waits_to_start(world: &World, id: &PlaceId, stage: &str, opens: usize) -> Outcome {
+    ensure_eq!(world.terminal.log.count("open"), opens, "the agents opened");
+    let held = world.held(id).ok_or("the place holds no state")?;
+    let index = held
+        .stages
+        .iter()
+        .position(|held| held.name == stage)
+        .ok_or_else(|| format!("no stage {stage}"))?;
+    let waiting = &held.stages[index];
     ensure_eq!(
-        world.terminal.log.count("open"),
-        opens,
-        "the agents opened by a settle while code waits on its retry"
+        waiting.state,
+        StageState::WaitingForRoom,
+        format!("{stage} once its start was refused")
     );
-    let retried = world
-        .engine
-        .retry(&id, Retry::Stage("code".into()), None, false);
-    ensure!(retried.refusal().is_none(), "the next retry: {retried:?}");
+    ensure!(
+        waiting.start.as_ref().is_none_or(|start| !start.live),
+        "{stage} holds a live start"
+    );
+    ensure_eq!(held.current, Some(index), "the current stage");
+    Ok(())
+}
+
+/// The next settle, once the store takes commits again, opened one agent
+/// since `opens`, and the store's `place` holds run `before.len() + 1` of
+/// `stage`, after the runs `before`, each with its ends' outcomes.
+fn started_again(
+    world: &World,
+    opens: usize,
+    place: &PlaceFacts,
+    stage: &str,
+    before: &[(i64, &[&str])],
+) -> Outcome {
     ensure_eq!(
         world.terminal.log.count("open"),
         opens + 1,
-        "the agents opened by the next retry"
+        "the agents opened by the next settle"
     );
+    let mut expected = before.to_vec();
+    expected.push((i64::try_from(before.len()).unwrap_or_default() + 1, &[]));
     ensure_eq!(
-        runs(&one_place(&world.drive)?),
-        vec![stage_runs("code", &[(1, &[])])],
-        "the store's runs once the next retry started code"
+        runs(place),
+        vec![stage_runs(stage, &expected)],
+        format!("the store's runs once the next settle started {stage}")
     );
     Ok(())
+}
+
+fn a_launchs_start_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.refuse_holding("v1.StageStarted", Some(FULL));
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    waits_to_start(&world, &id, "code", 0)?;
+    ensure!(
+        one_place(&world.drive)?.stages.is_empty(),
+        "the store holds a run of the launch"
+    );
+    world.drive.refuse_holding("v1.StageStarted", None);
+    world.settle(&id);
+    started_again(&world, 0, &one_place(&world.drive)?, "code", &[])
+}
+
+fn a_fix_rounds_start_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let id = super::settling::fix_begun(&world, "one")?;
+    let words = "check test-x failed";
+    world
+        .queue
+        .plan_submits(vec![Plan::Fail(words.into()), Plan::Hold]);
+    super::settling::deliver_fix(&world, &id);
+    world.drive.refuse_holding("v1.StageStarted", Some(FULL));
+    let opens = world.terminal.log.count("open");
+    world.settle(&id);
+    waits_to_start(&world, &id, "code", opens)?;
+    world.drive.refuse_holding("v1.StageStarted", None);
+    world.settle(&id);
+    started_again(
+        &world,
+        opens,
+        &one_place(&world.drive)?,
+        "code",
+        &[(1, &["delivered"])],
+    )?;
+    let code = World::identity("fix", "one", "code", 2);
+    let prompt = world.prompt(&id, &code).ok_or("code did not start again")?;
+    ensure!(prompt.contains(words), "{words} is not in {prompt}");
+    Ok(())
+}
+
+fn a_standing_roles_start_the_store_refuses(_: &()) -> Outcome {
+    use super::standing_roles::{declares, ops_id, ops_run, OPS};
+    let world = World::new();
+    world.blueprints();
+    declares(&world, vec![super::world::desk()], ops_run());
+    let fix = super::role_waking::fix_for(&world, "one", &[OPS])?;
+    super::settling::deliver_fix(&world, &fix);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.drive.refuse_holding("v1.StageStarted", Some(FULL));
+    let opens = world.terminal.log.count("open");
+    world.settle(&fix);
+    let id = ops_id();
+    waits_to_start(&world, &id, "talk", opens)?;
+    world.drive.refuse_holding("v1.StageStarted", None);
+    world.settle(&id);
+    let place = world
+        .drive
+        .places()?
+        .into_iter()
+        .find(|place| place.launch.name == "east-ops")
+        .ok_or("the store holds no east-ops")?;
+    started_again(&world, opens, &place, "talk", &[])
+}
+
+fn a_sessions_start_the_store_refuses(_: &()) -> Outcome {
+    use super::statecharts::{one, one_stage, ON_PASSED};
+    let world = World::new();
+    let text = one_stage(false, "stage", ON_PASSED);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![one(&text, super::world::listed(1))]);
+    world.drive.refuse_holding("v1.StageStarted", Some(FULL));
+    launched(&world.engine.launch(&launch("one", "a", Some("the work"))))?;
+    let id = World::id("one", "a");
+    waits_to_start(&world, &id, "main.work#1/1", 0)?;
+    world.drive.refuse_holding("v1.StageStarted", None);
+    world.settle(&id);
+    started_again(&world, 0, &one_place(&world.drive)?, "main.work#1/1", &[])
 }
 
 fn a_resume_holds_one_run(_: &()) -> Outcome {

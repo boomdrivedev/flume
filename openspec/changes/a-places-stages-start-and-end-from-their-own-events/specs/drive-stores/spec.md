@@ -74,22 +74,31 @@ The store SHALL hold each event of a place's launch or end against the places it
 
 ### Requirement: A start commits its run before its agent opens
 
-A start of a stage's run SHALL commit `StageStarted`, with a `run_id` it makes, before it writes the start and before flume opens the run's agent. Where the store refuses, flume SHALL write nothing, open nothing, and answer the store's words. A resume of a hibernated run goes on with that run, and SHALL commit no `StageStarted` (`an-act-is-done-only-after-its-event-is-committed`, `a-resume-goes-on-with-the-hibernating-stages-own-session`).
+A start of a stage's run SHALL commit `StageStarted`, with a `run_id` it makes, before it writes the start and before flume opens the run's agent. A resume of a hibernated run goes on with that run, and SHALL commit no `StageStarted` (`an-act-is-done-only-after-its-event-is-committed`, `a-resume-goes-on-with-the-hibernating-stages-own-session`).
 
 #### Scenario: A start
 
 - **WHEN** a fix's code stage starts over the fakes
 - **THEN** the fake drive store's log holds the commit of `StageStarted` of the code stage's run 1 before the fake store's write of the start and before the fake terminal's open, and the store holds the code stage with that run
 
-#### Scenario: A start the store refuses
-
-- **WHEN** a fix's code stage starts over the fakes while the fake drive store refuses every commit
-- **THEN** the start answers the store's words, the fake terminal opens nothing, and the code stage stands as it stood
-
 #### Scenario: A resume
 
 - **WHEN** a hibernated stage of a place is resumed over the fakes
 - **THEN** the store holds one run of the stage
+
+### Requirement: A start the store refuses waits for the next settle
+
+Where the store refuses a start's `StageStarted`, flume SHALL write no start and open nothing, SHALL answer the store's words, and SHALL write the stage waiting to start with its words kept, whichever act started it. The next settle SHALL start the stage (`an-act-is-done-only-after-its-event-is-committed`).
+
+#### Scenario: A start the store refuses
+
+- **WHEN** a retry starts a fix's held code stage over the fakes while the fake drive store refuses every commit, and then a settle runs once the store takes commits again
+- **THEN** the retry answers the store's words, the fake terminal opens nothing, and the code stage waits to start; after the settle the fake terminal has opened its agent and the store holds the code stage's run 1
+
+#### Scenario: A start the store refuses, whichever act started it
+
+- **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted`, a fix launches, a fix's failed submission starts its fix round, an end wakes a standing role, and a statechart kind launches its one session, and then a settle of each place runs once the store takes commits again
+- **THEN** after each refusal the stage waits to start, current, with nothing opened; after the settle its agent has opened and the store holds its run, and the fix round's agent holds the merge queue's words
 
 ### Requirement: A run's end is committed before the write that records it
 

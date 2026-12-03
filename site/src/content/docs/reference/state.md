@@ -81,8 +81,10 @@ commits none. The write that records an end of a run commits the end,
 `StageEnded`, first: the run's id, the end's number within its run, its
 `outcome`, `delivered`, `ended-short`, `finished`, `lost` or
 `never-begun`, and `ended_at`. A run kept open for an answer ends once
-for each stop-short. Where the store refuses a run or an end, flume
-opens nothing and writes nothing, and the next settle tries again. The
+for each stop-short. Where the store refuses a run, flume opens nothing
+and writes no start: the stage waits to start, its words kept, and the
+next settle starts it. Where the store refuses an end, flume writes
+nothing, and the next settle reads the end again. The
 tables `stage_starts` and `stage_ends` hold them. A stuck stage, a
 submission, a stall, a drop and a done make no end of a run.
 
