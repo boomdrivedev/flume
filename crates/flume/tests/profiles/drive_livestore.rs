@@ -2,17 +2,26 @@
 //! (each-tool-keeps-its-own-store-for-each-drive): the drive store seam's
 //! scenarios against it over a scratch state directory, a store's folder
 //! with no backend, a store opened again, a second leader refused, the
-//! store's task ended by its token, and its tables held to the fold of the
-//! same events.
+//! store's task ended by its token, a store opened again right after its
+//! shut while forked children hold its locks, and its tables held to the
+//! fold of the same events.
 
 use crate::common::*;
-use flume::profiles::drive::livestore::{LiveStoreDrive, CLIENT_ID, LEADER_LOCK, STORES};
+use flume::profiles::drive::livestore::{
+    LiveStoreDrive, CLIENT_ID, EVENT_LOG_LOCK, LEADER_LOCK, STORES,
+};
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::drive::{self, DriveStoreHarness};
 use flume_seams::*;
 use serde_json::Value;
+use std::io::{PipeWriter, Read as _, Write as _};
+use std::os::fd::AsRawFd as _;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -295,6 +304,92 @@ async fn the_stores_task_ends_with_its_token_and_lets_its_lock_go() {
     let places = asked(&again, |drive| drive.places().expect("the places")).await;
     assert_eq!(places.len(), 1);
     close(again).await;
+}
+
+/// A child forked from this process and held between its fork and its
+/// exec. Until it execs, it holds a copy of each descriptor this process
+/// had open when it forked, the locks of an open store among them, as
+/// each child that the host or another test starts does for a moment.
+struct Forked {
+    go: PipeWriter,
+    child: JoinHandle<std::io::Result<ExitStatus>>,
+}
+
+impl Forked {
+    /// Forks the child, and returns once it holds its copies.
+    fn hold() -> Forked {
+        let (mut held, holds) = std::io::pipe().expect("a pipe");
+        let (waits, go) = std::io::pipe().expect("a pipe");
+        let (holds_fd, waits_fd, go_fd) = (holds.as_raw_fd(), waits.as_raw_fd(), go.as_raw_fd());
+        let child = std::thread::spawn(move || {
+            let mut command = Command::new("true");
+            // SAFETY: between its fork and its exec the child calls only
+            // close, write and read, each async-signal-safe.
+            unsafe {
+                command.pre_exec(move || {
+                    libc::close(go_fd);
+                    let byte = 1u8;
+                    libc::write(holds_fd, (&raw const byte).cast(), 1);
+                    let mut byte = 0u8;
+                    libc::read(waits_fd, (&raw mut byte).cast(), 1);
+                    Ok(())
+                });
+            }
+            let status = command.status();
+            drop((holds, waits));
+            status
+        });
+        held.read_exact(&mut [0u8; 1]).expect("the child forked");
+        Forked { go, child }
+    }
+
+    /// Lets the child go on to its exec, and waits on it.
+    fn release(mut self) {
+        self.go.write_all(&[1]).expect("the child let go");
+        drop(self.go);
+        let status = self.child.join().expect("its thread").expect("the child");
+        assert!(status.success(), "{status}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_store_opens_again_right_after_its_shut_while_forked_children_hold_its_locks() {
+    let scratch = Scratch::new("drive-forked");
+    let state = scratch.path("state/flume");
+    let tasks = TaskTracker::new();
+    let drive = open(&state, &tasks, CancellationToken::new())
+        .await
+        .expect("the store opens");
+    asked(&drive, |drive| {
+        drive
+            .commit(&[a_place(PLACE).launched_event()])
+            .expect("the commit")
+    })
+    .await;
+    let folder = state.join(STORES).join("flume_local");
+    assert!(folder.join(EVENT_LOG_LOCK).exists(), "LiveStore's lock");
+    // A child forked while the store is open holds a copy of each of its
+    // locks, and the shut waits until LiveStore's is let go: it has not
+    // returned once the paused clock ran a minute on.
+    let first = blocking(Forked::hold).await;
+    let closing = tokio::spawn(close(drive));
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert!(
+        !closing.is_finished(),
+        "the shut returned while a child held LiveStore's lock"
+    );
+    // A child forked while the shut waits holds a copy of flume's lock
+    // alone, which the shut lets go of for each copy.
+    let second = blocking(Forked::hold).await;
+    blocking(move || first.release()).await;
+    closing.await.expect("the shut");
+    let again = open(&state, &tasks, CancellationToken::new())
+        .await
+        .expect("the store opens again right after its shut");
+    let places = asked(&again, |drive| drive.places().expect("the places")).await;
+    assert_eq!(places.len(), 1);
+    close(again).await;
+    blocking(move || second.release()).await;
 }
 
 /// The examples of each event of version 1, by its name.
