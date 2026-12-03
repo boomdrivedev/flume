@@ -241,6 +241,7 @@ pub struct PlaceLaunched {
     ///The launch's time.
     pub at: Time,
     pub base: ::std::string::String,
+    ///The place's branch, or empty for a standing role's place, which works on no branch of its own.
     pub branch: ::std::string::String,
     ///The kind's identity as its source spells it, `<source>/<name>@<version>`.
     pub kind: ::std::string::String,

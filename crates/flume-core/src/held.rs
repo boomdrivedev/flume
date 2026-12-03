@@ -31,19 +31,75 @@ impl Engine {
         self.store.read(place)
     }
 
-    /// A new place's first held state, written only if the place has
-    /// none, naming its trace, its place's span and the launch's time:
-    /// its version, or none when held state stands (75, 103, 217).
-    pub fn create(&self, state: &HeldState) -> Option<u64> {
+    /// A new place's first held state, naming its trace, its place's span
+    /// and the launch's time, its `PlaceLaunched` committed to flume's
+    /// store first and the document written only if the place has none:
+    /// its version. Where the store refuses the launch, it writes nothing
+    /// and answers the store's words; where held state stands, it commits
+    /// the launch's end, `refused`, and answers that the place stands
+    /// (75, 103, 217; an-act-is-done-only-after-its-event-is-committed,
+    /// a-launch-makes-one-place-whole-or-leaves-nothing).
+    pub fn create(&self, state: &HeldState) -> Result<u64, String> {
         let mut first = state.clone();
         let signals = self.trace(None, &mut first);
+        let launched = crate::drive::launched_of(&first)
+            .ok_or_else(|| format!("the launch of {} named no trace", state.place.id))?;
+        self.commit(&first, launched)?;
         match self.store.write(&state.place.id, None, Some(&first)) {
             Written::Written { version } => {
                 self.hand_on(signals);
-                Some(version)
+                Ok(version)
             }
-            Written::Moved => None,
+            Written::Moved => {
+                self.commit_end(&first, "refused", None)?;
+                Err(format!("the place {} already stands", state.place.id))
+            }
         }
+    }
+
+    /// The words of a launch that made no place, once its end, `refused`,
+    /// is committed and its first document removed, so no launch leaves a
+    /// place the store reads as live; the store's words beside `reason`
+    /// where it refused the end
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
+    pub(crate) fn refuse_launch(&self, place: &PlaceId, reason: String) -> String {
+        let ended = match self.store.read(place) {
+            Some(read) => self.commit_end(&read.state, "refused", None),
+            None => Ok(()),
+        };
+        self.remove_held(place);
+        match ended {
+            Ok(()) => reason,
+            Err(why) => format!("{reason}; {why}"),
+        }
+    }
+
+    /// Commits `event` of the place `held` to flume's store, or answers
+    /// the store's words, naming the place.
+    fn commit(&self, held: &HeldState, event: flume_seams::Event) -> Result<(), String> {
+        self.drive.commit(&[event]).map(|_| ()).map_err(|why| {
+            format!(
+                "flume's store {} refused the place {}: {why}",
+                self.drive.id(),
+                held.place.id
+            )
+        })
+    }
+
+    /// Commits the end of the place `held`'s work, `PlaceEnded` with the
+    /// word `word` and the commit that landed, read or taken now; or
+    /// answers the store's words, naming the place. An end committed
+    /// before is a repeat, which the store takes nothing of
+    /// (every-act-of-flume-is-safe-to-repeat).
+    pub(crate) fn commit_end(
+        &self,
+        held: &HeldState,
+        word: &str,
+        commit: Option<&flume_seams::Revision>,
+    ) -> Result<(), String> {
+        let ended = crate::drive::ended_of(held, word, commit, self.host.now())
+            .ok_or_else(|| format!("the place {} names no trace", held.place.id))?;
+        self.commit(held, ended)
     }
 
     /// Reads the place's held state, lets `decide` change it, and writes

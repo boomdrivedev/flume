@@ -494,6 +494,12 @@ impl Engine {
             {
                 return Step::Keep(false);
             }
+            // The run's end is committed before the write that makes it
+            // over; where the store refuses it, the run stays live, and the
+            // next settle reads it again.
+            if self.commit_end(held, "done", None).is_err() {
+                return Step::Keep(false);
+            }
             held.phase = Phase::Over {
                 over: Over::Done,
                 kept: None,

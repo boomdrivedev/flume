@@ -684,7 +684,7 @@ fn a_launch_that_died(_: &()) -> Outcome {
     held.phase = Phase::Making {
         by: world.host.another_command(),
     };
-    world.store.put(&id, held);
+    world.seed(&id, held);
     world.settle(&id);
     ensure!(
         world.held(&id).is_some(),

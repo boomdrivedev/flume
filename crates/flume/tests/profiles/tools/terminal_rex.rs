@@ -2539,6 +2539,7 @@ fn engine(fixture: &Fixture, world: &World) -> Engine {
         world.resolver.clone(),
         rex,
         Arc::new(StateDir::at(&state)),
+        world.drive.clone(),
         world.history.clone(),
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),

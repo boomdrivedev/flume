@@ -418,7 +418,7 @@ fn a_launch_that_died_while_making(_: &()) -> Outcome {
     let mut held = world.held(&id).ok_or("no place")?;
     let by = world.host.another_command();
     held.phase = Phase::Making { by: by.clone() };
-    world.store.put(&id, held);
+    world.seed(&id, held);
     world.engine().settle(None);
     ensure!(
         world.held(&id).is_some(),

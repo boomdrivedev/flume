@@ -31,8 +31,8 @@
     },
     "branch": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 300
+      "maxLength": 300,
+      "description": "The place's branch, or empty for a standing role's place, which works on no branch of its own."
     },
     "base": {
       "type": "string",

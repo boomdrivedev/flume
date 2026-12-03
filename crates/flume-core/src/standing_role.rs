@@ -172,8 +172,7 @@ impl Engine {
             )),
         };
         if let Some(reason) = refused {
-            self.remove_held(id);
-            return Err(reason);
+            return Err(self.refuse_launch(id, reason));
         }
         let first = &held.place.kind.stages[0];
         if held.hold_on(&first.name).is_some() || first.waits {

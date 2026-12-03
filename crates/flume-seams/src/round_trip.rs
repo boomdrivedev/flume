@@ -1104,6 +1104,83 @@ fn a_held_state() {
 }
 
 #[test]
+fn the_documents_form_holds_no_launch_or_end() {
+    // A landed place's document holds none of the facts flume's store
+    // holds of its launch and its end.
+    let mut state = held();
+    state.trace = Some(TraceHeld {
+        trace: "0af7651916cd43dd8448eb211c80319c".into(),
+        span: "b7ad6b7169203331".into(),
+        from: 1_764_494_100,
+        ended: None,
+    });
+    let document = document_of(&state);
+    for gone in [
+        "/place/name",
+        "/place/branch",
+        "/place/base",
+        "/place/address",
+        "/place/kind_from/identity/spelled",
+        "/trace/from",
+        "/phase/over/over",
+    ] {
+        assert!(document.pointer(gone).is_none(), "{gone} in {document}");
+    }
+    for kept in [
+        "/place/location",
+        "/place/kind_from/identity/name",
+        "/trace/trace",
+        "/phase/over/kept",
+        "/stages/0/name",
+        "/submission",
+    ] {
+        assert!(document.pointer(kept).is_some(), "{kept} not in {document}");
+    }
+
+    // Read back, it is the state with a blank in each of those paths.
+    let mut blanked = state.clone();
+    blanked.place.name = String::new();
+    blanked.place.branch = String::new();
+    blanked.place.base = String::new();
+    blanked.place.address = None;
+    if let Some(from) = &mut blanked.place.kind_from {
+        from.identity.spelled = String::new();
+    }
+    if let Some(trace) = &mut blanked.trace {
+        trace.from = 0;
+    }
+    blanked.phase = Phase::Over {
+        over: Over::Dropped,
+        kept: Some(Kept::Holds { holds: holds() }),
+    };
+    assert_eq!(read_document(document), Ok(blanked));
+
+    // A gone or tidied phase keeps all but why its work is over, and a
+    // document written before, which holds them all, reads them back.
+    for phase in [
+        Phase::Gone {
+            over: Over::Done,
+            at: Some(200),
+        },
+        Phase::Tidied {
+            over: Over::Done,
+            at: 200,
+            pending_for: vec!["operator".into()],
+        },
+    ] {
+        let state = HeldState { phase, ..held() };
+        let document = document_of(&state);
+        let read = read_document(document).expect("the document reads");
+        let (Phase::Gone { over, .. } | Phase::Tidied { over, .. }) = &read.phase else {
+            panic!("{:?}", read.phase);
+        };
+        assert_eq!(over, &Over::Dropped);
+        let written = serde_json::to_value(&state).expect("a state written before");
+        assert_eq!(read_document(written), Ok(state));
+    }
+}
+
+#[test]
 fn a_held_state_with_a_stream_an_account_and_a_record() {
     // A place in a stream with where it came from, an intent, and a start
     // under an account with its start's record, which holds each

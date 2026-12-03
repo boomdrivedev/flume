@@ -1,6 +1,9 @@
 //! The store profile over the host's state directory (C.7; design 10).
 //! Each place's held state is one document,
-//! `$XDG_STATE_HOME/flume/places/<flat>.json`, its version inside it, and
+//! `$XDG_STATE_HOME/flume/places/<flat>.json`, its version inside it,
+//! without the facts flume's store holds of the place's launch and end,
+//! each read back with a blank in their place
+//! (each-event-of-a-place-holds-its-own-facts), and
 //! the place's own folder `<flat>/` beside it, the location flattened to
 //! one file name (102, 128). A write takes `<flat>.lock`, reads the
 //! version, and writes a temporary file renamed over the document, or
@@ -20,7 +23,8 @@
 //! into a repository (104, core.16).
 
 use flume_seams::{
-    HeldState, HostDocument, HostKey, HostVersioned, PlaceId, Store, Versioned, Written, MADE,
+    document_of, read_document, HeldState, HostDocument, HostKey, HostVersioned, PlaceId, Store,
+    Versioned, Written, MADE,
 };
 use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
@@ -72,10 +76,15 @@ impl StateDir {
         self.places().join(Self::flat(place))
     }
 
-    /// The document at `path`, none where there is none or it cannot be
-    /// read as held state.
+    /// The document at `path` read back with a blank in each fact
+    /// flume's store holds of the place, none where there is none or it
+    /// cannot be read as held state (each-event-of-a-place-holds-its-own-facts).
     fn read_document(path: &Path) -> Option<Versioned> {
-        read_json(path)
+        let document: Document<serde_json::Value> = read_json(path)?;
+        Some(Versioned {
+            version: document.version,
+            state: read_document(document.state).ok()?,
+        })
     }
 
     /// The place's lock, held while the file lives.
@@ -84,7 +93,11 @@ impl StateDir {
     }
 
     /// A temporary file beside the documents holding `versioned`.
-    fn temporary(&self, place: &PlaceId, versioned: &Versioned) -> std::io::Result<PathBuf> {
+    fn temporary(
+        &self,
+        place: &PlaceId,
+        versioned: &Document<serde_json::Value>,
+    ) -> std::io::Result<PathBuf> {
         temporary_at(&self.places(), &Self::flat(place), versioned)
     }
 
@@ -167,9 +180,9 @@ impl StateDir {
             };
         };
         let version = next_version(current);
-        let versioned = Versioned {
+        let versioned = Document {
             version,
-            state: next.clone(),
+            state: document_of(next),
         };
         let Ok(temporary) = self.temporary(place, &versioned) else {
             return Written::Moved;
@@ -193,6 +206,14 @@ impl StateDir {
         drop(lock);
         Written::Written { version }
     }
+}
+
+/// A place's document as its file holds it: its version, and its held
+/// state's document, without the facts flume's store holds.
+#[derive(Serialize, serde::Deserialize)]
+struct Document<T> {
+    version: u64,
+    state: T,
 }
 
 /// The document at `path`, none where there is none or it cannot be read.

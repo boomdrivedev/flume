@@ -88,15 +88,12 @@ impl Engine {
         ) {
             SubmissionRead::CouldNotRead { .. } => false,
             SubmissionRead::Found { submission } => match &submission.state {
-                SubmissionState::Landed { commit } if submission.target == place.base => {
-                    self.over(
-                        id,
-                        Over::Landed {
-                            commit: commit.clone(),
-                        },
-                    );
-                    true
-                }
+                SubmissionState::Landed { commit } if submission.target == place.base => self.over(
+                    id,
+                    Over::Landed {
+                        commit: commit.clone(),
+                    },
+                ),
                 // A landing the forge refused, which the merge queue holds:
                 // the place waits on its caller, or, once a retry of its
                 // caller's has delivered its stages again, its submission
@@ -517,6 +514,7 @@ impl Engine {
             return false;
         };
         let place_of = self.fix_place_of(&read.state);
+        let mut unended = false;
         let back = self.update(id, |held| {
             if matches!(verdict, Verdict::Failed { .. } | Verdict::Conflict { .. })
                 && held.submission.verdict.is_some()
@@ -529,6 +527,17 @@ impl Engine {
             held.submission.verdict = Some(verdict.clone());
             let (cause, words) = match &verdict {
                 Verdict::Landed { commit, .. } => {
+                    // The landing's end is committed before the write that
+                    // makes the place over; where the store refuses it, the
+                    // place stays live and nothing is confirmed, so the
+                    // merge queue gives the outcome again
+                    // (flume-confirms-an-outcome-only-once-it-acted-on-it).
+                    if held.phase == Phase::Live
+                        && self.commit_end(held, "landed", Some(commit)).is_err()
+                    {
+                        unended = true;
+                        return Step::Keep(None);
+                    }
                     if held.phase == Phase::Live {
                         held.phase = Phase::Over {
                             over: Over::Landed {
@@ -580,7 +589,7 @@ impl Engine {
                     .map(|(target, words)| After::Back(target, words)),
             )
         });
-        let Some(back) = back else {
+        let Some(back) = back.filter(|_| !unended) else {
             return false;
         };
         confirm();
@@ -653,11 +662,21 @@ impl Engine {
         }
     }
 
-    /// The place's work is over (63).
-    pub(crate) fn over(&self, id: &PlaceId, over: Over) {
+    /// The place's work is over (63), its end committed to flume's store
+    /// before the write that makes it so, and nothing written where the
+    /// store refuses it: true where the place's work is over
+    /// (an-act-is-done-only-after-its-event-is-committed).
+    pub(crate) fn over(&self, id: &PlaceId, over: Over) -> bool {
         self.update(id, |held| {
             if !matches!(held.phase, Phase::Live) {
-                return Step::Keep(());
+                return Step::Keep(true);
+            }
+            let commit = match &over {
+                Over::Landed { commit } => Some(commit),
+                Over::Dropped | Over::Done => None,
+            };
+            if self.commit_end(held, over.word(), commit).is_err() {
+                return Step::Keep(false);
             }
             held.phase = Phase::Over {
                 over: over.clone(),
@@ -665,8 +684,9 @@ impl Engine {
             };
             held.submission.due = false;
             end_held_wait(&mut held.submission);
-            Step::Write(())
-        });
+            Step::Write(true)
+        })
+        .unwrap_or(false)
     }
 }
 

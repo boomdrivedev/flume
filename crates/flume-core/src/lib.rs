@@ -26,6 +26,7 @@ mod fixes;
 mod glob;
 mod held;
 mod hibernate;
+mod joined;
 mod kinds_lock;
 mod launch;
 mod line;
@@ -78,8 +79,8 @@ pub use start_record::{
 pub use wait::{session_words, WaitFor, WAIT_POLL};
 
 use flume_seams::{
-    Agent, Binding, Change, History, Host, MergeQueue, Place, PlaceRecord, Resolver, Seconds,
-    Settings, Store, Telemetry, Terminal,
+    Agent, Binding, Change, DriveStore, History, Host, MergeQueue, Place, PlaceRecord, Resolver,
+    Seconds, Settings, Store, Telemetry, Terminal,
 };
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -134,7 +135,14 @@ pub struct Defaults {
 pub struct Engine {
     resolver: Arc<dyn Resolver>,
     terminal: Arc<dyn Terminal>,
+    /// The store seam's profile joined with flume's store, which every
+    /// read of a place goes through (each-event-of-a-place-holds-its-own-facts).
     store: Arc<dyn Store>,
+    /// The store seam's profile, which the join reads the documents of.
+    profile: Arc<dyn Store>,
+    /// flume's store, which the join reads the places of, and which the
+    /// core commits a place's events to.
+    drive: Arc<dyn DriveStore>,
     history: Arc<dyn History>,
     host: Arc<dyn Host>,
     defaults: Defaults,
@@ -218,10 +226,15 @@ pub(crate) struct Bound {
 }
 
 impl Engine {
+    /// The engine over its seams: `store`, the store seam's profile,
+    /// read joined with `drive`, flume's store, through which every
+    /// process reaches the store
+    /// (each-event-of-a-place-holds-its-own-facts, reads-go-through-the-resident).
     pub fn new(
         resolver: Arc<dyn Resolver>,
         terminal: Arc<dyn Terminal>,
         store: Arc<dyn Store>,
+        drive: Arc<dyn DriveStore>,
         history: Arc<dyn History>,
         host: Arc<dyn Host>,
         defaults: Defaults,
@@ -229,7 +242,9 @@ impl Engine {
         Engine {
             resolver,
             terminal,
-            store,
+            store: Arc::new(joined::Joined::new(store.clone(), drive.clone())),
+            profile: store,
+            drive,
             history,
             host,
             defaults,
@@ -243,6 +258,16 @@ impl Engine {
     /// 6).
     pub fn with_telemetry(self, telemetry: Arc<dyn Telemetry>) -> Engine {
         Engine { telemetry, ..self }
+    }
+
+    /// The engine reaching flume's store through `drive`, every read of a
+    /// place joined with it and every event of a place committed to it.
+    pub fn with_drive(self, drive: Arc<dyn DriveStore>) -> Engine {
+        Engine {
+            store: Arc::new(joined::Joined::new(self.profile.clone(), drive.clone())),
+            drive,
+            ..self
+        }
     }
 
     pub fn defaults(&self) -> &Defaults {
@@ -305,6 +330,45 @@ mod tests {
     use flume_fakes::*;
     use flume_seams::{Binding, Declared, Kind, KindSettings, PlaceId, Readiness, Revision};
     use std::collections::BTreeMap;
+
+    /// `held` as a launch leaves it in flume's store `drive`: a trace
+    /// named, of its id's digest where it names none, and its
+    /// launch, and its end where its work is over, committed to the store,
+    /// so a test that puts its document directly reads it as a place.
+    pub(crate) fn seeded(
+        drive: &FakeDriveStore,
+        mut held: flume_seams::HeldState,
+    ) -> flume_seams::HeldState {
+        use flume_seams::{Over, Phase, TraceHeld};
+        use sha2::{Digest, Sha256};
+        if held.trace.is_none() {
+            let digest = Sha256::digest(held.place.id.0.as_bytes());
+            let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+            held.trace = Some(TraceHeld {
+                trace: hex[..32].to_string(),
+                span: hex[32..48].to_string(),
+                from: 1_000_000,
+                ended: None,
+            });
+        }
+        let mut events = vec![crate::drive::launched_of(&held).expect("a launch")];
+        if let Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } =
+            &held.phase
+        {
+            let commit = match over {
+                Over::Landed { commit } => Some(commit),
+                Over::Dropped | Over::Done => None,
+            };
+            events.extend(crate::drive::ended_of(
+                &held,
+                over.word(),
+                commit,
+                1_000_000,
+            ));
+        }
+        drive.seed(&events);
+        held
+    }
 
     pub(crate) fn record(binding: Binding) -> PlaceRecord {
         PlaceRecord {
@@ -380,6 +444,7 @@ mod tests {
             resolver,
             Arc::new(FakeTerminal::new(host.clone())),
             Arc::new(FakeStore::default()),
+            Arc::new(FakeDriveStore::default()),
             Arc::new(FakeHistory::new(git)),
             host,
             defaults.clone(),

@@ -105,7 +105,11 @@ fn write_then_read<H: StoreHarness>(harness: &H) -> Outcome {
     let version = written(harness.seam().write(&id, None, Some(&held)))?;
     let read = harness.seam().read(&id).ok_or("no held state read")?;
     ensure_eq!(read.version, version, "the version read");
-    ensure_eq!(read.state, held, "the held state read");
+    ensure_eq!(
+        document_of(&read.state),
+        document_of(&held),
+        "the held state's document read"
+    );
     ensure!(
         harness
             .seam()
@@ -194,8 +198,11 @@ fn one_store_outside_the_repository<H: StoreHarness>(harness: &H) -> Outcome {
     let (id, held) = place(harness, "shared");
     written(harness.seam().write(&id, None, Some(&held)))?;
     ensure_eq!(
-        harness.another().read(&id).map(|read| read.state),
-        Some(held),
+        harness
+            .another()
+            .read(&id)
+            .map(|read| document_of(&read.state)),
+        Some(document_of(&held)),
         "another process's read"
     );
     let folder = harness.seam().folder(&id);

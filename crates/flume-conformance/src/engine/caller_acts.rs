@@ -687,7 +687,7 @@ fn two_starts_at_once(_: &()) -> Outcome {
     world
         .terminal
         .kill(&World::identity("change", "plan", "construct", 1));
-    world.store.put(&id, held);
+    world.seed(&id, held);
     let other = world.engine();
     let retried = id.clone();
     let host = world.host.clone();

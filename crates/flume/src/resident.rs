@@ -306,56 +306,141 @@ async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut Option<String>, say: &Say
     }
 }
 
+/// flume host's one slot of its open store: the store its lead opened,
+/// which every core flume host builds reads and commits through, or why
+/// it is not open (reads-go-through-the-resident).
+pub struct Opened {
+    slot: std::sync::Mutex<Result<Arc<dyn DriveStore>, String>>,
+}
+
+impl Default for Opened {
+    fn default() -> Opened {
+        Opened {
+            slot: std::sync::Mutex::new(Err("flume host has not opened it yet".into())),
+        }
+    }
+}
+
+impl Opened {
+    /// The open store, or [`Shut`] naming why it is not open.
+    pub fn drive(&self) -> Arc<dyn DriveStore> {
+        match &*self.held() {
+            Ok(drive) => drive.clone(),
+            Err(why) => Arc::new(Shut(why.clone())),
+        }
+    }
+
+    /// The store, open, or why it is not.
+    fn fill(&self, drive: Result<Arc<dyn DriveStore>, String>) {
+        *self.held() = drive;
+    }
+
+    /// The open store, where it is open.
+    fn open(&self) -> Option<Arc<dyn DriveStore>> {
+        self.held().as_ref().ok().cloned()
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, Result<Arc<dyn DriveStore>, String>> {
+        self.slot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `build`'s cores, each taking the slot's store as it stands when it
+    /// is built.
+    pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
+        let opened = self.clone();
+        Arc::new(move || build().map(|core| core.with_drive(opened.drive())))
+    }
+}
+
+/// flume's store while flume host has it not open: each read and each
+/// commit refused, naming why.
+pub struct Shut(pub String);
+
+impl Shut {
+    fn refused<T>(&self) -> Result<T, String> {
+        Err(format!("flume's store is not open: {}", self.0))
+    }
+}
+
+impl DriveStore for Shut {
+    fn id(&self) -> &str {
+        "flume_local"
+    }
+
+    fn places(&self) -> Result<Vec<flume_seams::PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn place(&self, _: &str) -> Result<Option<flume_seams::PlaceFacts>, String> {
+        self.refused()
+    }
+
+    fn commit(&self, _: &[flume_seams::Event]) -> Result<u64, String> {
+        self.refused()
+    }
+}
+
 /// flume host's lead of flume's store, `flume_local`, in flume's state
 /// folder, which this process alone opens through weir-resident, its end
-/// on the resident's tracker under a child of the resident's token,
-/// brought into line by the core built afresh for each run through
-/// [`Tasks::core`]
+/// on the resident's tracker under a child of the resident's token, held
+/// in flume host's one slot of it while it is open, and brought into line
+/// by the core built afresh for each run through [`Tasks::core`], which
+/// takes the slot's store
 /// (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate,
 /// a-tool-opens-its-store-for-a-drive-through-weir-resident).
 pub struct DriveLead {
     build: Build,
     state: std::path::PathBuf,
     tasks: Tasks,
-    drive: tokio::sync::Mutex<Option<Arc<dyn DriveStore>>>,
+    opened: Arc<Opened>,
+    opening: tokio::sync::Mutex<()>,
 }
 
 impl DriveLead {
     /// The lead, which opens its store on `tasks`, its end once their
-    /// token is cancelled.
-    pub fn new(build: Build, state: std::path::PathBuf, tasks: Tasks) -> DriveLead {
+    /// token is cancelled, into the slot `opened`; `build`'s cores take
+    /// the slot's store.
+    pub fn new(
+        build: Build,
+        state: std::path::PathBuf,
+        tasks: Tasks,
+        opened: Arc<Opened>,
+    ) -> DriveLead {
         DriveLead {
-            build,
+            build: opened.cores(build),
             state,
             tasks,
-            drive: tokio::sync::Mutex::new(None),
+            opened,
+            opening: tokio::sync::Mutex::new(()),
         }
-    }
-
-    async fn opened(&self) -> Option<Arc<dyn DriveStore>> {
-        self.drive.lock().await.clone()
     }
 }
 
 impl Keeps for DriveLead {
     async fn open(&self) -> Result<(), String> {
-        let mut drive = self.drive.lock().await;
-        if drive.is_none() {
-            let opened = crate::profiles::drive_store(&self.state, &self.tasks).await?;
-            *drive = Some(Arc::new(opened));
+        let _one = self.opening.lock().await;
+        if self.opened.open().is_none() {
+            match crate::profiles::drive_store(&self.state, &self.tasks).await {
+                Ok(opened) => self.opened.fill(Ok(Arc::new(opened))),
+                Err(why) => {
+                    self.opened.fill(Err(why.clone()));
+                    return Err(why);
+                }
+            }
         }
         Ok(())
     }
 
     async fn keep(&self) -> Result<usize, Vec<String>> {
-        let drive = self
-            .opened()
-            .await
-            .ok_or_else(|| vec!["flume's store is not open".to_string()])?;
+        if self.opened.open().is_none() {
+            return Err(vec!["flume's store is not open".to_string()]);
+        }
         let build = self.build.clone();
         core(&self.tasks, move || {
             let core = build().map_err(|why| vec![why])?;
-            let kept = core.keep_drive(&*drive).map_err(|why| vec![why])?;
+            let kept = core.keep_drive().map_err(|why| vec![why])?;
             if kept.refused.is_empty() {
                 Ok(kept.committed.len())
             } else {
@@ -367,7 +452,7 @@ impl Keeps for DriveLead {
     }
 
     async fn document(&self) -> Result<String, String> {
-        let drive = self.opened().await.ok_or("flume's store is not open")?;
+        let drive = self.opened.open().ok_or("flume's store is not open")?;
         core(&self.tasks, move || {
             let places = drive.places()?;
             serde_json::to_string(&serde_json::json!({
@@ -382,7 +467,7 @@ impl Keeps for DriveLead {
     /// Lets the store go: its end shuts it, its session drained, and the
     /// resident's tracker waits on that end.
     async fn close(&self) {
-        self.drive.lock().await.take();
+        self.opened.fill(Err("flume host has stopped".into()));
     }
 }
 
@@ -445,8 +530,11 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             .map_err(|words| say(&format!("{words}; status is read again only after a settle")))
             .ok();
         let (store_asks, asked) = mpsc::unbounded_channel();
+        // flume host's one slot of its open store, which each core it
+        // builds takes (reads-go-through-the-resident).
+        let opened = Arc::new(Opened::default());
         {
-            let keeps = DriveLead::new(build.clone(), state.clone(), tasks.clone());
+            let keeps = DriveLead::new(build.clone(), state.clone(), tasks.clone(), opened.clone());
             let changes = changed.subscribe();
             let say = say.clone();
             tasks.spawn(move |stop| async move {
@@ -455,9 +543,10 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         }
         {
             let reads = Arc::new(crate::served::CoreReads::with_store(
-                build.clone(),
+                opened.cores(build.clone()),
                 tasks.clone(),
                 store_asks,
+                opened.clone(),
             ));
             let served = tasks.clone();
             let say = say.clone();
@@ -466,7 +555,7 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
             });
         }
         {
-            let watch = Watch::new(build, every, say.clone(), tasks.clone());
+            let watch = Watch::new(opened.cores(build), every, say.clone(), tasks.clone());
             let ran = tasks.clone();
             let say = say.clone();
             tasks.spawn(move |_| async move {
@@ -788,6 +877,98 @@ mod tests {
         }
     }
 
+    /// A core over the fakes, its store `store` and its drive `drive`, as
+    /// `profiles::core` builds one with the socket's drive.
+    fn fake_core(
+        store: Arc<flume_fakes::FakeStore>,
+        drive: Arc<flume_fakes::FakeDriveStore>,
+    ) -> Build {
+        use flume_fakes::*;
+        Arc::new(move || {
+            let host = Arc::new(FakeHost::default());
+            Ok(flume_core::Engine::new(
+                Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
+                Arc::new(FakeTerminal::new(host.clone())),
+                store.clone(),
+                drive.clone(),
+                Arc::new(FakeHistory::new(FakeGit::new())),
+                host,
+                flume_core::Defaults {
+                    settings: flume_seams::Settings::default(),
+                    send_backs: 2,
+                },
+            ))
+        })
+    }
+
+    #[test]
+    fn flume_hosts_cores_take_its_open_store() {
+        use weir_resident::kit::{self, Setup};
+        kit::run(Setup::default(), |kit| async move {
+            // A place whose launch the open store holds, and the drive a
+            // command's core is built with, which holds nothing.
+            let id = flume_seams::PlaceId::new("/r/places/fix--one");
+            let mut held = flume_conformance::scenario::sample_held(&id, "/r");
+            held.trace = Some(flume_seams::TraceHeld {
+                trace: "0af7651916cd43dd8448eb211c80319c".into(),
+                span: "b7ad6b7169203331".into(),
+                from: 1_764_494_100,
+                ended: None,
+            });
+            let open = Arc::new(flume_fakes::FakeDriveStore::default());
+            open.seed(&[flume_core::drive::launched_of(&held).expect("a launch")]);
+            let store = Arc::new(flume_fakes::FakeStore::default());
+            store.put(&id, held);
+            let socket = Arc::new(flume_fakes::FakeDriveStore::default());
+            let build = fake_core(store, socket.clone());
+            let opened = Arc::new(Opened::default());
+            let cores = opened.cores(build.clone());
+            let reads = |cores: Build, id: flume_seams::PlaceId| {
+                kit.tasks()
+                    .core(move || cores().expect("a core").held(&id).is_some())
+            };
+            assert!(!reads(cores.clone(), id.clone()).await, "read while shut");
+            opened.fill(Ok(open.clone()));
+            assert!(reads(cores.clone(), id.clone()).await, "read once open");
+            // The lead's core brings the slot's store into line, and
+            // commits nothing to the core's own drive.
+            let lead = DriveLead::new(
+                build,
+                std::path::PathBuf::new(),
+                kit.tasks().clone(),
+                opened,
+            );
+            assert!(lead.keep().await.is_ok_and(|commits| commits == 1));
+            assert!(open
+                .events()
+                .iter()
+                .any(|event| event.name() == "v1.StageChanged"));
+            assert_eq!(socket.log.calls(), Vec::<String>::new());
+        });
+    }
+
+    #[test]
+    fn a_shut_store_refuses_each_read_and_commit() {
+        let opened = Opened::default();
+        let refused = |drive: Arc<dyn DriveStore>, why: &str| {
+            assert_eq!(drive.id(), "flume_local");
+            for answer in [
+                drive.places().map(drop),
+                drive.place("0af7651916cd43dd8448eb211c80319c").map(drop),
+                drive.commit(&[]).map(drop),
+            ] {
+                let words = answer.expect_err("a shut store refuses");
+                assert!(
+                    words.contains("flume's store is not open") && words.contains(why),
+                    "{words}"
+                );
+            }
+        };
+        refused(opened.drive(), "flume host has not opened it yet");
+        opened.fill(Err("another process holds its folder".into()));
+        refused(opened.drive(), "another process holds its folder");
+    }
+
     #[tokio::test(start_paused = true)]
     async fn a_panic_in_the_lead_is_said_and_the_lead_goes_on() {
         let said: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -796,8 +977,9 @@ mod tests {
         let tasks = Tasks::new();
         let build: Build =
             Arc::new(|| -> Result<flume_core::Engine, String> { panic!("a core that panics") });
-        let keeps = DriveLead::new(build, std::path::PathBuf::new(), tasks.clone());
-        *keeps.drive.lock().await = Some(Arc::new(Panics));
+        let opened = Arc::new(Opened::default());
+        opened.fill(Ok(Arc::new(Panics)));
+        let keeps = DriveLead::new(build, std::path::PathBuf::new(), tasks.clone(), opened);
         let (_changed, changes) = watch::channel(0u64);
         let (asks, asked) = mpsc::unbounded_channel();
         let stop = tasks.token().clone();

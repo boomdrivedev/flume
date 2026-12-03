@@ -1418,6 +1418,7 @@ pub(crate) mod tests {
         pub queue: std::sync::Arc<flume_fakes::FakeMergeQueue>,
         pub host: std::sync::Arc<flume_fakes::FakeHost>,
         pub store: std::sync::Arc<flume_fakes::FakeStore>,
+        pub drive: std::sync::Arc<flume_fakes::FakeDriveStore>,
         pub agent: std::sync::Arc<flume_fakes::FakeAgent>,
         pub terminal: std::sync::Arc<flume_fakes::FakeTerminal>,
         pub telemetry: std::sync::Arc<flume_fakes::FakeTelemetry>,
@@ -1475,6 +1476,7 @@ pub(crate) mod tests {
                 queue,
                 host,
                 store: Arc::new(FakeStore::default()),
+                drive: Arc::new(FakeDriveStore::default()),
                 agent,
                 terminal,
                 telemetry: Arc::new(FakeTelemetry::default()),
@@ -1489,6 +1491,7 @@ pub(crate) mod tests {
                 self.resolver.clone(),
                 self.terminal.clone(),
                 self.store.clone(),
+                self.drive.clone(),
                 self.history.clone(),
                 self.host.clone(),
                 crate::Defaults {
@@ -1807,6 +1810,7 @@ pub(crate) mod tests {
             waits.place.name = name.into();
             waits.place.stream.name = "work".into();
             waits.stages[0].state = StageState::EndedShort;
+            let waits = crate::tests::seeded(&world.drive, waits);
             world.store.put(&waits.place.id.clone(), waits);
         }
         world.telemetry.clear();

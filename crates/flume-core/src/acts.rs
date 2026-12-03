@@ -131,6 +131,21 @@ impl Engine {
         Ok(())
     }
 
+    /// Why the place's live agent may not be ended: it is not quiet and
+    /// the act is not forced; none where it may, or no agent is live
+    /// (31, 109).
+    fn not_quiet(&self, id: &PlaceId, force: bool) -> Option<String> {
+        let read = self.store.read(id)?;
+        let (_, start) = live_at(&read.state, None)?;
+        let reading = self.read_agent(id, start);
+        (reading.state != AgentState::Stopped && !reading.quiet() && !force).then(|| {
+            format!(
+                "the agent {} is not quiet; ask again forced to end it",
+                start.identity
+            )
+        })
+    }
+
     /// Why a retry leaves the place's agent be: it is live, and the stage
     /// it runs started or began under it, a stage read never begun whose
     /// agent said so since among them, so ending it would end a working
@@ -693,6 +708,16 @@ impl Engine {
             };
         };
         if read.state.phase == Phase::Live {
+            // A drop or a done refused before it acts commits nothing; one
+            // it takes commits its end before its agent ends, and one the
+            // store refuses ends no agent (a-drop-or-a-done-makes-the-work-over,
+            // an-act-is-done-only-after-its-event-is-committed).
+            if let Some(reason) = self.not_quiet(place, force) {
+                return Answer::refused(reason);
+            }
+            if let Err(why) = self.commit_end(&read.state, over.word(), None) {
+                return Answer::refused(why);
+            }
             if let Err(reason) = self.end_agent(place, force) {
                 return Answer::refused(reason);
             }

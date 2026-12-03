@@ -230,6 +230,32 @@ pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
     Some(facts)
 }
 
+/// `PlaceLaunched` of a place, as its joined held state gives its launch,
+/// its lease none; none for a state with no trace
+/// (each-leased-event-names-its-lease-and-each-act-runs-once).
+pub fn launched_of(held: &HeldState) -> Option<Event> {
+    facts_of_held(held).map(|facts| facts.launched_event())
+}
+
+/// `PlaceEnded` of a place, as its joined held state names it, with the
+/// word `word`, `landed`, `dropped`, `done` or `refused`, the commit that
+/// landed, and when flume read or took the end, its lease none; none for a
+/// state with no trace.
+pub fn ended_of(
+    held: &HeldState,
+    word: &str,
+    commit: Option<&Revision>,
+    at: Seconds,
+) -> Option<Event> {
+    let mut facts = facts_of_held(held)?;
+    facts.ended = Some(EndedFacts {
+        word: word.to_string(),
+        commit: commit.map(|commit| commit.0.clone()),
+        at: rfc3339_of(at),
+    });
+    facts.ended_event()
+}
+
 /// Each of `items` once by its key, the first of each, in order of the
 /// keys, as the store keeps a place's questions and its ends.
 fn by_key<T>(items: Vec<T>, key: impl Fn(&T) -> &String) -> Vec<T> {
@@ -419,16 +445,17 @@ pub struct Kept {
 }
 
 impl crate::Engine {
-    /// Brings flume's store of a drive into line with the held state: every
-    /// place's held state read through the store seam, those of the
-    /// drive's store read for it, the store's places read, and the events
-    /// of each place's stages, questions and ends between them committed,
-    /// one commit for each place, in order of its id. A place whose commit the store refuses holds back no other: the
+    /// Brings flume's store, the engine's drive, into line with the held
+    /// state: every place's held state read joined through the store seam,
+    /// those of the drive's store read for it, the store's places read,
+    /// and the events of each place's stages, questions and ends between
+    /// them committed, one commit for each place, in order of its id. A place whose commit the store refuses holds back no other: the
     /// run goes on past it, and the next run commits what this one did
     /// not. It answers each commit made and each refusal, or why the store
     /// cannot be read
     /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
-    pub fn keep_drive(&self, drive: &dyn DriveStore) -> Result<Kept, String> {
+    pub fn keep_drive(&self) -> Result<Kept, String> {
+        let drive = &*self.drive;
         let read = self.store.read_every();
         let held = held_places(
             read.iter()

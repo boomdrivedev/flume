@@ -96,6 +96,64 @@ fn a_removed_place_leaves_nothing_in_the_state_directory() {
     );
 }
 
+#[test]
+fn a_written_document_holds_no_launch_or_end() {
+    // A landed place's held state, written through the profile: its file
+    // holds none of the facts flume's store holds of its launch and its
+    // end, and holds the rest of the place.
+    let harness = Harness::new();
+    let id = PlaceId::new("/repository/places/fix--landed");
+    let mut held = sample_held(&id, "/repository");
+    held.place.address = Some("madswan/atlas".into());
+    held.trace = Some(TraceHeld {
+        trace: "0af7651916cd43dd8448eb211c80319c".into(),
+        span: "b7ad6b7169203331".into(),
+        from: 1_764_494_100,
+        ended: None,
+    });
+    held.phase = Phase::Over {
+        over: Over::Landed {
+            commit: Revision::new("3213e81e"),
+        },
+        kept: None,
+    };
+    let Written::Written { .. } = harness.seam.write(&id, None, Some(&held)) else {
+        panic!("the first write was refused");
+    };
+    let file = harness
+        .seam
+        .places()
+        .join("repository%places%fix--landed.json");
+    let text = std::fs::read_to_string(&file).expect("the place's file");
+    let document: serde_json::Value = serde_json::from_str(&text).expect("the file is JSON");
+    let state = &document["state"];
+    for gone in [
+        "/place/name",
+        "/place/branch",
+        "/place/base",
+        "/place/address",
+        "/trace/from",
+        "/phase/over/over",
+    ] {
+        assert!(state.pointer(gone).is_none(), "{gone} in {text}");
+    }
+    for word in ["fix/one", "madswan/atlas", "3213e81e"] {
+        assert!(!text.contains(word), "{word} in {text}");
+    }
+    for kept in [
+        "/phase/over",
+        "/stages/0/name",
+        "/ends",
+        "/submission",
+        "/place/settings",
+        "/trace/trace",
+    ] {
+        assert!(state.pointer(kept).is_some(), "{kept} not in {text}");
+    }
+    let read = harness.seam.read(&id).expect("the place reads");
+    assert_eq!(document_of(&read.state), document_of(&held));
+}
+
 /// The variables a child process of this test binary is handed.
 const CHILD_ROOT: &str = "FLUME_TEST_STORE_ROOT";
 const CHILD_AT: &str = "FLUME_TEST_STORE_AT";
@@ -187,6 +245,7 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
             world.resolver.clone(),
             world.terminal.clone(),
             store,
+            world.drive.clone(),
             world.history.clone(),
             world.host.clone(),
             world.defaults.clone(),
@@ -250,6 +309,7 @@ fn the_hosts_deliveries_are_seen_by_another_process() {
             world.resolver.clone(),
             world.terminal.clone(),
             store,
+            world.drive.clone(),
             world.history.clone(),
             world.host.clone(),
             world.defaults.clone(),

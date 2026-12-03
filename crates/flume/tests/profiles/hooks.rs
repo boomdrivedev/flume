@@ -106,6 +106,7 @@ impl Host {
             self.world.resolver.clone(),
             self.printed.clone(),
             self.store.clone(),
+            self.world.drive.clone(),
             self.world.history.clone(),
             self.world.host.clone(),
             Defaults {
@@ -1648,7 +1649,7 @@ fn delivering() -> (
         stage: Some("work".into()),
         ..Default::default()
     };
-    world.store.put(&id, held);
+    world.seed(&id, held);
     (world, id, hook)
 }
 

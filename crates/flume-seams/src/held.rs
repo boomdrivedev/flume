@@ -1584,6 +1584,83 @@ impl PlaceRecord {
     }
 }
 
+/// The paths of a held state that flume's store holds and its document
+/// does not: the place's name, branch, base and repository, the spelling
+/// of its kind's identity, and its launch's time. Each read of the place
+/// joins them from the store's launch of it
+/// (each-event-of-a-place-holds-its-own-facts).
+const IN_THE_LAUNCH: [&[&str]; 6] = [
+    &["place", "name"],
+    &["place", "branch"],
+    &["place", "base"],
+    &["place", "address"],
+    &["place", "kind_from", "identity", "spelled"],
+    &["trace", "from"],
+];
+
+/// The words of a phase that hold why the place's work is over, which the
+/// store's end of the place holds and the document does not.
+const ENDED_PHASES: [&str; 3] = ["over", "gone", "tidied"];
+
+/// A held state's document as it is kept: its JSON without the facts that
+/// flume's store holds, each of [`IN_THE_LAUNCH`] and the `over` of a phase
+/// that is over, gone or tidied. No fact lives in both
+/// (each-event-of-a-place-holds-its-own-facts).
+pub fn document_of(state: &HeldState) -> serde_json::Value {
+    let mut document = serde_json::to_value(state).expect("a held state writes as JSON");
+    for path in IN_THE_LAUNCH {
+        let (last, parents) = path.split_last().expect("a path names a field");
+        let parent = parents
+            .iter()
+            .try_fold(&mut document, |at, name| at.get_mut(*name));
+        if let Some(serde_json::Value::Object(fields)) = parent {
+            fields.remove(*last);
+        }
+    }
+    for word in ENDED_PHASES {
+        if let Some(serde_json::Value::Object(fields)) = document
+            .get_mut("phase")
+            .and_then(|phase| phase.get_mut(word))
+        {
+            fields.remove("over");
+        }
+    }
+    document
+}
+
+/// A held state read from its document, a blank in each path the document
+/// lacks of those [`document_of`] takes out: an empty name, branch, base
+/// and spelling, no repository, a launch at time 0, and a work over as
+/// dropped. Each read of the place fills the blanks from flume's store; or
+/// why the document cannot be read.
+pub fn read_document(mut document: serde_json::Value) -> Result<HeldState, String> {
+    let blank = |path: &[&str]| match *path.last().expect("a path names a field") {
+        "address" => None,
+        "from" => Some(serde_json::json!(0)),
+        _ => Some(serde_json::json!("")),
+    };
+    for path in IN_THE_LAUNCH {
+        let (last, parents) = path.split_last().expect("a path names a field");
+        let parent = parents
+            .iter()
+            .try_fold(&mut document, |at, name| at.get_mut(*name));
+        if let (Some(serde_json::Value::Object(fields)), Some(blank)) = (parent, blank(path)) {
+            fields.entry(*last).or_insert(blank);
+        }
+    }
+    for word in ENDED_PHASES {
+        if let Some(serde_json::Value::Object(fields)) = document
+            .get_mut("phase")
+            .and_then(|phase| phase.get_mut(word))
+        {
+            fields
+                .entry("over")
+                .or_insert_with(|| serde_json::json!("dropped"));
+        }
+    }
+    serde_json::from_value(document).map_err(|error| format!("a held document: {error}"))
+}
+
 /// Where a place stands as a whole.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

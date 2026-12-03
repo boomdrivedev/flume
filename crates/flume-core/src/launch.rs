@@ -942,9 +942,7 @@ impl Engine {
         for (stage, program) in kind.stages.iter().zip(&programs) {
             self.pool_runs(&held.place.stream.name, &stage.name, program.as_deref())?;
         }
-        if self.create(&held).is_none() {
-            return Err(format!("the place {id} already stands"));
-        }
+        self.create(&held)?;
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
             return self.open_base_place(&held, queue.as_ref());
         }
@@ -960,8 +958,7 @@ impl Engine {
             }
         };
         if let Some(reason) = refused {
-            self.remove_held(&id);
-            return Err(reason);
+            return Err(self.refuse_launch(&id, reason));
         }
         let place_ref = held.place.place_ref();
         let readiness = place_seam.ready(&place_ref, &base_revision);
