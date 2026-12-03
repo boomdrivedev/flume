@@ -419,14 +419,17 @@ impl Live {
     /// identity and secret among it, which the agent's environment carries
     /// to its hooks (30).
     pub fn live_start(&self, place: &str) -> StartHeld {
-        let held = self
+        let document = self
             .store()
             .read(&PlaceId::new(place))
-            .unwrap_or_else(|| panic!("no held state of {place}"))
-            .state;
-        held.stages
+            .unwrap_or_else(|| panic!("no held document of {place}"))
+            .document;
+        let document = serde_json::to_value(document).expect("the document as JSON");
+        document["stages"]
+            .as_array()
             .into_iter()
-            .filter_map(|stage| stage.start)
+            .flatten()
+            .filter_map(|stage| serde_json::from_value::<StartHeld>(stage["start"].clone()).ok())
             .find(|start| start.live)
             .unwrap_or_else(|| panic!("no live start in {place}"))
     }
