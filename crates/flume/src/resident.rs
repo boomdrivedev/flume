@@ -1514,7 +1514,7 @@ mod tests {
             // The lead waits; no change moves and no read is asked.
             let mut answered = keeps.follow_moves().await.expect("a wait on the moves");
             let (_changed, changes) = watch::channel(0u64);
-            let (_asks, asked) = mpsc::unbounded_channel();
+            let (asks, asked) = mpsc::unbounded_channel();
             let stop = kit.tasks().token().child_token();
             let keeps = Arc::new(keeps);
             let leading = {
@@ -1522,6 +1522,15 @@ mod tests {
                 let stop = stop.clone();
                 tokio::spawn(async move { lead(&*keeps, changes, asked, stop, say).await })
             };
+            // The lead's run at its start ends before the move is made: a
+            // read's answer comes only after it, and a read does no move.
+            // So only the wait on the moves can answer the move.
+            let (reply, read_back) = oneshot::channel();
+            asks.send(reply).expect("the lead takes a read");
+            read_back
+                .await
+                .expect("the lead answers the read")
+                .expect("the store's document");
             // A member's drop, committed to the open store as its sync
             // would bring it, with no settle asked.
             let held = read(drive.clone(), place.clone()).await;
