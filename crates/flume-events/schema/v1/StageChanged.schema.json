@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "A stage of a place, by its index and name: its state in status's words, how many times it started, and since when it stands so.",
-  "x-permission": "fw.host.report",
+  "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
   "required": ["place", "lease", "index", "name", "state", "starts", "since"],

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "A launch as planning gives it: its id, the lease's number and its expiry, the repository, the kind's identity, the place's name, the brief, the base, the stream, the priority, the intent and whether its submission is held.",
-  "x-permission": "fw.launch.offer",
+  "x-permission": "boomdrive.launch.offer",
   "type": "object",
   "additionalProperties": false,
   "required": [
