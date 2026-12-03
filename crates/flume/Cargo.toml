@@ -48,13 +48,10 @@ flume-events = { path = "../flume-events" }
 # tables and materializers are built with
 # (the-shared-framework-is-livestore-and-effect).
 livestore.workspace = true
-livestore-sync.workspace = true
 livestore-schema.workspace = true
 # The machine's name, which an attach gives the cloud and telemetry gives as
 # `host.name`, through nix's own gethostname.
 nix = { version = "0.31", features = ["hostname"] }
-futures.workspace = true
-getrandom.workspace = true
 
 [features]
 # The profiles' tests against the tools the tree pins, the check-tools

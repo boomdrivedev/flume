@@ -54,11 +54,8 @@ weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "4ab932dba
 # afterthought's livestore-contrib at fc59cee, so that weir-resident's
 # store and flume's are one crate: no crate of it is on crates.io, so each
 # is taken by that revision (the-shared-framework-is-livestore-and-effect).
-# livestore-sync-cf is the sync weir-resident's opening names.
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
-livestore-sync = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
-livestore-sync-cf = { git = "https://github.com/afterthought/livestore-contrib", rev = "fc59ceea48433714d97ba23bd27273d40aac11a2" }
 # JSON Schema of draft 2020-12, at weir's version, with no feature that
 # resolves a `$ref` by fetching it: an event is checked with its version's
 # files alone.
@@ -78,12 +75,6 @@ tokio = { version = "1", features = [
   "signal",
 ] }
 tokio-util = { version = "0.7", features = ["rt"] }
-# The streams of LiveStore's store, at the version LiveStore's Rust client
-# takes: the drive store's profile reads its sync states with it.
-futures = "0.3"
-# The host's source of random bytes, at the version the lock already
-# holds: a drive store's client id is made with it.
-getrandom = "0.3"
 # The key sluice names its host's socket by, the SHA-1 of its state
 # folder's path (record 0082).
 sha1 = "0.10"
