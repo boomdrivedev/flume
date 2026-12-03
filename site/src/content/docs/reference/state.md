@@ -117,7 +117,14 @@ event of its own, which names the question by its `id` and repeats none
 of its words. `QuestionMovesChanged` holds the moves it takes from then
 on. `QuestionHeld` holds a hold on the wait: its `words` and `by`, the
 member whose move held it or the recipient that `flume hold --waiting`
-acted as. `QuestionAnswered` holds the answer flume took.
+acted as. `QuestionHoldEnded` holds when that hold stood no more: its
+lapse, when its bound passed, or the run that read an act end it, as a
+retry does. So whether a hold stands is a fact of the store, and the
+question keeps the hold's words. `QuestionWordsChanged` holds a wait's
+new words while the place still waits on the same move, as a readiness
+retried that fails again at another step. `QuestionAnswered` holds the
+answer flume took. flume refuses a hold on the waiting move whose words
+hold more than 8,000 characters.
 
 A stop-short the place waits on takes all four moves. A decision takes
 `answer`, `hold` and `drop` while the place waits on it, and `answer`
@@ -136,15 +143,20 @@ runs: an `answer` as `flume retry --answers` for a stop-short or as
 `flume retry`, a `hold` as `flume hold --waiting`, and a `drop` as
 `flume drop`. The act claims the move in its own write of the place's
 document, `done_moves`, before it changes anything else, and only while
-the question takes the move as that write reads it. Then flume host
+the question takes the move as that write reads it. The act's first
+write that changes the place takes the claimed move. Then flume host
 brings the move's place into line, and answers the move once,
 `MoveAnswered`: `done`, `words`, the host's id for the store's drive, as
 the attachment of the account that holds the drive names it, and `at`.
-The claim decides the answer. A move the act claimed is done, and where
-the act refused after its claim, its words say so and stay with the
-claim, so a move is answered alike after a restart. A move the act did
-not claim is not done, with the reason. A claim goes once the store
-holds its move's answer. A tidy keeps the document of a place that
+The claim decides the answer. A move the act took is done, and where
+the act refused after it took the move, its words say so and stay with
+the claim, so a move is answered alike after a restart. A claim that the
+act never took changed nothing: it goes, and the move is not done, with
+the act's words, as an answer that the terminal does not hand to the
+agent kept open for it. A move the act did not claim is not done, with
+the reason. A claim goes once the store holds its move's answer. A move
+of a place the store does not hold is the store's error, and flume host
+says it once while it stands. A tidy keeps the document of a place that
 holds one, as it keeps one for its pending ends. The tables `questions`
 and `moves` hold them.
 
