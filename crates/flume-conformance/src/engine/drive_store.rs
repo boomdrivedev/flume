@@ -8,6 +8,8 @@
 //! flume-host-brings-flumes-store-into-line-with-the-held-state,
 //! a-place-is-named-in-flumes-store-by-its-trace).
 
+use super::caller_waits::stall_and_settle;
+use super::settling::{fix_begun, write_change};
 use super::world::{kind, launch, launched, refused, stage, World, CALLER, REPOSITORY};
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::drive::{self, held_places};
@@ -62,6 +64,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "drive store: a stop-short needing an answer is a question, then holds the answer and who gave it",
             cites: &["42", "43"],
             run: a_stop_short_asked_and_answered,
+        },
+        Scenario {
+            name: "drive store: a stop-short needing an answer is asked once, taking answer, retry, hold and drop, and nothing else is committed",
+            cites: &["42", "56", "130"],
+            run: a_question_asked,
+        },
+        Scenario {
+            name: "drive store: a lost code stage retried by flume retry has its wait's question asked again under its id with no move",
+            cites: &["45", "49", "130"],
+            run: a_wait_that_moved_on,
+        },
+        Scenario {
+            name: "drive store: a lost code stage is one question keyed by its wait with the words lost, and its stall asks none of its own",
+            cites: &["45", "130"],
+            run: a_lost_agent_and_its_stall,
+        },
+        Scenario {
+            name: "drive store: a code stage held at the launch with words is a question with the line's word and the hold's words",
+            cites: &["47", "130"],
+            run: a_holds_words,
         },
         Scenario {
             name: "drive store: a statechart decision is a question by its id, then holds its answer",
@@ -274,6 +296,15 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
         .iter()
         .filter_map(|end| drive::stop_short_question(&end.end))
         .collect();
+    // The move the place waits on is its own question where it is neither
+    // a stop-short's waiting on its answer nor a decision's.
+    let wait = status.waiting_on.as_ref().filter(|on| match on.why {
+        Waits::Answer => !questions
+            .iter()
+            .any(|question| question.answer.is_none() && question.stage == on.stage),
+        Waits::Decision => false,
+        _ => true,
+    });
     if let Some(chart) = &status.statechart {
         let answers: Vec<AnswerGiven> = chart
             .answers
@@ -292,15 +323,31 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
             &applied,
         ));
     }
+    questions.extend(wait.and_then(|on| {
+        let mut question = drive::wait_question(on)?;
+        question.moves = drive::moves_now(true, false, Some(on));
+        Some(question)
+    }));
     facts.questions = drive::by_key(questions, |question| &question.key);
     Some(facts)
 }
 
 /// The facts of a place that status and the store hold alike: every fact
-/// but its times and its runs' ids, which status does not give
+/// but its times, its runs' ids, and its questions' ids and moves, which
+/// status does not give; and no question of a wait that moved on, which
+/// the store keeps with no move and status, which gives the move the place
+/// waits on now, does not
 /// (a-place-is-named-in-flumes-store-by-its-trace).
 pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     let mut facts = facts.clone();
+    facts
+        .questions
+        .retain(|question| !(question.key.starts_with("wait/") && question.moves.is_empty()));
+    for question in &mut facts.questions {
+        question.id.clear();
+        question.asked_at.clear();
+        question.moves.clear();
+    }
     facts.launch.launched_at.clear();
     if let Some(ended) = &mut facts.ended {
         ended.ended_at.clear();
@@ -1578,4 +1625,154 @@ fn two_settles_of_one_end(_: &()) -> Outcome {
         "the deliveries the held state records"
     );
     kept_and_agreeing(&world, "once both settled")
+}
+
+/// The questions the store holds of its one place, each by its key, with
+/// its id and its moves.
+fn questions(world: &World) -> Result<Vec<(String, String, Vec<String>)>, String> {
+    Ok(one_place(&world.drive)?
+        .questions
+        .into_iter()
+        .map(|question| (question.key, question.id, question.moves))
+        .collect())
+}
+
+fn words(moves: &[&str]) -> Vec<String> {
+    moves.iter().map(|word| (*word).to_string()).collect()
+}
+
+fn a_question_asked(_: &()) -> Outcome {
+    let world = World::new();
+    fix_asking(&world, "one")?;
+    let committed = keep(&world)?;
+    ensure_eq!(
+        names(&committed),
+        vec!["v1.QuestionAsked"],
+        "the events the lead committed once code stopped short"
+    );
+    ensure_eq!(
+        questions(&world)?
+            .into_iter()
+            .map(|(key, _, moves)| (key, moves))
+            .collect::<Vec<_>>(),
+        vec![(
+            asking_key().to_string(),
+            words(&["answer", "retry", "hold", "drop"])
+        )],
+        "the question and the moves it takes"
+    );
+    kept_and_agreeing(&world, "once code stopped short")
+}
+
+/// The fix `name` begun, its code stage's agent lost, settled: its wait's
+/// key.
+fn fix_lost(world: &World, name: &str) -> Result<(PlaceId, String), String> {
+    let id = fix_begun(world, name)?;
+    world
+        .terminal
+        .kill(&World::identity("fix", name, "code", 1));
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Lost),
+        "the code stage"
+    );
+    let waiting = world
+        .status(&id)?
+        .waiting_on
+        .ok_or("the place waits on nobody")?;
+    let since = waiting.since.ok_or("the wait has no since")?;
+    Ok((id, format!("wait/lost/code/{since}")))
+}
+
+fn a_wait_that_moved_on(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, key) = fix_lost(&world, "one")?;
+    kept_and_agreeing(&world, "once code was lost")?;
+    let asked = questions(&world)?;
+    ensure_eq!(asked.len(), 1, "the store's questions");
+    let (_, question, moves) = asked[0].clone();
+    ensure_eq!(
+        moves,
+        words(&["retry", "hold", "drop"]),
+        "the lost wait's moves"
+    );
+    let retried = world
+        .engine
+        .retry(&id, Retry::Stage("code".into()), None, false);
+    ensure!(retried.refusal().is_none(), "the retry: {retried:?}");
+    let committed = keep(&world)?;
+    ensure_eq!(
+        names(&committed),
+        vec!["v1.QuestionAsked"],
+        "the events the lead committed once code started again"
+    );
+    ensure_eq!(
+        questions(&world)?,
+        vec![(key, question, vec![])],
+        "the wait's question, asked again under its id with no move"
+    );
+    kept_and_agreeing(&world, "once code started again")
+}
+
+fn a_lost_agent_and_its_stall(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, key) = fix_lost(&world, "one")?;
+    kept_and_agreeing(&world, "once code was lost")?;
+    let words_of = |world: &World| -> Result<Vec<(String, Option<String>)>, String> {
+        Ok(one_place(&world.drive)?
+            .questions
+            .into_iter()
+            .map(|question| (question.key, question.words))
+            .collect())
+    };
+    ensure_eq!(
+        words_of(&world)?,
+        vec![(key.clone(), Some("lost".to_string()))],
+        "the store's one question once code was lost"
+    );
+    stall_and_settle(&world, &id);
+    ensure!(world.status(&id)?.stalled, "the place did not stall");
+    kept_and_agreeing(&world, "once the place stalled")?;
+    ensure_eq!(
+        words_of(&world)?,
+        vec![(key, Some("lost".to_string()))],
+        "the store's one question once the place stalled"
+    );
+    Ok(())
+}
+
+fn a_holds_words(_: &()) -> Outcome {
+    let world = World::new();
+    let mut launch = launch("change", "plan", Some("plan it"));
+    launch.hold = vec!["code".into()];
+    launch
+        .hold_words
+        .insert("code".into(), "waiting on the schema card".into());
+    launched(&world.engine.launch(&launch))?;
+    let id = World::id("change", "plan");
+    world.settle(&id);
+    write_change(&world, "plan");
+    world.settle(&id);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::OnHold),
+        "code at construct's delivery"
+    );
+    kept_and_agreeing(&world, "once code was held")?;
+    let held = one_place(&world.drive)?
+        .questions
+        .into_iter()
+        .find(|question| question.key.starts_with("wait/on_hold/code/"))
+        .ok_or("the store holds no question of code's hold")?;
+    ensure_eq!(
+        (held.words.as_deref(), held.moves),
+        (
+            Some("held: waiting on the schema card"),
+            words(&["retry", "drop"])
+        ),
+        "the hold's question"
+    );
+    Ok(())
 }
