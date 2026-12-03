@@ -54,7 +54,9 @@ impl DriveStoreHarness for Harness {
     fn open_again(&self) {
         let mut held = self.drive.lock().expect("the store");
         let drive = held.take().expect("the store is open");
-        self.runtime.block_on(drive.open_store().shut());
+        self.runtime
+            .block_on(drive.open_store().shut())
+            .expect("the store shuts with its locks let go");
         drop(drive);
         let again = self
             .runtime
@@ -156,7 +158,11 @@ fn a_drives_store_is_a_folder_with_no_backend() {
         assert!(files.contains(&CLIENT_ID.to_string()), "{files:?}");
         // No backend: nothing of the store is anywhere but its folder, and
         // the event it took is in its event log.
-        drive.open_store().shut().await;
+        drive
+            .open_store()
+            .shut()
+            .await
+            .expect("the store shuts with its locks let go");
         let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
         assert!(
             memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
@@ -186,7 +192,11 @@ fn a_store_opened_again_keeps_its_places_and_its_client_id() {
             .await;
         assert_eq!(before, vec![place]);
         let client = drive.open_store().client_id().to_string();
-        drive.open_store().shut().await;
+        drive
+            .open_store()
+            .shut()
+            .await
+            .expect("the store shuts with its locks let go");
         let again = Arc::new(
             drive_store(kit.state(), kit.tasks())
                 .await

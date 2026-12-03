@@ -6,7 +6,7 @@ The person ruled that flume's store is the truth, and that a new pattern starts 
 
 ## What Changes
 
-- flume host opens flume's store through weir-resident's skeleton, at weir's revision `434304cb`, with LiveStore's Rust crates at weir's source and revision. flume's own opening of the store, its leader lock, its client id, its task that owns the store, its wait on a commit and its end all leave flume. The race between the store's lock and LiveStore's databases leaves with them. The store's tables and reads stay.
+- flume host opens flume's store through weir-resident's skeleton, at weir's revision `4ab932db`, with LiveStore's Rust crates at weir's source and revision. flume's own opening of the store, its leader lock, its client id, its task that owns the store, its wait on a commit and its end all leave flume. The race between the store's lock and LiveStore's databases leaves with them. The store's tables and reads stay.
 - flume host builds its runtime and tracks its tasks through weir-resident: one `Tasks`, its core's calls on the bounded blocking pool.
 - flume host's lead of the store stays as it is: at its start, after each settle, at each event in flume's state folder, and before it answers a read. No command commits to the store.
 - Each command that builds flume's core reaches flume host on its socket first. **BREAKING**: a command that finds no flume host refuses before it acts, naming the socket and the host's service manager, as `flume status` does. A hook refuses the same way, acts on nothing, and still exits 0.
@@ -29,7 +29,7 @@ None.
 
 ## Impact
 
-- `Cargo.toml`, `Cargo.lock`, `crates/flume/Cargo.toml` and `nix/packages/git-crates.nix`: weir's crates at `434304cb`, `weir-resident` new, with its `kit` feature for the tests alone, and LiveStore's crates at `afterthought/livestore-contrib` `fc59ceea`.
+- `Cargo.toml`, `Cargo.lock`, `crates/flume/Cargo.toml` and `nix/packages/git-crates.nix`: weir's crates at `4ab932db`, `weir-resident` new, with its `kit` feature for the tests alone, and LiveStore's crates at `afterthought/livestore-contrib` `fc59ceea`.
 - `crates/flume/src/profiles/drive/livestore.rs` over weir-resident's open store, and `profiles::drive_store`.
 - `crates/flume/src/resident.rs`, `crates/flume/src/served.rs` and `crates/flume/src/commands/mod.rs`.
 - The tests under `crates/flume/tests/`, and `crates/flume/tests/common/resident.rs`, which keeps only the merge queue's resident.
