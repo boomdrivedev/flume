@@ -1244,6 +1244,7 @@ fn launch_of(args: &LaunchArgs, env: &Env<'_>, given: Option<&Path>) -> Result<L
         from_place: env(PLACE)
             .filter(|place| !place.is_empty())
             .map(PlaceId::new),
+        drive: None,
     })
 }
 

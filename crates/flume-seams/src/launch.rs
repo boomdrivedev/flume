@@ -55,4 +55,10 @@ pub struct Launch {
     /// naming no recipient reports to the run's address (7, 132, 214).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_place: Option<crate::PlaceId>,
+    /// The drive the launch names, by its id; none where the caller names
+    /// none. The place takes it where an attachment of the host names it,
+    /// and the drive `local` otherwise
+    /// (a-places-drive-is-the-one-its-launch-names).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<String>,
 }

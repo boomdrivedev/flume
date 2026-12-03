@@ -132,6 +132,7 @@ fn the_fake_merge_queue_holds_a_landing_the_forge_refused() {
         location: "/places/fix--x".into(),
         branch: "fix/x".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     let base = git.branch_head(&place.repository, "main").expect("main");
     git.set_branch(&place.repository, &place.branch, &base);

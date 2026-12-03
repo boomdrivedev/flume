@@ -1339,6 +1339,7 @@ mod tests {
             location: at,
             branch: "fix/one".into(),
             base: "main".into(),
+            drive: "local".into(),
         }
     }
 
@@ -1689,6 +1690,7 @@ mod tests {
             location: location.clone(),
             branch: "fix/one".into(),
             base: "main".into(),
+            drive: "local".into(),
         };
         assert_eq!(
             seam.inbox(&place),
@@ -1739,6 +1741,7 @@ mod tests {
             location: dir.to_string_lossy().into_owned(),
             branch: "fix/one".into(),
             base: "main".into(),
+            drive: "local".into(),
         };
         let Inbox::CouldNotRead { reason } = seam.inbox(&place) else {
             panic!("an inbox read with no sluice host and no sluice");

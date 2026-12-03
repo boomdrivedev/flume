@@ -319,6 +319,7 @@ fn held() -> HeldState {
             fixes_as: None,
             token: None,
             checkouts: Vec::new(),
+            drive: "drv-a".into(),
         },
         phase: Phase::Over {
             over: Over::Landed {
@@ -755,6 +756,32 @@ fn ends() -> Vec<EndHeld> {
     ]
 }
 
+/// A place's drive: a held state of an attached drive keeps it in its
+/// place's document and reads it back; one of `local` writes no drive,
+/// and a document that names none, as each one written before drives,
+/// reads as `local` (a-places-drive-is-the-one-its-launch-names).
+#[test]
+fn a_places_drive() {
+    let attached = held();
+    let json = serde_json::to_value(&attached).expect("a held state as JSON");
+    assert_eq!(json["place"]["drive"], "drv-a", "{json}");
+    round_trips(attached.clone());
+
+    let mut local = attached;
+    local.place.drive = LOCAL_DRIVE.into();
+    let mut json = serde_json::to_value(&local).expect("a held state as JSON");
+    assert!(json["place"].get("drive").is_none(), "{json}");
+    round_trips(local.clone());
+
+    json["place"]
+        .as_object_mut()
+        .expect("a place")
+        .remove("drive");
+    let read: HeldState = serde_json::from_value(json).expect("a document that names no drive");
+    assert_eq!(read.place.drive, "local");
+    assert_eq!(read.place.place_ref().drive, "local");
+}
+
 #[test]
 fn a_launch() {
     round_trips(Launch {
@@ -776,7 +803,12 @@ fn a_launch() {
         stream: Some("work".into()),
         intent: Some("the-surfaces".into()),
         from_place: Some(PlaceId::new("/r/places/turn--east-ops")),
+        drive: Some("drv-a".into()),
     });
+    // A launch that names no drive writes none, and reads back with none
+    // (a-places-drive-is-the-one-its-launch-names).
+    let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
+    assert!(json.get("drive").is_none(), "{json}");
     // A role's run's launch reports to its address, written `role-run`
     // (7, 214).
     round_trips(RecipientsFrom::RoleRun);
@@ -2059,6 +2091,7 @@ fn checkouts_held_round_trip() {
             location: format!("{}/blueprints", state.place.location),
             branch: String::new(),
             base: "main".into(),
+            drive: "local".into(),
         }
     );
 }

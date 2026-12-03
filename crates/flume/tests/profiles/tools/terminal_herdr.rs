@@ -441,6 +441,7 @@ impl TestServer {
             location: location.to_string_lossy().into(),
             branch: format!("fix/{short}"),
             base: base.into(),
+            drive: "local".into(),
         }
     }
 

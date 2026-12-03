@@ -1496,6 +1496,16 @@ pub struct PlaceRecord {
     /// for every other place, and in a record written before (193, C.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checkouts: Vec<CheckoutHeld>,
+    /// The drive whose store holds the place's events, fixed at its
+    /// launch and never changed after it: the one its launch named where
+    /// an attachment of the host named it, else `local`, which the
+    /// document does not write and a document that names no drive reads
+    /// as (a-places-drive-is-the-one-its-launch-names).
+    #[serde(
+        default = "crate::local_drive",
+        skip_serializing_if = "crate::is_local_drive"
+    )]
+    pub drive: String,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its
@@ -1542,6 +1552,7 @@ impl CheckoutHeld {
             location: format!("{location}/{}", self.folder),
             branch: String::new(),
             base: self.base.clone(),
+            drive: crate::local_drive(),
         }
     }
 }
@@ -1588,6 +1599,7 @@ impl PlaceRecord {
             location: self.location.clone(),
             branch: self.branch.clone(),
             base: self.base.clone(),
+            drive: self.drive.clone(),
         }
     }
 

@@ -207,6 +207,7 @@ impl Harness {
             location: location.to_string_lossy().into(),
             branch: branch.into(),
             base: "main".into(),
+            drive: "local".into(),
         }
     }
 
@@ -702,6 +703,7 @@ fn a_base_places_branch_over_a_scratch_repository() {
         location: fix.to_string_lossy().into(),
         branch: "fix/a".into(),
         base: "train/a".into(),
+        drive: "local".into(),
     };
     let head = Revision::new(git(&fix, &["rev-parse", "HEAD"]));
     let Submitted::Submitted { .. } = harness.seam.submit(&fix_place, &from_worktree(&head)) else {
@@ -738,6 +740,7 @@ fn a_base_places_branch_over_a_scratch_repository() {
             .into(),
         branch: "train/a".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     let submission = match seam.submit(
         &base_place,
@@ -874,6 +877,7 @@ fn a_base_places_branch_forecast_over_a_scratch_repository() {
             location: location.to_string_lossy().into(),
             branch: name.into(),
             base: from.into(),
+            drive: "local".into(),
         };
         let head = Revision::new(git(&location, &["rev-parse", "HEAD"]));
         let Submitted::Submitted { .. } = harness.seam.submit(&place, &from_worktree(&head)) else {

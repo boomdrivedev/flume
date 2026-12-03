@@ -83,6 +83,21 @@ impl fmt::Display for PlaceId {
 /// A moment by the host's clock, in seconds.
 pub type Seconds = u64;
 
+/// The drive of a host that is not attached: its own, `local`
+/// (a-host-that-is-not-attached-serves-one-drive-named-local).
+pub const LOCAL_DRIVE: &str = "local";
+
+/// The drive `local`, which a place's document that names no drive reads
+/// as (a-places-drive-is-the-one-its-launch-names).
+pub fn local_drive() -> String {
+    LOCAL_DRIVE.to_string()
+}
+
+/// Whether `drive` is `local`, which a place's document does not write.
+pub fn is_local_drive(drive: &str) -> bool {
+    drive == LOCAL_DRIVE
+}
+
 /// A span of time as a person writes it, `<n>`, `<n>s`, `<n>m` or `<n>h`,
 /// `<n>` digits, in seconds: a launch's stall bound and an agent's time
 /// kept open for an answer are written so (130, 198). Any other form is

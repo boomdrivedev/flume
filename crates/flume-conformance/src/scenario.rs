@@ -203,6 +203,7 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
             fixes_as: None,
             token: None,
             checkouts: Vec::new(),
+            drive: "local".into(),
         },
         ends: vec![],
         role: None,

@@ -491,6 +491,7 @@ mod tests {
             fixes_as: None,
             token: None,
             checkouts: Vec::new(),
+            drive: "local".into(),
         }
     }
 

@@ -23,6 +23,7 @@ fn place_ref() -> PlaceRef {
         location: "/r/places/fix--one".into(),
         branch: "fix/one".into(),
         base: "main".into(),
+        drive: "local".into(),
     }
 }
 
@@ -1340,6 +1341,7 @@ fn a_submission_by_name_is_decided_in_the_record() {
         location: "/r/places/train--z".into(),
         branch: "train/z".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     queue.plan_submits(vec![Plan::Land]);
     let submission = submitted(queue.submit(

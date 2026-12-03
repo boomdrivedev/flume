@@ -82,6 +82,7 @@ fn made<H: PlaceHarness>(harness: &H, name: &str) -> Result<(PlaceRef, Revision)
         branch: format!("fix/{name}"),
         repository: repository.clone(),
         base,
+        drive: "local".into(),
     };
     let outcome = harness
         .seam()
@@ -201,6 +202,7 @@ fn checkout_at(location: &str, checkout: &Checkout) -> PlaceRef {
         location: format!("{location}/{}", checkout.folder),
         branch: String::new(),
         base: "main".into(),
+        drive: "local".into(),
     }
 }
 
@@ -391,6 +393,7 @@ fn make_refuses_an_existing_branch<H: PlaceHarness>(harness: &H) -> Outcome {
         location,
         branch: "fix/taken".into(),
         base: "main".into(),
+        drive: "local".into(),
     };
     ensure_eq!(harness.seam().read(&place), PlaceRead::Gone, "the location");
     Ok(())

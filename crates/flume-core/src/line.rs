@@ -403,6 +403,7 @@ mod tests {
             fixes_as: None,
             token: None,
             checkouts: Vec::new(),
+            drive: "local".into(),
         };
         serde_json::from_value(json!({
             "place": to_value(place).unwrap(),

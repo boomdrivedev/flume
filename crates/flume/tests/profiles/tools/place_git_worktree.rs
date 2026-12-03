@@ -119,6 +119,7 @@ fn readied(repository: &Repository, name: &str) -> (Readiness, String) {
             .expect("the place's location"),
         branch: format!("change/{name}"),
         base: "main".into(),
+        drive: "local".into(),
     };
     assert_eq!(
         profile.make(&place.repository, &launched, &place.branch, &place.location),

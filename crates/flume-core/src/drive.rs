@@ -11,9 +11,7 @@
 use flume_seams::*;
 use std::collections::BTreeMap;
 
-/// The drive of a host that is not attached: its own, `local`
-/// (a-host-that-is-not-attached-serves-one-drive-named-local).
-pub const LOCAL_DRIVE: &str = "local";
+pub use flume_seams::LOCAL_DRIVE;
 
 /// The name of flume's store, which a drive's store's id begins with
 /// (a-store-of-a-drive-is-named-by-its-store-and-its-drive).

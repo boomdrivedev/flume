@@ -47,6 +47,7 @@ fn made(seam: &dyn Place, repository: &Repository, name: &str) -> PlaceRef {
             .expect("the place's location"),
         branch: format!("fix/{name}"),
         base: "main".into(),
+        drive: "local".into(),
     };
     let outcome = seam.make(
         &place.repository,

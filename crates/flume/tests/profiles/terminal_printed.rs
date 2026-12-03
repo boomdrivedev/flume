@@ -47,6 +47,7 @@ impl TerminalHarness for Harness {
                 .into(),
             branch: "fix/one".into(),
             base: "main".into(),
+            drive: "local".into(),
         }
     }
 

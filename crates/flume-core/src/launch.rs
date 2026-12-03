@@ -884,6 +884,7 @@ impl Engine {
                 fixes_as,
                 token: Some(crate::deliveries::token(&self.host.secret())),
                 checkouts: checkouts.map(<[CheckoutHeld]>::to_vec).unwrap_or_default(),
+                drive: crate::drive::LOCAL_DRIVE.into(),
             },
             phase: Phase::Making {
                 by: self.host.command(),
