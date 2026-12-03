@@ -16,16 +16,35 @@ On a host that is not attached, every place SHALL go to one drive, the host's ow
 
 ### Requirement: flume host alone leads the store
 
-flume host SHALL be the one process of flume's that opens the store, through weir-resident's opening of a tool's store, and every other process SHALL reach it only through flume host's socket, by its `read` and `commit` asks (`each-tool-keeps-its-own-store-for-each-drive`, `reads-go-through-the-resident`, `a-tool-opens-its-store-for-a-drive-through-weir-resident`). flume SHALL read a place's launch and its end from the store, and the rest of the place from its held state.
+flume host SHALL be the one process of flume's that opens the store, through weir-resident's opening of a tool's store, and every other process SHALL reach it only through flume host's socket, by its `read` ask (`each-tool-keeps-its-own-store-for-each-drive`, `reads-go-through-the-resident`, `a-tool-opens-its-store-for-a-drive-through-weir-resident`). The held state SHALL stay the one record that flume reads.
 
 #### Scenario: No flume host
 
 - **WHEN** `flume store` is asked where nothing answers on flume host's socket
 - **THEN** it is refused, naming the socket, and no store's folder is made
 
+### Requirement: The store holds what the held state holds of each place
+
+After flume host brings it into line, the store SHALL hold, for each place of its drive, exactly the facts that the place's held state gives of it, and SHALL hold no place whose document is gone. A place's id SHALL be its trace's id alone, and the store SHALL hold nothing of a document that names no trace (`a-place-is-named-in-flumes-store-by-its-trace`).
+
+#### Scenario: A launch reaches the store
+
+- **WHEN** a place is launched over the fakes and the core brings the store into line
+- **THEN** the store holds the place under its trace's id, with its kind, branch, base, phase and each stage as the held state gives them
+
+#### Scenario: A removed place
+
+- **WHEN** a place's document is removed and the core brings the store into line
+- **THEN** the store commits `PlaceRemoved` for it, and no longer gives the place
+
+#### Scenario: A document from before traces
+
+- **WHEN** the core's unit test `a_place_is_named_by_its_trace_alone` reads a place's facts for the store from a document that names no trace, as only a document from before traces does
+- **THEN** it gives none, so the store holds nothing of the document, and the same document with a trace gives the place under its trace's id, wherever the document is kept
+
 ### Requirement: Each change is the events of what differs
 
-For each place that the store holds, flume host SHALL commit one event for each of the place's stages, questions and ends that differs from what the store holds. It SHALL commit no `PlaceLaunched` and no end of a place's work, and nothing for a place that the store does not hold. Where nothing differs, it SHALL commit nothing.
+flume host SHALL commit, for each place, the events that take what the store holds to what the held state holds: `PlaceLaunched` for a place the store lacks, and for a place it holds, one event for each fact that differs. Where nothing differs, it SHALL commit nothing.
 
 #### Scenario: One stage's change
 
@@ -41,11 +60,6 @@ For each place that the store holds, flume host SHALL commit one event for each 
 
 - **WHEN** a core built afresh over the same held state and the same store brings it into line
 - **THEN** it commits nothing
-
-#### Scenario: A place the store does not hold
-
-- **WHEN** the core's unit test `the_lead_makes_nothing_for_a_place_the_store_lacks` gives the lead a held place whose id the store holds no launch of
-- **THEN** the lead makes no event for it
 
 ### Requirement: A place's questions and their answers are kept
 
@@ -72,17 +86,17 @@ Each end that a place's held state records SHALL be in the store by its key, wit
 
 ### Requirement: A tidied place keeps its id as its document moves
 
-A place whose document moves to `<location>@<at>` when it is tidied SHALL stay one place of the store, under its id, with its end. While two documents name one id, the lead SHALL follow the one whose phase is furthest on. The store SHALL keep a place after its document goes.
+A place whose document moves to `<location>@<at>` when it is tidied SHALL stay one place of the store, under its id, its phase `tidied`. While two documents name one id, the store SHALL follow the one whose phase is furthest on.
 
 #### Scenario: Tidied with ends pending
 
 - **WHEN** a place whose end waits on a recipient is tidied, and the core brings the store into line
-- **THEN** the store holds the place once, under the same id, with its end
+- **THEN** the store holds the place once, under the same id, its phase `tidied`, and commits no `PlaceRemoved` for it
 
 #### Scenario: A location launched again
 
 - **WHEN** a place is tidied and removed, a second place is launched at its location, and the core brings the store into line
-- **THEN** the store gives the second place under a new id, and still gives the first with its end
+- **THEN** the store gives the second place under a new id, and the first is removed
 
 ### Requirement: flume host brings the store into line at each change it learns of
 
@@ -100,11 +114,11 @@ flume host SHALL bring the store into line once its store is open at its start, 
 
 ### Requirement: Status and the store agree for every place
 
-For every place whose document stands, status and the store SHALL give the same place by its id, with the same name, kind identity, repository, branch, base, why its work is over and its landed commit; the same stages in order, each with its state and starts; the same questions with their answers; and the same ends by key. Status SHALL give no place that the store lacks.
+For every place on the host, status and the store SHALL give the same place by its id, with the same name, kind, version and identity, repository, branch, base, whether it lands, stream, mark, phase, why its work is over and its commit; the same stages in order, each with its state and starts; the same questions with their answers; and the same ends by key. Neither SHALL give a place that the other lacks.
 
 #### Scenario: Through a place's life over the fakes
 
-- **WHEN** a fix is launched, its code stage starts, stops short, is answered, delivers, and its submission lands, over the fakes, the store brought into line after each step
+- **WHEN** a fix is launched, its code stage starts, stops short, is answered, delivers, and its submission lands and the place is tidied, over the fakes, the store brought into line after each step
 - **THEN** after each step, status's places read for the store equal the fake store's places
 
 #### Scenario: Through a fix's life on a real host
@@ -120,72 +134,3 @@ A run SHALL commit the events of each place on their own. Where the store refuse
 
 - **WHEN** two places are launched over the fakes, and the fake drive store refuses the commit of the first in order of their ids
 - **THEN** the run answers the refusal, naming the first place, and commits the second, which the store then holds
-
-### Requirement: A launch commits its place before it makes anything
-
-A launch SHALL commit `PlaceLaunched` before it writes the place's first document and before it makes the place's worktree. The event SHALL hold the place's id, its lease, name, kind identity, repository, branch, base and the launch's time. Where the store refuses the commit, flume SHALL refuse the launch with the store's words, and SHALL write and make nothing (`an-act-is-done-only-after-its-event-is-committed`, `a-launch-makes-one-place-whole-or-leaves-nothing`).
-
-#### Scenario: A launch
-
-- **WHEN** a place is launched over the fakes
-- **THEN** the fake drive store's log holds the commit of `PlaceLaunched` before the fake store's first write of the place and before the fake place's make
-
-#### Scenario: A launch the store refuses
-
-- **WHEN** a place is launched over the fakes while the fake drive store refuses every commit
-- **THEN** the launch is refused with the store's words, the fake store holds no document of the place, and the fake place made nothing
-
-### Requirement: A launch that makes no place ends refused
-
-A launch that committed its `PlaceLaunched` and then makes no place SHALL commit `PlaceEnded` with the word `refused` before it answers: where its first document finds the place already standing, and where the place seam cannot make its worktree.
-
-#### Scenario: A make that is refused
-
-- **WHEN** the fake place refuses the make of a launched place's worktree
-- **THEN** the store holds the place ended `refused`, the launch is refused naming why, and the fake store holds no document of the place
-
-### Requirement: A drop or a done commits its end before it acts
-
-A drop or a done of a live place SHALL commit `PlaceEnded` with its word before flume ends the place's agent. A drop or a done that flume refuses before it acts, as an agent not quiet and not forced, SHALL commit nothing. Where the store refuses the commit, flume SHALL end no agent and SHALL answer the store's words (`a-drop-or-a-done-makes-the-work-over`).
-
-#### Scenario: A drop
-
-- **WHEN** a live place is dropped over the fakes
-- **THEN** the fake drive store's log holds the commit of `PlaceEnded` `dropped` before the fake agent's close, and the store holds the place ended `dropped`
-
-#### Scenario: A drop of an agent that is not quiet
-
-- **WHEN** a live place whose agent is not quiet is dropped, unforced, over the fakes
-- **THEN** the drop is refused, and the fake drive store logs no commit of `PlaceEnded`
-
-### Requirement: A landing and a role's run commit their end when flume reads it
-
-Where flume reads that a live place's submission landed, it SHALL commit `PlaceEnded` `landed` with the landed commit before it writes the place over. Where flume reads that a role's run is done, it SHALL commit `PlaceEnded` `done` before it writes the run over. Where the store refuses the commit, the place SHALL stay live, and the next settle SHALL read it again (`a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself`, `flume-confirms-an-outcome-only-once-it-acted-on-it`).
-
-#### Scenario: A landing
-
-- **WHEN** a fix's submission lands over the fakes
-- **THEN** the store holds the place ended `landed` with the commit that landed, and status reads the place landed with that commit
-
-#### Scenario: A landing the store refuses
-
-- **WHEN** a fix's submission lands over the fakes while the fake drive store refuses every commit, and then a settle runs once the store takes commits again
-- **THEN** after the first settle the place is still live, and after the second the store holds it ended `landed`
-
-### Requirement: A repeated commit commits nothing
-
-The store SHALL hold each event of a place's launch or end against the places it holds before it commits it. A `PlaceLaunched` of a place it holds with the same facts, its time aside, or a `PlaceEnded` of a place ended with the same word and commit, SHALL commit nothing (`every-act-of-flume-is-safe-to-repeat`, `each-leased-event-names-its-lease-and-each-act-runs-once`).
-
-#### Scenario: A drop repeated
-
-- **WHEN** a live place is dropped over the fakes and the drop is repeated
-- **THEN** the fake drive store holds one `PlaceEnded` of the place
-
-### Requirement: A commit that contradicts the store is refused
-
-A `PlaceLaunched` that differs from the launch of a place the store holds, a `PlaceEnded` that differs from its end, and a `PlaceEnded` of a place the store does not hold SHALL be refused, naming the place, and the store SHALL commit nothing of that batch.
-
-#### Scenario: A done after a drop
-
-- **WHEN** the drive store scenario commits `PlaceEnded` `done` for a place that the store holds ended `dropped`
-- **THEN** the commit is refused, naming the place, and the store still gives the place ended `dropped`
