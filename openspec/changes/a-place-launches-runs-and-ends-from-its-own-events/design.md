@@ -56,7 +56,7 @@ Not taken: a guard in the commit ask alone. flume host's own settles commit thro
 
 ### 3. Every process reaches the store through one drive
 
-`DriveStore` gains `place(id)`, one place's facts or none. The core takes a drive: `Engine::new` takes it, and `Engine::with_drive` replaces it. Each command's core takes `served::SocketDrive`, which answers `places` by a `read` ask, `place` by a `read` ask that names the place, and `commit` by a `commit` ask. Its id is `flume_local`, the store of the host's one drive.
+`DriveStore` gains `place(id)`, one place's facts or none. The core takes a drive: `Engine::new` takes it, and `Engine::with_drive` replaces it. Each command's core takes `served::SocketDrive`, which answers `places` by a `read` ask of its `places`, `place` by a `read` ask that names the place, and `commit` by a `commit` ask. Neither read runs the lead, since the core reads every place at many sites, the launch, the pool's rooms, the inbox and the agents' hooks among them, and the join needs only the launch and the end, which the acts commit themselves. The lead runs at a change and at `flume store` alone. Its id is `flume_local`, the store of the host's one drive.
 
 flume host keeps its open store in one slot, `resident::Opened`, which `DriveLead` fills when the store opens and empties at its end. Each core that flume host builds, for its watch's settles, its status reads, its settle asks and its lead, takes the slot's store with `with_drive`, or `resident::Shut` while the store is not open, which refuses each read and commit with the words that the store is not open and why. `profiles::core` builds the socket's drive for every core, and flume host replaces it.
 
@@ -64,11 +64,11 @@ Not taken: flume host reaching its own socket. Its lead's run reads every place 
 
 ### 4. flume host's socket answers `commit`, and `read` names a place
 
-`served::Ask::Read` takes an optional `place`. With a place, flume host reads that place from the open store on `Tasks::core`, with no run of the lead, and answers `{"place": <facts>}`, or `{"place": null}` where the store does not hold it. Without one, it is answered as now.
+`served::Ask::Read` takes an optional `place` and a flag, `places`. With a place, flume host reads that place from the open store on `Tasks::core`, with no run of the lead, and answers `{"place": <facts>}`, or `{"place": null}` where the store does not hold it. With `places`, it reads every place from the open store on `Tasks::core`, with no run of the lead, and answers `{"places": [...]}`. With neither, it is answered as now: the lead's run, then the store's document, which `flume store` asks.
 
 `served::Ask::Commit { events }` takes the events written whole, `{"name", "args"}`, as `Event` reads them. flume host commits them through the open store on `Tasks::core` and answers `{"committed": <n>}`, or one `error` line with the store's words. It does not wait on the lead. `PROTOCOL` moves to 3, since an ask was added.
 
-The trait `Drives` gains `place` and `commit`, which `DriveLead` answers from the slot.
+The trait `Drives` gains `places`, `place` and `commit`, which `CoreReads` answers from the slot.
 
 ### 5. The document and the store split the place
 
@@ -107,7 +107,7 @@ The units of the socket's asks and of the LiveStore profile run through weir-res
 - [A request committed, then its act stopped by a crash, leaves the store's end ahead of the document.] → The document's phase stays live, so the place reads live. A repeat of the act commits nothing and acts.
 - [A launch committed and then stopped before its first document leaves a launched place with no document and no end.] → Nothing reads it as a place. The second change's machine reads it from the store.
 - [The lead can no longer take a stage, a question or an end back.] → No act takes one back. A place whose held state lost one keeps it in the store, and the lead says nothing of it.
-- [Each read of a place in a command is one ask of flume host.] → The asks are local, and a read with a place runs no lead.
+- [Each read of a place in a command is one ask of flume host.] → The asks are local, and a read of one place or of every place runs no lead.
 - [Size.] → Near 2,300 changed lines in `crates/`, tests included, the generated Rust aside: about 1,400 added and 900 removed. The schema, its fold and the tables near 850; the lead and its scenarios near 500; the socket, the drives and flume host's slot near 350; the document's form and the join near 350; the acts and their scenarios near 300. The fixtures' seeding and `Engine::new`'s callers add near 100.
 
 ## Migration Plan

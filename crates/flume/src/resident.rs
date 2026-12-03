@@ -240,8 +240,9 @@ pub trait Keeps: Send + Sync + 'static {
 
 /// Leads flume's store until `stop` is cancelled: a run at once, then one
 /// at each move of `changed`, which moves after each settle and at each
-/// event in flume's state folder, and one at each `read` ask, which it
-/// answers once that run is done. One run is in flight at a time, and
+/// event in flume's state folder, and one at each `read` ask of the
+/// store's document, `flume store`'s, which it answers once that run is
+/// done; a `read` of one place or of every place runs none. One run is in flight at a time, and
 /// every move heard while one runs makes one more run after it. A store
 /// that cannot be opened is said in one line and opened again at the next
 /// run; each refused commit is one line of its own, and the next run tries

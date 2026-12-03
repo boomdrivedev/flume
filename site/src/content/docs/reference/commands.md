@@ -713,6 +713,9 @@ flume's but flume host reaches through these asks:
 - `{"ask":"read","place":<id>}`: that place's facts alone, read from
   the store with no run of the lead, as `{"place": {…}}`, or
   `{"place": null}` where the store does not hold it;
+- `{"ask":"read","places":true}`: every place's facts, read from the
+  store with no run of the lead, as `{"places": […]}`, which each
+  command's read of the store's places asks;
 - `{"ask":"commit","events":[…]}`, each event written whole as
   `{"name": "v1.<Name>", "args": {…}}`: flume host commits them through
   its open store in one batch and answers `{"committed": <n>}`, how many

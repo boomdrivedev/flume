@@ -9,6 +9,15 @@ flume host's socket SHALL take `{"ask":"read","place":<id>}` and answer one `{"p
 - **WHEN** the unit test `a_read_of_a_place_gives_its_facts_alone` asks `read` naming a place of flume host's socket, served in the kit over a store that holds two places, and then names an id the store does not hold
 - **THEN** the first answer holds that place alone, the second holds none, and the lead ran no run for either
 
+### Requirement: flume host answers a read of every place
+
+flume host's socket SHALL take `{"ask":"read","places":true}` and answer one `{"places": [...]}` line with every place the store holds, read from the store's tables with no run of the lead first, and close the connection. Where its store is not open, it SHALL answer one `error` line naming why. A command's every read of the store's places SHALL be this ask (`reads-go-through-the-resident`).
+
+#### Scenario: A read of every place
+
+- **WHEN** the unit test `a_read_of_every_place_runs_no_lead` asks `read` with `places` of flume host's socket, served in the kit over a store that holds two places, and the unit test `the_socket_drive_reads_and_commits_through_flume_host` reads the places through the socket's drive
+- **THEN** each answer holds both places, and the lead ran no run for either
+
 ### Requirement: flume host answers a commit ask
 
 flume host's socket SHALL take `{"ask":"commit","events":[...]}`, each event as `{"name": "v1.<Name>", "args": {...}}`, commit them through its open store in one batch, answer one `{"committed": <n>}` line with the number of events the store took, and close the connection. Where the store refuses them, or is not open, it SHALL answer one `error` line naming why, and SHALL commit nothing (`each-command-of-flume-asks-flume-host`).
