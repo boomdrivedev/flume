@@ -40,6 +40,10 @@ pub const STORES: &str = "stores";
 /// The lock a store's one leader holds in its folder while it is open.
 pub const LEADER_LOCK: &str = "leader.lock";
 
+/// The lock LiveStore's leader holds on the event log in a store's
+/// folder while it leads it: the event log's name with `.lock` added.
+pub const EVENT_LOG_LOCK: &str = "eventlog.db.lock";
+
 /// The file in a store's folder that keeps its client's id, made at its
 /// first opening.
 pub const CLIENT_ID: &str = "client-id";
@@ -100,7 +104,7 @@ impl LiveStoreDrive {
             .await
             .map_err(|error| named(format!("LiveStore could not open it: {error}")))?;
         let (asks, asked) = mpsc::unbounded_channel();
-        tasks.spawn(own(store, asked, stop, lock));
+        tasks.spawn(own(store, folder.clone(), asked, stop, lock));
         Ok(LiveStoreDrive {
             id: store_id.to_string(),
             folder,
@@ -119,8 +123,9 @@ impl LiveStoreDrive {
         &self.client_id
     }
 
-    /// Closes the store, its events drained to its leader, and lets its
-    /// folder's lock go.
+    /// Closes the store, its events drained to its leader, and returns
+    /// once its folder's locks are let go, so the store opens again at
+    /// once.
     pub async fn close(self) {
         let (closed, done) = oneshot::channel();
         if self.asks.send(Ask::Close(closed)).is_ok() {
@@ -165,11 +170,12 @@ impl DriveStore for LiveStoreDrive {
     }
 }
 
-/// The task that owns `store`: it answers each ask in turn until the
-/// store is closed, every handle to it is dropped, or `stop` is
-/// cancelled, then shuts the store down and lets `lock` go.
+/// The task that owns `store`, led in `folder`: it answers each ask in
+/// turn until the store is closed, every handle to it is dropped, or
+/// `stop` is cancelled, then shuts the store and lets `lock` go.
 async fn own(
     store: Store,
+    folder: PathBuf,
     mut asked: mpsc::UnboundedReceiver<Ask>,
     stop: CancellationToken,
     lock: File,
@@ -187,16 +193,53 @@ async fn own(
                 let _ = answer.send(places(&store));
             }
             Some(Ask::Close(closed)) => {
-                store.shutdown(None).await;
-                drop(lock);
+                shut(store, &folder, lock).await;
                 let _ = closed.send(());
                 return;
             }
             None => break,
         }
     }
+    shut(store, &folder, lock).await;
+}
+
+/// Shuts `store` down, led in `folder`, and returns once its leader let
+/// go of the folder's locks: LiveStore's on the event log, then `lock`.
+///
+/// LiveStore's leader lets its lock go once the last of its tasks ends,
+/// which can be after its shutdown returns. And a child that this
+/// process forks holds a copy of each of its descriptors until the child
+/// execs, while a lock taken with `flock` is held as long as any copy of
+/// its descriptor is open. So the shut waits until LiveStore's lock is
+/// free, while `lock` keeps a second leader out, and then unlocks `lock`
+/// for each of its copies before it closes it.
+async fn shut(store: Store, folder: &Path, lock: File) {
     store.shutdown(None).await;
-    drop(lock);
+    drop(store);
+    let event_log = folder.join(EVENT_LOG_LOCK);
+    let (free, freed) = oneshot::channel();
+    // The wait has a thread of its own, not one of the runtime's
+    // blocking pool, so a paused clock runs on while it waits. Where the
+    // thread cannot start, `free` is dropped and the shut waits no more.
+    let _ = std::thread::Builder::new()
+        .name("flume-store-shut".into())
+        .spawn(move || {
+            wait_until_free(&event_log);
+            let _ = free.send(());
+        });
+    let _ = freed.await;
+    let _ = lock.unlock();
+}
+
+/// Returns once no one holds the lock at `path`, which it takes and then
+/// unlocks for each copy of its descriptor; or at once where the lock
+/// cannot be opened or taken.
+fn wait_until_free(path: &Path) {
+    if let Ok(file) = File::open(path) {
+        if file.lock().is_ok() {
+            let _ = file.unlock();
+        }
+    }
 }
 
 /// The lock at `path`, taken without waiting; or why not.

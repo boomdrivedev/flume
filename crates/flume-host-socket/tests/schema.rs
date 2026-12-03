@@ -44,7 +44,7 @@ fn version_one_holds_the_capacity_alone() {
     assert_eq!(capacity.event_name(), "v1.Capacity");
     assert_eq!(
         capacity.permission.as_deref(),
-        Some("fw.host.report"),
+        Some("boomdrive.host.report"),
         "Capacity's permission"
     );
     assert_eq!(

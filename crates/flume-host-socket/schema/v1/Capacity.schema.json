@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "flume host's capacity: the host's agents running, its bound and its room, and each of its streams.",
-  "x-permission": "fw.host.report",
+  "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
   "required": ["running", "bound", "room", "streams"],

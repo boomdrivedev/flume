@@ -44,25 +44,49 @@ fn version_one_holds_each_event_with_its_permission() {
             .unwrap_or_else(|| panic!("version 1 holds no {name}"))
     };
     let expected: [(&str, &str, &[&str]); 11] = [
-        ("PlaceLaunched", "fw.host.report", &["place", "lease"]),
-        ("PlacePhaseChanged", "fw.host.report", &["place", "lease"]),
-        ("PlaceRemoved", "fw.host.report", &["place", "lease"]),
-        ("StageChanged", "fw.host.report", &["place", "lease"]),
-        ("QuestionAsked", "fw.host.report", &["place", "lease"]),
-        ("QuestionAnswered", "fw.host.report", &["place", "lease"]),
-        ("EndRecorded", "fw.host.report", &["place", "lease"]),
+        (
+            "PlaceLaunched",
+            "boomdrive.host.report",
+            &["place", "lease"],
+        ),
+        (
+            "PlacePhaseChanged",
+            "boomdrive.host.report",
+            &["place", "lease"],
+        ),
+        ("PlaceRemoved", "boomdrive.host.report", &["place", "lease"]),
+        ("StageChanged", "boomdrive.host.report", &["place", "lease"]),
+        (
+            "QuestionAsked",
+            "boomdrive.host.report",
+            &["place", "lease"],
+        ),
+        (
+            "QuestionAnswered",
+            "boomdrive.host.report",
+            &["place", "lease"],
+        ),
+        ("EndRecorded", "boomdrive.host.report", &["place", "lease"]),
         (
             "LaunchOffered",
-            "fw.launch.offer",
+            "boomdrive.launch.offer",
             &["launch", "lease", "expires_at"],
         ),
         (
             "LeaseTaken",
-            "fw.host.report",
+            "boomdrive.host.report",
             &["launch", "lease", "place"],
         ),
-        ("LiveControlAsked", "fw.hosts.manage", &["id", "control"]),
-        ("LiveControlAnswered", "fw.host.report", &["id", "done"]),
+        (
+            "LiveControlAsked",
+            "boomdrive.hosts.manage",
+            &["id", "control"],
+        ),
+        (
+            "LiveControlAnswered",
+            "boomdrive.host.report",
+            &["id", "done"],
+        ),
     ];
     let mut names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
     names.sort_unstable();
