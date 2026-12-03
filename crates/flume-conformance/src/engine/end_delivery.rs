@@ -418,7 +418,7 @@ fn delivered(name: &str) -> String {
 fn tidied(world: &World) -> Vec<HeldState> {
     world
         .store
-        .read_every()
+        .every_versioned()
         .into_iter()
         .map(|read| read.state)
         .filter(|held| matches!(held.phase, Phase::Tidied { .. }))
@@ -3241,7 +3241,7 @@ fn a_live_place_upgraded(_: &()) -> Outcome {
     // The document as the old form wrote it: no token, no claim, code's
     // end delivered to ops by notice; and no deliveries on the host.
     let delivered_at = world.host.now() - 30;
-    let read = world.store.read(&id).ok_or("no place")?;
+    let read = world.store.versioned(&id).ok_or("no place")?;
     let mut old = read.state.clone();
     old.place.token = None;
     for end in &mut old.ends {

@@ -225,7 +225,7 @@ fn a_landed_place(_: &()) -> Outcome {
     ensure!(
         world
             .store
-            .read_every()
+            .every_versioned()
             .iter()
             .any(|read| matches!(read.state.phase, Phase::Tidied { .. })),
         "no tidied document kept for the end pending"
@@ -356,7 +356,7 @@ fn submitted_then_landed(_: &()) -> Outcome {
 fn nothing_called_and_nothing_written(_: &()) -> Outcome {
     let world = World::new();
     let id = begun_fix(&world, "parser")?;
-    let version = |world: &World| world.store.read(&id).map(|read| read.version);
+    let version = |world: &World| world.store.versioned(&id).map(|read| read.version);
     let before = version(&world);
     world.terminal.log.clear();
     world.queue.log.clear();

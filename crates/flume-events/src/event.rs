@@ -79,10 +79,10 @@ macro_rules! events {
 events! {
     PlaceLaunched(v1::PlaceLaunched),
     PlaceEnded(v1::PlaceEnded),
-    StageChanged(v1::StageChanged),
+    StageStarted(v1::StageStarted),
+    StageEnded(v1::StageEnded),
     QuestionAsked(v1::QuestionAsked),
     QuestionAnswered(v1::QuestionAnswered),
-    EndRecorded(v1::EndRecorded),
     LaunchOffered(v1::LaunchOffered),
     LeaseTaken(v1::LeaseTaken),
     LiveControlAsked(v1::LiveControlAsked),
@@ -90,17 +90,18 @@ events! {
 }
 
 impl Event {
-    /// The id of the place the event is of, for an event of a place; none
+    /// The id of the place the event names, for an event of a place; none
+    /// for a run's end, which names its place only through its run, and
     /// for an offer, a lease or a live control.
     pub fn place(&self) -> Option<&str> {
         match self {
             Event::PlaceLaunched(event) => Some(&event.place),
             Event::PlaceEnded(event) => Some(&event.place),
-            Event::StageChanged(event) => Some(&event.place),
+            Event::StageStarted(event) => Some(&event.place),
             Event::QuestionAsked(event) => Some(&event.place),
             Event::QuestionAnswered(event) => Some(&event.place),
-            Event::EndRecorded(event) => Some(&event.place),
-            Event::LaunchOffered(_)
+            Event::StageEnded(_)
+            | Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
             | Event::LiveControlAsked(_)
             | Event::LiveControlAnswered(_) => None,

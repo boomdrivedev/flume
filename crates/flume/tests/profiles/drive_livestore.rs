@@ -3,7 +3,7 @@
 //! scenarios against it, a store's folder with no backend, a store opened
 //! again, a second leader refused, the store ended by its token, its
 //! tables held to the fold of the same events, one place read by its id,
-//! and a launch committed again.
+//! and a launch and an end of a run committed again.
 //!
 //! Each test runs through weir-resident's kit, on a runtime of one thread
 //! with its clock paused: the store opened by `profiles::drive_store` in
@@ -17,7 +17,7 @@
 use flume::profiles::drive::livestore::LiveStoreDrive;
 use flume::profiles::drive_store;
 use flume_conformance::scenario::pass_all;
-use flume_conformance::seams::drive::{self, DriveStoreHarness};
+use flume_conformance::seams::drive::{self, runs_of, DriveStoreHarness, RUN};
 use flume_seams::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -115,7 +115,7 @@ fn launched_on(id: &str, branch: &str) -> PlaceFacts {
             repository: Some("madswan/atlas".into()),
             branch: branch.into(),
             base: "main".into(),
-            at: "2026-11-30T09:15:00Z".into(),
+            launched_at: "2026-11-30T09:15:00Z".into(),
         },
     )
 }
@@ -175,16 +175,15 @@ fn a_drives_store_is_a_folder_with_no_backend() {
 fn a_store_opened_again_keeps_its_places() {
     kit::run(Setup::default(), |kit| async move {
         let opened = Opened::at(kit.state()).await;
-        let mut place = a_place(PLACE);
+        let mut place = drive::run(a_place(PLACE), RUN, &["ended-short", "delivered"]);
         place.ended = Some(EndedFacts {
-            word: "dropped".into(),
+            outcome: "dropped".into(),
             commit: None,
-            at: "2026-11-30T09:55:00Z".into(),
+            ended_at: "2026-11-30T09:55:00Z".into(),
         });
-        let events = [
-            place.launched_event(),
-            place.ended_event().expect("its end"),
-        ];
+        let mut events = vec![place.launched_event()];
+        events.extend(runs_of(&place));
+        events.push(place.ended_event().expect("its end"));
         let asked = opened.drive.clone();
         let before = kit
             .tasks()
@@ -290,49 +289,49 @@ fn the_tables_give_what_the_events_mean() {
         );
         // The examples of each event, in an order the fold reads: the
         // places launched first, then what changes them, and their ends.
+        // Before the examples of a run, the run before the second's; before
+        // the examples of a run's end, the end before the second's.
+        let read = |name: &str, json: Value| Event::read(name, json).expect("an event");
         let mut events = vec![];
         for event in [
             "PlaceLaunched",
-            "StageChanged",
+            "StageStarted",
+            "StageEnded",
             "QuestionAsked",
             "QuestionAnswered",
-            "EndRecorded",
             "PlaceEnded",
             "LaunchOffered",
             "LeaseTaken",
             "LiveControlAsked",
             "LiveControlAnswered",
         ] {
-            for example in examples(event) {
-                events.push(Event::read(&format!("v1.{event}"), example).expect("an example"));
+            let mut examples = examples(event);
+            match event {
+                "StageStarted" => {
+                    let mut first = examples[1].clone();
+                    first["run"] = 1.into();
+                    first["run_id"] = "019ad4b0-0000-7c3d-9e4f-5a6b7c8d9e0f".into();
+                    examples.insert(1, first);
+                }
+                "StageEnded" => {
+                    let mut first = examples[1].clone();
+                    first["end"] = 1.into();
+                    examples.insert(1, first);
+                }
+                _ => {}
+            }
+            for example in examples {
+                events.push(read(&format!("v1.{event}"), example));
             }
         }
-        // A stage past the last held, one far past it, and an answer to a
-        // question never asked.
-        let mut second = a_place("4bf92f3577b34da6a3ce929d0e0e4736");
-        for name in ["code", "stages.test#1/1"] {
-            second.stages.push(StageFacts {
-                name: name.into(),
-                state: "starting".into(),
-                starts: 1,
-                since: None,
-            });
-        }
-        events.push(second.stage_event(0));
-        events.push(second.stage_event(1));
-        second.stages.push(second.stages[1].clone());
-        second.stages.push(second.stages[1].clone());
-        events.push(second.stage_event(3));
-        events.push(
-            Event::read(
-                "v1.QuestionAnswered",
-                serde_json::json!({
-                    "place": PLACE, "lease": null, "question": "never#1", "words": "retry",
-                    "by": null, "at": "2026-11-30T09:31:00Z"
-                }),
-            )
-            .expect("an answer"),
-        );
+        // An answer to a question never asked.
+        events.push(read(
+            "v1.QuestionAnswered",
+            serde_json::json!({
+                "place": PLACE, "lease": null, "question": "never#1", "words": "retry",
+                "by": null, "at": "2026-11-30T09:31:00Z"
+            }),
+        ));
         let each = events.clone();
         let asked = drive.clone();
         let places = kit
@@ -351,6 +350,18 @@ fn the_tables_give_what_the_events_mean() {
             folded.iter().all(|place| place.ended.is_some()),
             "{folded:?}"
         );
+        assert_eq!(
+            folded
+                .iter()
+                .map(|place| place
+                    .stages
+                    .iter()
+                    .map(|stage| stage.runs.len())
+                    .sum::<usize>())
+                .collect::<Vec<_>>(),
+            vec![1, 2],
+            "each place's runs"
+        );
         assert_eq!(places, folded, "the tables and the fold");
     });
 }
@@ -364,24 +375,19 @@ fn a_place_reads_as_places_gives_it() {
                 .expect("the store opens"),
         );
         let first = a_place(PLACE);
-        let mut second = launched_on("4bf92f3577b34da6a3ce929d0e0e4736", "fix/other");
+        let mut second = drive::run(
+            launched_on("4bf92f3577b34da6a3ce929d0e0e4736", "fix/other"),
+            RUN,
+            &["delivered"],
+        );
         second.ended = Some(EndedFacts {
-            word: "landed".into(),
+            outcome: "landed".into(),
             commit: Some("3213e81e".into()),
-            at: "2026-11-30T09:50:00Z".into(),
+            ended_at: "2026-11-30T09:50:00Z".into(),
         });
-        second.stages.push(StageFacts {
-            name: "code".into(),
-            state: "delivered".into(),
-            starts: 1,
-            since: None,
-        });
-        let events = vec![
-            first.launched_event(),
-            second.launched_event(),
-            second.stage_event(0),
-            second.ended_event().expect("its end"),
-        ];
+        let mut events = vec![first.launched_event(), second.launched_event()];
+        events.extend(runs_of(&second));
+        events.push(second.ended_event().expect("its end"));
         let asked = drive.clone();
         let (places, read, none) = kit
             .tasks()
@@ -431,6 +437,69 @@ fn a_repeated_launch_commits_nothing() {
             memchr::memmem::find_iter(&log, b"v1.PlaceLaunched").count(),
             1,
             "the PlaceLaunched events the event log holds"
+        );
+    });
+}
+
+#[test]
+fn a_repeated_end_of_a_run_commits_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let place = drive::run(a_place(PLACE), RUN, &["delivered"]);
+        let (started, ended, third, place_read) = kit
+            .tasks()
+            .core(move || {
+                let run = &place.stages[0].runs[0];
+                let started =
+                    asked.commit(&[place.launched_event(), place.started_event("code", run)]);
+                // The run's end alone twice, the second with another outcome:
+                // the store reads the place of its run, and takes the second
+                // as a repeat.
+                let end = place.run_ended_event(run, &run.ends[0]);
+                let mut other = drive::run(a_place(PLACE), RUN, &["ended-short"]);
+                other.stages[0].runs[0].ends[0].ended_at = "2026-11-30T10:00:00Z".into();
+                let again = &other.stages[0].runs[0];
+                let ended = [
+                    asked.commit(std::slice::from_ref(&end)),
+                    asked.commit(&[other.run_ended_event(again, &again.ends[0])]),
+                ];
+                // Its end 3, out of turn after its one end.
+                let third = place.run_ended_event(
+                    run,
+                    &RunEndFacts {
+                        end: 3,
+                        outcome: "delivered".into(),
+                        ended_at: "2026-11-30T10:20:00Z".into(),
+                    },
+                );
+                (
+                    started,
+                    ended,
+                    asked.commit(&[third]),
+                    asked.place(PLACE).expect("the place"),
+                )
+            })
+            .await;
+        assert_eq!(started, Ok(2));
+        assert_eq!(ended, [Ok(1), Ok(0)]);
+        let refused = third.expect_err("end 3 of a run with one end is refused");
+        assert!(
+            refused.contains(RUN),
+            "the refusal names the run: {refused}"
+        );
+        assert_eq!(
+            place_read,
+            Some(drive::run(a_place(PLACE), RUN, &["delivered"])),
+            "the run with its one end"
+        );
+        opened.stop().await;
+        let folder = kit.state().join(STORES).join("flume_local");
+        let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
+        assert_eq!(
+            memchr::memmem::find_iter(&log, b"v1.StageEnded").count(),
+            1,
+            "the StageEnded events the event log holds"
         );
     });
 }

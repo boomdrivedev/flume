@@ -368,7 +368,7 @@ fn after_the_tidy(_: &()) -> Outcome {
     ensure!(world.held(&id).is_none(), "the landed place's document");
     ensure!(!world.store.holds_made(&id), "the store keeps the lines");
     ensure!(
-        world.store.read_every().iter().all(|read| read
+        world.store.every_versioned().iter().all(|read| read
             .state
             .stages
             .iter()

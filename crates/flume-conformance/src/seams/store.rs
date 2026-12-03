@@ -106,8 +106,8 @@ fn write_then_read<H: StoreHarness>(harness: &H) -> Outcome {
     let read = harness.seam().read(&id).ok_or("no held state read")?;
     ensure_eq!(read.version, version, "the version read");
     ensure_eq!(
-        document_of(&read.state),
-        document_of(&held),
+        read.document,
+        HeldDocument::of(&held),
         "the held state's document read"
     );
     ensure!(
@@ -115,7 +115,7 @@ fn write_then_read<H: StoreHarness>(harness: &H) -> Outcome {
             .seam()
             .read_every()
             .iter()
-            .any(|every| every.state.place.id == id),
+            .any(|every| every.document == HeldDocument::of(&held)),
         "every place's read lacks the place"
     );
     Ok(())
@@ -126,6 +126,7 @@ fn a_moved_version_is_refused<H: StoreHarness>(harness: &H) -> Outcome {
     let first = written(harness.seam().write(&id, None, Some(&held)))?;
     held.place.mark = Some("one".into());
     written(harness.seam().write(&id, Some(first), Some(&held)))?;
+    let one = HeldDocument::of(&held);
     held.place.mark = Some("two".into());
     ensure_eq!(
         harness.seam().write(&id, Some(first), Some(&held)),
@@ -133,11 +134,7 @@ fn a_moved_version_is_refused<H: StoreHarness>(harness: &H) -> Outcome {
         "a write at the old version"
     );
     let read = harness.seam().read(&id).ok_or("no held state read")?;
-    ensure_eq!(
-        read.state.place.mark,
-        Some("one".to_string()),
-        "the held mark"
-    );
+    ensure_eq!(read.document, one, "the document with the held mark");
     Ok(())
 }
 
@@ -198,11 +195,8 @@ fn one_store_outside_the_repository<H: StoreHarness>(harness: &H) -> Outcome {
     let (id, held) = place(harness, "shared");
     written(harness.seam().write(&id, None, Some(&held)))?;
     ensure_eq!(
-        harness
-            .another()
-            .read(&id)
-            .map(|read| document_of(&read.state)),
-        Some(document_of(&held)),
+        harness.another().read(&id).map(|read| read.document),
+        Some(HeldDocument::of(&held)),
         "another process's read"
     );
     let folder = harness.seam().folder(&id);

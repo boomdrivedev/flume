@@ -1179,7 +1179,9 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
     // The drive-stores spec's "Through a fix's life on a real host": after
     // each step of a fix until it lands, `flume store --json` and `flume
     // status --json` give the same places by their store_id with the same
-    // facts (a-place-is-named-in-flumes-store-by-its-trace).
+    // facts, each stage's runs and their ends among them
+    // (a-place-is-named-in-flumes-store-by-its-trace,
+    // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
     let walk = Walk::new("walk-store");
     let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
     agree(&walk, "after the launch");
@@ -1228,13 +1230,18 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
         .find(|stored| stored.id == id)
         .expect("the landed place kept for its ends");
     let ended = landed.ended.as_ref().expect("the landed place's end");
-    assert_eq!(ended.word, "landed", "{landed:?}");
+    assert_eq!(ended.outcome, "landed", "{landed:?}");
     assert!(ended.commit.is_some(), "{landed:?}");
-    assert!(
-        landed
-            .ends
-            .iter()
-            .any(|end| end.key == "submission/1/landed"),
-        "{landed:?}"
-    );
+    // The code stage's one run, with its one end, delivered, as status
+    // gives its starts and its ends.
+    let code = landed.stage("code").expect("the code stage's runs");
+    let runs: Vec<(i64, Vec<&str>)> = code
+        .runs
+        .iter()
+        .map(|run| {
+            let ends = run.ends.iter().map(|end| end.outcome.as_str()).collect();
+            (run.run, ends)
+        })
+        .collect();
+    assert_eq!(runs, vec![(1, vec!["delivered"])], "{landed:?}");
 }

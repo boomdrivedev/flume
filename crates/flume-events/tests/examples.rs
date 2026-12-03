@@ -82,13 +82,13 @@ fn each_example_reads_through_its_type_and_its_schema() {
     let held = [
         ("PlaceLaunched", holds::<v1::PlaceLaunched>("PlaceLaunched")),
         ("PlaceEnded", holds::<v1::PlaceEnded>("PlaceEnded")),
-        ("StageChanged", holds::<v1::StageChanged>("StageChanged")),
+        ("StageStarted", holds::<v1::StageStarted>("StageStarted")),
+        ("StageEnded", holds::<v1::StageEnded>("StageEnded")),
         ("QuestionAsked", holds::<v1::QuestionAsked>("QuestionAsked")),
         (
             "QuestionAnswered",
             holds::<v1::QuestionAnswered>("QuestionAnswered"),
         ),
-        ("EndRecorded", holds::<v1::EndRecorded>("EndRecorded")),
         ("LaunchOffered", holds::<v1::LaunchOffered>("LaunchOffered")),
         ("LeaseTaken", holds::<v1::LeaseTaken>("LeaseTaken")),
         (
@@ -169,7 +169,7 @@ fn place_launched_holds_the_launchs_facts_alone() {
         "repository",
         "branch",
         "base",
-        "at",
+        "launched_at",
     ];
     facts.sort_unstable();
     assert_eq!(required("PlaceLaunched"), facts);
@@ -178,22 +178,79 @@ fn place_launched_holds_the_launchs_facts_alone() {
     streamed["stream"] = json!("default");
     assert!(!fails("PlaceLaunched", &streamed).is_empty(), "{streamed}");
     let mut timeless = example.clone();
-    timeless["at"] = Value::Null;
+    timeless["launched_at"] = Value::Null;
     assert!(!fails("PlaceLaunched", &timeless).is_empty(), "{timeless}");
+    let mut renamed = example.clone();
+    let at = renamed["launched_at"].take();
+    renamed.as_object_mut().unwrap().remove("launched_at");
+    renamed["at"] = at;
+    assert!(!fails("PlaceLaunched", &renamed).is_empty(), "{renamed}");
 }
 
 #[test]
 fn place_ended_holds_the_works_end() {
-    let mut facts = ["place", "lease", "word", "commit", "at"];
+    let mut facts = ["place", "lease", "outcome", "commit", "ended_at"];
     facts.sort_unstable();
     assert_eq!(required("PlaceEnded"), facts);
     let example = &read("PlaceEnded.schema.json")["examples"][0];
-    for word in ["landed", "dropped", "done", "refused"] {
+    for outcome in ["landed", "dropped", "done", "refused"] {
         let mut ended = example.clone();
-        ended["word"] = json!(word);
+        ended["outcome"] = json!(outcome);
         assert_eq!(fails("PlaceEnded", &ended), Vec::<String>::new(), "{ended}");
     }
     let mut gone = example.clone();
-    gone["word"] = json!("gone");
+    gone["outcome"] = json!("gone");
     assert!(!fails("PlaceEnded", &gone).is_empty(), "{gone}");
+    let mut worded = example.clone();
+    let outcome = worded["outcome"].take();
+    worded.as_object_mut().unwrap().remove("outcome");
+    worded["word"] = outcome;
+    assert!(!fails("PlaceEnded", &worded).is_empty(), "{worded}");
+}
+
+#[test]
+fn stage_started_holds_the_runs_start() {
+    let mut facts = ["run_id", "place", "lease", "stage", "run", "started_at"];
+    facts.sort_unstable();
+    assert_eq!(required("StageStarted"), facts);
+    let example = &read("StageStarted.schema.json")["examples"][0];
+    let mut version_four = example.clone();
+    version_four["run_id"] = json!("3f2b8c1e-9d4a-4e7b-8c2d-1a2b3c4d5e6f");
+    let failed = fails("StageStarted", &version_four);
+    assert!(
+        failed.iter().any(|failure| failure.contains("/run_id")),
+        "{failed:?}"
+    );
+    let mut none = example.clone();
+    none["run"] = json!(0);
+    let failed = fails("StageStarted", &none);
+    assert!(
+        failed.iter().any(|failure| failure.contains("/run")),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn stage_ended_holds_the_runs_end() {
+    let mut facts = ["run_id", "lease", "end", "outcome", "ended_at"];
+    facts.sort_unstable();
+    assert_eq!(required("StageEnded"), facts);
+    let example = &read("StageEnded.schema.json")["examples"][0];
+    for outcome in [
+        "delivered",
+        "ended-short",
+        "finished",
+        "lost",
+        "never-begun",
+    ] {
+        let mut ended = example.clone();
+        ended["outcome"] = json!(outcome);
+        assert_eq!(fails("StageEnded", &ended), Vec::<String>::new(), "{ended}");
+    }
+    let mut stuck = example.clone();
+    stuck["outcome"] = json!("stuck");
+    assert!(!fails("StageEnded", &stuck).is_empty(), "{stuck}");
+    let mut placed = example.clone();
+    placed["place"] = json!("0af7651916cd43dd8448eb211c80319c");
+    assert!(!fails("StageEnded", &placed).is_empty(), "{placed}");
 }

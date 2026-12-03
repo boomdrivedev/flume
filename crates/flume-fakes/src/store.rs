@@ -1,6 +1,7 @@
 use crate::{lock, Log};
 use flume_seams::{
-    HeldState, HostDocument, HostKey, HostVersioned, PlaceId, Store, Versioned, Written,
+    HeldDocument, HeldRead, HeldState, HostDocument, HostKey, HostVersioned, PlaceId, Store,
+    Versioned, Written,
 };
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -11,10 +12,12 @@ type Interleaved = Box<dyn FnOnce() + Send>;
 type Holds = Box<dyn Fn(&HeldState) -> bool + Send>;
 
 /// The store seam: each place's held state with its version, written by
-/// compare-and-set, the files written into its folder, the host's own
-/// documents in memory beside them, and hooks that run another act just
-/// before the next write, or just after a read hands out a held state a
-/// test holds of, as two commands acting at once do.
+/// compare-and-set and read as its document, the files written into its
+/// folder, the host's own documents in memory beside them, and hooks that
+/// run another act just before the next write, or just after a read hands
+/// out a held state a test holds of, as two commands acting at once do.
+/// A scenario reads the whole held state it wrote by `held` and
+/// `versioned`, beside the seam.
 pub struct FakeStore {
     state: Mutex<StoreState>,
     before_write: Mutex<Vec<Interleaved>>,
@@ -149,11 +152,24 @@ impl FakeStore {
         }
     }
 
+    /// The place's whole held state as it was written or put.
     pub fn held(&self, place: &PlaceId) -> Option<HeldState> {
         lock(&self.state)
             .documents
             .get(place)
             .map(|versioned| versioned.state.clone())
+    }
+
+    /// The place's whole held state as it was written or put, with its
+    /// version.
+    pub fn versioned(&self, place: &PlaceId) -> Option<Versioned> {
+        lock(&self.state).documents.get(place).cloned()
+    }
+
+    /// Every place's whole held state as it was written or put, with its
+    /// version, in order of the places.
+    pub fn every_versioned(&self) -> Vec<Versioned> {
+        lock(&self.state).documents.values().cloned().collect()
     }
 
     pub fn places(&self) -> Vec<PlaceId> {
@@ -249,21 +265,29 @@ impl FakeStore {
     }
 }
 
+/// The document of a held state the store holds, as the seam reads it.
+fn read_of(versioned: &Versioned) -> HeldRead {
+    HeldRead {
+        version: versioned.version,
+        document: HeldDocument::of(&versioned.state),
+    }
+}
+
 impl Store for FakeStore {
-    fn read(&self, place: &PlaceId) -> Option<Versioned> {
+    fn read(&self, place: &PlaceId) -> Option<HeldRead> {
         self.log.push(format!("read {place}"));
         let read = lock(&self.state).documents.get(place).cloned();
         if let Some(read) = &read {
             self.read_out(&read.state);
         }
-        read
+        read.as_ref().map(read_of)
     }
 
-    fn read_every(&self) -> Vec<Versioned> {
+    fn read_every(&self) -> Vec<HeldRead> {
         self.log.push("read_every");
         let hooks: Vec<Interleaved> = std::mem::take(&mut *lock(&self.during_read_every));
         if hooks.is_empty() {
-            return lock(&self.state).documents.values().cloned().collect();
+            return lock(&self.state).documents.values().map(read_of).collect();
         }
         let listed: Vec<PlaceId> = lock(&self.state).documents.keys().cloned().collect();
         for hook in hooks {
@@ -272,7 +296,7 @@ impl Store for FakeStore {
         let state = lock(&self.state);
         listed
             .iter()
-            .filter_map(|place| state.documents.get(place).cloned())
+            .filter_map(|place| state.documents.get(place).map(read_of))
             .collect()
     }
 

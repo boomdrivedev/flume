@@ -1,10 +1,13 @@
 //! The store the core reads through: the store seam's profile, which holds
 //! each place's document, joined with flume's store, which holds each
-//! place's launch and its end. A read of a place fills each blank its
-//! document holds from the store's place by the document's trace, so the
-//! core reads every place whole, and no fact lives in both
+//! place's launch, its end, each run of its stages and each end of a run.
+//! A read of a place fills each fact its document lacks from the store's
+//! place by the document's trace, so the core reads every place whole, and
+//! no fact lives in both. It is no profile of the store seam: the document
+//! the seam reads gives no held state until it is joined here
 //! (each-event-of-a-place-holds-its-own-facts,
-//! each-place-is-a-state-machine-built-from-its-events).
+//! each-place-is-a-state-machine-built-from-its-events,
+//! a-read-document-gives-no-fact-of-flumes-store-before-its-join).
 
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -26,7 +29,7 @@ impl Joined {
 /// Why a place's work is over, as its end in the store gives it; none for
 /// an end that made no place, or a landing with no commit.
 fn over_of(ended: &EndedFacts) -> Option<Over> {
-    match ended.word.as_str() {
+    match ended.outcome.as_str() {
         "landed" => Some(Over::Landed {
             commit: Revision::new(ended.commit.as_deref()?),
         }),
@@ -36,53 +39,81 @@ fn over_of(ended: &EndedFacts) -> Option<Over> {
     }
 }
 
-/// The document `read` joined with `place`, the store's place of its
-/// trace: the place's name, branch, base and repository from its launch,
-/// the spelling of its kind's identity where the document says where the
-/// kind came from, its launch's time, and why its work is over from its
-/// end. None where the document's phase is over, gone or tidied and the
-/// store holds no end of the place that a place's work can be over by.
-fn joined(mut read: Versioned, place: &PlaceFacts) -> Option<Versioned> {
-    let state = &mut read.state;
+/// What `place`, the store's place of a document, fills the document
+/// with: its launch, why its work is over, each stage's count of runs, and
+/// each of `ends`, the document's ends of runs, paired in order with the
+/// next end of the store's run of its stage and start, its state from the
+/// end's outcome and its time from `ended_at`. None where an end of the
+/// document has no end of the store's to pair, or a time cannot be read.
+fn filling(place: &PlaceFacts, ends: &[RunEndRead]) -> Option<Filling> {
     let launch = &place.launch;
-    state.place.name.clone_from(&launch.name);
-    state.place.branch.clone_from(&launch.branch);
-    state.place.base.clone_from(&launch.base);
-    state.place.address.clone_from(&launch.repository);
-    if let Some(from) = &mut state.place.kind_from {
-        from.identity.spelled.clone_from(&launch.kind);
-    }
-    if let Some(trace) = &mut state.trace {
-        trace.from = rfc3339_read(&launch.at)?;
-    }
-    match &mut state.phase {
-        Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } => {
-            *over = over_of(place.ended.as_ref()?)?;
-        }
-        Phase::Making { .. } | Phase::Live => {}
-    }
-    Some(read)
+    let mut taken: BTreeMap<(&str, u32), usize> = BTreeMap::new();
+    let ends = ends
+        .iter()
+        .map(|end| {
+            let next = taken.entry((&end.stage, end.start)).or_default();
+            let ended = place
+                .run(&end.stage, i64::from(end.start))?
+                .ends
+                .get(*next)?;
+            *next += 1;
+            Some((
+                StageState::of_outcome(&ended.outcome)?,
+                rfc3339_read(&ended.ended_at)?,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Filling {
+        name: launch.name.clone(),
+        branch: launch.branch.clone(),
+        base: launch.base.clone(),
+        repository: launch.repository.clone(),
+        kind: launch.kind.clone(),
+        launched_at: rfc3339_read(&launch.launched_at)?,
+        over: place.ended.as_ref().and_then(over_of),
+        runs: place
+            .stages
+            .iter()
+            .map(|stage| {
+                (
+                    stage.name.clone(),
+                    u32::try_from(stage.runs.len()).unwrap_or(u32::MAX),
+                )
+            })
+            .collect(),
+        ends,
+    })
 }
 
-/// The id in flume's store of the place a document is of: its trace's.
-fn id_of(read: &Versioned) -> Option<&str> {
-    read.state.trace.as_ref().map(|trace| trace.trace.as_str())
+/// The document `read` joined with `place`, the store's place of its
+/// trace, as a held state with the version it was read at: the facts its
+/// launch, its end, its stages' runs and their ends give. None where an
+/// end of a run the document holds has no end of the store's to pair, or
+/// the document's work is over and the store holds no end of the place
+/// that a place's work can be over by.
+fn joined(read: HeldRead, place: &PlaceFacts) -> Option<Versioned> {
+    let filling = filling(place, &read.document.run_ends())?;
+    Some(Versioned {
+        version: read.version,
+        state: read.document.joined(&filling).ok()?,
+    })
 }
 
-impl Store for Joined {
+impl Joined {
     /// The place's document joined with the store's place of its trace;
     /// none for a document with no trace, one whose place the store holds
-    /// no launch of, an over one whose place the store holds no end of, or
-    /// while the store cannot be read.
-    fn read(&self, place: &PlaceId) -> Option<Versioned> {
+    /// no launch of, an over one whose place the store holds no end of,
+    /// one holding an end of a run the store holds no end of, or while the
+    /// store cannot be read.
+    pub fn read(&self, place: &PlaceId) -> Option<Versioned> {
         let read = self.store.read(place)?;
-        let facts = self.drive.place(id_of(&read)?).ok()??;
+        let facts = self.drive.place(read.document.trace()?).ok()??;
         joined(read, &facts)
     }
 
     /// Every place's document joined with the store's places, read once;
     /// none while the store cannot be read.
-    fn read_every(&self) -> Vec<Versioned> {
+    pub fn read_every(&self) -> Vec<Versioned> {
         let Ok(places) = self.drive.places() else {
             return vec![];
         };
@@ -94,37 +125,44 @@ impl Store for Joined {
             .read_every()
             .into_iter()
             .filter_map(|read| {
-                let place = places.get(id_of(&read)?)?;
+                let place = places.get(read.document.trace()?)?;
                 joined(read, place)
             })
             .collect()
     }
 
-    fn write(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
+    /// The place's next held state, written by the profile as its
+    /// document (103).
+    pub fn write(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
         self.store.write(place, at, next)
     }
 
-    fn folder(&self, place: &PlaceId) -> String {
+    pub fn folder(&self, place: &PlaceId) -> String {
         self.store.folder(place)
     }
 
-    fn made(&self, place: &PlaceId) -> Vec<String> {
+    pub fn made(&self, place: &PlaceId) -> Vec<String> {
         self.store.made(place)
     }
 
-    fn write_file(&self, place: &PlaceId, path: &str, text: &str) -> Result<(), String> {
+    pub fn write_file(&self, place: &PlaceId, path: &str, text: &str) -> Result<(), String> {
         self.store.write_file(place, path, text)
     }
 
-    fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
+    pub fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
         self.store.read_host(key)
     }
 
-    fn host_version(&self, key: &HostKey) -> Option<u64> {
+    pub fn host_version(&self, key: &HostKey) -> Option<u64> {
         self.store.host_version(key)
     }
 
-    fn write_host(&self, key: &HostKey, at: Option<u64>, next: Option<&HostDocument>) -> Written {
+    pub fn write_host(
+        &self,
+        key: &HostKey,
+        at: Option<u64>,
+        next: Option<&HostDocument>,
+    ) -> Written {
         self.store.write_host(key, at, next)
     }
 }

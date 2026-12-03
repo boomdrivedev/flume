@@ -1,6 +1,7 @@
 //! The store the core reads through, as units over the fakes: a place's
-//! document joined with flume's store by its trace, and a document the
-//! store does not hold read as no place.
+//! document joined with flume's store by its trace, its stages' runs and
+//! their ends among it, and a document the store does not hold read as no
+//! place.
 
 use super::*;
 use crate::drive::{ended_of, launched_of};
@@ -44,17 +45,12 @@ fn landed(trace: &str) -> HeldState {
     state
 }
 
-/// The document of `state` as it is kept, read back with its blanks.
-fn document(state: &HeldState) -> HeldState {
-    read_document(document_of(state)).expect("the document reads")
-}
-
-/// A join over a fake store holding the documents of `states`, at their
-/// places, and a fake drive store holding `events`.
+/// A join over a fake store holding `states`, each read as its document,
+/// at their places, and a fake drive store holding `events`.
 fn join(states: &[HeldState], events: &[Event]) -> (Joined, Arc<FakeStore>) {
     let store = Arc::new(FakeStore::default());
     for state in states {
-        store.put(&state.place.id, document(state));
+        store.put(&state.place.id, state.clone());
     }
     let drive = Arc::new(FakeDriveStore::default());
     drive.seed(events);
@@ -165,4 +161,100 @@ fn a_joined_read_gives_no_blank() {
         .collect();
     assert_eq!(every.len(), 2);
     assert!(every.contains(&live) && every.contains(&over), "{every:?}");
+}
+
+/// An end of the code stage's start `start` in `state`, having taken
+/// `answered` answers, read at `read_at`.
+fn code_end(start: u32, state: StageState, answered: u32, read_at: Seconds) -> EndHeld {
+    EndHeld {
+        of: EndOf::Stage {
+            stage: "code".into(),
+            start,
+            state,
+            quiet_from: None,
+            answered,
+            end: Box::default(),
+        },
+        read_at,
+        deliveries: vec![],
+        noticing: vec![],
+        answer: None,
+        claim: None,
+    }
+}
+
+/// A live place under `TRACE` whose code stage stopped short twice in its
+/// first run and delivered in its second, each end read at `at` and the
+/// next.
+fn two_runs(at: Seconds) -> HeldState {
+    let mut state = landed(TRACE);
+    state.phase = Phase::Live;
+    state.stages[0].state = StageState::Delivered;
+    state.stages[0].starts = 2;
+    state.ends = vec![
+        code_end(1, StageState::EndedShort, 0, at),
+        code_end(1, StageState::EndedShort, 1, at + 1),
+        code_end(2, StageState::Delivered, 0, at + 2),
+    ];
+    state
+}
+
+#[test]
+fn a_read_joins_a_stages_runs_from_the_store() {
+    // The store's ends read at other times than those the state was put
+    // with: the read gives the store's.
+    let put = two_runs(100);
+    let stored = two_runs(1_764_494_400);
+    let mut events = vec![launched_of(&put).expect("a launch")];
+    events.extend(crate::tests::runs_of(&stored));
+    let (joined, _) = join(std::slice::from_ref(&put), &events);
+    let read = joined.read(&put.place.id).expect("the place reads").state;
+    assert_eq!(read.stages[0].starts, 2);
+    let ends: Vec<(u32, StageState, Seconds)> = read
+        .ends
+        .iter()
+        .map(|end| match &end.of {
+            EndOf::Stage { start, state, .. } => (*start, *state, end.read_at),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        ends,
+        [
+            (1, StageState::EndedShort, 1_764_494_400),
+            (1, StageState::EndedShort, 1_764_494_401),
+            (2, StageState::Delivered, 1_764_494_402),
+        ]
+    );
+    assert_eq!(read, stored);
+    assert_eq!(
+        joined
+            .read_every()
+            .into_iter()
+            .map(|read| read.state)
+            .collect::<Vec<_>>(),
+        vec![stored]
+    );
+}
+
+#[test]
+fn a_document_with_an_end_the_store_lacks_reads_as_no_place() {
+    // The store holds the code stage's two runs, and of the second run no
+    // end: the document's delivery of it pairs with none.
+    let state = two_runs(1_764_494_400);
+    let mut unended = state.clone();
+    unended.ends.pop();
+    let mut events = vec![launched_of(&state).expect("a launch")];
+    events.extend(crate::tests::runs_of(&unended));
+    let mut other = landed("ffffffffffffffffffffffffffffffff");
+    other.place.id = PlaceId::new("/home/someone/r/places/fix--three");
+    events.extend(launch_and_end(&other));
+    let (joined, _) = join(&[state.clone(), other.clone()], &events);
+    assert!(joined.read(&state.place.id).is_none());
+    let every: Vec<PlaceId> = joined
+        .read_every()
+        .into_iter()
+        .map(|read| read.state.place.id)
+        .collect();
+    assert_eq!(every, vec![other.place.id]);
 }

@@ -872,7 +872,7 @@ fn a_hold_after_the_launch_and_a_stall_bound() {
     );
     assert_eq!(launched.code, 0, "{}", launched.text);
     let place = host.place_of(&repository, "change--one");
-    assert_eq!(held_of(&host, &place).state.stall_after, 30 * 60);
+    assert_eq!(held_of(&host, &place)["stall_after"], 30 * 60);
     let held = answered(
         &host.flume(
             &repository.dir,
@@ -1084,11 +1084,12 @@ fn the_list_through_the_command_line_and_the_core() {
     assert_eq!(ran.answer(), core.list(true));
 }
 
-/// The place's held state as the store holds it.
-fn held_of(host: &Host, place: &str) -> Versioned {
-    StateDir::at(host.state())
+/// The place's document as the store holds it, as JSON.
+fn held_of(host: &Host, place: &str) -> Value {
+    let read = StateDir::at(host.state())
         .read(&PlaceId::new(place))
-        .expect("the place's held state")
+        .expect("the place's held state");
+    serde_json::to_value(read.document).expect("the document as JSON")
 }
 
 /// A wait's or an inbox's answer, its exit and its JSON as one value.
@@ -1173,8 +1174,9 @@ fn a_wait_exits_by_its_outcome() {
         person.text
     );
 
-    let held = held_of(&host, &place).state;
-    let start = held.stages[1].start.clone().expect("code's start");
+    let held = held_of(&host, &place);
+    let start: StartHeld =
+        serde_json::from_value(held["stages"][1]["start"].clone()).expect("code's start");
     let needs = host.stand_in(
         &repository.dir,
         &["needs", "which design?", "--json"],
@@ -1876,6 +1878,10 @@ fn store_asks_flume_host() {
         "{document}"
     );
     assert_eq!(places[0]["ended"], Value::Null, "{document}");
+    assert!(
+        launch["launched_at"].is_string() && launch.get("at").is_none(),
+        "{document}"
+    );
     // Without --json, the same document.
     let person = host.flume(&repository.dir, &["store"], &[]);
     assert_eq!(person.code, 0, "{}", person.text);
@@ -1889,10 +1895,12 @@ fn store_asks_flume_host() {
 #[test]
 fn a_place_launches_and_ends_from_its_own_events() {
     // The command-line spec's "A launch and a drop through flume host": the
-    // place's launch and its end are flume's store's, committed through
-    // flume host, and its document holds neither while it stands
+    // place's launch, its end, its code stage's run and the run's end are
+    // flume's store's, committed through flume host, and its document holds
+    // none of them while it stands
     // (each-event-of-a-place-holds-its-own-facts,
-    // each-command-of-flume-asks-flume-host).
+    // each-command-of-flume-asks-flume-host,
+    // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
     let host = Host::new("own-events");
     let repository = repository("own-events", None);
     let dir = &repository.dir;
@@ -1920,7 +1928,45 @@ fn a_place_launches_and_ends_from_its_own_events() {
         assert!(document.pointer(gone).is_none(), "{gone} in {text}");
     }
     assert!(!text.contains("fix/one"), "the branch in {text}");
+    // The code stage started: its run 1 under an id of version 7.
+    let stored = host.flume(dir, &["store", "--json"], &[]);
+    assert_eq!(stored.code, 0, "{}", stored.text);
+    let stored = stored.json();
+    let code = &stored["places"][0]["stages"][0];
+    assert_eq!(
+        (&code["name"], &code["runs"][0]["run"]),
+        (&json!("code"), &json!(1)),
+        "{stored}"
+    );
+    let run_id = code["runs"][0]["run_id"].as_str().expect("the run's id");
+    assert!(
+        run_id.len() == 36 && run_id.as_bytes()[14] == b'7',
+        "the run's id {run_id}"
+    );
+    // Its agent ends, and a settle reads the end: the run's one end, with
+    // the outcome status gives the stage.
     host.end_agent(&place, "code", 1);
+    let settled = host.stand_in(dir, &["settle", &place, "--json"], &[]);
+    assert_eq!(settled.code, 0, "{}", settled.text);
+    let status = host.flume(dir, &["status", &place, "--json"], &[]);
+    assert_eq!(status.code, 0, "{}", status.text);
+    let state = status.json()["status"]["places"][0]["stages"][0]["state"]
+        .as_str()
+        .expect("code's state")
+        .replace('_', "-");
+    let stored = host.flume(dir, &["store", "--json"], &[]).json();
+    let ends = &stored["places"][0]["stages"][0]["runs"][0]["ends"];
+    assert_eq!(
+        (&ends[0]["end"], &ends[0]["outcome"], &ends[1]),
+        (&json!(1), &json!(state), &Value::Null),
+        "{stored}"
+    );
+    let text = std::fs::read_to_string(&file).expect("the place's document");
+    let document: Value = serde_json::from_str(&text).expect("the document's JSON");
+    assert!(
+        document.pointer("/state/stages/0/starts").is_none(),
+        "the count of code's starts in {text}"
+    );
     let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
     assert_eq!(dropped.code, 0, "{}", dropped.text);
     let store = host.flume(dir, &["store", "--json"], &[]);
@@ -1944,7 +1990,11 @@ fn a_place_launches_and_ends_from_its_own_events() {
         ),
         "{document}"
     );
-    assert_eq!(places[0]["ended"]["word"], json!("dropped"), "{document}");
+    assert_eq!(
+        places[0]["ended"]["outcome"],
+        json!("dropped"),
+        "{document}"
+    );
     assert_eq!(places[0]["ended"]["commit"], Value::Null, "{document}");
 }
 

@@ -4,7 +4,7 @@
   "x-permission": "boomdrive.host.report",
   "type": "object",
   "additionalProperties": false,
-  "required": ["place", "lease", "word", "commit", "at"],
+  "required": ["place", "lease", "outcome", "commit", "ended_at"],
   "properties": {
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
@@ -12,7 +12,7 @@
     "lease": {
       "$ref": "shared.schema.json#/$defs/lease"
     },
-    "word": {
+    "outcome": {
       "$ref": "shared.schema.json#/$defs/ended"
     },
     "commit": {
@@ -22,7 +22,7 @@
       "pattern": "^[0-9A-Za-z]+$",
       "description": "The commit that landed, by its id, or null for an end that landed nothing."
     },
-    "at": {
+    "ended_at": {
       "$ref": "shared.schema.json#/$defs/time",
       "description": "When flume read or took the end."
     }
@@ -31,9 +31,9 @@
     {
       "place": "0af7651916cd43dd8448eb211c80319c",
       "lease": null,
-      "word": "landed",
+      "outcome": "landed",
       "commit": "3213e81e7f0c2b3a",
-      "at": "2026-11-30T09:50:00Z"
+      "ended_at": "2026-11-30T09:50:00Z"
     },
     {
       "place": "4bf92f3577b34da6a3ce929d0e0e4736",
@@ -41,9 +41,9 @@
         "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
         "number": 1
       },
-      "word": "dropped",
+      "outcome": "dropped",
       "commit": null,
-      "at": "2026-11-30T10:00:00Z"
+      "ended_at": "2026-11-30T10:00:00Z"
     }
   ]
 }

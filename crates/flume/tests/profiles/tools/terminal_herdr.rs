@@ -2984,9 +2984,15 @@ fn flume_under(server: &TestServer, flume: &Path, user: &Path) -> Command {
 fn resident_under(server: &TestServer, flume: &Path) -> crate::common::flume_host::FlumeHost {
     let user = crate::common::resident::user_scratch_of(&server.scratch.path("state"));
     let mut command = flume_under(server, flume, &user);
-    command.args(["host", "--every", crate::common::flume_host::EVERY]);
+    command.args(["host", "--every", SETTLES_EVERY]);
     crate::common::flume_host::FlumeHost::serve(command, user, weir_resident::kit::LIMIT)
 }
+
+/// The watch's bound of the setup's flume host: a settle each second, so
+/// a herdr server's stop, a change flume host does not see, reaches the
+/// status it keeps at its next settle
+/// (flume-host-answers-status-from-the-status-it-keeps).
+const SETTLES_EVERY: &str = "1s";
 
 /// `flume status --json` under the scratch host, the herdr terminal
 /// bound, its terminal setup, as its resident answers it.
@@ -3009,7 +3015,10 @@ fn a_startups_setup_is_given_by_status_while_its_server_runs() {
     // key to the popup and names no row of flume's, writes what it lacks
     // into setup.json with the server's socket, and exits; `flume status
     // --json` gives those words as the host's terminal setup while the
-    // server runs, and none once it has stopped.
+    // server runs, and none once it has stopped and flume host has settled
+    // since: flume host does not see a server stop, so the stop reaches
+    // the status it keeps at its next settle
+    // (flume-host-answers-status-from-the-status-it-keeps).
     let mut server = TestServer::start("setup");
     let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
     let _resident = resident_under(&server, flume);
@@ -3095,7 +3104,17 @@ fn a_startups_setup_is_given_by_status_while_its_server_runs() {
     );
     assert_eq!(terminal_setup(&server, flume), lacking);
     server.stop();
-    assert_eq!(terminal_setup(&server, flume), Value::Array(vec![]));
+    let limit = Instant::now() + weir_resident::kit::LIMIT;
+    let mut setup = terminal_setup(&server, flume);
+    while setup != Value::Array(vec![]) && Instant::now() < limit {
+        std::thread::sleep(Duration::from_millis(200));
+        setup = terminal_setup(&server, flume);
+    }
+    assert_eq!(
+        setup,
+        Value::Array(vec![]),
+        "the setup once the server stopped and flume host settled"
+    );
 }
 
 /// A lease an earlier release's watch kept on server `1` under `plugin`,

@@ -104,7 +104,10 @@ impl Engine {
 
     /// Reads the place's held state, lets `decide` change it, and writes
     /// it at the version read; a refused write reads again and decides
-    /// again. None when the place has no held state.
+    /// again. None when the place has no held state, and where flume's
+    /// store refuses an end of a run the write would record: nothing is
+    /// written, and the next read finds the end again
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
     pub fn update<T>(
         &self,
         place: &PlaceId,
@@ -119,7 +122,9 @@ impl Engine {
                     if next == read.state {
                         return Some(answer);
                     }
-                    let signals = self.stamp(&read.state, &mut next);
+                    let Ok(signals) = self.stamp(&read.state, &mut next) else {
+                        return None;
+                    };
                     match self.store.write(place, Some(read.version), Some(&next)) {
                         Written::Written { .. } => {
                             self.hand_on(signals);
@@ -136,10 +141,14 @@ impl Engine {
     /// Stamps since when each stage stands in its state and the place
     /// waits for its caller, wherever an act changed them, so status says
     /// since when a place waits (56, 130); a base place's wait read from
-    /// the live places on its branch as they stand (203); and names the
-    /// trace's spans the write opens, giving the signals it makes, which
-    /// go only once it lands (217).
-    fn stamp(&self, was: &HeldState, next: &mut HeldState) -> Vec<Signal> {
+    /// the live places on its branch as they stand (203); records each end
+    /// the state shows, each new end of a run committed to flume's store
+    /// first; and names the trace's spans the write opens, giving the
+    /// signals it makes, which go only once it lands (217). Where the store
+    /// refuses an end of a run, or holds no run it ends, it answers the
+    /// store's words
+    /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+    fn stamp(&self, was: &HeldState, next: &mut HeldState) -> Result<Vec<Signal>, String> {
         let now = self.host.now();
         for (index, stage) in next.stages.iter_mut().enumerate() {
             if was.stages.get(index).map(|was| was.state) != Some(stage.state) {
@@ -154,8 +163,75 @@ impl Engine {
         }
         let on_branch = self.on_branch_count(next);
         refresh_waiting(next, now, on_branch);
-        record_ends(next, now);
-        self.trace(Some(was), next)
+        let recorded = record_ends(next, now);
+        self.commit_run_ends(next, recorded, now)?;
+        Ok(self.trace(Some(was), next))
+    }
+
+    /// Commits, in one batch, `StageEnded` of each end of a run among the
+    /// ends of `next` at `recorded`, read at `now`: the run its stage and
+    /// start name in the store's place, read once, and the end numbered one
+    /// past the ends of that stage and start that `next` records before it;
+    /// or the store's words, naming the place, where it refuses them or
+    /// holds no run one of them ends
+    /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+    fn commit_run_ends(
+        &self,
+        next: &HeldState,
+        recorded: std::ops::Range<usize>,
+        now: Seconds,
+    ) -> Result<(), String> {
+        let of_run = |end: &EndHeld| match &end.of {
+            EndOf::Stage {
+                stage,
+                start,
+                state,
+                ..
+            } if state.ends_a_run() => Some((stage.clone(), *start, *state)),
+            _ => None,
+        };
+        let ends: Vec<(usize, (String, u32, StageState))> = recorded
+            .filter_map(|at| Some((at, of_run(&next.ends[at])?)))
+            .collect();
+        if ends.is_empty() {
+            return Ok(());
+        }
+        let refused = |why: String| {
+            format!(
+                "flume's store {} refused an end of a run of the place {}: {why}",
+                self.drive.id(),
+                next.place.id
+            )
+        };
+        let id = crate::drive::store_id(next.trace.as_ref())
+            .ok_or_else(|| refused("the place names no trace".into()))?;
+        let place = self
+            .drive
+            .place(&id)
+            .map_err(refused)?
+            .ok_or_else(|| refused("the store holds no launch of it".into()))?;
+        let mut events = vec![];
+        for (at, (stage, start, state)) in ends {
+            let run = place.run(&stage, i64::from(start)).ok_or_else(|| {
+                refused(format!(
+                    "the store holds no run {start} of its stage {stage}"
+                ))
+            })?;
+            let before = next.ends[..at]
+                .iter()
+                .filter_map(of_run)
+                .filter(|(held, n, _)| (held, *n) == (&stage, start))
+                .count();
+            let end = u32::try_from(before + 1).unwrap_or(u32::MAX);
+            events.extend(crate::drive::stage_ended_of(
+                next,
+                &run.run_id,
+                end,
+                state,
+                now,
+            ));
+        }
+        self.drive.commit(&events).map(|_| ()).map_err(refused)
     }
 
     /// The signals the write from `was`, none for a launch's, to `next`
@@ -187,6 +263,13 @@ impl Engine {
         let digest = Sha256::digest(self.host.secret().0.as_bytes());
         let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
         hex[..digits.min(hex.len())].to_string()
+    }
+
+    /// A new run's id: a UUID version 7 of the host's clock and ten bytes
+    /// of a digest of a secret of the host's, so the fakes give fixed ones
+    /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+    pub(crate) fn new_run_id(&self) -> String {
+        crate::drive::run_id_of(&self.host.secret().0, self.host.now())
     }
 
     /// Hands `signals` to the engine's telemetry, once their write landed
@@ -222,9 +305,11 @@ impl Engine {
 /// so a stop-short after an answer is an end of its own (42). Written in
 /// the same write as the end itself, so whatever act or settle reads an
 /// end records it, and a repeat records nothing (43, 52, 74, 114, 133).
-fn record_ends(next: &mut HeldState, now: Seconds) {
+/// It answers where in `ends` the ends it recorded stand.
+fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
+    let from = next.ends.len();
     if matches!(next.phase, Phase::Tidied { .. }) {
-        return;
+        return from..from;
     }
     let mut read: Vec<EndOf> = vec![];
     for stage in &next.stages {
@@ -307,6 +392,7 @@ fn record_ends(next: &mut HeldState, now: Seconds) {
             });
         }
     }
+    from..next.ends.len()
 }
 
 /// Reads, from the held state alone, and for a base place `on_branch`,
@@ -500,6 +586,9 @@ pub(crate) fn stop_short_waited(held: &HeldState, waiting: &WaitingOn) -> Option
     if stage.state != StageState::EndedShort {
         return None;
     }
+    // The current start's own number: the stage's count of runs is the
+    // store's, which a run committed and never written passes.
+    let current = stage.start.as_ref()?.n;
     held.ends.iter().rev().find_map(|end| match &end.of {
         EndOf::Stage {
             stage: name,
@@ -507,7 +596,7 @@ pub(crate) fn stop_short_waited(held: &HeldState, waiting: &WaitingOn) -> Option
             state: StageState::EndedShort,
             end: read,
             ..
-        } if *name == stage.name && *start == stage.starts => Some(StopShortWaited {
+        } if *name == stage.name && *start == current => Some(StopShortWaited {
             words: read.words.clone(),
             needs: read.needs,
             key: end.of.end_key(),

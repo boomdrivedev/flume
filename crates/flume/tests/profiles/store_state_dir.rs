@@ -151,7 +151,72 @@ fn a_written_document_holds_no_launch_or_end() {
         assert!(state.pointer(kept).is_some(), "{kept} not in {text}");
     }
     let read = harness.seam.read(&id).expect("the place reads");
-    assert_eq!(document_of(&read.state), document_of(&held));
+    assert_eq!(read.document, HeldDocument::of(&held));
+}
+
+/// An end of the stage `stage`'s start `start`, read at `read_at`.
+fn an_end(stage: &str, start: u32, state: StageState, read_at: Seconds) -> EndHeld {
+    EndHeld {
+        of: EndOf::Stage {
+            stage: stage.into(),
+            start,
+            state,
+            quiet_from: (state == StageState::Stuck).then_some(read_at - 60),
+            answered: 0,
+            end: Box::default(),
+        },
+        read_at,
+        deliveries: vec![],
+        noticing: vec![],
+        answer: None,
+        claim: None,
+    }
+}
+
+#[test]
+fn a_written_document_holds_no_run_or_its_end() {
+    // A place whose code stage delivered at its second run, and whose
+    // verify stage is stuck, written through the profile: its file holds
+    // no count of the code stage's starts and no outcome or time of its
+    // end, and holds the stuck end whole.
+    let harness = Harness::new();
+    let id = PlaceId::new("/repository/places/fix--runs");
+    let mut held = sample_held(&id, "/repository");
+    held.stages[0].state = StageState::Delivered;
+    held.stages[0].starts = 2;
+    let mut verify = held.stages[0].clone();
+    verify.name = "verify".into();
+    verify.state = StageState::Stuck;
+    verify.starts = 1;
+    held.stages.push(verify);
+    held.ends = vec![
+        an_end("code", 2, StageState::Delivered, 1_764_494_400),
+        an_end("verify", 1, StageState::Stuck, 1_764_494_500),
+    ];
+    let Written::Written { .. } = harness.seam.write(&id, None, Some(&held)) else {
+        panic!("the first write was refused");
+    };
+    let file = harness
+        .seam
+        .places()
+        .join("repository%places%fix--runs.json");
+    let text = std::fs::read_to_string(&file).expect("the place's file");
+    let document: serde_json::Value = serde_json::from_str(&text).expect("the file is JSON");
+    let state = &document["state"];
+    for gone in [
+        "/stages/0/starts",
+        "/stages/1/starts",
+        "/ends/0/state",
+        "/ends/0/read_at",
+    ] {
+        assert!(state.pointer(gone).is_none(), "{gone} in {text}");
+    }
+    assert_eq!(state["ends"][0]["stage"], "code");
+    assert_eq!(state["ends"][0]["start"], 2);
+    assert_eq!(state["ends"][1]["state"], "stuck");
+    assert_eq!(state["ends"][1]["read_at"], 1_764_494_500);
+    let read = harness.seam.read(&id).expect("the place reads");
+    assert_eq!(read.document, HeldDocument::of(&held));
 }
 
 /// The variables a child process of this test binary is handed.
@@ -174,7 +239,7 @@ fn a_child_process_writes_at_a_version() {
     let go = std::env::var_os(CHILD_GO).unwrap();
     let store = StateDir::at(root);
     let id = PlaceId::new("/repository/places/fix--shared");
-    let mut held = store.read(&id).expect("the place's held state").state;
+    let mut held = sample_held(&id, "/repository");
     held.place.mark = Some(mark);
     let deadline = Instant::now() + Duration::from_secs(30);
     while !Path::new(&go).exists() && Instant::now() < deadline {
@@ -229,7 +294,11 @@ fn two_processes_writing_at_one_version_leave_one_write() {
         assert_eq!(written, 1, "round {round}: {answers:?}");
         let read = harness.seam.read(&id).expect("the held state");
         assert!(read.version > version, "the version did not move");
-        let mark = read.state.place.mark.clone().unwrap_or_default();
+        let document = serde_json::to_value(&read.document).expect("the document");
+        let mark = document["place"]["mark"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         assert!(mark.ends_with(&format!("-{round}")), "the mark {mark}");
         version = read.version;
     }
@@ -258,7 +327,10 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
     let code = World::identity("fix", "one", "code", 1);
     world.terminal.set_state(&code, AgentState::Working);
     over(Arc::new(StateDir::at(&root))).settle(Some(&id));
-    let before = StateDir::at(&root).read(&id).expect("the place").state;
+    let before = over(Arc::new(StateDir::at(&root)))
+        .held(&id)
+        .expect("the place")
+        .state;
     assert!(
         before
             .stages
@@ -271,14 +343,14 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
     world.host.restart();
     world.terminal.forget_all();
     let rebuilt = over(Arc::new(StateDir::at(&root)));
-    let after = StateDir::at(&root)
-        .read(&id)
+    let after = rebuilt
+        .held(&id)
         .expect("the place's held state was lost")
         .state;
     assert_eq!(after, before, "the held state after a restart");
     rebuilt.settle(None);
-    let state = StateDir::at(&root)
-        .read(&id)
+    let state = over(Arc::new(StateDir::at(&root)))
+        .held(&id)
         .and_then(|read| {
             read.state
                 .stages

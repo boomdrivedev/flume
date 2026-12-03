@@ -80,6 +80,11 @@ pub(crate) enum Start {
     AgentLive,
     /// The terminal refused to open the agent.
     NotOpened(String),
+    /// flume's store refused the start's run, with its words: no start is
+    /// written and nothing opened, and the stage waits to start again at
+    /// the next settle, its words kept
+    /// (an-act-is-done-only-after-its-event-is-committed).
+    Unrecorded(String),
     /// The stage's settings name a program no agent profile answers for,
     /// or a variable the host user's login environment lacks (27, 32,
     /// 105).
@@ -255,13 +260,17 @@ impl Engine {
     }
 
     /// The identity of the stage's next start, its repository named by
-    /// its id (33, C.4).
+    /// its id: a fresh run numbered one past the stage's last start in the
+    /// held document, from 1. A run that flume's store took while its
+    /// start's write did not land is numbered again so, and committed again
+    /// as a repeat (33, C.4; a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
     pub(crate) fn next_identity(&self, held: &HeldState, index: usize) -> Identity {
+        let last = held.stages[index].start.as_ref().map_or(0, |start| start.n);
         Identity {
             repository: self.repository_id_of(&held.place.repository),
             place: held.place.short(),
             stage: held.declared(index).name.clone(),
-            start: held.stages[index].starts + 1,
+            start: last + 1,
             resume: 0,
         }
     }
@@ -818,6 +827,31 @@ impl Engine {
                     return Step::Write(Err(Start::WaitingForRoom));
                 }
             }
+            // A fresh run is committed to flume's store before the claim
+            // writes its start, and a resume goes on with its start's run,
+            // committing nothing. Where the store refuses, no start is
+            // written and nothing opens: the stage waits to start, its words
+            // and its carry kept and current at it, as a wait for room keeps
+            // them, so the next settle starts it, whichever act started it
+            // (an-act-is-done-only-after-its-event-is-committed).
+            if resumes.is_none() {
+                if let Err(why) = self.commit_run(held, index, identity.start, now) {
+                    if let Admit::Queue(queue) = admit {
+                        let stage = &mut held.stages[index];
+                        stage.state = StageState::WaitingForRoom;
+                        stage.room = Some(RoomWait {
+                            order: queue.next_order(),
+                            words: words.clone(),
+                            carry: after.clone(),
+                            ..RoomWait::default()
+                        });
+                        held.current = Some(index);
+                    }
+                    return Step::Write(Err(Start::Unrecorded(format!(
+                        "{why}; the stage waits to start again at the next settle"
+                    ))));
+                }
+            }
             let account = match &chosen {
                 Choice::Chose { held, .. } => Some(held.clone()),
                 _ => None,
@@ -1005,6 +1039,11 @@ impl Engine {
             }))
         });
         let claimed = claimed.unwrap_or(Err(Start::NoPlace));
+        if let Err(Start::Unrecorded(why)) = &claimed {
+            self.log(&format!(
+                "the start of {id}'s stage {stage_name} was not made: {why}"
+            ));
+        }
         if let Some(batched) = &batched {
             if !matches!(&claimed, Ok(claim) if claim.identity == batched.identity) {
                 self.release_start(&batched.identity);
@@ -1016,6 +1055,29 @@ impl Engine {
             }
         }
         claimed
+    }
+
+    /// Commits `StageStarted` of the stage's run `run` under a new run id,
+    /// taken at `at`; or the store's words, naming the place. A run the
+    /// store holds is a repeat, which it takes nothing of
+    /// (every-act-of-flume-is-safe-to-repeat).
+    fn commit_run(
+        &self,
+        held: &HeldState,
+        index: usize,
+        run: u32,
+        at: Seconds,
+    ) -> Result<(), String> {
+        let stage = &held.stages[index].name;
+        let started = crate::drive::started_of(held, stage, run, &self.new_run_id(), at)
+            .ok_or_else(|| format!("the place {} names no trace", held.place.id))?;
+        self.drive.commit(&[started]).map(|_| ()).map_err(|why| {
+            format!(
+                "flume's store {} refused run {run} of the place {}'s stage {stage}: {why}",
+                self.drive.id(),
+                held.place.id
+            )
+        })
     }
 
     /// Opens the agent of a claimed start, out of the room lock, a

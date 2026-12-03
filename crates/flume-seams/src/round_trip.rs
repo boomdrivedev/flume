@@ -1103,6 +1103,49 @@ fn a_held_state() {
     }
 }
 
+/// What flume's store holds of `state` and its document does not, as a
+/// join reads it from the store: its launch, why its work is over, each
+/// stage's count of starts, and the state and time of each end of a run.
+fn filling_of(state: &HeldState) -> Filling {
+    Filling {
+        name: state.place.name.clone(),
+        branch: state.place.branch.clone(),
+        base: state.place.base.clone(),
+        repository: state.place.address.clone(),
+        kind: state
+            .place
+            .kind_from
+            .as_ref()
+            .map(|from| from.identity.spelled.clone())
+            .unwrap_or_default(),
+        launched_at: state.trace.as_ref().map_or(0, |trace| trace.from),
+        over: match &state.phase {
+            Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } => {
+                Some(over.clone())
+            }
+            Phase::Making { .. } | Phase::Live => None,
+        },
+        runs: state
+            .stages
+            .iter()
+            .map(|stage| (stage.name.clone(), stage.starts))
+            .collect(),
+        ends: state
+            .ends
+            .iter()
+            .filter_map(|end| match &end.of {
+                EndOf::Stage { state, .. } if state.ends_a_run() => Some((*state, end.read_at)),
+                _ => None,
+            })
+            .collect(),
+    }
+}
+
+/// The document of `state` as JSON.
+fn document_json(state: &HeldState) -> serde_json::Value {
+    serde_json::to_value(HeldDocument::of(state)).expect("a document writes as JSON")
+}
+
 #[test]
 fn the_documents_form_holds_no_launch_or_end() {
     // A landed place's document holds none of the facts flume's store
@@ -1114,7 +1157,7 @@ fn the_documents_form_holds_no_launch_or_end() {
         from: 1_764_494_100,
         ended: None,
     });
-    let document = document_of(&state);
+    let document = document_json(&state);
     for gone in [
         "/place/name",
         "/place/branch",
@@ -1137,23 +1180,19 @@ fn the_documents_form_holds_no_launch_or_end() {
         assert!(document.pointer(kept).is_some(), "{kept} not in {document}");
     }
 
-    // Read back, it is the state with a blank in each of those paths.
-    let mut blanked = state.clone();
-    blanked.place.name = String::new();
-    blanked.place.branch = String::new();
-    blanked.place.base = String::new();
-    blanked.place.address = None;
-    if let Some(from) = &mut blanked.place.kind_from {
-        from.identity.spelled = String::new();
-    }
-    if let Some(trace) = &mut blanked.trace {
-        trace.from = 0;
-    }
-    blanked.phase = Phase::Over {
-        over: Over::Dropped,
-        kept: Some(Kept::Holds { holds: holds() }),
+    // Read back, it is the document, which names its trace and gives a
+    // held state only joined with the facts it lacks.
+    let read = read_document(document).expect("the document reads");
+    assert_eq!(read, HeldDocument::of(&state));
+    assert_eq!(read.trace(), Some("0af7651916cd43dd8448eb211c80319c"));
+    assert_eq!(read.clone().joined(&filling_of(&state)), Ok(state.clone()));
+    // An over place whose store holds no end gives none.
+    let unended = Filling {
+        over: None,
+        ..filling_of(&state)
     };
-    assert_eq!(read_document(document), Ok(blanked));
+    assert!(read.joined(&unended).is_err());
+    assert!(read_document(serde_json::json!("a word")).is_err());
 
     // A gone or tidied phase keeps all but why its work is over.
     for phase in [
@@ -1168,13 +1207,93 @@ fn the_documents_form_holds_no_launch_or_end() {
         },
     ] {
         let state = HeldState { phase, ..held() };
-        let document = document_of(&state);
+        let document = document_json(&state);
+        assert!(
+            ["/phase/gone/over", "/phase/tidied/over"]
+                .iter()
+                .all(|gone| document.pointer(gone).is_none()),
+            "{document}"
+        );
         let read = read_document(document).expect("the document reads");
-        let (Phase::Gone { over, .. } | Phase::Tidied { over, .. }) = &read.phase else {
-            panic!("{:?}", read.phase);
-        };
-        assert_eq!(over, &Over::Dropped);
+        assert_eq!(read.joined(&filling_of(&state)), Ok(state));
     }
+}
+
+#[test]
+fn the_documents_form_holds_no_run_or_its_end() {
+    // The code stage stopped short in its first start and delivered in
+    // its second; the verify stage is stuck.
+    let mut state = held();
+    let mut verify = state.stages[0].clone();
+    verify.name = "verify".into();
+    verify.state = StageState::Stuck;
+    verify.starts = 1;
+    state.stages.push(verify);
+    let end = |stage: &str, start: u32, state: StageState, read_at: Seconds| EndHeld {
+        of: EndOf::Stage {
+            stage: stage.into(),
+            start,
+            state,
+            quiet_from: (state == StageState::Stuck).then_some(read_at - 10),
+            answered: 0,
+            end: Box::default(),
+        },
+        read_at,
+        deliveries: vec![],
+        noticing: vec![],
+        answer: None,
+        claim: None,
+    };
+    state.ends = vec![
+        end("code", 1, StageState::EndedShort, 100),
+        end("code", 2, StageState::Delivered, 200),
+        end("verify", 1, StageState::Stuck, 300),
+    ];
+    let document = document_json(&state);
+    for gone in [
+        "/stages/0/starts",
+        "/stages/1/starts",
+        "/ends/0/state",
+        "/ends/0/read_at",
+        "/ends/1/state",
+        "/ends/1/read_at",
+    ] {
+        assert!(document.pointer(gone).is_none(), "{gone} in {document}");
+    }
+    for kept in [
+        "/stages/0/start/n",
+        "/ends/1/start",
+        "/ends/2/state",
+        "/ends/2/read_at",
+    ] {
+        assert!(document.pointer(kept).is_some(), "{kept} not in {document}");
+    }
+
+    // The document gives its ends of runs by their stage and start alone,
+    // and its join with the facts it lacks is the state.
+    let read = read_document(document).expect("the document reads");
+    assert_eq!(
+        read.run_ends(),
+        vec![
+            RunEndRead {
+                stage: "code".into(),
+                start: 1,
+            },
+            RunEndRead {
+                stage: "code".into(),
+                start: 2,
+            },
+        ]
+    );
+    assert_eq!(read.clone().joined(&filling_of(&state)), Ok(state.clone()));
+    // A store that holds one end of the document's two gives no state,
+    // nor one that holds a third.
+    let mut short = filling_of(&state);
+    short.ends.pop();
+    assert!(read.clone().joined(&short).is_err());
+    let mut long = filling_of(&state);
+    long.ends.push((StageState::Lost, 400));
+    assert!(read.joined(&long).is_err());
 }
 
 #[test]
@@ -3276,6 +3395,35 @@ fn a_key_in_another_form_is_refused() {
             "{given}: {refused}"
         );
         assert!(serde_json::from_value::<EndKey>(serde_json::json!(given)).is_err());
+    }
+}
+
+#[test]
+fn a_key_of_a_session_reads_back() {
+    // A statechart session's stage holds `/`, so its key is read from its
+    // end, and reads back as written, alone and in a document (175).
+    for (given, stage, start, answered) in [
+        ("stage/main.work#1/1/1/ended-short", "main.work#1/1", 1, 0),
+        ("stage/main.work#1/2/3/ended-short/2", "main.work#1/2", 3, 2),
+        ("stage/a/delivered/1/delivered", "a/delivered", 1, 0),
+    ] {
+        let key: EndKey = given.parse().unwrap_or_else(|why| panic!("{why}"));
+        let state = match &key {
+            EndKey::Stage { state, .. } => *state,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            key,
+            EndKey::Stage {
+                stage: stage.into(),
+                start,
+                state,
+                answered,
+            }
+        );
+        assert_eq!(key.to_string(), given);
+        let json = serde_json::to_value(&key).expect("a key writes");
+        assert_eq!(serde_json::from_value::<EndKey>(json).ok(), Some(key));
     }
 }
 

@@ -15,40 +15,6 @@ pub enum ControlAct {
     #[serde(rename = "move")]
     Move { place: PlaceId, stream: ::std::string::String },
 }
-///An end of a place, by its key: of a stage, of a submission, a stall or the work's end, with its stage and start where it has them, its word, and when flume read it.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
-#[event(name = "v1.EndRecorded")]
-#[serde(deny_unknown_fields)]
-pub struct EndRecorded {
-    pub key: ::std::string::String,
-    pub lease: Lease,
-    pub of: EndRecordedOf,
-    pub place: PlaceId,
-    pub read_at: Time,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub stage: ::std::option::Option<::std::string::String>,
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub start: ::std::option::Option<i64>,
-    pub word: ::std::string::String,
-}
-///`EndRecordedOf`
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum EndRecordedOf {
-    #[serde(rename = "stage")]
-    Stage,
-    #[serde(rename = "submission")]
-    Submission,
-    #[serde(rename = "stall")]
-    Stall,
-    #[serde(rename = "over")]
-    Over,
-}
 ///Why a place's work ended: its submission landed, it was dropped, it was done, or its launch made no place.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 pub enum Ended {
@@ -187,6 +153,20 @@ pub struct LiveControlAsked {
     pub control: ControlAct,
     pub id: LaunchId,
 }
+///How a run ended, in status's word for it: it delivered, it ended short, it finished, its agent was lost, or its prompt was never begun.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+pub enum Outcome {
+    #[serde(rename = "delivered")]
+    Delivered,
+    #[serde(rename = "ended-short")]
+    EndedShort,
+    #[serde(rename = "finished")]
+    Finished,
+    #[serde(rename = "lost")]
+    Lost,
+    #[serde(rename = "never-begun")]
+    NeverBegun,
+}
 ///A place's work ended: landed, dropped, done or refused, with the commit that landed, and when flume read or took the end. A place ends once.
 #[derive(
     ::livestore_schema::Event,
@@ -198,14 +178,14 @@ pub struct LiveControlAsked {
 #[event(name = "v1.PlaceEnded")]
 #[serde(deny_unknown_fields)]
 pub struct PlaceEnded {
-    ///When flume read or took the end.
-    pub at: Time,
     ///The commit that landed, by its id, or null for an end that landed nothing.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub commit: ::std::option::Option<::std::string::String>,
+    ///When flume read or took the end.
+    pub ended_at: Time,
     pub lease: Lease,
+    pub outcome: Ended,
     pub place: PlaceId,
-    pub word: Ended,
 }
 ///A place's id in flume's store: the 32 hexadecimal digits of its launch's trace.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -238,13 +218,13 @@ impl ::std::convert::From<::std::string::String> for PlaceId {
 #[event(name = "v1.PlaceLaunched")]
 #[serde(deny_unknown_fields)]
 pub struct PlaceLaunched {
-    ///The launch's time.
-    pub at: Time,
     pub base: ::std::string::String,
     ///The place's branch, or empty for a standing role's place, which works on no branch of its own.
     pub branch: ::std::string::String,
     ///The kind's identity as its source spells it, `<source>/<name>@<version>`.
     pub kind: ::std::string::String,
+    ///The launch's time.
+    pub launched_at: Time,
     pub lease: Lease,
     pub name: ::std::string::String,
     pub place: PlaceId,
@@ -293,7 +273,27 @@ pub struct QuestionAsked {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub words: ::std::option::Option<::std::string::String>,
 }
-///A stage of a place, by its index and name: its state in status's words, how many times it started, and since when it stands so.
+///A run's id: a UUID version 7, hyphenated and in lower case, which the start makes before flume opens the run's agent.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct RunId(pub ::std::string::String);
+impl ::std::ops::Deref for RunId {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<RunId> for ::std::string::String {
+    fn from(value: RunId) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for RunId {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
+///A run of a place's stage ended: the run by its id, the end's number within the run, its outcome, and when flume read it. A run ends more than once where its agent stops short and is answered. The write that records the end commits it first.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -301,56 +301,37 @@ pub struct QuestionAsked {
     Clone,
     Debug
 )]
-#[event(name = "v1.StageChanged")]
+#[event(name = "v1.StageEnded")]
 #[serde(deny_unknown_fields)]
-pub struct StageChanged {
-    pub index: i64,
+pub struct StageEnded {
+    ///The end's number within its run, from 1.
+    pub end: i64,
+    ///When flume read the end.
+    pub ended_at: Time,
     pub lease: Lease,
-    pub name: ::std::string::String,
-    pub place: PlaceId,
-    ///Since when it stands so, or null where its held state gives no time.
-    #[serde(deserialize_with = "::std::option::Option::deserialize")]
-    pub since: ::std::option::Option<::std::string::String>,
-    pub starts: i64,
-    pub state: StageState,
+    pub outcome: Outcome,
+    pub run_id: RunId,
 }
-///A stage's state, in status's word for it.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-pub enum StageState {
-    #[serde(rename = "not-reached")]
-    NotReached,
-    #[serde(rename = "on-hold")]
-    OnHold,
-    #[serde(rename = "waiting-on-readiness")]
-    WaitingOnReadiness,
-    #[serde(rename = "waiting-for-room")]
-    WaitingForRoom,
-    #[serde(rename = "refused")]
-    Refused,
-    #[serde(rename = "starting")]
-    Starting,
-    #[serde(rename = "started")]
-    Started,
-    #[serde(rename = "begun")]
-    Begun,
-    #[serde(rename = "never-begun")]
-    NeverBegun,
-    #[serde(rename = "stuck")]
-    Stuck,
-    #[serde(rename = "lost")]
-    Lost,
-    #[serde(rename = "stopped")]
-    Stopped,
-    #[serde(rename = "delivered")]
-    Delivered,
-    #[serde(rename = "repeating")]
-    Repeating,
-    #[serde(rename = "ended-short")]
-    EndedShort,
-    #[serde(rename = "finished")]
-    Finished,
-    #[serde(rename = "hibernating")]
-    Hibernating,
+///A run of a place's stage started: the run's id, its stage by name, its number within the stage, and when flume took the start. The start commits it before flume opens the run's agent.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.StageStarted")]
+#[serde(deny_unknown_fields)]
+pub struct StageStarted {
+    pub lease: Lease,
+    pub place: PlaceId,
+    ///The run's number within its stage, from 1.
+    pub run: i64,
+    pub run_id: RunId,
+    ///The stage's name, unique within its place.
+    pub stage: ::std::string::String,
+    ///When flume took the start.
+    pub started_at: Time,
 }
 ///A moment, in RFC 3339 in UTC.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -412,16 +393,6 @@ impl ::livestore_schema::SchemaType for ControlAct {
         ])
     }
 }
-impl ::livestore_schema::SchemaType for EndRecordedOf {
-    fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::literals([
-            "stage",
-            "submission",
-            "stall",
-            "over",
-        ])
-    }
-}
 impl ::livestore_schema::SchemaType for Ended {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::literals([
@@ -450,32 +421,25 @@ impl ::livestore_schema::SchemaType for LeaseInner {
         ])
     }
 }
+impl ::livestore_schema::SchemaType for Outcome {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::literals([
+            "delivered",
+            "ended-short",
+            "finished",
+            "lost",
+            "never-begun",
+        ])
+    }
+}
 impl ::livestore_schema::SchemaType for PlaceId {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
 }
-impl ::livestore_schema::SchemaType for StageState {
+impl ::livestore_schema::SchemaType for RunId {
     fn schema() -> ::livestore_schema::ValueSchema {
-        ::livestore_schema::value_schema::literals([
-            "not-reached",
-            "on-hold",
-            "waiting-on-readiness",
-            "waiting-for-room",
-            "refused",
-            "starting",
-            "started",
-            "begun",
-            "never-begun",
-            "stuck",
-            "lost",
-            "stopped",
-            "delivered",
-            "repeating",
-            "ended-short",
-            "finished",
-            "hibernating",
-        ])
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
 }
 impl ::livestore_schema::SchemaType for Time {

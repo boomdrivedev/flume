@@ -1,7 +1,8 @@
 //! flume's store for the host's drive, the world's fake drive store: a
-//! place's launch and end committed by the acts that make them, its
-//! stages, questions and ends brought into line with the held state, and
-//! held to agree with status at each step of a place's life
+//! place's launch, its end, each run of its stages and each end of a run
+//! committed by the acts that make them, its questions brought into line
+//! with the held state, and held to agree with status at each step of a
+//! place's life
 //! (each-tool-keeps-its-own-store-for-each-drive,
 //! each-event-of-a-place-holds-its-own-facts,
 //! flume-host-brings-flumes-store-into-line-with-the-held-state,
@@ -11,7 +12,7 @@ use super::world::{kind, launch, launched, refused, stage, World, CALLER, REPOSI
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::drive::{self, held_places};
 use flume_core::{Answer, Answering, PlaceStatus, Retry};
-use flume_fakes::{FakeDriveStore, Plan};
+use flume_fakes::{FakeDriveStore, FakeStore, FakeTerminal, Plan};
 use flume_seams::*;
 use std::sync::{Arc, Mutex};
 
@@ -33,7 +34,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_removed_place,
         },
         Scenario {
-            name: "drive store: one stage's change commits one StageChanged and nothing else",
+            name: "drive store: a stage's change in the held state makes no event of the lead's",
             cites: &["56", "103"],
             run: one_stages_change,
         },
@@ -68,7 +69,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_statechart_decision,
         },
         Scenario {
-            name: "drive store: a fix's delivered code stage and its landing are each kept once by key",
+            name: "drive store: a fix's delivered code stage holds run 1 with one end delivered, its landing ends the place, and the submission makes no end",
             cites: &["43", "176"],
             run: a_delivery_and_a_landing,
         },
@@ -118,6 +119,66 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_landing_the_store_refuses,
         },
         Scenario {
+            name: "drive store: a start commits StageStarted of its run before the store's write of the start and before the terminal's open",
+            cites: &["30", "48", "102"],
+            run: a_start_commits_its_run_first,
+        },
+        Scenario {
+            name: "drive store: a retry's start the store refuses answers the store's words, opens nothing and leaves the stage waiting to start, and the next settle starts it",
+            cites: &["30", "48", "102"],
+            run: a_start_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a launch whose first start the store refuses leaves its first stage waiting to start, and the next settle starts it",
+            cites: &["30", "48", "102"],
+            run: a_launchs_start_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a fix round whose start the store refuses leaves code waiting to start with the merge queue's words, and the next settle starts it with them",
+            cites: &["30", "102", "112"],
+            run: a_fix_rounds_start_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a standing role woken whose start the store refuses leaves its talk waiting to start, and the next settle starts it",
+            cites: &["30", "102", "193"],
+            run: a_standing_roles_start_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a statechart session whose start the store refuses waits to start, and the next settle starts it",
+            cites: &["30", "102", "175"],
+            run: a_sessions_start_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: a run committed whose start was never written leaves the stall's stop-short and the line's run those of the stage's current start",
+            cites: &["48", "102", "130"],
+            run: a_run_never_written,
+        },
+        Scenario {
+            name: "drive store: a resume of a hibernated stage goes on with its run, and the store holds one run of it",
+            cites: &["48", "213"],
+            run: a_resume_holds_one_run,
+        },
+        Scenario {
+            name: "drive store: a run's end is committed, StageEnded delivered as end 1 of run 1, before the write that records it",
+            cites: &["43", "102", "103"],
+            run: an_end_commits_first,
+        },
+        Scenario {
+            name: "drive store: a run kept open that stops short twice holds two ends, each ended-short, numbered 1 and 2",
+            cites: &["42", "43", "198"],
+            run: a_run_stops_short_twice,
+        },
+        Scenario {
+            name: "drive store: an end the store refuses is recorded by no write until a settle once the store takes commits again",
+            cites: &["43", "102", "133"],
+            run: an_end_the_store_refuses,
+        },
+        Scenario {
+            name: "drive store: two settles of one end, the second within the first's write, commit one end of the run and record it once",
+            cites: &["43", "75", "103"],
+            run: two_settles_of_one_end,
+        },
+        Scenario {
             name: "drive store: status and the store agree after each step of a fix from its launch to its landing and tidy",
             cites: &["56", "62", "43"],
             run: a_fix_through_its_life,
@@ -149,8 +210,10 @@ fn names(committed: &[Vec<Event>]) -> Vec<&'static str> {
 
 /// What status gives of a place, read for the store: the facts its
 /// answer gives of the place, by its `store_id`, so a reader of `flume
-/// status` and of the store can hold the two alike; none for a place
-/// status gives no `store_id`. Status gives no time for most of them, so
+/// status` and of the store can hold the two alike: each stage with a run
+/// for each of its starts, and each run's ends from status's ends of its
+/// stage and start whose state ends a run, in order; none for a place
+/// status gives no `store_id`. Status gives no time and no run's id, so
 /// those stay blank here and out of [`agreeing`]
 /// (a-place-is-named-in-flumes-store-by-its-trace).
 pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
@@ -164,20 +227,48 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
         repository: status.address.clone(),
         branch: status.branch.clone(),
         base: status.base.clone(),
-        at: String::new(),
+        launched_at: String::new(),
     };
     let mut facts = PlaceFacts::launched(id, None, launch);
     facts.ended = drive::ended_of_phase(&status.phase);
-    facts.stages = status
+    let mut stages: Vec<StageFacts> = status
         .stages
         .iter()
+        .filter(|stage| stage.starts > 0)
         .map(|stage| StageFacts {
             name: stage.name.clone(),
-            state: stage.state.word().to_string(),
-            starts: i64::from(stage.starts),
-            since: None,
+            runs: (1..=stage.starts)
+                .map(|run| RunFacts {
+                    run_id: String::new(),
+                    run: i64::from(run),
+                    started_at: String::new(),
+                    ends: status
+                        .ends
+                        .iter()
+                        .filter_map(|end| match &end.end.of {
+                            EndOf::Stage {
+                                stage: of,
+                                start,
+                                state,
+                                ..
+                            } if of == &stage.name && *start == run && state.ends_a_run() => {
+                                Some(state.word().to_string())
+                            }
+                            _ => None,
+                        })
+                        .zip(1..)
+                        .map(|(outcome, end)| RunEndFacts {
+                            end,
+                            outcome,
+                            ended_at: String::new(),
+                        })
+                        .collect(),
+                })
+                .collect(),
         })
         .collect();
+    stages.sort_by(|a, b| a.name.cmp(&b.name));
+    facts.stages = stages;
     let mut questions: Vec<QuestionFacts> = status
         .ends
         .iter()
@@ -202,28 +293,24 @@ pub fn facts_of_status(status: &PlaceStatus) -> Option<PlaceFacts> {
         ));
     }
     facts.questions = drive::by_key(questions, |question| &question.key);
-    facts.ends = drive::by_key(
-        status
-            .ends
-            .iter()
-            .map(|end| drive::end_facts(&end.end))
-            .collect(),
-        |end| &end.key,
-    );
     Some(facts)
 }
 
 /// The facts of a place that status and the store hold alike: every fact
-/// but its times, which status does not give
+/// but its times and its runs' ids, which status does not give
 /// (a-place-is-named-in-flumes-store-by-its-trace).
 pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
     let mut facts = facts.clone();
-    facts.launch.at.clear();
+    facts.launch.launched_at.clear();
     if let Some(ended) = &mut facts.ended {
-        ended.at.clear();
+        ended.ended_at.clear();
     }
-    for stage in &mut facts.stages {
-        stage.since = None;
+    for run in facts.stages.iter_mut().flat_map(|stage| &mut stage.runs) {
+        run.run_id.clear();
+        run.started_at.clear();
+        for end in &mut run.ends {
+            end.ended_at.clear();
+        }
     }
     for answer in facts
         .questions
@@ -231,9 +318,6 @@ pub fn agreeing(facts: &PlaceFacts) -> PlaceFacts {
         .filter_map(|question| question.answer.as_mut())
     {
         answer.at.clear();
-    }
-    for end in &mut facts.ends {
-        end.read_at.clear();
     }
     facts
 }
@@ -280,9 +364,53 @@ fn one_place(drive: &FakeDriveStore) -> Result<PlaceFacts, String> {
     Ok(places.remove(0))
 }
 
-/// The word the store's place ended with, where it ended.
+/// The outcome the store's place ended with, where it ended.
 fn ended(place: &PlaceFacts) -> Option<&str> {
-    place.ended.as_ref().map(|ended| ended.word.as_str())
+    place.ended.as_ref().map(|ended| ended.outcome.as_str())
+}
+
+/// A stage's name with each of its runs' numbers and each of its ends'
+/// numbers and outcomes.
+type StageRuns = (String, Vec<(i64, Vec<(i64, String)>)>);
+
+/// Each stage of the store's place with each run's number and each of its
+/// ends' numbers and outcomes.
+fn runs(place: &PlaceFacts) -> Vec<StageRuns> {
+    place
+        .stages
+        .iter()
+        .map(|stage| {
+            let runs = stage
+                .runs
+                .iter()
+                .map(|run| {
+                    let ends = run
+                        .ends
+                        .iter()
+                        .map(|end| (end.end, end.outcome.clone()))
+                        .collect();
+                    (run.run, ends)
+                })
+                .collect();
+            (stage.name.clone(), runs)
+        })
+        .collect()
+}
+
+/// The stage `stage` with each of `runs`, its number and its ends'
+/// outcomes, as [`runs`] gives them.
+fn stage_runs(stage: &str, runs: &[(i64, &[&str])]) -> StageRuns {
+    let runs = runs
+        .iter()
+        .map(|(run, outcomes)| {
+            let ends = (1..)
+                .zip(outcomes.iter())
+                .map(|(end, outcome)| (end, (*outcome).to_string()))
+                .collect();
+            (*run, ends)
+        })
+        .collect();
+    (stage.to_string(), runs)
 }
 
 /// A one-stage kind that does not land, `work`.
@@ -328,19 +456,12 @@ fn a_launch_reaches_the_store(_: &()) -> Outcome {
     );
     world.settle(&id);
     kept_and_agreeing(&world, "after the launch")?;
-    let held = world.held(&id).ok_or("the place holds no state")?;
     let place = one_place(&world.drive)?;
-    let states: Vec<(&str, &str)> = held
-        .stages
-        .iter()
-        .map(|stage| (stage.name.as_str(), stage.state.word()))
-        .collect();
-    let stored: Vec<(&str, &str)> = place
-        .stages
-        .iter()
-        .map(|stage| (stage.name.as_str(), stage.state.as_str()))
-        .collect();
-    ensure_eq!(stored, states, "each stage as the held state gives it");
+    ensure_eq!(
+        runs(&place),
+        vec![stage_runs("code", &[(1, &[])])],
+        "the code stage's run, as its start committed it"
+    );
     Ok(())
 }
 
@@ -374,7 +495,10 @@ fn a_removed_place(_: &()) -> Outcome {
     launched(&world.engine.launch(&launch("work", "two", Some("x"))))?;
     keep(&world)?;
     let id = World::id("work", "one");
-    let read = world.store.read(&id).ok_or("the place holds no state")?;
+    let read = world
+        .store
+        .versioned(&id)
+        .ok_or("the place holds no state")?;
     let gone = facts_of_status(&world.status(&id)?)
         .ok_or("status gives the place no store_id")?
         .id;
@@ -400,7 +524,10 @@ fn a_removed_place(_: &()) -> Outcome {
 
 /// Writes the place's held state with its stage at `index` in `state`.
 fn stage_in(world: &World, id: &PlaceId, index: usize, state: StageState) -> Outcome {
-    let read = world.store.read(id).ok_or("the place holds no state")?;
+    let read = world
+        .store
+        .versioned(id)
+        .ok_or("the place holds no state")?;
     let mut held = read.state;
     held.stages[index].state = state;
     match world.store.write(id, Some(read.version), Some(&held)) {
@@ -415,29 +542,25 @@ fn one_stages_change(_: &()) -> Outcome {
     let id = World::id("fix", "one");
     stage_in(&world, &id, 0, StageState::Starting)?;
     keep(&world)?;
+    let before = one_place(&world.drive)?;
     stage_in(&world, &id, 0, StageState::Begun)?;
     let committed = keep(&world)?;
     ensure_eq!(
         names(&committed),
-        vec!["v1.StageChanged"],
+        Vec::<&str>::new(),
         "the events committed"
     );
-    let place = one_place(&world.drive)?;
     ensure_eq!(
-        (
-            place.stages[0].name.as_str(),
-            place.stages[0].state.as_str()
-        ),
-        ("code", "begun"),
-        "the code stage in the store"
+        one_place(&world.drive)?,
+        before,
+        "the store's place after the code stage begun"
     );
     kept_and_agreeing(&world, "after the code stage begun")
 }
 
 fn nothing_differs(_: &()) -> Outcome {
     let world = World::new();
-    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    world.settle(&World::id("fix", "one"));
+    fix_asking(&world, "one")?;
     ensure!(!keep(&world)?.is_empty(), "the first run committed nothing");
     let asked = world.drive.log.count("commit");
     ensure_eq!(
@@ -455,8 +578,7 @@ fn nothing_differs(_: &()) -> Outcome {
 
 fn a_restart_commits_nothing(_: &()) -> Outcome {
     let world = World::new();
-    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    world.settle(&World::id("fix", "one"));
+    fix_asking(&world, "one")?;
     keep(&world)?;
     // The store opened again over what it holds, and a core built afresh.
     let again = std::sync::Arc::new(FakeDriveStore::default());
@@ -471,7 +593,7 @@ fn a_restart_commits_nothing(_: &()) -> Outcome {
 
 fn a_refused_commit_tried_again(_: &()) -> Outcome {
     let world = World::new();
-    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    fix_asking(&world, "one")?;
     world.drive.refuse_next("the store's disk is full");
     let refused = keep(&world)
         .err()
@@ -481,9 +603,9 @@ fn a_refused_commit_tried_again(_: &()) -> Outcome {
         "the answer names not the refusal: {refused}"
     );
     ensure_eq!(
-        one_place(&world.drive)?.stages,
+        one_place(&world.drive)?.questions,
         vec![],
-        "the store's stages after the refusal"
+        "the store's questions after the refusal"
     );
     ensure!(!keep(&world)?.is_empty(), "the next run committed nothing");
     kept_and_agreeing(&world, "once the store takes commits again")
@@ -491,8 +613,8 @@ fn a_refused_commit_tried_again(_: &()) -> Outcome {
 
 fn a_refused_place_holds_back_no_other(_: &()) -> Outcome {
     let world = World::new();
-    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
-    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    fix_asking(&world, "one")?;
+    fix_asking(&world, "two")?;
     let before = world.drive.commits().len();
     // The store refuses the first place's commit, in order of the ids.
     world.drive.refuse_next("the store's disk is full");
@@ -529,11 +651,11 @@ fn a_refused_place_holds_back_no_other(_: &()) -> Outcome {
             .drive
             .places()?
             .iter()
-            .filter(|held| !held.stages.is_empty())
+            .filter(|held| !held.questions.is_empty())
             .map(|held| held.id.clone())
             .collect::<Vec<_>>(),
         vec![place(&committed)],
-        "the store's places with stages after the run"
+        "the store's places with questions after the run"
     );
     kept_and_agreeing(&world, "at the next run")
 }
@@ -600,6 +722,11 @@ fn answer(world: &World, id: &PlaceId) -> Outcome {
 fn a_stop_short_asked_and_answered(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_asking(&world, "one")?;
+    ensure_eq!(
+        names(&keep(&world)?),
+        vec!["v1.QuestionAsked"],
+        "the events the lead committed once code stopped short"
+    );
     kept_and_agreeing(&world, "once code stopped short")?;
     let key = asking_key().to_string();
     let place = one_place(&world.drive)?;
@@ -695,23 +822,19 @@ fn a_delivery_and_a_landing(_: &()) -> Outcome {
     let world = World::new();
     landed_fix(&world)?;
     let place = one_place(&world.drive)?;
-    for key in ["stage/code/1/delivered", "submission/1/landed"] {
-        ensure_eq!(
-            place.ends.iter().filter(|end| end.key == key).count(),
-            1,
-            format!("the ends keyed {key}")
-        );
-    }
+    ensure_eq!(
+        runs(&place),
+        vec![stage_runs("code", &[(1, &["delivered"])])],
+        "the code stage's run and its one end, and no end of the submission"
+    );
+    ensure_eq!(ended(&place), Some("landed"), "the place's end");
     let events = world.drive.events();
-    let recorded: Vec<&str> = events
-        .iter()
-        .filter_map(|event| match event {
-            Event::EndRecorded(end) => Some(end.key.as_str()),
-            _ => None,
-        })
-        .filter(|key| ["stage/code/1/delivered", "submission/1/landed"].contains(key))
-        .collect();
-    ensure_eq!(recorded.len(), 2, "the ends recorded, each once");
+    let named = |name: &str| events.iter().filter(|event| event.name() == name).count();
+    ensure_eq!(
+        (named("v1.StageStarted"), named("v1.StageEnded")),
+        (1, 1),
+        "the run and its end, each committed once"
+    );
     Ok(())
 }
 
@@ -720,7 +843,7 @@ fn tidied_with_an_end_pending(_: &()) -> Outcome {
     landed_fix(&world)?;
     let place = one_place(&world.drive)?;
     let end = place.ended.as_ref().ok_or("the store holds no end")?;
-    ensure_eq!(end.word.as_str(), "landed", "the tidied place's end");
+    ensure_eq!(end.outcome.as_str(), "landed", "the tidied place's end");
     ensure!(end.commit.is_some(), "the landing holds no commit");
     ensure_eq!(
         world
@@ -780,19 +903,29 @@ fn a_fix_through_its_life(_: &()) -> Outcome {
     kept_and_agreeing(&world, "once it landed and was tidied")?;
     let place = one_place(&world.drive)?;
     ensure_eq!(ended(&place), Some("landed"), "the place's end");
-    ensure!(
-        place
-            .ends
-            .iter()
-            .any(|end| end.key == "submission/1/landed"),
-        "the store holds no landing"
+    let code = place.stage("code").ok_or("the store holds no code stage")?;
+    ensure_eq!(
+        code.runs
+            .first()
+            .and_then(|run| run.ends.first())
+            .map(|end| end.outcome.as_str()),
+        Some("ended-short"),
+        "the code stage's first end"
+    );
+    ensure_eq!(
+        code.runs
+            .last()
+            .and_then(|run| run.ends.last())
+            .map(|end| end.outcome.as_str()),
+        Some("delivered"),
+        "the code stage's last end"
     );
     Ok(())
 }
 
 /// The word the store's one place ended with, where it ended.
 fn store_end(drive: &FakeDriveStore) -> Result<Option<String>, String> {
-    Ok(one_place(drive)?.ended.map(|ended| ended.word))
+    Ok(one_place(drive)?.ended.map(|ended| ended.outcome))
 }
 
 /// The `PlaceEnded` events the store took, in order.
@@ -944,12 +1077,12 @@ fn a_landing_ends_landed(_: &()) -> Outcome {
     landed_fix(&world)?;
     let place = one_place(&world.drive)?;
     let end = place.ended.clone().ok_or("the store holds no end")?;
-    ensure_eq!(end.word.as_str(), "landed", "the store's end");
+    ensure_eq!(end.outcome.as_str(), "landed", "the store's end");
     let status = status_places(&world)?;
     ensure_eq!(status.len(), 1, "the places status gives");
     let read = status[0].ended.clone().ok_or("status gives no end")?;
     ensure_eq!(
-        (read.word.as_str(), read.commit.as_deref()),
+        (read.outcome.as_str(), read.commit.as_deref()),
         ("landed", end.commit.as_deref()),
         "status's end and the store's"
     );
@@ -985,4 +1118,464 @@ fn a_landing_the_store_refuses(_: &()) -> Outcome {
         "the place is still live"
     );
     Ok(())
+}
+
+/// What stood before each write of the world's store from now on, in
+/// order: the events of `name` the fake drive store took, the agents the
+/// fake terminal opened, and the place `id`'s held state as it stood.
+type Seen = Arc<Mutex<Vec<(usize, usize, Option<HeldState>)>>>;
+
+/// Watches each write of the world's store from now on, as [`Seen`] says.
+fn watch_writes(world: &World, id: &PlaceId, name: &'static str) -> Seen {
+    let seen = Seen::default();
+    arm(world, id.clone(), name, seen.clone());
+    seen
+}
+
+/// Arms the world's store's next write to record what stood before it, and
+/// to arm the write after it.
+fn arm(world: &World, id: PlaceId, name: &'static str, seen: Seen) {
+    let fakes = (
+        world.store.clone(),
+        world.drive.clone(),
+        world.terminal.clone(),
+    );
+    rearm(fakes, id, name, seen);
+}
+
+/// [`arm`] over the fakes it was armed over.
+fn rearm(
+    fakes: (Arc<FakeStore>, Arc<FakeDriveStore>, Arc<FakeTerminal>),
+    id: PlaceId,
+    name: &'static str,
+    seen: Seen,
+) {
+    let (store, drive, terminal) = fakes;
+    let hooked = store.clone();
+    let again = (store.clone(), drive.clone(), terminal.clone());
+    hooked.before_next_write(move || {
+        let taken = taken_of(&drive, name);
+        let opens = terminal.log.count("open");
+        let held = store.held(&id);
+        seen.lock().expect("the seen").push((taken, opens, held));
+        rearm(again, id, name, seen);
+    });
+}
+
+/// How many events of `name` the fake drive store took.
+fn taken_of(drive: &FakeDriveStore, name: &str) -> usize {
+    drive
+        .events()
+        .iter()
+        .filter(|event| event.name() == name)
+        .count()
+}
+
+fn a_start_commits_its_run_first(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    let seen = watch_writes(&world, &id, "v1.StageStarted");
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let seen = seen.lock().expect("the seen").clone();
+    // The first write that finds the run in the store is the start's: the
+    // stage not yet starting in the held state, and no agent opened.
+    let first = seen
+        .iter()
+        .find(|(runs, ..)| *runs == 1)
+        .ok_or("no write found the run in the store")?;
+    let starting = first.2.as_ref().map(|held| held.stages[0].state);
+    ensure!(
+        first.1 == 0 && starting != Some(StageState::Starting),
+        "at the start's write: the agents opened {}, code {starting:?}",
+        first.1
+    );
+    ensure!(
+        seen.iter()
+            .all(|(runs, opens, _)| *opens == 0 || *runs == 1),
+        "an agent opened before its run was committed: {:?}",
+        seen.iter()
+            .map(|(runs, opens, _)| (runs, opens))
+            .collect::<Vec<_>>()
+    );
+    ensure_eq!(world.terminal.log.count("open"), 1, "the agents opened");
+    let place = one_place(&world.drive)?;
+    ensure_eq!(
+        runs(&place),
+        vec![stage_runs("code", &[(1, &[])])],
+        "the store's runs"
+    );
+    let run_id = &place.stages[0].runs[0].run_id;
+    ensure!(
+        run_id.len() == 36 && run_id.as_bytes()[14] == b'7',
+        "the run's id {run_id} is no UUID version 7"
+    );
+    Ok(())
+}
+
+fn a_start_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let id = World::id("fix", "one");
+    let mut held_launch = launch("fix", "one", Some("x"));
+    held_launch.hold = vec!["code".into()];
+    launched(&world.engine.launch(&held_launch))?;
+    world.drive.refuse_every(Some(FULL));
+    let opens = world.terminal.log.count("open");
+    let reason = refused(
+        &world
+            .engine
+            .retry(&id, Retry::Stage("code".into()), None, false),
+    )?;
+    ensure!(
+        reason.contains(FULL),
+        "the refusal names not the store's words: {reason}"
+    );
+    waits_to_start(&world, &id, "code", opens)?;
+    ensure_eq!(
+        one_place(&world.drive)?.stages,
+        vec![],
+        "the store's stages"
+    );
+    world.drive.refuse_every(None);
+    world.settle(&id);
+    started_again(&world, opens, &one_place(&world.drive)?, "code", &[])
+}
+
+/// The words the fake drive store refuses a commit in.
+const FULL: &str = "the store's disk is full";
+
+/// The stage `stage` of the place `id` once flume's store refused its
+/// start: nothing opened since `opens`, no live start, and the stage
+/// waiting to start, current, so the next settle starts it.
+fn waits_to_start(world: &World, id: &PlaceId, stage: &str, opens: usize) -> Outcome {
+    ensure_eq!(world.terminal.log.count("open"), opens, "the agents opened");
+    let held = world.held(id).ok_or("the place holds no state")?;
+    let index = held
+        .stages
+        .iter()
+        .position(|held| held.name == stage)
+        .ok_or_else(|| format!("no stage {stage}"))?;
+    let waiting = &held.stages[index];
+    ensure_eq!(
+        waiting.state,
+        StageState::WaitingForRoom,
+        format!("{stage} once its start was refused")
+    );
+    ensure!(
+        waiting.start.as_ref().is_none_or(|start| !start.live),
+        "{stage} holds a live start"
+    );
+    ensure_eq!(held.current, Some(index), "the current stage");
+    Ok(())
+}
+
+/// The next settle, once the store takes commits again, opened one agent
+/// since `opens`, and the store's `place` holds run `before.len() + 1` of
+/// `stage`, after the runs `before`, each with its ends' outcomes.
+fn started_again(
+    world: &World,
+    opens: usize,
+    place: &PlaceFacts,
+    stage: &str,
+    before: &[(i64, &[&str])],
+) -> Outcome {
+    ensure_eq!(
+        world.terminal.log.count("open"),
+        opens + 1,
+        "the agents opened by the next settle"
+    );
+    let mut expected = before.to_vec();
+    expected.push((i64::try_from(before.len()).unwrap_or_default() + 1, &[]));
+    ensure_eq!(
+        runs(place),
+        vec![stage_runs(stage, &expected)],
+        format!("the store's runs once the next settle started {stage}")
+    );
+    Ok(())
+}
+
+fn a_launchs_start_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    world.drive.refuse_holding("v1.StageStarted", Some(FULL));
+    launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
+    let id = World::id("fix", "one");
+    waits_to_start(&world, &id, "code", 0)?;
+    ensure!(
+        one_place(&world.drive)?.stages.is_empty(),
+        "the store holds a run of the launch"
+    );
+    world.drive.refuse_holding("v1.StageStarted", None);
+    world.settle(&id);
+    started_again(&world, 0, &one_place(&world.drive)?, "code", &[])
+}
+
+fn a_fix_rounds_start_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    let id = super::settling::fix_begun(&world, "one")?;
+    let words = "check test-x failed";
+    world
+        .queue
+        .plan_submits(vec![Plan::Fail(words.into()), Plan::Hold]);
+    super::settling::deliver_fix(&world, &id);
+    world.drive.refuse_holding("v1.StageStarted", Some(FULL));
+    let opens = world.terminal.log.count("open");
+    world.settle(&id);
+    waits_to_start(&world, &id, "code", opens)?;
+    world.drive.refuse_holding("v1.StageStarted", None);
+    world.settle(&id);
+    started_again(
+        &world,
+        opens,
+        &one_place(&world.drive)?,
+        "code",
+        &[(1, &["delivered"])],
+    )?;
+    let code = World::identity("fix", "one", "code", 2);
+    let prompt = world.prompt(&id, &code).ok_or("code did not start again")?;
+    ensure!(prompt.contains(words), "{words} is not in {prompt}");
+    Ok(())
+}
+
+fn a_standing_roles_start_the_store_refuses(_: &()) -> Outcome {
+    use super::standing_roles::{declares, ops_id, ops_run, OPS};
+    let world = World::new();
+    world.blueprints();
+    declares(&world, vec![super::world::desk()], ops_run());
+    let fix = super::role_waking::fix_for(&world, "one", &[OPS])?;
+    super::settling::deliver_fix(&world, &fix);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.drive.refuse_holding("v1.StageStarted", Some(FULL));
+    let opens = world.terminal.log.count("open");
+    world.settle(&fix);
+    let id = ops_id();
+    waits_to_start(&world, &id, "talk", opens)?;
+    world.drive.refuse_holding("v1.StageStarted", None);
+    world.settle(&id);
+    let place = world
+        .drive
+        .places()?
+        .into_iter()
+        .find(|place| place.launch.name == "east-ops")
+        .ok_or("the store holds no east-ops")?;
+    started_again(&world, opens, &place, "talk", &[])
+}
+
+fn a_sessions_start_the_store_refuses(_: &()) -> Outcome {
+    use super::statecharts::{one, one_stage, ON_PASSED};
+    let world = World::new();
+    let text = one_stage(false, "stage", ON_PASSED);
+    world
+        .kinds
+        .set_kinds(REPOSITORY, vec![one(&text, super::world::listed(1))]);
+    world.drive.refuse_holding("v1.StageStarted", Some(FULL));
+    launched(&world.engine.launch(&launch("one", "a", Some("the work"))))?;
+    let id = World::id("one", "a");
+    waits_to_start(&world, &id, "main.work#1/1", 0)?;
+    world.drive.refuse_holding("v1.StageStarted", None);
+    world.settle(&id);
+    started_again(&world, 0, &one_place(&world.drive)?, "main.work#1/1", &[])
+}
+
+fn a_run_never_written(_: &()) -> Outcome {
+    let world = World::new();
+    let id = fix_asking(&world, "one")?;
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    // Run 2 of code committed, as a start does before a write that never
+    // lands, by a moved version or a crash.
+    let at = world.host.now();
+    let run = drive::run_id_of("a start never written", at);
+    let started = drive::started_of(&held, "code", 2, &run, at).ok_or("no trace")?;
+    world.drive.commit(&[started])?;
+    let status = world.status(&id)?;
+    ensure_eq!(
+        status.stages.first().map(|stage| stage.starts),
+        Some(2),
+        "code's count of runs, as status joins it"
+    );
+    let line = world.engine().line(&id, None).ok_or("no line")?;
+    ensure_eq!(line.run, Some(1), "the line's run");
+    world.host.advance(held.stall_after + 1);
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    let stop_short = held
+        .ends
+        .iter()
+        .find_map(|end| match &end.of {
+            EndOf::Stall { stop_short, .. } => Some(stop_short.clone()),
+            _ => None,
+        })
+        .ok_or("the place did not stall")?;
+    ensure_eq!(
+        stop_short.and_then(|stop_short| stop_short.words),
+        Some(ASKED.to_string()),
+        "the stop-short the stall waits on"
+    );
+    Ok(())
+}
+
+fn a_resume_holds_one_run(_: &()) -> Outcome {
+    let world = World::new();
+    let (id, _) = super::hibernation::hibernated_talk(&world, "one")?;
+    world.host.advance(3600);
+    let resumed = world.engine().resume(&id);
+    ensure!(resumed.refusal().is_none(), "the resume: {resumed:?}");
+    ensure_eq!(
+        world.stage_state(&id, "talk"),
+        Some(StageState::Begun),
+        "talk once resumed"
+    );
+    let place = one_place(&world.drive)?;
+    ensure_eq!(
+        place.stage("talk").map(|stage| stage.runs.len()),
+        Some(1),
+        "the runs of talk the store holds"
+    );
+    kept_and_agreeing(&world, "once talk resumed")
+}
+
+fn an_end_commits_first(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = super::settling::fix_begun(&world, "one")?;
+    let seen = watch_writes(&world, &id, "v1.StageEnded");
+    super::settling::deliver_fix(&world, &id);
+    world.settle(&id);
+    let delivered = |held: &HeldState| {
+        held.ends.iter().any(|end| {
+            matches!(
+                end.of,
+                EndOf::Stage {
+                    state: StageState::Delivered,
+                    ..
+                }
+            )
+        })
+    };
+    let seen = seen.lock().expect("the seen").clone();
+    let first = seen
+        .iter()
+        .find(|(ends, ..)| *ends == 1)
+        .ok_or("no write found the end in the store")?;
+    ensure!(
+        first.2.as_ref().is_some_and(|held| !delivered(held)),
+        "the end was recorded before its write found it in the store"
+    );
+    ensure!(
+        world.held(&id).as_ref().is_some_and(delivered),
+        "the held state records no delivery"
+    );
+    let place = one_place(&world.drive)?;
+    ensure_eq!(
+        runs(&place),
+        vec![stage_runs("code", &[(1, &["delivered"])])],
+        "the store's runs"
+    );
+    Ok(())
+}
+
+fn a_run_stops_short_twice(_: &()) -> Outcome {
+    use super::open_sessions::{asking, code, stops_short, taken};
+    let world = World::new();
+    let (id, _) = asking(&world, "one")?;
+    taken(&world.engine.retry(
+        &id,
+        Retry::Stage("code".into()),
+        Some("notes.md".into()),
+        false,
+    ))?;
+    stops_short(
+        &world,
+        &id,
+        0,
+        &code("one", 1),
+        "And which test?",
+        StopKind::NeedsAnswer,
+    )?;
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::EndedShort),
+        "code once it stopped short again"
+    );
+    ensure_eq!(
+        runs(&one_place(&world.drive)?),
+        vec![stage_runs("code", &[(1, &["ended-short", "ended-short"])])],
+        "the store's runs"
+    );
+    kept_and_agreeing(&world, "once code stopped short twice")
+}
+
+fn an_end_the_store_refuses(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = super::settling::fix_begun(&world, "one")?;
+    world.drive.refuse_every(Some("the store's disk is full"));
+    super::settling::deliver_fix(&world, &id);
+    world.settle(&id);
+    let recorded = |world: &World| {
+        world.held(&id).is_some_and(|held| {
+            held.ends
+                .iter()
+                .any(|end| matches!(end.of, EndOf::Stage { .. }))
+        })
+    };
+    ensure!(
+        !recorded(&world),
+        "a write recorded the end the store refused"
+    );
+    ensure_eq!(
+        runs(&one_place(&world.drive)?),
+        vec![stage_runs("code", &[(1, &[])])],
+        "the store's runs once it refused the end"
+    );
+    world.drive.refuse_every(None);
+    world.settle(&id);
+    ensure!(recorded(&world), "the next settle recorded no end");
+    ensure_eq!(
+        runs(&one_place(&world.drive)?),
+        vec![stage_runs("code", &[(1, &["delivered"])])],
+        "the store's runs at the next settle"
+    );
+    Ok(())
+}
+
+fn two_settles_of_one_end(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = super::settling::fix_begun(&world, "one")?;
+    super::settling::deliver_fix(&world, &id);
+    // The second settles in full just before the first's next write, as two
+    // processes reading one end at once do.
+    let (first, second) = (world.engine(), world.engine());
+    let other = id.clone();
+    world.store.before_next_write(move || {
+        second.settle(Some(&other));
+    });
+    first.settle(Some(&id));
+    let place = one_place(&world.drive)?;
+    ensure_eq!(
+        runs(&place),
+        vec![stage_runs("code", &[(1, &["delivered"])])],
+        "the store's runs"
+    );
+    ensure_eq!(
+        taken_of(&world.drive, "v1.StageEnded"),
+        1,
+        "the ends of runs the store took"
+    );
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure_eq!(
+        held.ends
+            .iter()
+            .filter(|end| matches!(
+                end.of,
+                EndOf::Stage {
+                    state: StageState::Delivered,
+                    ..
+                }
+            ))
+            .count(),
+        1,
+        "the deliveries the held state records"
+    );
+    kept_and_agreeing(&world, "once both settled")
 }

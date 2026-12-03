@@ -50,7 +50,7 @@ $XDG_STATE_HOME/flume/              ~/.local/state/flume by default
     sessions/<digest>.json          a recipient's pane, found by its name
   stores/<store>/                   flume's store, which flume host alone opens through weir-resident: flume_local
     eventlog.db                     the store's events, kept by LiveStore's leader
-    state<hash>.db                  the tables the events make: places with their launch and end, stages, questions, ends, offers, leases and controls
+    state<hash>.db                  the tables the events make: places with their launch and end, stage_starts, stage_ends, questions, offers, leases and controls
     leader.lock                     held while flume host has the store open
     client-id                       the store's client, made at its first opening
 ```
@@ -63,28 +63,52 @@ leader's lock and its client id. It lets the lock go only once LiveStore
 lets the store's files go. The store has no sync backend, and nothing
 of it leaves the host.
 
-The store holds each place's launch and its end. The act that makes
-each commits it, through flume host. A launch commits the place's
-`PlaceLaunched`, its name, kind, repository, branch, base and time,
-before it writes the place's first document or makes its worktree. A
-launch that makes no place commits its `PlaceEnded`, `refused`. A drop
-or a done commits `dropped` or `done` before flume ends the place's
+The store holds each place's launch and its end, each run of its
+stages, and each end of a run. The act that makes each commits it,
+through flume host. A launch commits the place's `PlaceLaunched`, its
+name, kind, repository, branch, base and `launched_at`, before it
+writes the place's first document or makes its worktree. A launch that
+makes no place commits its `PlaceEnded`, with the `outcome` `refused`. A
+drop or a done commits `dropped` or `done` before flume ends the place's
 agent. A landing commits `landed`, with the commit that landed, and a
-role's run that is done commits `done`, each when flume reads it.
+role's run that is done commits `done`, each when flume reads it. Each
+`PlaceEnded` gives its `ended_at`.
+
+A start commits its run, `StageStarted`, before flume opens its agent:
+its `run_id`, a UUID version 7, the stage's name, the run's number
+within its stage, and `started_at`. A resume goes on with its run and
+commits none. The write that records an end of a run commits the end,
+`StageEnded`, first: the run's id, the end's number within its run, its
+`outcome`, `delivered`, `ended-short`, `finished`, `lost` or
+`never-begun`, and `ended_at`. A run kept open for an answer ends once
+for each stop-short. Where the store refuses a run, flume opens nothing
+and writes no start: the stage waits to start, its words kept, and the
+next settle starts it. Where the store refuses an end, flume writes
+nothing, and the next settle reads the end again. The
+tables `stage_starts` and `stage_ends` hold them. A stuck stage, a
+submission, a stall, a drop and a done make no end of a run.
+
 The store keeps a place once its document goes, its end with it. A
-commit that repeats a launch or an end the store holds takes nothing,
-and one that contradicts it is refused, naming the place. flume host
-brings each place's stages, questions and ends into line with its held
-state, so a person and a test can hold `flume store` against
-`flume status`.
+commit that repeats a launch, an end, a run or an end of a run the store
+holds takes nothing. One that contradicts the store, or comes out of its
+turn, is refused, naming the place or the run. flume host brings each
+place's questions into line with its held state, so a person and a test
+can hold `flume store` against `flume status`.
 
 A place's held document holds the rest of the place, and none of what
 the store holds. It holds no name, branch, base or repository, no
 spelling of its kind's identity and no launch time. Nor does it say why
-its work is over, or the commit that landed. Each read of a place joins its document
-with the store's launch and end of the place by its trace's id. A
-document whose place the store holds no launch of, or whose work is
-over while the store holds no end of it, reads as no place.
+its work is over, or the commit that landed. It holds no count of a
+stage's starts, and no outcome or time of an end of a run: it names
+each end of a run by its stage and start alone. A start's number, its
+identity and its time stay in the document, and so does a stuck end. A
+document read alone gives no held state. Each read of a place joins its
+document with the store's place by its trace's id. The join gives the
+place's launch, its end and each stage's count of runs, and pairs each
+end of a run, in order, with the store's ends of that run. A document
+reads as no place where the store holds no launch of its place, or no
+end of a place whose work is over. It reads as no place too where it
+holds an end of a run that the store holds no end of.
 
 `<place>` is the place's location with its leading `/` dropped and
 each `/` written `%`, one file name per place. Each act on a place

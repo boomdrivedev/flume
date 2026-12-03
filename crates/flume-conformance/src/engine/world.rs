@@ -5,6 +5,7 @@ use crate::fake_harness::flumes_own;
 use flume_core::{Defaults, Engine};
 use flume_fakes::*;
 use flume_seams::*;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub const REPOSITORY: &str = "/repository";
@@ -166,17 +167,19 @@ impl World {
 
     /// Puts `held` at `place` as a launch would have left it: a trace named
     /// where it names none, of the digest of `place`, launched now, and its
-    /// launch, and its end where its work is over, in flume's store before
-    /// the document, each where the store lacks it, so every engine of the
-    /// world reads it as a place
-    /// (each-event-of-a-place-holds-its-own-facts). The held state as put.
+    /// launch, its end where its work is over, its stages' runs and their
+    /// ends, in flume's store before the document, each where the store
+    /// lacks it, so every engine of the world reads it as a place
+    /// (each-event-of-a-place-holds-its-own-facts,
+    /// a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). The
+    /// held state as put.
     pub fn seed(&self, place: &PlaceId, mut held: HeldState) -> HeldState {
         // A document an act of the world's launched stands in the store
         // already; one a scenario made from it under other launch facts is
         // a place of its own, under a trace of its own.
         let launch = |held: &HeldState| {
             flume_core::drive::facts_of_held(held).map(|mut facts| {
-                facts.launch.at.clear();
+                facts.launch.launched_at.clear();
                 facts.launch
             })
         };
@@ -184,7 +187,7 @@ impl World {
         let mut stored = id.and_then(|id| self.drive.place(&id).ok().flatten());
         if let Some(place) = &stored {
             let mut launched = place.launch.clone();
-            launched.at.clear();
+            launched.launched_at.clear();
             if launch(&held) != Some(launched) {
                 held.trace = None;
                 stored = None;
@@ -223,7 +226,12 @@ impl World {
                 self.host.now(),
             ));
         }
+        events.extend(runs_of(&held, self.host.now()));
         self.drive.seed(&events);
+        let trace = held.trace.as_ref().map(|trace| trace.trace.as_str());
+        if let Some(stored) = trace.and_then(|trace| self.drive.place(trace).ok().flatten()) {
+            self.drive.seed(&run_ends_of(&held, &stored));
+        }
         self.store.put(place, held.clone());
         held
     }
@@ -258,11 +266,11 @@ impl World {
         self.store.held(place)
     }
 
-    /// The word the world's drive store holds the end of `held`'s place
-    /// with, by its trace; none where it holds no end.
+    /// The outcome the world's drive store holds the end of `held`'s
+    /// place with, by its trace; none where it holds no end.
     pub fn ended(&self, held: &HeldState) -> Option<String> {
         let trace = &held.trace.as_ref()?.trace;
-        Some(self.drive.place(trace).ok()??.ended?.word)
+        Some(self.drive.place(trace).ok()??.ended?.outcome)
     }
 
     /// The host's deliveries as the store holds them, in the order added
@@ -339,7 +347,7 @@ impl World {
     /// pending for it, by its inbox confirming on receipt (43; weir 103).
     pub fn confirm_all(&self) {
         let mut recipients: Vec<String> = vec![];
-        for read in self.store.read_every() {
+        for read in self.store.every_versioned() {
             for end in &read.state.ends {
                 for recipient in end.recipients(&read.state.place.recipients) {
                     if !recipients.contains(&recipient) {
@@ -747,4 +755,82 @@ fn digest_of(text: &str) -> String {
             format!("{:016x}", hasher.finish())
         })
         .collect()
+}
+
+/// Each end of a run `held` records, in its order, with its stage, its
+/// start, its state and when it was read.
+fn ends_of_runs(held: &HeldState) -> Vec<(String, u32, StageState, Seconds)> {
+    held.ends
+        .iter()
+        .filter_map(|end| match &end.of {
+            EndOf::Stage {
+                stage,
+                start,
+                state,
+                ..
+            } if state.ends_a_run() => Some((stage.clone(), *start, *state, end.read_at)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The events of `held`'s runs, as its starts commit them: for each
+/// stage, its runs from 1 to the most of its count of starts, its start's
+/// number and the starts its ends name, each under an id made of its
+/// place, stage and number, at its start's time where it is the stage's
+/// last start and at `now` otherwise.
+fn runs_of(held: &HeldState, now: Seconds) -> Vec<Event> {
+    let trace = held
+        .trace
+        .as_ref()
+        .map(|trace| trace.trace.clone())
+        .unwrap_or_default();
+    let ends = ends_of_runs(held);
+    let mut events = vec![];
+    for stage in &held.stages {
+        let runs = ends
+            .iter()
+            .filter(|(name, ..)| name == &stage.name)
+            .map(|(_, start, ..)| *start)
+            .chain(stage.start.as_ref().map(|start| start.n))
+            .fold(stage.starts, u32::max);
+        for run in 1..=runs {
+            let at = stage
+                .start
+                .as_ref()
+                .filter(|start| start.n == run)
+                .map_or(now, |start| start.started_at);
+            let id = flume_core::drive::run_id_of(&format!("{trace}/{}/{run}", stage.name), now);
+            events.extend(flume_core::drive::started_of(
+                held,
+                &stage.name,
+                run,
+                &id,
+                at,
+            ));
+        }
+    }
+    events
+}
+
+/// The events of `held`'s ends of runs, as the writes that record them
+/// commit them: each numbered in order within its run, naming the run that
+/// `stored`, the store's place, holds of its stage and start, at its time.
+fn run_ends_of(held: &HeldState, stored: &PlaceFacts) -> Vec<Event> {
+    let mut numbered: BTreeMap<(String, u32), u32> = BTreeMap::new();
+    let mut events = vec![];
+    for (stage, start, state, read_at) in ends_of_runs(held) {
+        let end = numbered.entry((stage.clone(), start)).or_default();
+        *end += 1;
+        if let Some(run) = stored.run(&stage, i64::from(start)) {
+            events.extend(flume_core::drive::stage_ended_of(
+                held,
+                &run.run_id,
+                *end,
+                state,
+                read_at,
+            ));
+        }
+    }
+    events
 }

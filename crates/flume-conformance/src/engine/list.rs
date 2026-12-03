@@ -189,7 +189,7 @@ fn landed_and_tidied(world: &World, name: &str) -> Result<PlaceId, String> {
     ensure!(
         world
             .store
-            .read_every()
+            .every_versioned()
             .iter()
             .any(|read| read.state.place.location == id.0
                 && matches!(read.state.phase, Phase::Tidied { .. })),
@@ -308,9 +308,9 @@ fn places_of_two_repositories(_: &()) -> Outcome {
     copied(&world, &one, "/b", "one")?;
     copied(&world, &one, "/a", "two")?;
     copied(&world, &one, "/a", "one")?;
-    let version = world.store.read(&one).map(|read| read.version);
+    let version = world.store.versioned(&one).map(|read| read.version);
     world.store.write(&one, version, None);
-    let store = world.store.read_every();
+    let store = world.store.every_versioned();
     let (places, _) = list(&world)?;
     ensure_eq!(
         places
@@ -741,7 +741,7 @@ fn s108_the_list_of_fifty_places(_: &()) -> Outcome {
     let versions = |world: &World| -> BTreeMap<PlaceId, u64> {
         world
             .store
-            .read_every()
+            .every_versioned()
             .into_iter()
             .map(|read| (read.state.place.id, read.version))
             .collect()

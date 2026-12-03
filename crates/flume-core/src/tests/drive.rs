@@ -33,7 +33,7 @@ fn a_place_is_named_by_its_trace_alone() {
         facts_of_held(&document).map(|facts| facts.id),
         Some(trace.into())
     );
-    assert_eq!(facts.launch.at, "2025-11-30T09:15:00Z");
+    assert_eq!(facts.launch.launched_at, "2025-11-30T09:15:00Z");
 
     // Every place goes to the host's own drive, whose store is flume_local.
     assert_eq!(store_id_of(drive_of(&document.place)), "flume_local");
@@ -51,9 +51,7 @@ fn a_places_facts_are_its_held_states() {
         (document.place.name.as_str(), document.place.branch.as_str())
     );
     assert_eq!(facts.ended, None);
-    assert_eq!(facts.stages.len(), 1);
-    assert_eq!(facts.stages[0].state, "not-reached");
-    assert!(facts.questions.is_empty() && facts.ends.is_empty());
+    assert!(facts.stages.is_empty() && facts.questions.is_empty());
 
     // The kind is named by its identity as its source spells it, where
     // the launch read where the kind came from, and by its name where not.
@@ -86,22 +84,26 @@ fn a_places_facts_are_its_held_states() {
     };
     let ended = facts_of_held(&document).and_then(|facts| facts.ended);
     assert_eq!(
-        ended.map(|ended| (ended.word, ended.commit)),
+        ended.map(|ended| (ended.outcome, ended.commit)),
         Some(("landed".to_string(), Some("3213e81e".to_string())))
     );
 }
 
 /// Every event that makes `place` in a store: its launch, its end, its
-/// stages, its questions with their answers, and its ends.
+/// stages' runs with their ends, and its questions with their answers.
 fn events_of(place: &PlaceFacts) -> Vec<Event> {
     let mut events = vec![place.launched_event()];
     events.extend(place.ended_event());
-    events.extend((0..place.stages.len()).map(|index| place.stage_event(index)));
+    for stage in &place.stages {
+        for run in &stage.runs {
+            events.push(place.started_event(&stage.name, run));
+            events.extend(run.ends.iter().map(|end| place.run_ended_event(run, end)));
+        }
+    }
     for question in &place.questions {
         events.push(place.asked_event(question));
         events.extend(place.answered_event(question));
     }
-    events.extend(place.ends.iter().map(|end| place.end_event(end)));
     events
 }
 
@@ -131,20 +133,20 @@ fn the_events_between_take_the_store_to_the_held_state() {
     let changes: Vec<(&str, Change)> = vec![
         ("nothing", Box::new(|_| {})),
         (
-            "a stage's start",
-            Box::new(|place| {
-                place.stages[0].state = "begun".into();
-                place.stages[0].starts = 1;
-            }),
-        ),
-        (
-            "a stage entered",
+            "a run and its end",
             Box::new(|place| {
                 place.stages.push(StageFacts {
-                    name: "stages.test#1/1".into(),
-                    state: "starting".into(),
-                    starts: 1,
-                    since: Some("2026-11-30T09:20:00Z".into()),
+                    name: "code".into(),
+                    runs: vec![RunFacts {
+                        run_id: "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b".into(),
+                        run: 1,
+                        started_at: "2026-11-30T09:20:00Z".into(),
+                        ends: vec![RunEndFacts {
+                            end: 1,
+                            outcome: "delivered".into(),
+                            ended_at: "2026-11-30T09:40:00Z".into(),
+                        }],
+                    }],
                 })
             }),
         ),
@@ -176,19 +178,6 @@ fn the_events_between_take_the_store_to_the_held_state() {
                 })
             }),
         ),
-        (
-            "an end",
-            Box::new(|place| {
-                place.ends.push(EndFacts {
-                    key: "submission/1/landed".into(),
-                    of: "submission".into(),
-                    stage: None,
-                    start: None,
-                    word: "landed".into(),
-                    read_at: "2026-11-30T09:50:00Z".into(),
-                })
-            }),
-        ),
     ];
     let other = facts(TWO);
     for (from_name, from_change) in &changes {
@@ -213,26 +202,28 @@ fn the_events_between_take_the_store_to_the_held_state() {
                 "from {from_name} to {to_name}: {between:?}"
             );
             assert!(
-                between
-                    .iter()
-                    .flatten()
-                    .all(|event| !matches!(event, Event::PlaceLaunched(_) | Event::PlaceEnded(_))),
+                between.iter().flatten().all(|event| matches!(
+                    event,
+                    Event::QuestionAsked(_) | Event::QuestionAnswered(_)
+                )),
                 "from {from_name} to {to_name}: {between:?}"
             );
             let after = Places::of(events.iter().chain(between.iter().flatten()));
-            // The store keeps what the held state no longer holds, and
-            // gains each fact the held state holds.
-            if from_name == to_name || *from_name == "nothing" {
-                assert_eq!(after.places(), vec![to.clone(), other.clone()]);
-            }
+            // The store keeps its runs as they stand and what the held
+            // state no longer holds, and gains each question the held state
+            // holds.
             let kept = after.get(ONE).expect("the place stays");
+            assert_eq!(kept.stages, from.stages, "from {from_name} to {to_name}");
+            if from_name == to_name || *from_name == "nothing" {
+                assert_eq!(
+                    kept.questions, to.questions,
+                    "from {from_name} to {to_name}"
+                );
+            }
             assert!(
-                to.stages.iter().all(|stage| kept.stages.contains(stage))
-                    && to
-                        .questions
-                        .iter()
-                        .all(|question| kept.questions.contains(question))
-                    && to.ends.iter().all(|end| kept.ends.contains(end)),
+                to.questions
+                    .iter()
+                    .all(|question| kept.questions.contains(question)),
                 "from {from_name} to {to_name}"
             );
             assert_eq!(
@@ -246,15 +237,21 @@ fn the_events_between_take_the_store_to_the_held_state() {
 
 #[test]
 fn the_lead_makes_nothing_for_a_place_the_store_lacks() {
-    // The held state gives a place, with stages and an end, whose id the
-    // store holds no launch of: the lead makes nothing of it, neither its
-    // launch nor its end.
+    // The held state gives a place, with a question and an end, whose id
+    // the store holds no launch of: the lead makes nothing of it, neither
+    // its launch nor its end nor its question.
     let mut place = facts(ONE);
-    place.stages[0].state = "begun".into();
+    place.questions.push(QuestionFacts {
+        key: "stage/code/1/ended-short".into(),
+        stage: Some("code".into()),
+        words: None,
+        addressee: None,
+        answer: None,
+    });
     place.ended = Some(EndedFacts {
-        word: "dropped".into(),
+        outcome: "dropped".into(),
         commit: None,
-        at: String::new(),
+        ended_at: String::new(),
     });
     let held = live(vec![place]);
     assert_eq!(events_between(&[], &held), Vec::<Vec<Event>>::new());
@@ -267,9 +264,9 @@ fn of_two_documents_with_one_id_the_furthest_on_is_followed() {
     let live = facts(ONE);
     let mut tidied = live.clone();
     tidied.ended = Some(EndedFacts {
-        word: "done".into(),
+        outcome: "done".into(),
         commit: None,
-        at: String::new(),
+        ended_at: String::new(),
     });
     let tidied_phase = Phase::Tidied {
         over: Over::Done,
@@ -288,4 +285,109 @@ fn of_two_documents_with_one_id_the_furthest_on_is_followed() {
     ] {
         assert_eq!(held_places(documents)[ONE], tidied);
     }
+}
+
+/// The place of telemetry's units under the trace `ONE`, its code stage
+/// begun at its second start, and each of `ends` recorded.
+fn running(ends: Vec<EndHeld>) -> HeldState {
+    let mut document = held();
+    document.trace = Some(a_trace(ONE));
+    document.stages[0].state = StageState::Begun;
+    document.stages[0].starts = 2;
+    document.ends = ends;
+    document
+}
+
+/// An end of the code stage's start `start`, read at `read_at`.
+fn stage_end(start: u32, state: StageState, end: StageEnd, read_at: Seconds) -> EndHeld {
+    EndHeld {
+        of: EndOf::Stage {
+            stage: "code".into(),
+            start,
+            state,
+            quiet_from: None,
+            answered: 0,
+            end: Box::new(end),
+        },
+        read_at,
+        deliveries: vec![],
+        noticing: vec![],
+        answer: None,
+        claim: None,
+    }
+}
+
+/// The store holding the place of `document` as its launch made it.
+fn launched_store(document: &HeldState) -> Vec<PlaceFacts> {
+    Places::of(&[launched_of(document).expect("a launch")]).places()
+}
+
+#[test]
+fn a_stages_change_makes_no_event() {
+    // A stage begun at its second start, its first delivered: the store
+    // holds no run of it, and the lead makes nothing of either.
+    let delivered = stage_end(1, StageState::Delivered, StageEnd::default(), 1_764_494_400);
+    let document = running(vec![delivered]);
+    let facts = facts_of_held(&document).expect("a place with a trace");
+    assert!(facts.stages.is_empty(), "{facts:?}");
+    let store = launched_store(&document);
+    let held = held_places([(&document.phase, facts)]);
+    assert_eq!(events_between(&store, &held), Vec::<Vec<Event>>::new());
+}
+
+#[test]
+fn a_stop_short_makes_its_question_alone() {
+    let stopped = StageEnd {
+        words: Some("Which drive?".into()),
+        needs: Some(StopKind::NeedsAnswer),
+        ..StageEnd::default()
+    };
+    let document = running(vec![stage_end(
+        1,
+        StageState::EndedShort,
+        stopped,
+        1_764_494_400,
+    )]);
+    let store = launched_store(&document);
+    let held = held_places([(
+        &document.phase,
+        facts_of_held(&document).expect("a place with a trace"),
+    )]);
+    let between = events_between(&store, &held);
+    assert_eq!(between.len(), 1, "{between:?}");
+    match between[0].as_slice() {
+        [Event::QuestionAsked(asked)] => {
+            assert_eq!(
+                (asked.question.as_str(), asked.words.as_deref()),
+                ("stage/code/1/ended-short", Some("Which drive?"))
+            );
+        }
+        other => panic!("the lead made {other:?}"),
+    }
+}
+
+#[test]
+fn a_run_id_is_a_uuid_version_7() {
+    let world = crate::telemetry::tests::World::new();
+    let engine = world.engine();
+    let (first, second) = (engine.new_run_id(), engine.new_run_id());
+    assert_ne!(first, second);
+    for id in [&first, &second] {
+        let read = uuid::Uuid::parse_str(id).expect("a UUID");
+        assert_eq!(read.get_version_num(), 7, "{id}");
+        assert_eq!(
+            &read.hyphenated().to_string(),
+            id,
+            "hyphenated, in lower case"
+        );
+    }
+    // Each passes the schema's run_id: the fake drive store holds each
+    // event to its schema before it takes it.
+    let mut document = held();
+    document.trace = Some(a_trace(ONE));
+    let drive = flume_fakes::FakeDriveStore::default();
+    let mut events = vec![launched_of(&document).expect("a launch")];
+    events.extend(started_of(&document, "code", 1, &first, 1_764_494_400));
+    events.extend(started_of(&document, "code", 2, &second, 1_764_494_500));
+    assert_eq!(drive.commit(&events), Ok(3));
 }

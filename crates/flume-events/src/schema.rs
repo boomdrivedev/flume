@@ -30,7 +30,6 @@ macro_rules! files {
 files! {
     1: [
         "shared.schema.json",
-        "EndRecorded.schema.json",
         "LaunchOffered.schema.json",
         "LeaseTaken.schema.json",
         "LiveControlAnswered.schema.json",
@@ -39,7 +38,8 @@ files! {
         "PlaceLaunched.schema.json",
         "QuestionAnswered.schema.json",
         "QuestionAsked.schema.json",
-        "StageChanged.schema.json",
+        "StageEnded.schema.json",
+        "StageStarted.schema.json",
     ],
 }
 

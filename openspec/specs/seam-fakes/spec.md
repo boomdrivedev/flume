@@ -522,5 +522,5 @@ The fake drive store SHALL hold each event of a commit to its version's JSON Sch
 
 #### Scenario: An event its schema refuses
 
-- **WHEN** a test commits to the fake drive store a `PlaceLaunched` and then a `StageChanged` whose place is `abc`
-- **THEN** the fake refuses the commit, naming `v1.StageChanged` and `/place`, and takes neither event
+- **WHEN** a test commits to the fake drive store a `PlaceLaunched` and then a `StageStarted` whose place is `abc`
+- **THEN** the fake refuses the commit, naming `v1.StageStarted` and `/place`, and takes neither event

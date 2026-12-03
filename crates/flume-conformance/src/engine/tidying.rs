@@ -90,7 +90,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 fn kept_documents(world: &World) -> Vec<HeldState> {
     world
         .store
-        .read_every()
+        .every_versioned()
         .into_iter()
         .map(|read| read.state)
         .filter(|held| matches!(held.phase, Phase::Tidied { .. }))

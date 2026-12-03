@@ -12,19 +12,20 @@
 //! store's LiveStore store, and a commit waits on weir-resident's commit
 //! through the runtime's handle
 //! (a-residents-core-stays-synchronous-behind-a-tokio-edge). A commit holds
-//! the profile's own lock while it reads the places its batch names, holds
-//! the batch against them by the guard of a repeated commit, and commits
-//! what the guard takes, so two commits at once never take one fact twice
+//! the profile's own lock while it reads the places its batch names and the
+//! place of each run its ends of runs name, holds the batch against them by
+//! the guard of a repeated commit, and commits what the guard takes, so two
+//! commits at once never take one fact twice
 //! (every-act-of-flume-is-safe-to-repeat).
 
 use flume_seams::{
-    AnswerFacts, DriveStore, EndFacts, EndedFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts,
-    Places, QuestionFacts, StageFacts,
+    AnswerFacts, DriveStore, EndedFacts, Event, LaunchFacts, LeaseFacts, PlaceFacts, Places,
+    QuestionFacts, RunEndFacts, RunFacts, StageFacts,
 };
 use livestore::Store;
 use livestore_schema::{Column, MaterializeError, Schema, SqlStatement, SqlValue, Table};
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 use weir_resident::store::OpenStore;
@@ -71,9 +72,10 @@ impl DriveStore for LiveStoreDrive {
     }
 
     /// Holds each event to its version's JSON Schema, then, under the
-    /// profile's lock, holds the batch against the places it names by the
-    /// guard of a repeated commit, and commits what the guard takes: an
-    /// event that fails its schema, or a launch or an end that the guard
+    /// profile's lock, holds the batch against the places it names and the
+    /// place of each run its ends of runs name, by the guard of a repeated
+    /// commit, and commits what the guard takes: an event that fails its
+    /// schema, or a launch, an end, a run or an end of a run that the guard
     /// refuses, refuses the commit whole, before the store is asked
     /// (each-stores-schema-is-closed-json-schema-one-folder-per-version,
     /// every-act-of-flume-is-safe-to-repeat). The commit is answered, with
@@ -88,9 +90,18 @@ impl DriveStore for LiveStoreDrive {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let store = self.store()?;
-        let named: BTreeSet<&str> = events.iter().filter_map(Event::place).collect();
+        let mut named: BTreeSet<String> = events
+            .iter()
+            .filter_map(Event::place)
+            .map(str::to_string)
+            .collect();
+        for event in events {
+            if let Event::StageEnded(ended) = event {
+                named.extend(place_of_run(&store, &ended.run_id)?);
+            }
+        }
         let mut held = vec![];
-        for id in named {
+        for id in &named {
             held.extend(places(&store, Some(id))?);
         }
         let taken = Places::admit(events, &held)?;
@@ -119,20 +130,32 @@ fn places_table() -> Table {
         .column(Column::text("branch"))
         .column(Column::text("base"))
         .column(Column::text("launched_at"))
-        .column(Column::text("ended_word").nullable())
+        .column(Column::text("ended_outcome").nullable())
         .column(Column::text("ended_commit").nullable())
         .column(Column::text("ended_at").nullable())
 }
 
-fn stages_table() -> Table {
-    Table::new("stages")
+/// Each run of a place's stage, by its id, and by its place, stage and
+/// number (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+fn stage_starts_table() -> Table {
+    Table::new("stage_starts")
+        .column(Column::text("run_id"))
         .column(Column::text("place"))
-        .column(Column::integer("idx"))
-        .column(Column::text("name"))
-        .column(Column::text("state"))
-        .column(Column::integer("starts"))
-        .column(Column::text("since").nullable())
-        .unique_index("stages_of_a_place", &["place", "idx"])
+        .column(Column::text("stage"))
+        .column(Column::integer("run"))
+        .column(Column::text("started_at"))
+        .unique_index("runs_by_id", &["run_id"])
+        .unique_index("runs_of_a_stage", &["place", "stage", "run"])
+}
+
+/// Each end of a run, by its run and its number.
+fn stage_ends_table() -> Table {
+    Table::new("stage_ends")
+        .column(Column::text("run_id"))
+        .column(Column::integer("end"))
+        .column(Column::text("outcome"))
+        .column(Column::text("ended_at"))
+        .unique_index("ends_of_a_run", &["run_id", "end"])
 }
 
 fn questions_table() -> Table {
@@ -146,18 +169,6 @@ fn questions_table() -> Table {
         .column(Column::text("answer_by").nullable())
         .column(Column::text("answer_at").nullable())
         .unique_index("questions_of_a_place", &["place", "question"])
-}
-
-fn ends_table() -> Table {
-    Table::new("ends")
-        .column(Column::text("place"))
-        .column(Column::text("end_key"))
-        .column(Column::text("end_of"))
-        .column(Column::text("stage").nullable())
-        .column(Column::integer("start").nullable())
-        .column(Column::text("word"))
-        .column(Column::text("read_at"))
-        .unique_index("ends_of_a_place", &["place", "end_key"])
 }
 
 fn offers_table() -> Table {
@@ -237,9 +248,9 @@ pub fn schema() -> Arc<Schema> {
     use flume_events::v1;
     Schema::builder()
         .table(places_table())
-        .table(stages_table())
+        .table(stage_starts_table())
+        .table(stage_ends_table())
         .table(questions_table())
-        .table(ends_table())
         .table(offers_table())
         .table(leases_table())
         .table(controls_table())
@@ -261,7 +272,7 @@ pub fn schema() -> Arc<Schema> {
                     maybe(e.repository.as_deref()),
                     text(&e.branch),
                     text(&e.base),
-                    text(&e.at),
+                    text(&e.launched_at),
                 ],
             )])
         })
@@ -269,45 +280,57 @@ pub fn schema() -> Arc<Schema> {
         // nothing.
         .materialize::<v1::PlaceEnded, _>(|e, _| -> Made {
             Ok(vec![statement(
-                r#"update "places" set "ended_word" = ?, "ended_commit" = ?, "ended_at" = ?
-                   where "id" = ? and "ended_word" is null"#,
+                r#"update "places" set "ended_outcome" = ?, "ended_commit" = ?, "ended_at" = ?
+                   where "id" = ? and "ended_outcome" is null"#,
                 vec![
-                    word(&e.word),
+                    word(&e.outcome),
                     maybe(e.commit.as_deref()),
-                    text(&e.at),
+                    text(&e.ended_at),
                     text(&e.place),
                 ],
             )])
         })
-        .materialize::<v1::StageChanged, _>(|e, _| -> Made {
-            let binds = || {
+        // A run of a place that stands takes its row where it is one past
+        // the stage's last and its id names no run held; any other changes
+        // nothing.
+        .materialize::<v1::StageStarted, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"insert into "stage_starts" ("run_id", "place", "stage", "run", "started_at")
+                   select ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
+                     and ? = 1 + (select count(*) from "stage_starts"
+                                  where "place" = ? and "stage" = ?)
+                   on conflict do nothing"#,
                 vec![
-                    text(&e.name),
-                    word(&e.state),
-                    number(e.starts),
-                    maybe(e.since.as_deref()),
-                ]
-            };
-            let mut update = binds();
-            update.extend([text(&e.place), number(e.index)]);
-            let mut insert = vec![text(&e.place), number(e.index)];
-            insert.extend(binds());
-            insert.extend([text(&e.place), number(e.index), text(&e.place)]);
-            Ok(vec![
-                statement(
-                    r#"update "stages" set "name" = ?, "state" = ?, "starts" = ?, "since" = ?
-                       where "place" = ? and "idx" = ?"#,
-                    update,
-                ),
-                // A stage past the last one held follows it at once.
-                statement(
-                    r#"insert into "stages" ("place", "idx", "name", "state", "starts", "since")
-                       select ?, ?, ?, ?, ?, ?
-                       where exists (select 1 from "places" where "id" = ?)
-                         and ? = (select count(*) from "stages" where "place" = ?)"#,
-                    insert,
-                ),
-            ])
+                    text(&e.run_id),
+                    text(&e.place),
+                    text(&e.stage),
+                    number(e.run),
+                    text(&e.started_at),
+                    text(&e.place),
+                    number(e.run),
+                    text(&e.place),
+                    text(&e.stage),
+                ],
+            )])
+        })
+        // An end of a run that stands takes its row where it is one past the
+        // run's last; any other changes nothing.
+        .materialize::<v1::StageEnded, _>(|e, _| -> Made {
+            Ok(vec![statement(
+                r#"insert into "stage_ends" ("run_id", "end", "outcome", "ended_at")
+                   select ?, ?, ?, ? where exists (select 1 from "stage_starts" where "run_id" = ?)
+                     and ? = 1 + (select count(*) from "stage_ends" where "run_id" = ?)
+                   on conflict do nothing"#,
+                vec![
+                    text(&e.run_id),
+                    number(e.end),
+                    word(&e.outcome),
+                    text(&e.ended_at),
+                    text(&e.run_id),
+                    number(e.end),
+                    text(&e.run_id),
+                ],
+            )])
         })
         .materialize::<v1::QuestionAsked, _>(|e, _| -> Made {
             Ok(vec![statement(
@@ -340,27 +363,6 @@ pub fn schema() -> Arc<Schema> {
                     text(&e.words),
                     maybe(e.by.as_deref()),
                     text(&e.at),
-                    text(&e.place),
-                ],
-            )])
-        })
-        .materialize::<v1::EndRecorded, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"insert into "ends" ("place", "end_key", "end_of", "stage", "start", "word",
-                     "read_at")
-                   select ?, ?, ?, ?, ?, ?, ? where exists (select 1 from "places" where "id" = ?)
-                   on conflict ("place", "end_key") do update set
-                     "end_of" = excluded."end_of", "stage" = excluded."stage",
-                     "start" = excluded."start", "word" = excluded."word",
-                     "read_at" = excluded."read_at""#,
-                vec![
-                    text(&e.place),
-                    text(&e.key),
-                    word(&e.of),
-                    maybe(e.stage.as_deref()),
-                    e.start.map_or(SqlValue::Null, number),
-                    text(&e.word),
-                    text(&e.read_at),
                     text(&e.place),
                 ],
             )])
@@ -449,9 +451,63 @@ fn needed(row: &Map<String, Value>, name: &str) -> Result<String, String> {
     field(row, name).ok_or_else(|| format!("flume's store holds a row with no {name}: {row:?}"))
 }
 
+/// The id of the place of the run `run_id`, where the store holds it.
+fn place_of_run(store: &Store, run_id: &str) -> Result<Option<String>, String> {
+    let rows = rows(
+        store,
+        r#"select "place" from "stage_starts" where "run_id" = ?"#,
+        &[text(run_id)],
+    )?;
+    Ok(rows.first().and_then(|row| field(row, "place")))
+}
+
+/// The stages of the place `place` with their runs, in order of their
+/// names, each run with its ends, in order of their numbers.
+fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, String> {
+    // Every end of the place's runs in one query, by its run's id.
+    let mut ends: BTreeMap<String, Vec<RunEndFacts>> = BTreeMap::new();
+    for end in rows(
+        store,
+        r#"select "stage_ends".* from "stage_ends" join "stage_starts" on "stage_starts"."run_id" = "stage_ends"."run_id" where "stage_starts"."place" = ? order by "stage_ends"."run_id", "stage_ends"."end""#,
+        place,
+    )? {
+        ends.entry(needed(&end, "run_id")?)
+            .or_default()
+            .push(RunEndFacts {
+                end: whole(&end, "end").unwrap_or_default(),
+                outcome: needed(&end, "outcome")?,
+                ended_at: needed(&end, "ended_at")?,
+            });
+    }
+    let mut stages: Vec<StageFacts> = vec![];
+    for row in rows(
+        store,
+        r#"select * from "stage_starts" where "place" = ? order by "stage", "run""#,
+        place,
+    )? {
+        let run_id = needed(&row, "run_id")?;
+        let ends = ends.remove(&run_id).unwrap_or_default();
+        let run = RunFacts {
+            run_id,
+            run: whole(&row, "run").unwrap_or_default(),
+            started_at: needed(&row, "started_at")?,
+            ends,
+        };
+        let name = needed(&row, "stage")?;
+        match stages.last_mut() {
+            Some(stage) if stage.name == name => stage.runs.push(run),
+            _ => stages.push(StageFacts {
+                name,
+                runs: vec![run],
+            }),
+        }
+    }
+    Ok(stages)
+}
+
 /// Each place the store's tables hold, or the place of the id `id` alone,
-/// in order of its id, with its launch and its end, its stages by index,
-/// and its questions and ends in order of their keys.
+/// in order of its id, with its launch and its end, its stages' runs and
+/// their ends, and its questions in order of their keys.
 fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
     let (sql, binds) = match id {
         Some(id) => (r#"select * from "places" where "id" = ?"#, vec![text(id)]),
@@ -467,35 +523,21 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             repository: field(&row, "repository"),
             branch: needed(&row, "branch")?,
             base: needed(&row, "base")?,
-            at: needed(&row, "launched_at")?,
+            launched_at: needed(&row, "launched_at")?,
         };
         let lease = match (field(&row, "lease_launch"), whole(&row, "lease_number")) {
             (Some(launch), Some(number)) => Some(LeaseFacts { launch, number }),
             _ => None,
         };
-        let ended = match field(&row, "ended_word") {
-            Some(word) => Some(EndedFacts {
-                word,
+        let ended = match field(&row, "ended_outcome") {
+            Some(outcome) => Some(EndedFacts {
+                outcome,
                 commit: field(&row, "ended_commit"),
-                at: needed(&row, "ended_at")?,
+                ended_at: needed(&row, "ended_at")?,
             }),
             None => None,
         };
-        let stages = rows(
-            store,
-            r#"select * from "stages" where "place" = ? order by "idx""#,
-            &place,
-        )?
-        .iter()
-        .map(|stage| {
-            Ok(StageFacts {
-                name: needed(stage, "name")?,
-                state: needed(stage, "state")?,
-                starts: whole(stage, "starts").unwrap_or_default(),
-                since: field(stage, "since"),
-            })
-        })
-        .collect::<Result<_, String>>()?;
+        let stages = stages_of(store, &place)?;
         let questions = rows(
             store,
             r#"select * from "questions" where "place" = ? order by "question""#,
@@ -523,23 +565,6 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             })
         })
         .collect::<Result<_, String>>()?;
-        let ends = rows(
-            store,
-            r#"select * from "ends" where "place" = ? order by "end_key""#,
-            &place,
-        )?
-        .iter()
-        .map(|end| {
-            Ok(EndFacts {
-                key: needed(end, "end_key")?,
-                of: needed(end, "end_of")?,
-                stage: field(end, "stage"),
-                start: whole(end, "start"),
-                word: needed(end, "word")?,
-                read_at: needed(end, "read_at")?,
-            })
-        })
-        .collect::<Result<_, String>>()?;
         places.push(PlaceFacts {
             id,
             lease,
@@ -547,7 +572,6 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
             ended,
             stages,
             questions,
-            ends,
         });
     }
     Ok(places)

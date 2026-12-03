@@ -152,10 +152,13 @@ impl Engine {
                 label(&held.stages[index].name, group.as_ref())
             })
         };
+        // The current start's own number, not the store's count of the
+        // stage's runs, which a run committed and never written passes.
         let run = at
             .filter(|_| !chart)
-            .map(|index| held.stages[index].starts)
-            .filter(|starts| *starts > 0);
+            .and_then(|index| held.stages[index].start.as_ref())
+            .map(|start| start.n)
+            .filter(|n| *n > 0);
         let tasks = change.filter(|facts| !facts.tasks.is_empty()).map(|facts| {
             let ticked = facts.tasks.iter().filter(|task| task.ticked).count();
             format!("{ticked}/{}", facts.tasks.len())
