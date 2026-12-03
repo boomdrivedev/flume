@@ -367,8 +367,11 @@ impl Keeps for DriveLead {
 pub const LOCK: &str = "host.lock";
 
 /// Takes the host's resident's lock in `state`, held while the file it
-/// gives is open; the words naming why not where another holds it.
+/// gives is open, and writes the id of this process in it, so a stop can
+/// name flume host's process by its state folder alone; the words naming
+/// why not where another holds it.
 pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
+    use std::io::Write as _;
     use std::os::fd::AsRawFd as _;
     std::fs::create_dir_all(state)
         .map_err(|error| format!("making flume's state folder {}: {error}", state.display()))?;
@@ -386,6 +389,10 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
             path.display()
         ));
     }
+    let mut held = &file;
+    file.set_len(0)
+        .and_then(|()| writeln!(held, "{}", std::process::id()))
+        .map_err(|error| format!("writing flume host's id in {}: {error}", path.display()))?;
     Ok(file)
 }
 
@@ -847,6 +854,17 @@ mod tests {
         assert!(words.contains("flume host already runs"), "{words}");
         drop(held);
         lock(&state).expect("the lock once the first resident ended");
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn the_lock_names_its_holder() {
+        let state =
+            std::env::temp_dir().join(format!("flume-resident-holder-{}", std::process::id()));
+        let held = lock(&state).expect("the lock");
+        let named = std::fs::read_to_string(state.join(LOCK)).expect("the lock's file");
+        assert_eq!(named.trim(), std::process::id().to_string());
+        drop(held);
         let _ = std::fs::remove_dir_all(&state);
     }
 
