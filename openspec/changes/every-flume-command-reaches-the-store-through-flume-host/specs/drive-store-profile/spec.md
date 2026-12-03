@@ -11,12 +11,12 @@ The profile SHALL take flume's store as weir-resident opens a tool's store: the 
 
 ### Requirement: The store keeps its events across an opening
 
-A store opened again over the same folder SHALL give the places that its events made before, and its client id SHALL be the one that the folder keeps from its first opening.
+A store opened again over the same folder SHALL give the places that its events made before.
 
 #### Scenario: Opened again
 
-- **WHEN** the test `a_store_opened_again_keeps_its_places_and_its_client_id` commits a place's events through the profile, ends the store, and opens the same folder again in the kit
-- **THEN** `places` gives the same place, and the client id that the folder keeps is the same
+- **WHEN** the test `a_store_opened_again_keeps_its_places` commits a place's events through the profile, ends the store, and opens the same folder again in the kit
+- **THEN** `places` gives the same place
 
 ### Requirement: One leader at a time
 

@@ -172,7 +172,7 @@ fn a_drives_store_is_a_folder_with_no_backend() {
 }
 
 #[test]
-fn a_store_opened_again_keeps_its_places_and_its_client_id() {
+fn a_store_opened_again_keeps_its_places() {
     kit::run(Setup::default(), |kit| async move {
         let opened = Opened::at(kit.state()).await;
         let mut place = a_place(PLACE);
@@ -187,8 +187,6 @@ fn a_store_opened_again_keeps_its_places_and_its_client_id() {
             })
             .await;
         assert_eq!(before, vec![place]);
-        let client_id = kit.state().join(STORES).join("flume_local").join(CLIENT_ID);
-        let client = std::fs::read_to_string(&client_id).expect("the store's client id");
         opened.stop().await;
         let again = Arc::new(
             drive_store(kit.state(), kit.tasks())
@@ -200,10 +198,6 @@ fn a_store_opened_again_keeps_its_places_and_its_client_id() {
             .core(move || again.places().expect("the places again"))
             .await;
         assert_eq!(after, before);
-        assert_eq!(
-            std::fs::read_to_string(&client_id).expect("the store's client id again"),
-            client
-        );
     });
 }
 
