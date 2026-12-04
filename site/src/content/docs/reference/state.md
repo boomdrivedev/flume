@@ -266,6 +266,10 @@ A stage that ended short needing an answer keeps, in its `end`,
 `open_until`, the time its agent is kept open for the answer until: the
 time flume took the stop-short and the start's `keep_open`. It is left
 out where the agent was not kept open, as under the printed command.
+A stage that flume ended short because its agent was quiet past the
+stage's limit also keeps `idle_since` in its `end`, flume's first
+reading of the agent quiet, the time that limit ran from. Every other
+end leaves it out.
 Once a settle lets the agent go, the end records `closed`:
 
 | Field | |
