@@ -580,6 +580,85 @@ pub struct PlaceStatus {
     /// it at the ask; none for any other place (56, 80, 193; core.15).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checkouts: Vec<CheckoutStatus>,
+    /// For a base place asked a take of its base, its newest take: its
+    /// number, its submission, the base's revision it took, when it was
+    /// asked, and its state with the merge queue's words; none for every
+    /// place asked none (56, 61, 212).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take: Option<TakeStatus>,
+}
+
+/// A base place's newest take of its base as status gives it (56, 212):
+/// its number from 1, the merge queue's id of its entry, or the request
+/// the merge queue answered with, none while neither is read; the base's
+/// revision it took and when it was asked, none where flume read neither;
+/// and its state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakeStatus {
+    pub number: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submission: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Seconds>,
+    #[serde(flatten)]
+    pub state: TakeState,
+}
+
+/// A take's state as status gives it: open, its landing held by the
+/// merge queue with the forge's words, landed with its commit, failed,
+/// in conflict with the files contested, refused or withdrawn, with the
+/// merge queue's words (112, 212; core.58).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TakeState {
+    Open,
+    Held { words: String },
+    Landed { commit: Revision },
+    Failed { words: String },
+    Conflict { files: Vec<String>, words: String },
+    Refused { words: String },
+    Withdrawn,
+}
+
+impl TakeStatus {
+    /// The take `take` holds, none where the place was asked none (212).
+    pub fn of(take: &TakeHeld) -> Option<TakeStatus> {
+        if take.takes == 0 && !take.asking {
+            return None;
+        }
+        let state = match (&take.verdict, &take.held) {
+            (Some(Verdict::Landed { commit, .. }), _) => TakeState::Landed {
+                commit: commit.clone(),
+            },
+            (Some(Verdict::Failed { words }), _) => TakeState::Failed {
+                words: words.clone(),
+            },
+            (Some(Verdict::Conflict { files, words }), _) => TakeState::Conflict {
+                files: files.clone(),
+                words: words.clone(),
+            },
+            (Some(Verdict::Refused { reason }), _) => TakeState::Refused {
+                words: reason.clone(),
+            },
+            (Some(Verdict::Withdrawn), _) => TakeState::Withdrawn,
+            (None, Some(words)) => TakeState::Held {
+                words: words.clone(),
+            },
+            (None, None) => TakeState::Open,
+        };
+        Some(TakeStatus {
+            number: take.takes + u32::from(take.asking),
+            submission: take.id.clone(),
+            request: take.request.clone(),
+            revision: take.revision.clone(),
+            asked: take.asked,
+            state,
+        })
+    }
 }
 
 /// A statechart place's run as status gives it (56, 175, 176): each live

@@ -210,13 +210,26 @@ impl Engine {
         place: &PlaceRecord,
         queue: &dyn MergeQueue,
     ) -> Result<Revision, String> {
-        match queue.base_revision(&place.repository, &place.branch) {
+        self.revision_of(&place.repository, &place.branch, queue)
+    }
+
+    /// The revision `branch` of `repository` stands at where the merge
+    /// queue says it lives, where work lands on it; as git gives the branch
+    /// where the merge queue lands no such branch: a base place's head, or
+    /// the base a take takes in (80, 126, 212).
+    pub(crate) fn revision_of(
+        &self,
+        repository: &str,
+        branch: &str,
+        queue: &dyn MergeQueue,
+    ) -> Result<Revision, String> {
+        match queue.base_revision(repository, branch) {
             BaseRevision::At { revision } => Ok(revision),
             BaseRevision::Refused { reason } => Err(reason),
             BaseRevision::Unlanded => self
                 .history
-                .head(&place.repository, &place.branch)
-                .ok_or_else(|| format!("{} has no branch {}", place.repository, place.branch)),
+                .head(repository, branch)
+                .ok_or_else(|| format!("{repository} has no branch {branch}")),
         }
     }
 }

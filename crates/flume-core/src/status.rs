@@ -497,6 +497,7 @@ impl Engine {
             statechart,
             agents,
             checkouts: self.checkouts_status(place, bound.as_ref()),
+            take: base.then(|| crate::TakeStatus::of(&held.take)).flatten(),
         }
     }
 

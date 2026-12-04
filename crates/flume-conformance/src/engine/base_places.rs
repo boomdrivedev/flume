@@ -231,6 +231,41 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["21", "154", "203"],
             run: a_declaration_changed_after_the_launch,
         },
+        Scenario {
+            name: "base places: a take asked of a base place waiting on its caller, main moved since its launch, logs take main into train/spring, answers take 1 of main at main's revision open, starts no agent, and status gives the take open",
+            cites: &["1", "117", "212"],
+            run: a_take_asked_waiting_on_its_caller,
+        },
+        Scenario {
+            name: "base places: a take asked while a change works on its branch logs take main into train/spring, and the change goes on working",
+            cites: &["212"],
+            run: a_take_asked_while_a_change_works,
+        },
+        Scenario {
+            name: "base places: a take asked of a change is refused naming the change and that only a base place takes its base in, and no take is logged",
+            cites: &["212"],
+            run: a_take_asked_of_a_change,
+        },
+        Scenario {
+            name: "base places: a take asked while the base place's submission is held under test is refused naming the open submission, and no take is logged",
+            cites: &["111", "212"],
+            run: a_take_asked_while_its_submission_is_open,
+        },
+        Scenario {
+            name: "base places: a take asked while mend--spring-1 works for train--spring is refused naming mend--spring-1, and no take is logged",
+            cites: &["203", "212"],
+            run: a_take_asked_while_its_fix_is_live,
+        },
+        Scenario {
+            name: "base places: a take asked twice while the merge queue holds the first under test answers take 1 open the second time, and one take is logged",
+            cites: &["212"],
+            run: a_take_asked_twice,
+        },
+        Scenario {
+            name: "base places: a take the merge queue refuses is answered refused with its words, status gives take 1 refused with them, nothing is launched, and the base place waits as it did",
+            cites: &["43", "212"],
+            run: a_take_refused,
+        },
     ]
 }
 
@@ -2118,6 +2153,164 @@ fn a_declaration_changed_after_the_launch(_: &()) -> Outcome {
     ensure!(
         words.contains(&reason),
         "its words give no refusal: {words}"
+    );
+    Ok(())
+}
+
+/// The caller's ask that `place` take its base in (212).
+fn take(world: &World, place: &PlaceId) -> flume_core::Answer {
+    world.engine().take_base(place)
+}
+
+/// The take an answer to a take names, or what it answered instead.
+fn take_answered(answer: &flume_core::Answer) -> Result<flume_core::TakeStatus, String> {
+    match answer {
+        flume_core::Answer::Acted {
+            act: Act::Take,
+            status: Some(status),
+            ..
+        } => status
+            .take
+            .clone()
+            .ok_or_else(|| format!("the take's answer names no take: {status:?}")),
+        other => Err(format!("the take answered {other:?}")),
+    }
+}
+
+/// The takes the fake merge queue logged.
+fn takes(world: &World) -> Vec<String> {
+    world.queue.log.of("take")
+}
+
+fn a_take_asked_waiting_on_its_caller(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    let moved = world.commit("main", &["CHANGELOG.md"]);
+    let answer = take(&world, &spring);
+    ensure_eq!(
+        takes(&world),
+        vec!["take main into train/spring".to_string()],
+        "the takes logged"
+    );
+    let taken = take_answered(&answer)?;
+    ensure_eq!(
+        (taken.number, taken.revision.clone(), taken.state.clone()),
+        (1, Some(moved), flume_core::TakeState::Open),
+        "the take answered"
+    );
+    ensure!(taken.submission.is_some(), "the take names no submission");
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    ensure_eq!(
+        world.status(&spring)?.take.map(|take| take.state),
+        Some(flume_core::TakeState::Open),
+        "status's take"
+    );
+    Ok(())
+}
+
+fn a_take_asked_while_a_change_works(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    let one = change_working(&world, "one", "train/spring")?;
+    take_answered(&take(&world, &spring))?;
+    ensure_eq!(
+        takes(&world),
+        vec!["take main into train/spring".to_string()],
+        "the takes logged"
+    );
+    world.settle(&one);
+    ensure_eq!(
+        world.stage_state(&one, "verify"),
+        Some(StageState::Begun),
+        "the change's verify"
+    );
+    Ok(())
+}
+
+fn a_take_asked_of_a_change(_: &()) -> Outcome {
+    let world = World::new();
+    let one = change_working(&world, "one", "main")?;
+    let reason = refused(&take(&world, &one))?;
+    ensure!(
+        reason.contains(&one.to_string()) && reason.contains("only a base place takes its base in"),
+        "the refusal: {reason}"
+    );
+    ensure_eq!(takes(&world), Vec::<String>::new(), "the takes logged");
+    Ok(())
+}
+
+fn a_take_asked_while_its_submission_is_open(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    retry_submission(&world, &spring)?;
+    let reason = refused(&take(&world, &spring))?;
+    ensure!(
+        reason.contains("submission") && reason.contains("open"),
+        "the refusal names no open submission: {reason}"
+    );
+    ensure_eq!(takes(&world), Vec::<String>::new(), "the takes logged");
+    Ok(())
+}
+
+fn a_take_asked_while_its_fix_is_live(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    main_moves_against(&world)?;
+    ensure!(
+        world.held(&mend_fix(1)).is_some(),
+        "mend--spring-1 was not launched"
+    );
+    let reason = refused(&take(&world, &spring))?;
+    ensure!(
+        reason.contains(&mend_fix(1).to_string()),
+        "the refusal names no mend--spring-1: {reason}"
+    );
+    ensure_eq!(takes(&world), Vec::<String>::new(), "the takes logged");
+    Ok(())
+}
+
+fn a_take_asked_twice(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+    let first = take_answered(&take(&world, &spring))?;
+    let second = take_answered(&take(&world, &spring))?;
+    ensure_eq!(
+        (second.number, second.state.clone()),
+        (1, flume_core::TakeState::Open),
+        "the second answer"
+    );
+    ensure_eq!(second.submission, first.submission, "the take answered");
+    ensure_eq!(takes(&world).len(), 1, "the takes logged");
+    Ok(())
+}
+
+fn a_take_refused(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    let before = world.status(&spring)?;
+    let words = "main is not a branch train/spring takes";
+    world
+        .queue
+        .plan_takes(vec![flume_fakes::Plan::Refuse(words.into())]);
+    let taken = take_answered(&take(&world, &spring))?;
+    let refused_with = flume_core::TakeState::Refused {
+        words: words.into(),
+    };
+    ensure_eq!(taken.state, refused_with.clone(), "the take answered");
+    let status = world.status(&spring)?;
+    ensure_eq!(
+        status.take.map(|take| (take.number, take.state)),
+        Some((1, refused_with)),
+        "status's take"
+    );
+    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(status.waits_on, before.waits_on, "whom it waits on");
+    ensure_eq!(
+        status.waiting_on.map(|waiting| waiting.why),
+        before.waiting_on.map(|waiting| waiting.why),
+        "what it waits on its caller for"
     );
     Ok(())
 }

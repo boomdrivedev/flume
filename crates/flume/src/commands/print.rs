@@ -4624,6 +4624,7 @@ mod tests {
             statechart: None,
             agents: vec![],
             checkouts: vec![],
+            take: None,
         }
     }
 
