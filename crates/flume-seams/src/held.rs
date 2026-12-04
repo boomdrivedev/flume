@@ -2273,6 +2273,13 @@ pub struct StageEnd {
     /// one did (198).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<SessionClosed>,
+    /// For a stage flume ended short because its agent was quiet past the
+    /// stage's limit with nothing delivered and nothing said, flume's
+    /// first reading of it quiet, the time that limit ran from; none for
+    /// an agent's own stop-short and every other end, and in an end
+    /// written before (44).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_since: Option<Seconds>,
 }
 
 /// One line a stage's run wrote of what it made (129): a JSON object

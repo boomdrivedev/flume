@@ -29,7 +29,9 @@ pub const NOTICE_BRIEF: usize = 60;
 /// The end's delivery's message, one line every recipient shares: the
 /// place, its brief's first line cut at [`NOTICE_BRIEF`] characters, what
 /// ended, until when a stop-short's agent is kept open for its answer,
-/// the end's key, and the command that reads it whole: `flume inbox`
+/// the end's key, for a stage flume ended short for its quiet agent the
+/// one command that clears it ([`clear_command`]), and the command that
+/// reads it whole: `flume inbox`
 /// where the place, as `held` gives it when the end's delivery is
 /// recorded, waits on a move of its caller's, which gives the question
 /// and how to answer it, and `flume status <place>` otherwise. It is
@@ -49,11 +51,60 @@ pub fn notice(held: &HeldState, of: &EndOf) -> String {
     } else {
         format!("flume status {short}")
     };
+    // A stage flume ended short for its quiet agent names the one command
+    // that clears it (44).
+    let clear = match of {
+        EndOf::Stage { stage, end, .. } if end.idle_since.is_some() => {
+            format!("; clear: {}", clear_command(held, stage))
+        }
+        _ => String::new(),
+    };
     format!(
-        "flume: {short}{brief} {} [{}]; read: {read}",
+        "flume: {short}{brief} {} [{}]{clear}; read: {read}",
         end_words(of),
         of.end_key()
     )
+}
+
+/// The one command that clears a stage flume ended short for its quiet
+/// agent: `flume retry <place>`, which ends that agent once quiet and
+/// starts the stage again with a fresh one, naming the stage with
+/// `--stage` in a statechart place, whose sessions stand side by side
+/// (44, 49, 175).
+pub fn clear_command(held: &HeldState, stage: &str) -> String {
+    let short = held.place.short();
+    if held.chart.is_some() {
+        format!("flume retry {short} --stage {stage}")
+    } else {
+        format!("flume retry {short}")
+    }
+}
+
+/// The words a stage flume ended short for its quiet agent ends with,
+/// the question its place then waits on: that flume ended it, the agent
+/// `identity` quiet `limit` with nothing delivered and nothing said, and
+/// the one command that clears it ([`clear_command`]) (41, 42, 44).
+pub fn idle_words(held: &HeldState, index: usize, identity: &Identity, limit: Seconds) -> String {
+    let stage = &held.stages[index].name;
+    format!(
+        "flume ended {stage} short: its agent {identity} was quiet {} with nothing delivered and nothing said. To clear it, run `{}`, which starts {stage} again with a fresh agent.",
+        span_words(limit),
+        clear_command(held, stage)
+    )
+}
+
+/// A span of seconds in words: whole minutes as minutes, else seconds.
+fn span_words(span: Seconds) -> String {
+    let (n, unit) = if span >= 60 && span.is_multiple_of(60) {
+        (span / 60, "minute")
+    } else {
+        (span, "second")
+    };
+    if n == 1 {
+        format!("1 {unit}")
+    } else {
+        format!("{n} {unit}s")
+    }
 }
 
 /// The one line of notice sent to `recipient`: the delivery's `message`
@@ -143,6 +194,9 @@ pub fn what_ended(of: &EndOf) -> String {
                 StageState::Delivered => format!("{stage} delivered"),
                 StageState::EndedShort if end.needs == Some(StopKind::FoundWork) => {
                     format!("{stage} found work")
+                }
+                StageState::EndedShort if end.idle_since.is_some() => {
+                    format!("{stage} idle, ended short by flume")
                 }
                 StageState::EndedShort => format!("{stage} needs an answer"),
                 StageState::Finished => format!("{stage} finished"),

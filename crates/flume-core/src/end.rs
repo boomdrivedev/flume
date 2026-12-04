@@ -2,9 +2,11 @@
 //! a conversation ends only at its deliverable, read at one head, once
 //! its agent is quiet; a quiet terminal, an ended turn or a closed one
 //! never ends it. An agent quiet past the stage's limit with nothing
-//! delivered is reported stuck, one working past it is reported so, and
-//! one that stopped with nothing delivered is reported lost; flume ends
-//! none of them. A conversation is read only for lost. After a restart,
+//! delivered is read stuck and ended short at once in flume's words,
+//! needing an answer, its agent kept open for it as an agent's own
+//! stop-short keeps it; one working past it is reported so, and one that
+//! stopped with nothing delivered is reported lost; flume ends none of
+//! their agents. A conversation is read only for lost. After a restart,
 //! an agent that did not survive reads lost, and one the terminal resumed
 //! is taken only when its own record is its start's (77), one that is not
 //! ended once quiet, but in a conversation's pane, where it is left, sent
@@ -152,8 +154,78 @@ impl Engine {
                 }
             }
         });
+        // A stage read stuck ends short in flume's words, so its place waits
+        // on its caller and does not hang; its agent is quiet, and is kept
+        // open for an answer as an agent's own stop-short is (44, 198).
+        if self.end_idle(id, &start, now, limit) {
+            return true;
+        }
         self.mark_stuck(id, &start);
         false
+    }
+
+    /// Ends short, needing an answer, the stage `start` runs, where a
+    /// settle read it stuck: its agent quiet since flume's first reading of
+    /// it so, at least `limit` before `now`, with nothing delivered and
+    /// nothing said. The end's words say so, name the agent and the one
+    /// command that clears it, [`crate::ends::clear_command`]; it carries
+    /// what a stuck end carries, the agent's last words and the commits
+    /// since the start, and keeps the agent open for the answer until
+    /// `now` and the start's `keep_open` where its terminal hands a running
+    /// agent words, as an agent's own stop-short does. Its one end is the
+    /// one notice its place's recipients are sent. It ends no agent, and
+    /// writes nothing where another settle moved the stage or read its
+    /// agent otherwise since; true when this write ended it (41, 42, 43,
+    /// 44, 198).
+    fn end_idle(&self, id: &PlaceId, start: &StartHeld, now: Seconds, limit: Seconds) -> bool {
+        let Some(read) = self.store.read(id) else {
+            return false;
+        };
+        let held = read.state;
+        let Some(index) = held.index_of(&start.identity) else {
+            return false;
+        };
+        let stage = &held.stages[index];
+        let since = stage
+            .start
+            .as_ref()
+            .filter(|start| start.live)
+            .and_then(|start| start.first_quiet);
+        let Some(since) = since.filter(|since| now.saturating_sub(*since) >= limit) else {
+            return false;
+        };
+        if stage.state != StageState::Stuck {
+            return false;
+        }
+        let words = crate::ends::idle_words(&held, index, &start.identity, limit);
+        let open_until = self
+            .sends(start)
+            .then(|| now.saturating_add(crate::agent_acts::keep_open(start)));
+        let end = StageEnd {
+            words: Some(words),
+            needs: Some(StopKind::NeedsAnswer),
+            open_until,
+            idle_since: Some(since),
+            ..self.read_out(&held, start, false)
+        };
+        self.update(id, |held| {
+            let Some(index) = held.index_of(&start.identity) else {
+                return Step::Keep(false);
+            };
+            let stage = &mut held.stages[index];
+            let same = stage.state == StageState::Stuck
+                && stage
+                    .start
+                    .as_ref()
+                    .is_some_and(|start| start.live && start.first_quiet == Some(since));
+            if !same {
+                return Step::Keep(false);
+            }
+            stage.state = StageState::EndedShort;
+            stage.end = Some(end.clone());
+            Step::Write(true)
+        })
+        .unwrap_or(false)
     }
 
     /// A running conversation whose kind hibernates it, read as `reading`

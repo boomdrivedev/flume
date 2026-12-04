@@ -75,8 +75,8 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: s3_waiting_on_own_work,
         },
         Scenario {
-            name: "end: quiet past its limit with nothing delivered reads stuck, and is not ended",
-            cites: &["S17", "44", "110", "I1"],
+            name: "end: quiet past its limit with nothing delivered ends short in flume's words, its agent not ended, and an answer carries it on in its session",
+            cites: &["S17", "44", "110", "I1", "42", "198"],
             run: s17_stuck,
         },
         Scenario {
@@ -91,7 +91,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: lost,
         },
         Scenario {
-            name: "end: an agent working past its limit is reported so, and not ended",
+            name: "end: an agent working past its limit is reported so, its stage never ended short, and not ended",
             cites: &["118", "31"],
             run: working_past_its_limit,
         },
@@ -643,25 +643,32 @@ fn s17_stuck(_: &()) -> Outcome {
     world.host.advance(2 * 60);
     world.settle(&id);
     let status = world.status(&id)?;
-    ensure_eq!(status.stages[0].state, StageState::Stuck, "the stage");
-    ensure_eq!(
-        status.agent.map(|agent| agent.identity),
-        Some(work.to_string()),
-        "the agent status names"
+    ensure_eq!(status.stages[0].state, StageState::EndedShort, "the stage");
+    let words = status.stages[0]
+        .end
+        .as_ref()
+        .and_then(|end| end.words.clone())
+        .unwrap_or_default();
+    ensure!(
+        words.contains(&work.to_string()),
+        "the stage's words name not the agent: {words}"
     );
     ensure_eq!(closes(&world.terminal.log), 0, "agents ended");
-    let told = world.engine.message(&id, "the last task is the docs", None);
-    ensure!(
-        told.refusal().is_none(),
-        "the message was refused: {told:?}"
+    let told = world.engine.retry(
+        &id,
+        Retry::Current,
+        Some("the last task is the docs".into()),
+        false,
     );
-    world.terminal.set_state(&work, AgentState::Working);
-    world.settle(&id);
+    ensure!(told.refusal().is_none(), "the answer was refused: {told:?}");
     ensure_eq!(
         world.stage_state(&id, "work"),
         Some(StageState::Begun),
         "the woken stage"
     );
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    world.terminal.set_state(&work, AgentState::Working);
+    world.settle(&id);
     world.tick("build/one", "one", 3, 3);
     world.terminal.set_state(&work, AgentState::Waiting);
     world.settle(&id);
@@ -733,6 +740,15 @@ fn working_past_its_limit(_: &()) -> Outcome {
     world.settle(&id);
     let agent = world.status(&id)?.agent.ok_or("no agent")?;
     ensure!(agent.past_limit, "the agent is not reported past its limit");
+    ensure_eq!(closes(&world.terminal.log), 0, "agents ended");
+    // A working agent is never ended short, however long it works (44).
+    world.host.advance(30 * 60);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "work"),
+        Some(StageState::Begun),
+        "the stage after an hour's work"
+    );
     ensure_eq!(closes(&world.terminal.log), 0, "agents ended");
     world.commit("build/one", &["work.rs"]);
     world.settle(&id);

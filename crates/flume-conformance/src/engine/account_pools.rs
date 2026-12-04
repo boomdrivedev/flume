@@ -153,7 +153,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: another_agent_on_the_spent_account,
         },
         Scenario {
-            name: "account pools: an agent under no account stopped at a usage limit is read as before, stuck with its last words, and no account is recorded spent",
+            name: "account pools: an agent under no account stopped at a usage limit is read as before, stuck and so ended short with its last words, and no account is recorded spent",
             cites: &["43", "146", "151"],
             run: a_stage_under_no_account,
         },
@@ -1844,17 +1844,18 @@ fn a_stage_under_no_account(_: &()) -> Outcome {
     world.settle(&id);
     ensure_eq!(
         world.stage_state(&id, "code"),
-        Some(StageState::Stuck),
-        "the stage under no account"
+        Some(StageState::EndedShort),
+        "the stage under no account, ended short for its quiet agent"
     );
     let end = world
         .held(&id)
         .and_then(|held| held.stages[0].end.clone())
         .ok_or("no end")?;
+    ensure!(end.idle_since.is_some(), "the end is no idle end: {end:?}");
     ensure_eq!(
         end.last_words.as_deref(),
         Some("a usage limit this test writes"),
-        "the stuck end's last words"
+        "the end's last words"
     );
     ensure!(
         !world

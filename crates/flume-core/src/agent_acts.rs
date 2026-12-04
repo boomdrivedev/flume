@@ -198,7 +198,7 @@ impl Engine {
     /// Whether the terminal the start opened its agent in hands a running
     /// agent words, as a message's send does; not where no profile answers
     /// for that terminal now (95, 190, 198).
-    fn sends(&self, start: &StartHeld) -> bool {
+    pub(crate) fn sends(&self, start: &StartHeld) -> bool {
         self.terminal_of(start)
             .is_ok_and(|terminal| terminal.sends())
     }
@@ -336,7 +336,7 @@ impl Engine {
 /// answer: its settings' `keep_open` as resolved at its start, and
 /// flume's own hour for a start written before it resolved one, or one
 /// whose value no longer reads (32, 198).
-fn keep_open(start: &StartHeld) -> Seconds {
+pub(crate) fn keep_open(start: &StartHeld) -> Seconds {
     start
         .settings
         .keep_open

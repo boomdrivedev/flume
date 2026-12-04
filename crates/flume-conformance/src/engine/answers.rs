@@ -231,6 +231,7 @@ fn place_status() -> PlaceStatus {
             starts: 2,
             end: Some(StageEnd {
                 left_in_pane: true,
+                idle_since: None,
                 open_until: Some(3720),
                 closed: Some(SessionClosed {
                     at: 3720,
