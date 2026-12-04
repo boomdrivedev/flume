@@ -160,6 +160,13 @@ enum Command {
     /// flume's words that it resumes; a message or its answer resumes it
     /// with theirs (213).
     Resume { place: String },
+    /// The base place takes its base in through the merge queue, which
+    /// merges the base into its branch with the base place's checks and no
+    /// agent; only a conflict or a failure launches its fix. Refused for a
+    /// place that is no base place, while its submission is open or its
+    /// fix is live, and once its work is over; asked while a take is open,
+    /// it answers that take (212).
+    Take { place: String },
     /// Start a stage again, or submit the place again (49, 50).
     Retry {
         place: String,
@@ -977,6 +984,10 @@ fn act(
         Command::Resume { place } => {
             let place = named(place)?;
             build()?.resume(&place)
+        }
+        Command::Take { place } => {
+            let place = named(place)?;
+            build()?.take_base(&place)
         }
         Command::Retry {
             place,

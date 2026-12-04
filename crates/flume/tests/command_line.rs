@@ -790,6 +790,28 @@ fn a_refused_act_exits_1_in_either_form() {
 }
 
 #[test]
+fn a_take_of_a_change_is_refused_through_the_command_line() {
+    // The command-line spec's "A take refused through the command line":
+    // `flume take <place> --json` naming a change place is a refusal
+    // naming the place and that only a base place takes its base in,
+    // exiting 1, and the merge queue is asked no take (61, 212).
+    let world = World::new();
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plain", Some("plan it"))),
+    )
+    .expect("the change");
+    let place = World::id("change", "plain").to_string();
+    let reason = refused(&world, &["take", &place, "--json"]);
+    assert!(
+        reason.contains(&place) && reason.contains("only a base place takes its base in"),
+        "{reason}"
+    );
+    assert!(world.queue.log.of("take").is_empty(), "a take was asked");
+}
+
+#[test]
 fn a_watch_with_a_place_named_or_no_bound_is_refused_settling_nothing() {
     // The command-line spec's "A watch with a place named": refused naming
     // `--every`, the places it settles and the place, nothing settled and
