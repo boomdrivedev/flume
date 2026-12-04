@@ -13,8 +13,8 @@
 //! The terminal seam's scenarios run against the profile; then the
 //! folder-trust question answered (S39), the bypass warning held (S40), a
 //! program that never comes up (S45), a pane found by name after a move
-//! (S46), the environment from the pane, the program the settings name, a
-//! name taken, the last place on a base (S47), two bases, a person's pane
+//! (S46), the environment from the pane, the program the settings name
+//! or the one its nix wrapper runs in its place, a name taken, the last place on a base (S47), two bases, a person's pane
 //! (S48), titles that follow the stage (S49), a conversation beside a
 //! named pane, a launch from a herdr pane, herdr's readings, a prompt
 //! left typed (S43), a pane herdr could not bring back, long
@@ -237,6 +237,16 @@ fn herdr_program() -> PathBuf {
         .expect("the pinned herdr on PATH")
 }
 
+/// bash, by its own path, as a nix wrapper's script names it.
+fn bash_program() -> PathBuf {
+    let path = std::env::var("PATH").unwrap_or_default();
+    path.split(':')
+        .map(|dir| Path::new(dir).join("bash"))
+        .find(|candidate| candidate.is_file())
+        .and_then(|found| found.canonicalize().ok())
+        .expect("bash on PATH")
+}
+
 impl TestServer {
     fn start(label: &str) -> TestServer {
         let scratch = Scratch::new(label);
@@ -268,6 +278,23 @@ impl TestServer {
             &format!(
                 "#!/bin/sh\nexec {} \"$@\"\n",
                 scratch.path("other/claude").display()
+            ),
+        );
+        // A program the settings name that nix wrapped as nixpkgs'
+        // claude-code is on Linux: makeWrapper's script, by bash, that
+        // leads `PATH` and execs the program beside it under its own
+        // name.
+        fs::create_dir_all(scratch.path("wrapped")).expect("a scratch directory");
+        executable(scratch.path("wrapped/.claude-wrapped"), STAND_IN);
+        executable(
+            scratch.path("wrapped/claude"),
+            &format!(
+                "#! {} -e\nexport DISABLE_AUTOUPDATER='1'\n\
+                 PATH=${{PATH:+':'$PATH':'}}\nPATH=${{PATH/':''/usr/bin'':'/':'}}\n\
+                 PATH='/usr/bin'$PATH\nPATH=${{PATH#':'}}\nPATH=${{PATH%':'}}\nexport PATH\n\
+                 exec -a \"$0\" \"{}\"  \"$@\" \n",
+                bash_program().display(),
+                scratch.path("wrapped/.claude-wrapped").display()
             ),
         );
         let (socket, link) = if scratch.root.as_os_str().len() > 90 {
@@ -1535,6 +1562,24 @@ fn a_program_that_runs_another_in_its_place_is_refused_naming_it() {
         !server.tabs().contains(&"fix--one".to_string()),
         "the refused start's pane stands"
     );
+}
+
+#[test]
+fn the_program_a_nix_wrapper_of_the_settings_program_runs_opens() {
+    // 32: the settings name makeWrapper's script, and the pane runs the
+    // program it execs beside it under the settings' name: the agent
+    // opens and comes up waiting.
+    let server = TestServer::start("herdr-wrapped");
+    let profile = server.profile();
+    let who = identity(1);
+    let mut command = server.command(&[]);
+    command.program = server
+        .scratch
+        .path("wrapped/claude")
+        .to_string_lossy()
+        .into_owned();
+    opened(&server, &profile, &who, &command);
+    assert_eq!(profile.close(&who), Closed::Closed);
 }
 
 #[test]
