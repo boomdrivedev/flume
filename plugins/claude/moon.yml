@@ -20,7 +20,7 @@ tasks:
   format:
     command: 'treefmt --ci plugins/claude'
     inputs: ['/plugins/claude/**/*', '/treefmt.nix', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # The manifest, the hooks, the module, the command and the skill, by the pinned
   # Claude Code's strict validation, which fails a warning as an error.
@@ -38,7 +38,7 @@ tasks:
   typecheck:
     command: 'tsc -p .'
     inputs: ['hooks/**/*', 'tests/**/*', 'engine-types/**/*', 'tsconfig.json', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
   # Each hook run by the built binary with fixture inputs and a fixture
   # transcript on a scratch state directory (tests/hooks.sh), then the
   # module's tests, run by the pinned engine (tests/*.test.ts). It builds

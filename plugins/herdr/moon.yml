@@ -21,7 +21,7 @@ tasks:
   lint:
     command: 'shellcheck -x bin/startup.sh bin/places.sh bin/open.sh lib/common.sh lib/procs.sh tests/run.sh tests/test.sh tests/manifest.sh tests/install.sh tests/config.sh tests/fake/herdr tests/fake/flume'
     inputs: ['bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock', '/.prototools']
-    tags: [check-fast]
+    tags: [check-fast, check-static]
   # The scripts against stand-in herdr and flume on PATH, under the
   # system's sh and under the pinned dash.
   test:

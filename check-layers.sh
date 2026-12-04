@@ -1,8 +1,12 @@
 #!/bin/sh
 # Every task of every project carries exactly one layer tag, check-fast,
 # check-tools or check-live, or none with a comment above it saying why the
-# gate cannot run it (core.21; .moon/workspace.yml names the layers). The
-# projects are those .moon/workspace.yml lists, each read from its moon.yml.
+# gate cannot run it (core.21; .moon/workspace.yml names the layers). A
+# task carries check-static, the gate's tag, exactly where it is a format,
+# lint or typecheck task, and keeps its layer's tag beside it; and every
+# branch .config/sluice.toml names requires "#check-static" alone (the
+# user, 2026-12-03). The projects are those .moon/workspace.yml lists, each
+# read from its moon.yml.
 set -eu
 
 status=0
@@ -28,11 +32,12 @@ for project in $projects; do
     status=1
     continue
   }
-  # One line per task: its name, the number of layer tags it carries, and
-  # whether a comment stands directly above it.
+  # One line per task: its name, the number of layer tags it carries, the
+  # number of check-static tags, and whether a comment stands directly
+  # above it.
   tasks=$(awk '
     function done() {
-      if (name != "") print name, layers, commented
+      if (name != "") print name, layers, static, commented
       name = ""
     }
     /^tasks:/ { on = 1; next }
@@ -44,6 +49,7 @@ for project in $projects; do
       name = $1
       sub(/:$/, "", name)
       layers = 0
+      static = 0
       commented = comment
       comment = 0
       next
@@ -55,12 +61,31 @@ for project in $projects; do
       line = $0
       n = gsub(/check-(fast|tools|live)/, "", line)
       layers += n
+      static += gsub(/check-static/, "", line)
     }
     END { done() }
   ' "$file")
-  while read -r name layers commented; do
+  while read -r name layers static commented; do
     [ -n "$name" ] || continue
     count=$((count + 1))
+    case $name in
+    format | lint | typecheck)
+      if [ "$static" -eq 0 ]; then
+        echo "check-layers: $file: $name is a $name task and carries no check-static tag" >&2
+        status=1
+      fi
+      ;;
+    *)
+      if [ "$static" -gt 0 ]; then
+        echo "check-layers: $file: $name carries check-static and is no format, lint or typecheck task" >&2
+        status=1
+      fi
+      ;;
+    esac
+    if [ "$static" -gt 0 ] && [ "$layers" -eq 0 ]; then
+      echo "check-layers: $file: $name carries check-static and no layer tag beside it" >&2
+      status=1
+    fi
     if [ "$layers" -gt 1 ]; then
       echo "check-layers: $file: $name carries $layers layer tags" >&2
       status=1
@@ -73,5 +98,19 @@ $tasks
 EOF
 done
 
-[ "$status" -ne 0 ] || echo "check-layers: $count tasks, each in one layer or saying why it is in none"
+# Every branch the policy names requires "#check-static" alone, its
+# required list on one line.
+policy=.config/sluice.toml
+branches=$(grep -Ec '^\[branches\.("[^"]*"|[^."]+)\]$' "$policy" || true)
+static_required=$(grep -c '^required = \["#check-static"\]$' "$policy" || true)
+required=$(grep -c '^required *=' "$policy" || true)
+if [ "$branches" -eq 0 ]; then
+  echo "check-layers: $policy names no branch" >&2
+  status=1
+elif [ "$required" -ne "$branches" ] || [ "$static_required" -ne "$branches" ]; then
+  echo "check-layers: $policy: each of its $branches branches must require [\"#check-static\"] alone; $static_required of its $required required lists do" >&2
+  status=1
+fi
+
+[ "$status" -ne 0 ] || echo "check-layers: $count tasks, each in one layer or saying why it is in none, check-static on each format, lint and typecheck task alone; $branches branches, each requiring #check-static alone"
 exit "$status"
