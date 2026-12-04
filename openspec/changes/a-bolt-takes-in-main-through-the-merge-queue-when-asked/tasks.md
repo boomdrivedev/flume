@@ -10,7 +10,7 @@ Each task names the narrowest check that shows it done.
 ## 2. The fake merge queue
 
 - [x] 2.1 In `crates/flume-fakes/src/merge_queue.rs`, the fake answers take as a test scripts it (land, hold under test, fail, conflict, refuse, withdraw), landing it where nothing is scripted, logs `take <base> into <branch>`, records the take as a submission of the base targeted at the branch, moves the branch to a merge of the base's revision when it lands one, and answers read-taken with the newest take of the base into the branch, never a submission of the branch itself; a test lands a take held under test. In `crates/flume-fakes/tests/fakes.rs`, the test `the_fake_merge_queue_scripts_a_take` holds seam-fakes' "Scripted takes". Check: `devenv shell -- cargo test -p flume-fakes --test fakes the_fake_merge_queue_scripts_a_take`.
-- [ ] 2.2 In `crates/flume-conformance/src/seams/merge_queue.rs`, the base place scenarios gain seam-contracts' "A take answered with no wait", "A take read until it lands" and "Nothing taken", citing 99, 117 and 212. Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_merge_queue_passes_the_base_place_scenarios`.
+- [x] 2.2 In `crates/flume-conformance/src/seams/merge_queue.rs`, the base place scenarios gain seam-contracts' "A take answered with no wait", "A take read until it lands" and "Nothing taken", citing 99, 117 and 212. Check: `devenv shell -- cargo test -p flume-conformance --test seams the_fake_merge_queue_passes_the_base_place_scenarios`.
 
 ## 3. The sluice profile
 

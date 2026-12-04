@@ -319,6 +319,41 @@ impl Harness {
         }
     }
 
+    /// The newest record sluice holds of `base` submitted by name into
+    /// `branch`, a take (212).
+    fn take_record(&self, branch: &str, base: &str) -> Option<Value> {
+        let (_, status) =
+            self.sluice_ran(&self.repository.dir, &["status", branch, "--all", "--json"]);
+        status["submissions"]
+            .as_array()?
+            .iter()
+            .filter(|record| record["from"]["head"] == base)
+            .max_by_key(|record| record["id"].as_u64())
+            .cloned()
+    }
+
+    /// The check released, and `branch`'s status read until the newest
+    /// take of `base` into it is decided by sluice's host process, which
+    /// the take's submit started; nothing steps `branch` (124, 125, 212).
+    fn taken_decided(&self, branch: &str, base: &str) {
+        self.release();
+        let deadline = Instant::now() + Duration::from_secs(90);
+        loop {
+            let state = self
+                .take_record(branch, base)
+                .and_then(|record| record["state"].as_str().map(str::to_string));
+            if !matches!(state.as_deref(), Some("queued" | "testing" | "landing")) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the take of {base} into {branch} stayed {state:?}; {}",
+                self.host_process()
+            );
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+
     /// What the test's state folder says of sluice's host process: the
     /// one it records, and the end of its log.
     fn host_process(&self) -> String {
@@ -618,6 +653,14 @@ impl MergeQueueHarness for Harness {
         file: &str,
     ) -> Revision {
         self.on_main(file, "the base's own\n")
+    }
+
+    fn move_base(&self, _repository: &str, _base: &str, file: &str) -> Revision {
+        self.on_main(file, "the base's own\n")
+    }
+
+    fn until_taken(&self, _repository: &str, branch: &str, base: &str) {
+        self.taken_decided(branch, base);
     }
 }
 
