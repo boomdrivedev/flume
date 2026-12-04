@@ -3,8 +3,9 @@
 //! printed for a person, and a collector of the test's own on its
 //! loopback port that keeps each request's path, headers and bytes, so
 //! the words a place holds are searched for in the bytes sent; one that
-//! refuses each request, and one that accepts each connection and never
-//! answers.
+//! refuses each request; and one that holds each connection open, never
+//! read and never answered, and reads the running command's answer as
+//! each connection comes.
 
 mod common;
 
@@ -15,8 +16,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// A phrase the place's brief holds, which no request carries.
 const PHRASE: &str = "heron-blue lantern";
@@ -28,12 +28,13 @@ enum Answers {
     Takes,
     /// 503 for every request.
     Refuses,
-    /// Nothing: the connection is held open and never read.
+    /// Nothing: the connection is held open and never read while the
+    /// test binary runs.
     Never,
 }
 
-/// One request the collector read: its path, its headers in lower case,
-/// its bytes, and when it came.
+/// One request the collector read: its path, its headers in lower case
+/// and its bytes.
 #[derive(Clone, Debug)]
 struct Request {
     path: String,
@@ -46,8 +47,13 @@ struct Collector {
     port: u16,
     answers: Arc<Mutex<Answers>>,
     requests: Arc<Mutex<Vec<Request>>>,
-    /// When the first connection came, if one did.
-    first: Arc<Mutex<Option<Instant>>>,
+    /// The connections it holds open, never read and never answered.
+    held: Arc<Mutex<Vec<TcpStream>>>,
+    /// The file it reads as each connection comes, if it reads one.
+    watched: Arc<Mutex<Option<PathBuf>>>,
+    /// What that file held as each connection came, in order, and its
+    /// signal to a test waiting on the first.
+    found: Arc<(Mutex<Vec<String>>, Condvar)>,
 }
 
 impl Collector {
@@ -58,21 +64,49 @@ impl Collector {
             port,
             answers: Arc::new(Mutex::new(answers)),
             requests: Arc::default(),
-            first: Arc::default(),
+            held: Arc::default(),
+            watched: Arc::default(),
+            found: Arc::default(),
         };
-        let (answers, requests, first) = (
+        let (answers, requests, held, watched, found) = (
             collector.answers.clone(),
             collector.requests.clone(),
-            collector.first.clone(),
+            collector.held.clone(),
+            collector.watched.clone(),
+            collector.found.clone(),
         );
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                first.lock().unwrap().get_or_insert_with(Instant::now);
+                if let Some(file) = &*watched.lock().unwrap() {
+                    let text = std::fs::read_to_string(file).unwrap_or_default();
+                    found.0.lock().unwrap().push(text);
+                    found.1.notify_all();
+                }
+                if *answers.lock().unwrap() == Answers::Never {
+                    held.lock().unwrap().push(stream);
+                    continue;
+                }
                 let (answers, requests) = (answers.clone(), requests.clone());
                 std::thread::spawn(move || serve(stream, &answers, &requests));
             }
         });
         collector
+    }
+
+    /// Reads `file` as each connection comes, from now on.
+    fn watch(&self, file: PathBuf) {
+        *self.watched.lock().unwrap() = Some(file);
+    }
+
+    /// What the watched file held as each connection came, once one has
+    /// come: a connection made before its command exited is taken from the
+    /// listener's queue even where this collector's thread is late, so the
+    /// wait has no bound but the gate's.
+    fn found(&self) -> Vec<String> {
+        let (found, came) = &*self.found;
+        came.wait_while(found.lock().unwrap(), |found| found.is_empty())
+            .unwrap()
+            .clone()
     }
 
     fn address(&self) -> String {
@@ -96,7 +130,6 @@ impl Collector {
 
     fn clear(&self) {
         self.requests.lock().unwrap().clear();
-        *self.first.lock().unwrap() = None;
     }
 
     /// Every byte every request carried.
@@ -107,10 +140,6 @@ impl Collector {
 
 /// Serves one connection's requests as `answers` says.
 fn serve(mut stream: TcpStream, answers: &Mutex<Answers>, requests: &Mutex<Vec<Request>>) {
-    if *answers.lock().unwrap() == Answers::Never {
-        std::thread::sleep(Duration::from_secs(30));
-        return;
-    }
     let mut reader = BufReader::new(stream.try_clone().expect("the stream"));
     loop {
         let mut line = String::new();
@@ -173,13 +202,10 @@ struct Host {
     user: PathBuf,
 }
 
-/// What a command printed, its exit status, when its answer came and
-/// when it exited.
+/// What a command printed and its exit status.
 struct Ran {
     text: String,
     code: i32,
-    answered: Instant,
-    exited: Instant,
 }
 
 impl Host {
@@ -230,31 +256,29 @@ impl Host {
     }
 
     /// flume's binary run in the repository with `words` and `env` over
-    /// nothing of the caller's flume, terminal or OpenTelemetry, read as
-    /// it runs: when its answer came and when it exited.
+    /// nothing of the caller's flume, terminal or OpenTelemetry, until it
+    /// exits, its answer written to the file [`Host::answer`] names as it
+    /// runs.
     fn flume(&self, words: &[&str], env: &[(&str, &str)]) -> Ran {
         self.flume_host();
-        let mut child = self
+        let answer = self.answer();
+        let status = self
             .command(env)
             .args(words)
-            .stdout(Stdio::piped())
+            .stdout(std::fs::File::create(&answer).expect("the answer's file"))
             .stderr(Stdio::null())
-            .spawn()
+            .status()
             .expect("flume runs");
-        let mut out = BufReader::new(child.stdout.take().expect("its output"));
-        let mut text = String::new();
-        out.read_line(&mut text).expect("its answer");
-        let answered = Instant::now();
-        let mut rest = String::new();
-        let _ = out.read_to_string(&mut rest);
-        text.push_str(&rest);
-        let status = child.wait().expect("flume exits");
         Ran {
-            text,
+            text: std::fs::read_to_string(&answer).expect("its answer"),
             code: status.code().unwrap_or(-1),
-            answered,
-            exited: Instant::now(),
         }
+    }
+
+    /// The file a command's answer is written to, emptied as each
+    /// command starts.
+    fn answer(&self) -> PathBuf {
+        self.scratch.path("answer")
     }
 
     /// The host's flume host, served where none is served yet.
@@ -371,26 +395,36 @@ fn holds(haystack: &[u8], needle: &str) -> bool {
 #[test]
 fn a_collector_that_never_answers_holds_no_answer() {
     // The telemetry spec's "A collector that never answers": the command
-    // writes its answer before any signal is sent, and exits within four
-    // seconds of its answer, sending nothing more (216; core.13).
+    // writes its answer before any signal is sent, and exits while the
+    // collector holds each of its connections open and unanswered
+    // (216; core.13). The collector reads the command's answer as each
+    // connection comes, so the order checked is the command's own and no
+    // clock of the test's is read; a command that waited on the collector
+    // would never exit, and the gate's limit would fail the test
+    // (a-gate-test-asserts-no-real-time-bound). Each command sends to a
+    // collector of its own, so no connection of one is read as the
+    // other's; flume host sends its own signals only at its stop, after
+    // these checks.
     let host = Host::new("telemetry-never");
-    let collector = Collector::new(Answers::Never);
-    host.sending_to(&collector, "");
+    let launch = Collector::new(Answers::Never);
+    launch.watch(host.answer());
+    host.sending_to(&launch, "");
     let ran = host.launch(&[]);
     assert!(ran.text.contains("\"launched\""), "{}", ran.text);
-    let first = collector.first.lock().unwrap().expect("a signal was sent");
-    assert!(first >= ran.answered, "a signal went before the answer");
+    let found = launch.found();
     assert!(
-        ran.exited.duration_since(ran.answered) < Duration::from_secs(4),
-        "exited {:?} after its answer",
-        ran.exited.duration_since(ran.answered)
+        found.iter().all(|text| *text == ran.text),
+        "a signal of the launch went before its answer: {found:?}"
     );
     let place = host.place();
+    let retry = Collector::new(Answers::Never);
+    retry.watch(host.answer());
+    host.sending_to(&retry, "");
     let retried = host.retry(&place, &[]);
+    let found = retry.found();
     assert!(
-        retried.exited.duration_since(retried.answered) < Duration::from_secs(4),
-        "exited {:?} after its answer",
-        retried.exited.duration_since(retried.answered)
+        found.iter().all(|text| *text == retried.text),
+        "a signal of the retry went before its answer: {found:?}"
     );
 }
 
