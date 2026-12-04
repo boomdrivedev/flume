@@ -33,7 +33,7 @@ Each task names the narrowest check that shows it done.
 
 - [x] 5.1 In `crates/flume/src/commands/print.rs`, the person's form of status gives `take <n> of <base> <state>`, a landed take with its commit. The unit test `a_take_landed_in_the_persons_form` holds the person's form of place-status' "A take open, then landed". Check: `devenv shell -- cargo test -p flume --lib a_take_landed_in_the_persons_form`.
 - [x] 5.2 In `crates/flume/src/commands/mod.rs`, `flume take <place>` names the place as every command does and calls `Engine::take`. In `crates/flume/tests/command_line.rs`, the test `a_take_of_a_change_is_refused_through_the_command_line` holds command-line's "A take refused through the command line". Check: `devenv shell -- cargo test -p flume --test command_line a_take_of_a_change_is_refused_through_the_command_line`.
-- [ ] 5.3 `take`'s help says the place takes its base in through the merge queue, with its checks and no agent, and that only a conflict or a failure launches its fix; `each_commands_help_says_its_words` in `crates/flume/tests/command_line.rs` asserts those words, holding command-line's "take's help". Check: `devenv shell -- cargo test -p flume --test command_line each_commands_help_says_its_words`.
+- [x] 5.3 `take`'s help says the place takes its base in through the merge queue, with its checks and no agent, and that only a conflict or a failure launches its fix; `each_commands_help_says_its_words` in `crates/flume/tests/command_line.rs` asserts those words, holding command-line's "take's help". Check: `devenv shell -- cargo test -p flume --test command_line each_commands_help_says_its_words`.
 
 ## 6. The site
 

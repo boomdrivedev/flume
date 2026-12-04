@@ -673,8 +673,11 @@ fn each_commands_help_says_its_words() {
     // any stream, a name no pane holds collecting its ends and the
     // answerer behind the place's stream, inbox's the place it may be
     // given, confirm's the keys and `--recipient`, wait's `--confirm`,
-    // list's that status gives a place's every fact, and wake's that an
-    // address is a role a source declares for a stream the host declares;
+    // list's that status gives a place's every fact, wake's that an
+    // address is a role a source declares for a stream the host declares,
+    // and take's that the base place takes its base in through the merge
+    // queue with its checks and no agent, only a conflict or a failure
+    // launching its fix (212);
     // none names a word of ours, launch's names no `--caller`, and needs'
     // never says "cannot deliver past" (7, 41, 42, 43, 49, 53, 61, 130,
     // 132, 143, 193, 200; core.35).
@@ -716,6 +719,9 @@ fn each_commands_help_says_its_words() {
         ("wake", "launched in the address's stream where none stands"),
         ("wake", "An address carried to another host, declared by no source or by two, or whose stream the host does not declare is refused, saying why"),
         ("wake", "<ADDRESS> The role's address, `<stream>/<role>`"),
+        ("take", "The base place takes its base in through the merge queue"),
+        ("take", "with the base place's checks and no agent"),
+        ("take", "only a conflict or a failure launches its fix"),
     ] {
         let words = help(&world, command);
         assert!(
