@@ -1,6 +1,7 @@
 //! The host's process table and a program found on a `PATH`, read by any
 //! profile that asks what a process runs: the terminal's, for the program
-//! in a pane's foreground (32; record 0018), and the agent program's, for
+//! in a pane's foreground, or the one a nix wrapper of it runs in its
+//! place (32; record 0018), and the agent program's, for
 //! the program its hook runs under (161); and a program run to its end
 //! under a bound, as a window's profile runs the program that hands the
 //! display its window (189); and every process of the host's user, as
@@ -76,6 +77,95 @@ pub fn program_path(program: &str, path: &str) -> Option<PathBuf> {
         .filter(|dir| !dir.is_empty())
         .map(|dir| Path::new(dir).join(program))
         .find(|candidate| candidate.is_file())
+}
+
+/// The most of a file read for the words of a wrapper: a wrapper is a few
+/// dozen kilobytes, the program it wraps hundreds of megabytes.
+const WRAPPER_MOST: u64 = 1 << 20;
+
+/// The programs a nix wrapper at `program` runs in its place, in the
+/// order they run, the last the one that stays in the foreground: each
+/// beside the program, in its folder, named `.<name>` or, as nixpkgs'
+/// wrapProgram moves the program it wraps aside, `.<name>-wrapped` with
+/// a `_` for each wrapping after the first; and each named by its path in
+/// the words of the one before, makeWrapper's script and makeCWrapper's
+/// binary alike. A wrapper execs its program under its own name, `exec
+/// -a`, so the foreground runs the file beside it, under the name the
+/// settings give. None where `program` is no such wrapper: a program that
+/// runs one of any other name or folder in its place is not its wrapper,
+/// and what it runs is another program (32; record 0018).
+pub fn wrapped(program: &Path) -> Vec<PathBuf> {
+    let Ok(program) = program.canonicalize() else {
+        return vec![];
+    };
+    let (Some(folder), Some(name)) = (
+        program.parent(),
+        program.file_name().and_then(|name| name.to_str()),
+    ) else {
+        return vec![];
+    };
+    let hidden = |path: &Path| {
+        path.parent() == Some(folder)
+            && path
+                .file_name()
+                .and_then(|file| file.to_str())
+                .and_then(|file| file.strip_prefix('.'))
+                .and_then(|file| file.strip_prefix(name))
+                .is_some_and(|rest| {
+                    rest.is_empty()
+                        || rest
+                            .strip_prefix("-wrapped")
+                            .is_some_and(|rest| rest.bytes().all(|byte| byte == b'_'))
+                })
+    };
+    let needle = format!("/.{name}");
+    let mut ran: Vec<PathBuf> = vec![];
+    let mut at = program.clone();
+    while let Some(words) = wrapper_words(&at) {
+        let next = named_paths(&words, needle.as_bytes())
+            .filter_map(|path| path.canonicalize().ok())
+            .find(|path| hidden(path) && *path != program && !ran.contains(path));
+        let Some(next) = next else {
+            break;
+        };
+        ran.push(next.clone());
+        at = next;
+    }
+    ran
+}
+
+/// The bytes of `file` where it is small enough to be a wrapper; none
+/// where it is larger, or cannot be read.
+fn wrapper_words(file: &Path) -> Option<Vec<u8>> {
+    let mut bytes = vec![];
+    std::fs::File::open(file)
+        .ok()?
+        .take(WRAPPER_MOST + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= WRAPPER_MOST).then_some(bytes)
+}
+
+/// Each absolute path in `words` that holds `needle`, whole: from the
+/// `/` it begins with to the last byte a path holds, however it is
+/// quoted or ended, a C string's `\0` among them.
+fn named_paths<'a>(words: &'a [u8], needle: &'a [u8]) -> impl Iterator<Item = PathBuf> + 'a {
+    let of_path =
+        |byte: u8| byte >= 0x80 || byte.is_ascii_alphanumeric() || b"/._-+?=@~,%".contains(&byte);
+    (0..words.len().saturating_sub(needle.len() - 1))
+        .filter(move |&at| words[at..].starts_with(needle))
+        .filter_map(move |at| {
+            let start = words[..at]
+                .iter()
+                .rposition(|&byte| !of_path(byte))
+                .map_or(0, |before| before + 1);
+            let end = words[at..]
+                .iter()
+                .position(|&byte| !of_path(byte))
+                .map_or(words.len(), |after| at + after);
+            let path = std::str::from_utf8(&words[start..end]).ok()?;
+            path.starts_with('/').then(|| PathBuf::from(path))
+        })
 }
 
 /// The file a process runs, from the host's process table; none where it
@@ -339,6 +429,125 @@ mod tests {
         let path = format!("{}::{}", first.display(), second.display());
         assert_eq!(program_path("agent", &path), Some(second.join("agent")));
         assert_eq!(program_path("other", &path), None);
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn the_programs_a_nix_wrapper_runs_in_its_place_are_read_beside_it() {
+        // 32: makeWrapper's script as nixpkgs builds an agent program on
+        // Linux, `exec -a "$0"` and a `PATH` it leads among its lines;
+        // makeCWrapper's binary; a program wrapped twice; and a wrapper
+        // naming its program through a link to its folder.
+        let scratch =
+            std::env::temp_dir().join(format!("flume-process-wrapped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        for dir in ["bin", "other"] {
+            std::fs::create_dir_all(scratch.join(dir)).expect("a folder");
+        }
+        let (bin, program) = (scratch.join("bin"), scratch.join("bin/agent"));
+        let write = |path: &Path, words: &[u8]| std::fs::write(path, words).expect("a file");
+        let script = |runs: &Path| {
+            format!(
+                "#! /nix/store/x-bash/bin/bash -e\nexport DISABLE_AUTOUPDATER='1'\nunset DEV\n\
+                 PATH=${{PATH:+':'$PATH':'}}\nPATH=${{PATH/':''/nix/store/x-socat/bin'':'/':'}}\n\
+                 PATH='/nix/store/x-socat/bin'$PATH\nPATH=${{PATH#':'}}\nPATH=${{PATH%':'}}\n\
+                 export PATH\nexec -a \"$0\" \"{}\"  \"$@\" \n",
+                runs.display()
+            )
+            .into_bytes()
+        };
+        write(&bin.join(".agent-wrapped"), b"the program");
+        write(&program, &script(&bin.join(".agent-wrapped")));
+        assert_eq!(
+            wrapped(&program),
+            vec![bin.join(".agent-wrapped").canonicalize().expect("it")]
+        );
+        std::fs::remove_file(bin.join(".agent-wrapped")).expect("removed");
+        write(&bin.join(".agent"), b"the program");
+        let mut binary = b"\x7fELF\0\0".to_vec();
+        binary.extend(format!("{}\0more\0", bin.join(".agent").display()).as_bytes());
+        binary.extend(
+            format!(
+                "# makeCWrapper '{}' \\\n    --set 'DISABLE_AUTOUPDATER' '1'\n\0",
+                bin.join(".agent").display()
+            )
+            .as_bytes(),
+        );
+        write(&program, &binary);
+        assert_eq!(
+            wrapped(&program),
+            vec![bin.join(".agent").canonicalize().expect("it")]
+        );
+        std::fs::remove_file(bin.join(".agent")).expect("removed");
+        // wrapProgram twice: the program at `.agent-wrapped`, the first
+        // wrapper moved aside to `.agent-wrapped_`.
+        write(&bin.join(".agent-wrapped"), b"the program");
+        write(
+            &bin.join(".agent-wrapped_"),
+            &script(&bin.join(".agent-wrapped")),
+        );
+        write(&program, &script(&bin.join(".agent-wrapped_")));
+        assert_eq!(
+            wrapped(&program),
+            vec![
+                bin.join(".agent-wrapped_").canonicalize().expect("it"),
+                bin.join(".agent-wrapped").canonicalize().expect("it"),
+            ]
+        );
+        std::fs::remove_file(bin.join(".agent-wrapped_")).expect("removed");
+        let link = scratch.join("link");
+        std::os::unix::fs::symlink(&bin, &link).expect("a link to the folder");
+        write(&program, &script(&link.join(".agent-wrapped")));
+        assert_eq!(
+            wrapped(&program),
+            vec![bin.join(".agent-wrapped").canonicalize().expect("it")]
+        );
+        assert_eq!(
+            wrapped(&link.join("agent")),
+            vec![bin.join(".agent-wrapped").canonicalize().expect("it")],
+            "the program named through the link"
+        );
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn a_program_that_runs_another_in_its_place_is_no_wrapper() {
+        // 32: what a program runs from another folder, by another name, or
+        // that is not there, is not the program; nor is a file too large
+        // to be a wrapper read as one, as the program itself is.
+        let scratch =
+            std::env::temp_dir().join(format!("flume-process-unwrapped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        for dir in ["bin", "other"] {
+            std::fs::create_dir_all(scratch.join(dir)).expect("a folder");
+        }
+        let (bin, program) = (scratch.join("bin"), scratch.join("bin/agent"));
+        for file in ["other/agent", "other/.agent-wrapped", "bin/.agentx-wrapped"] {
+            std::fs::write(scratch.join(file), "another program").expect("a file");
+        }
+        let execs =
+            |runs: &Path| format!("#!/bin/sh\nexec -a \"$0\" \"{}\" \"$@\"\n", runs.display());
+        for runs in [
+            scratch.join("other/agent"),
+            scratch.join("other/.agent-wrapped"),
+            bin.join(".agentx-wrapped"),
+            bin.join(".agent-wrapped"),
+            bin.join("agent"),
+        ] {
+            std::fs::write(&program, execs(&runs)).expect("the program");
+            assert_eq!(
+                wrapped(&program),
+                Vec::<PathBuf>::new(),
+                "{}",
+                runs.display()
+            );
+        }
+        std::fs::write(bin.join(".agent-wrapped"), "the program").expect("a file");
+        let mut large = execs(&bin.join(".agent-wrapped")).into_bytes();
+        large.resize(usize::try_from(WRAPPER_MOST).expect("a size") + 1, b'\0');
+        std::fs::write(&program, large).expect("the program");
+        assert_eq!(wrapped(&program), Vec::<PathBuf>::new(), "a large program");
+        assert_eq!(wrapped(&bin.join("missing")), Vec::<PathBuf>::new());
         let _ = std::fs::remove_dir_all(&scratch);
     }
 

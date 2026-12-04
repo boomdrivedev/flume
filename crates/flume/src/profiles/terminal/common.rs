@@ -7,7 +7,7 @@
 //! state (core.16). It is no profile and names no tool (core.1); each
 //! profile calls it, and no profile calls another for it (core.2).
 
-use crate::host::process::executable;
+use crate::host::process::{executable, wrapped};
 use flume_seams::{FolderTrust, PlaceRef};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -40,12 +40,15 @@ pub struct Running {
     pub cmdline: Option<String>,
 }
 
-/// Whether one of `processes` runs `program`, by the file the host's
-/// process table says it runs or, for a program a script starts, the
-/// script's path among its arguments, a relative one read in its folder;
-/// otherwise what each ran, in words a refusal carries (32; record 0018).
+/// Whether one of `processes` runs `program`, or the program a nix
+/// wrapper at `program` runs in its place under its name ([`wrapped`]),
+/// by the file the host's process table says it runs or, for a program a
+/// script starts, the script's path among its arguments, a relative one
+/// read in its folder; otherwise what each ran, in words a refusal
+/// carries (32; record 0018).
 pub fn runs_program(processes: &[Running], program: &Path) -> Result<(), Vec<String>> {
-    let wanted = program.canonicalize().unwrap_or_else(|_| program.into());
+    let mut wanted = vec![program.canonicalize().unwrap_or_else(|_| program.into())];
+    wanted.extend(wrapped(program));
     let mut ran = vec![];
     for process in processes {
         let executable = executable(process.pid);
@@ -63,7 +66,7 @@ pub fn runs_program(processes: &[Running], program: &Path) -> Result<(), Vec<Str
         if paths
             .iter()
             .filter_map(|path| path.canonicalize().ok())
-            .any(|path| path == wanted)
+            .any(|path| wanted.contains(&path))
         {
             return Ok(());
         }
@@ -197,6 +200,68 @@ mod tests {
         assert!(ran[0].contains("sleep 600"), "{ran:?}");
         assert_eq!(found, Ok(()));
         assert_eq!(runs_program(&[], &this), Err(vec![]));
+    }
+
+    #[test]
+    fn the_program_a_nix_wrapper_runs_in_its_place_is_the_program() {
+        // 32: the settings name a makeWrapper script, as nixpkgs'
+        // claude-code is on Linux, and the pane runs the file beside it
+        // that the script execs under the program's name: that is the
+        // program. A file of the program's name in another folder, run
+        // under that name, is still another program, named.
+        let scratch =
+            std::env::temp_dir().join(format!("flume-common-wrapped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        for dir in ["bin", "other"] {
+            fs::create_dir_all(scratch.join(dir)).expect("a folder");
+        }
+        let executable = |path: &Path, words: &str| {
+            fs::write(path, words).expect("a file");
+            fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .expect("made executable");
+        };
+        let (program, hidden, other) = (
+            scratch.join("bin/claude"),
+            scratch.join("bin/.claude-wrapped"),
+            scratch.join("other/claude"),
+        );
+        executable(&hidden, "#!/bin/sh\nsleep 600\n");
+        executable(&other, "#!/bin/sh\nsleep 600\n");
+        executable(
+            &program,
+            &format!(
+                "#! /bin/bash -e\nexport DISABLE_AUTOUPDATER='1'\n\
+                 PATH='/nix/store/x-socat/bin'${{PATH:+':'}}$PATH\nexport PATH\n\
+                 exec -a \"$0\" \"{}\"  \"$@\" \n",
+                hidden.display()
+            ),
+        );
+        let run = |file: &Path| {
+            let child = Command::new(file)
+                .stdin(Stdio::null())
+                .spawn()
+                .expect("a stand-in");
+            // The kernel runs a script as its interpreter given the
+            // script's path.
+            let running = Running {
+                pid: child.id(),
+                args: vec!["/bin/sh".into(), file.display().to_string()],
+                ..Running::default()
+            };
+            (child, running)
+        };
+        let (mut wrapped_child, wrapped) = run(&hidden);
+        let (mut other_child, another) = run(&other);
+        let found = runs_program(std::slice::from_ref(&wrapped), &program);
+        let refused = runs_program(std::slice::from_ref(&another), &program);
+        for child in [&mut wrapped_child, &mut other_child] {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let _ = fs::remove_dir_all(&scratch);
+        assert_eq!(found, Ok(()));
+        let ran = refused.expect_err("another folder's claude is not the program");
+        assert!(ran[0].contains(&other.display().to_string()), "{ran:?}");
     }
 
     #[test]
