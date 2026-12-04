@@ -243,6 +243,15 @@ impl Engine {
                     if on_branch.len() == 1 { "is" } else { "are" }
                 ));
             }
+            // Its submission waits on its take, so it never lands on its
+            // base with a take still queued on its branch (212).
+            if held.take.open() {
+                return Answer::refused(format!(
+                    "the base place {place} is submitted once its take {} of {} is decided, and it is open (212)",
+                    held.take.takes + u32::from(held.take.asking),
+                    held.place.base
+                ));
+            }
         }
         // The member's move the retry runs is claimed, while its question
         // takes it, before the retry changes anything else, and taken by its

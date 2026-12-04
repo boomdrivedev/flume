@@ -140,7 +140,8 @@ impl Engine {
     /// The settle's forecast of a base place whose kind names a fix, once
     /// at each settle of it: asked of the merge queue while it is live, no
     /// fix of its is written live, no place on its branch is being made or
-    /// live and its submission is not open, and held with when it was read
+    /// live, its submission is not open and no take of it is open, and
+    /// held with when it was read
     /// only where its outcome, its head or its base's revision changed. A
     /// forecast in conflict with the base itself launches its fix, decided
     /// in the write that holds it; one in conflict only with entries queued
@@ -157,7 +158,13 @@ impl Engine {
         if held.phase != Phase::Live || !base_place(&place.kind) || place.fixes_as.is_none() {
             return;
         }
-        if self.live_fix(id, &held) || !self.on_branch(place).is_empty() || submission_open(&held) {
+        // While its take is open the merge queue is moving its branch, so
+        // nothing is forecast of it (212).
+        if self.live_fix(id, &held)
+            || !self.on_branch(place).is_empty()
+            || submission_open(&held)
+            || held.take.open()
+        {
             return;
         }
         let Some(queue) = self.bound(place).ok().and_then(|bound| bound.merge_queue) else {

@@ -301,6 +301,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["43", "212"],
             run: a_failed_take_delivered,
         },
+        Scenario {
+            name: "base places: a retry of a base place's submission while its take is held under test is refused naming take 1, and nothing is submitted",
+            cites: &["203", "212"],
+            run: a_retry_while_a_take_is_open,
+        },
+        Scenario {
+            name: "base places: a settle of a base place whose kind names mend asks no forecast while its take is held under test, and once the take lands the next settle forecasts train/spring onto main",
+            cites: &["203", "210", "212"],
+            run: no_forecast_while_a_take_is_open,
+        },
+        Scenario {
+            name: "base places: a base place with no place on its branch whose take is held under test waits on the merge queue six minutes on, not stalled and delivering no stall, and waits on its caller again once the take lands",
+            cites: &["130", "212"],
+            run: waiting_on_its_take,
+        },
+        Scenario {
+            name: "base places: twenty settles of a base place behind main, asked no take, take nothing in",
+            cites: &["1", "212"],
+            run: twenty_settles_behind_main,
+        },
     ]
 }
 
@@ -2626,5 +2646,92 @@ fn a_failed_take_delivered(_: &()) -> Outcome {
         delivered,
         "the notices to ops once the second take landed"
     );
+    Ok(())
+}
+
+fn a_retry_while_a_take_is_open(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    let reason = refused(&world.engine().retry(
+        &spring,
+        flume_core::Retry::Submission,
+        None,
+        false,
+    ))?;
+    ensure!(
+        reason.contains("take 1"),
+        "the refusal names no take 1: {reason}"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 0, "submits");
+    Ok(())
+}
+
+fn no_forecast_while_a_take_is_open(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    let before = forecasts(&world).len();
+    world.settle(&spring);
+    ensure_eq!(
+        forecasts(&world).len(),
+        before,
+        "forecasts while the take is open"
+    );
+    world
+        .queue
+        .decide_take(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
+    world.settle(&spring);
+    ensure_eq!(
+        forecasts(&world)[before..].to_vec(),
+        vec!["forecast train/spring onto main".to_string()],
+        "the forecasts once the take landed"
+    );
+    Ok(())
+}
+
+fn waiting_on_its_take(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    world.settle(&spring);
+    world.host.advance(6 * 60);
+    world.engine().settle(None);
+    world.engine().settle(None);
+    let status = world.status(&spring)?;
+    ensure_eq!(
+        status.waits_on,
+        Some(flume_core::WaitsOn::MergeQueue),
+        "whom it waits on while its take is open"
+    );
+    ensure!(!status.stalled, "stalled while its take is open");
+    ensure!(
+        world.terminal.notices("ops").is_empty(),
+        "delivered to ops: {:?}",
+        world.terminal.notices("ops")
+    );
+    world
+        .queue
+        .decide_take(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
+    world.settle(&spring);
+    ensure_eq!(
+        world.status(&spring)?.waits_on,
+        Some(flume_core::WaitsOn::Caller),
+        "whom it waits on once its take landed"
+    );
+    Ok(())
+}
+
+fn twenty_settles_behind_main(_: &()) -> Outcome {
+    let world = World::new();
+    spring(&world)?;
+    world.commit("main", &["CHANGELOG.md"]);
+    for _ in 0..20 {
+        world.engine().settle(None);
+    }
+    ensure_eq!(takes(&world), Vec::<String>::new(), "the takes logged");
     Ok(())
 }

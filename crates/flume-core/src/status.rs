@@ -1111,6 +1111,10 @@ fn base_waiting_on(held: &HeldState, on_branch: usize) -> Option<WaitingOn> {
     if on_branch > 0 {
         return None;
     }
+    // While its take is open it waits on the merge queue (212).
+    if held.take.open() {
+        return None;
+    }
     if let Some(words) = &submission.waiting {
         let why = if submission.landing_refused {
             Waits::ForgeRefused
