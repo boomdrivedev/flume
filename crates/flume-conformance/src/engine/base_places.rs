@@ -266,6 +266,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["43", "212"],
             run: a_take_refused,
         },
+        Scenario {
+            name: "base places: a take held under test is read open by the settle after it, landed by the settle after the merge queue lands it, and the next settle acts on nothing, no inbox asked for the base place",
+            cites: &["99", "133", "212"],
+            run: a_take_read_under_test_then_landed,
+        },
+        Scenario {
+            name: "base places: a clean take of a base place waiting on its caller is held landed with the commit its branch then stands at, delivers nothing, launches nothing, and the base place waits on its caller as it did",
+            cites: &["203", "212"],
+            run: a_clean_take,
+        },
+        Scenario {
+            name: "base places: a take the merge queue's record gives withdrawn is held withdrawn by the settle that reads it, launches nothing, and the base place waits as it did",
+            cites: &["43", "212"],
+            run: a_take_withdrawn,
+        },
     ]
 }
 
@@ -2303,6 +2318,137 @@ fn a_take_refused(_: &()) -> Outcome {
     ensure_eq!(
         status.take.map(|take| (take.number, take.state)),
         Some((1, refused_with)),
+        "status's take"
+    );
+    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(status.waits_on, before.waits_on, "whom it waits on");
+    ensure_eq!(
+        status.waiting_on.map(|waiting| waiting.why),
+        before.waiting_on.map(|waiting| waiting.why),
+        "what it waits on its caller for"
+    );
+    Ok(())
+}
+
+/// The state of the take status gives `place`, none where it gives none.
+fn take_state(world: &World, place: &PlaceId) -> Result<Option<flume_core::TakeState>, String> {
+    Ok(world.status(place)?.take.map(|take| take.state))
+}
+
+/// How many read-takes of `train/spring` from main the fake logged.
+fn reads_taken(world: &World) -> usize {
+    world
+        .queue
+        .log
+        .of("read_taken")
+        .iter()
+        .filter(|call| call.as_str() == "read_taken train/spring from main")
+        .count()
+}
+
+fn a_take_read_under_test_then_landed(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+    take_answered(&take(&world, &spring))?;
+    let asked = reads_taken(&world);
+    world.settle(&spring);
+    ensure!(reads_taken(&world) > asked, "the first settle read no take");
+    ensure_eq!(
+        take_state(&world, &spring)?,
+        Some(flume_core::TakeState::Open),
+        "the take after the first settle"
+    );
+    world
+        .queue
+        .decide_take(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
+    world.settle(&spring);
+    let head = world
+        .git
+        .branch_head(REPOSITORY, "train/spring")
+        .ok_or("no train/spring")?;
+    ensure_eq!(
+        take_state(&world, &spring)?,
+        Some(flume_core::TakeState::Landed { commit: head }),
+        "the take after the second settle"
+    );
+    let read = reads_taken(&world);
+    let held = world.held(&spring).ok_or("train--spring is gone")?;
+    world.settle(&spring);
+    ensure_eq!(reads_taken(&world), read, "read-takes at the third settle");
+    ensure_eq!(
+        world.held(&spring).map(|after| after.take),
+        Some(held.take),
+        "the take after the third settle"
+    );
+    ensure!(
+        !world
+            .queue
+            .log
+            .of("inbox")
+            .iter()
+            .any(|call| call.contains(&spring.to_string())),
+        "an inbox was asked of the base place"
+    );
+    Ok(())
+}
+
+fn a_clean_take(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.commit("main", &["CHANGELOG.md"]);
+    let before = world.status(&spring)?;
+    take_answered(&take(&world, &spring))?;
+    world.settle(&spring);
+    let head = world
+        .git
+        .branch_head(REPOSITORY, "train/spring")
+        .ok_or("no train/spring")?;
+    let status = world.status(&spring)?;
+    ensure_eq!(
+        status.take.map(|take| (take.number, take.state)),
+        Some((1, flume_core::TakeState::Landed { commit: head })),
+        "status's take"
+    );
+    ensure!(
+        world.terminal.notices("ops").is_empty(),
+        "delivered to ops: {:?}",
+        world.terminal.notices("ops")
+    );
+    ensure!(
+        !world
+            .held(&spring)
+            .ok_or("train--spring is gone")?
+            .ends
+            .iter()
+            .any(|end| matches!(end.of, EndOf::Take { .. })),
+        "a landed take recorded an end"
+    );
+    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    ensure_eq!(
+        status.waits_on,
+        Some(flume_core::WaitsOn::Caller),
+        "whom it waits on"
+    );
+    ensure_eq!(
+        status.waiting_on.map(|waiting| waiting.why),
+        before.waiting_on.map(|waiting| waiting.why),
+        "what it waits on its caller for"
+    );
+    Ok(())
+}
+
+fn a_take_withdrawn(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    let before = world.status(&spring)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Withdraw]);
+    take_answered(&take(&world, &spring))?;
+    world.settle(&spring);
+    let status = world.status(&spring)?;
+    ensure_eq!(
+        status.take.map(|take| (take.number, take.state)),
+        Some((1, flume_core::TakeState::Withdrawn)),
         "status's take"
     );
     ensure_eq!(world.store.read_every().len(), 1, "the places standing");
