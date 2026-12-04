@@ -37,4 +37,4 @@ Each task names the narrowest check that shows it done.
 
 ## 6. The site
 
-- [ ] 6.1 `site/src/content/docs/guides/merge-queue.md` says a caller asks a base place to take its base in with `flume take <place>`, that the merge queue merges it with the branch's checks and no agent, and what follows a conflict, a failure, a refusal and a withdrawal; `reference/commands.md` gives `flume take`; and `reference/state.md` gives `take` and its fields. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 6.1 `site/src/content/docs/guides/merge-queue.md` says a caller asks a base place to take its base in with `flume take <place>`, that the merge queue merges it with the branch's checks and no agent, and what follows a conflict, a failure, a refusal and a withdrawal; `reference/commands.md` gives `flume take`; and `reference/state.md` gives `take` and its fields. Check: `sluice exec <base> -- moon run site:build`.
