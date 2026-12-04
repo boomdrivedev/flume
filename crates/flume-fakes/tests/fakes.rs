@@ -1321,6 +1321,131 @@ fn the_fake_merge_queue_scripts_a_forecast() {
 }
 
 #[test]
+fn the_fake_merge_queue_scripts_a_take() {
+    // The seam-fakes spec's "Scripted takes": a take refused as scripted,
+    // one held under test until the test lands it, the branch then
+    // holding the base's new revision, read-taken giving the take and
+    // read-submission of the branch none, and the log naming two takes
+    // (212).
+    let git = FakeGit::new();
+    git.init("/r", "main");
+    let queue = FakeMergeQueue::new(git.clone());
+    assert!(matches!(
+        queue.open("/r", "train/x", "main"),
+        BranchOpened::Made { .. }
+    ));
+    let moved = git.commit("/r", "main", &["CHANGELOG.md"]);
+    let bolt = PlaceRef {
+        repository: "/r".into(),
+        location: "/r/places/train--x".into(),
+        branch: "train/x".into(),
+        base: "main".into(),
+        drive: "local".into(),
+    };
+    assert_eq!(
+        queue.read_taken("/r", "train/x", "main").read,
+        SubmissionRead::None,
+        "nothing taken yet"
+    );
+    queue.plan_takes(vec![
+        Plan::Refuse("main is not a branch train/x takes".into()),
+        Plan::Hold,
+    ]);
+    assert_eq!(
+        queue.take(&bolt, &moved),
+        Submitted::Refused {
+            reason: "main is not a branch train/x takes".into()
+        }
+    );
+    let take = submitted(queue.take(&bolt, &moved));
+    assert_eq!(take.branch, "main");
+    assert_eq!(take.target, "train/x");
+    assert_eq!(take.state, SubmissionState::UnderTest);
+    assert_eq!(
+        queue.read_taken("/r", "train/x", "main").read,
+        SubmissionRead::Found {
+            submission: take.clone()
+        }
+    );
+    assert!(
+        !git.lacking("/r", "main", "train/x").is_empty(),
+        "a take under test moved the branch"
+    );
+    queue.decide_take("/r", "train/x", Plan::Land);
+    let head = git.branch_head("/r", "train/x").expect("train/x");
+    let landed = found_taken(&queue, "train/x", "main");
+    assert_eq!(landed.id, take.id);
+    assert_eq!(
+        landed.state,
+        SubmissionState::Landed {
+            commit: head.clone()
+        }
+    );
+    assert!(
+        git.lacking("/r", "main", "train/x").is_empty(),
+        "train/x lacks main's new revision"
+    );
+    assert_eq!(
+        queue.read_submission("/r", "train/x").read,
+        SubmissionRead::None,
+        "a take read as a submission of the branch"
+    );
+    assert_eq!(
+        queue.log.of("take"),
+        vec!["take main into train/x", "take main into train/x"]
+    );
+
+    // Unscripted, a take lands at once; scripted, it fails, conflicts at
+    // the revision it took, or is withdrawn, each read from the record.
+    let again = git.commit("/r", "main", &["src/lib.rs"]);
+    let clean = submitted(queue.take(&bolt, &again));
+    assert!(matches!(clean.state, SubmissionState::Landed { .. }));
+    assert!(git.lacking("/r", "main", "train/x").is_empty());
+    queue.plan_takes(vec![
+        Plan::Fail("the check test failed".into()),
+        Plan::Conflict(vec!["README.md".into()], "README.md conflicts".into()),
+        Plan::Withdraw,
+    ]);
+    let failed = submitted(queue.take(&bolt, &again));
+    assert_eq!(
+        failed.state,
+        SubmissionState::Failed {
+            words: "the check test failed".into()
+        }
+    );
+    let conflict = submitted(queue.take(&bolt, &again));
+    assert_eq!(
+        conflict.state,
+        SubmissionState::Conflict {
+            files: vec!["README.md".into()],
+            base: Some(again.clone()),
+            words: "README.md conflicts".into(),
+        }
+    );
+    submitted(queue.take(&bolt, &again));
+    assert_eq!(
+        found_taken(&queue, "train/x", "main").state,
+        SubmissionState::Withdrawn
+    );
+
+    // A take held under test keeps the branch at its close.
+    queue.plan_takes(vec![Plan::Hold]);
+    let open = submitted(queue.take(&bolt, &again));
+    assert!(matches!(
+        queue.close("/r", "train/x", "main"),
+        BranchClosed::Kept { reason } if reason.contains(&format!("#{}", open.id))
+    ));
+}
+
+/// The take read-taken gives of `base` into `branch`.
+fn found_taken(queue: &FakeMergeQueue, branch: &str, base: &str) -> Submission {
+    match queue.read_taken("/r", branch, base).read {
+        SubmissionRead::Found { submission } => submission,
+        other => panic!("read-taken of {branch} from {base}: {other:?}"),
+    }
+}
+
+#[test]
 fn a_submission_by_name_is_decided_in_the_record() {
     // The seam-fakes spec's "A submission by name decided in the
     // record": a branch the fake opened is one it lands on, a submission

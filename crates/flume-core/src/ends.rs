@@ -220,8 +220,33 @@ pub fn what_ended(of: &EndOf) -> String {
             Verdict::Withdrawn => "submission withdrawn".into(),
             Verdict::Refused { .. } => "submission refused".into(),
         },
+        EndOf::Take { take, verdict } => take_words(*take, verdict),
         EndOf::Stall { waiting, .. } => format!("stalled: {waiting}"),
         EndOf::Over { over } => over.word().into(),
+    }
+}
+
+/// A take's outcome in the words a notice gives it, one line: the take's
+/// number and how it ended, with the first line of the merge queue's
+/// words, which `flume status` gives whole (43, 212).
+fn take_words(take: u32, verdict: &Verdict) -> String {
+    let first = |words: &str| {
+        words
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .map(|line| format!(": {}", line.trim()))
+            .unwrap_or_default()
+    };
+    match verdict {
+        Verdict::Landed { commit, .. } => format!("take {take} landed {commit}"),
+        Verdict::Failed { words } => format!("take {take} failed{}", first(words)),
+        Verdict::Conflict { files, words } => format!(
+            "take {take} in conflict on {}{}",
+            and_list(files),
+            first(words)
+        ),
+        Verdict::Withdrawn => format!("take {take} withdrawn"),
+        Verdict::Refused { reason } => format!("take {take} refused{}", first(reason)),
     }
 }
 

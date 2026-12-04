@@ -933,6 +933,7 @@ impl Engine {
             waits: vec![],
             chart,
             done_moves: vec![],
+            take: TakeHeld::default(),
         };
         let programs = kind
             .stages

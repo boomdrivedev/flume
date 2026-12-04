@@ -285,6 +285,7 @@ impl Engine {
                 break;
             }
         }
+        self.collect_take(id);
         self.forecast_base(id);
         self.stall(id);
         self.hand_batches(Some(id));

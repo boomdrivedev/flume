@@ -346,6 +346,47 @@ brief. A conflict's fix merges that revision of `main` into its branch
 first, as any conflict's fix does. Once the fix lands on
 `train/spring`, retry the base place's submission.
 
+### Taking its base in
+
+A base place falls behind its base as work lands there. You bring that
+work onto its branch through sluice, with no agent:
+
+```sh
+flume take train--spring
+```
+
+flume submits `main`, by name at the revision where sluice says it
+lives, to `train/spring`, running in the repository
+
+```sh
+sluice submit train/spring --head main --drive local --no-wait --json
+```
+
+sluice forms the merge of `main` onto the branch, runs the branch's
+checks and lands it, as it lands any submission. flume waits on none of
+it: the answer names the take, its number, the revision of `main` it
+took and that it's open. Each settle after it reads the take from
+sluice's record of `train/spring`, never an inbox, and acts on it once:
+
+- A take that lands brings the work of `main` onto the branch, and the
+  base place goes on as before.
+- A take in conflict, or one that fails, launches the base place's fix
+  as a conflicting or failed submission does. Its brief asks it to merge
+  `main` into the branch first, resolving the files contested, or to
+  make the branch pass the checks that failed. Where the kind names no
+  fix, the base place waits on you with sluice's words.
+- A take sluice refuses or withdraws leaves the base place as it was.
+
+A take that doesn't land reaches the place's recipients as an end of
+its own, keyed `take/<n>`. While a take is open, flume forecasts
+nothing of the branch, a retry of the base place's submission is
+refused naming the take, and the base place waits on the merge queue
+rather than on you. Asking again while one is open answers that take.
+The ask is refused for a place that is no base place, while the base
+place's submission is open or its fix is live, and once its work is
+over. flume never takes a base in on its own: a settle asks no take,
+however far behind the branch falls.
+
 ### Dropping it, and its tidy
 
 `flume drop train--spring` is refused, naming them, while a place on

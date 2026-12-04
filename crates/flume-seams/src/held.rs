@@ -120,6 +120,59 @@ pub struct HeldState {
     /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub done_moves: Vec<MoveDone>,
+    /// For a base place, its caller's newest take of its base into its
+    /// branch through the merge queue, and how many it asked; nothing is
+    /// written for a place asked none, and a held state written before
+    /// reads as holding no take (212;
+    /// a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+    #[serde(default, skip_serializing_if = "TakeHeld::is_empty")]
+    pub take: TakeHeld,
+}
+
+/// A base place's take of its base, the base submitted by name to its
+/// branch through the merge queue at its caller's ask: how many takes
+/// flume asked, each counted in the write that records the merge queue's
+/// answer; marked asking before the merge queue is called and cleared in
+/// that write, as a submit is; the base's revision taken and when it was
+/// asked; the merge queue's id of the entry, or the request it answered
+/// with; the newest take of the base into the branch read before the
+/// submit, never read as this take; its outcome, or its refusal at
+/// submit; and the merge queue's words for a landing the forge refused,
+/// which keeps the take open. It is a fact of the place's document alone
+/// (48, 99, 112, 117, 212; core.58).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakeHeld {
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub takes: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asking: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Seconds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+}
+
+impl TakeHeld {
+    /// Whether a take is open: flume is asking it now, or asked one and
+    /// holds no outcome of it (212).
+    pub fn open(&self) -> bool {
+        self.asking || (self.takes > 0 && self.verdict.is_none())
+    }
+
+    /// Whether the place was asked no take, so nothing of it is written.
+    pub fn is_empty(&self) -> bool {
+        *self == TakeHeld::default()
+    }
 }
 
 /// A member's move that an act of the place claimed, by its id: whether
@@ -369,15 +422,18 @@ pub struct ForecastHeld {
 }
 
 /// Why flume launched a base place's fix: a forecast in conflict with
-/// its base, by the head and the base's revision it was formed on; or a
-/// failed or conflicting submission, by the merge queue's id. Each is
-/// acted on once (203).
+/// its base, by the head and the base's revision it was formed on; a
+/// failed or conflicting submission, by the merge queue's id; or a take
+/// of its base that conflicted or failed, by the merge queue's id of the
+/// take. Each is acted on once (203, 212).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FixCause {
     Forecast { head: Revision, onto: Revision },
     Failed { submission: String },
     Conflicted { submission: String },
+    TakeConflicted { submission: String },
+    TakeFailed { submission: String },
 }
 
 /// How a base place's fix ended, as its own settle wrote it onto its base
@@ -623,6 +679,9 @@ pub enum Act {
     Hibernate,
     /// A caller's resume of a hibernating stage (213).
     Resume,
+    /// A caller's ask that a base place take its base in through the
+    /// merge queue (212).
+    Take,
 }
 
 /// Why a place waits on its caller (56, 130).
@@ -897,7 +956,7 @@ impl EndHeld {
                 }
                 return every;
             }
-            EndOf::Submission { .. } | EndOf::Stall { .. } => {}
+            EndOf::Submission { .. } | EndOf::Take { .. } | EndOf::Stall { .. } => {}
         }
         let mut every = recipients.to_vec();
         if let EndOf::Stall {
@@ -1053,6 +1112,15 @@ pub enum EndOf {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lapsed: Option<String>,
     },
+    /// A base place's take of its base that did not land: its number, and
+    /// the merge queue's verdict on it, failed, in conflict, refused or
+    /// withdrawn; a landed take is no end (43, 212).
+    Take {
+        /// The take's number (212).
+        take: u32,
+        /// The outcome, with the merge queue's words.
+        verdict: Verdict,
+    },
     /// The end of the place's work by a drop or a done, recorded for those
     /// alone, in the write that makes the work over: a landing is its
     /// submission's end. No notice carries it, and it stands pending for
@@ -1104,6 +1172,7 @@ impl EndOf {
             EndOf::Submission { submit, verdict } => {
                 format!("submission {submit} {}", KeyOutcome::of(verdict).word())
             }
+            EndOf::Take { take, .. } => format!("take {take}"),
             EndOf::Stall { since, .. } => format!("stall {since}"),
             EndOf::Over { over } => format!("over {}", over.word()),
         }
@@ -1129,6 +1198,7 @@ impl EndOf {
                 submit: *submit,
                 outcome: KeyOutcome::of(verdict),
             },
+            EndOf::Take { take, .. } => EndKey::Take { take: *take },
             EndOf::Stall { since, .. } => EndKey::Stall { since: *since },
             EndOf::Over { over } => EndKey::Over { over: over.clone() },
         }
@@ -1139,7 +1209,8 @@ impl EndOf {
 /// `stage/<stage>/<start>/<state>`, with `/<answered>` after it where the
 /// start had taken that many answers in its session when the end was read,
 /// so a second stop-short of one start kept open is a key of its own;
-/// `submission/<n>/<outcome>`; `stall/<since>`; or `over/<dropped|done>`,
+/// `submission/<n>/<outcome>`; `take/<n>`, a base place's take that did
+/// not land; `stall/<since>`; or `over/<dropped|done>`,
 /// a landing keyed by its submission alone. Each notice, collected
 /// end, waiting place and status gives it, and an answer names the
 /// stop-short it answers by it. It is read back from that token alone,
@@ -1157,6 +1228,9 @@ pub enum EndKey {
         submit: u32,
         outcome: KeyOutcome,
     },
+    Take {
+        take: u32,
+    },
     Stall {
         since: Seconds,
     },
@@ -1166,7 +1240,7 @@ pub enum EndKey {
 }
 
 /// The forms an end's key takes, as a refusal names them (42, 43).
-pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, stall/<since>, or over/<dropped|done>";
+pub const END_KEY_FORMS: &str = "stage/<stage>/<start>/<state>, with /<answered> after it where its start had taken answers in its session, submission/<n>/<outcome>, take/<n>, stall/<since>, or over/<dropped|done>";
 
 impl std::fmt::Display for EndKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1186,6 +1260,7 @@ impl std::fmt::Display for EndKey {
             EndKey::Submission { submit, outcome } => {
                 write!(f, "submission/{submit}/{}", outcome.word())
             }
+            EndKey::Take { take } => write!(f, "take/{take}"),
             EndKey::Stall { since } => write!(f, "stall/{since}"),
             EndKey::Over { over } => write!(f, "over/{}", over.word()),
         }
@@ -1231,6 +1306,7 @@ impl std::str::FromStr for EndKey {
                 submit: small(submit)?,
                 outcome: KeyOutcome::from_word(outcome).ok_or_else(refused)?,
             },
+            ["take", take] => EndKey::Take { take: small(take)? },
             ["stall", since] => EndKey::Stall {
                 since: number(since)?,
             },

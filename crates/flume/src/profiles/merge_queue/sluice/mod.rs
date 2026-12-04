@@ -126,7 +126,19 @@
 //! forms the candidate sluice forms for a head not yet submitted, behind
 //! every entry already submitted, and submits nothing; [`forecast_of`]
 //! reads its
-//! answer (203, 210, C.6; sluice 64, 65).
+//! answer (203, 210, C.6; sluice 64, 65). A base place takes its base in
+//! by `sluice submit <branch> --head <base> --drive <drive> --no-wait
+//! --json` run in the repository, its version read first as every submit
+//! reads it, answered as any submit, the base its submission's branch and
+//! the base place's branch its target: sluice forms the candidate of the
+//! base on the branch, runs the branch's checks and lands it or says why
+//! not, by its host process. read-taken reads sluice's records of
+//! `<branch>` alone, through sluice host's `status` of that one base and
+//! the records kept with its version, the newest entry whose `from.head`
+//! is `<base>`, a conflict at the entry's `head`, the base's revision
+//! taken ([`as_taken`]), and runs no `sluice inbox` for it; a branch the
+//! overview names no queue for holds no take (99, 112, 117, 124, 212;
+//! sluice 124).
 
 pub mod ask;
 pub mod subscription;
@@ -508,6 +520,19 @@ fn forecast_of(
         }
         _ => unread(),
     }
+}
+
+/// A take's record as the seam reads it: the base's revision it was
+/// found in conflict at is the entry's `head`, the base's revision sluice
+/// took, since a take's candidate is formed on the branch it is taken
+/// into, whose revision a `tested.on` would name, and sluice records none
+/// for a conflict found as it took the entry in (112, 212).
+fn as_taken(record: Value) -> Value {
+    let mut record = record;
+    if let Some(head) = record.get("head").cloned() {
+        record["tested"] = serde_json::json!({ "on": head });
+    }
+    record
 }
 
 /// The branch's newest submission as sluice records it, or none.
@@ -894,6 +919,101 @@ fn base_at(repository: &str, base: &str) -> Option<Revision> {
     git.commit(&at).ok().map(Revision::new)
 }
 
+impl Sluice {
+    /// A submit of `branch` to `target`, `args` run in `dir`, answered:
+    /// refused where the sluice there is too old to merge it by itself or
+    /// refuses it, a request held, the entry it took in, or the entry with
+    /// the outcome sluice decided as it took it in; a take's entry read as
+    /// [`as_taken`] reads it (112, 117, 124, 133, 212; record 0080).
+    fn submitted(
+        &self,
+        place: &PlaceRef,
+        dir: &Path,
+        args: &[&str],
+        branch: &str,
+        target: &str,
+        taken: bool,
+    ) -> Submitted {
+        // No work is handed to a sluice too old to merge it by itself, its
+        // version read where the submit would run (C.6; record 0080).
+        if let Err(reason) = self.merges_by_itself(dir) {
+            return Submitted::Refused { reason };
+        }
+        let (success, stdout, stderr) = match self.run(dir, args) {
+            Ok(output) => output,
+            Err(reason) => return Submitted::Refused { reason },
+        };
+        // A submission sluice found decided as it took it in is answered
+        // with its record, exiting as the outcome does, and confirmed for
+        // the place below.
+        let entry = serde_json::from_str::<Value>(stdout.trim())
+            .ok()
+            .filter(|entry| entry.get("error").is_none())
+            .filter(|entry| success || entry.get("state").is_some());
+        let Some(entry) = entry else {
+            return Submitted::Refused {
+                reason: words(args, &stdout, &stderr),
+            };
+        };
+        let entry = match taken {
+            true => as_taken(entry),
+            false => entry,
+        };
+        // On a base that takes pull requests, sluice answers the request
+        // it opened or updated and no entry where intake has not taken it
+        // in, which a later intake does; and a request closed without
+        // landing, exiting as a failure does (124, C.6).
+        let Some(id) = id(&entry) else {
+            return match (request(&entry), success) {
+                (Some(request), true) => Submitted::Requested { request },
+                (Some(request), false) => Submitted::Refused {
+                    reason: format!(
+                        "sluice submit: pull request #{request} is {}",
+                        text(&entry, "state").unwrap_or_default()
+                    ),
+                },
+                (None, _) => Submitted::Refused {
+                    reason: format!("sluice submit answered no entry: {entry}"),
+                },
+            };
+        };
+        let state = match entry.get("state") {
+            Some(_) => match state(&entry) {
+                Ok(state) => state,
+                Err(reason) => return Submitted::Refused { reason },
+            },
+            None => SubmissionState::Waiting,
+        };
+        let submission = Submission {
+            id,
+            branch: branch.into(),
+            target: target.into(),
+            state,
+            request: request(&entry),
+        };
+        if !matches!(
+            submission.state,
+            SubmissionState::Landed { .. }
+                | SubmissionState::Failed { .. }
+                | SubmissionState::Conflict { .. }
+        ) {
+            return Submitted::Submitted { submission };
+        }
+        // sluice hands a decided answer over by the submit and keeps it
+        // owed until its reader confirms it, which flume does by its key
+        // once it has acted on it; until then an inbox may hand it over
+        // too (112, 133; sluice 51; sluice record 0102).
+        match self.outcome(&entry, place) {
+            Ok(outcome) => Submitted::Decided {
+                submission,
+                outcome,
+                key: owed(&entry),
+            },
+            Err(reason) => Submitted::Refused { reason },
+        }
+    }
+}
+
 impl MergeQueue for Sluice {
     fn submit(&self, place: &PlaceRef, head: &SubmitHead) -> Submitted {
         // A base place's branch is submitted by name from the repository,
@@ -929,79 +1049,69 @@ impl MergeQueue for Sluice {
                 ],
             ),
         };
-        // No work is handed to a sluice too old to merge it by itself, its
-        // version read where the submit would run (C.6; record 0080).
-        if let Err(reason) = self.merges_by_itself(dir) {
-            return Submitted::Refused { reason };
-        }
-        let (success, stdout, stderr) = match self.run(dir, &args) {
-            Ok(output) => output,
-            Err(reason) => return Submitted::Refused { reason },
+        self.submitted(place, dir, &args, &place.branch, &place.base, false)
+    }
+
+    fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {
+        // The base by name into the base place's branch, from the
+        // repository, which holds no worktree of either; sluice takes the
+        // base's head as it stands, which flume read as the revision
+        // (117, 212; sluice 124).
+        let git = Git::at(&place.repository);
+        let args = [
+            "submit",
+            place.branch.as_str(),
+            "--head",
+            place.base.as_str(),
+            "--drive",
+            place.drive.as_str(),
+            "--no-wait",
+            "--json",
+        ];
+        self.submitted(place, git.path(), &args, &place.base, &place.branch, true)
+    }
+
+    fn read_taken(&self, repository: &str, branch: &str, base: &str) -> ReadAcross {
+        let folder = Git::at(repository).path().to_string_lossy().into_owned();
+        let bases = match self.bases(&folder) {
+            Ok(bases) => bases,
+            Err(reason) => return SubmissionRead::CouldNotRead { reason }.into(),
         };
-        // A submission sluice found decided as it took it in is answered
-        // with its record, exiting as the outcome does, and confirmed for
-        // the place below.
-        let entry = serde_json::from_str::<Value>(stdout.trim())
-            .ok()
-            .filter(|entry| entry.get("error").is_none())
-            .filter(|entry| success || entry.get("state").is_some());
-        let Some(entry) = entry else {
-            return Submitted::Refused {
-                reason: words(&args, &stdout, &stderr),
-            };
+        let names: Vec<String> = bases.iter().map(|(name, _)| name.clone()).collect();
+        let Some((_, version)) = bases.iter().find(|(name, _)| name == branch) else {
+            return SubmissionRead::None.into();
         };
-        // On a base that takes pull requests, sluice answers the request
-        // it opened or updated and no entry where intake has not taken it
-        // in, which a later intake does; and a request closed without
-        // landing, exiting as a failure does (124, C.6).
-        let Some(id) = id(&entry) else {
-            return match (request(&entry), success) {
-                (Some(request), true) => Submitted::Requested { request },
-                (Some(request), false) => Submitted::Refused {
-                    reason: format!(
-                        "sluice submit: pull request #{request} is {}",
-                        text(&entry, "state").unwrap_or_default()
-                    ),
-                },
-                (None, _) => Submitted::Refused {
-                    reason: format!("sluice submit answered no entry: {entry}"),
-                },
-            };
-        };
-        let state = match entry.get("state") {
-            Some(_) => match state(&entry) {
-                Ok(state) => state,
-                Err(reason) => return Submitted::Refused { reason },
+        let status = match ask::kept_at(&folder, branch, version) {
+            Some(kept) => kept,
+            None => match self.host_json(&ask::status(&folder, branch)) {
+                Ok(status) => {
+                    ask::keep(&folder, &names, branch, version, &status);
+                    status
+                }
+                Err(words) => {
+                    return SubmissionRead::CouldNotRead {
+                        reason: format!("{branch}: {words}"),
+                    }
+                    .into()
+                }
             },
-            None => SubmissionState::Waiting,
         };
-        let submission = Submission {
-            id,
-            branch: place.branch.clone(),
-            target: place.base.clone(),
-            state,
-            request: request(&entry),
-        };
-        if !matches!(
-            submission.state,
-            SubmissionState::Landed { .. }
-                | SubmissionState::Failed { .. }
-                | SubmissionState::Conflict { .. }
-        ) {
-            return Submitted::Submitted { submission };
-        }
-        // sluice hands a decided answer over by the submit and keeps it
-        // owed until its reader confirms it, which flume does by its key
-        // once it has acted on it; until then an inbox may hand it over
-        // too (112, 133; sluice 51; sluice record 0102).
-        match self.outcome(&entry, place) {
-            Ok(outcome) => Submitted::Decided {
-                submission,
-                outcome,
-                key: owed(&entry),
-            },
-            Err(reason) => Submitted::Refused { reason },
-        }
+        let newest = status
+            .get("submissions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|record| {
+                record
+                    .get("from")
+                    .and_then(|from| text(from, "head"))
+                    .as_deref()
+                    == Some(base)
+            })
+            .max_by_key(|record| record.get("id").and_then(Value::as_u64).unwrap_or_default())
+            .cloned()
+            .map(as_taken);
+        newest_read(base, newest).into()
     }
 
     fn inbox(&self, place: &PlaceRef) -> Inbox {

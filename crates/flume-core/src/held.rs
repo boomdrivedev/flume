@@ -301,7 +301,8 @@ impl Engine {
 /// delivered, ended short, finished, lost or never begun, or stuck once
 /// what was read of it is written, with what was read; each outcome of
 /// a submission the merge queue gave, and a landing read from its
-/// record; and a drop or a done, as the end of the place's work. A
+/// record; a base place's take that failed, conflicted, was refused or
+/// was withdrawn; and a drop or a done, as the end of the place's work. A
 /// stage's end carries the answers its start had taken in its session,
 /// so a stop-short after an answer is an end of its own (42). Written in
 /// the same write as the end itself, so whatever act or settle reads an
@@ -369,6 +370,15 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
                 },
             });
         }
+    }
+    // A base place's take of its base that did not land is an end of its
+    // own, by its number; a landed take is none (43, 212).
+    match &next.take.verdict {
+        Some(Verdict::Landed { .. }) | None => {}
+        Some(verdict) => read.push(EndOf::Take {
+            take: next.take.takes,
+            verdict: verdict.clone(),
+        }),
     }
     if let Phase::Over {
         over: over @ (Over::Dropped | Over::Done),

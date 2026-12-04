@@ -71,7 +71,7 @@ a command's help reach nothing more than they ask.
 
 **Settling first.** Every command that acts, `launch`, `message`,
 `hold`, `retry`, `stop`, `finish`, `drop`, `done`, `hibernate`,
-`resume`, `priority`, `tidy`, `wait`, `inbox` and `wake`, settles the
+`resume`, `take`, `priority`, `tidy`, `wait`, `inbox` and `wake`, settles the
 places on the host where something is pending first, unless a caller
 keeps watch over the host with `flume settle --every`. A place that
 waits only on an answer, its caller's word or a drop is not read then;
@@ -578,6 +578,26 @@ and an answer to the stop-short its agent waits on with the question
 and the answer. Where no account reaches the conversation, or its
 transcript is gone, the stage starts afresh, saying why. A resume of a
 place with nothing hibernating is refused, naming the place.
+
+## `flume take`
+
+```sh
+flume take <place>
+```
+
+The base place takes its base in through the merge queue: flume submits
+the base, by name at the revision where the merge queue says it lives,
+to the base place's branch, from the repository, with no wait on the
+verdict. The merge queue merges it with the base place's checks and no
+agent, and only a conflict or a failure launches the base place's fix
+([taking its base in](/flume/guides/merge-queue/#taking-its-base-in)).
+The answer is the place's status, its `take` naming the take's number,
+its submission, the revision taken and its state.
+
+A take is refused, naming why, for a place that is no base place, while
+the base place's submission is open or its fix is live, and once its
+work is over. Asked while a take is open, it answers that take and
+submits nothing.
 
 ## `flume priority`
 

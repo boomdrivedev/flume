@@ -1085,6 +1085,7 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
 
     fn will_hold(&self) {
         self.queue.plan_submits(vec![Plan::Hold]);
+        self.queue.plan_takes(vec![Plan::Hold]);
     }
 
     fn until_decided(&self, _place: &PlaceRef) {}
@@ -1199,6 +1200,16 @@ impl MergeQueueHarness for FakeMergeQueueHarness {
             },
         );
         moved
+    }
+
+    fn move_base(&self, repository: &str, base: &str, file: &str) -> Revision {
+        self.git.commit(repository, base, &[file])
+    }
+
+    /// The fake lands a take nothing scripted at once; one held lands now
+    /// (212).
+    fn until_taken(&self, repository: &str, branch: &str, _base: &str) {
+        self.queue.decide_take(repository, branch, Plan::Land);
     }
 }
 

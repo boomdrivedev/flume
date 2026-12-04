@@ -95,6 +95,17 @@ struct Requested {
 /// it opened is one it lands on. A submission by name, logged as `submit
 /// <branch> named`, is decided in its record alone, its inbox giving
 /// nothing for it (133, 203, 205, 206).
+///
+/// It takes a base into a branch it lands on as a test scripts it with
+/// `plan_takes`, logged as `take <base> into <branch>`: landed where
+/// nothing is scripted, the branch moved to a merge of the base's revision
+/// taken; held under test until `decide_take` decides it; or failed, in
+/// conflict at that revision, held by the forge, withdrawn or refused. A
+/// take is recorded as a submission of the base targeted at the branch,
+/// read back by read-taken, logged as `read_taken <branch> from <base>`,
+/// and never as a submission of the branch itself; its outcome goes to no
+/// inbox, and a close keeps a branch with a take open on it (99, 206,
+/// 212).
 pub struct FakeMergeQueue {
     git: Arc<FakeGit>,
     state: Mutex<QueueState>,
@@ -135,6 +146,11 @@ struct QueueState {
     /// The answer scripted for whether it lands each base, by repository
     /// and base; it lands every other.
     lands: BTreeMap<(String, String), LandsOn>,
+    /// What the next takes come to, in order; each one not planned
+    /// lands (212).
+    takes: VecDeque<Plan>,
+    /// The base's revision each take took, by the take's id (212).
+    taken: BTreeMap<String, Revision>,
     next: u64,
     next_request: u64,
 }
@@ -172,6 +188,43 @@ impl FakeMergeQueue {
     /// lands.
     pub fn plan_submits(&self, plans: Vec<Plan>) {
         lock(&self.state).submits.extend(plans);
+    }
+
+    /// What the next takes come to, in order; each one not planned lands
+    /// at once (212).
+    pub fn plan_takes(&self, plans: Vec<Plan>) {
+        lock(&self.state).takes.extend(plans);
+    }
+
+    /// The newest take into `branch` that is open or held decided now by
+    /// `plan`, as the merge queue's own round would decide it: landed as a
+    /// merge of the base's revision it took into the branch, failed, in
+    /// conflict at that revision, or withdrawn (212).
+    pub fn decide_take(&self, repository: &str, branch: &str, plan: Plan) {
+        let take = {
+            let queue = lock(&self.state);
+            queue
+                .submissions
+                .iter()
+                .filter(|((at, _), _)| at == repository)
+                .flat_map(|(_, all)| all.iter())
+                .filter(|submission| {
+                    submission.target == branch
+                        && queue.taken.contains_key(&submission.id)
+                        && (submission.state.open()
+                            || matches!(submission.state, SubmissionState::Held { .. }))
+                })
+                .max_by_key(|submission| submission.id.parse::<u64>().unwrap_or(0))
+                .cloned()
+        };
+        if let Some(take) = take {
+            lock(&self.state)
+                .plans
+                .entry(take.id.clone())
+                .or_insert((Plan::Land, None))
+                .0 = plan;
+            self.settle(repository, &take);
+        }
     }
 
     /// Submit, inbox, step and read-submission each answer that the merge
@@ -504,22 +557,28 @@ impl FakeMergeQueue {
     }
 
     /// Decides an open submission by its plan, and leaves its outcome in
-    /// its place's inbox.
+    /// its place's inbox; a take merges, or conflicts at, the base's
+    /// revision it took (212).
     fn settle(&self, repository: &str, submission: &Submission) {
-        let (plan, location) = lock(&self.state)
-            .plans
-            .get(&submission.id)
-            .cloned()
-            .unwrap_or((Plan::Land, None));
+        let (plan, location, taken) = {
+            let queue = lock(&self.state);
+            let (plan, location) = queue
+                .plans
+                .get(&submission.id)
+                .cloned()
+                .unwrap_or((Plan::Land, None));
+            (plan, location, queue.taken.get(&submission.id).cloned())
+        };
         let (state, outcome) = match plan {
             Plan::Hold | Plan::Refuse(_) | Plan::ConflictAtSubmit(..) | Plan::Request { .. } => {
                 return
             }
             Plan::Land => {
-                let head = self
-                    .git
-                    .branch_head(repository, &submission.branch)
-                    .expect("a submitted branch");
+                let head = taken.clone().unwrap_or_else(|| {
+                    self.git
+                        .branch_head(repository, &submission.branch)
+                        .expect("a submitted branch")
+                });
                 let commit = self.git.merge(repository, &submission.target, &head);
                 (
                     SubmissionState::Landed {
@@ -535,10 +594,11 @@ impl FakeMergeQueue {
                 Some(SubmissionOutcome::Failed { words }),
             ),
             Plan::Conflict(files, words) => {
-                let base = self
-                    .git
-                    .branch_head(repository, &submission.target)
-                    .expect("a base");
+                let base = taken.clone().unwrap_or_else(|| {
+                    self.git
+                        .branch_head(repository, &submission.target)
+                        .expect("a base")
+                });
                 (
                     SubmissionState::Conflict {
                         files: files.clone(),
@@ -869,6 +929,23 @@ impl MergeQueue for FakeMergeQueue {
                     reason: format!("{branch} has submission #{} open", open.id),
                 };
             }
+            // A take queued on the branch keeps it, as the merge queue
+            // keeps a branch its queue still holds (206, 212).
+            if let Some(take) = queue
+                .submissions
+                .iter()
+                .filter(|((at, _), _)| at == repository)
+                .flat_map(|(_, all)| all.iter())
+                .find(|submission| {
+                    submission.target == branch
+                        && queue.taken.contains_key(&submission.id)
+                        && submission.state.open()
+                })
+            {
+                return BranchClosed::Kept {
+                    reason: format!("{branch} has take #{} of {} open", take.id, take.branch),
+                };
+            }
         }
         if !self.git.branch_exists(repository, branch) {
             return BranchClosed::Gone;
@@ -882,6 +959,104 @@ impl MergeQueue for FakeMergeQueue {
         }
         self.git.delete_branch(repository, branch);
         BranchClosed::Removed
+    }
+
+    fn take(&self, place: &PlaceRef, revision: &Revision) -> Submitted {
+        self.log
+            .push(format!("take {} into {}", place.base, place.branch));
+        let repository = &place.repository;
+        let (submission, lands_now) = {
+            let mut queue = lock(&self.state);
+            queue.given.push(place.clone());
+            if let Some(reason) = &queue.unreadable {
+                return Submitted::Refused {
+                    reason: reason.clone(),
+                };
+            }
+            let plan = queue.takes.pop_front().unwrap_or(Plan::Land);
+            let lands_now = matches!(plan, Plan::Land);
+            let state = match &plan {
+                Plan::Refuse(reason) => {
+                    return Submitted::Refused {
+                        reason: reason.clone(),
+                    }
+                }
+                Plan::Land | Plan::Hold | Plan::Request { .. } => SubmissionState::UnderTest,
+                Plan::Fail(words) => SubmissionState::Failed {
+                    words: words.clone(),
+                },
+                Plan::Conflict(files, words) | Plan::ConflictAtSubmit(files, words) => {
+                    SubmissionState::Conflict {
+                        files: files.clone(),
+                        base: Some(revision.clone()),
+                        words: words.clone(),
+                    }
+                }
+                Plan::Withdraw => SubmissionState::Withdrawn,
+                Plan::Held { words, recorded } => SubmissionState::Held {
+                    words: if *recorded {
+                        words.clone()
+                    } else {
+                        HELD_WITHOUT_WORDS.into()
+                    },
+                },
+            };
+            let submission = Self::record(
+                &mut queue,
+                repository,
+                &place.base,
+                &place.branch,
+                state,
+                None,
+            );
+            queue.taken.insert(submission.id.clone(), revision.clone());
+            // A take held, or one a request carries, stays under test until
+            // a test decides it; a held landing lands once decided (212).
+            let rounds = match plan {
+                Plan::Hold | Plan::Request { .. } => Plan::Hold,
+                _ => Plan::Land,
+            };
+            queue.plans.insert(submission.id.clone(), (rounds, None));
+            (submission, lands_now)
+        };
+        if !lands_now {
+            return Submitted::Submitted { submission };
+        }
+        self.settle(repository, &submission);
+        let landed = self
+            .submissions(repository, &place.base)
+            .into_iter()
+            .find(|one| one.id == submission.id)
+            .unwrap_or(submission);
+        Submitted::Submitted { submission: landed }
+    }
+
+    fn read_taken(&self, repository: &str, branch: &str, base: &str) -> ReadAcross {
+        self.log.push(format!("read_taken {branch} from {base}"));
+        let queue = lock(&self.state);
+        if let Some(reason) = &queue.unreadable {
+            return SubmissionRead::CouldNotRead {
+                reason: reason.clone(),
+            }
+            .into();
+        }
+        if let Some(words) = queue
+            .refused
+            .get(&(repository.to_string(), branch.to_string()))
+        {
+            return SubmissionRead::CouldNotRead {
+                reason: format!("{branch}: {words}"),
+            }
+            .into();
+        }
+        queue
+            .submissions
+            .get(&(repository.to_string(), base.to_string()))
+            .and_then(|all| all.iter().rev().find(|one| one.target == branch))
+            .map_or(SubmissionRead::None, |submission| SubmissionRead::Found {
+                submission: submission.clone(),
+            })
+            .into()
     }
 
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast {

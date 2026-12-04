@@ -10,7 +10,7 @@
 //! resolved; it takes no lock, writes nothing, settles nothing and
 //! refuses nothing (57; core.13, core.16, core.17).
 
-use crate::base::submission_open;
+use crate::base::{base_place, submission_open};
 use crate::held::waiting_now;
 use crate::line::{stage_at, state_words, SEPARATOR};
 use crate::room::StreamRoom;
@@ -201,8 +201,9 @@ fn landed_or_dropped(phase: &Phase) -> bool {
 /// its caller (70), or its session where that stage waits while a process
 /// runs the conversation its start would carry, as the last settle read
 /// it, asking no agent program (49, 207); the merge queue where it is
-/// `submitted` (111); and nobody for an agent's own question in its pane
-/// (90). Status gives the same (core.14).
+/// `submitted` (111), or it is a base place whose take is open (212); and
+/// nobody for an agent's own question in its pane (90). Status gives the
+/// same (core.14).
 pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) -> Option<WaitsOn> {
     if held.phase != Phase::Live {
         None
@@ -218,7 +219,7 @@ pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) 
         .any(|stage| stage.state == StageState::WaitingForRoom)
     {
         Some(WaitsOn::Host)
-    } else if state == "submitted" {
+    } else if state == "submitted" || (base_place(&held.place.kind) && held.take.open()) {
         Some(WaitsOn::MergeQueue)
     } else {
         None

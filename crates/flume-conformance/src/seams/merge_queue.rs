@@ -1,6 +1,6 @@
 //! The merge queue seam's scenarios (B.6, 99, 101, 117, 125, 126, 133),
-//! where the base lives (9), and a base place's branch opened, closed
-//! and submitted by name (203, 205, 206).
+//! where the base lives (9), a base place's branch opened, closed and
+//! submitted by name (203, 205, 206), and its base taken into it (212).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -20,7 +20,8 @@ pub trait MergeQueueHarness {
     /// `file`, as a commit to the base touching it would.
     fn will_conflict(&self, place: &PlaceRef, file: &str);
 
-    /// The next submission stays open until the scenario has read it.
+    /// The next submission, or the next take, stays open until the
+    /// scenario has read it.
     fn will_hold(&self);
 
     /// Whatever the merge queue needs beyond a step until the place's
@@ -68,6 +69,15 @@ pub trait MergeQueueHarness {
     /// submitted: the base's new revision (210).
     fn move_base_against(&self, repository: &str, base: &str, branch: &str, file: &str)
         -> Revision;
+
+    /// `base` moved with a change of its own to `file`, which no branch
+    /// opened from it changed: the base's new revision (212).
+    fn move_base(&self, repository: &str, base: &str, file: &str) -> Revision;
+
+    /// Whatever the merge queue needs until the newest take of `base` into
+    /// `branch` is decided, a take held open let go among it; nothing
+    /// where it is decided already (212).
+    fn until_taken(&self, repository: &str, branch: &str, base: &str);
 }
 
 fn found(read: impl Into<ReadAcross>) -> Result<Submission, String> {
@@ -595,6 +605,21 @@ pub fn base_place_scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
             cites: &["210"],
             run: clear_then_in_conflict::<H>,
         },
+        Scenario {
+            name: "merge queue: a take of the base at its revision into a branch it lands on is answered with the submission it made, the base its branch and the branch its target, with no wait on its verdict",
+            cites: &["117", "212"],
+            run: a_take_answered_with_no_wait::<H>,
+        },
+        Scenario {
+            name: "merge queue: read-taken gives the take until it reads landed with the commit the branch then stands at, and read-submission of the branch gives none of it",
+            cites: &["99", "212"],
+            run: a_take_read_until_it_lands::<H>,
+        },
+        Scenario {
+            name: "merge queue: read-taken of a branch it opened and took nothing into gives none",
+            cites: &["99", "212"],
+            run: nothing_taken::<H>,
+        },
     ]
 }
 
@@ -750,6 +775,109 @@ fn clear_then_in_conflict<H: MergeQueueHarness>(harness: &H) -> Outcome {
         harness.seam().read_submission(repository, OPENED).read,
         SubmissionRead::None,
         "a submission of the branch forecast"
+    );
+    Ok(())
+}
+
+/// The submission a take answered, decided or not; any other answer an
+/// error naming it.
+fn taken(answer: Submitted) -> Result<Submission, String> {
+    match answer {
+        Submitted::Submitted { submission } | Submitted::Decided { submission, .. } => {
+            Ok(submission)
+        }
+        other => Err(format!("take answered {other:?}")),
+    }
+}
+
+/// `OPENED` made from the place's base, the base moved on past it, and
+/// the base place on it: the base's new revision (212).
+fn opened_and_behind<H: MergeQueueHarness>(
+    harness: &H,
+    place: &PlaceRef,
+) -> Result<(PlaceRef, Revision), String> {
+    opened(harness, place)?;
+    let moved = harness.move_base(&place.repository, &place.base, "CHANGELOG.md");
+    Ok((base_place(place), moved))
+}
+
+/// The seam-contracts spec's "A take answered with no wait": the base
+/// taken at its revision into `OPENED` answers the submission it made,
+/// the base its branch and `OPENED` its target, while the merge queue
+/// holds it open (117, 212).
+fn a_take_answered_with_no_wait<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, _) = harness.place();
+    let (bolt, moved) = opened_and_behind(harness, &place)?;
+    harness.will_hold();
+    let take = taken(harness.seam().take(&bolt, &moved))?;
+    ensure_eq!(take.branch, place.base, "the branch a take submits");
+    ensure_eq!(take.target, OPENED, "the target of a take");
+    ensure!(take.state.open(), "a take waited on its verdict: {take:?}");
+    Ok(())
+}
+
+/// The seam-contracts spec's "A take read until it lands": each read of
+/// the take gives that submission into `OPENED`, until it reads landed
+/// with the commit `OPENED` then stands at, holding the base's revision;
+/// read-submission of `OPENED` gives none of it (99, 212).
+fn a_take_read_until_it_lands<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    let (place, _) = harness.place();
+    let repository = &place.repository;
+    let (bolt, moved) = opened_and_behind(harness, &place)?;
+    let take = taken(harness.seam().take(&bolt, &moved))?;
+    let first = found(harness.seam().read_taken(repository, OPENED, &place.base))?;
+    ensure_eq!(first.id, take.id, "the take read first");
+    ensure_eq!(first.target, OPENED, "the target read");
+    harness.until_taken(repository, OPENED, &place.base);
+    let landed = found(harness.seam().read_taken(repository, OPENED, &place.base))?;
+    ensure_eq!(landed.id, take.id, "the take read once decided");
+    let head = harness
+        .branch_head(repository, OPENED)
+        .ok_or_else(|| format!("{OPENED} is gone"))?;
+    ensure_eq!(
+        landed.state,
+        SubmissionState::Landed {
+            commit: head.clone()
+        },
+        "the take once decided"
+    );
+    ensure!(
+        head != moved,
+        "{OPENED} stands at the base's revision itself, merged into nothing"
+    );
+    match harness.seam().read_submission(repository, OPENED).read {
+        SubmissionRead::Found { submission } if submission.id == take.id => {
+            return Err(format!(
+                "read-submission of {OPENED} gave the take: {submission:?}"
+            ))
+        }
+        SubmissionRead::CouldNotRead { reason } => {
+            return Err(format!(
+                "read-submission of {OPENED} could not read: {reason}"
+            ))
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The seam-contracts spec's "Nothing taken": read-taken of a branch
+/// opened from the base, with nothing taken into it, gives none (99,
+/// 212).
+fn nothing_taken<H: MergeQueueHarness>(harness: &H) -> Outcome {
+    const UNTAKEN: &str = "train/b";
+    let (place, _) = harness.place();
+    match harness.seam().open(&place.repository, UNTAKEN, &place.base) {
+        BranchOpened::Made { .. } => {}
+        other => return Err(format!("open of {UNTAKEN} answered {other:?}")),
+    }
+    ensure_eq!(
+        harness
+            .seam()
+            .read_taken(&place.repository, UNTAKEN, &place.base)
+            .read,
+        SubmissionRead::None,
+        "read-taken of a branch nothing was taken into"
     );
     Ok(())
 }

@@ -598,6 +598,7 @@ fn held() -> HeldState {
         forecast: None,
         chart: None,
         done_moves: vec![],
+        take: TakeHeld::default(),
     }
 }
 
@@ -6181,6 +6182,139 @@ fn a_held_state_written_before_base_places_fixes() {
         serde_json::to_value(&read).expect("written again"),
         before,
         "nothing of a base place's fixes written where none is held"
+    );
+}
+
+#[test]
+fn a_take_its_fixes_and_its_end_round_trip() {
+    // The seam-contracts spec's "Round trips": a held state with an open
+    // take, one with a landed take, a fix of each take cause and an end of
+    // a take each read back as written, and a held state written before
+    // this change reads as holding no take (61, 203, 212).
+    let mut open = base_with_fixes();
+    open.take = TakeHeld {
+        takes: 1,
+        asking: false,
+        revision: Some(Revision::new("d00d")),
+        asked: Some(1_700_001_000),
+        id: Some("4".into()),
+        request: None,
+        before: Some("3".into()),
+        verdict: None,
+        held: None,
+    };
+    assert!(open.take.open());
+    round_trips(open.clone());
+    let json = serde_json::to_value(&open).expect("held state as JSON");
+    assert_eq!(json["take"]["takes"], 1, "{json}");
+    assert_eq!(json["take"]["revision"], "d00d", "{json}");
+    assert!(json["take"].get("verdict").is_none(), "{json}");
+    assert!(json["take"].get("asking").is_none(), "{json}");
+
+    let asking = TakeHeld {
+        asking: true,
+        ..TakeHeld::default()
+    };
+    assert!(asking.open(), "a take being asked is open");
+    round_trips(asking);
+
+    let mut landed = open.clone();
+    landed.take.verdict = Some(Verdict::Landed {
+        commit: Revision::new("e1e1"),
+        place_removed: false,
+        branch_removed: false,
+    });
+    assert!(!landed.take.open());
+    round_trips(landed.clone());
+    let json = serde_json::to_value(&landed).expect("held state as JSON");
+    assert_eq!(
+        json["take"]["verdict"]["landed"]["commit"], "e1e1",
+        "{json}"
+    );
+
+    let mut held_landing = open.clone();
+    held_landing.take.held = Some("the forge refused the landing".into());
+    assert!(
+        held_landing.take.open(),
+        "a held landing keeps the take open"
+    );
+    round_trips(held_landing);
+
+    for cause in [
+        FixCause::TakeConflicted {
+            submission: "4".into(),
+        },
+        FixCause::TakeFailed {
+            submission: "5".into(),
+        },
+    ] {
+        round_trips(cause.clone());
+        let mut fixed = landed.clone();
+        fixed.fixes.push(BaseFix {
+            number: 5,
+            name: "spring-5".into(),
+            place: PlaceId::new("/data/flume/places/mend--spring-5"),
+            cause: cause.clone(),
+            launched: 1_700_001_100,
+            ended: FixEnded::Live,
+        });
+        round_trips(fixed);
+        round_trips(FixOf {
+            place: PlaceId::new("/data/flume/places/train--spring"),
+            number: 5,
+            cause,
+        });
+    }
+    assert_eq!(
+        serde_json::to_value(FixCause::TakeConflicted {
+            submission: "4".into()
+        })
+        .expect("written"),
+        serde_json::json!({"take_conflicted": {"submission": "4"}})
+    );
+
+    let end = EndOf::Take {
+        take: 1,
+        verdict: Verdict::Failed {
+            words: "the check test failed".into(),
+        },
+    };
+    round_trips(end.clone());
+    assert_eq!(end.key(), "take 1");
+    let key = end.end_key();
+    assert_eq!(key.to_string(), "take/1");
+    assert_eq!("take/1".parse::<EndKey>(), Ok(key.clone()));
+    round_trips(key);
+    for refused in ["take/", "take/one", "take/01", "take/1/failed"] {
+        assert!(refused.parse::<EndKey>().is_err(), "{refused}");
+    }
+    let mut ended = open.clone();
+    ended.ends.push(EndHeld {
+        of: end,
+        read_at: 1_700_001_200,
+        deliveries: vec![],
+        answer: None,
+        claim: None,
+        noticing: vec![],
+    });
+    round_trips(ended.clone());
+    let taken = ended.ends.last().expect("the take's end");
+    assert_eq!(
+        taken.recipients(&ended.place.recipients),
+        ended.place.recipients,
+        "a take's end goes to the place's recipients"
+    );
+    assert!(taken.noticed(), "a notice carries a take's end");
+
+    let before = serde_json::to_value(base_with_fixes()).expect("held state as JSON");
+    assert!(before.get("take").is_none(), "take written: {before}");
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(read.take, TakeHeld::default());
+    assert!(!read.take.open());
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "nothing of a take written where none is held"
     );
 }
 

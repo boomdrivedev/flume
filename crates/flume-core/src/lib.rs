@@ -53,6 +53,7 @@ mod start;
 mod start_record;
 mod status;
 mod submit;
+mod take;
 mod telemetry;
 mod terminals;
 mod tidy;

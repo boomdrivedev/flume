@@ -86,13 +86,74 @@ impl Found {
         }
     }
 
+    /// The take `take` of `place`'s base into its branch that conflicted
+    /// or failed, `submission` by the merge queue's id, as its verdict
+    /// gives it, at the base's revision `onto` where it is known: the
+    /// revision the merge queue tested against for a conflict, else the
+    /// one the take took; none for any other verdict (112, 203, 212).
+    pub(crate) fn take(
+        place: &PlaceRecord,
+        take: u32,
+        submission: &str,
+        verdict: &Verdict,
+        onto: Option<&Revision>,
+    ) -> Option<Found> {
+        let base = &place.base;
+        match verdict {
+            Verdict::Failed { words } => Some(Found {
+                cause: FixCause::TakeFailed {
+                    submission: submission.into(),
+                },
+                said: format!("take {take} of {base} failed: {words}"),
+                brief: brief(&take_failed_line(place, onto), words),
+            }),
+            Verdict::Conflict { files, words } => Some(Found {
+                cause: FixCause::TakeConflicted {
+                    submission: submission.into(),
+                },
+                said: format!("take {take} of {base} conflicted: {words}"),
+                brief: brief(&take_conflicted_line(place, onto, files), words),
+            }),
+            _ => None,
+        }
+    }
+
     /// What found the fix `cause` names, read again from the base place's
     /// held state for a fix written and never launched: the forecast it
-    /// holds where it is that cause's, else the submission's verdict; the
-    /// merge queue's words none where neither holds them now (17, 74).
+    /// holds where it is that cause's, else the submission's verdict, or
+    /// the take's for a take's cause; the merge queue's words none where
+    /// none of them holds them now (17, 74, 212).
     fn again(held: &HeldState, cause: &FixCause) -> Found {
         let place = &held.place;
         match cause {
+            FixCause::TakeConflicted { submission } | FixCause::TakeFailed { submission } => {
+                let take = &held.take;
+                let verdict = match (&take.verdict, cause) {
+                    (Some(verdict @ Verdict::Failed { .. }), FixCause::TakeFailed { .. })
+                    | (Some(verdict @ Verdict::Conflict { .. }), FixCause::TakeConflicted { .. }) => {
+                        verdict.clone()
+                    }
+                    (_, FixCause::TakeFailed { .. }) => Verdict::Failed {
+                        words: String::new(),
+                    },
+                    _ => Verdict::Conflict {
+                        files: vec![],
+                        words: String::new(),
+                    },
+                };
+                Found::take(
+                    place,
+                    take.takes,
+                    submission,
+                    &verdict,
+                    take.revision.as_ref(),
+                )
+                .unwrap_or_else(|| Found {
+                    cause: cause.clone(),
+                    said: String::new(),
+                    brief: String::new(),
+                })
+            }
             FixCause::Forecast { head, onto } => {
                 match held.forecast.as_ref().map(|at| &at.forecast) {
                     Some(Forecast::Conflict {
@@ -183,13 +244,44 @@ pub(crate) fn failed_line(place: &PlaceRecord) -> String {
     )
 }
 
+/// The first line of the fix of a take in conflict: merge the base's
+/// revision the merge queue tested against into the branch and commit
+/// it, resolving the files contested, before anything else (112, 212).
+pub(crate) fn take_conflicted_line(
+    place: &PlaceRecord,
+    onto: Option<&Revision>,
+    files: &[String],
+) -> String {
+    let at = onto.map(|onto| format!(" at {onto}")).unwrap_or_default();
+    format!(
+        "Merge {base}{at} into {branch} and commit it, resolving {}, before anything else: the merge queue's take of {base} into {branch} conflicted on them.",
+        files_named(files),
+        base = place.base,
+        branch = place.branch,
+    )
+}
+
+/// The first line of the fix of a failed take: merge the base in and
+/// make the branch pass the checks that failed when the merge queue took
+/// it in (112, 212).
+pub(crate) fn take_failed_line(place: &PlaceRecord, onto: Option<&Revision>) -> String {
+    let at = onto.map(|onto| format!(" at {onto}")).unwrap_or_default();
+    format!(
+        "Merge {base}{at} into {branch} and make it pass the checks that failed when the merge queue took {base} in.",
+        base = place.base,
+        branch = place.branch,
+    )
+}
+
 /// A fix's cause as a few words name it, in a base place's wait and the
-/// person's form of status (56, 203).
+/// person's form of status (56, 203, 212).
 pub fn cause_words(cause: &FixCause) -> &'static str {
     match cause {
         FixCause::Forecast { .. } => "a forecast conflict",
         FixCause::Failed { .. } => "a failed submission",
         FixCause::Conflicted { .. } => "a conflicting submission",
+        FixCause::TakeConflicted { .. } => "a conflicting take",
+        FixCause::TakeFailed { .. } => "a failed take",
     }
 }
 
@@ -485,5 +577,76 @@ mod tests {
             "Make train/spring pass the checks of main that failed on its submission.\n\nthe check test failed"
         );
         assert!(Found::submission(&spring(), "9", &Verdict::Withdrawn, None).is_none());
+    }
+
+    #[test]
+    fn a_conflicting_takes_fix_takes_the_base_in() {
+        // base-places "The brief of a conflicting take's fix": its first
+        // line asks the fix to merge main at c0ffee into train/spring and
+        // commit it, resolving README.md, before anything else, over the
+        // merge queue's words whole (112, 212).
+        let verdict = Verdict::Conflict {
+            files: vec!["README.md".into()],
+            words: "[sluice] #4 conflicts on train/spring in README.md.\n\nThe files contested: README.md.\nThe base's revision the merge queue took: c0ffee.".into(),
+        };
+        let found = Found::take(&spring(), 1, "4", &verdict, Some(&Revision::new("c0ffee")))
+            .expect("a conflicting take's fix");
+        let mut lines = found.brief.lines();
+        assert_eq!(
+            lines.next(),
+            Some(
+                "Merge main at c0ffee into train/spring and commit it, resolving README.md, before anything else: the merge queue's take of main into train/spring conflicted on them."
+            )
+        );
+        assert_eq!(lines.next(), Some(""));
+        let words: Vec<&str> = lines.collect();
+        assert!(
+            words.join("\n").contains("README.md") && words.join("\n").contains("c0ffee"),
+            "the merge queue's words: {words:?}"
+        );
+        assert_eq!(
+            found.cause,
+            FixCause::TakeConflicted {
+                submission: "4".into()
+            }
+        );
+        assert_eq!(cause_words(&found.cause), "a conflicting take");
+        assert!(found.said.starts_with("take 1 of main conflicted: "));
+    }
+
+    #[test]
+    fn a_failed_takes_fix_makes_the_checks_pass() {
+        // base-places "The brief of a failed take's fix": its first line
+        // asks the fix to merge main into train/spring and make it pass
+        // the checks that failed when the merge queue took main in, over
+        // the merge queue's words naming the check (112, 212).
+        let verdict = Verdict::Failed {
+            words: "[sluice] #5 failed on train/spring: test.".into(),
+        };
+        let found = Found::take(&spring(), 2, "5", &verdict, None).expect("a failed take's fix");
+        assert_eq!(
+            found.brief,
+            "Merge main into train/spring and make it pass the checks that failed when the merge queue took main in.\n\n[sluice] #5 failed on train/spring: test."
+        );
+        let at = Found::take(&spring(), 2, "5", &verdict, Some(&Revision::new("d00d")))
+            .expect("a failed take's fix");
+        assert_eq!(
+            at.brief.lines().next(),
+            Some(
+                "Merge main at d00d into train/spring and make it pass the checks that failed when the merge queue took main in."
+            )
+        );
+        assert_eq!(
+            found.cause,
+            FixCause::TakeFailed {
+                submission: "5".into()
+            }
+        );
+        assert_eq!(cause_words(&found.cause), "a failed take");
+        assert_eq!(
+            found.said,
+            "take 2 of main failed: [sluice] #5 failed on train/spring: test."
+        );
+        assert!(Found::take(&spring(), 2, "6", &Verdict::Withdrawn, None).is_none());
     }
 }
