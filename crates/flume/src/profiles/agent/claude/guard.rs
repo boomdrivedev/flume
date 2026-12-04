@@ -1,9 +1,10 @@
 //! The guard (116, 108): a shell line read as the commands it runs, each
 //! by its words, so `sluice submit`, `wt submit`, `wt merge` and `git
 //! push` are found wherever the line runs them, after `&&`, in a
-//! pipeline, a subshell or `bash -c`, behind variables and `env`, and
-//! never in a word that only mentions them. `git merge` is never refused:
-//! a conflict's fix merges the base into the place's branch (112).
+//! pipeline, a subshell or `bash -c`, behind variables and behind any
+//! command that runs another with its own arguments, and never in a word
+//! that only mentions them. `git merge` is never refused: a conflict's
+//! fix merges the base into the place's branch (112).
 
 /// The commands `line` runs, each as its words, quotes removed.
 pub fn commands(line: &str) -> Vec<Vec<String>> {
@@ -78,98 +79,79 @@ pub fn commands(line: &str) -> Vec<Vec<String>> {
     commands
 }
 
-/// Whether `word` sets a variable for the command after it.
-fn assignment(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, _)| {
-        !name.is_empty()
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            && !name.starts_with(|c: char| c.is_ascii_digit())
-    })
-}
-
-/// The command's program and its arguments, past the variables it sets and
-/// the commands that only run another.
-fn program(words: &[String]) -> Option<(String, &[String])> {
-    let mut rest = words;
-    loop {
-        let (first, after) = rest.split_first()?;
-        if assignment(first) {
-            rest = after;
-            continue;
-        }
-        let name = first.rsplit('/').next().unwrap_or(first).to_string();
-        match name.as_str() {
-            "env" | "sudo" | "command" | "exec" | "nohup" | "time" | "nice" | "builtin" => {
-                rest = after;
-                while rest
-                    .first()
-                    .is_some_and(|word| word.starts_with('-') || assignment(word))
-                {
-                    rest = &rest[1..];
-                }
-            }
-            "timeout" => {
-                rest = after;
-                while rest.first().is_some_and(|word| word.starts_with('-')) {
-                    rest = &rest[1..];
-                }
-                rest = rest.get(1..).unwrap_or_default();
-            }
-            _ => return Some((name, after)),
-        }
-    }
-}
-
-/// The first word of `args` that is no option, past the options of
-/// `taking` that take a value.
-fn subcommand<'a>(args: &'a [String], taking: &[&str]) -> Option<&'a str> {
-    let mut rest = args;
-    while let Some((first, after)) = rest.split_first() {
-        if taking.contains(&first.as_str()) {
-            rest = after.get(1..).unwrap_or_default();
-        } else if first.starts_with('-') {
-            rest = after;
+/// The index in `args` of its first word that is no option, past the
+/// options of `taking` that take a value.
+fn subcommand(args: &[String], taking: &[&str]) -> Option<usize> {
+    let mut at = 0;
+    while let Some(word) = args.get(at) {
+        if taking.contains(&word.as_str()) {
+            at += 2;
+        } else if word.starts_with('-') {
+            at += 1;
         } else {
-            return Some(first);
+            return Some(at);
         }
     }
     None
 }
 
 /// The act flume refuses that the command `words` runs, if it runs one.
+/// A refused program is looked for at each of the command's words, so no
+/// command that runs another with its own arguments hides it: `env`,
+/// `sudo`, `timeout`, `devenv shell --`, `nix develop -c`, `direnv exec`,
+/// `mise exec --`, `npx`, `pnpm exec`, `uv run` or any other. A quoted
+/// text is one word, so a mention is never a program; the options and
+/// subcommand of a refused program are its own, never a program.
 fn refused_act(words: &[String]) -> Option<String> {
-    let (name, args) = program(words)?;
-    match name.as_str() {
-        "sh" | "bash" | "zsh" | "dash" | "ksh" => {
-            let at = args.iter().position(|word| {
-                word.starts_with('-') && !word.starts_with("--") && word.contains('c')
-            })?;
-            let script = args.get(at + 1)?;
-            refused(script)
-        }
-        "eval" => refused(&args.join(" ")),
-        "git" => {
-            let taking = [
-                "-C",
-                "-c",
-                "--git-dir",
-                "--work-tree",
-                "--namespace",
-                "--exec-path",
-                "--config-env",
-            ];
-            (subcommand(args, &taking) == Some("push")).then(|| "git push".to_string())
-        }
-        "sluice" => (subcommand(args, &["--repository", "-C"]) == Some("submit"))
-            .then(|| "sluice submit".to_string()),
-        "wt" => match subcommand(args, &["-C", "--config"]) {
-            Some("submit") => Some("wt submit".to_string()),
-            Some("merge") => Some("wt merge".to_string()),
+    let mut at = 0;
+    while let Some(word) = words.get(at) {
+        let args = &words[at + 1..];
+        let mut next = at + 1;
+        let act = match word.rsplit('/').next().unwrap_or(word) {
+            "sh" | "bash" | "zsh" | "dash" | "ksh" => args
+                .iter()
+                .position(|word| {
+                    word.starts_with('-') && !word.starts_with("--") && word.contains('c')
+                })
+                .and_then(|c| args.get(c + 1))
+                .and_then(|script| refused(script)),
+            "eval" => refused(&args.join(" ")),
+            "git" => {
+                let taking = [
+                    "-C",
+                    "-c",
+                    "--git-dir",
+                    "--work-tree",
+                    "--namespace",
+                    "--exec-path",
+                    "--config-env",
+                ];
+                subcommand(args, &taking).and_then(|sub| {
+                    next += sub + 1;
+                    (args[sub] == "push").then(|| "git push".to_string())
+                })
+            }
+            "sluice" => subcommand(args, &["--repository", "-C"]).and_then(|sub| {
+                next += sub + 1;
+                (args[sub] == "submit").then(|| "sluice submit".to_string())
+            }),
+            "wt" => subcommand(args, &["-C", "--config"]).and_then(|sub| {
+                next += sub + 1;
+                match args[sub].as_str() {
+                    "submit" => Some("wt submit".to_string()),
+                    "merge" => Some("wt merge".to_string()),
+                    _ => None,
+                }
+            }),
+            "wt-submit" => Some("wt submit".to_string()),
             _ => None,
-        },
-        "wt-submit" => Some("wt submit".to_string()),
-        _ => None,
+        };
+        if act.is_some() {
+            return act;
+        }
+        at = next;
     }
+    None
 }
 
 /// The act flume refuses that `line` runs, the first if it runs several:
@@ -204,15 +186,53 @@ mod tests {
     }
 
     #[test]
+    fn a_submit_behind_devenv_shell_is_refused() {
+        // The line an agent ran at 2026-12-03T02:52:44Z, which the guard
+        // let through and which landed its place as cloud submission 86.
+        assert_eq!(
+            refused("devenv shell -- sluice submit main --no-wait --json").as_deref(),
+            Some("sluice submit")
+        );
+    }
+
+    #[test]
+    fn no_command_that_runs_another_hides_a_refused_act() {
+        for (line, act) in [
+            ("nix develop -c git push", "git push"),
+            ("nix develop --command sluice submit main", "sluice submit"),
+            ("direnv exec . git push origin HEAD", "git push"),
+            ("mise exec -- wt merge main", "wt merge"),
+            ("npx wt submit", "wt submit"),
+            ("pnpm exec git push", "git push"),
+            ("uv run --frozen git -C ../x push", "git push"),
+            ("sudo -E nice -n 5 nohup git push", "git push"),
+            ("xargs -n1 git push < remotes", "git push"),
+            (
+                "devenv shell -- bash -c 'sluice submit main'",
+                "sluice submit",
+            ),
+            ("cd x && devenv shell -- wt-submit", "wt submit"),
+        ] {
+            assert_eq!(refused(line).as_deref(), Some(act), "{line}");
+        }
+    }
+
+    #[test]
     fn a_merge_and_a_mention_are_not_refused() {
         for line in [
             "git fetch origin && git merge 4f2a9c1",
             "git merge origin/main",
+            "devenv shell -- git merge origin/main",
+            "git -C wt merge origin/main",
             "echo 'git push is refused here'",
             "grep -n \"sluice submit\" README.md",
+            "devenv shell -- grep -n 'sluice submit' README.md",
+            "devenv shell -- boom search 'git push'",
             "git log --grep push",
+            "git help push",
             "git commit -m 'push the parser on'",
             "sluice status --json",
+            "devenv shell -- sluice exec main -- moon run flume:test",
             "wt list",
             "",
         ] {
