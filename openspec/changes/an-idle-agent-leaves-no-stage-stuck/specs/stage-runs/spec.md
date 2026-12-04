@@ -7,10 +7,9 @@ A stage SHALL read stuck once its agent has been quiet past its limit,
 once its agent stopped with nothing delivered or said; and its agent
 working past its limit when it works that long with nothing delivered,
 from the latest of the stage's beginning, its last answer's receipt in
-its session and the place's last head move. The settle that reads a
-stage stuck SHALL end it short, as "A stuck stage ends short in flume's
-words" says. The core SHALL end no agent on any of these accounts (44,
-45, 118, 198).
+its session and the place's last head move. A stuck stage SHALL end
+short. The core SHALL end no agent for any of these (44, 45, 118,
+198).
 
 #### Scenario: Stuck under a program with no send-back
 
