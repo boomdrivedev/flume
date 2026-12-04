@@ -798,6 +798,12 @@ fn a_long_queue(_: &()) -> Outcome {
     world.host.set_recipient(Some("ops"));
     world.host.set_bound(Some(1));
     fix_begun(&world, "one")?;
+    // One's agent works the hour through, holding the host's room, so its
+    // stage is never ended short for a quiet agent (44, 70).
+    world.terminal.set_state(
+        &World::identity("fix", "one", "code", 1),
+        AgentState::Working,
+    );
     let two = fix_begun(&world, "two")?;
     for _ in 0..12 {
         world.host.advance(5 * 60);

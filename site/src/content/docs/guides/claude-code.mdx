@@ -385,9 +385,10 @@ own part of the transcript, what follows the length its first started
 ack recorded. So a carried agent never reads the spent agent's turns,
 background tasks or last words as its own. A stage whose agent
 stopped with nothing delivered is **lost**; one quiet past the stage's
-`quiet` limit with nothing delivered is **stuck**; and one working past
-it is said to be. flume ends none of these: a retry or a drop is
-yours.
+`quiet` limit with nothing delivered is **stuck**, and flume ends its
+stage short in its own words, needing an answer, with one notice that
+names `flume retry <place>`; and one working past it is said to be.
+flume ends none of these agents: a retry or a drop is yours.
 
 ## A conversation carried
 

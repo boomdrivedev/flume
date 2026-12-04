@@ -313,7 +313,13 @@ fn s129(world: &World) -> Result<S129, String> {
             ..Settings::default()
         };
     })?;
+    // Code's agent works the hour through, so its stage is never ended
+    // short for a quiet agent, and is quiet once it stops short (44).
+    let code = start_of(world, &id, 0)?.identity;
+    world.terminal.set_state(&code, AgentState::Working);
+    world.settle(&id);
     world.host.advance(HOUR);
+    world.terminal.set_state(&code, AgentState::Waiting);
     let stopped = world.host.now();
     stops_short(world, &id, 1)?;
     world.settle(&id);
@@ -710,6 +716,8 @@ fn a_person_while_the_agent_asks(_: &()) -> Outcome {
 fn a_stage_running_now(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_begun(&world, "one")?;
+    let code = start_of(&world, &id, 0)?.identity;
+    world.terminal.set_state(&code, AgentState::Working);
     world.host.advance(HOUR);
     world.settle(&id);
     let start = start_of(&world, &id, 0)?;

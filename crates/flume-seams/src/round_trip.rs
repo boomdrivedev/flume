@@ -354,6 +354,7 @@ fn held() -> HeldState {
                 unsettled: Some(Box::new(unsettled())),
                 open_until: None,
                 closed: None,
+                idle_since: Some(1700),
             }),
             room: Some(RoomWait {
                 live_unread: None,
@@ -2186,6 +2187,31 @@ fn an_account_from_the_conversation_and_an_agent_left() {
     }
     let read: HeldState = serde_json::from_value(held).expect("read from before");
     assert!(!read.stages[0].end.as_ref().expect("an end").left_in_pane);
+}
+
+/// The stage-runs spec's scenario "An idle agent's stage ends short with
+/// one notice": the end of a stage flume ended short for its quiet agent
+/// keeps since when its agent was quiet, and an end written before, or
+/// any other end, writes none and reads none (44).
+#[test]
+fn an_end_flume_ended_short_keeps_since_when_its_agent_was_quiet() {
+    let idle = StageEnd {
+        words: Some("flume ended code short".into()),
+        needs: Some(StopKind::NeedsAnswer),
+        idle_since: Some(1700),
+        ..StageEnd::default()
+    };
+    round_trips(idle.clone());
+    let json = serde_json::to_value(&idle).expect("an end as JSON");
+    assert_eq!(json["idle_since"], 1700);
+    let other = StageEnd {
+        idle_since: None,
+        ..idle
+    };
+    let json = serde_json::to_value(&other).expect("an end as JSON");
+    assert!(json.get("idle_since").is_none(), "{json}");
+    let read: StageEnd = serde_json::from_value(json).expect("an end from before");
+    assert_eq!(read.idle_since, None);
 }
 
 /// The seam-contracts spec's scenario "A wait on a live session" (49, 64,

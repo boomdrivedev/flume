@@ -75,7 +75,8 @@ happens:
 | `<stage> found work` | the agent stopped short with work a stage before its own must do again, in its words; where it waits on an answer, until when its agent is kept open for the answer |
 | `<stage> never begun` | the agent never said it started, or never took its prompt; one that says so later goes on, its stage begun |
 | `<stage> lost` | the agent stopped with nothing delivered; a conversation's goes on in its session at a retry ([a lost conversation](#a-lost-conversation)) |
-| `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered |
+| `<stage> idle, ended short by flume` | the agent stayed quiet past the stage's limit with nothing delivered and nothing said, so flume ended the stage short needing an answer, in its words; its notice adds `clear: flume retry <place>`, the one command that clears it, and the agent is kept open for an answer as for a stop-short |
+| `<stage> stuck` | the agent stayed quiet past the stage's limit with nothing delivered, an end an earlier flume recorded |
 | `submission landed <commit>` | the merge queue landed the place's work |
 | `submission failed` | the merge queue's checks failed, or the work conflicts with its base, with the merge queue's words and any contested files |
 | `submission withdrawn` | the submission left the merge queue without landing |

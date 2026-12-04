@@ -39,6 +39,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_delivery_and_its_record,
         },
         Scenario {
+            name: "end delivery: An idle agent's stage ends short with one notice: code quiet past its limit with nothing delivered ends short in flume's words, ops gets one notice naming the retry that clears it, no agent is ended, and that retry starts code afresh",
+            cites: &["41", "43", "44", "49", "198"],
+            run: an_idle_agents_stage_ends_short_with_one_notice,
+        },
+        Scenario {
             name: "end delivery: a place settled again sends no second notice",
             cites: &["43", "74", "46"],
             run: settled_twice,
@@ -458,6 +463,114 @@ fn a_delivery_and_its_record(_: &()) -> Outcome {
         end.pending_for,
         vec!["ops".to_string()],
         "pending for, handed and not confirmed"
+    );
+    Ok(())
+}
+
+/// The stage-runs spec's scenarios "An idle agent's stage ends short with
+/// one notice" and "The retry clears it": a fix's code agent, with no way
+/// to send back, quiet past its 30-minute limit with nothing delivered,
+/// is ended short by the settle that reads it stuck, in flume's words
+/// naming it and the retry that clears it; ops is sent that one end as one
+/// notice, however often the place is settled; the agent is kept open,
+/// not ended, and the place waits on that stop-short; and the retry the
+/// notice names ends the quiet agent and starts code afresh (41, 43, 44,
+/// 49, 198).
+fn an_idle_agents_stage_ends_short_with_one_notice(_: &()) -> Outcome {
+    let world = World::new();
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.agent.no_send_back();
+    let id = fix_for_ops(&world, "one")?;
+    let code = World::identity("fix", "one", "code", 1);
+    world.agent.set_last_words(&code, "I wait on nothing");
+    world.settle(&id);
+    let quiet_from = world.host.now();
+    world.host.advance(29 * 60);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code short of its limit"
+    );
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        Vec::<String>::new(),
+        "the notices to ops short of the limit"
+    );
+    world.host.advance(2 * 60);
+    world.settle(&id);
+    let ended_at = world.host.now();
+    // Settled again and again within the place's five-minute stall bound,
+    // past which it is stalled as after any stop-short (130).
+    for _ in 0..3 {
+        world.host.advance(60);
+        world.settle(&id);
+    }
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::EndedShort),
+        "code"
+    );
+    ensure_eq!(world.terminal.log.count("close"), 0, "agents ended");
+    let status = world.status(&id)?;
+    let end = status.stages[0].end.clone().ok_or("code has no end")?;
+    let words = end.words.clone().unwrap_or_default();
+    ensure!(
+        words.contains(&code.to_string()) && words.contains("`flume retry fix--one`"),
+        "the end's words name neither the agent nor the retry: {words}"
+    );
+    ensure_eq!(end.needs, Some(StopKind::NeedsAnswer), "what the end needs");
+    ensure!(
+        end.idle_since.is_some_and(|since| since <= quiet_from),
+        "the end records no first quiet reading at or before {quiet_from}: {:?}",
+        end.idle_since
+    );
+    ensure_eq!(
+        end.last_words.as_deref(),
+        Some("I wait on nothing"),
+        "the agent's last words"
+    );
+    let until = ended_at + 3600;
+    ensure_eq!(end.open_until, Some(until), "kept open until");
+    let message = format!(
+        "flume: fix--one (mend it) code idle, ended short by flume, its agent kept open for the answer until {until} [stage/code/1/ended-short]; clear: flume retry fix--one; read: flume inbox"
+    );
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        vec![world.confirming(&message, "ops")],
+        "the one notice to ops"
+    );
+    ensure_eq!(
+        ends(&world, &id)?.len(),
+        1,
+        "the place's ends: the end short alone, no stuck end beside it"
+    );
+    ensure!(
+        world
+            .held(&id)
+            .and_then(|held| held.waiting)
+            .is_some_and(|waiting| {
+                waiting.on.why == Waits::Answer && waiting.on.stage.as_deref() == Some("code")
+            }),
+        "the place does not wait on code's answer: {:?}",
+        world.held(&id).and_then(|held| held.waiting)
+    );
+    let retried = world
+        .engine
+        .retry(&id, flume_core::Retry::Current, None, false);
+    ensure!(
+        retried.refusal().is_none(),
+        "the retry was refused: {retried:?}"
+    );
+    world.settle(&id);
+    ensure_eq!(world.terminal.log.count("close"), 1, "agents ended");
+    ensure_eq!(
+        world.held(&id).and_then(|held| held.stages[0]
+            .start
+            .as_ref()
+            .map(|start| (start.n, start.live))),
+        Some((2, true)),
+        "code's start after the retry"
     );
     Ok(())
 }
