@@ -281,6 +281,21 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["43", "212"],
             run: a_take_withdrawn,
         },
+        Scenario {
+            name: "base places: a take the merge queue's record finds in conflict on README.md against main's revision, its kind naming mend, launches mend--spring-1 on train/spring inside the settle that reads it, its cause the take's conflict, briefed to merge that revision in, and no agent starts in train--spring",
+            cites: &["112", "203", "212"],
+            run: a_conflicting_take_launches_mend,
+        },
+        Scenario {
+            name: "base places: a take the merge queue's record fails naming the check test, its kind naming mend, launches mend--spring-1, its cause the take's failure, and a second settle launches nothing more",
+            cites: &["203", "212"],
+            run: a_failed_take_launches_mend,
+        },
+        Scenario {
+            name: "base places: a failed take of a base place whose kind names no fix launches nothing, and the base place waits on its caller with words naming the take and the check test",
+            cites: &["203", "212"],
+            run: a_failed_take_with_no_fix_kind,
+        },
     ]
 }
 
@@ -2457,6 +2472,109 @@ fn a_take_withdrawn(_: &()) -> Outcome {
         status.waiting_on.map(|waiting| waiting.why),
         before.waiting_on.map(|waiting| waiting.why),
         "what it waits on its caller for"
+    );
+    Ok(())
+}
+
+/// The fix of `train--spring` numbered `number`, as its base place holds
+/// it.
+fn fix_held(world: &World, place: &PlaceId, number: u32) -> Result<BaseFix, String> {
+    world
+        .held(place)
+        .ok_or_else(|| format!("{place} is gone"))?
+        .fixes
+        .into_iter()
+        .find(|fix| fix.number == number)
+        .ok_or_else(|| format!("{place} holds no fix {number}"))
+}
+
+/// The merge queue's id of the take `place` holds.
+fn take_id(world: &World, place: &PlaceId) -> Result<String, String> {
+    world
+        .held(place)
+        .ok_or_else(|| format!("{place} is gone"))?
+        .take
+        .id
+        .ok_or_else(|| format!("{place}'s take holds no id"))
+}
+
+fn a_conflicting_take_launches_mend(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    let moved = world.commit("main", &["README.md"]);
+    world.queue.plan_takes(vec![flume_fakes::Plan::Conflict(
+        vec!["README.md".into()],
+        "README.md conflicts with main".into(),
+    )]);
+    take_answered(&take(&world, &spring))?;
+    let id = take_id(&world, &spring)?;
+    world.settle(&spring);
+    let fix = fix_held(&world, &spring, 1)?;
+    ensure_eq!(
+        (fix.cause, fix.ended),
+        (FixCause::TakeConflicted { submission: id }, FixEnded::Live),
+        "the fix held"
+    );
+    let mend = world
+        .held(&mend_fix(1))
+        .ok_or("mend--spring-1 was not launched")?;
+    ensure_eq!(mend.place.base, "train/spring", "the fix's base");
+    let brief = brief_of(&world, &mend_fix(1))?;
+    ensure!(
+        brief.starts_with(&format!(
+            "Merge main at {moved} into train/spring and commit it, resolving README.md, before anything else"
+        )) && brief.contains("README.md conflicts with main"),
+        "the fix's brief: {brief}"
+    );
+    let held = world.held(&spring).ok_or("train--spring is gone")?;
+    ensure!(
+        held.stages.is_empty() && held.current.is_none(),
+        "a stage in train--spring"
+    );
+    Ok(())
+}
+
+fn a_failed_take_launches_mend(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring_mended(&world, None)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Fail(
+        "the check test failed".into(),
+    )]);
+    take_answered(&take(&world, &spring))?;
+    let id = take_id(&world, &spring)?;
+    world.settle(&spring);
+    ensure_eq!(
+        fix_held(&world, &spring, 1)?.cause,
+        FixCause::TakeFailed { submission: id },
+        "the fix's cause"
+    );
+    ensure!(
+        world.held(&mend_fix(1)).is_some(),
+        "mend--spring-1 was not launched"
+    );
+    world.settle(&spring);
+    let held = world.held(&spring).ok_or("train--spring is gone")?;
+    ensure_eq!(held.fixes.len(), 1, "the fixes held");
+    ensure!(
+        world.held(&mend_fix(2)).is_none(),
+        "mend--spring-2 was launched"
+    );
+    Ok(())
+}
+
+fn a_failed_take_with_no_fix_kind(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Fail(
+        "the check test failed".into(),
+    )]);
+    take_answered(&take(&world, &spring))?;
+    world.settle(&spring);
+    ensure_eq!(world.store.read_every().len(), 1, "the places standing");
+    let words = waiting_words(&world, &spring)?;
+    ensure!(
+        words.contains("take 1") && words.contains("test"),
+        "the words it waits with: {words}"
     );
     Ok(())
 }
