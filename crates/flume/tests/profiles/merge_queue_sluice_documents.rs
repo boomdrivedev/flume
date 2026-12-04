@@ -37,9 +37,10 @@ impl StandIn {
     /// The stand-in answering each command by the fixture named for it:
     /// each `(answer, fixture)` copies `fixture` as the answer the
     /// stand-in gives under `answer`, `overview.json`, `status-<branch
-    /// with / as ->.json`, `inbox.json` or `confirm.json`, the stand-in
-    /// host answering the reads and the stand-in `sluice` the commands;
-    /// any other command is refused in sluice's error document.
+    /// with / as ->.json`, `inbox.json`, `confirm.json` or `submit.json`,
+    /// the stand-in host answering the reads and the stand-in `sluice` the
+    /// commands, `--version` naming the release the tree pins; any other
+    /// command is refused in sluice's error document.
     fn new(answers: &[(&str, &str)]) -> StandIn {
         let repository = Repository::new("sluice-documents");
         let folder = repository.scratch.path("stand-in");
@@ -59,6 +60,8 @@ impl StandIn {
 printf '%s\n' "$*" >>'{log}'
 answers='{answers}'
 case "$*" in
+  "--version") echo "sluice 0.115.1"; exit 0 ;;
+  "submit "*" --no-wait --json") file=submit.json ;;
   "overview --json") file=overview.json ;;
   "status "*" --all --json") file="status-$(printf '%s' "$2" | tr / -).json" ;;
   "confirm "*" --json") file=confirm.json ;;
@@ -406,5 +409,92 @@ fn a_bases_records_are_asked_again_only_once_their_version_moved() {
     assert_eq!(
         asked.last().map(String::as_str),
         Some("status main --all --json")
+    );
+}
+
+#[test]
+fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
+    // merge-queue-profile "sluice takes a base into a base place's branch
+    // by name": take runs `sluice submit train/x --head main --drive local
+    // --no-wait --json` in the repository, answered as any submit, main
+    // its branch and train/x its target; read-taken reads train/x's
+    // records alone, the newest entry whose `from.head` is main, a
+    // change's landing on train/x newer than an earlier take passed over;
+    // no inbox runs for it, and read-submission of train/x gives none of
+    // the take (99, 117, 212; sluice 124).
+    let stand_in = StandIn::new(&[
+        ("submit.json", "submit-take.json"),
+        ("overview.json", "overview.json"),
+        ("status-main.json", "status-main.json"),
+        ("status-train-x.json", "status-train-x-taken.json"),
+    ]);
+    let repository = stand_in.repository.dir.to_string_lossy().into_owned();
+    let bolt = PlaceRef {
+        repository: repository.clone(),
+        location: stand_in
+            .repository
+            .scratch
+            .path("places/train--x")
+            .to_string_lossy()
+            .into_owned(),
+        branch: "train/x".into(),
+        base: "main".into(),
+        drive: "local".into(),
+    };
+    let revision = Revision::new("c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00");
+    assert_eq!(
+        stand_in.seam.take(&bolt, &revision),
+        Submitted::Submitted {
+            submission: Submission {
+                id: "12".into(),
+                branch: "main".into(),
+                target: "train/x".into(),
+                state: SubmissionState::Waiting,
+                request: None,
+            }
+        }
+    );
+    assert_eq!(
+        stand_in
+            .seam
+            .read_taken(&repository, "train/x", "main")
+            .read,
+        SubmissionRead::Found {
+            submission: Submission {
+                id: "12".into(),
+                branch: "main".into(),
+                target: "train/x".into(),
+                state: SubmissionState::Landed {
+                    commit: Revision::new("e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"),
+                },
+                request: None,
+            }
+        }
+    );
+    assert_eq!(
+        stand_in.asked(),
+        vec![
+            "--version",
+            "submit train/x --head main --drive local --no-wait --json",
+            "overview --json",
+            "status train/x --all --json",
+        ],
+        "one read of train/x's records, and no inbox"
+    );
+    match &stand_in.read(&["train/x"])[0].read {
+        SubmissionRead::Found { submission } => assert!(
+            submission.id != "12" && submission.branch == "train/x",
+            "read-submission of train/x gave the take: {submission:?}"
+        ),
+        SubmissionRead::None => {}
+        other => panic!("read-submission of train/x: {other:?}"),
+    }
+    assert!(
+        !stand_in
+            .asked()
+            .iter()
+            .any(|asked| asked.starts_with("inbox")),
+        "an inbox was asked: {:?}",
+        stand_in.asked()
     );
 }
