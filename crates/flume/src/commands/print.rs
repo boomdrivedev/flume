@@ -7,7 +7,7 @@ use flume_core::{
     group_name, percentage, AgentStatus, Answer, ChartStatus, Found, HostStatus, OwnStatus,
     PlaceStatus, PoolStatus, Queued, ReadingStatus, RelayEnded, RepositoryStatus, Reserves,
     SessionAnswer, SessionWait, SourceStatus, StageStatus, StandingFound, StandingStatus,
-    StreamOpened, StreamStatus, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
+    StreamOpened, StreamStatus, TakeState, Tidied, TitleFrom, WaitingPlace, WindowOutcome, Woke,
 };
 use flume_seams::{
     AccountFrom, Act, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy, ConfigLayer,
@@ -498,6 +498,7 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
         ));
     }
     lines.extend(fix_lines(place));
+    lines.extend(take_line(place));
     if let Some(waiting) = &place.waiting_on {
         lines.push(waiting_line(waiting, place.stalled));
         lines.extend(kept_open_line(waiting));
@@ -766,6 +767,32 @@ fn fix_lines(place: &PlaceStatus) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// A base place's newest take in the person's form, `take <n> of <base>
+/// <state>`: open, held with the forge's words, landed as its commit,
+/// failed or refused with the first line of the merge queue's words, in
+/// conflict on the files contested, or withdrawn; none for a place asked
+/// no take (56, 212).
+fn take_line(place: &PlaceStatus) -> Option<String> {
+    let take = place.take.as_ref()?;
+    let first = |words: &str| {
+        words
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .map(|line| format!(": {}", line.trim()))
+            .unwrap_or_default()
+    };
+    let state = match &take.state {
+        TakeState::Open => "open".to_string(),
+        TakeState::Held { words } => format!("held{}", first(words)),
+        TakeState::Landed { commit } => format!("landed as {commit}"),
+        TakeState::Failed { words } => format!("failed{}", first(words)),
+        TakeState::Conflict { files, .. } => format!("in conflict on {}", files.join(", ")),
+        TakeState::Refused { words } => format!("refused{}", first(words)),
+        TakeState::Withdrawn => "withdrawn".to_string(),
+    };
+    Some(format!("  take {} of {} {state}", take.number, place.base))
 }
 
 /// A statechart place's run (56, 175, 176): whether it is over, each live
@@ -2291,7 +2318,7 @@ mod tests {
         Listed, ModeStatus, MoveStatus, OwnFileStatus, OwnStatus, Past, PendingEnd, PlaceLine,
         RegionStatus, RoomWanted, StreamListed, StreamStatus, TitleFrom, TitleHeld, WindowStatus,
     };
-    use flume_core::{KindLands, MergeQueueBound};
+    use flume_core::{KindLands, MergeQueueBound, TakeStatus};
     use flume_seams::{
         AccountFrom, AccountHeld, AccountMove, AgentState, AnswerGiven, AnswerHeld, BaseFix,
         DecisionHeld, Declared, EndHeld, EndOf, FixCause, FixKind, FixOf, ForecastHeld, Given,
@@ -4624,6 +4651,7 @@ mod tests {
             statechart: None,
             agents: vec![],
             checkouts: vec![],
+            take: None,
         }
     }
 
@@ -5332,6 +5360,40 @@ mod tests {
         assert!(!place_lines(&a_place())
             .iter()
             .any(|line| line.contains("fix kind") || line.contains("forecast")));
+    }
+
+    #[test]
+    fn a_take_landed_in_the_persons_form() {
+        // The place-status spec's "A take open, then landed", in the
+        // person's form: take 1 of main open while the merge queue holds
+        // it, then landed as e1e1; a place asked no take gives no take's
+        // line (56, 212).
+        let take = |state| TakeStatus {
+            number: 1,
+            submission: Some("4".into()),
+            request: None,
+            revision: Some(flume_seams::Revision::new("d00d")),
+            asked: Some(900),
+            state,
+        };
+        let base = |state| PlaceStatus {
+            base: "main".into(),
+            worktree: Some(false),
+            on_branch: Some(vec![]),
+            take: Some(take(state)),
+            ..a_place()
+        };
+        assert!(place_lines(&base(TakeState::Open)).contains(&"  take 1 of main open".to_string()));
+        let landed = place_lines(&base(TakeState::Landed {
+            commit: flume_seams::Revision::new("e1e1"),
+        }));
+        assert!(
+            landed.contains(&"  take 1 of main landed as e1e1".to_string()),
+            "{landed:#?}"
+        );
+        assert!(!place_lines(&a_place())
+            .iter()
+            .any(|line| line.trim_start().starts_with("take ")));
     }
 
     #[test]

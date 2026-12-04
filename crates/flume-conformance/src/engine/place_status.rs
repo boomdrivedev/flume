@@ -407,6 +407,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56", "102"],
             run: a_place_of_an_attached_drive,
         },
+        Scenario {
+            name: "status: A take open, then landed: a base place's take held under test gives take 1, its submission, the base's revision it took, when it was asked and open, in its JSON too; once it lands, landed with the commit its branch stands at",
+            cites: &["56", "212"],
+            run: a_take_open_then_landed,
+        },
+        Scenario {
+            name: "status: Left out of other places: neither a change nor a base place asked no take gives take",
+            cites: &["61", "212"],
+            run: take_left_out_of_other_places,
+        },
     ]
 }
 
@@ -3695,5 +3705,81 @@ fn a_place_of_a_run_gives_no_checkouts(_: &()) -> Outcome {
         "a fix's JSON holds checkouts"
     );
     ensure_eq!(json["branch"], "fix/one", "a fix's branch");
+    Ok(())
+}
+
+/// The place-status spec's "A take open, then landed" (56, 212).
+fn a_take_open_then_landed(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    let moved = world.commit("main", &["CHANGELOG.md"]);
+    world.queue.plan_takes(vec![flume_fakes::Plan::Hold]);
+    let asked = world.host.now();
+    world.engine().take_base(&spring);
+    let take = world.status(&spring)?.take.ok_or("status gives no take")?;
+    let id = take
+        .submission
+        .clone()
+        .ok_or("the take names no submission")?;
+    ensure_eq!(
+        (take.number, take.revision, take.asked, take.state),
+        (
+            1,
+            Some(moved.clone()),
+            Some(asked),
+            flume_core::TakeState::Open
+        ),
+        "the take open"
+    );
+    let json = status_json(&world, &spring)?;
+    ensure_eq!(
+        json["take"],
+        serde_json::json!({
+            "number": 1,
+            "submission": id,
+            "revision": moved.0,
+            "asked": asked,
+            "state": "open",
+        }),
+        "the take's JSON while open"
+    );
+    world
+        .queue
+        .decide_take(REPOSITORY, "train/spring", flume_fakes::Plan::Land);
+    world.settle(&spring);
+    let head = world
+        .git
+        .branch_head(REPOSITORY, "train/spring")
+        .ok_or("no train/spring")?;
+    let take = world.status(&spring)?.take.ok_or("status gives no take")?;
+    ensure_eq!(
+        take.state,
+        flume_core::TakeState::Landed {
+            commit: head.clone()
+        },
+        "the take landed"
+    );
+    let json = status_json(&world, &spring)?;
+    ensure_eq!(json["take"]["state"], "landed", "the take's state: {json}");
+    ensure_eq!(json["take"]["commit"], head.0, "the take's commit: {json}");
+    Ok(())
+}
+
+/// The place-status spec's "Left out of other places" (61, 212).
+fn take_left_out_of_other_places(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.engine().settle(None);
+    let change = World::id("change", "plain");
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plain", Some("plan it"))),
+    )?;
+    for place in [&spring, &change] {
+        let json = status_json(&world, place)?;
+        ensure!(json.get("take").is_none(), "{place} gives take: {json}");
+        ensure!(world.status(place)?.take.is_none(), "{place} gives a take");
+    }
     Ok(())
 }

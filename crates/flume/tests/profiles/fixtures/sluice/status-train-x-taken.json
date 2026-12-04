@@ -1,0 +1,90 @@
+{
+  "branch": "train/x",
+  "at": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+  "gone": false,
+  "depth": 0,
+  "testing": null,
+  "window": 1,
+  "parallel": 1,
+  "submissions": [
+    {
+      "schema": "sluice/submission@1",
+      "id": 10,
+      "branch": "train/x",
+      "head": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+      "from": {
+        "agent": "",
+        "head": "main",
+        "host": "host-a"
+      },
+      "submitted": "2026-11-16T08:00:00Z",
+      "after": [],
+      "priority": 0,
+      "attempt": 1,
+      "state": "failed",
+      "tested": {
+        "combination": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+        "on": "7a1b2c3d7a1b2c3d7a1b2c3d7a1b2c3d7a1b2c3d",
+        "submissions": [
+          10
+        ]
+      },
+      "failed": [
+        {
+          "task": "test"
+        }
+      ],
+      "notice": "[sluice] #10 failed on train/x: test."
+    },
+    {
+      "schema": "sluice/submission@1",
+      "id": 12,
+      "branch": "train/x",
+      "head": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+      "from": {
+        "agent": "",
+        "head": "main",
+        "host": "host-a"
+      },
+      "submitted": "2026-11-16T10:00:00Z",
+      "after": [],
+      "priority": 0,
+      "attempt": 1,
+      "state": "landed",
+      "tested": {
+        "combination": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "on": "7a1b2c3d7a1b2c3d7a1b2c3d7a1b2c3d7a1b2c3d",
+        "submissions": [
+          12
+        ]
+      },
+      "landed_as": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+      "notice": "[sluice] #12 landed on train/x as e1e1e1e."
+    },
+    {
+      "schema": "sluice/submission@1",
+      "id": 11,
+      "branch": "train/x",
+      "head": "f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2",
+      "from": {
+        "agent": "agent-2",
+        "worktree": "fix/two",
+        "path": "/places/fix--two",
+        "host": "host-a"
+      },
+      "submitted": "2026-11-16T09:30:00Z",
+      "after": [],
+      "priority": 0,
+      "attempt": 1,
+      "state": "landed",
+      "landed_as": "f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3"
+    }
+  ],
+  "warnings": [],
+  "stale": null,
+  "held": null,
+  "held_checkouts": [],
+  "copy": null,
+  "refused_writes": [],
+  "home": null
+}
