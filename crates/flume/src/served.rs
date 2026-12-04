@@ -1040,8 +1040,8 @@ pub fn watch_state(
 /// the lead reads the places' documents here: such an event counted as a
 /// change has flume host read them again, which opens them again, with no
 /// end, and a `read` ask then waits on the lead's runs (macOS's FSEvents
-/// reports no read). A close after a write is a change. sluice host counts
-/// file events by the same rule (sluice's `reads_only`).
+/// reports no read). A close after a write is a change. The merge queue's
+/// host counts file events by the same rule.
 fn changes_held_state(event: &notify::Event, roots: &[PathBuf]) -> bool {
     use notify::event::{AccessKind, AccessMode, EventKind};
     if matches!(event.kind, EventKind::Access(access) if access != AccessKind::Close(AccessMode::Write))
