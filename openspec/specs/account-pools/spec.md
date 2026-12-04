@@ -107,7 +107,7 @@ agents still running on that account SHALL not be ended for it (31,
 #### Scenario: A stage under no account
 
 - **WHEN** an agent with no account stops at a usage limit
-- **THEN** its stage is read as before, stuck with the agent's last words, and no account is recorded spent (43, 146)
+- **THEN** its stage is read as before, stuck and so ended short with the agent's last words, and no account is recorded spent (43, 44, 146)
 
 ### Requirement: An intent keeps an account per program
 
