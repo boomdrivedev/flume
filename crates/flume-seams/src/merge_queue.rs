@@ -1,5 +1,6 @@
-//! The merge queue seam's answers (99, 101, 117, 125, 126, 133, 9), and
-//! the branches it opens and closes for base places (205, 206).
+//! The merge queue seam's answers (99, 101, 117, 125, 126, 133, 9), the
+//! branches it opens and closes for base places (205, 206), and the takes
+//! of their bases into them (212).
 
 use crate::Revision;
 use serde::{Deserialize, Serialize};
@@ -396,5 +397,33 @@ pub trait MergeQueue: Send + Sync {
         LandsOn::CouldNotRead {
             reason: format!("its merge queue profile cannot say whether it lands {base}"),
         }
+    }
+
+    /// The place's base, named by its branch at `revision`, submitted to
+    /// the place's own branch, one the merge queue lands on, from the
+    /// repository with no worktree as its submitter, answered as a submit
+    /// is answered, with no wait on its verdict (117, 212; core.2). A
+    /// profile that cannot take a base in refuses, saying so.
+    fn take(&self, place: &crate::PlaceRef, _revision: &Revision) -> Submitted {
+        Submitted::Refused {
+            reason: format!(
+                "its merge queue profile cannot take a base in, so {} takes nothing into {}",
+                place.base, place.branch
+            ),
+        }
+    }
+
+    /// The newest submission of `base` into `branch`, whoever made it,
+    /// with its state and the merge queue's words; none where nothing was
+    /// taken in; or that it could not be read. Never a submission of
+    /// `branch` itself (99, 212; core.2). A profile that cannot take a
+    /// base in could not read it, saying so.
+    fn read_taken(&self, _repository: &str, branch: &str, base: &str) -> ReadAcross {
+        SubmissionRead::CouldNotRead {
+            reason: format!(
+                "its merge queue profile cannot take a base in, so nothing of {base} into {branch} is read"
+            ),
+        }
+        .into()
     }
 }
