@@ -242,5 +242,6 @@ pub fn sample_held(id: &PlaceId, repository: &str) -> HeldState {
         forecast: None,
         chart: None,
         done_moves: vec![],
+        take: TakeHeld::default(),
     }
 }
