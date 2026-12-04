@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-bolt-takes-in-main-with-no-agent",
+  "log": "sluice/log@1",
+  "base": "ea24309a72ca7a376248124061e591d723e9645b",
+  "verified": true,
+  "covered_by": {
+    "at": "ea24309a72ca7a376248124061e591d723e9645b",
+    "result": "passed",
+    "ran": 12,
+    "replayed": 21
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "ea24309a72ca7a376248124061e591d723e9645b",
+  "kept": "2026-12-04T21:38:06Z"
+}

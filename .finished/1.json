@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 1,
+  "branch": "bolt/a-bolt-takes-in-main-with-no-agent",
+  "head": "78bc797e596e9dc8e35100e9729c0892dadd39e4",
+  "from": {
+    "agent": "change/a-bolt-takes-in-main-through-the-merge-queue-when-asked",
+    "worktree": "change/a-bolt-takes-in-main-through-the-merge-queue-when-asked",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-bolt-takes-in-main-through-the-merge-queue-when-asked",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-04T21:35:44Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c42f214dbc600fba2c39f5c57ca09efd8a68b0e5",
+    "on": "9c102a4e2befdff29d96d23e33be7f0a85a3d791",
+    "submissions": [
+      1
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ea24309a72ca7a376248124061e591d723e9645b",
+  "drive": "local",
+  "under_test_ms": 106000
+}

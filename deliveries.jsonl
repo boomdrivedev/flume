@@ -1,0 +1,4 @@
+{"format": "weir-delivery/1", "key": "1:landed", "readers": ["change/a-bolt-takes-in-main-through-the-merge-queue-when-asked"], "message": "[sluice] #1 landed on bolt/a-bolt-takes-in-main-with-no-agent as ea24309.", "recorded_at": "2026-12-04T21:37:47Z", "expires_at": "2026-12-11T21:37:47Z"}
+{"format": "weir-handover/1", "key": "1:landed", "reader": "change/a-bolt-takes-in-main-through-the-merge-queue-when-asked", "by": "inbox", "at": "2026-12-04T21:38:02Z"}
+{"format": "weir-confirmation/1", "key": "1:landed", "reader": "change/a-bolt-takes-in-main-through-the-merge-queue-when-asked", "at": "2026-12-04T21:38:06Z"}
+{"format": "weir-known/1", "reader": "change/a-bolt-takes-in-main-through-the-merge-queue-when-asked", "known_at": "2026-12-04T21:38:06Z"}
