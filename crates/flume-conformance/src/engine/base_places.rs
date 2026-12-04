@@ -296,6 +296,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["203", "212"],
             run: a_failed_take_with_no_fix_kind,
         },
+        Scenario {
+            name: "base places: a take the merge queue's record fails naming the check test is delivered to ops once over three settles as the end of take 1 with the merge queue's words, and a landed take after it is delivered to no one",
+            cites: &["43", "212"],
+            run: a_failed_take_delivered,
+        },
     ]
 }
 
@@ -2575,6 +2580,51 @@ fn a_failed_take_with_no_fix_kind(_: &()) -> Outcome {
     ensure!(
         words.contains("take 1") && words.contains("test"),
         "the words it waits with: {words}"
+    );
+    Ok(())
+}
+
+fn a_failed_take_delivered(_: &()) -> Outcome {
+    let world = World::new();
+    let spring = spring(&world)?;
+    world.queue.plan_takes(vec![flume_fakes::Plan::Fail(
+        "the check test failed".into(),
+    )]);
+    take_answered(&take(&world, &spring))?;
+    for _ in 0..3 {
+        world.settle(&spring);
+    }
+    let delivered = vec![world.confirming(
+        &notice_waiting("spring", "take 1 failed: the check test failed", "take/1"),
+        "ops",
+    )];
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        delivered,
+        "the notices to ops, once"
+    );
+    let held = world.held(&spring).ok_or("train--spring is gone")?;
+    let ends: Vec<&EndHeld> = held
+        .ends
+        .iter()
+        .filter(|end| matches!(end.of, EndOf::Take { .. }))
+        .collect();
+    ensure_eq!(ends.len(), 1, "the take's ends recorded");
+    ensure_eq!(ends[0].of.end_key().to_string(), "take/1", "the end's key");
+    take_answered(&take(&world, &spring))?;
+    world.settle(&spring);
+    world.settle(&spring);
+    ensure!(
+        matches!(
+            take_state(&world, &spring)?,
+            Some(flume_core::TakeState::Landed { .. })
+        ),
+        "the second take did not land"
+    );
+    ensure_eq!(
+        world.terminal.notices("ops"),
+        delivered,
+        "the notices to ops once the second take landed"
     );
     Ok(())
 }
