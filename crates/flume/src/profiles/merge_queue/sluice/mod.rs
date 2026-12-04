@@ -135,8 +135,10 @@
 //! not, by its host process. read-taken reads sluice's records of
 //! `<branch>` alone, through sluice host's `status` of that one base and
 //! the records kept with its version, the newest entry whose `from.head`
-//! is `<base>`, and runs no `sluice inbox` for it; a branch the overview
-//! names no queue for holds no take (99, 117, 124, 212; sluice 124).
+//! is `<base>`, a conflict at the entry's `head`, the base's revision
+//! taken ([`as_taken`]), and runs no `sluice inbox` for it; a branch the
+//! overview names no queue for holds no take (99, 112, 117, 124, 212;
+//! sluice 124).
 
 pub mod ask;
 pub mod subscription;
@@ -518,6 +520,19 @@ fn forecast_of(
         }
         _ => unread(),
     }
+}
+
+/// A take's record as the seam reads it: the base's revision it was
+/// found in conflict at is the entry's `head`, the base's revision sluice
+/// took, since a take's candidate is formed on the branch it is taken
+/// into, whose revision a `tested.on` would name, and sluice records none
+/// for a conflict found as it took the entry in (112, 212).
+fn as_taken(record: Value) -> Value {
+    let mut record = record;
+    if let Some(head) = record.get("head").cloned() {
+        record["tested"] = serde_json::json!({ "on": head });
+    }
+    record
 }
 
 /// The branch's newest submission as sluice records it, or none.
@@ -908,8 +923,8 @@ impl Sluice {
     /// A submit of `branch` to `target`, `args` run in `dir`, answered:
     /// refused where the sluice there is too old to merge it by itself or
     /// refuses it, a request held, the entry it took in, or the entry with
-    /// the outcome sluice decided as it took it in (112, 117, 124, 133,
-    /// 212; record 0080).
+    /// the outcome sluice decided as it took it in; a take's entry read as
+    /// [`as_taken`] reads it (112, 117, 124, 133, 212; record 0080).
     fn submitted(
         &self,
         place: &PlaceRef,
@@ -917,6 +932,7 @@ impl Sluice {
         args: &[&str],
         branch: &str,
         target: &str,
+        taken: bool,
     ) -> Submitted {
         // No work is handed to a sluice too old to merge it by itself, its
         // version read where the submit would run (C.6; record 0080).
@@ -938,6 +954,10 @@ impl Sluice {
             return Submitted::Refused {
                 reason: words(args, &stdout, &stderr),
             };
+        };
+        let entry = match taken {
+            true => as_taken(entry),
+            false => entry,
         };
         // On a base that takes pull requests, sluice answers the request
         // it opened or updated and no entry where intake has not taken it
@@ -1029,7 +1049,7 @@ impl MergeQueue for Sluice {
                 ],
             ),
         };
-        self.submitted(place, dir, &args, &place.branch, &place.base)
+        self.submitted(place, dir, &args, &place.branch, &place.base, false)
     }
 
     fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {
@@ -1048,7 +1068,7 @@ impl MergeQueue for Sluice {
             "--no-wait",
             "--json",
         ];
-        self.submitted(place, git.path(), &args, &place.base, &place.branch)
+        self.submitted(place, git.path(), &args, &place.base, &place.branch, true)
     }
 
     fn read_taken(&self, repository: &str, branch: &str, base: &str) -> ReadAcross {
@@ -1089,7 +1109,8 @@ impl MergeQueue for Sluice {
                     == Some(base)
             })
             .max_by_key(|record| record.get("id").and_then(Value::as_u64).unwrap_or_default())
-            .cloned();
+            .cloned()
+            .map(as_taken);
         newest_read(base, newest).into()
     }
 

@@ -6,9 +6,9 @@ The sluice profile SHALL answer take by `sluice submit <branch> --head
 <base> --drive <drive> --no-wait --json` run in the repository, read as
 any submit's answer, and read-taken from sluice's records of the
 branch, the newest entry whose `from.head` is the base, with its words,
-files and `tested.on`, running no `sluice inbox` for it. Its queue SHALL
-move by sluice's host process (99, 117, 124, 125, 212, C.6; sluice
-124).
+its files and its `head` as the revision a conflict is found at,
+running no `sluice inbox` for it. Its queue SHALL move by sluice's host
+process (99, 112, 117, 124, 125, 212, C.6; sluice 124).
 
 #### Scenario: A base taken into a base place's branch over a scratch repository
 
@@ -18,4 +18,4 @@ move by sluice's host process (99, 117, 124, 125, 212, C.6; sluice
 #### Scenario: A take in conflict over a scratch repository
 
 - **WHEN** the pinned sluice lands `main` and `train/*`, a fix lands a change to `README.md` on `train/a`, another change to `README.md` lands on `main`, and flume takes `main` into `train/a` and reads it until it is decided
-- **THEN** read-taken gives it in conflict on `README.md` with `main`'s revision as `tested.on` and sluice's words, and `train/a` stands where it stood (112, 212)
+- **THEN** read-taken gives it in conflict on `README.md` at `main`'s revision, the entry's `head`, with sluice's words, and `train/a` stands where it stood (112, 212)

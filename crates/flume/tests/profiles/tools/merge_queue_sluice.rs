@@ -985,6 +985,270 @@ fn a_base_places_branch_forecast_over_a_scratch_repository() {
     no_entry();
 }
 
+/// The take of `base` into `branch` read through `seam` by read-taken
+/// alone until sluice's host process decides it, nothing stepping
+/// `branch`'s queue (124, 125, 212; sluice 135).
+fn read_until_taken(seam: &Sluice, repository: &str, branch: &str, base: &str) -> Submission {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        match seam.read_taken(repository, branch, base).read {
+            SubmissionRead::Found { submission } if !submission.state.open() => return submission,
+            SubmissionRead::Found { .. } | SubmissionRead::None => {}
+            SubmissionRead::CouldNotRead { reason } => {
+                panic!("read-taken of {branch} from {base} could not read: {reason}")
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the take of {base} into {branch} was never decided"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// A scratch repository whose policy lands `train/*` and main on a
+/// stand-in origin, with every check passing as it runs, `train/a`
+/// opened from main by the profile: the harness and the origin.
+fn train_on_origin() -> (Harness, PathBuf) {
+    let harness = Harness::with_policy(TRAINS_ON_ORIGIN);
+    harness.release();
+    let remote = harness.repository.bare_remote();
+    harness
+        .repository
+        .git(&["remote", "add", "origin", &remote.to_string_lossy()]);
+    harness.repository.git(&["fetch", "--quiet", "origin"]);
+    let BranchOpened::Made { .. } =
+        harness
+            .seam
+            .open(&harness.repository.name(), "train/a", "main")
+    else {
+        panic!("train/a was not opened");
+    };
+    (harness, remote)
+}
+
+/// Where the origin `remote` holds `branch`, none where it holds no such
+/// branch.
+fn on_origin(harness: &Harness, remote: &Path, branch: &str) -> Option<Revision> {
+    let line = git(
+        &harness.repository.dir,
+        &[
+            "ls-remote",
+            &remote.to_string_lossy(),
+            &format!("refs/heads/{branch}"),
+        ],
+    );
+    line.split_whitespace().next().map(Revision::new)
+}
+
+/// `file` of `revision` as the origin `remote` holds it.
+fn shown(harness: &Harness, remote: &Path, revision: &Revision, file: &str) -> String {
+    git(
+        &harness.repository.dir,
+        &[
+            "--git-dir",
+            &remote.to_string_lossy(),
+            "show",
+            &format!("{revision}:{file}"),
+        ],
+    )
+}
+
+/// A place `name` cut from `from` where the origin holds it, landing a
+/// change to `file` written `text` on it by sluice's host process.
+fn lands(harness: &Harness, name: &str, from: &str, file: &str, text: &str) {
+    let repository = harness.repository.name();
+    harness
+        .repository
+        .git(&["fetch", "--quiet", "origin", from]);
+    let location = harness.repository.dir.join("places").join(name);
+    harness.repository.git(&[
+        "worktree",
+        "add",
+        "--quiet",
+        "-b",
+        name,
+        &location.to_string_lossy(),
+        &format!("origin/{from}"),
+    ]);
+    fs::write(location.join(file), text).expect("the work written");
+    git(&location, &["add", file]);
+    git(&location, &["commit", "--quiet", "-m", name]);
+    let place = PlaceRef {
+        repository: repository.clone(),
+        location: location.to_string_lossy().into(),
+        branch: name.into(),
+        base: from.into(),
+        drive: "local".into(),
+    };
+    let head = Revision::new(git(&location, &["rev-parse", "HEAD"]));
+    let Submitted::Submitted { .. } = harness.seam.submit(&place, &from_worktree(&head)) else {
+        panic!("{name}'s submit to {from} was refused");
+    };
+    let landed = read_until_decided(&harness.seam, &repository, from, name);
+    assert!(
+        matches!(landed.state, SubmissionState::Landed { .. }),
+        "{name} came to {landed:?}"
+    );
+}
+
+/// The base place on `train/a` of the harness's repository.
+fn train_a(harness: &Harness) -> PlaceRef {
+    PlaceRef {
+        repository: harness.repository.name(),
+        location: harness
+            .repository
+            .dir
+            .join("places/train--a")
+            .to_string_lossy()
+            .into(),
+        branch: "train/a".into(),
+        base: "main".into(),
+        drive: "local".into(),
+    }
+}
+
+#[test]
+fn a_base_taken_into_a_base_places_branch_over_a_scratch_repository() {
+    // The merge-queue-profile spec's "A base taken into a base place's
+    // branch over a scratch repository": the pinned sluice lands main and
+    // `train/*` on a stand-in origin; flume opens `train/a` from main, a
+    // change lands on main, and flume takes main into `train/a` and reads
+    // it until it is decided, no sluice command of the test's or flume's
+    // stepping the queue. sluice's host process lands the take on
+    // `train/a` with no worktree on it anywhere, `train/a` on the origin
+    // holds main's new revision, flume reads the landing from sluice's
+    // records of `train/a` with no `sluice inbox` run for it, and
+    // read-submission of `train/a` gives no submission (14, 124, 125, 202,
+    // 212; sluice 124, 135).
+    let (harness, remote) = train_on_origin();
+    let repository = harness.repository.name();
+    lands(&harness, "fix-m", "main", "m.rs", "fix-m\n");
+    let main = on_origin(&harness, &remote, "main").expect("main on the origin");
+    let BaseRevision::At { revision } = harness.seam.base_revision(&repository, "main") else {
+        panic!("main's revision unread");
+    };
+    assert_eq!(revision, main, "main's revision where it lives");
+
+    let (seam, asked) = harness.counting();
+    let bolt = train_a(&harness);
+    let take = match seam.take(&bolt, &revision) {
+        Submitted::Submitted { submission } | Submitted::Decided { submission, .. } => submission,
+        other => panic!("the take of main into train/a answered {other:?}"),
+    };
+    assert_eq!(
+        (take.branch.as_str(), take.target.as_str()),
+        ("main", "train/a"),
+        "the take"
+    );
+    let landed = read_until_taken(&seam, &repository, "train/a", "main");
+    assert_eq!(landed.id, take.id, "the take read from train/a's records");
+    let train = on_origin(&harness, &remote, "train/a").expect("train/a on the origin");
+    assert_eq!(
+        landed.state,
+        SubmissionState::Landed {
+            commit: train.clone()
+        },
+        "the take came to {landed:?}"
+    );
+    assert_eq!(
+        shown(&harness, &remote, &train, "m.rs"),
+        "fix-m",
+        "main's new revision on train/a"
+    );
+    assert!(
+        git(
+            &harness.repository.dir,
+            &[
+                "--git-dir",
+                &remote.to_string_lossy(),
+                "rev-list",
+                &format!("{train}..{main}"),
+            ],
+        )
+        .is_empty(),
+        "train/a lacks main's revision {main}"
+    );
+    let asked = fs::read_to_string(&asked).expect("sluice was asked");
+    let mut commands = asked.lines();
+    assert_eq!(
+        commands.next(),
+        Some("--version"),
+        "the version read before the take: {asked}"
+    );
+    assert_eq!(
+        commands.next(),
+        Some("submit train/a --head main --drive local --no-wait --json"),
+        "the take, naming the place's drive: {asked}"
+    );
+    assert!(
+        !asked.lines().any(|line| line.starts_with("inbox")),
+        "an inbox ran for a take: {asked}"
+    );
+    let worktrees = harness.repository.git(&["worktree", "list", "--porcelain"]);
+    assert!(
+        !worktrees.contains("branch refs/heads/train/a"),
+        "a worktree on train/a: {worktrees}"
+    );
+    assert!(
+        !Path::new(&bolt.location).exists(),
+        "something stands at the base place's location"
+    );
+    assert_eq!(
+        seam.read_submission(&repository, "train/a").read,
+        SubmissionRead::None,
+        "read-submission of train/a"
+    );
+}
+
+#[test]
+fn a_take_in_conflict_over_a_scratch_repository() {
+    // The merge-queue-profile spec's "A take in conflict over a scratch
+    // repository": a fix lands a change to README.md on `train/a`,
+    // another change to README.md lands on main, and flume takes main
+    // into `train/a` and reads it until it is decided: read-taken gives it
+    // in conflict on README.md at main's revision, the entry's head, with
+    // sluice's words, and `train/a` stands where it stood (112, 212).
+    let (harness, remote) = train_on_origin();
+    let repository = harness.repository.name();
+    lands(
+        &harness,
+        "fix-a",
+        "train/a",
+        "README.md",
+        "the branch's own\n",
+    );
+    lands(&harness, "other", "main", "README.md", "the base's own\n");
+    let train = on_origin(&harness, &remote, "train/a").expect("train/a on the origin");
+    let main = on_origin(&harness, &remote, "main").expect("main on the origin");
+    let take = match harness.seam.take(&train_a(&harness), &main) {
+        Submitted::Submitted { submission } | Submitted::Decided { submission, .. } => submission,
+        other => panic!("the take of main into train/a answered {other:?}"),
+    };
+    let decided = read_until_taken(&harness.seam, &repository, "train/a", "main");
+    assert_eq!(decided.id, take.id, "the take read from train/a's records");
+    match decided.state {
+        SubmissionState::Conflict { files, base, words } => {
+            assert_eq!(files, vec!["README.md".to_string()], "the files contested");
+            assert_eq!(
+                base,
+                Some(main.clone()),
+                "main's revision, the entry's head"
+            );
+            assert!(
+                words.contains("README.md"),
+                "sluice's words name no README.md: {words}"
+            );
+        }
+        other => panic!("the take came to {other:?}"),
+    }
+    assert_eq!(
+        on_origin(&harness, &remote, "train/a"),
+        Some(train),
+        "train/a moved"
+    );
+}
+
 #[test]
 fn an_open_of_a_branch_the_policy_names_no_table_for_is_refused_in_sluices_words() {
     let harness = Harness::new();
