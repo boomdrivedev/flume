@@ -12,7 +12,7 @@ flume's main holds version 1 of the socket's schema in `crates/flume-host-socket
 
 weir's crates, at the revision 4ab932d of weir's main that the workspace takes, give the socket's upgrade: `weir_attach::socket_upgrade(words, path, store, now)` gives the connect's address at the `host.toml`'s origin, over `wss` for an `https` origin and `ws` for an `http` one, and its `Authorization` header, signed by the key kept for that path with a fresh nonce, each good for one upgrade (`a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach`, `weir-attach-forms-the-address-of-each-socket-at-the-clouds-origin`). weir-resident's `Tasks` gives a scope under a child of its stop token, `Tasks::core` runs a synchronous call on the blocking pool, and `Clock` gives the wall time moved by tokio's clock. LiveStore's crates are at the source and revision of weir's workspace, fc59cee of afterthought's `livestore-contrib` (`each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision`). This change moves neither.
 
-A change runs beside this one, `each-place-is-a-state-machine-built-from-its-events`, which rewrites parts of `crates/flume/src/resident.rs`, `crates/flume/src/served.rs`, `crates/flume/src/host/mod.rs`, `crates/flume-core/src/room.rs` and `status.rs`. This change's code builds on flume's main once that change lands, so the two do not change flume host's code at once.
+This change's code builds on flume host's code as flume's main holds it in this change's base, `resident.rs`, `served.rs`, `host/mod.rs`, `room.rs` and `status.rs` among it (the planner, 2026-12-04).
 
 `boom query --path flume:<file>` gives no context of its own for any file this change touches, so each claim of flume binds each. This design relies on these, each read in full:
 
@@ -137,7 +137,6 @@ When the resident stops, each socket sends a close with `1001` and its task ends
 
 ## Risks / Trade-offs
 
-- [`each-place-is-a-state-machine-built-from-its-events` has not landed] → This change's code is built on its base once that change lands and the base takes main in, so `resident.rs` and `room.rs` change once at a time.
 - [A host's clock is off by more than 300 seconds] → The cloud refuses the statement with 401, the account's socket stops, and its line names the refusal. A sync token's call fails the same way. A restart of flume host tries again once the clock is right.
 - [Two machines share one account's key] → Each replaces the other's socket. Each stops at its first close with `1000`, and its line says that a newer connection of the host replaced it, so the two do not take the socket from each other in a loop.
 - [The capacity changes often] → Each change is one frame and one record at the cloud. flume host sends nothing between changes.

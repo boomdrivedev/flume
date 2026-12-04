@@ -31,5 +31,5 @@ None.
 - New: `crates/flume/src/host/socket.rs`, the socket of each attachment; `crates/flume/tests/socket.rs`, its tests over a stand-in cloud.
 - Changed: `crates/flume/src/resident.rs`, whose `serves` starts the task that reads the capacity and holds the sockets; `crates/flume/src/host/mod.rs`, which names the new module; `crates/flume-core/src/room.rs`, which gives the host's capacity; `crates/flume/src/commands/mod.rs`, the help of `flume host`; `crates/flume/tests/cloud.rs`; the section of `flume host` in `site/src/content/docs/reference/commands.md`.
 - Dependencies: `crates/flume` takes `flume-host-socket`, `tokio-tungstenite`, `rustls`, `webpki-roots`, `backon` and `uuid`, each at the version the build already holds where weir's crates take it; `crates/flume/moon.yml` names `host-socket` among the project's dependencies. weir's crates and LiveStore's stay at the revisions the workspace takes.
-- Its code builds on flume's main once `each-place-is-a-state-machine-built-from-its-events` lands, so the two changes do not change `flume host`'s code at once.
+- Its code builds on `flume host`'s code as flume's main holds it in this change's base.
 - Nothing of flume's leaves the host but this socket and the calls that flume already makes, and nothing changes for a host with no `host.toml`.
