@@ -290,9 +290,11 @@ enum Run {
 /// move its sync brings wakes; each does the members' moves. A `read` ask
 /// of the stores' document, `flume store`'s, is answered once a run of its
 /// own brings the stores into line, which does no member's move, and only
-/// after each run that a change heard before it calls for; a `read` of one
-/// place or of every place runs none. An ask that names a drive whose
-/// store is not open opens it, where flume host serves the drive. One run
+/// after the run that a change heard before it calls for; it waits on no
+/// change heard after it, so changes that keep coming hold it back by one
+/// run at most. A `read` of one place or of every place runs none. An ask
+/// that names a drive whose store is not open opens it, where flume host
+/// serves the drive. One run
 /// is in flight at a time, and every move heard while one runs makes one
 /// more run after it. A store that cannot be opened is said in one line
 /// while it stands, holds back no other, and is opened again at the next
@@ -310,25 +312,27 @@ pub async fn lead<K: Keeps>(
 ) {
     let mut unopened = BTreeSet::new();
     let mut due = true;
+    let mut asking = true;
     loop {
         if due {
             due = false;
             changed.borrow_and_update();
             keep_once(keeps, &mut unopened, &say, Run::Acting).await;
         }
+        // An ask waiting is taken before a change, so that changes which
+        // keep coming never hold it back.
         tokio::select! {
             biased;
             _ = stop.cancelled() => break,
-            moved = changed.changed() => {
-                if moved.is_err() {
-                    break;
-                }
-                due = true;
-            }
-            () = keeps.moved(&stop) => due = true,
-            asked = asks.recv() => match asked {
-                None => {}
+            asked = asks.recv(), if asking => match asked {
+                None => asking = false,
                 Some(LeadAsk::Read(answer)) => {
+                    // The run that a change heard before the ask calls
+                    // for, then the ask's own.
+                    if changed.has_changed().unwrap_or(false) {
+                        changed.borrow_and_update();
+                        keep_once(keeps, &mut unopened, &say, Run::Acting).await;
+                    }
                     keep_once(keeps, &mut unopened, &say, Run::Reading).await;
                     let _ = answer.send(keeps.document().await);
                 }
@@ -336,6 +340,13 @@ pub async fn lead<K: Keeps>(
                     let _ = answer.send(keeps.open_drive(&drive).await);
                 }
             },
+            moved = changed.changed() => {
+                if moved.is_err() {
+                    break;
+                }
+                due = true;
+            }
+            () = keeps.moved(&stop) => due = true,
         }
     }
     keeps.close().await;
@@ -1195,14 +1206,17 @@ mod tests {
         (stop, handle)
     }
 
-    /// A store that counts its runs, opens only once `opens` lets it, and
-    /// says each run's commit refused while `refuses` does.
+    /// A store that counts its runs, opens only once `opens` lets it, says
+    /// each run's commit refused while `refuses` does, and moves `stirs`,
+    /// where it holds one, at the end of each run, as a change heard while
+    /// it ran.
     #[derive(Default)]
     struct Kept {
         runs: Mutex<usize>,
         acts: Mutex<usize>,
         opens: Mutex<bool>,
         refuses: Mutex<bool>,
+        stirs: Mutex<Option<watch::Sender<u64>>>,
         said: Mutex<Vec<String>>,
     }
 
@@ -1239,6 +1253,9 @@ mod tests {
             *self.runs.lock().unwrap() += 1;
             // A run takes a moment, so a settle can be heard meanwhile.
             sleep(Duration::from_secs(5)).await;
+            if let Some(stirs) = self.stirs.lock().unwrap().as_ref() {
+                stirs.send_modify(|moves| *moves += 1);
+            }
             if *self.refuses.lock().unwrap() {
                 Err(vec![
                     "flume's store refused the events of the place one".into(),
@@ -1363,6 +1380,40 @@ mod tests {
         assert!(document.contains("another leader"), "{document}");
         stop.cancel();
         running.await.unwrap();
+        leading.await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_read_waits_on_no_change_heard_after_it() {
+        // Each run of the lead hears a change while it runs, as writes to
+        // the held state that keep coming make: a read ask is answered
+        // after the run that the change heard before it calls for and its
+        // own, and waits on no change heard after it.
+        let kept = Arc::new(Kept::default());
+        *kept.opens.lock().unwrap() = true;
+        let stop = CancellationToken::new();
+        let (changed, changes) = watch::channel(0u64);
+        *kept.stirs.lock().unwrap() = Some(changed);
+        let (asks, asked) = mpsc::unbounded_channel();
+        let leading = {
+            let kept = kept.clone();
+            let stop = stop.clone();
+            tokio::spawn(async move { lead(&kept, changes, asked, stop, quiet()).await })
+        };
+        // The run at the start is in flight, and hears a change.
+        sleep(Duration::from_secs(1)).await;
+        assert_eq!(kept.runs(), 1, "the run at the start");
+        let (answer, answered) = oneshot::channel();
+        asks.send(LeadAsk::Read(answer)).unwrap();
+        let document = tokio::time::timeout(MINUTE * 60, answered)
+            .await
+            .expect("a read answered while changes keep coming")
+            .unwrap()
+            .unwrap();
+        // The run at the start, the run its change calls for, and the
+        // read's own.
+        assert!(document.contains(r#""runs":3"#), "{document}");
+        stop.cancel();
         leading.await.unwrap();
     }
 

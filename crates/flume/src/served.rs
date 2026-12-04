@@ -998,10 +998,13 @@ async fn send(writer: &mut tokio::net::unix::OwnedWriteHalf, line: &Value) -> Re
         .map_err(|error| format!("writing to a client: {error}"))
 }
 
-/// Moves `changed` at each event in flume's state folder `state` that is
-/// not its log or a lock, until `stop` is cancelled: each command of
-/// flume's writes its places' state there
+/// Moves `changed` at each event in flume's state folder `state` that
+/// changes it, outside its log, its locks and flume's stores, until
+/// `stop` is cancelled: each command of flume's writes its places' state
+/// there
 /// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
+/// The watch asks the system for no event of an open, and counts no event
+/// that only says a file was opened or read ([`changes_held_state`]).
 /// The words saying why it watches nothing.
 pub fn watch_state(
     state: &Path,
@@ -1011,31 +1014,50 @@ pub fn watch_state(
     let roots: Vec<PathBuf> = std::iter::once(state.to_path_buf())
         .chain(state.canonicalize().ok())
         .collect();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        let Ok(event) = event else {
-            return;
-        };
-        let counts = event.paths.iter().any(|path| {
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy())
-                .unwrap_or_default();
-            // flume's store's own files are written as flume host brings
-            // it into line, and change nothing status reads.
-            let in_stores = roots
-                .iter()
-                .any(|root| path.starts_with(root.join(crate::profiles::DRIVE_STORES)));
-            counts(&name) && !in_stores
-        });
-        if counts {
+    let heard = move |event: notify::Result<notify::Event>| {
+        if event.is_ok_and(|event| changes_held_state(&event, &roots)) {
             changed.send_modify(|moves| *moves = moves.wrapping_add(1));
         }
-    })
-    .map_err(|error| format!("watching flume's state folder: {error}"))?;
+    };
+    // notify's own default asks inotify for each open of a file as well,
+    // which here would only be counted out.
+    let config = notify::Config::default()
+        .with_event_kinds(notify::EventKindMask::CORE | notify::EventKindMask::ACCESS_CLOSE);
+    let mut watcher = notify::RecommendedWatcher::new(heard, config)
+        .map_err(|error| format!("watching flume's state folder: {error}"))?;
     watcher
         .watch(state, notify::RecursiveMode::Recursive)
         .map_err(|error| format!("watching {}: {error}", state.display()))?;
     Ok(watcher)
+}
+
+/// Whether `event`, in the state folder that `roots` name, changes the
+/// held state: it changes a path there that [`counts`], outside flume's
+/// stores, whose own files flume host writes as it brings them into line
+/// and which change nothing status reads. An event that only says a file
+/// was opened, read or closed after a read changes nothing. On Linux,
+/// inotify reports each open and read, and each status and each run of
+/// the lead reads the places' documents here: such an event counted as a
+/// change has flume host read them again, which opens them again, with no
+/// end, and a `read` ask then waits on the lead's runs (macOS's FSEvents
+/// reports no read). A close after a write is a change. sluice host counts
+/// file events by the same rule (sluice's `reads_only`).
+fn changes_held_state(event: &notify::Event, roots: &[PathBuf]) -> bool {
+    use notify::event::{AccessKind, AccessMode, EventKind};
+    if matches!(event.kind, EventKind::Access(access) if access != AccessKind::Close(AccessMode::Write))
+    {
+        return false;
+    }
+    event.paths.iter().any(|path| {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy())
+            .unwrap_or_default();
+        let in_stores = roots
+            .iter()
+            .any(|root| path.starts_with(root.join(crate::profiles::DRIVE_STORES)));
+        counts(&name) && !in_stores
+    })
 }
 
 #[cfg(test)]
@@ -1472,6 +1494,49 @@ mod tests {
             write("places/one.json", r#"{"started":"yes"}"#);
             assert_ne!(stamp(&state), first, "a write to the held state");
         });
+    }
+
+    #[test]
+    fn a_read_of_the_held_state_changes_nothing() {
+        // On Linux, inotify reports each open and read of a file, and each
+        // read of the held state opens the places' documents: such an event
+        // counted as a change had the lead run again with no end, and a
+        // `store` ask waited on it (residents-learn-of-change-from-events-
+        // and-poll-once-a-minute-as-a-backstop).
+        use notify::event::{
+            AccessKind, AccessMode, CreateKind, DataChange, EventKind, ModifyKind, RemoveKind,
+            RenameMode,
+        };
+        let state = PathBuf::from("/state/flume");
+        let roots = [state.clone()];
+        let at = |kind: EventKind, path: &str| {
+            changes_held_state(&notify::Event::new(kind).add_path(state.join(path)), &roots)
+        };
+        let document = "places/one.json";
+        for read in [
+            AccessKind::Any,
+            AccessKind::Read,
+            AccessKind::Open(AccessMode::Any),
+            AccessKind::Open(AccessMode::Read),
+            AccessKind::Close(AccessMode::Read),
+            AccessKind::Other,
+        ] {
+            assert!(!at(EventKind::Access(read), document), "{read:?}");
+        }
+        for change in [
+            EventKind::Create(CreateKind::File),
+            EventKind::Modify(ModifyKind::Data(DataChange::Any)),
+            EventKind::Modify(ModifyKind::Name(RenameMode::To)),
+            EventKind::Remove(RemoveKind::File),
+            EventKind::Access(AccessKind::Close(AccessMode::Write)),
+        ] {
+            assert!(at(change, document), "{change:?}");
+        }
+        let write = EventKind::Modify(ModifyKind::Data(DataChange::Any));
+        assert!(!at(write, "flume.log"), "the log");
+        assert!(!at(write, "places/one.lock"), "a lock");
+        let store = format!("{}/flume_local/eventlog.db", crate::profiles::DRIVE_STORES);
+        assert!(!at(write, &store), "flume's store");
     }
 
     /// Asks `ask` of `served` and reads its answer: the `taken` line, and
