@@ -13,3 +13,7 @@
 mod generated;
 
 pub use generated::{v1, v2};
+
+mod check;
+
+pub use check::{check, Failure, Refused};

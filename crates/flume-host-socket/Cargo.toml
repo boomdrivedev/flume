@@ -13,15 +13,18 @@ serde_json.workspace = true
 # `Event`, under its name `v<N>.<Name>`, which the socket's frame names
 # (each-stores-events-have-one-schema-and-one-generator).
 livestore-schema.workspace = true
+# Holds each message's args to its JSON Schema of draft 2020-12, with the
+# version's files alone, for `check`: each end checks each message against
+# its version before it reads it, and weir's generated Rust holds no length
+# and no pattern
+# (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+jsonschema.workspace = true
 
 [dev-dependencies]
 # weir's reader and check, which hold the schema to weir's store form and
 # the committed Rust to what weir's generator writes from it, so the gate
 # needs no `weir` binary and no Node.
 weir-schema.workspace = true
-# Holds each example, and each instance the tests make, to its message's
-# JSON Schema of draft 2020-12, with the version's files alone.
-jsonschema.workspace = true
 
 [lib]
 doctest = false
