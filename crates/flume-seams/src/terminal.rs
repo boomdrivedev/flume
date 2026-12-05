@@ -270,6 +270,10 @@ pub const NO_NAMED_AGENTS: &str = "the terminal holds no agent a name finds";
 /// (222).
 pub const NO_RELAY: &str = "the terminal offers no relay";
 
+/// What the seam's default `run` answers: the terminal runs no command
+/// (223).
+pub const NO_RUN: &str = "the terminal runs no command";
+
 /// A key flume names, as a person's input gives it to a relay (222): a
 /// key by flume's own name, never a terminal's, so no caller names a
 /// multiplexer's keys and a profile maps it to its terminal's own
@@ -519,6 +523,31 @@ pub trait Terminal: Send + Sync {
         session: Option<&str>,
     ) -> Opened;
 
+    /// A command stage's run: `command`'s program run in the place under
+    /// `identity`, where `at` says, as a program of a pane or a block and
+    /// never as an agent of the terminal, no agent kind checked; refused
+    /// where a live run or agent carries that identity already. `state`,
+    /// `screen`, `close` and `tidy` reach a run by its identity as they
+    /// reach an agent, and a run reads stopped once its program no longer
+    /// runs. What the terminal keeps of the run it keeps in the place's
+    /// own `folder` (98, 223;
+    /// a-command-stage-runs-one-declared-command-in-place-of-an-agent).
+    /// The default refuses with `NO_RUN`, so a profile runs a command only
+    /// by building it.
+    fn run(
+        &self,
+        _place: &crate::PlaceRef,
+        _folder: &str,
+        _command: &crate::AgentCommand,
+        _identity: &crate::Identity,
+        _at: &OpenIn,
+        _session: Option<&str>,
+    ) -> Opened {
+        Opened::Refused {
+            reason: NO_RUN.into(),
+        }
+    }
+
     /// `text` delivered as input the agent receives, any text it holds
     /// typed cleared first, so no answer leaves text typed (95).
     fn send(&self, agent: &crate::Identity, text: &str) -> Sent;
@@ -690,8 +719,11 @@ mod tests {
     }
 
     /// A terminal of the test's own that builds every operation of the
-    /// seam but relay.
-    struct NoRelay;
+    /// seam but relay and run, and counts its opens.
+    #[derive(Default)]
+    struct NoRelay {
+        opened: std::sync::atomic::AtomicUsize,
+    }
 
     impl Terminal for NoRelay {
         fn open(
@@ -703,6 +735,8 @@ mod tests {
             _: &OpenIn,
             _: Option<&str>,
         ) -> Opened {
+            self.opened
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Opened::Opened {
                 carried: false,
                 printed: None,
@@ -775,10 +809,56 @@ mod tests {
             start: 1,
             resume: 0,
         };
-        match NoRelay.relay(&agent) {
+        match NoRelay::default().relay(&agent) {
             Err(refused) => assert_eq!(refused, "the terminal offers no relay"),
             Ok(_) => panic!("a terminal that builds no relay relayed"),
         }
         assert_eq!(NO_RELAY, "the terminal offers no relay");
+    }
+
+    /// The seam-contracts scenario "A terminal that keeps the seam's
+    /// default" (223).
+    #[test]
+    fn a_terminal_that_keeps_the_seams_default_runs_no_command() {
+        let terminal = NoRelay::default();
+        let place = crate::PlaceRef {
+            repository: "/r".into(),
+            location: "/r/places/update--one".into(),
+            branch: "update/one".into(),
+            base: "main".into(),
+            drive: crate::local_drive(),
+        };
+        let run = crate::Identity {
+            repository: "r1".into(),
+            place: "update--one".into(),
+            stage: "main.move#1/1".into(),
+            start: 1,
+            resume: 0,
+        };
+        let command = crate::AgentCommand {
+            program: "/bin/sh".into(),
+            args: vec!["/r/places/update--one/.flume/ran/run".into()],
+            ..crate::AgentCommand::default()
+        };
+        let ran = terminal.run(
+            &place,
+            "/r/places/update--one/.flume",
+            &command,
+            &run,
+            &OpenIn::Own,
+            None,
+        );
+        assert_eq!(
+            ran,
+            Opened::Refused {
+                reason: "the terminal runs no command".into()
+            }
+        );
+        assert_eq!(NO_RUN, "the terminal runs no command");
+        assert_eq!(
+            terminal.opened.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "nothing is opened"
+        );
     }
 }
