@@ -240,26 +240,34 @@ impl Attach<'_> {
         let attachment = cloud
             .attach(&words, self.address, self.code, &key, self.machine)
             .map_err(|error| call_words(&error))?;
-        self.keep(attachment, &key, &held, store)
+        self.keep(account, &path, attachment, &key, &held, store)
     }
 
-    /// Keeps what the cloud attached: `key` under the name of the
-    /// account's `host.toml`, where it is not the key kept there, and then
-    /// the file, with the cloud's origin of the address given and the tools'
-    /// own keys of that account's earlier file, whatever origin that file
-    /// named, so the host follows its cloud to a new address. Where the
-    /// file cannot be written, the key that the file names is put back.
+    /// Keeps what the cloud attached to the code's account `account`, whose
+    /// `host.toml` is at `path`: nothing where the cloud attached the host
+    /// to another account, since `key` was chosen for the code's; else `key`
+    /// under the name of the file, where it is not the key kept there, and
+    /// then the file, with the cloud's origin of the address given and the
+    /// tools' own keys of that account's earlier file, whatever origin that
+    /// file named, so the host follows its cloud to a new address. Where
+    /// the file cannot be written, the key that the file names is put back.
     fn keep(
         &self,
+        account: &str,
+        path: &Path,
         mut attachment: Attachment,
         key: &HostKey,
         held: &[Held],
         store: &dyn KeyStore,
     ) -> Result<Answer, String> {
-        let path = account_file(self.accounts, &attachment.account_id)
-            .map_err(|why| self.unwritten(&attachment, &self.accounts.display(), &why))?;
+        if attachment.account_id != account {
+            return Err(format!(
+                "the host {} is attached to the account {} at {}, and the code named the account {account}: its key was not kept and no host.toml was written",
+                attachment.host_id, attachment.account_id, attachment.cloud_origin
+            ));
+        }
         let earlier = held.iter().find(|held| held.path == path);
-        let name = KeyName::of(&path).map_err(|error| self.unkept(&attachment, &error))?;
+        let name = KeyName::of(path).map_err(|error| self.unkept(&attachment, &error))?;
         let before = store
             .read(&name)
             .map_err(|error| self.unkept(&attachment, &error))?;
@@ -270,7 +278,7 @@ impl Attach<'_> {
             match store.read(&name) {
                 Ok(Some(read)) if &read == key => {}
                 Ok(_) => {
-                    let error = KeyError::NotGivenBack(path.clone());
+                    let error = KeyError::NotGivenBack(path.to_path_buf());
                     return Err(self.unkept(&attachment, &error));
                 }
                 Err(error) => return Err(self.unkept(&attachment, &error)),
@@ -283,7 +291,7 @@ impl Attach<'_> {
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
             .map_err(|error| said(&error))
-            .and_then(|()| write_attachment(&path, &attachment).map_err(|error| said(&error)));
+            .and_then(|()| write_attachment(path, &attachment).map_err(|error| said(&error)));
         if let Err(error) = written {
             let mut why = error;
             if let Some(before) = before.filter(|before| before != key) {
@@ -1531,6 +1539,30 @@ pub(crate) mod tests {
         );
         assert!(words.contains("its key was not kept"), "{words}");
         assert_eq!(answer.exit(), 1);
+        assert!(host.files().is_empty());
+    }
+
+    /// host-attachment's "An answer of another account": nothing is kept
+    /// of an attach the cloud gave another account than the code's.
+    #[test]
+    fn refused_an_answer_of_another_account() {
+        let host = host("answer-account");
+        let store = Memory::default();
+        let cloud = fake(ACCT_2);
+        let answer = host.attach_as(&code_of("acct-1"), "studio", false, &cloud, &store);
+        let words = refusal(&answer);
+        assert!(
+            words.contains("is attached to the account acct-2"),
+            "{words}"
+        );
+        assert!(
+            words.contains("the code named the account acct-1"),
+            "{words}"
+        );
+        assert!(words.contains("no host.toml was written"), "{words}");
+        assert_eq!(answer.exit(), 1);
+        assert_eq!(cloud.calls.borrow().len(), 1);
+        assert!(store.kept().is_empty());
         assert!(host.files().is_empty());
     }
 
