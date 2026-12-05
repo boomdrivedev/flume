@@ -146,6 +146,10 @@ pub const SOURCES: &str = "/home/user/.config/flume/sources";
 /// The fake host's lock of kinds (155, C.7).
 pub const HOST_LOCK: &str = "/home/user/.config/flume/flume.lock";
 
+/// flume's launcher as the fake host names it, its own executable by its
+/// absolute path (223).
+pub const LAUNCHER: &str = "/host/bin/flume";
+
 /// The file that declares the source `name` on the fake host (191, C.7).
 pub fn source_file(name: &str) -> String {
     format!("{SOURCES}/{name}.toml")
@@ -615,6 +619,11 @@ impl Host for FakeHost {
 
     fn command(&self) -> String {
         format!("command-{}", lock(&self.state).command)
+    }
+
+    /// A fixed launcher, as a scenario reads it in a run's script.
+    fn launcher(&self) -> String {
+        LAUNCHER.into()
     }
 
     fn alive(&self, command: &str) -> bool {

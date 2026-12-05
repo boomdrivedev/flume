@@ -375,6 +375,28 @@ impl Store for StateDir {
         written.map_err(|error| format!("{path} could not be written: {error}"))
     }
 
+    /// The text of a file under the place's folder, none where it is
+    /// absent, is no text, or lies outside the folder: a path through
+    /// `..`, or one a link leads out of, reads none (223).
+    fn read_file(&self, place: &PlaceId, path: &str) -> Option<String> {
+        let folder = self.folder_path(place);
+        let file = Path::new(path);
+        let under = file.starts_with(&folder)
+            && file != folder
+            && !file
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir));
+        if !under {
+            return None;
+        }
+        let real = fs::canonicalize(file).ok()?;
+        let real_folder = fs::canonicalize(&folder).ok()?;
+        if !real.starts_with(&real_folder) {
+            return None;
+        }
+        fs::read_to_string(real).ok()
+    }
+
     fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
         read_json(&self.host_path(key).0)
     }

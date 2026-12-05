@@ -97,7 +97,52 @@ pub fn scenarios<H: StoreHarness>() -> Vec<Scenario<H>> {
             cites: &["43", "75", "102", "103", "104"],
             run: the_pack_over_the_store::<H>,
         },
+        Scenario {
+            name: "store: a file of a place's folder is read back as written, and a path the folder does not hold or one outside it reads none",
+            cites: &["62", "223"],
+            run: a_file_read_back::<H>,
+        },
     ]
+}
+
+fn a_file_read_back<H: StoreHarness>(harness: &H) -> Outcome {
+    let (id, held) = place(harness, "ran");
+    written(harness.seam().write(&id, None, Some(&held)))?;
+    let folder = harness.seam().folder(&id);
+    let exit = format!("{folder}/ran/one/exit.json");
+    let text = "{\"exit\": 2}\n";
+    harness.seam().write_file(&id, &exit, text)?;
+    ensure_eq!(
+        harness.seam().read_file(&id, &exit),
+        Some(text.to_string()),
+        "the file read back"
+    );
+    ensure_eq!(
+        harness.another().read_file(&id, &exit),
+        Some(text.to_string()),
+        "another process's read"
+    );
+    ensure_eq!(
+        harness
+            .seam()
+            .read_file(&id, &format!("{folder}/ran/one/launched.json")),
+        None,
+        "a path the folder does not hold"
+    );
+    let outside = format!("{}/outside.json", harness.repository());
+    ensure_eq!(
+        harness.seam().read_file(&id, &outside),
+        None,
+        "a path outside the folder"
+    );
+    ensure_eq!(
+        harness
+            .seam()
+            .read_file(&id, &format!("{folder}/ran/../../outside.json")),
+        None,
+        "a path through .. out of the folder"
+    );
+    Ok(())
 }
 
 fn write_then_read<H: StoreHarness>(harness: &H) -> Outcome {

@@ -3649,3 +3649,30 @@ fn the_fake_host_scripts_its_attached_drives() {
     host.set_attached_drives(&[]);
     assert!(host.attached_drives().is_empty());
 }
+
+#[test]
+fn the_fake_store_reads_back_a_file_put_under_a_folder() {
+    // The seam-fakes spec's "A file put by a scenario": a file put under a
+    // place's folder, as a run's script would write it, reads back whole,
+    // and a path nothing was put at reads none (223).
+    let store = FakeStore::default();
+    let place = PlaceId::new("/r/places/update--one");
+    let folder = store.folder(&place);
+    let exit = format!("{folder}/ran/r1~update--one~main.move#1/1~1/exit.json");
+    store.put_file(&place, &exit, "{\"exit\": 0}\n");
+    assert_eq!(
+        store.read_file(&place, &exit).as_deref(),
+        Some("{\"exit\": 0}\n")
+    );
+    let launched = format!("{folder}/ran/r1~update--one~main.move#1/1~1/launched.json");
+    assert_eq!(store.read_file(&place, &launched), None);
+    assert_eq!(
+        store.read_file(&PlaceId::new("/r/places/fix--two"), &exit),
+        None,
+        "another place's folder holds nothing at the path"
+    );
+    assert!(store
+        .log
+        .calls()
+        .contains(&format!("read_file {place} {exit}")));
+}
