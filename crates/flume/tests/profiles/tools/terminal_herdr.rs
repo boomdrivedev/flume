@@ -231,7 +231,14 @@ struct TestServer {
     stood: Option<Stood>,
     /// The server's `SHELL`.
     shell: PathBuf,
+    /// The herdr configuration the server reads, where not its home's.
+    config: Option<PathBuf>,
 }
+
+/// What the set's herdr configuration holds of a pane's shell on every
+/// host: herdr's login mode, in which a pane runs the program its own
+/// `SHELL` names, flume's pane shell, and not the server's `SHELL`.
+const SET_HERDR_CONFIG: &str = "[terminal]\nshell_mode = \"login\"\n";
 
 /// A server's login shell, and the text of the system startup files its
 /// panes run under, given the server's scratch.
@@ -263,10 +270,12 @@ impl TestServer {
     }
 
     /// A server whose `SHELL` is the login shell `shell`, as a host's
-    /// server started with the host user's environment has, its panes
-    /// under system startup files of the test's own, the scratch's
-    /// `startup`, whose text `startup` gives; none where this host cannot
-    /// stand them.
+    /// server started with the host user's environment has, under the
+    /// herdr configuration the set writes on every host, its panes'
+    /// shells started in herdr's login mode, so a pane runs the program
+    /// its own `SHELL` names; it and its panes under system startup files
+    /// of the test's own, the scratch's `startup`, whose text `startup`
+    /// gives; none where this host cannot stand them.
     fn under_system_startup(
         label: &str,
         shell: &Path,
@@ -344,13 +353,15 @@ impl TestServer {
         } else {
             (scratch.path("s"), None)
         };
-        let (stood, shell) = match under {
+        let (stood, shell, config) = match under {
             Some((shell, text)) => {
                 let file = scratch.path("startup");
                 fs::write(&file, text(&scratch)).expect("the system's startup file");
-                (Some(Stood::new(&file)?), shell.to_path_buf())
+                let config = scratch.path("herdr-config.toml");
+                fs::write(&config, SET_HERDR_CONFIG).expect("herdr's configuration");
+                (Some(Stood::new(&file)?), shell.to_path_buf(), Some(config))
             }
-            None => (None, scratch.path("bin/shell")),
+            None => (None, scratch.path("bin/shell"), None),
         };
         let mut server = TestServer {
             scratch,
@@ -359,6 +370,7 @@ impl TestServer {
             child: None,
             stood,
             shell,
+            config,
         };
         server.run();
         // The operator's own workspace holds the focus, as on a host
@@ -380,9 +392,11 @@ impl TestServer {
             Some(stood) => stood.command(&program),
             None => Command::new(&program),
         };
+        command.arg("server").env_clear();
+        if let Some(config) = &self.config {
+            command.env("HERDR_CONFIG_PATH", config);
+        }
         let child = command
-            .arg("server")
-            .env_clear()
             .env("PATH", path)
             .env("HOME", self.scratch.path("home"))
             .env("SHELL", &self.shell)
@@ -1580,9 +1594,11 @@ fn system_startup_files_that_set_the_environment_again_leave_the_program_the_acc
     // `PATH` and set the account's variable again, as NixOS's
     // `/etc/zshenv` sets `PATH` again. herdr's server runs with the
     // login shell as its `SHELL`, as a host's server started with the
-    // host user's environment does, and it and its panes run under those
-    // files. For each login shell, the agent starts the program the
-    // account names, with the account's variable.
+    // host user's environment does, under the herdr configuration the
+    // set writes on every host, `shell_mode = "login"`, so a pane runs
+    // flume's pane shell, the program its own `SHELL` names. It and its
+    // panes run under those files. For each login shell, the agent
+    // starts the program the account names, with the account's variable.
     let shells: Vec<PathBuf> = system_startup::shells("zsh")
         .into_iter()
         .chain(system_startup::shells("bash"))
