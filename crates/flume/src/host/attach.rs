@@ -1386,7 +1386,39 @@ pub(crate) mod tests {
         assert_eq!(host.text("acct-1"), text);
     }
 
+    /// host-attachment's "The kept key refused": the cloud's refusal is the
+    /// answer, and no key made new takes the kept key's place.
+    #[test]
+    fn key_kept_where_the_cloud_refuses_it() {
+        let host = host("key-kept-refused");
+        let store = Memory::default();
+        host.attach(&fake(ACCT_1), &store);
+        let key = store.kept_at(&host.file("acct-1"));
+        let text = host.text("acct-1");
+        let cloud = fake(ANOTHER_ACCOUNT);
+        let answer = host.attach(&cloud, &store);
+        let words = refusal(&answer);
+        assert!(
+            words.contains("This host's key is another account's host's"),
+            "{words}"
+        );
+        let calls = cloud.calls.borrow();
+        let [called] = &calls[..] else {
+            panic!("one call, not {calls:?}");
+        };
+        assert_eq!(called.code, code_of("acct-1"));
+        assert_eq!(Some(called.key.clone()), key);
+        assert_eq!(store.kept_at(&host.file("acct-1")), key);
+        assert_eq!(store.kept().len(), 1);
+        assert_eq!(host.text("acct-1"), text);
+    }
+
     // The refusals.
+
+    const ANOTHER_ACCOUNT: Told = Told::Refuse(
+        "another-account",
+        "This host's key is another account's host's: attach with a new key.",
+    );
 
     const LAPSED: Told = Told::Refuse("lapsed", "The attach code has lapsed: take a new one.");
 
