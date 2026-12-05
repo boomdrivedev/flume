@@ -3676,3 +3676,61 @@ fn the_fake_store_reads_back_a_file_put_under_a_folder() {
         .calls()
         .contains(&format!("read_file {place} {exit}")));
 }
+
+#[test]
+fn the_fake_terminal_keeps_a_run_and_scripts_its_state() {
+    // The seam-fakes spec's "A run kept and scripted": a run is taken as
+    // an open is, logged `run` with no `open`, its command kept whole; a
+    // second run under its identity is refused while it is live; its
+    // state reads as scripted, and it closes (223).
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host.clone());
+    let place = place_ref();
+    let run = identity("main.move#1/1", 1);
+    let command = AgentCommand {
+        program: "/bin/sh".into(),
+        args: vec!["/host/state/flume/r%places%update--one/ran/run".into()],
+        env: BTreeMap::from([
+            ("FLUME_AGENT".into(), run.to_string()),
+            ("FLUME_SECRET".into(), "secret-1".into()),
+        ]),
+        ..AgentCommand::default()
+    };
+    let folder = "/host/state/flume/r%places%update--one";
+    assert!(matches!(
+        terminal.run(&place, folder, &command, &run, &OpenIn::Own, None),
+        Opened::Opened { .. }
+    ));
+    assert_eq!(terminal.ran(&run), Some(command.clone()));
+    assert_eq!(terminal.state(&run), AgentState::Working);
+    let again = terminal.run(&place, folder, &command, &run, &OpenIn::Own, None);
+    assert!(
+        matches!(&again, Opened::Refused { reason } if reason.contains(&run.to_string())),
+        "{again:?}"
+    );
+    terminal.set_state(&run, AgentState::Stopped);
+    assert_eq!(terminal.state(&run), AgentState::Stopped);
+    assert_eq!(terminal.close(&run), Closed::Closed);
+    let calls = terminal.log.calls();
+    let runs = calls
+        .iter()
+        .filter(|call| call.starts_with(&format!("run {run} ")))
+        .count();
+    assert_eq!(runs, 2, "{calls:?}");
+    assert!(
+        !calls.iter().any(|call| call.starts_with("open ")),
+        "{calls:?}"
+    );
+
+    // An agent opened is no run.
+    let agent = identity("code", 1);
+    terminal.open(
+        &place,
+        folder,
+        &AgentCommand::default(),
+        &agent,
+        &OpenIn::Own,
+        None,
+    );
+    assert_eq!(terminal.ran(&agent), None);
+}
