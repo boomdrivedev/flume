@@ -630,7 +630,7 @@ fn the_fix_starts_with_the_failure(_: &()) -> Outcome {
 
 /// The path of `file` in the run's folder of `main.move`'s start `start`
 /// at its entry `entry` in update@1's place `name`.
-fn ran_file(world: &World, name: &str, entry: u32, start: u32, file: &str) -> String {
+pub fn ran_file(world: &World, name: &str, entry: u32, start: u32, file: &str) -> String {
     let id = World::id("update", name);
     let identity = World::identity("update", name, &format!("main.move#{entry}/1"), start);
     format!(
@@ -642,7 +642,7 @@ fn ran_file(world: &World, name: &str, entry: u32, start: u32, file: &str) -> St
 /// The launcher's word for `main.move`'s start `start` at entry `entry`,
 /// put in the run's folder as the launcher writes it: matched, or
 /// `FLUME_STAGE` differed.
-fn launcher_says(world: &World, name: &str, entry: u32, start: u32, matched: bool) {
+pub fn launcher_says(world: &World, name: &str, entry: u32, start: u32, matched: bool) {
     let word = if matched {
         r#"{"at":1,"matched":true}"#
     } else {
@@ -657,7 +657,7 @@ fn launcher_says(world: &World, name: &str, entry: u32, start: u32, matched: boo
 
 /// The exit `code` of `main.move`'s start `start` at entry `entry`, put in
 /// the run's folder as `flume ack exited` writes it.
-fn exits(world: &World, name: &str, entry: u32, start: u32, code: i32) {
+pub fn exits(world: &World, name: &str, entry: u32, start: u32, code: i32) {
     world.store.put_file(
         &World::id("update", name),
         &ran_file(world, name, entry, start, flume_core::command::EXIT),
@@ -667,7 +667,7 @@ fn exits(world: &World, name: &str, entry: u32, start: u32, code: i32) {
 
 /// update@1's place `name`, launched, its move's launcher's word standing
 /// and its run read begun.
-fn begun_move(world: &World, name: &str) -> Result<PlaceId, String> {
+pub fn begun_move(world: &World, name: &str) -> Result<PlaceId, String> {
     let id = launched_update(world, name)?;
     launcher_says(world, name, 1, 1, true);
     world.settle(&id);
@@ -1060,7 +1060,7 @@ fn one_run_no_agent(_: &()) -> Outcome {
 }
 
 /// The session `main.move#<entry>/1` of update@1's place `name`.
-fn the_move(world: &World, name: &str, entry: u32) -> Result<StageHeld, String> {
+pub fn the_move(world: &World, name: &str, entry: u32) -> Result<StageHeld, String> {
     let held = world
         .held(&World::id("update", name))
         .ok_or("the place holds no state")?;
@@ -1072,7 +1072,7 @@ fn the_move(world: &World, name: &str, entry: u32) -> Result<StageHeld, String> 
 }
 
 /// update@1 launched as `name` with `PARAMS`.
-fn launched_update(world: &World, name: &str) -> Result<PlaceId, String> {
+pub fn launched_update(world: &World, name: &str) -> Result<PlaceId, String> {
     world.kinds.set_kinds(REPOSITORY, vec![update()]);
     launched(&world.engine.launch(&update_launch(name, Some(PARAMS))))?;
     Ok(World::id("update", name))

@@ -119,7 +119,7 @@
   - `stop` ends a working command's run with no force.
 
   The engine scenarios hold "A retry with words, then without" and "A stop and a retry". Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 7.4 The drive store's agreement scenarios in `engine::drive_store` gain one place whose command stage fails, and then one whose retried run delivers. In each, status and the store give the same runs and ends. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_drive_store_agrees_with_status`.
+- [x] 7.4 The drive store's agreement scenarios in `engine::drive_store` gain one place whose command stage fails, and then one whose retried run delivers. In each, status and the store give the same runs and ends. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_drive_store_agrees_with_status`.
 
 ## 8. The clause list and the site
 
