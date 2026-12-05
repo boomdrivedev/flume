@@ -1257,6 +1257,20 @@ fn the_documents_form_holds_no_launch_or_end() {
     }
 }
 
+/// A document gives the token its place's launch took, as kept and read
+/// back, and none where its place holds none (43, C.7; weir 101).
+#[test]
+fn a_document_gives_the_token_its_place_holds() {
+    let mut state = held();
+    state.place.token = Some("0a1b2c3d".into());
+    let read = read_document(document_json(&state)).expect("the document reads");
+    assert_eq!(read.token(), Some("0a1b2c3d"));
+
+    state.place.token = None;
+    let read = read_document(document_json(&state)).expect("the document reads");
+    assert_eq!(read.token(), None);
+}
+
 #[test]
 fn the_documents_form_holds_no_run_or_its_end() {
     // The code stage stopped short in its first start and delivered in

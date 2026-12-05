@@ -724,33 +724,37 @@ impl Engine {
 
     /// Lets go of every done delivery whose place has no document on the
     /// host, as after a removal whose let-go did not land (62; weir 107).
-    /// A place's document is gone only where two reads of every place,
-    /// the second begun once the first ended, both lack it: a tidy writes
-    /// the document it keeps before it removes the place's own, so a read
-    /// that listed the documents before the one kept was written and read
-    /// the place's own once it was removed lacks the place, and the read
-    /// after it holds the one kept. So no delivery of a place whose
-    /// document stands is let go of, and status never falls back to
-    /// reading one of its ends owed again (43, 62; weir 107, I9).
+    /// It reads the documents as the store seam keeps them, each by the
+    /// token its place holds, and never through their join with flume's
+    /// store: a document stands while it is kept, whether or not the store
+    /// of its drive can be read or holds its place. A done delivery is a
+    /// standing place's where its key's second segment, split at `/`, is
+    /// the token of a standing document. A place's document is gone only
+    /// where two reads of every document, the second begun once the first
+    /// ended, both lack its token: a tidy writes the document it keeps
+    /// before it removes the place's own, so a read that listed the
+    /// documents before the one kept was written and read the place's own
+    /// once it was removed lacks the place, and the read after it holds
+    /// the one kept. So no delivery of a place whose document stands is
+    /// let go of, no restart of flume host records or notices a confirmed
+    /// end again, and status never falls back to reading one of its ends
+    /// owed again (43, 62, 77; weir 107, I9;
+    /// a-read-document-gives-no-fact-of-flumes-store-before-its-join).
     pub(crate) fn let_go_of_the_gone(&self) {
         let standing = || -> Vec<String> {
-            self.store
+            self.profile
                 .read_every()
                 .into_iter()
-                .filter_map(|read| {
-                    let place = read.state.place;
-                    Some(format!("{}/{}/", place.short(), place.token?))
-                })
+                .filter_map(|read| read.document.token().map(str::to_string))
                 .collect()
         };
         let first = standing();
         let mut second: Option<Vec<String>> = None;
         self.let_go_where(
             |key| {
-                let stands = |prefixes: &[String]| {
-                    prefixes
-                        .iter()
-                        .any(|prefix| key.starts_with(prefix.as_str()))
+                let token = key.split('/').nth(1);
+                let stands = |tokens: &[String]| {
+                    token.is_some_and(|token| tokens.iter().any(|held| held == token))
                 };
                 !stands(&first) && !stands(second.get_or_insert_with(standing))
             },
@@ -1027,6 +1031,81 @@ mod tests {
                 "let go of the delivery {KEY}, confirmed by ops: no document of its place stands"
             )]
         );
+    }
+
+    #[test]
+    fn a_done_delivery_of_a_place_whose_drive_store_cannot_be_read_is_kept() {
+        // 43, 62; weir 107, I9: a host's let-go of the gone, while the
+        // store of the place's drive cannot be read, reads the place's
+        // document as kept and lets go of nothing of it; once the document
+        // is removed, it lets go, and its log says so.
+        let (engine, store, drive, host) = engine();
+        let own = PlaceId::new("/r/places/fix--one");
+        let held = crate::tests::seeded(
+            &drive,
+            document(
+                &own.0,
+                Phase::Over {
+                    over: Over::Done,
+                    kept: None,
+                },
+            ),
+        );
+        store.put(&own, held);
+        done(&*store, &host);
+        drive.unreadable(Some("the drive's store is shut"));
+        engine.let_go_of_the_gone();
+        engine.let_go_of_the_gone();
+        assert!(
+            holds_the_delivery(&*store),
+            "the delivery of a place whose document stands was let go of"
+        );
+        assert!(let_go_lines(&host).is_empty());
+        let version = store.read(&own).unwrap().version;
+        store.write(&own, Some(version), None);
+        engine.let_go_of_the_gone();
+        assert!(
+            !holds_the_delivery(&*store),
+            "the gone place's delivery kept"
+        );
+        assert_eq!(
+            let_go_lines(&host),
+            vec![format!(
+                "let go of the delivery {KEY}, confirmed by ops: no document of its place stands"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_done_delivery_of_a_place_the_drive_store_holds_no_launch_of_is_kept() {
+        // 43, 62; weir 107, I9: a host's let-go of the gone, while the
+        // store of the place's drive can be read and holds no launch of
+        // the place its document's trace names, reads the document as kept
+        // and lets go of nothing of it.
+        let (engine, store, drive, host) = engine();
+        let own = PlaceId::new("/r/places/fix--one");
+        let mut held = document(
+            &own.0,
+            Phase::Over {
+                over: Over::Done,
+                kept: None,
+            },
+        );
+        held.trace = Some(flume_seams::TraceHeld {
+            trace: "0af7651916cd43dd8448eb211c80319c".into(),
+            span: "b7ad6b7169203331".into(),
+            from: 1_000_000,
+            ended: None,
+        });
+        store.put(&own, held);
+        done(&*store, &host);
+        assert_eq!(flume_seams::DriveStore::places(&*drive), Ok(vec![]));
+        engine.let_go_of_the_gone();
+        assert!(
+            holds_the_delivery(&*store),
+            "the delivery of a place whose document stands was let go of"
+        );
+        assert!(let_go_lines(&host).is_empty());
     }
 
     #[test]
