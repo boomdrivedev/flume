@@ -124,7 +124,7 @@
 ## 8. The clause list and the site
 
 - [x] 8.1 `crates/flume-conformance/src/clauses.rs` lists 223, 224 and S130 as built. `COMMAND_STAGES` and its entries leave `unbuilt`, and the test `the_clauses_listed` holds the counts. This holds `clause-coverage`'s "The clauses listed" and "The suite as this change leaves it". Check: `devenv shell -- cargo test -p flume-conformance --lib clauses::tests::the_clauses_listed` and `sluice exec <base> -- moon run conformance:coverage`.
-- [ ] 8.2 The kinds guide, `site/src/content/docs/guides/kinds.mdx`, gains a section on command stages, with update@1's declaration:
+- [x] 8.2 The kinds guide, `site/src/content/docs/guides/kinds.mdx`, gains a section on command stages, with update@1's declaration:
   - the template `command` and its `params`;
   - `{{params}}` and `--params-file`;
   - how a run starts with no room and no account, in the stream's terminal, under flume's launcher;
