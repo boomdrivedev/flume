@@ -14,8 +14,8 @@
 //! forms no address and signs nothing of its own
 //! (a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach,
 //! weir-attach-forms-the-address-of-each-socket-at-the-clouds-origin). Each
-//! frame is text holding one message of version 1 of the socket's schema,
-//! `v1.Capacity`
+//! frame is text holding one message of a version of the socket's schema
+//! that flume host speaks, `v1.Capacity` or `v2.Repositories`
 //! (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema,
 //! flume-hosts-socket-schema-is-a-crate-of-its-own). The capacity goes
 //! first on each connection, and again only when it changes, under a new
@@ -31,6 +31,23 @@
 //! (a-tool-says-one-line-when-the-cloud-goes-and-one-when-it-returns,
 //! each-line-of-flume-host-about-the-cloud-starts-with-its-utc-time).
 //!
+//! Each frame the cloud sends is checked against its version before it is
+//! read (each-stores-schema-is-closed-json-schema-one-folder-per-version),
+//! and flume host takes one message of it, `v2.Drives`, the account's
+//! drives whole: it keeps them in the account's `host.toml`, where they
+//! differ from the file's, every other key as written, and leaves as it is
+//! a `host.toml` that a person wrote
+//! (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
+//! flume-host-attach-writes-only-host-toml). Any other frame is left unread
+//! and said in one line, and the socket stays open. Once the cloud has
+//! sent a `v2.Drives` on a connection, and only then, the connection sends
+//! each drive that the account's `host.toml` names the repositories a
+//! client gave it ([`super::repositories`]), when it reads the drives and
+//! again for each drive whose repositories differ from those it last sent
+//! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive,
+//! each-tool-offers-only-schema-versions-the-cloud-speaks). So a cloud that
+//! speaks version 1 alone reads `v1.Capacity` alone.
+//!
 //! Its tasks are weir-resident's, its waits tokio's, and the core's calls
 //! run through [`Tasks::core`]
 //! (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate,
@@ -39,14 +56,16 @@
 //! capacity alone (code-outside-a-profile-names-no-tool).
 
 use super::attach::{account_files, Accounts};
+use super::repositories::{Held, Repositories};
 use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
 use flume_core::HostCapacity;
-use flume_host_socket::v1;
+use flume_host_socket::{v1, v2};
 use futures::{SinkExt as _, StreamExt as _};
 use livestore_schema::Event as _;
-use std::collections::BTreeMap;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -60,7 +79,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
-use weir_attach::{KeyStore, Words};
+use weir_attach::{AttachmentError, KeyStore, Words};
 use weir_bounded::TRY_FOR;
 use weir_resident::tasks::{Clock, Tasks};
 
@@ -150,10 +169,10 @@ pub fn carried(capacity: &HostCapacity) -> Carried {
 
 /// One frame of the socket: its id, the message's full name and its args.
 #[derive(serde::Serialize)]
-struct Frame<'a> {
+struct Frame<'a, T> {
     id: &'a str,
     name: &'a str,
-    args: &'a v1::Capacity,
+    args: &'a T,
 }
 
 /// The frame `{"id", "name": "v1.Capacity", "args"}` of `capacity` under
@@ -165,6 +184,182 @@ pub fn frame(id: &str, capacity: &v1::Capacity) -> String {
         args: capacity,
     })
     .unwrap_or_else(|error| unreachable!("a capacity always writes as JSON: {error}"))
+}
+
+/// The frame `{"id", "name": "v2.Repositories", "args"}` of the drive
+/// `drive` and its repositories `repositories` under the id `id`, as its
+/// JSON.
+pub fn repositories_frame(id: &str, drive: &str, repositories: &[String]) -> String {
+    let args = v2::Repositories {
+        drive: v2::DriveId(drive.to_string()),
+        repositories: repositories
+            .iter()
+            .map(|name| v2::Repository(name.clone()))
+            .collect(),
+    };
+    serde_json::to_string(&Frame {
+        id,
+        name: v2::Repositories::NAME,
+        args: &args,
+    })
+    .unwrap_or_else(|error| unreachable!("repositories always write as JSON: {error}"))
+}
+
+/// The account's drives that a frame of the cloud's gives, where flume host
+/// takes it: text holding one JSON object with exactly `id`, `name` and
+/// `args`, its id a string of 1 to 128 characters, its name `v2.Drives`,
+/// and its args passing version 2's `Drives.schema.json`. Else the words of
+/// the check it failed, which hold none of the frame's text but its
+/// message's name.
+pub fn drives_of(text: &str) -> Result<Vec<weir_attach::Drive>, String> {
+    let value: Value =
+        serde_json::from_str(text).map_err(|_| "it is not one JSON object".to_string())?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| "it is not one JSON object".to_string())?;
+    let keys: BTreeSet<&str> = object.keys().map(String::as_str).collect();
+    if keys != BTreeSet::from(["args", "id", "name"]) {
+        return Err("its object does not hold exactly id, name and args".into());
+    }
+    if !object["id"]
+        .as_str()
+        .is_some_and(|id| (1..=128).contains(&id.chars().count()))
+    {
+        return Err("its id is no string of 1 to 128 characters".into());
+    }
+    let name = object["name"]
+        .as_str()
+        .ok_or_else(|| "its name is no string".to_string())?;
+    if name != v2::Drives::NAME {
+        return Err(format!(
+            "it names {name}, and flume host takes only {} from the cloud",
+            v2::Drives::NAME
+        ));
+    }
+    flume_host_socket::check(name, &object["args"])
+        .map_err(|refused| format!("its {name} fails its schema: {refused}"))?;
+    let drives: v2::Drives = serde_json::from_value(object["args"].clone())
+        .map_err(|error| format!("its {name} does not read: {error}"))?;
+    Ok(drives
+        .drives
+        .into_iter()
+        .map(|drive| weir_attach::Drive {
+            id: drive.id.0,
+            name: drive.name,
+        })
+        .collect())
+}
+
+/// What a `v2.Drives` left the account's `host.toml` naming.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    /// The id of each drive the file names, in its order.
+    pub drives: Vec<String>,
+    /// Whether a person wrote the file, which was left as it is though its
+    /// drives differ from the account's.
+    pub person_wrote: bool,
+}
+
+/// Keeps `drives`, the account's, in the `host.toml` at `path`: nothing
+/// written where the file's drives are alike in id, name and order, or
+/// where the file is a person's; else the file written by weir's
+/// attachment crate, its drives replaced and every other key as read
+/// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts). No
+/// file is no attachment, and nothing is written.
+pub fn keep_drives(path: &Path, drives: Vec<weir_attach::Drive>) -> Result<Kept, String> {
+    let ids = |drives: &[weir_attach::Drive]| -> Vec<String> {
+        drives.iter().map(|drive| drive.id.clone()).collect()
+    };
+    let Some(mut attachment) =
+        weir_attach::read_attachment(path).map_err(|error| error.to_string())?
+    else {
+        return Ok(Kept {
+            drives: vec![],
+            person_wrote: false,
+        });
+    };
+    if attachment.drives == drives {
+        return Ok(Kept {
+            drives: ids(&drives),
+            person_wrote: false,
+        });
+    }
+    let person = |attachment: &weir_attach::Attachment| Kept {
+        drives: ids(&attachment.drives),
+        person_wrote: true,
+    };
+    match weir_attach::can_write_attachment(path) {
+        Ok(()) => {}
+        Err(AttachmentError::NotTheAttachs { .. }) => return Ok(person(&attachment)),
+        Err(error) => return Err(error.to_string()),
+    }
+    let file = attachment.drives.clone();
+    attachment.drives = drives;
+    match weir_attach::write_attachment(path, &attachment) {
+        Ok(()) => Ok(Kept {
+            drives: ids(&attachment.drives),
+            person_wrote: false,
+        }),
+        Err(AttachmentError::NotTheAttachs { .. }) => {
+            attachment.drives = file;
+            Ok(person(&attachment))
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// What one connection has read of the cloud and sent of the
+/// repositories: whether the cloud sent a `v2.Drives` that flume host read,
+/// the drives of the account's `host.toml` after the last, each drive's
+/// repositories last sent, and the words it said once.
+#[derive(Debug, Default)]
+pub struct Reported {
+    spoke: bool,
+    drives: Vec<String>,
+    sent: BTreeMap<String, Vec<String>>,
+    said: BTreeSet<String>,
+}
+
+impl Reported {
+    /// A connection that has read nothing and sent nothing.
+    pub fn new() -> Reported {
+        Reported::default()
+    }
+
+    /// The cloud sent a `v2.Drives`, after which the account's `host.toml`
+    /// names `drives`.
+    pub fn spoke(&mut self, drives: Vec<String>) {
+        self.spoke = true;
+        self.drives = drives;
+    }
+
+    /// The frames due of `held`: none before the cloud sent a `v2.Drives`
+    /// or while nothing is held; else one `v2.Repositories` under a new id,
+    /// a random UUID of version 4, for each drive of the file, in its
+    /// order, whose repositories, those held or none, differ from those
+    /// last sent, each then taken as sent. Comparing only its own sends
+    /// keeps flume host from holding the cloud's registrations.
+    pub fn due(&mut self, held: Option<&Held>) -> Vec<String> {
+        let Some(held) = held.filter(|_| self.spoke) else {
+            return vec![];
+        };
+        let mut frames = vec![];
+        for drive in &self.drives {
+            let repositories = held.get(drive).cloned().unwrap_or_default();
+            if self.sent.get(drive) == Some(&repositories) {
+                continue;
+            }
+            let id = uuid::Uuid::new_v4().to_string();
+            frames.push(repositories_frame(&id, drive, &repositories));
+            self.sent.insert(drive.clone(), repositories);
+        }
+        frames
+    }
+
+    /// Whether `words` are said for the first time on this connection.
+    fn first(&mut self, words: &str) -> bool {
+        self.said.insert(words.to_string())
+    }
 }
 
 /// A capacity as each socket sends it: its id and its frame.
@@ -402,27 +597,107 @@ async fn finish(socket: &mut Socket) {
     .await;
 }
 
+/// What a connection reads and says with: the account's attachment, the
+/// tasks whose core's calls it writes `host.toml` through, its lines and
+/// their clock.
+struct Talk<'a> {
+    attached: &'a Attached,
+    tasks: &'a Tasks,
+    say: &'a Say,
+    clock: &'a Clock,
+}
+
+impl Talk<'_> {
+    /// Says `words` in a line, where `reported` has not said them on this
+    /// connection.
+    fn once(&self, reported: &mut Reported, words: &str) {
+        if reported.first(words) {
+            (self.say)(&line(self.clock, words));
+        }
+    }
+
+    /// Reads one frame of the cloud's: a `v2.Drives` kept in the account's
+    /// `host.toml` through the core's calls, after which `reported` names
+    /// the file's drives; any other frame left unread and said in one line.
+    async fn read(&self, reported: &mut Reported, frame: &Message) {
+        let account = &self.attached.account;
+        let drives = match frame {
+            Message::Text(text) => drives_of(text.as_str()),
+            _ => Err("it is not text".into()),
+        };
+        let drives = match drives {
+            Ok(drives) => drives,
+            Err(why) => {
+                (self.say)(&line(
+                    self.clock,
+                    &format!(
+                        "the cloud's frame on the socket of the account {account} is left unread: {why}"
+                    ),
+                ));
+                return;
+            }
+        };
+        let path = self.attached.host_toml.clone();
+        let kept = crate::resident::core(self.tasks, move || keep_drives(&path, drives))
+            .await
+            .and_then(|kept| kept);
+        match kept {
+            Ok(kept) => {
+                if kept.person_wrote {
+                    self.once(
+                        reported,
+                        &format!(
+                            "{} does not begin with the attach's line, so a person wrote it: flume host leaves it as it is and keeps none of the account {account}'s drives in it",
+                            self.attached.host_toml.display()
+                        ),
+                    );
+                }
+                reported.spoke(kept.drives);
+            }
+            Err(why) => self.once(
+                reported,
+                &format!("the drives of the account {account} are not kept: {why}"),
+            ),
+        }
+    }
+}
+
+/// Sends each frame of `frames` on `socket`, in order.
+async fn send_all(socket: &mut Socket, frames: Vec<String>) -> Result<(), String> {
+    for frame in frames {
+        send(socket, Message::text(frame)).await?;
+    }
+    Ok(())
+}
+
 /// One connection of the account's socket: the capacity the channel holds
-/// first, then again at each change of the channel, a ping every
-/// [`PING_EVERY`], until it drops, the cloud closes it, or `stop` is
-/// cancelled, when it sends a close with `1001` and waits no longer than
-/// [`TRY_FOR`] for the cloud's.
+/// first, then again at each change of the channel; each frame of the
+/// cloud's read, and once the cloud has sent a `v2.Drives`, the
+/// repositories due ([`Reported::due`]) after each `v2.Drives` and at each
+/// change of `repositories`; a ping every [`PING_EVERY`], until it drops,
+/// the cloud closes it, or `stop` is cancelled, when it sends a close with
+/// `1001` and waits no longer than [`TRY_FOR`] for the cloud's.
 async fn connection(
-    attached: &Attached,
+    talk: &Talk<'_>,
     socket: &mut Socket,
     capacity: &mut watch::Receiver<Option<Sent>>,
+    repositories: &mut watch::Receiver<Option<Held>>,
     stop: &tokio_util::sync::CancellationToken,
 ) -> Closed {
+    let attached = talk.attached;
     let first = capacity.borrow_and_update().clone();
     if let Some(sent) = first {
         if let Err(why) = send(socket, Message::text(sent.frame)).await {
             return Closed::Dropped(why);
         }
     }
+    let mut reported = Reported::new();
+    repositories.borrow_and_update();
     let mut pings = tokio::time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
     pings.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut awaiting: Option<Instant> = None;
     let mut following = true;
+    let mut reporting = true;
     loop {
         tokio::select! {
             biased;
@@ -458,7 +733,24 @@ async fn connection(
                         code => Closed::Dropped(format!("the cloud closed it with {code} ({reason})")),
                     };
                 }
+                Some(Ok(frame @ (Message::Text(_) | Message::Binary(_)))) => {
+                    awaiting = None;
+                    talk.read(&mut reported, &frame).await;
+                    let due = reported.due(repositories.borrow_and_update().as_ref());
+                    if let Err(why) = send_all(socket, due).await {
+                        return Closed::Dropped(why);
+                    }
+                }
                 Some(Ok(_)) => awaiting = None,
+            },
+            moved = repositories.changed(), if reporting => match moved {
+                Ok(()) => {
+                    let due = reported.due(repositories.borrow_and_update().as_ref());
+                    if let Err(why) = send_all(socket, due).await {
+                        return Closed::Dropped(why);
+                    }
+                }
+                Err(_) => reporting = false,
             },
             moved = capacity.changed(), if following => match moved {
                 Ok(()) => {
@@ -496,10 +788,14 @@ async fn connection(
 /// with `1000` stop it, each said in one line naming the account and why.
 /// One line says when the socket drops or its first open does not reach
 /// the cloud, and one when it opens again, none for each try between, each
-/// through `say` and starting with its time.
+/// through `say` and starting with its time. Each connection reads the
+/// cloud's frames, keeps its drives in the account's `host.toml` through
+/// the core's calls of `tasks`, and sends the repositories that
+/// `repositories` holds once the cloud has spoken version 2.
 pub async fn hold(
     attached: Attached,
     mut capacity: watch::Receiver<Option<Sent>>,
+    mut repositories: watch::Receiver<Option<Held>>,
     tasks: Tasks,
     say: Say,
 ) -> Ended {
@@ -530,7 +826,15 @@ pub async fn hold(
                 // Each end of the connection but a drop ends the socket,
                 // and a drop is said: the socket is gone again.
                 let since = Instant::now();
-                match connection(&attached, &mut socket, &mut capacity, &stop).await {
+                let talk = Talk {
+                    attached: &attached,
+                    tasks: &tasks,
+                    say: &say,
+                    clock: &clock,
+                };
+                let closed =
+                    connection(&talk, &mut socket, &mut capacity, &mut repositories, &stop).await;
+                match closed {
                     Closed::Stopped => return Ended::Stopped,
                     Closed::Refused(words) => {
                         let said = line(&clock, &format!("{words}; {STAYS_CLOSED}"));
@@ -601,15 +905,18 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// reads the capacity from a core `build` builds, through [`Tasks::core`],
 /// and the accounts folder of `accounts`. For each `host.toml` there it
 /// holds one socket, [`hold`], in a scope of its own under the stop token
-/// of `tasks`, each carrying the same capacity. A file that goes stops its
-/// socket's scope; a file written again, by its modification time, starts
-/// its socket again where a refusal stopped it. With no folder or no file,
-/// no socket runs and nothing reads a key. Each capacity that leaves a
-/// stream out is said in one line, and a capacity or a folder that cannot
-/// be read is said once while its words stand.
+/// of `tasks`, each carrying the same capacity and following the same
+/// `repositories`. A file that goes stops its socket's scope; a file
+/// written again, by its modification time, starts its socket again where a
+/// refusal stopped it, and a running socket's own write of its drives
+/// starts nothing. With no folder or no file, no socket runs and nothing
+/// reads a key. Each capacity that leaves a stream out is said in one line,
+/// and a capacity or a folder that cannot be read is said once while its
+/// words stand.
 pub async fn carry(
     build: Build,
     accounts: Accounts,
+    repositories: Arc<Repositories>,
     mut changed: watch::Receiver<u64>,
     tasks: Tasks,
     say: Say,
@@ -692,8 +999,9 @@ pub async fn carry(
                     let scope = tasks.scope();
                     let attached = Attached::of(&accounts, &path);
                     let follow = capacities.follow();
+                    let given = repositories.follow();
                     let (on, said) = (scope.clone(), say.clone());
-                    let socket = scope.spawn(move |_| hold(attached, follow, on, said));
+                    let socket = scope.spawn(move |_| hold(attached, follow, given, on, said));
                     held.insert(
                         path,
                         Holding {

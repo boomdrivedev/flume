@@ -226,7 +226,9 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
     let follow = capacities.follow();
     let holding = tasks.clone();
     runtime.block_on(async {
-        tasks.spawn(move |_| socket::hold(attached, follow, holding, say));
+        // No client gives this host repositories.
+        let (_given, none) = tokio::sync::watch::channel(None);
+        tasks.spawn(move |_| socket::hold(attached, follow, none, holding, say));
     });
 
     let alive = |view: &Value| {

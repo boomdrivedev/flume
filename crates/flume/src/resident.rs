@@ -1162,7 +1162,8 @@ pub async fn serves<Q: Subscribes>(
         let changes = changed.subscribe();
         let carrying = tasks.clone();
         tasks.spawn(move |_| async move {
-            crate::host::socket::carry(cores, accounts, changes, carrying, lines).await;
+            crate::host::socket::carry(cores, accounts, repositories, changes, carrying, lines)
+                .await;
         });
     }
     {

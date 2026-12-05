@@ -1,7 +1,9 @@
 //! flume host's socket to the cloud of each account the host is attached
 //! to (host-socket spec): the capacity it carries, read from the core over
-//! the fakes as status reads it, and its frames, each held to version 1 of
-//! the socket's schema; and the socket itself, at a stand-in cloud on
+//! the fakes as status reads it, and its frames, each held to its version
+//! of the socket's schema; the account's drives that the cloud sends, kept
+//! in its `host.toml`, and the repositories it sends each drive
+//! (drive-repositories spec); and the socket itself, at a stand-in cloud on
 //! `127.0.0.1`, on a current-thread runtime with tokio's clock paused, each
 //! account's key in a store in memory
 //! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
@@ -9,6 +11,7 @@
 
 use flume::commands::Build;
 use flume::host::attach::{words, Accounts, SCHEME};
+use flume::host::repositories::Repositories;
 use flume::host::socket::{self, Attached, Capacities, Ended};
 use flume::resident::Say;
 use flume_conformance::engine::world::{launch, launched, World};
@@ -32,7 +35,10 @@ use tokio_tungstenite::tungstenite::handshake::server::{
 use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
-use weir_attach::{write_attachment, Attachment, HostKey, KeyError, KeyName, KeyStore, Origin};
+use weir_attach::{
+    read_attachment, write_attachment, Attachment, Drive, HostKey, KeyError, KeyName, KeyStore,
+    Origin,
+};
 use weir_resident::tasks::Tasks;
 
 /// The host's part of status.
@@ -138,18 +144,21 @@ fn the_capacity_is_the_hosts_as_status_gives_it() {
     );
 }
 
-/// The folder of version 1 of the socket's schema.
-fn version_one() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../flume-host-socket/schema/v1")
+/// The folder of the version `version`, `v1` or `v2`, of the socket's
+/// schema.
+fn version_folder(version: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../flume-host-socket/schema")
+        .join(version)
 }
 
-fn schema_file(file: &str) -> Value {
-    let path = version_one().join(file);
+fn schema_file_of(version: &str, file: &str) -> Value {
+    let path = version_folder(version).join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// Gives version 1's `shared.schema.json` for the references to it, and
+/// Gives a version's `shared.schema.json` for the references to it, and
 /// fetches nothing.
 struct Shared(Value);
 
@@ -161,7 +170,7 @@ impl Retrieve for Shared {
         if uri.path().as_str().ends_with("/shared.schema.json") {
             Ok(self.0.clone())
         } else {
-            Err(format!("{uri} is no file of version 1").into())
+            Err(format!("{uri} is no file of the version").into())
         }
     }
 }
@@ -170,6 +179,14 @@ impl Retrieve for Shared {
 /// `args` alone, `id` a string of 1 to 128 characters, `name`
 /// `v1.Capacity`, and `args` passes `Capacity.schema.json`.
 fn frame_fails(frame: &str) -> Vec<String> {
+    frame_fails_as(frame, "v1", "Capacity")
+}
+
+/// Each way a frame fails the message `message` of the version `version`:
+/// its object holds `id`, `name` and `args` alone, `id` a string of 1 to
+/// 128 characters, `name` `<version>.<message>`, and `args` passes the
+/// message's JSON Schema, with the version's files alone.
+fn frame_fails_as(frame: &str, version: &str, message: &str) -> Vec<String> {
     let value: Value =
         serde_json::from_str(frame).unwrap_or_else(|error| panic!("the frame {frame}: {error}"));
     let mut fails = vec![];
@@ -186,14 +203,14 @@ fn frame_fails(frame: &str) -> Vec<String> {
     if !(1..=128).contains(&id.chars().count()) {
         fails.push(format!("its id {:?}", value["id"]));
     }
-    if value["name"] != "v1.Capacity" {
+    if value["name"] != format!("{version}.{message}").as_str() {
         fails.push(format!("its name {}", value["name"]));
     }
     let validator = jsonschema::options()
         .with_draft(jsonschema::Draft::Draft202012)
-        .with_retriever(Shared(schema_file("shared.schema.json")))
-        .build(&schema_file("Capacity.schema.json"))
-        .unwrap_or_else(|error| panic!("Capacity's schema: {error}"));
+        .with_retriever(Shared(schema_file_of(version, "shared.schema.json")))
+        .build(&schema_file_of(version, &format!("{message}.schema.json")))
+        .unwrap_or_else(|error| panic!("{message}'s schema: {error}"));
     fails.extend(
         validator
             .iter_errors(&value["args"])
@@ -342,11 +359,14 @@ impl Keys {
     }
 }
 
-/// A scratch host: its accounts folder, its keys in memory, the lines it
-/// says, and its tasks.
+/// A scratch host: its folder, its accounts folder, its keys in memory,
+/// the repositories a client gave it, kept in its state folder, the lines
+/// it says, and its tasks.
 struct ScratchHost {
+    root: PathBuf,
     accounts: Accounts,
     keys: Arc<Keys>,
+    repositories: Arc<Repositories>,
     said: Arc<Mutex<Vec<String>>>,
     tasks: Tasks,
 }
@@ -362,16 +382,40 @@ impl ScratchHost {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("the scratch host");
         let keys = Arc::new(Keys::default());
+        let (repositories, unread) = Repositories::over(&root.join("state"));
+        assert_eq!(unread, None, "the scratch host's repositories");
         ScratchHost {
             accounts: Accounts {
                 folder: root.join("accounts"),
                 keys: keys.clone(),
                 words: words().expect("the calls' words"),
             },
+            root,
             keys,
+            repositories: Arc::new(repositories),
             said: Arc::default(),
             tasks: Tasks::new(),
         }
+    }
+
+    /// Attaches the host to `account` at the cloud of `origin`, as
+    /// [`ScratchHost::attach`] does, its `host.toml` naming `drives`, each
+    /// by its id and name, and holding the tool's own key `tools`.
+    fn attach_with(
+        &self,
+        account: &str,
+        origin: &str,
+        drives: &[(&str, Option<&str>)],
+        tools: toml::Table,
+    ) -> PathBuf {
+        let path = self.attach(account, origin);
+        let mut attachment = read_attachment(&path)
+            .expect("host.toml read")
+            .expect("host.toml");
+        attachment.drives = drives_named(drives);
+        attachment.tools = tools;
+        write_attachment(&path, &attachment).expect("host.toml written");
+        path
     }
 
     /// The `host.toml` of `account`.
@@ -439,7 +483,8 @@ impl ScratchHost {
         let scope = self.tasks.scope();
         let attached = Attached::of(&self.accounts, &self.host_toml(account));
         let (on, say) = (scope.clone(), self.say());
-        let held = scope.spawn(move |_| socket::hold(attached, capacity, on, say));
+        let given = self.repositories.follow();
+        let held = scope.spawn(move |_| socket::hold(attached, capacity, given, on, say));
         (scope, held)
     }
 
@@ -493,6 +538,8 @@ enum Answering {
 /// What the stand-in does on its newest connection.
 #[derive(Clone, Debug)]
 enum Act {
+    /// Sends the frame on it.
+    Send(Message),
     /// Closes it with the code and the words.
     Close(u16, &'static str),
     /// Drops it with no close.
@@ -538,12 +585,15 @@ impl Callback for Upgrading {
 
 /// A stand-in cloud on `127.0.0.1`, tokio-tungstenite's server side: it
 /// records each upgrade's path and headers and each frame it reads,
-/// answers each upgrade as a test asks, and closes as a test asks.
+/// answers each upgrade as a test asks, sends the frames a test gives it,
+/// text or binary, on each connection when it opens and later, and closes
+/// as a test asks.
 #[derive(Clone)]
 struct StandIn {
     port: u16,
     seen: Arc<Mutex<Vec<Seen>>>,
     answering: Arc<Mutex<Answering>>,
+    greeting: Arc<Mutex<Vec<Message>>>,
     connections: Arc<Mutex<Vec<mpsc::UnboundedSender<Act>>>>,
 }
 
@@ -555,6 +605,7 @@ impl StandIn {
             port,
             seen: Arc::default(),
             answering: Arc::new(Mutex::new(Answering::Takes)),
+            greeting: Arc::default(),
             connections: Arc::default(),
         };
         let serving = cloud.clone();
@@ -595,10 +646,17 @@ impl StandIn {
         let Ok(mut socket) = tokio_tungstenite::accept_hdr_async(stream, answer).await else {
             return;
         };
+        let greeting = self.greeting.lock().unwrap().clone();
+        for frame in greeting {
+            let _ = futures::SinkExt::send(&mut socket, frame).await;
+        }
         let mut reading = true;
         loop {
             tokio::select! {
                 acted = acts.recv() => match acted {
+                    Some(Act::Send(frame)) => {
+                        let _ = futures::SinkExt::send(&mut socket, frame).await;
+                    }
                     Some(Act::Close(code, words)) => {
                         let _ = socket
                             .close(Some(CloseFrame { code: code.into(), reason: words.into() }))
@@ -629,6 +687,11 @@ impl StandIn {
     /// Answers each upgrade from now on as `answering` says.
     fn answer(&self, answering: Answering) {
         *self.answering.lock().unwrap() = answering;
+    }
+
+    /// Sends `frames` on each connection from now on, when it opens.
+    fn greet(&self, frames: Vec<Message>) {
+        *self.greeting.lock().unwrap() = frames;
     }
 
     /// Does `act` on the newest connection.
@@ -1426,15 +1489,16 @@ impl ScratchHost {
     /// that moves as a settle moves `changed`.
     fn carry(&self, world: &Arc<World>) -> (watch::Sender<u64>, JoinHandle<()>) {
         let (changed, changes) = watch::channel(0u64);
-        let (build, accounts, tasks, say) = (
+        let (build, accounts, repositories, tasks, say) = (
             cores(world),
             self.accounts.clone(),
+            self.repositories.clone(),
             self.tasks.clone(),
             self.say(),
         );
         let carried = self
             .tasks
-            .spawn(move |_| socket::carry(build, accounts, changes, tasks, say));
+            .spawn(move |_| socket::carry(build, accounts, repositories, changes, tasks, say));
         (changed, carried)
     }
 }
@@ -1624,5 +1688,206 @@ async fn the_resident_reads_the_capacity_at_each_change() {
         2,
         "a capacity for a settle with no change"
     );
+    host.stop().await;
+}
+
+/// Drives by their ids and names, as `host.toml` holds them.
+fn drives_named(drives: &[(&str, Option<&str>)]) -> Vec<Drive> {
+    drives
+        .iter()
+        .map(|(id, name)| Drive {
+            id: id.to_string(),
+            name: name.map(str::to_string),
+        })
+        .collect()
+}
+
+/// A text frame of the cloud's, `v2.Drives` naming `drives`, each by its
+/// id and, where given, its name.
+fn drives_frame(drives: &[(&str, Option<&str>)]) -> Message {
+    let drives: Vec<Value> = drives
+        .iter()
+        .map(|(id, name)| match name {
+            Some(name) => serde_json::json!({ "id": id, "name": name }),
+            None => serde_json::json!({ "id": id }),
+        })
+        .collect();
+    let frame = serde_json::json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "name": "v2.Drives",
+        "args": { "drives": drives },
+    });
+    Message::text(frame.to_string())
+}
+
+/// The drives the `host.toml` at `path` names, by id and name.
+fn drives_in(path: &Path) -> Vec<(String, Option<String>)> {
+    read_attachment(path)
+        .expect("host.toml read")
+        .expect("host.toml")
+        .drives
+        .into_iter()
+        .map(|drive| (drive.id, drive.name))
+        .collect()
+}
+
+/// `drives` as [`drives_in`] gives them.
+fn owned(drives: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
+    drives
+        .iter()
+        .map(|(id, name)| (id.to_string(), name.map(str::to_string)))
+        .collect()
+}
+
+/// Each file under `root`, with its bytes and its modification time.
+fn files_under(root: &Path) -> BTreeMap<PathBuf, (Vec<u8>, std::time::SystemTime)> {
+    let mut found = BTreeMap::new();
+    let mut todo = vec![root.to_path_buf()];
+    while let Some(folder) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                todo.push(path);
+            } else {
+                let bytes = std::fs::read(&path).expect("a file");
+                let at = entry
+                    .metadata()
+                    .and_then(|meta| meta.modified())
+                    .expect("its time");
+                found.insert(path, (bytes, at));
+            }
+        }
+    }
+    found
+}
+
+impl ScratchHost {
+    /// The lines said that leave a frame of the cloud's unread.
+    fn unread(&self) -> Vec<String> {
+        self.said()
+            .into_iter()
+            .filter(|line| line.contains("is left unread"))
+            .collect()
+    }
+
+    /// Waits until the host has read every frame the stand-in sent before
+    /// this: the stand-in sends a binary frame on its newest connection,
+    /// and the host says the line that leaves it unread, which comes after
+    /// each frame before it.
+    async fn read_all(&self, cloud: &StandIn) {
+        let before = self.unread().len();
+        cloud.act(Act::Send(Message::binary(vec![0u8])));
+        until("the frames read", Duration::from_secs(5), || {
+            (self.unread().len() > before).then_some(())
+        })
+        .await;
+    }
+}
+
+/// The account's drives that the cloud sends are kept in its `host.toml`:
+/// a drive made on the page, a drive renamed and a drive removed, each
+/// written with every other key as it was and no other file written; drives
+/// alike write nothing
+/// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
+/// flume-host-attach-writes-only-host-toml; the spec's scenarios "A drive
+/// made on the page", "A drive renamed, and a drive removed" and "Drives
+/// alike").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_accounts_drives_are_kept_in_its_host_toml() {
+    let cloud = StandIn::start().await;
+    let other = StandIn::start().await;
+    let host = ScratchHost::new("drives-kept");
+    let mut tools = toml::Table::new();
+    tools.insert(
+        "a-tool".into(),
+        toml::Value::Table(toml::Table::from_iter([(
+            "pool".to_string(),
+            toml::Value::from("fast"),
+        )])),
+    );
+    let path = host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("drv-a", Some("atlas"))],
+        tools,
+    );
+    let second = host.attach_with(
+        "acct-2",
+        &other.origin(),
+        &[("drv-z", Some("zephyr"))],
+        toml::Table::new(),
+    );
+    let before = read_attachment(&path).unwrap().unwrap();
+    let mut untouched = files_under(&host.root);
+    untouched.remove(&path);
+
+    // A drive made on the page.
+    cloud.greet(vec![drives_frame(&[
+        ("drv-a", Some("atlas")),
+        ("drv-b", Some("boreas")),
+    ])]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let made = owned(&[("drv-a", Some("atlas")), ("drv-b", Some("boreas"))]);
+    until("the drive made kept", Duration::from_secs(5), || {
+        (drives_in(&path) == made).then_some(())
+    })
+    .await;
+    let after = read_attachment(&path).unwrap().unwrap();
+    assert_eq!(
+        (
+            &after.host_id,
+            &after.account_id,
+            &after.cloud_origin,
+            &after.tools
+        ),
+        (
+            &before.host_id,
+            &before.account_id,
+            &before.cloud_origin,
+            &before.tools
+        ),
+        "every other key as it was"
+    );
+    let mut now = files_under(&host.root);
+    now.remove(&path);
+    assert_eq!(now, untouched, "no other file written");
+    assert_eq!(
+        drives_in(&second),
+        owned(&[("drv-z", Some("zephyr"))]),
+        "the second account's file"
+    );
+
+    // A drive renamed, and then a drive removed.
+    cloud.act(Act::Send(drives_frame(&[
+        ("drv-a", Some("Atlas")),
+        ("drv-b", Some("boreas")),
+    ])));
+    let renamed = owned(&[("drv-a", Some("Atlas")), ("drv-b", Some("boreas"))]);
+    until("the drive renamed kept", Duration::from_secs(5), || {
+        (drives_in(&path) == renamed).then_some(())
+    })
+    .await;
+    cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
+    let removed = owned(&[("drv-a", Some("Atlas"))]);
+    until("the drive removed kept", Duration::from_secs(5), || {
+        (drives_in(&path) == removed).then_some(())
+    })
+    .await;
+
+    // Drives alike write nothing.
+    let written = files_under(&host.root);
+    std::thread::sleep(Duration::from_millis(20));
+    cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
+    host.read_all(&cloud).await;
+    assert_eq!(
+        files_under(&host.root).get(&path),
+        written.get(&path),
+        "host.toml written for drives alike"
+    );
+    assert_eq!(cloud.connections(), 1, "the socket stays open");
     host.stop().await;
 }
