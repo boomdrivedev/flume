@@ -171,6 +171,112 @@ fn the_printed_command_passes_the_terminal_scenarios() {
 }
 
 #[test]
+fn the_printed_command_prints_a_run() {
+    // terminal-profiles' "A run printed": a command start's run is
+    // answered with a line a person runs in the place, which names its
+    // environment's file and holds no value of it; the file holds the
+    // start's identity and secret; run as printed, it runs the script in
+    // the place under that environment; and its state reads unknown (223).
+    let scratch = Scratch::new("printed-run");
+    let place = Harness {
+        scratch: Scratch::new("printed-run-place"),
+        seam: Printed,
+    }
+    .place();
+    let place = PlaceRef {
+        location: scratch.path("place").to_string_lossy().into(),
+        ..place
+    };
+    std::fs::create_dir_all(&place.location).expect("the place");
+    let folder = scratch.path("state/update--one");
+    let script = folder.join("ran/r1/run");
+    std::fs::create_dir_all(script.parent().unwrap()).expect("the run's folder");
+    let seen = scratch.path("seen");
+    std::fs::write(
+        &script,
+        format!(
+            "pwd > '{seen}'\nprintf '%s\\n' \"$FLUME_AGENT\" \"$FLUME_SECRET\" >> '{seen}'\n",
+            seen = seen.display()
+        ),
+    )
+    .expect("the script");
+    let run = Identity {
+        repository: "0123456789ab".into(),
+        place: "update--one".into(),
+        stage: "main.move#1/1".into(),
+        start: 1,
+        resume: 0,
+    };
+    let command = AgentCommand {
+        program: "/bin/sh".into(),
+        args: vec![script.to_string_lossy().into()],
+        env: [
+            ("FLUME_AGENT", run.to_string()),
+            ("FLUME_SECRET", "s3cret value".to_string()),
+            ("FLUME_PLACE", place.location.clone()),
+            ("FLUME_STAGE", "main.move#1/1".to_string()),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect(),
+        ..AgentCommand::default()
+    };
+    let opened = Printed.run(
+        &place,
+        &folder.to_string_lossy(),
+        &command,
+        &run,
+        &OpenIn::Own,
+        None,
+    );
+    let Opened::Opened {
+        carried,
+        printed: Some(line),
+    } = opened
+    else {
+        panic!("the run was not printed: {opened:?}");
+    };
+    assert!(!carried, "a run carries no prompt");
+    assert!(
+        line.starts_with(&format!("cd {} && ", place.location)),
+        "{line}"
+    );
+    assert!(line.contains("/bin/sh"), "{line}");
+    assert!(
+        line.contains(&script.to_string_lossy().to_string()),
+        "{line}"
+    );
+    assert!(!line.contains("s3cret"), "the line holds a value: {line}");
+    let env_file = std::fs::read_dir(folder.join("printed"))
+        .expect("the marks")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.to_string_lossy().ends_with(".env"))
+        .expect("the environment's file");
+    assert!(
+        line.contains(&env_file.to_string_lossy().to_string()),
+        "{line}"
+    );
+    let env_text = std::fs::read_to_string(&env_file).expect("the environment");
+    for name in ["FLUME_AGENT", "FLUME_SECRET"] {
+        assert!(env_text.contains(&format!("{name}=")), "{env_text}");
+    }
+    let ran = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(&line)
+        .status()
+        .expect("the line runs");
+    assert!(ran.success(), "{line}");
+    let seen = std::fs::read_to_string(&seen).expect("what the script saw");
+    assert_eq!(
+        seen,
+        format!("{}\n{run}\ns3cret value\n", place.location),
+        "the script ran in the place under the run's environment"
+    );
+    assert_eq!(Printed.state(&run), AgentState::Unknown);
+}
+
+#[test]
 fn relay_under_the_printed_command_is_refused_and_runs_nothing() {
     // 222, C.5: it holds no part of a terminal a person can be shown; the
     // agent's command printed first, relay writes nothing beside it.

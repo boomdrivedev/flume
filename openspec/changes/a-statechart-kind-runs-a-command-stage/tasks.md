@@ -34,7 +34,7 @@
 
 ## 4. The terminals run a command
 
-- [ ] 4.1 The printed command's profile implements `run`. It prints `/bin/sh` and the run's script, each word quoted, with the run's environment in its file beside the mark, as for an agent's command, and reads the run's state as unknown. The new test `the_printed_command_prints_a_run` in `crates/flume/tests/profiles/terminal_printed.rs` holds "A run printed". Check: `devenv shell -- cargo test -p flume --test profiles the_printed_command_prints_a_run`.
+- [x] 4.1 The printed command's profile implements `run`. It prints `/bin/sh` and the run's script, each word quoted, with the run's environment in its file beside the mark, as for an agent's command, and reads the run's state as unknown. The new test `the_printed_command_prints_a_run` in `crates/flume/tests/profiles/terminal_printed.rs` holds "A run printed". Check: `devenv shell -- cargo test -p flume --test profiles the_printed_command_prints_a_run`.
 - [ ] 4.2 The herdr profile implements `run`, as design 9 says:
   - It makes the pane as `open` makes it: the place as cwd, the run's environment by `--env`, and the pane shell that sets flume's `PATH`.
   - It waits for the shell's first output as for an agent's start, then runs `herdr pane run <id> <line>`, the line `/bin/sh` and the script's path, each quoted whole.
