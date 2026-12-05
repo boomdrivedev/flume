@@ -112,7 +112,7 @@
   - A recorded entry takes the words only where its sessions run agents.
 
   The engine scenarios hold "The command template's ends" and "The fix starts with the failure", which cites S130. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 7.2 Where a command stage's session is `Failed` and its template region is still `working`, status's `chart_waiting_on` gives `Waits::Failed` on the caller, with the failure's words, from the end's time. The place stalls after five minutes as for any wait. Status gives each command session's `ran`, and its stage's failures taken as `send_backs`. The engine scenarios hold "A move that exits 2", "Past its bound" and "A kind that takes no failure". Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
+- [x] 7.2 Where a command stage's session is `Failed` and its template region is still `working`, status's `chart_waiting_on` gives `Waits::Failed` on the caller, with the failure's words, from the end's time. The place stalls after five minutes as for any wait. Status gives each command session's `ran`, and its stage's failures taken as `send_backs`. The engine scenarios hold "A move that exits 2", "Past its bound" and "A kind that takes no failure". Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
 - [ ] 7.3 A retry and a stop act on a command as design 8 says:
   - A retry naming a command stage's session, or its path through `retry_chart_stage`, ends a run that works with no force, then starts the session's next start.
   - A retry with words is refused, naming the session as a command stage's.

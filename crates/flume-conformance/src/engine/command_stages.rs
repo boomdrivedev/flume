@@ -206,7 +206,199 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["224", "S130"],
             run: the_fix_starts_with_the_failure,
         },
+        Scenario {
+            name: "command stages: a move that exits 2 reads failed, status gives its exit and its output's path, its end is pending for the place's recipients, and its words say how it exited and where its output lies",
+            cites: &["43", "56", "224"],
+            run: a_move_that_exits_two,
+        },
+        Scenario {
+            name: "command stages: a move whose failures taken reached its bound keeps its stage working, the place waiting on its caller for the failed command stage with the second failure's words, stalled five minutes later",
+            cites: &["130", "224"],
+            run: past_its_bound,
+        },
+        Scenario {
+            name: "command stages: a command stage no transition of which reads its failure leaves the place waiting on its caller for the failed command stage at once",
+            cites: &["130", "224"],
+            run: a_kind_that_takes_no_failure,
+        },
     ]
+}
+
+/// update@1 whose fix, once it passes, moves again: `max_send_backs = 1`
+/// on its move (224).
+const UPDATE_AGAIN: &str = r#"[kinds.update]
+title = "An update's move, again after its fix"
+lands = true
+
+[kinds.update.regions.main]
+initial = "move"
+
+[kinds.update.regions.main.states.move]
+machine = "command"
+transitions = [
+  { when = { final = "passed" }, to = "passed" },
+  { when = { final = "failed" }, to = "fix" },
+]
+
+[kinds.update.regions.main.states.fix]
+machine = "stage"
+transitions = [{ when = { final = "passed" }, to = "move" }]
+
+[kinds.update.regions.main.states.passed]
+final = true
+"#;
+
+/// update@1 whose move takes no failure: on to `passed` alone.
+const UPDATE_UNTAKEN: &str = r#"[kinds.update]
+title = "An update's move, its failure taken by no stage"
+lands = true
+
+[kinds.update.regions.main]
+initial = "move"
+
+[kinds.update.regions.main.states.move]
+machine = "command"
+transitions = [{ when = { final = "passed" }, to = "passed" }]
+
+[kinds.update.regions.main.states.passed]
+final = true
+"#;
+
+/// What the place `id` waits on its caller for, as status gives it.
+fn waits_on(world: &World, id: &PlaceId) -> Result<Option<flume_seams::WaitingOn>, String> {
+    Ok(world.status(id)?.waiting_on)
+}
+
+fn a_move_that_exits_two(_: &()) -> Outcome {
+    let world = World::new();
+    let id = begun_move(&world, "a")?;
+    exits(&world, "a", 1, 1, 2);
+    world.settle(&id);
+    let status = world.status(&id)?;
+    let stage = status
+        .stages
+        .iter()
+        .find(|stage| stage.name == "main.move#1/1")
+        .ok_or("status gives no move")?;
+    ensure_eq!(stage.state, StageState::Failed, "the move's session");
+    let end = stage.end.clone().ok_or("status gives the move no end")?;
+    let output = ran_file(&world, "a", 1, 1, flume_core::command::OUTPUT);
+    ensure_eq!(
+        end.ran,
+        Some(Ran {
+            exit: Some(2),
+            output: output.clone(),
+        }),
+        "what the run ran to"
+    );
+    let words = end.words.unwrap_or_default();
+    ensure!(
+        words.contains("main.move#1/1")
+            && words.contains("exited with 2")
+            && words.contains(&output),
+        "the failure's words: {words}"
+    );
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    let ended = held
+        .ends
+        .iter()
+        .find(|end| matches!(&end.of, EndOf::Stage { stage, state: StageState::Failed, .. } if stage == "main.move#1/1"))
+        .ok_or("the move's failure was not recorded as an end")?;
+    ensure!(
+        !world.end_status(&held, ended).pending_for.is_empty(),
+        "the end is pending for no recipient"
+    );
+    Ok(())
+}
+
+fn past_its_bound(_: &()) -> Outcome {
+    use super::statecharts::{at, settles};
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![update_of(
+            UPDATE_AGAIN,
+            command_stage(
+                CommandProgram::Repository(MOVE.into()),
+                &["--level", "{{params}}"],
+                Some(1),
+            ),
+        )],
+    );
+    launched(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    let id = World::id("update", "a");
+    launcher_says(&world, "a", 1, 1, true);
+    exits(&world, "a", 1, 1, 2);
+    settles(&world, &id, 3);
+    ensure_eq!(
+        at(&world, &id, "main"),
+        Some("fix".to_string()),
+        "the place after the first failure"
+    );
+    world.commit("update/a", &["fixed.rs"]);
+    settles(&world, &id, 3);
+    ensure_eq!(
+        at(&world, &id, "main"),
+        Some("move".to_string()),
+        "the place after the fix"
+    );
+    launcher_says(&world, "a", 2, 1, true);
+    exits(&world, "a", 2, 1, 3);
+    settles(&world, &id, 2);
+    ensure_eq!(
+        at(&world, &id, "main.move.run"),
+        Some("working".to_string()),
+        "the move's template region past its bound"
+    );
+    let on = waits_on(&world, &id)?.ok_or("the place waits on no move")?;
+    ensure_eq!(on.why, Waits::Failed, "why the place waits");
+    ensure_eq!(
+        on.stage.as_deref(),
+        Some("main.move#2/1"),
+        "the stage it waits on"
+    );
+    ensure!(
+        on.words
+            .as_deref()
+            .is_some_and(|words| words.contains("exited with 3")),
+        "the wait's words: {:?}",
+        on.words
+    );
+    world.host.advance(5 * 60 + 1);
+    world.settle(&id);
+    ensure!(
+        world.status(&id)?.stalled,
+        "the place is not stalled five minutes later"
+    );
+    Ok(())
+}
+
+fn a_kind_that_takes_no_failure(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![update_of(
+            UPDATE_UNTAKEN,
+            command_stage(
+                CommandProgram::Repository(MOVE.into()),
+                &["--level", "{{params}}"],
+                None,
+            ),
+        )],
+    );
+    launched(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    let id = World::id("update", "a");
+    launcher_says(&world, "a", 1, 1, true);
+    exits(&world, "a", 1, 1, 2);
+    world.settle(&id);
+    let on = waits_on(&world, &id)?.ok_or("the place waits on no move")?;
+    ensure_eq!(on.why, Waits::Failed, "why the place waits");
+    ensure_eq!(
+        on.stage.as_deref(),
+        Some("main.move#1/1"),
+        "the stage it waits on"
+    );
+    Ok(())
 }
 
 fn the_command_templates_ends(_: &()) -> Outcome {

@@ -1015,8 +1015,9 @@ fn chart_waiting_on(held: &HeldState) -> Option<WaitingOn> {
 /// state, a simple kind's or a statechart kind's session: a person's
 /// answer to the dialog its agent's program shows; an answer to its
 /// stop-short, but found work flume acts on; a retry where it is held,
-/// unready, lost, never begun, refused or stopped; none otherwise (34, 35,
-/// 42, 45, 47, 130, 198).
+/// unready, lost, never begun, refused or stopped, or where a command
+/// stage's run failed and no stage took the failure on; none otherwise
+/// (34, 35, 42, 45, 47, 130, 198, 224).
 fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
     let stage = &held.stages[index];
     let on = |act, why, since, words| {
@@ -1081,6 +1082,13 @@ fn stage_waits(held: &HeldState, index: usize) -> Option<WaitingOn> {
                 .or_else(|| stage.refused_setting.clone()),
         ),
         StageState::Stopped => retry(Waits::Stopped, None),
+        // A command stage's failed run whose stage still works, its failure
+        // taken by no stage, waits on a retry or a drop from the end's
+        // time, with the failure's words (224).
+        StageState::Failed => retry(
+            Waits::Failed,
+            stage.end.as_ref().and_then(|end| end.words.clone()),
+        ),
         // A hibernating stage waits on no move of its caller's, and is
         // never stalled: a resume, a message or its answer wakes it
         // (130, 212, 213).
