@@ -44,7 +44,9 @@ flume host learns the account's drives from a message that the cloud sends on th
 Version 1 is spoken, so its tree stays. Version 2, at `crates/flume-host-socket/schema/v2/`, holds the two new messages, with a `shared.schema.json` for the drive's id and the repository's name (`a-stores-schema-holds-one-file-for-each-event-with-its-permission@75985c6e943b`, `flume-hosts-socket-schema-is-a-crate-of-its-own@51738a27d997`). flume host goes on sending `v1.Capacity`. A frame names its own version, and the cloud reads each frame by its version.
 
 - `Drives` names `boomdrive.account.write`. That permission belongs to the Account's own principal, which no host and no member holds. So the cloud refuses a `v2.Drives` that a host sends. A drive's name is 1 to 64 characters, the cloud's own bound on a drive's name.
-- `Repositories` names `boomdrive.host.report`, the permission of every report a host makes. A drive's repositories are its whole set, each `<owner>/<name>` once, at most 512, and may be empty. An empty set drops the host's registrations on that drive.
+- `Repositories` names `boomdrive.host.report`, the permission of every report a host makes. A drive's repositories are its whole set of `<owner>/<name>`, at most 512, and may be empty. An empty set drops the host's registrations on that drive.
+- Each name once is behaviour at both ends, not the schema's: flume host sends each name once, in a stable order, whatever the runner gives it, and the receiver takes the list as a set, folding a repeat and never refusing the list for it. The schema holds each name's form and the count alone, since weir's store form takes only the keywords both sides write (`KEYWORDS` in weir's `crates/weir-schema/src/check.rs`), and `uniqueItems` is not among them.
+- Not taken: `uniqueItems` added to weir's set and to its generators. A change across weir's generators and flume's pin is not worth this one property.
 - Not taken: `v2.Capacity`, a copy of version 1's. It would give one message two names that the cloud reads alike.
 
 ### 3. A message of version 2 goes only on a connection where the cloud sent one

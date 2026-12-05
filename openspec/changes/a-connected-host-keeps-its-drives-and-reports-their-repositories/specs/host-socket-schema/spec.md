@@ -30,7 +30,7 @@ A drive's `id`, in `Drives` and in `Repositories`, SHALL be a string of 1 to 128
 
 ### Requirement: A drive's repositories are names of an owner and a repository, each once
 
-`repositories` SHALL hold at most 512 names, each one once, and MAY be empty. Each name SHALL be `<owner>/<name>`: an owner of 1 to 39 characters, letters, digits and `-`, that begins with a letter or a digit, then `/`, then a name of 1 to 100 characters, letters, digits, `.`, `_` and `-`.
+`repositories` SHALL hold at most 512 names, and MAY be empty. Each name SHALL be `<owner>/<name>`: an owner of 1 to 39 characters, letters, digits and `-`, that begins with a letter or a digit, then `/`, then a name of 1 to 100 characters, letters, digits, `.`, `_` and `-`. The JSON Schema SHALL say nothing of a name given twice. `flume host` SHALL send each name once, and a receiver SHALL take the list as a set, folding a repeat into one and never refusing the list for it.
 
 #### Scenario: Names that read
 
@@ -39,7 +39,7 @@ A drive's `id`, in `Drives` and in `Repositories`, SHALL be a string of 1 to 128
 
 #### Scenario: Names that do not read
 
-- **WHEN** instances of `Repositories` naming `flume`, `-a/b`, `a/b/c`, `a/b c`, an owner of 40 characters, a name of 101 characters, `a/b` twice, and 513 names, are checked against its JSON Schema
+- **WHEN** instances of `Repositories` naming `flume`, `-a/b`, `a/b/c`, `a/b c`, an owner of 40 characters, a name of 101 characters, and 513 names, are checked against its JSON Schema
 - **THEN** the schema refuses each
 
 ### Requirement: Version 2's messages hold no field their schema does not name

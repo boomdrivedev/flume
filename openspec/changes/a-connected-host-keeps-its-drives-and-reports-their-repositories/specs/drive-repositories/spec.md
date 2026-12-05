@@ -60,6 +60,11 @@ Once a connection read a `v2.Drives` and kept its drives, `flume host` SHALL sen
 - **WHEN** repositories were given for `drv-a` alone, and a stand-in cloud whose account's `host.toml` names `drv-a` and `drv-b` takes the socket and sends `v2.Drives` naming both
 - **THEN** after `v1.Capacity` the stand-in reads `v2.Repositories` giving `drv-a` its repositories, then `v2.Repositories` giving `drv-b` none, each under an id of its own
 
+#### Scenario: A name given twice goes once
+
+- **WHEN** an ask gives `drv-a` `boomdrivedev/flume` twice, and a stand-in cloud whose account's `host.toml` names `drv-a` takes the socket and sends `v2.Drives` naming it
+- **THEN** the stand-in reads `v2.Repositories` giving `drv-a` `boomdrivedev/flume` once
+
 #### Scenario: No repositories ever given
 
 - **WHEN** no ask gave repositories and no `repositories.json` is in the state folder, and the stand-in sends `v2.Drives`
