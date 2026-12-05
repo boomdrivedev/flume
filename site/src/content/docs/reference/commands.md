@@ -772,7 +772,12 @@ its start, before it binds its socket. The store of `local` that does
 not open refuses its start. The store of another drive that does not
 open stays closed with its words, which flume host says once on its
 standard error; the other stores serve, and each run of the lead opens
-it again. Each core it builds reads and commits through them.
+it again. Each run, and each ask that names a drive, reads the
+accounts' `host.toml` files again, and opens a store again where they
+give it another file or another backend: a drive that no file names
+any more stops syncing, and a drive that a file names once flume host
+runs starts, with no restart. Each core it builds reads and commits
+through them.
 It brings each place's stages, questions and ends into line with its
 held state in the store of its drive, one run at a time, each store in
 order of its drive's id. It runs at once, after each settle, after each

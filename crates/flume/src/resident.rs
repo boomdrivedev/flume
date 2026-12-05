@@ -24,7 +24,13 @@
 //! it again; the store of another drive that does not open stays closed
 //! with its words, holds back no other, and is opened again at each run
 //! (flume-host-opens-its-store-before-it-binds-its-socket). An ask that
-//! names a drive attached after its start opens that drive's store. It
+//! names a drive attached after its start opens that drive's store. At
+//! each run, and at each ask that names a drive, it reads the attachments
+//! again, and shuts each store it opened with another `host.toml` or
+//! another backend than they give now and opens it again with theirs, so
+//! a drive's sync stops once no `host.toml` names the drive and starts
+//! once one does, with no restart
+//! (a-store-syncs-with-its-object-while-host-toml-names-its-drive). It
 //! brings each store into line with the held state at once, after each
 //! settle, at each event in flume's state folder and at each `read` ask,
 //! one run at a time
@@ -252,13 +258,15 @@ pub enum LeadAsk {
 /// How flume host leads flume's stores of the drives it serves.
 pub trait Keeps: Send + Sync + 'static {
     /// Opens the store of each drive flume host serves where it is not
-    /// open: the words of each store that did not open, naming its drive
-    /// and why, none where each is open. A store that does not open holds
-    /// back no other.
+    /// open, and opens each open store again whose sync the attachments
+    /// as they stand no longer give it: the words of each store that did
+    /// not open, naming its drive and why, none where each is open. A
+    /// store that does not open holds back no other.
     fn open(&self) -> impl Future<Output = Vec<String>> + Send;
     /// Opens the store of the drive `drive` where it is not open, where
-    /// flume host serves the drive as its attachments stand now; the words
-    /// saying why not, naming the drive.
+    /// flume host serves the drive as its attachments stand now, and opens
+    /// it again where they no longer give it its sync; the words saying
+    /// why not, naming the drive.
     fn open_drive(&self, drive: &str) -> impl Future<Output = Result<(), String>> + Send;
     /// One run of the members' moves each open store holds with no answer,
     /// each done and answered, the wait on them taken where it is not
@@ -360,7 +368,8 @@ pub async fn lead<K: Keeps>(
     keeps.close().await;
 }
 
-/// One run of [`lead`]: each store opened where it is not, its members'
+/// One run of [`lead`]: each store opened where it is not, and opened again
+/// where its attachment changed ([`Keeps::open`]), its members'
 /// moves with no answer done where the run acts, then each open store
 /// brought into line, each failure said once in one line, an answer a store
 /// refused among them, which the next run answers again. A store that does
@@ -632,9 +641,8 @@ pub struct DriveLead {
     /// attached.
     accounts: Option<crate::host::attach::Accounts>,
     opening: tokio::sync::Mutex<()>,
-    /// Each store the lead opened, as the drive store's profile gives it,
-    /// by its drive.
-    drives: tokio::sync::Mutex<BTreeMap<String, Arc<crate::profiles::OpenDrive>>>,
+    /// Each store the lead opened, by its drive.
+    drives: tokio::sync::Mutex<BTreeMap<String, Led>>,
     /// The wait on each open store's moves with no answer, which the
     /// profile gives, by its drive, and why the last try to take each
     /// failed.
@@ -643,6 +651,14 @@ pub struct DriveLead {
     /// Each move of a place a store does not hold that the last run of the
     /// moves read, by its id, so its line is said once while it stands.
     strays: tokio::sync::Mutex<BTreeSet<String>>,
+}
+
+/// A store the lead opened, as the drive store's profile gives it, and the
+/// `host.toml` it was opened with, none where no file attached it.
+#[derive(Clone)]
+struct Led {
+    store: Arc<crate::profiles::OpenDrive>,
+    host_toml: Option<std::path::PathBuf>,
 }
 
 impl DriveLead {
@@ -710,17 +726,79 @@ impl DriveLead {
                     flume_core::drive::store_id_of(drive)
                 )
             })?
+            .store
             .follow_moves()
     }
 
-    /// Opens the store of `drive`, with the `host.toml` that attaches it,
-    /// into its slot; or the words saying why it did not open, which its
-    /// slot then holds.
-    async fn open_one(&self, drive: &str) -> Result<(), String> {
-        let attached = match &self.accounts {
-            Some(accounts) => accounts.attached(drive),
-            None => Ok(None),
+    /// The backend of the store of `drive` the lead opened, where it is
+    /// open.
+    #[cfg(test)]
+    async fn backend(&self, drive: &str) -> Option<weir_resident::sync::Backend> {
+        self.drives
+            .lock()
+            .await
+            .get(drive)
+            .map(|led| led.store.backend().clone())
+    }
+
+    /// The store of `drive` brought into line with the attachments as they
+    /// stand now: opened where it is not, and where the lead opened it with
+    /// another `host.toml` or another backend than the files give it now,
+    /// shut and opened again with theirs, so its sync stops once no
+    /// `host.toml` names the drive and starts once one does, with no
+    /// restart of flume host. A store that the lead did not open is left as
+    /// it is. The words saying why it is not open, which its slot then
+    /// holds (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+    /// a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it).
+    async fn follow(&self, drive: &str) -> Result<(), String> {
+        let attaching = match &self.accounts {
+            Some(accounts) => accounts.attaching(drive),
+            None => Ok(crate::host::attach::Attaching::default()),
         };
+        let led = self.drives.lock().await.get(drive).cloned();
+        match led {
+            Some(led) => {
+                if let Ok(attaching) = &attaching {
+                    if attaching.holds(led.host_toml.as_deref(), led.store.backend()) {
+                        return Ok(());
+                    }
+                }
+                self.shut_one(drive, &led).await?;
+            }
+            None if self.opened.open_store(drive).is_some() => return Ok(()),
+            None => {}
+        }
+        self.open_one(drive, attaching).await
+    }
+
+    /// Shuts the store `led` of `drive`, its slot holding why until it
+    /// opens again; or the words naming its folder whose lock was still
+    /// held, which its slot then holds, the next run opening it again.
+    async fn shut_one(&self, drive: &str, led: &Led) -> Result<(), String> {
+        self.drives.lock().await.remove(drive);
+        self.moves.lock().await.remove(drive);
+        self.opened.fill(
+            drive,
+            Err("flume host opens it again with the host's attachments as they stand".into()),
+        );
+        led.store.shut().await.inspect_err(|why| {
+            self.opened.fill(drive, Err(why.clone()));
+        })
+    }
+
+    /// Opens the store of `drive`, with what `attaching` gives, the
+    /// `host.toml` that attaches it or none, into its slot; or the words
+    /// saying why it did not open, which its slot then holds.
+    async fn open_one(
+        &self,
+        drive: &str,
+        attaching: Result<crate::host::attach::Attaching, String>,
+    ) -> Result<(), String> {
+        let attached = attaching.map(|attaching| attaching.attached);
+        let host_toml = attached
+            .as_ref()
+            .ok()
+            .and_then(|attached| attached.as_ref().map(|attached| attached.host_toml.clone()));
         let opened = match attached {
             Ok(attached) => {
                 crate::profiles::drive_store(&self.state, drive, attached, &self.tasks).await
@@ -729,13 +807,16 @@ impl DriveLead {
         };
         match opened {
             Ok(opened) => {
-                let opened = Arc::new(opened);
-                self.drives
-                    .lock()
-                    .await
-                    .insert(drive.to_string(), opened.clone());
+                let store = Arc::new(opened);
+                self.drives.lock().await.insert(
+                    drive.to_string(),
+                    Led {
+                        store: store.clone(),
+                        host_toml,
+                    },
+                );
                 self.moves.lock().await.remove(drive);
-                self.opened.fill(drive, Ok(opened));
+                self.opened.fill(drive, Ok(store));
                 Ok(())
             }
             Err(why) => {
@@ -747,16 +828,17 @@ impl DriveLead {
 }
 
 impl Keeps for DriveLead {
+    /// Each store flume host serves, and each it opened before, brought
+    /// into line with the attachments as they stand ([`DriveLead::follow`]).
     async fn open(&self) -> Vec<String> {
         let _one = self.opening.lock().await;
         let served = self.served().await;
         self.opened.forget_unserved(&served);
+        let mut drives: BTreeSet<String> = served.into_iter().collect();
+        drives.extend(self.drives.lock().await.keys().cloned());
         let mut refused = vec![];
-        for drive in served {
-            if self.opened.open_store(&drive).is_some() {
-                continue;
-            }
-            if let Err(why) = self.open_one(&drive).await {
+        for drive in drives {
+            if let Err(why) = self.follow(&drive).await {
                 refused.push(format!(
                     "flume's store {} of the drive {drive} is not open: {why}",
                     flume_core::drive::store_id_of(&drive)
@@ -768,15 +850,14 @@ impl Keeps for DriveLead {
 
     async fn open_drive(&self, drive: &str) -> Result<(), String> {
         let _one = self.opening.lock().await;
-        if self.opened.open_store(drive).is_some() {
-            return Ok(());
-        }
-        if !self.served().await.iter().any(|served| served == drive) {
+        if self.opened.open_store(drive).is_none()
+            && !self.served().await.iter().any(|served| served == drive)
+        {
             return Err(format!(
                 "flume host serves no drive {drive}: no attachment of the host names it, and no place it holds names it"
             ));
         }
-        self.open_one(drive).await
+        self.follow(drive).await
     }
 
     async fn moves(&self) -> Result<(), Vec<String>> {
@@ -2199,6 +2280,84 @@ mod tests {
             );
             stop.cancel();
             leading.await.expect("the lead ends at its stop");
+        });
+    }
+
+    /// drive-stores' "A host.toml moved aside, then written again": the
+    /// lead syncs `drv-a`'s store with the cloud while the one `host.toml`
+    /// names the drive. Once the file is moved aside, its next run opens
+    /// the store again with no backend, holding its events; once the file
+    /// is back, its next run syncs the store again; and an ask that names
+    /// the drive follows the file as a run does. One lead throughout, with
+    /// no restart.
+    #[test]
+    fn a_drives_sync_follows_its_host_toml_with_no_restart() {
+        use weir_resident::kit::{self, Setup};
+        use weir_resident::sync::Backend;
+        kit::run(Setup::default(), |kit| async move {
+            let accounts = accounts_in(kit.state());
+            attach_drives(&accounts, &["drv-a"]);
+            let file = crate::host::attach::account_file(&accounts.folder, "acct-1")
+                .expect("acct-1's file");
+            let aside = file.with_extension("toml.detached");
+            let cloud = Backend::Cloud {
+                origin: weir_attach::Origin::of_address("http://127.0.0.1:9")
+                    .expect("the cloud's origin"),
+            };
+            let opened = Arc::new(Opened::default());
+            let keeps = DriveLead::new(
+                fake_core(Arc::default(), Arc::default()),
+                kit.state().to_path_buf(),
+                kit.tasks().clone(),
+                opened.clone(),
+            )
+            .with_accounts(accounts);
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(keeps.backend("drv-a").await, Some(cloud.clone()));
+            let place = launched("0af7651916cd43dd8448eb211c80319c");
+            let (launching, store) = (place.clone(), opened.store("drv-a"));
+            let committed = kit
+                .tasks()
+                .core(move || store.commit(&[launching.launched_event()]))
+                .await;
+            assert_eq!(committed, Ok(1));
+
+            // The file is moved aside: the next run stops the drive's sync.
+            std::fs::rename(&file, &aside).expect("the file moves aside");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(keeps.backend("drv-a").await, Some(Backend::None));
+            assert_eq!(
+                opened.drives(),
+                Ok(vec!["drv-a".to_string(), "local".to_string()])
+            );
+            let (reading, store) = (place.id.clone(), opened.store("drv-a"));
+            let read = kit.tasks().core(move || store.place(&reading)).await;
+            assert_eq!(read, Ok(Some(place.clone())), "the store keeps its events");
+
+            // The file is back: the next run syncs the drive again.
+            std::fs::rename(&aside, &file).expect("the file comes back");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert_eq!(keeps.backend("drv-a").await, Some(cloud.clone()));
+            let (reading, store) = (place.id.clone(), opened.store("drv-a"));
+            let read = kit.tasks().core(move || store.place(&reading)).await;
+            assert_eq!(read, Ok(Some(place)), "the store keeps its events");
+
+            // A run with nothing changed opens nothing again.
+            let before = opened.store("drv-a");
+            assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
+            assert!(
+                Arc::ptr_eq(&before, &opened.store("drv-a")),
+                "the store opened again with its attachment unchanged"
+            );
+
+            // An ask that names the drive follows the file as a run does.
+            std::fs::rename(&file, &aside).expect("the file moves aside");
+            keeps
+                .open_drive("drv-a")
+                .await
+                .expect("drv-a's store stays open");
+            assert_eq!(keeps.backend("drv-a").await, Some(Backend::None));
+            keeps.close().await;
         });
     }
 
