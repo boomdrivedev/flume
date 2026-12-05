@@ -198,7 +198,9 @@ impl Engine {
             return false;
         }
         // Each stage `start_sessions` was planned at, by its path, with the
-        // entry it records and the sessions of that entry (175, 178).
+        // entry it records and the sessions of that entry: a command stage's
+        // one, its command's run (175, 178, 223).
+        let commands = crate::launch::command_paths(&charts.chart);
         let planned: Vec<(String, u32, Vec<ChartSession>)> = tick
             .fired
             .iter()
@@ -209,7 +211,11 @@ impl Engine {
             .filter_map(|path| {
                 let stage = statechart.stages.get(&path)?;
                 let entry = entry_of(&state, &path);
-                let sessions = self.sessions_of(&held, &path, entry, stage, &head);
+                let sessions = if commands.contains(&path) {
+                    vec![command_session(&path, entry, stage, &held.place)]
+                } else {
+                    self.sessions_of(&held, &path, entry, stage, &head)
+                };
                 Some((path, entry, sessions))
             })
             .collect();
@@ -525,6 +531,65 @@ fn session(
             hibernates: false,
         },
         command: vec![],
+    };
+    session.declared.name = session.name();
+    session
+}
+
+/// The one session of the command stage at `path` for its entry `entry`,
+/// its command's run: its declaration a stage delivering commits with no
+/// prompt and no agent, and its words the command's, its program made
+/// absolute, a repository's joined to the place's location, and each
+/// `{{params}}` filled with the path of the place's own `params`, nothing
+/// else filled (223;
+/// a-launch-carries-parameters-that-flume-never-reads).
+fn command_session(
+    path: &str,
+    entry: u32,
+    stage: &ChartStage,
+    place: &PlaceRecord,
+) -> ChartSession {
+    let fill = |word: &str| match &place.params {
+        Some(params) => word.replace(crate::launch::PARAMS_PART, params),
+        None => word.to_string(),
+    };
+    let command = stage
+        .command
+        .as_ref()
+        .map(|command| {
+            let program = match &command.program {
+                CommandProgram::Repository(path) => format!(
+                    "{}/{}",
+                    place.location.trim_end_matches('/'),
+                    path.trim_start_matches("./")
+                ),
+                CommandProgram::Host(path) | CommandProgram::Named(path) => path.clone(),
+            };
+            std::iter::once(fill(&program))
+                .chain(command.arguments.iter().map(|word| fill(word)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut session = ChartSession {
+        stage: path.to_string(),
+        entry,
+        n: 1,
+        file: None,
+        declared: Stage {
+            name: String::new(),
+            prompt: String::new(),
+            conversation: false,
+            deliverables: vec![Deliverable::Commits],
+            agents: vec![],
+            waits: false,
+            quiet_limit: None,
+            send_back_to: None,
+            send_back_limit: None,
+            makes: vec![],
+            repeats: false,
+            hibernates: false,
+        },
+        command,
     };
     session.declared.name = session.name();
     session

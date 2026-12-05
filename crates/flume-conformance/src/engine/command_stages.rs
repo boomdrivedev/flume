@@ -142,7 +142,104 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["4", "27", "223"],
             run: no_parameters_for_a_command_that_asks_for_them,
         },
+        Scenario {
+            name: "command stages: a move's program beside the repository's declaration runs from within the place, its arguments `--level` and the path of the place's parameters",
+            cites: &["223"],
+            run: a_program_beside_the_repositorys_declaration,
+        },
+        Scenario {
+            name: "command stages: the run's words are the program's path, `--level` and the path of the place's `params`, and no word, prompt, held document or event committed holds the parameters' text",
+            cites: &["223", "27"],
+            run: the_runs_words,
+        },
     ]
+}
+
+/// The session `main.move#<entry>/1` of update@1's place `name`.
+fn the_move(world: &World, name: &str, entry: u32) -> Result<StageHeld, String> {
+    let held = world
+        .held(&World::id("update", name))
+        .ok_or("the place holds no state")?;
+    let session = format!("main.move#{entry}/1");
+    held.stages
+        .into_iter()
+        .find(|stage| stage.name == session)
+        .ok_or(format!("no session {session}"))
+}
+
+/// update@1 launched as `name` with `PARAMS`.
+fn launched_update(world: &World, name: &str) -> Result<PlaceId, String> {
+    world.kinds.set_kinds(REPOSITORY, vec![update()]);
+    launched(&world.engine.launch(&update_launch(name, Some(PARAMS))))?;
+    Ok(World::id("update", name))
+}
+
+fn a_program_beside_the_repositorys_declaration(_: &()) -> Outcome {
+    let world = World::new();
+    let id = launched_update(&world, "a")?;
+    let session = the_move(&world, "a", 1)?
+        .session
+        .ok_or("the move holds no session")?;
+    ensure_eq!(
+        session.command,
+        vec![
+            format!("{}/{MOVE}", id.0),
+            "--level".to_string(),
+            params_of(&world, &id),
+        ],
+        "the run's words"
+    );
+    ensure_eq!(
+        session.declared.deliverables,
+        vec![Deliverable::Commits],
+        "what the run delivers"
+    );
+    ensure!(
+        session.declared.agents.is_empty() && session.declared.prompt.is_empty(),
+        "the run has an agent or a prompt: {:?}",
+        session.declared
+    );
+    Ok(())
+}
+
+fn the_runs_words(_: &()) -> Outcome {
+    let world = World::new();
+    let id = launched_update(&world, "a")?;
+    world.settle(&id);
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    let document = serde_json::to_string(&HeldDocument::of(&held)).unwrap_or_default();
+    let prompts: Vec<String> = held
+        .stages
+        .iter()
+        .filter_map(|stage| stage.start.as_ref())
+        .map(|start| start.prompt.text.clone())
+        .collect();
+    let events: Vec<String> = world
+        .drive
+        .events()
+        .iter()
+        .map(|event| event.json().to_string())
+        .collect();
+    let words = the_move(&world, "a", 1)?
+        .session
+        .map(|session| session.command)
+        .unwrap_or_default();
+    for text in ["\"level\"", "patch", "weir\"]"] {
+        ensure!(!document.contains(text), "the held document holds {text}");
+        ensure!(
+            prompts.iter().all(|prompt| !prompt.contains(text)),
+            "a prompt holds {text}"
+        );
+        ensure!(
+            events.iter().all(|event| !event.contains(text)),
+            "an event holds {text}"
+        );
+        ensure!(
+            words.iter().all(|word| !word.contains(text)),
+            "a word holds {text}"
+        );
+    }
+    Ok(())
 }
 
 /// The path of the place's own `params` in the fake store's folder.

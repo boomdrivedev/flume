@@ -72,7 +72,7 @@
 
 ## 6. A command's run
 
-- [ ] 6.1 A command stage's session is recorded with `ChartSession.command` (design 4):
+- [x] 6.1 A command stage's session is recorded with `ChartSession.command` (design 4):
   - its program made absolute, a repository's joined to the place's location;
   - each `{{params}}` filled with `PlaceRecord.params`;
   - its declared stage delivering `commits`, with no prompt and no agents.
