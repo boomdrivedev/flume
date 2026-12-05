@@ -11,7 +11,7 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::v1;
+pub use generated::{v1, v2};
 
 mod event;
 mod places;
