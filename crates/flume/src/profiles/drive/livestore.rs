@@ -81,6 +81,14 @@ impl LiveStoreDrive {
         self.open.backend()
     }
 
+    /// Shuts the store, its sync among it, and returns once its locks are
+    /// free, so that it opens again at once with another backend; or the
+    /// words naming the folder whose lock was still held. Each read and
+    /// commit of it after is refused as shut.
+    pub async fn shut(&self) -> Result<(), String> {
+        self.open.shut().await.map_err(|error| error.to_string())
+    }
+
     /// LiveStore's store, or the words that it is shut.
     fn store(&self) -> Result<Store, String> {
         self.open

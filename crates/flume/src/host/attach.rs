@@ -376,17 +376,35 @@ impl Accounts {
     /// (a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it,
     /// a-store-syncs-with-its-object-while-host-toml-names-its-drive).
     pub fn attached(&self, drive: &str) -> Result<Option<weir_resident::sync::Attached>, String> {
-        Ok(attaching(&self.folder, drive)?.map(|(path, _)| {
-            let tokens = weir_resident::sync::AttachedTokens::new(
-                &path,
-                self.keys.clone(),
-                self.words.clone(),
-            );
-            weir_resident::sync::Attached {
-                host_toml: path,
-                tokens: Arc::new(tokens),
+        Ok(self.attaching(drive)?.attached)
+    }
+
+    /// What attaches the store of `drive` as the files stand now, as
+    /// [`Accounts::attached`] gives it, read once with the backend that it
+    /// gives the store: the cloud's object at the origin of the file that
+    /// names the drive, and none where no file names it. flume host's lead
+    /// holds each open store's backend against it at each run
+    /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+    pub fn attaching(&self, drive: &str) -> Result<Attaching, String> {
+        Ok(match attaching(&self.folder, drive)? {
+            Some((path, attachment)) => {
+                let tokens = weir_resident::sync::AttachedTokens::new(
+                    &path,
+                    self.keys.clone(),
+                    self.words.clone(),
+                );
+                Attaching {
+                    attached: Some(weir_resident::sync::Attached {
+                        host_toml: path,
+                        tokens: Arc::new(tokens),
+                    }),
+                    backend: weir_resident::sync::Backend::Cloud {
+                        origin: attachment.cloud_origin,
+                    },
+                }
             }
-        }))
+            None => Attaching::default(),
+        })
     }
 
     /// The host's own id for the drive `drive`, as the file that attaches
@@ -399,6 +417,37 @@ impl Accounts {
     /// names, in order of its id ([`attached_drives`]).
     pub fn drives(&self) -> Vec<String> {
         attached_drives(&self.folder)
+    }
+}
+
+/// What attaches the store of a drive at one reading of the accounts
+/// folder: the `host.toml` that names the drive and the source of its sync
+/// tokens, none where no file names it, and the backend that it gives the
+/// store, none with no file.
+pub struct Attaching {
+    pub attached: Option<weir_resident::sync::Attached>,
+    pub backend: weir_resident::sync::Backend,
+}
+
+impl Default for Attaching {
+    fn default() -> Attaching {
+        Attaching {
+            attached: None,
+            backend: weir_resident::sync::Backend::None,
+        }
+    }
+}
+
+impl Attaching {
+    /// Whether a store opened with the `host.toml` at `host_toml`, or
+    /// none, whose backend is `backend`, syncs as this reading says it
+    /// does.
+    pub fn holds(&self, host_toml: Option<&Path>, backend: &weir_resident::sync::Backend) -> bool {
+        self.attached
+            .as_ref()
+            .map(|attached| attached.host_toml.as_path())
+            == host_toml
+            && self.backend == *backend
     }
 }
 
