@@ -2003,3 +2003,159 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
     );
     host.stop().await;
 }
+
+impl ScratchHost {
+    /// A client gives the host `drives`, each with its repositories, as the
+    /// `repositories` ask gives them.
+    fn give(&self, drives: &[(&str, &[&str])]) {
+        self.repositories
+            .give(
+                drives
+                    .iter()
+                    .map(|(drive, names)| {
+                        (
+                            drive.to_string(),
+                            names.iter().map(|name| name.to_string()).collect(),
+                        )
+                    })
+                    .collect(),
+            )
+            .expect("the repositories taken");
+    }
+}
+
+/// The name of the message of each text frame of `texts`.
+fn names_of(texts: &[String]) -> Vec<String> {
+    texts
+        .iter()
+        .map(|text| {
+            let value: Value = serde_json::from_str(text).expect("a frame");
+            value["name"].as_str().expect("a name").to_string()
+        })
+        .collect()
+}
+
+/// Each `v2.Repositories` of `texts`, each held to version 2's
+/// `Repositories.schema.json`, as its id, its drive and its repositories.
+fn repositories_of(texts: &[String]) -> Vec<(String, String, Vec<String>)> {
+    texts
+        .iter()
+        .filter(|text| text.contains("\"v2.Repositories\""))
+        .map(|text| {
+            assert_eq!(
+                frame_fails_as(text, "v2", "Repositories"),
+                Vec::<String>::new(),
+                "{text}"
+            );
+            let value: Value = serde_json::from_str(text).expect("a frame");
+            let names = value["args"]["repositories"]
+                .as_array()
+                .expect("repositories")
+                .iter()
+                .map(|name| name.as_str().expect("a name").to_string())
+                .collect();
+            (
+                value["id"].as_str().expect("an id").to_string(),
+                value["args"]["drive"]
+                    .as_str()
+                    .expect("a drive")
+                    .to_string(),
+                names,
+            )
+        })
+        .collect()
+}
+
+/// `repositories_of` without the ids.
+fn reported(texts: &[String]) -> Vec<(String, Vec<String>)> {
+    repositories_of(texts)
+        .into_iter()
+        .map(|(_, drive, names)| (drive, names))
+        .collect()
+}
+
+/// A drive and its repositories, as [`reported`] gives them.
+fn report(drive: &str, names: &[&str]) -> (String, Vec<String>) {
+    (
+        drive.to_string(),
+        names.iter().map(|name| name.to_string()).collect(),
+    )
+}
+
+/// Once the cloud sent `v2.Drives`, each connection sends one
+/// `v2.Repositories` for each drive of the account's `host.toml`, in its
+/// order, after the capacity: the repositories given, each once, or none,
+/// each frame under an id of its own and passing version 2's schema; and a
+/// host that was never given repositories sends none
+/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive;
+/// the spec's scenarios "Two drives, one given", "A name given twice goes
+/// once", "No repositories ever given" and "A frame of version 2 read by
+/// its schema").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn each_connection_sends_the_repositories_of_its_host_toml() {
+    // Two drives, one given.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("two-drives");
+    let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
+    host.attach_with("acct-1", &cloud.origin(), &both, toml::Table::new());
+    host.give(&[("drv-a", &["boomdrivedev/flume", "boomdrivedev/boom"])]);
+    cloud.greet(vec![drives_frame(&both)]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let texts = until("two repositories", Duration::from_secs(5), || {
+        let texts = cloud.texts_of(0);
+        (texts.len() >= 3).then_some(texts)
+    })
+    .await;
+    assert_eq!(
+        names_of(&texts),
+        ["v1.Capacity", "v2.Repositories", "v2.Repositories"]
+    );
+    let sent = repositories_of(&texts);
+    assert_eq!(
+        reported(&texts),
+        [
+            report("drv-a", &["boomdrivedev/boom", "boomdrivedev/flume"]),
+            report("drv-b", &[]),
+        ]
+    );
+    assert_ne!(sent[0].0, sent[1].0, "each under an id of its own");
+    assert_ne!(sent[0].0, read_frame(&texts[0]).0, "an id of its own");
+    host.read_all(&cloud).await;
+    assert_eq!(cloud.texts_of(0).len(), 3, "{:?}", cloud.texts_of(0));
+    host.stop().await;
+
+    // A name given twice goes once.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("given-twice");
+    let atlas = [("drv-a", Some("atlas"))];
+    host.attach_with("acct-1", &cloud.origin(), &atlas, toml::Table::new());
+    host.give(&[("drv-a", &["boomdrivedev/flume", "boomdrivedev/flume"])]);
+    cloud.greet(vec![drives_frame(&atlas)]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let texts = until("the repositories", Duration::from_secs(5), || {
+        let texts = cloud.texts_of(0);
+        (texts.len() >= 2).then_some(texts)
+    })
+    .await;
+    assert_eq!(reported(&texts), [report("drv-a", &["boomdrivedev/flume"])]);
+    host.stop().await;
+
+    // No repositories ever given, and no file of them.
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("never-given");
+    host.attach_with("acct-1", &cloud.origin(), &atlas, toml::Table::new());
+    cloud.greet(vec![drives_frame(&atlas)]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    pass(Duration::from_secs(1)).await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity"]);
+    assert!(!host.root.join("state").join("repositories.json").exists());
+    host.stop().await;
+}
