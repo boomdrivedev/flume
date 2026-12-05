@@ -33,7 +33,7 @@
 
 ## 5. The operator's page
 
-- [ ] 5.1 The section of `flume host` in `site/src/content/docs/reference/commands.md` says the following:
+- [x] 5.1 The section of `flume host` in `site/src/content/docs/reference/commands.md` says the following:
   - While an account's socket is open, flume host keeps the account's drives in its `host.toml` as the cloud sends them, keeps each other key, and leaves as it is a `host.toml` that a person wrote.
   - A client gives each drive's repositories by `{"ask":"repositories","drives":{…}}`, answered `{"taken":true}` or `{"error": …}`, whole in place of the earlier.
   - flume host keeps them in `repositories.json` in its state folder.
