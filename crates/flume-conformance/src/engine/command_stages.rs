@@ -167,7 +167,312 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["94", "196", "223"],
             run: one_run_no_agent,
         },
+        Scenario {
+            name: "command stages: a move whose launcher's word stands, that commits on the place's branch and whose exit 0 is recorded is delivered, its stage passes and the place goes on to its next state",
+            cites: &["25", "223"],
+            run: a_move_that_commits,
+        },
+        Scenario {
+            name: "command stages: a move that exits 0 with nothing committed since it started fails, its words saying so",
+            cites: &["25", "224"],
+            run: a_move_that_commits_nothing,
+        },
+        Scenario {
+            name: "command stages: a move whose launcher's word says it began otherwise fails, and one the terminal reads stopped with its launcher's word standing and no exit recorded fails, each with words saying why",
+            cites: &["35", "96", "224"],
+            run: began_otherwise_and_stopped_with_no_exit,
+        },
+        Scenario {
+            name: "command stages: a move a terminal reads as unknown, no exit recorded, stays begun and nothing fails it",
+            cites: &["96", "224"],
+            run: a_terminal_that_reads_nothing,
+        },
+        Scenario {
+            name: "command stages: a move that exits 2 commits v2.StageEnded `failed`, end 1 of its run 1, before the write that records its end, and the store and status both give the run's end failed",
+            cites: &["102", "224"],
+            run: a_failed_run_in_the_store,
+        },
     ]
+}
+
+/// The path of `file` in the run's folder of `main.move`'s start `start`
+/// at its entry `entry` in update@1's place `name`.
+fn ran_file(world: &World, name: &str, entry: u32, start: u32, file: &str) -> String {
+    let id = World::id("update", name);
+    let identity = World::identity("update", name, &format!("main.move#{entry}/1"), start);
+    format!(
+        "{}/{file}",
+        flume_core::command::run_folder(&world.store.folder(&id), &identity)
+    )
+}
+
+/// The launcher's word for `main.move`'s start `start` at entry `entry`,
+/// put in the run's folder as the launcher writes it: matched, or
+/// `FLUME_STAGE` differed.
+fn launcher_says(world: &World, name: &str, entry: u32, start: u32, matched: bool) {
+    let word = if matched {
+        r#"{"at":1,"matched":true}"#
+    } else {
+        r#"{"at":1,"matched":false,"differed":["FLUME_STAGE"]}"#
+    };
+    world.store.put_file(
+        &World::id("update", name),
+        &ran_file(world, name, entry, start, flume_core::command::LAUNCHED),
+        &format!("{word}\n"),
+    );
+}
+
+/// The exit `code` of `main.move`'s start `start` at entry `entry`, put in
+/// the run's folder as `flume ack exited` writes it.
+fn exits(world: &World, name: &str, entry: u32, start: u32, code: i32) {
+    world.store.put_file(
+        &World::id("update", name),
+        &ran_file(world, name, entry, start, flume_core::command::EXIT),
+        &format!("{{\"exit\":{code}}}\n"),
+    );
+}
+
+/// update@1's place `name`, launched, its move's launcher's word standing
+/// and its run read begun.
+fn begun_move(world: &World, name: &str) -> Result<PlaceId, String> {
+    let id = launched_update(world, name)?;
+    launcher_says(world, name, 1, 1, true);
+    world.settle(&id);
+    ensure_eq!(
+        the_move(world, name, 1)?.state,
+        StageState::Begun,
+        "the move once its launcher's word stands"
+    );
+    Ok(id)
+}
+
+fn a_move_that_commits(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let id = begun_move(&world, "a")?;
+    world.commit("update/a", &["pins.lock"]);
+    exits(&world, "a", 1, 1, 0);
+    world.settle(&id);
+    let run = the_move(&world, "a", 1)?;
+    ensure_eq!(run.state, StageState::Delivered, "the move's session");
+    let end = run.end.ok_or("the move's end was not recorded")?;
+    ensure_eq!(
+        end.ran.as_ref().and_then(|ran| ran.exit),
+        Some(0),
+        "the exit recorded"
+    );
+    ensure!(
+        !run.start.is_some_and(|start| start.live),
+        "the run is still live"
+    );
+    ensure!(
+        world
+            .terminal
+            .log
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("close ") && call.contains("main.move#1/1")),
+        "the run was not closed"
+    );
+    ensure_eq!(
+        (
+            super::statecharts::at(&world, &id, "main.move.run"),
+            super::statecharts::at(&world, &id, "main"),
+        ),
+        (Some("passed".to_string()), Some("move".to_string())),
+        "the regions at the settle the move was delivered"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        super::statecharts::at(&world, &id, "main"),
+        Some("passed".to_string()),
+        "the place's next state"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    Ok(())
+}
+
+fn a_move_that_commits_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let id = begun_move(&world, "a")?;
+    exits(&world, "a", 1, 1, 0);
+    world.settle(&id);
+    let run = the_move(&world, "a", 1)?;
+    ensure_eq!(run.state, StageState::Failed, "the move's session");
+    let words = run.end.and_then(|end| end.words).unwrap_or_default();
+    ensure!(
+        words.contains("main.move#1/1")
+            && words.contains("exited with 0")
+            && words.contains("committed nothing"),
+        "the failure's words: {words}"
+    );
+    Ok(())
+}
+
+fn began_otherwise_and_stopped_with_no_exit(_: &()) -> Outcome {
+    let world = World::new();
+    let id = launched_update(&world, "a")?;
+    launcher_says(&world, "a", 1, 1, false);
+    world.settle(&id);
+    let run = the_move(&world, "a", 1)?;
+    ensure_eq!(
+        run.state,
+        StageState::Failed,
+        "the move that began otherwise"
+    );
+    let words = run.end.and_then(|end| end.words).unwrap_or_default();
+    ensure!(
+        words.contains("began otherwise") && words.contains("FLUME_STAGE"),
+        "the failure's words: {words}"
+    );
+
+    let world = World::new();
+    let id = begun_move(&world, "b")?;
+    world.terminal.set_state(
+        &World::identity("update", "b", "main.move#1/1", 1),
+        AgentState::Stopped,
+    );
+    world.settle(&id);
+    let run = the_move(&world, "b", 1)?;
+    ensure_eq!(run.state, StageState::Failed, "the move that stopped");
+    let end = run.end.ok_or("the move's end was not recorded")?;
+    let words = end.words.unwrap_or_default();
+    ensure!(
+        words.contains("stopped with no exit recorded"),
+        "the failure's words: {words}"
+    );
+    ensure_eq!(end.ran.and_then(|ran| ran.exit), None, "the exit recorded");
+    Ok(())
+}
+
+fn a_terminal_that_reads_nothing(_: &()) -> Outcome {
+    let world = World::new();
+    let id = begun_move(&world, "a")?;
+    world.terminal.set_state(
+        &World::identity("update", "a", "main.move#1/1", 1),
+        AgentState::Unknown,
+    );
+    for _ in 0..3 {
+        world.settle(&id);
+        world.host.advance(600);
+    }
+    ensure_eq!(
+        the_move(&world, "a", 1)?.state,
+        StageState::Begun,
+        "the move a terminal reads nothing of"
+    );
+    Ok(())
+}
+
+/// Each write of the world's store from now on: how many `v2.StageEnded`
+/// the fake drive store took before it, and whether the place's held state
+/// recorded the move's failed end before it.
+type Writes = std::sync::Arc<std::sync::Mutex<Vec<(usize, bool)>>>;
+
+/// Arms the world's store's next write to record [`Writes`], and the one
+/// after it.
+fn watch(
+    store: std::sync::Arc<flume_fakes::FakeStore>,
+    drive: std::sync::Arc<flume_fakes::FakeDriveStore>,
+    id: PlaceId,
+    seen: Writes,
+) {
+    let hooked = store.clone();
+    hooked.before_next_write(move || {
+        let taken = drive
+            .events()
+            .iter()
+            .filter(|event| event.name() == "v2.StageEnded")
+            .count();
+        let recorded = store
+            .held(&id)
+            .is_some_and(|held| failed_end_recorded(&held));
+        seen.lock().expect("the writes").push((taken, recorded));
+        watch(store, drive, id, seen);
+    });
+}
+
+/// Whether `held` records the move's failed end.
+fn failed_end_recorded(held: &HeldState) -> bool {
+    held.ends.iter().any(|end| {
+        matches!(&end.of, EndOf::Stage { stage, state: StageState::Failed, .. } if stage == "main.move#1/1")
+    })
+}
+
+fn a_failed_run_in_the_store(_: &()) -> Outcome {
+    let world = World::new();
+    let id = begun_move(&world, "a")?;
+    let seen = Writes::default();
+    watch(
+        world.store.clone(),
+        world.drive.clone(),
+        id.clone(),
+        seen.clone(),
+    );
+    exits(&world, "a", 1, 1, 2);
+    world.settle(&id);
+    world.settle(&id);
+    let writes = seen.lock().expect("the writes").clone();
+    let first = writes
+        .iter()
+        .position(|(_, recorded)| *recorded)
+        .ok_or("no write recorded the failed end")?;
+    ensure!(first > 0, "the end was recorded before any write watched");
+    ensure_eq!(
+        writes[first - 1].0,
+        1,
+        "v2.StageEnded taken before the write that recorded the end"
+    );
+    let events = world.drive.events();
+    let ended = events
+        .iter()
+        .find(|event| event.name() == "v2.StageEnded")
+        .ok_or("no v2.StageEnded committed")?;
+    ensure_eq!(
+        ended.json()["end"],
+        serde_json::json!(1),
+        "the end's number"
+    );
+    ensure_eq!(
+        ended.json()["outcome"],
+        serde_json::json!("failed"),
+        "the end's outcome"
+    );
+    let place = world
+        .drive
+        .place(
+            &flume_core::drive::store_id(world.held(&id).and_then(|held| held.trace).as_ref())
+                .ok_or("the place names no store id")?,
+        )?
+        .ok_or("the store holds no place")?;
+    let run = place
+        .run("main.move#1/1", 1)
+        .ok_or("the store holds no run 1 of the move")?;
+    ensure_eq!(
+        run.ends
+            .iter()
+            .map(|end| end.outcome.as_str())
+            .collect::<Vec<_>>(),
+        vec!["failed"],
+        "the store's ends of the run"
+    );
+    let status = world.status(&id)?;
+    let stage = status
+        .stages
+        .iter()
+        .find(|stage| stage.name == "main.move#1/1")
+        .ok_or("status gives no move")?;
+    ensure_eq!(stage.state, StageState::Failed, "status's move");
+    ensure_eq!(
+        stage
+            .end
+            .as_ref()
+            .and_then(|end| end.ran.as_ref())
+            .and_then(|ran| ran.exit),
+        Some(2),
+        "status's exit"
+    );
+    Ok(())
 }
 
 /// The status of the host's agents.

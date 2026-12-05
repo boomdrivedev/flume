@@ -53,6 +53,9 @@ impl Engine {
                 StageState::NotReached if held.stages[index].start.is_none() => {
                     !matches!(self.start_stage(id, index, None), Start::NoPlace)
                 }
+                StageState::Starting | StageState::Started | StageState::Begun => {
+                    self.read_run(id, index)
+                }
                 _ => false,
             };
         }
@@ -106,6 +109,27 @@ impl Engine {
                 })
                 .unwrap_or(false);
         };
+        // A command's run is no agent: it is ended at once, with no force
+        // and no quiet to wait for (223).
+        if start.command {
+            if let Closed::Refused { reason } = self.agent_on(&start).close() {
+                if self.agent_on(&start).state() != AgentState::Stopped {
+                    self.failed_end(id, &start.identity, &reason);
+                }
+            }
+            self.end_start(
+                id,
+                &start.identity,
+                |start, state| {
+                    start.live = false;
+                    if *state == StageState::Starting || state.running() {
+                        *state = StageState::Stopped;
+                    }
+                },
+                None,
+            );
+            return true;
+        }
         let reading = self.read_agent(id, &start);
         if reading.state != AgentState::Stopped {
             if !reading.quiet() {

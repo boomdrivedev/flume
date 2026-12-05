@@ -9,7 +9,7 @@
 //! by `flume ack exited`.
 
 use crate::Engine;
-use flume_seams::{Identity, PlaceId, StartHeld};
+use flume_seams::{AgentState, Identity, PlaceId, Ran, StageEnd, StageState, StartHeld};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -143,6 +143,136 @@ impl Engine {
             serde_json::to_string(&ExitWord { exit: code }).map_err(|error| error.to_string())?;
         self.store.write_file(&place, &path, &format!("{text}\n"))?;
         Ok(place)
+    }
+}
+
+impl Engine {
+    /// Steps the command's run of the session at `index`, in place of an
+    /// agent's delivery and end (223, 224; design 6): its launcher's word
+    /// and its exit read from the run's folder, and its state through the
+    /// terminal that ran it. It takes the first of these that holds: an
+    /// exit 0 with a commit on the place's branch since the run started,
+    /// delivered; any other exit, or an exit 0 with nothing committed,
+    /// failed; the launcher's word that the start began otherwise, failed;
+    /// the launcher's word that it matched and no exit, begun; the run
+    /// read stopped with no exit recorded, failed. An unknown reading
+    /// fails nothing. At an end, the run's exit and its output's path are
+    /// recorded with words that say how it ended and never what its output
+    /// holds, and its pane or block is closed. True when it changed
+    /// something.
+    pub(crate) fn read_run(&self, id: &PlaceId, index: usize) -> bool {
+        let Some(read) = self.store.read(id) else {
+            return false;
+        };
+        let held = read.state;
+        let stage = &held.stages[index];
+        let Some(start) = stage
+            .start
+            .clone()
+            .filter(|start| start.live && start.command)
+        else {
+            return false;
+        };
+        let session = stage.name.clone();
+        let ran = run_folder(&self.store.folder(id), &start.identity);
+        let output = format!("{ran}/{OUTPUT}");
+        let launched: Option<LaunchedWord> = self
+            .store
+            .read_file(id, &format!("{ran}/{LAUNCHED}"))
+            .and_then(|text| serde_json::from_str(&text).ok());
+        let exit = self
+            .store
+            .read_file(id, &format!("{ran}/{EXIT}"))
+            .and_then(|text| serde_json::from_str::<ExitWord>(&text).ok())
+            .map(|word| word.exit);
+        let otherwise = launched.as_ref().filter(|word| !word.matched).map(|word| {
+            let mut how: Vec<String> = word
+                .differed
+                .iter()
+                .map(|name| format!("{name} differed"))
+                .collect();
+            if word.program {
+                how.push("its program differed".into());
+            }
+            format!(
+                "`{session}` began otherwise than its start recorded, {}, so its command was not run",
+                how.join(", ")
+            )
+        });
+        let place = &held.place;
+        let head = self
+            .history
+            .head(&place.repository, &place.branch)
+            .unwrap_or_else(|| place.base_revision.clone());
+        let ended = |words: Option<String>| StageEnd {
+            head: Some(head.clone()),
+            words,
+            ran: Some(Ran {
+                exit,
+                output: output.clone(),
+            }),
+            ..StageEnd::default()
+        };
+        let (state, end) = match (exit, otherwise) {
+            (Some(0), None) if self.history.holds_since(&place.repository, &head, &start.start_head) => {
+                (StageState::Delivered, ended(None))
+            }
+            (Some(0), None) => (
+                StageState::Failed,
+                ended(Some(format!(
+                    "`{session}` exited with 0 and committed nothing on {} since it started; its output is at {output}",
+                    place.branch
+                ))),
+            ),
+            (Some(code), otherwise) => (
+                StageState::Failed,
+                ended(Some(match otherwise {
+                    Some(otherwise) => format!("{otherwise}: it exited with {code}; its output is at {output}"),
+                    None => format!("`{session}` exited with {code}; its output is at {output}"),
+                })),
+            ),
+            (None, Some(otherwise)) => (
+                StageState::Failed,
+                ended(Some(format!("{otherwise}; its output is at {output}"))),
+            ),
+            (None, None) => {
+                if launched.is_some() && stage.state != StageState::Begun {
+                    let now = self.host.now();
+                    self.with_start(id, &start.identity, |start, state| {
+                        if start.live {
+                            *state = StageState::Begun;
+                            start.begun_at.get_or_insert(now);
+                        }
+                    });
+                    return true;
+                }
+                if self.agent_on(&start).state() != AgentState::Stopped {
+                    return false;
+                }
+                (
+                    StageState::Failed,
+                    ended(Some(format!(
+                        "`{session}` stopped with no exit recorded; its output is at {output}"
+                    ))),
+                )
+            }
+        };
+        // The run ended by its own records: its pane or block goes, and a
+        // terminal that leaves a run's end to a person, as the printed
+        // command does, keeps it with nothing to end.
+        let _ = self.agent_on(&start).close();
+        self.end_start(
+            id,
+            &start.identity,
+            |start, held_state| {
+                if start.live {
+                    start.live = false;
+                    *held_state = state;
+                }
+            },
+            Some(end),
+        );
+        true
     }
 }
 
