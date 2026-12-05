@@ -587,7 +587,11 @@ impl Callback for Upgrading {
 /// records each upgrade's path and headers and each frame it reads,
 /// answers each upgrade as a test asks, sends the frames a test gives it,
 /// text or binary, on each connection when it opens and later, and closes
-/// as a test asks.
+/// as a test asks. Each connection it takes sends with no delay, as flume
+/// host's own end does: with Nagle's algorithm on, Linux holds a frame
+/// sent after one the host has not answered until the host's delayed
+/// acknowledgement, some 40 milliseconds of the system's clock, while
+/// tokio's paused clock runs a test's whole wait out.
 #[derive(Clone)]
 struct StandIn {
     port: u16,
@@ -612,6 +616,9 @@ impl StandIn {
         tokio::spawn(async move {
             let mut unanswered = vec![];
             while let Ok((stream, _)) = listener.accept().await {
+                stream
+                    .set_nodelay(true)
+                    .expect("a connection with no delay");
                 let answering = *serving.answering.lock().unwrap();
                 if let Answering::Never = answering {
                     serving.record(Seen::Taken { at: Instant::now() });
