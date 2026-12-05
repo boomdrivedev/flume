@@ -1936,3 +1936,70 @@ async fn a_host_toml_a_person_wrote_stays_as_written() {
     );
     host.stop().await;
 }
+
+/// A frame of the cloud's that flume host does not take, a binary frame, a
+/// message of a version it does not speak and a `v2.Drives` its schema
+/// refuses, is left unread in one line naming the account and the check,
+/// and no more of the frame than its message's name; the socket stays open,
+/// and a `v2.Drives` after them is read
+/// (each-stores-schema-is-closed-json-schema-one-folder-per-version; the
+/// spec's scenario "Frames left unread, then one read").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_frame_flume_host_does_not_take_is_left_unread() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("unread");
+    let path = host.attach("acct-1", &cloud.origin());
+    let newer = serde_json::json!({
+        "id": "frame-1",
+        "name": "v3.Drives",
+        "args": { "drives": [{ "id": "drv-a", "name": "a-marker-of-the-frame" }] },
+    });
+    let empty_id = serde_json::json!({
+        "id": "frame-2",
+        "name": "v2.Drives",
+        "args": { "drives": [{ "id": "", "name": "a-marker-of-the-frame" }] },
+    });
+    cloud.greet(vec![
+        Message::binary(b"a-marker-of-the-frame".to_vec()),
+        Message::text(newer.to_string()),
+        Message::text(empty_id.to_string()),
+        drives_frame(&[("drv-a", Some("atlas"))]),
+    ]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_, held) = host.hold("acct-1", follow);
+    let atlas = owned(&[("drv-a", Some("atlas"))]);
+    until("the drives read", Duration::from_secs(5), || {
+        (drives_in(&path) == atlas).then_some(())
+    })
+    .await;
+    let unread = host.unread();
+    assert_eq!(unread.len(), 3, "{unread:?}");
+    assert!(
+        unread
+            .iter()
+            .all(|line| line.contains("the account acct-1") && starts_with_its_time(line)),
+        "{unread:?}"
+    );
+    assert!(unread[0].contains("it is not text"), "{unread:?}");
+    assert!(
+        unread[1].contains("v3.Drives") && unread[1].contains("takes only v2.Drives"),
+        "{unread:?}"
+    );
+    assert!(
+        unread[2].contains("/drives/0/id fails minLength"),
+        "{unread:?}"
+    );
+    assert!(
+        host.said()
+            .iter()
+            .all(|line| !line.contains("a-marker-of-the-frame")),
+        "a line holds the frame's text: {:?}",
+        host.said()
+    );
+    pass(Duration::from_secs(1)).await;
+    assert!(
+        cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
+        "the socket stays open"
+    );
+    host.stop().await;
+}
