@@ -1807,7 +1807,7 @@ fn host_attach_refuses_a_host_toml_a_person_wrote() {
             "attach",
             "--cloud",
             &cloud,
-            "ac-7f3a9c41d2e8b605",
+            "bda1.acct-1.code-7f3a.c2VjcmV0",
             "--json",
         ],
         &[],
