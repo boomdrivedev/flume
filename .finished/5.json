@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 5,
+  "branch": "bolt/a-connected-host-reports-its-drives-repositories",
+  "head": "2f8077aed16c1cd51945383d45aa496211c15a05",
+  "from": {
+    "agent": "change/a-connected-host-keeps-its-drives-and-reports-their-repositories",
+    "worktree": "change/a-connected-host-keeps-its-drives-and-reports-their-repositories",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-connected-host-keeps-its-drives-and-reports-their-repositories",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-05T15:13:29Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "eafeeb6fa031898ec4f717e848ec628ec18fb672",
+    "on": "6cf1ed535ce1ed07bfc1b7a42867471362af2c36",
+    "submissions": [
+      5
+    ]
+  },
+  "result": "passed",
+  "landed_as": "80af53a3b8250c95ea4b79e1e6f13fdbdb78eac5",
+  "drive": "local",
+  "under_test_ms": 81000
+}

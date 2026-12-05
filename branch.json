@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-connected-host-reports-its-drives-repositories",
+  "log": "sluice/log@1",
+  "base": "80af53a3b8250c95ea4b79e1e6f13fdbdb78eac5",
+  "verified": true,
+  "covered_by": {
+    "at": "80af53a3b8250c95ea4b79e1e6f13fdbdb78eac5",
+    "result": "passed",
+    "ran": 6,
+    "replayed": 21
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "80af53a3b8250c95ea4b79e1e6f13fdbdb78eac5",
+  "kept": "2026-12-05T15:15:27Z"
+}
