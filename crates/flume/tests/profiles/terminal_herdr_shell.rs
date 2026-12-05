@@ -1,13 +1,15 @@
 //! The herdr profile's pane shell under the host's own zsh, without
-//! herdr: a zsh pane shell keeps the `PATH` flume set, so the program
-//! the settings name is the one the account layer's `PATH` finds, under
-//! the host's global zshenv and, where the host lets a test stand one in
-//! a user and mount namespace of its own, under a global zshenv that
-//! sets `PATH` again, as NixOS's does (29, 32, C.5).
+//! herdr: a zsh pane shell keeps the environment flume gave it, `PATH`
+//! and the account's variables, so the program the settings name is the
+//! one the account layer's `PATH` finds. It does so under the host's
+//! global startup files and, where the host lets a test stand its own
+//! in a user and mount namespace, under global startup files that set
+//! `PATH` and an account's variable again, as NixOS's `/etc/zshenv`
+//! does (`an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment`).
 
+use crate::common::system_startup::{shells, Stood};
 use crate::common::*;
 use flume::profiles::terminal::herdr::write_pane_shell;
-use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -15,36 +17,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 /// What the test types into the pane's shell: the program `claude` names,
-/// the shell's emulation, and `ENV`, each on a line of its own.
-const TYPED: &str = "command -v claude\nemulate\necho \"${ENV-unset}\"\nexit\n";
-
-/// Run in a user and mount namespace of its own: the scratch zshenv
-/// given first stood over each global zshenv the host has, the rest
-/// run with that environment alone. 97 where a mount is refused, 98
-/// where the host has no global zshenv to stand over.
-const STOOD: &str = "zshenv=$1; shift; stood=0\n\
-    for global in /etc/zshenv /etc/zsh/zshenv; do\n\
-    if [ -e \"$global\" ]; then mount --bind \"$zshenv\" \"$global\" || exit 97; stood=1; fi\n\
-    done\n\
-    [ \"$stood\" = 1 ] || exit 98\n\
-    exec env -i \"$@\"\n";
-
-/// The host's zsh, each found once by its own path: on `PATH`, and
-/// where systems keep it.
-fn zshes() -> Vec<PathBuf> {
-    let path = std::env::var("PATH").unwrap_or_default();
-    let mut seen = BTreeSet::new();
-    path.split(':')
-        .map(|dir| Path::new(dir).join("zsh"))
-        .chain(
-            ["/bin/zsh", "/usr/bin/zsh", "/run/current-system/sw/bin/zsh"]
-                .into_iter()
-                .map(PathBuf::from),
-        )
-        .filter(|candidate| candidate.is_file())
-        .filter(|candidate| candidate.canonicalize().is_ok_and(|own| seen.insert(own)))
-        .collect()
-}
+/// the account's variable, the shell's emulation, and `ENV`, each on a
+/// line of its own.
+const TYPED: &str =
+    "command -v claude\necho \"$ACCOUNT_VALUE\"\nemulate\necho \"${ENV-unset}\"\nexit\n";
 
 /// A program at `path` that only says its name.
 fn program(path: &Path) {
@@ -53,9 +29,12 @@ fn program(path: &Path) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("made runnable");
 }
 
-/// `command` run with `TYPED` on its input, its lines given.
-fn typed(mut command: Command) -> Output {
+/// `command`, under the pane's environment alone, with `TYPED` on its
+/// input.
+fn typed(mut command: Command, env: &[(String, String)]) -> Output {
     let mut child = command
+        .env_clear()
+        .envs(env.iter().cloned())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -78,8 +57,9 @@ fn lines(output: &Output) -> Vec<String> {
 }
 
 /// The world of one test: the account layer's `claude` on the `PATH`
-/// the pane is given, another `claude` first on the `PATH` the scratch
-/// global zshenv sets, and a home with no startup file.
+/// the pane is given, with the account's variable; and a system startup
+/// file that puts another `claude` first on `PATH` and sets the
+/// variable again.
 struct World {
     scratch: Scratch,
 }
@@ -88,39 +68,54 @@ impl World {
     fn new(label: &str) -> World {
         let scratch = Scratch::new(label);
         program(&scratch.path("account/bin/claude"));
-        program(&scratch.path("host/bin/claude"));
+        program(&scratch.path("system/bin/claude"));
         fs::create_dir_all(scratch.path("home")).expect("a home");
         fs::write(
-            scratch.path("zshenv"),
+            scratch.path("startup"),
             format!(
-                "PATH={}:/usr/bin:/bin\nexport PATH\n",
-                scratch.path("host/bin").display()
+                "PATH={}:/usr/bin:/bin\nexport PATH\nACCOUNT_VALUE=system\nexport ACCOUNT_VALUE\n",
+                scratch.path("system/bin").display()
             ),
         )
-        .expect("a global zshenv");
+        .expect("a system's startup file");
         World { scratch }
     }
 
-    fn account(&self) -> String {
-        self.scratch
-            .path("account/bin/claude")
-            .display()
-            .to_string()
+    /// What the pane's shell says when it keeps the environment flume
+    /// gave it, in zsh's own emulation with no `ENV` left.
+    fn kept(&self) -> Vec<String> {
+        [
+            self.scratch
+                .path("account/bin/claude")
+                .display()
+                .to_string(),
+            "account".to_string(),
+            "zsh".to_string(),
+            "unset".to_string(),
+        ]
+        .to_vec()
     }
 
-    fn host(&self) -> String {
-        self.scratch.path("host/bin/claude").display().to_string()
+    fn system(&self) -> String {
+        self.scratch.path("system/bin/claude").display().to_string()
     }
 
-    /// The environment flume gives the pane: the account layer's `PATH`
-    /// and a home.
-    fn env(&self) -> Vec<String> {
+    /// The environment flume gives the pane: the account layer's `PATH`,
+    /// the account's variable and a home.
+    fn env(&self) -> Vec<(String, String)> {
         vec![
-            format!(
-                "PATH={}:/usr/bin:/bin",
-                self.scratch.path("account/bin").display()
+            (
+                "PATH".to_string(),
+                format!(
+                    "{}:/usr/bin:/bin",
+                    self.scratch.path("account/bin").display()
+                ),
             ),
-            format!("HOME={}", self.scratch.path("home").display()),
+            ("ACCOUNT_VALUE".to_string(), "account".to_string()),
+            (
+                "HOME".to_string(),
+                self.scratch.path("home").display().to_string(),
+            ),
         ]
     }
 
@@ -131,70 +126,24 @@ impl World {
         fs::create_dir_all(&start).expect("the start's folder");
         write_pane_shell(&start, &zsh.display().to_string()).expect("the pane's shell")
     }
-
-    /// `program` and its `arguments` run under the scratch global
-    /// zshenv, with the pane's environment alone; none where this host
-    /// cannot stand it, saying why.
-    fn under_stood_zshenv(&self, program: &Path, arguments: &[&str]) -> Option<Output> {
-        if !cfg!(target_os = "linux") {
-            eprintln!("skipped: a global zshenv is stood only in a Linux namespace");
-            return None;
-        }
-        let mut command = Command::new("unshare");
-        command
-            .args([
-                "--user",
-                "--map-root-user",
-                "--mount",
-                "sh",
-                "-c",
-                STOOD,
-                "sh",
-            ])
-            .arg(self.scratch.path("zshenv"))
-            .args(self.env())
-            .arg(program)
-            .args(arguments);
-        let output = typed(command);
-        match output.status.code() {
-            Some(0) => Some(output),
-            Some(98) => {
-                eprintln!("skipped: this host has no global zshenv to stand over");
-                None
-            }
-            code => {
-                eprintln!(
-                    "skipped: this host stands no global zshenv in a namespace ({code:?}): {}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                None
-            }
-        }
-    }
 }
 
 #[test]
-fn a_zsh_pane_shell_keeps_the_path_flume_set_under_the_hosts_global_zshenv() {
-    // 29, 32, C.5: under the host's own global zshenv, whatever it does
-    // with `PATH`, the pane's zsh finds the account layer's program, in
-    // zsh's own emulation, with no `ENV` left for what runs in it.
+fn a_zsh_pane_shell_keeps_the_environment_flume_gave_it_under_the_hosts_startup_files() {
+    // Under the host's own global startup files, whatever they do, the
+    // pane's zsh finds the account layer's program and keeps the
+    // account's variable, in zsh's own emulation, with no `ENV` left for
+    // what runs in it.
     let world = World::new("pane-shell-host");
-    let zshes = zshes();
+    let zshes = shells("zsh");
     if zshes.is_empty() {
         eprintln!("skipped: this host has no zsh");
     }
     for (n, zsh) in zshes.iter().enumerate() {
-        let shell = world.pane_shell(n, zsh);
-        let mut command = Command::new(&shell);
-        command.env_clear();
-        for pair in world.env() {
-            let (name, value) = pair.split_once('=').expect("a variable");
-            command.env(name, value);
-        }
-        let output = typed(command);
+        let output = typed(Command::new(world.pane_shell(n, zsh)), &world.env());
         assert_eq!(
             lines(&output),
-            [world.account(), "zsh".to_string(), "unset".to_string()],
+            world.kept(),
             "under {}: {}",
             zsh.display(),
             String::from_utf8_lossy(&output.stderr)
@@ -203,17 +152,22 @@ fn a_zsh_pane_shell_keeps_the_path_flume_set_under_the_hosts_global_zshenv() {
 }
 
 #[test]
-fn a_zsh_pane_shell_keeps_the_path_flume_set_under_a_global_zshenv_that_sets_it_again() {
-    // 29, 32, C.5: a global zshenv that sets `PATH` again, as NixOS's
-    // does where `__NIXOS_SET_ENVIRONMENT_DONE` is unset, is read by zsh
-    // whatever its options, `-f` among them: there the zsh finds the
-    // host's `claude`, and the pane's shell the account layer's.
+fn a_zsh_pane_shell_keeps_the_environment_flume_gave_it_under_a_systems_zshenv_that_sets_it_again()
+{
+    // A system's zshenv that sets `PATH` again, as NixOS's does where
+    // `__NIXOS_SET_ENVIRONMENT_DONE` is unset, is read by zsh whatever
+    // its options, `-f` among them: there that zsh finds the system's
+    // `claude`, and the pane's shell the account layer's, with the
+    // account's variable.
     let world = World::new("pane-shell-stood");
-    for (n, zsh) in zshes().iter().enumerate() {
-        let Some(bare) = world.under_stood_zshenv(zsh, &["-f"]) else {
-            return;
-        };
-        if lines(&bare).first() != Some(&world.host()) {
+    let Some(stood) = Stood::new(&world.scratch.path("startup")) else {
+        return;
+    };
+    for (n, zsh) in shells("zsh").iter().enumerate() {
+        let mut bare = stood.command(zsh);
+        bare.arg("-f");
+        let bare = typed(bare, &world.env());
+        if lines(&bare).first() != Some(&world.system()) {
             eprintln!(
                 "skipped: {} reads no global zshenv the test stands: {:?}",
                 zsh.display(),
@@ -221,13 +175,10 @@ fn a_zsh_pane_shell_keeps_the_path_flume_set_under_a_global_zshenv_that_sets_it_
             );
             continue;
         }
-        let shell = world.pane_shell(n, zsh);
-        let pane = world
-            .under_stood_zshenv(&shell, &[])
-            .expect("the pane's shell under the stood zshenv");
+        let pane = typed(stood.command(&world.pane_shell(n, zsh)), &world.env());
         assert_eq!(
             lines(&pane),
-            [world.account(), "zsh".to_string(), "unset".to_string()],
+            world.kept(),
             "under {}: {}",
             zsh.display(),
             String::from_utf8_lossy(&pane.stderr)

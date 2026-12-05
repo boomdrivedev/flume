@@ -46,6 +46,7 @@
 //! and reached, a session that does not run, an agent with no name, the
 //! agent gone, and a herdr that refuses or does not answer (132, C.5).
 
+use crate::common::system_startup::{self, Stood};
 use crate::common::*;
 use flume::host::config::HostConfig;
 use flume::host::RealHost;
@@ -225,7 +226,16 @@ struct TestServer {
     /// socket's.
     link: Option<PathBuf>,
     child: Option<Child>,
+    /// The system startup files of the test's own its server and panes
+    /// run under, if any.
+    stood: Option<Stood>,
+    /// The server's `SHELL`.
+    shell: PathBuf,
 }
+
+/// A server's login shell, and the text of the system startup files its
+/// panes run under, given the server's scratch.
+type SystemStartup<'a> = (&'a Path, &'a dyn Fn(&Scratch) -> String);
 
 /// The pinned herdr, by its own path, whose folder holds nothing else.
 fn herdr_program() -> PathBuf {
@@ -249,6 +259,23 @@ fn bash_program() -> PathBuf {
 
 impl TestServer {
     fn start(label: &str) -> TestServer {
+        TestServer::made(label, None).expect("a server")
+    }
+
+    /// A server whose `SHELL` is the login shell `shell`, as a host's
+    /// server started with the host user's environment has, its panes
+    /// under system startup files of the test's own, the scratch's
+    /// `startup`, whose text `startup` gives; none where this host cannot
+    /// stand them.
+    fn under_system_startup(
+        label: &str,
+        shell: &Path,
+        startup: &dyn Fn(&Scratch) -> String,
+    ) -> Option<TestServer> {
+        TestServer::made(label, Some((shell, startup)))
+    }
+
+    fn made(label: &str, under: Option<SystemStartup<'_>>) -> Option<TestServer> {
         let scratch = Scratch::new(label);
         for dir in ["home", "bin", "other", "zdot", "log", "records", "state"] {
             fs::create_dir_all(scratch.path(dir)).expect("a scratch directory");
@@ -317,33 +344,48 @@ impl TestServer {
         } else {
             (scratch.path("s"), None)
         };
+        let (stood, shell) = match under {
+            Some((shell, text)) => {
+                let file = scratch.path("startup");
+                fs::write(&file, text(&scratch)).expect("the system's startup file");
+                (Some(Stood::new(&file)?), shell.to_path_buf())
+            }
+            None => (None, scratch.path("bin/shell")),
+        };
         let mut server = TestServer {
             scratch,
             socket,
             link,
             child: None,
+            stood,
+            shell,
         };
         server.run();
         // The operator's own workspace holds the focus, as on a host
         // where someone works, so no pane of flume's is looked at.
         server.herdr(&["workspace", "create", "--label", "home", "--focus"]);
-        server
+        Some(server)
     }
 
     /// Starts the server, or starts it again on the same socket and home,
-    /// with no folder on its `PATH` but herdr's own and the system's.
+    /// with no folder on its `PATH` but herdr's own and the system's, under
+    /// the test's system startup files where it has them.
     fn run(&mut self) {
         let program = herdr_program();
         let path = format!(
             "{}:/usr/bin:/bin",
             program.parent().expect("herdr's folder").display()
         );
-        let child = Command::new(&program)
+        let mut command = match &self.stood {
+            Some(stood) => stood.command(&program),
+            None => Command::new(&program),
+        };
+        let child = command
             .arg("server")
             .env_clear()
             .env("PATH", path)
             .env("HOME", self.scratch.path("home"))
-            .env("SHELL", self.scratch.path("bin/shell"))
+            .env("SHELL", &self.shell)
             .env("TERM", "xterm-256color")
             // A shell that reads its input as UTF-8, as a host user's does.
             .env("LANG", "en_US.UTF-8")
@@ -1526,6 +1568,84 @@ fn startup_files_that_put_another_claude_first_leave_the_program_the_settings_na
         );
         let closed = profile.close(&who);
         assert_eq!(closed, Closed::Closed, "under {shell}");
+    }
+}
+
+#[test]
+fn system_startup_files_that_set_the_environment_again_leave_the_program_the_account_names() {
+    // an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment,
+    // a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word:
+    // the system's startup files, zsh's global zshenv among them, which
+    // zsh reads whatever its options, put another `claude` first on
+    // `PATH` and set the account's variable again, as NixOS's
+    // `/etc/zshenv` sets `PATH` again. herdr's server runs with the
+    // login shell as its `SHELL`, as a host's server started with the
+    // host user's environment does, and it and its panes run under those
+    // files. For each login shell, the agent starts the program the
+    // account names, with the account's variable.
+    let shells: Vec<PathBuf> = system_startup::shells("zsh")
+        .into_iter()
+        .chain(system_startup::shells("bash"))
+        .chain([PathBuf::from("/bin/sh")])
+        .collect();
+    for (n, shell) in shells.iter().enumerate() {
+        let Some(server) = TestServer::under_system_startup(
+            &format!("herdr-system-startup-{n}"),
+            shell,
+            &|scratch| {
+                format!(
+                    "PATH={}:/usr/bin:/bin\nexport PATH\nSTAND_IN_VALUE=system\nexport STAND_IN_VALUE\n",
+                    scratch.path("other").display()
+                )
+            },
+        ) else {
+            return;
+        };
+        let other = server.scratch.path("other").to_string_lossy().into_owned();
+        let profile = server.profile_with_login(&[("SHELL", &shell.to_string_lossy())]);
+        let who = identity(1);
+        // The account layer's `PATH`, with the system's own programs the
+        // stand-in runs where `/usr/bin` and `/bin` hold none, as on NixOS.
+        let mut command = server.command(&[("STAND_IN_VALUE", "account")]);
+        command.env.insert(
+            "PATH".into(),
+            "/usr/bin:/bin:/run/current-system/sw/bin".into(),
+        );
+        let answer = profile.open(
+            &server.place("fix--one"),
+            &server.folder(),
+            &command,
+            &who,
+            &OpenIn::Own,
+            None,
+        );
+        assert!(
+            matches!(answer, Opened::Opened { .. }),
+            "under {}, open gave {answer:?}",
+            shell.display()
+        );
+        let pane = profile.pane(&who).expect("the pane recorded");
+        server.within("the stand-in did not come up waiting", || {
+            profile.state(&who) == AgentState::Waiting
+        });
+        let program = server.kept(&pane.id, "program");
+        assert!(
+            program.len() == 1 && !program[0].starts_with(&other),
+            "under {} the pane ran {program:?}, not the program the account names",
+            shell.display()
+        );
+        assert_eq!(
+            server.kept(&pane.id, "env"),
+            ["account"],
+            "under {}, the account's variable the program read",
+            shell.display()
+        );
+        assert_eq!(
+            profile.close(&who),
+            Closed::Closed,
+            "under {}",
+            shell.display()
+        );
     }
 }
 
