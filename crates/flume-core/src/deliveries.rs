@@ -1034,6 +1034,81 @@ mod tests {
     }
 
     #[test]
+    fn a_done_delivery_of_a_place_whose_drive_store_cannot_be_read_is_kept() {
+        // 43, 62; weir 107, I9: a host's let-go of the gone, while the
+        // store of the place's drive cannot be read, reads the place's
+        // document as kept and lets go of nothing of it; once the document
+        // is removed, it lets go, and its log says so.
+        let (engine, store, drive, host) = engine();
+        let own = PlaceId::new("/r/places/fix--one");
+        let held = crate::tests::seeded(
+            &drive,
+            document(
+                &own.0,
+                Phase::Over {
+                    over: Over::Done,
+                    kept: None,
+                },
+            ),
+        );
+        store.put(&own, held);
+        done(&*store, &host);
+        drive.unreadable(Some("the drive's store is shut"));
+        engine.let_go_of_the_gone();
+        engine.let_go_of_the_gone();
+        assert!(
+            holds_the_delivery(&*store),
+            "the delivery of a place whose document stands was let go of"
+        );
+        assert!(let_go_lines(&host).is_empty());
+        let version = store.read(&own).unwrap().version;
+        store.write(&own, Some(version), None);
+        engine.let_go_of_the_gone();
+        assert!(
+            !holds_the_delivery(&*store),
+            "the gone place's delivery kept"
+        );
+        assert_eq!(
+            let_go_lines(&host),
+            vec![format!(
+                "let go of the delivery {KEY}, confirmed by ops: no document of its place stands"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_done_delivery_of_a_place_the_drive_store_holds_no_launch_of_is_kept() {
+        // 43, 62; weir 107, I9: a host's let-go of the gone, while the
+        // store of the place's drive can be read and holds no launch of
+        // the place its document's trace names, reads the document as kept
+        // and lets go of nothing of it.
+        let (engine, store, drive, host) = engine();
+        let own = PlaceId::new("/r/places/fix--one");
+        let mut held = document(
+            &own.0,
+            Phase::Over {
+                over: Over::Done,
+                kept: None,
+            },
+        );
+        held.trace = Some(flume_seams::TraceHeld {
+            trace: "0af7651916cd43dd8448eb211c80319c".into(),
+            span: "b7ad6b7169203331".into(),
+            from: 1_000_000,
+            ended: None,
+        });
+        store.put(&own, held);
+        done(&*store, &host);
+        assert_eq!(flume_seams::DriveStore::places(&*drive), Ok(vec![]));
+        engine.let_go_of_the_gone();
+        assert!(
+            holds_the_delivery(&*store),
+            "the delivery of a place whose document stands was let go of"
+        );
+        assert!(let_go_lines(&host).is_empty());
+    }
+
+    #[test]
     fn a_hosts_second_is_written_in_utc_and_read_back() {
         assert_eq!(time(1_794_150_120), "2026-11-08T15:02:00Z");
         assert_eq!(seconds("2026-11-08T15:02:00Z"), Some(1_794_150_120));
