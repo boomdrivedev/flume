@@ -17,6 +17,7 @@ mod base;
 mod batch;
 mod chart;
 mod clues;
+pub mod command;
 mod deliver;
 pub mod deliveries;
 pub mod drive;
