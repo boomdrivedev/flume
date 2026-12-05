@@ -51,9 +51,19 @@
 //! attachment of the host names the drive, and answers an `error` naming
 //! the drive otherwise. Or the client asks
 //! `{"ask":"drives"}`, answered by `{"drives": [<id>, ...]}`, each drive
-//! whose store is open, in order of its id. A client that closes after its
-//! hello asked nothing: it reached flume host, which says nothing of it.
+//! whose store is open, in order of its id. Or the client asks
+//! `{"ask":"repositories","drives":{<drive id>:[<owner>/<name>, ...]}}`,
+//! the repositories of each drive it links, whole, in place of every
+//! drive's that an ask gave before: flume host keeps them
+//! ([`crate::host::repositories`]), answers one `{"taken":true}` line, or
+//! one `{"error": <words>}` naming each drive and name that does not read,
+//! and closes the connection; its socket to the cloud of each account then
+//! sends each drive that the account's `host.toml` names its repositories
+//! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
+//! A client that closes after its hello asked nothing: it reached flume
+//! host, which says nothing of it.
 
+use crate::host::repositories::Repositories;
 use crate::resident::LeadAsk;
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
@@ -80,7 +90,9 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 
 /// The version of the lines flume host speaks: 4 since the asks of flume's
 /// stores name their drive, `drives` gives each open store's, and a
-/// `read`'s document holds a list of stores.
+/// `read`'s document holds a list of stores. The `repositories` ask is one
+/// more, which changes no answer an older client reads, so the protocol
+/// stays 4 (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 pub const PROTOCOL: u32 = 4;
 
 /// How long either side waits for the other's hello or ask, and a client
@@ -112,6 +124,12 @@ pub enum Ask {
     Commit { drive: String, events: Vec<Event> },
     /// Each drive whose store is open, then the connection closes.
     Drives,
+    /// The repositories of each drive a client links, by the drive's id,
+    /// whole in place of the earlier, kept; one `taken` line, then the
+    /// connection closes.
+    Repositories {
+        drives: BTreeMap<String, Vec<String>>,
+    },
 }
 
 /// The place a client asks flume host to settle, by its location, and
@@ -814,12 +832,14 @@ pub fn bind(socket: &Path) -> Result<UnixListener, String> {
 /// connection on a task of its own, on a scope of `tasks`, each status
 /// answered from the status it keeps ([`Kept`]), a subscription read
 /// again at each move of `changed`, the moves that come within
-/// [`GATHER`] of the first making one read, and a settle asked run on its
-/// connection's task. It ends once every connection's task has
+/// [`GATHER`] of the first making one read, a settle asked run on its
+/// connection's task, and the repositories a client gives kept by
+/// `repositories`. It ends once every connection's task has
 /// (workers-end-with-their-owner).
 pub async fn serve<R: Reads + Settles + Drives>(
     listener: UnixListener,
     reads: Arc<R>,
+    repositories: Arc<Repositories>,
     changed: watch::Receiver<u64>,
     tasks: &Tasks,
     say: Say,
@@ -836,8 +856,12 @@ pub async fn serve<R: Reads + Settles + Drives>(
                     let kept = kept.clone();
                     let changed = changed.clone();
                     let say = say.clone();
+                    let given = Given {
+                        repositories: repositories.clone(),
+                        tasks: connections.clone(),
+                    };
                     connections.spawn(move |stop| async move {
-                        if let Err(words) = connection(stream, &*reads, &kept, changed, stop).await {
+                        if let Err(words) = connection(stream, &*reads, &kept, &given, changed, stop).await {
                             say(&format!("a client's connection ended: {words}"));
                         }
                     });
@@ -849,11 +873,19 @@ pub async fn serve<R: Reads + Settles + Drives>(
     connections.stop().await;
 }
 
+/// The repositories a client gives, kept by their holder through the
+/// core's calls of `tasks`.
+struct Given {
+    repositories: Arc<Repositories>,
+    tasks: Tasks,
+}
+
 /// One client's connection: its hello, then its one ask.
 async fn connection<R: Reads + Settles + Drives>(
     stream: UnixStream,
     reads: &R,
     kept: &Kept,
+    given: &Given,
     mut changed: watch::Receiver<u64>,
     stop: CancellationToken,
 ) -> Result<(), String> {
@@ -929,6 +961,16 @@ async fn connection<R: Reads + Settles + Drives>(
             Ok(drives) => send(&mut writer, &json!({ "drives": drives })).await,
             Err(words) => send(&mut writer, &json!({ "error": words })).await,
         },
+        Ask::Repositories { drives } => {
+            let holder = given.repositories.clone();
+            let taken = crate::resident::core(&given.tasks, move || holder.give(drives))
+                .await
+                .and_then(|taken| taken);
+            match taken {
+                Ok(()) => send(&mut writer, &json!({ "taken": true })).await,
+                Err(words) => send(&mut writer, &json!({ "error": words })).await,
+            }
+        }
         Ask::Subscribe(asked) => {
             changed.borrow_and_update();
             let mut last = kept.status(reads, &asked, &changed).await;
@@ -1180,6 +1222,7 @@ mod tests {
     struct Served {
         socket: PathBuf,
         held: Arc<Held>,
+        repositories: Arc<Repositories>,
         changed: watch::Sender<u64>,
         stop: CancellationToken,
         handle: tokio::task::JoinHandle<()>,
@@ -1197,13 +1240,16 @@ mod tests {
         let listener = bind(&socket).expect("the socket");
         let (changed, following) = watch::channel(0);
         let stop = tasks.token().clone();
-        let (reads, serving) = (held.clone(), tasks.clone());
+        let (holder, _) = Repositories::over(socket.parent().expect("the socket's folder"));
+        let repositories = Arc::new(holder);
+        let (reads, given, serving) = (held.clone(), repositories.clone(), tasks.clone());
         let handle = tasks.spawn(move |_| async move {
-            serve(listener, reads, following, &serving, say).await;
+            serve(listener, reads, given, following, &serving, say).await;
         });
         Served {
             socket,
             held,
+            repositories,
             changed,
             stop,
             handle,
@@ -1862,6 +1908,116 @@ mod tests {
         });
     }
 
+    /// The repositories `served`'s holder holds, by drive.
+    fn held_repositories(served: &Served) -> Option<BTreeMap<String, Vec<String>>> {
+        served.repositories.held()
+    }
+
+    #[tokio::test]
+    async fn a_repositories_ask_is_taken_then_the_end() {
+        let served = served("repositories");
+        let mut lines = client(
+            &served.socket,
+            r#"{"ask":"repositories","drives":{"drv-a":["boomdrivedev/flume","boomdrivedev/boom","boomdrivedev/flume"]}}"#,
+        )
+        .await;
+        let hello = line(&mut lines).await.expect("the hello");
+        assert_eq!(hello["protocol"], json!(PROTOCOL));
+        assert_eq!(hello["version"], json!(crate::VERSION));
+        assert!(hello["pid"].is_u64(), "{hello}");
+        assert_eq!(line(&mut lines).await, Some(json!({"taken": true})));
+        assert_eq!(line(&mut lines).await, None, "flume host closed it");
+        assert_eq!(
+            held_repositories(&served),
+            Some(BTreeMap::from([(
+                "drv-a".to_string(),
+                vec!["boomdrivedev/boom".to_string(), "boomdrivedev/flume".into()]
+            )]))
+        );
+
+        // A later ask stands in place of the earlier.
+        taken(
+            &served,
+            r#"{"ask":"repositories","drives":{"drv-a":["boomdrivedev/flume"],"drv-b":["boomdrivedev/boom"]}}"#,
+        )
+        .await;
+        taken(
+            &served,
+            r#"{"ask":"repositories","drives":{"drv-b":["boomdrivedev/weir"]}}"#,
+        )
+        .await;
+        assert_eq!(
+            held_repositories(&served),
+            Some(BTreeMap::from([(
+                "drv-b".to_string(),
+                vec!["boomdrivedev/weir".to_string()]
+            )]))
+        );
+        assert_eq!(
+            serde_json::from_str::<Ask>(r#"{"ask":"repositories","drives":{}}"#).unwrap(),
+            Ask::Repositories {
+                drives: BTreeMap::new()
+            }
+        );
+        served.stop.cancel();
+        served.handle.await.unwrap();
+    }
+
+    /// Asks `ask` of `served` and reads its answer: the hello, one `error`
+    /// line, whose words it gives, and then the connection's end.
+    async fn refused(served: &Served, ask: &str) -> String {
+        let mut lines = client(&served.socket, ask).await;
+        line(&mut lines).await.expect("the hello");
+        let answer = line(&mut lines).await.expect("an answer");
+        assert_eq!(line(&mut lines).await, None, "flume host closed it");
+        answer["error"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no error line: {answer}"))
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn a_repositories_ask_that_does_not_read_is_an_error() {
+        let served = served("repositories-refused");
+        taken(
+            &served,
+            r#"{"ask":"repositories","drives":{"drv-a":["boomdrivedev/flume"]}}"#,
+        )
+        .await;
+        let before = held_repositories(&served);
+
+        let words = refused(
+            &served,
+            r#"{"ask":"repositories","drives":{"drv-a":["flume","boomdrivedev/boom"]}}"#,
+        )
+        .await;
+        assert!(
+            words.contains("drv-a") && words.contains("\"flume\""),
+            "{words}"
+        );
+        assert_eq!(held_repositories(&served), before);
+
+        let words = refused(
+            &served,
+            r#"{"ask":"repositories","drives":{"":["boomdrivedev/flume"]}}"#,
+        )
+        .await;
+        assert!(words.contains("the drive \"\""), "{words}");
+        assert_eq!(held_repositories(&served), before);
+
+        let many: Vec<String> = (0..513).map(|n| format!("owner/repository-{n}")).collect();
+        let ask = json!({ "ask": "repositories", "drives": { "drv-a": many } }).to_string();
+        let words = refused(&served, &ask).await;
+        assert!(words.contains("drv-a") && words.contains("513"), "{words}");
+        assert_eq!(
+            held_repositories(&served),
+            before,
+            "flume host holds what it held before"
+        );
+        served.stop.cancel();
+        served.handle.await.unwrap();
+    }
+
     #[test]
     fn a_reach_is_said_nothing_of() {
         kit::run(Setup::default(), |kit| async move {
@@ -1911,8 +2067,10 @@ mod tests {
             let (_changed, following) = watch::channel(0);
             let tasks = kit.tasks().scope();
             let serving = tasks.clone();
+            let (holder, _) = Repositories::over(kit.state());
+            let given = Arc::new(holder);
             let handle = tasks.spawn(move |_| async move {
-                serve(listener, reads, following, &serving, quiet()).await;
+                serve(listener, reads, given, following, &serving, quiet()).await;
             });
             // Each ask is answered with the panic as a refusal, the second
             // once the first panicked, so flume host serves on.

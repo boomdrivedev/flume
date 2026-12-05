@@ -1058,7 +1058,14 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 /// host is attached to ([`crate::host::socket::carry`]), each run as a
 /// task of `tasks`
 /// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once,
-/// a-host-has-no-runner). `lines` writes each line whole: each task's
+/// a-host-has-no-runner). The repositories a client gave each drive are
+/// read from `repositories.json` in `state` at its start, a file that does
+/// not read said in one line, and the one holder of them is handed to the
+/// socket's server, which takes the asks that change them, and to each
+/// socket to the cloud, which sends them
+/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive,
+/// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+/// `lines` writes each line whole: each task's
 /// words follow `flume host:` ([`subject`]), and each line about the cloud
 /// starts with its time. The words that kept it from serving: the store
 /// of `local` that does not open refuses flume host's start, and the
@@ -1101,6 +1108,17 @@ pub async fn serves<Q: Subscribes>(
     // Each other store that does not open stays closed in its slot with its
     // words, which the lead's first run says as it opens it again.
     keeps.open().await;
+    // The repositories a client gave each drive, as flume host kept them
+    // before it stopped, given to the socket's server, which takes the
+    // asks that change them, and to each socket to the cloud.
+    let (holder, unread) = crate::host::repositories::Repositories::over(state);
+    let repositories = Arc::new(holder);
+    if let Some(words) = unread {
+        lines(&crate::host::socket::line(
+            &weir_resident::tasks::Clock::system(),
+            &words,
+        ));
+    }
     let listener = crate::served::bind(socket)?;
     say(&format!(
         "flume {} keeps watch over the host, settling at each change its merge queue's subscription hears and at least every {every} seconds, and serves status on {}",
@@ -1138,8 +1156,9 @@ pub async fn serves<Q: Subscribes>(
         );
         let served = tasks.clone();
         let say = say.clone();
+        let given = repositories.clone();
         tasks.spawn(move |_| async move {
-            crate::served::serve(listener, reads, following, &served, say).await;
+            crate::served::serve(listener, reads, given, following, &served, say).await;
         });
     }
     {
@@ -1150,7 +1169,8 @@ pub async fn serves<Q: Subscribes>(
         let changes = changed.subscribe();
         let carrying = tasks.clone();
         tasks.spawn(move |_| async move {
-            crate::host::socket::carry(cores, accounts, changes, carrying, lines).await;
+            crate::host::socket::carry(cores, accounts, repositories, changes, carrying, lines)
+                .await;
         });
     }
     {
@@ -1766,8 +1786,18 @@ mod tests {
             let listener = crate::served::bind(&socket).expect("the socket");
             let tasks = kit.tasks().scope();
             let serving = tasks.clone();
+            let (holder, _) = crate::host::repositories::Repositories::over(kit.state());
+            let given = Arc::new(holder);
             tasks.spawn(move |_| async move {
-                crate::served::serve(listener, served, following, &serving, Arc::new(|_| {})).await;
+                crate::served::serve(
+                    listener,
+                    served,
+                    given,
+                    following,
+                    &serving,
+                    Arc::new(|_| {}),
+                )
+                .await;
             });
             let status = |socket: std::path::PathBuf| {
                 kit.tasks().core(move || {

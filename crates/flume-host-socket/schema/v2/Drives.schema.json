@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The account's drives, whole, in the order the account made them, which the cloud sends on the account's socket when it opens and at each drive made, renamed or removed.",
+  "x-permission": "boomdrive.account.write",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["drives"],
+  "properties": {
+    "drives": {
+      "description": "Each drive of the account.",
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "shared.schema.json#/$defs/drive"
+      }
+    }
+  },
+  "examples": [
+    {
+      "drives": [
+        {
+          "id": "drv-a",
+          "name": "atlas"
+        },
+        {
+          "id": "drv-b",
+          "name": "boreas"
+        }
+      ]
+    },
+    {
+      "drives": [
+        {
+          "id": "drv-c"
+        }
+      ]
+    }
+  ]
+}
