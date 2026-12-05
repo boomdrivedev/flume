@@ -10,7 +10,9 @@ const RUN: &str = "019ad4a2-7c3e-7b10-8f2a-3c5d6e7f8a9b";
 const SECOND: &str = "019ad4b0-1a2b-7c3d-9e4f-5a6b7c8d9e0f";
 
 fn event(name: &str, mut fields: Value) -> Event {
-    if fields.get("place").is_none() && name != "v1.LaunchOffered" && name != "v1.StageEnded" {
+    if fields.get("place").is_none()
+        && !["v1.LaunchOffered", "v1.StageEnded", "v2.StageEnded"].contains(&name)
+    {
         fields["place"] = json!(PLACE);
     }
     if fields.get("lease").is_none() {
@@ -123,6 +125,15 @@ fn run_ended(run_id: &str, end: u32, outcome: &str) -> Event {
         "v1.StageEnded",
         json!({ "run_id": run_id, "end": end, "outcome": outcome,
                 "ended_at": "2026-11-30T09:40:00Z" }),
+    )
+}
+
+/// `v2.StageEnded` of the run `run_id`, its end `end` with `outcome`.
+fn run_ended_v2(run_id: &str, end: u32, outcome: &str) -> Event {
+    event(
+        "v2.StageEnded",
+        json!({ "run_id": run_id, "end": end, "outcome": outcome,
+                "ended_at": "2026-12-05T09:40:00Z" }),
     )
 }
 
@@ -381,6 +392,45 @@ fn a_move_and_its_answer_fold_in_turn() {
         }
     }
     assert_eq!(the_place(&Places::of(&events)), facts);
+}
+
+#[test]
+fn a_failed_runs_end_of_version_two_is_folded() {
+    let launch = launched("update/move", "2026-12-05T09:15:00Z");
+    let start = started("main.move", 1, RUN);
+    let failed = run_ended_v2(RUN, 1, "failed");
+    let places = Places::of([&launch, &start, &failed]);
+    let place = the_place(&places);
+    assert_eq!(
+        runs(&place),
+        [(
+            "main.move".to_string(),
+            vec![(1, vec!["failed".to_string()])]
+        )],
+        "one run with one end, failed"
+    );
+
+    // The place's facts give the end back as v2.StageEnded, and an end of
+    // every other outcome as v1.StageEnded.
+    let run = place.run("main.move", 1).expect("the run");
+    assert_eq!(place.run_ended_event(run, &run.ends[0]), failed);
+    let mut delivered = run.ends[0].clone();
+    delivered.outcome = "delivered".to_string();
+    assert_eq!(
+        place.run_ended_event(run, &delivered).name(),
+        "v1.StageEnded"
+    );
+
+    // The guard takes the end once, and drops it again, as for version 1.
+    let held = Places::of([&launch, &start]).places();
+    assert_eq!(
+        Places::admit(std::slice::from_ref(&failed), &held),
+        Ok(vec![failed.clone()])
+    );
+    assert_eq!(
+        Places::admit(std::slice::from_ref(&failed), &places.places()),
+        Ok(vec![])
+    );
 }
 
 #[test]
