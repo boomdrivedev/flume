@@ -245,9 +245,10 @@ impl Attach<'_> {
 
     /// Keeps what the cloud attached: `key` under the name of the
     /// account's `host.toml`, where it is not the key kept there, and then
-    /// the file, with the tools' own keys of that account's earlier file.
-    /// Where the file cannot be written, the key that the file names is
-    /// put back.
+    /// the file, with the cloud's origin of the address given and the tools'
+    /// own keys of that account's earlier file, whatever origin that file
+    /// named, so the host follows its cloud to a new address. Where the
+    /// file cannot be written, the key that the file names is put back.
     fn keep(
         &self,
         mut attachment: Attachment,
@@ -258,15 +259,6 @@ impl Attach<'_> {
         let path = account_file(self.accounts, &attachment.account_id)
             .map_err(|why| self.unwritten(&attachment, &self.accounts.display(), &why))?;
         let earlier = held.iter().find(|held| held.path == path);
-        if let Some(earlier) = earlier {
-            if earlier.attachment.cloud_origin != attachment.cloud_origin {
-                let why = format!(
-                    "it holds the account {} of {}",
-                    earlier.attachment.account_id, earlier.attachment.cloud_origin
-                );
-                return Err(self.unwritten(&attachment, &path.display(), &why));
-            }
-        }
         let name = KeyName::of(&path).map_err(|error| self.unkept(&attachment, &error))?;
         let before = store
             .read(&name)
@@ -1234,6 +1226,59 @@ pub(crate) mod tests {
             table.get("mill").and_then(|mill| mill.get("revision")),
             Some(&toml::Value::Integer(7))
         );
+        assert_eq!(host.files(), vec![host.file("acct-1")]);
+    }
+
+    /// host-attachment's "An attach again at the cloud's new address": the
+    /// key kept for the account is sent, and its file takes the new origin
+    /// and keeps the tool's key.
+    #[test]
+    fn key_kept_for_an_attach_at_the_clouds_new_address() {
+        let host = host("new-address");
+        let store = Memory::default();
+        let cloud = fake(ACCT_1);
+        let once = attach(
+            "https://old.example",
+            CODE,
+            false,
+            &host.accounts,
+            "studio",
+            &cloud,
+            Ok(&store),
+        );
+        let first = attached(&once).0.to_string();
+        let tooled = format!("{}\n[mill]\nrevision = 7\n", host.text("acct-1"));
+        host.write("acct-1", &tooled);
+
+        let answer = host.attach(&cloud, &store);
+        let Answer::Attached {
+            host: id,
+            account,
+            cloud: origin,
+            ..
+        } = &answer
+        else {
+            panic!("an attach, not {answer:?}");
+        };
+        assert_eq!((id.as_str(), account.as_str()), (first.as_str(), "acct-1"));
+        assert_eq!(origin, ORIGIN);
+        let calls = cloud.calls.borrow();
+        assert_eq!(calls.len(), 2, "one call for each attach: {calls:?}");
+        assert_eq!(calls[1].address, CLOUD);
+        assert_eq!(calls[1].code, code_of("acct-1"));
+        assert_eq!(calls[1].key, calls[0].key);
+
+        let written = read_attachment(&host.file("acct-1"))
+            .expect("host.toml reads")
+            .expect("host.toml stands");
+        assert_eq!(written.cloud_origin.as_str(), ORIGIN);
+        assert_eq!(written.host_id, first);
+        let table: toml::Table = toml::from_str(&host.text("acct-1")).expect("host.toml reads");
+        assert_eq!(
+            table.get("mill").and_then(|mill| mill.get("revision")),
+            Some(&toml::Value::Integer(7))
+        );
+        assert_eq!(store.kept(), vec![calls[0].key.clone()]);
         assert_eq!(host.files(), vec![host.file("acct-1")]);
     }
 
