@@ -2444,3 +2444,204 @@ fn a_launch_keeps_its_params_file_whole() {
         "a branch was made"
     );
 }
+
+/// A declaration the launch carries of `moving`, beside its program
+/// `bin/move` holding `script`: its one state `move` runs `bin/move
+/// {{params}}` by the command template, on to `done` once it passes; it
+/// takes no failure and lands nowhere (223).
+fn moving_kinds(host: &Host, script: &str) -> String {
+    let dir = host.scratch.path("moving");
+    std::fs::create_dir_all(dir.join("bin")).expect("the programs' folder");
+    let program = dir.join("bin/move");
+    std::fs::write(&program, script).expect("the program");
+    std::fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .expect("the program made executable");
+    let declaration = dir.join("kinds.toml");
+    std::fs::write(
+        &declaration,
+        r#"[kinds.moving]
+title = "A move"
+
+[kinds.moving.regions.main]
+initial = "move"
+
+[kinds.moving.regions.main.states.move]
+machine = "command"
+params = { command = ["bin/move", "{{params}}"] }
+transitions = [{ when = { final = "passed" }, to = "done" }]
+
+[kinds.moving.regions.main.states.done]
+final = true
+"#,
+    )
+    .expect("the declaration");
+    declaration.to_string_lossy().into_owned()
+}
+
+/// The line the printed command gave the start of `session` in the place
+/// `place`, as its held state keeps it.
+fn printed_line(host: &Host, place: &str, session: &str) -> String {
+    let held = held_of(host, place);
+    held["stages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|stage| stage["name"] == session)
+        .and_then(|stage| stage["start"]["printed"].as_str())
+        .unwrap_or_else(|| panic!("no line printed for {session}: {held}"))
+        .to_string()
+}
+
+/// The run's folder of the start `start` of `session` in the place
+/// `place`, under its own folder.
+fn run_folder_of(
+    host: &Host,
+    repository: &Repository,
+    place: &str,
+    session: &str,
+    start: u32,
+) -> PathBuf {
+    let identity = Identity {
+        repository: flume_core::repository_id(
+            &std::fs::canonicalize(repository.dir.join(".git"))
+                .expect("the repository's git folder")
+                .to_string_lossy(),
+        ),
+        place: Path::new(place)
+            .file_name()
+            .expect("the place's name")
+            .to_string_lossy()
+            .into_owned(),
+        stage: session.into(),
+        start,
+        resume: 0,
+    };
+    PathBuf::from(flume_core::command::run_folder(
+        &host.folder(place),
+        &identity,
+    ))
+}
+
+/// Runs `line` as a person would, in a shell of the host's environment.
+fn run_as_a_person(host: &Host, dir: &Path, line: &str) -> Ran {
+    let mut command = host.command(Path::new("/bin/sh"), dir, &[]);
+    command.arg("-c").arg(line);
+    ran(command)
+}
+
+#[test]
+fn the_launcher_becomes_the_command_once_its_start_matches() {
+    // The command-line spec's "The launcher becomes the command" and "A
+    // start that differs" (223).
+    let host = Host::new("launcher");
+    let repository = repository("launcher", None);
+    let seen = host.scratch.path("seen");
+    std::fs::create_dir_all(&seen).expect("the seen folder");
+    let kinds = moving_kinds(
+        &host,
+        &format!(
+            "#!/bin/sh\nenv > '{seen}/env'\nps -o comm= -p \"$PPID\" > '{seen}/parent'\necho the move ran\nexit 3\n",
+            seen = seen.display()
+        ),
+    );
+    let params = host.scratch.path("params.json");
+    std::fs::write(&params, "{\"level\": \"patch\"}\n").expect("the parameters");
+    let params = params.to_string_lossy().into_owned();
+    let launch = |name: &str| {
+        let launched = host.flume(
+            &repository.dir,
+            &[
+                "launch",
+                "--kind",
+                "moving",
+                "--name",
+                name,
+                "--kinds",
+                &kinds,
+                "--params-file",
+                &params,
+                "--json",
+            ],
+            &[],
+        );
+        assert_eq!(launched.code, 0, "{}", launched.text);
+        host.place_of(&repository, &format!("moving--{name}"))
+    };
+
+    // The start matched: the program runs as the launcher's own process,
+    // its parent the run script's shell, with no FLUME_AGENT and no
+    // FLUME_SECRET, and exits 3.
+    let place = launch("a");
+    let line = printed_line(&host, &place, "main.move#1/1");
+    run_as_a_person(&host, &repository.dir, &line);
+    let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
+    let word: Value = serde_json::from_str(
+        &std::fs::read_to_string(ran_in.join("launched.json")).expect("the launcher's word"),
+    )
+    .expect("the word's JSON");
+    assert_eq!(word["matched"], json!(true), "{word}");
+    let env = std::fs::read_to_string(seen.join("env")).expect("the program's environment");
+    assert!(
+        !env.lines()
+            .any(|line| line.starts_with("FLUME_AGENT=") || line.starts_with("FLUME_SECRET=")),
+        "the program saw its start's identity or secret: {env}"
+    );
+    let parent = std::fs::read_to_string(seen.join("parent")).expect("the program's parent");
+    assert!(
+        parent.trim().ends_with("sh"),
+        "the program's parent is no shell of its script: {parent}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(ran_in.join("code")).expect("the code kept"),
+        "3\n"
+    );
+    assert!(
+        std::fs::read_to_string(ran_in.join("output.log"))
+            .expect("the output kept")
+            .contains("the move ran"),
+        "the output was not kept"
+    );
+
+    // A start that differs: a variable of its record changed in its
+    // environment, no program runs, the launcher exits non-zero, and its
+    // word names the variable and holds none of its value.
+    std::fs::remove_dir_all(&seen).expect("the seen folder cleared");
+    std::fs::create_dir_all(&seen).expect("the seen folder");
+    let place = launch("b");
+    let line = printed_line(&host, &place, "main.move#1/1");
+    let env_file = Path::new(&host.folder(&place))
+        .join("printed")
+        .read_dir()
+        .expect("the printed marks")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.to_string_lossy().ends_with(".env"))
+        .expect("the run's environment file");
+    let text = std::fs::read_to_string(&env_file).expect("the environment");
+    let changed: String = text
+        .lines()
+        .map(|line| {
+            if line.starts_with("FLUME_STAGE=") {
+                "FLUME_STAGE='another-stage'".to_string()
+            } else {
+                line.to_string()
+            }
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    std::fs::write(&env_file, changed).expect("the environment changed");
+    run_as_a_person(&host, &repository.dir, &line);
+    assert!(!seen.join("env").exists(), "the program ran");
+    let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
+    let code = std::fs::read_to_string(ran_in.join("code")).expect("the code kept");
+    assert_ne!(code.trim(), "0", "the launcher exited 0");
+    let word_text =
+        std::fs::read_to_string(ran_in.join("launched.json")).expect("the launcher's word");
+    let word: Value = serde_json::from_str(&word_text).expect("the word's JSON");
+    assert_eq!(word["matched"], json!(false), "{word}");
+    assert_eq!(word["differed"], json!(["FLUME_STAGE"]), "{word}");
+    assert!(!word_text.contains("another-stage"), "{word_text}");
+}

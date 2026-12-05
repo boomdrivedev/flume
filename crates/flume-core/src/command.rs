@@ -8,7 +8,10 @@
 //! output whole in the run's folder; and tells flume the command's exit
 //! by `flume ack exited`.
 
-use flume_seams::Identity;
+use crate::Engine;
+use flume_seams::{Identity, PlaceId, StartHeld};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// The folder of the place's own folder `folder` that holds a run's
 /// script, its launcher's word, its output and its exit, under `ran/`, the
@@ -36,6 +39,112 @@ pub const OUTPUT: &str = "output.log";
 /// The exit status the braces of the script keep, until `ack exited` is
 /// told it.
 pub const CODE: &str = "code";
+
+/// The launcher's word, `launched.json`: when it read the start, whether
+/// the start matched its record, the variables that differed, each by its
+/// name alone, and whether the program differed (223; design 5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchedWord {
+    pub at: flume_seams::Seconds,
+    pub matched: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differed: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub program: bool,
+}
+
+/// The command's exit, `exit.json`, as `flume ack exited` records it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExitWord {
+    pub exit: i32,
+}
+
+impl Engine {
+    /// The live command start `identity` names, its place and its folder,
+    /// given only with that start's secret (223).
+    fn run_start(&self, identity: &str, secret: &str) -> Result<(PlaceId, StartHeld), String> {
+        let found = self.store.read_every().into_iter().find_map(|read| {
+            let start = read
+                .state
+                .stages
+                .iter()
+                .filter_map(|stage| stage.start.as_ref())
+                .find(|start| start.live && start.command && start.identity.to_string() == identity)
+                .cloned()?;
+            Some((read.state.place.id, start))
+        });
+        let Some((place, start)) = found else {
+            return Err(format!("no live command's run is {identity}"));
+        };
+        if start.secret.0 != secret {
+            return Err(format!("the secret is not {identity}'s start's"));
+        }
+        Ok((place, start))
+    }
+
+    /// flume's launcher's ask (223; design 5;
+    /// flume-runs-every-program-its-terminal-can-start-under-a-profile): the
+    /// start of the command's run `identity` names, taken with its secret,
+    /// compared with `env`, the launcher's environment, as an agent's
+    /// started ack compares its own, each variable the start's record
+    /// names by its digest and the program by its path, `program` being
+    /// the one the launcher is to become; its word written to
+    /// `launched.json` of the run's folder: the time, whether it matched,
+    /// and each variable that differed by name alone. Refused, writing
+    /// nothing, for a secret that is not the start's or a run that is not
+    /// live.
+    pub fn launched(
+        &self,
+        identity: &str,
+        secret: &str,
+        env: &BTreeMap<String, String>,
+        program: &str,
+    ) -> Result<LaunchedWord, String> {
+        let (place, start) = self.run_start(identity, secret)?;
+        let differed: Vec<String> = start
+            .start_record
+            .env
+            .iter()
+            .filter(|(name, digest)| {
+                env.get(*name).is_none_or(|value| {
+                    &crate::start_record::variable_digest(&start.secret, name, value) != *digest
+                })
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        let program = program != start.start_record.program;
+        let word = LaunchedWord {
+            at: self.host.now(),
+            matched: differed.is_empty() && !program,
+            differed,
+            program,
+        };
+        let path = format!(
+            "{}/{LAUNCHED}",
+            run_folder(&self.store.folder(&place), &start.identity)
+        );
+        let text = serde_json::to_string(&word).map_err(|error| error.to_string())?;
+        self.store.write_file(&place, &path, &format!("{text}\n"))?;
+        Ok(word)
+    }
+
+    /// A command's run's exit `code`, told by its script's `flume ack
+    /// exited` with the start's secret: written to `exit.json` of the run's
+    /// folder, `{"exit": <code>}`, and the place it is of given, for its
+    /// settle to be asked. Refused, writing nothing, for a secret that is
+    /// not the start's or a run that is not live (223; design 5).
+    pub fn exited(&self, identity: &str, secret: &str, code: i32) -> Result<PlaceId, String> {
+        let (place, start) = self.run_start(identity, secret)?;
+        let path = format!(
+            "{}/{EXIT}",
+            run_folder(&self.store.folder(&place), &start.identity)
+        );
+        let text =
+            serde_json::to_string(&ExitWord { exit: code }).map_err(|error| error.to_string())?;
+        self.store.write_file(&place, &path, &format!("{text}\n"))?;
+        Ok(place)
+    }
+}
 
 /// `word` single-quoted whole, a `'` in it written `'\''`, so no shell
 /// reads any of it.
