@@ -9,6 +9,7 @@
 pub mod engine;
 pub mod flume_host;
 pub mod resident;
+pub mod system_startup;
 pub mod window;
 
 use std::path::{Path, PathBuf};

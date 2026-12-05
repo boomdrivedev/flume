@@ -16,6 +16,7 @@ mod kinds_weir;
 mod merge_queue_sluice_documents;
 mod place_git_worktree;
 mod store_state_dir;
+mod terminal_herdr_shell;
 mod terminal_printed;
 mod window_ghostty;
 mod window_printed;
