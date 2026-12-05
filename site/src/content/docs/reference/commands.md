@@ -858,39 +858,45 @@ through a `host.toml` and a key of its own:
 by the account's id. An attach for another account adds that account,
 and leaves each account the host is attached to as it was.
 
-Before it sends the code it checks the host, in this order, so a
-refusal spends no code:
+Before it sends the code it checks the host and the code, in this
+order, so a refusal spends no code:
 
 1. the address names a cloud's origin: `https`, or `http` for
    `localhost`, `127.0.0.1` or `[::1]` alone;
-2. each account's `host.toml` was written by an attach and reads; a
+2. the code is of the form `bda1.<account>.<code>.<secret>`, and its
+   account's id names a folder; a code of another form is refused, and
+   nothing is sent;
+3. each account's `host.toml` was written by an attach and reads; a
    `host.toml` a person wrote is left as it is;
-3. the `accounts` folder is there, or is made;
-4. the host has a credential store, and the store reads the key it
-   keeps for each account of that cloud;
-5. the machine has a name.
+4. the `accounts` folder is there, or is made;
+5. the host has a credential store, and the store reads the key it
+   keeps for the code's account;
+6. the machine has a name.
 
 The host's key for an account is a key pair made on the host. Its
 private half lies in the host's credential store alone, under the name
 of that account's `host.toml` path: on macOS, the user's keychain. Any
-other operating system is refused, naming it. The attach sends the code
-with the key kept for each account of that cloud in turn: the cloud
-takes it with the key of the account the code is for, so an attach
-again stays the same host, and it refuses each other account's key.
-Where it takes none, the attach sends a key made new, for an account the
-host is not attached to. `--new-key` sends a key made new at once, in
-place of the one kept for the code's account. A key made new is kept
-only once the cloud takes it, so a refused attach leaves every key as it
-was.
+other operating system is refused, naming it. The code names its
+account, and the attach sends the key kept for that account, whatever
+address its `host.toml` names, and never another account's key. Once
+the cloud takes it, the file is written with the address given, so the
+host stays the same host when its cloud moves to a new address. A key
+made new goes only to an account the host is not attached to, or whose
+key the store does not keep, or with `--new-key`, in place of the one
+kept for the code's account. A key made new is kept only once the cloud
+takes it. Where the cloud refuses the key, the refusal gives the
+cloud's words and no other key is sent, so a refused key is not
+replaced and a refused attach leaves every key as it was.
 
-The attach makes one try with each key. Once the cloud attaches the
-host, the command keeps the key and writes that account's `host.toml`
-whole: the host's id, its account, the cloud's origin, each drive, and
-each key of a tool's own that the account's earlier file held. It
-writes no other file, and copies nothing from one account's file to
-another's. Where the cloud attached the host and its key could not be
-kept, or its file could not be written, the refusal says so, and a new
-code attaches it again.
+The attach makes one try. Once the cloud attaches the host, the command
+keeps the key and writes that account's `host.toml` whole: the host's
+id, its account, the cloud's origin, each drive, and each key of a
+tool's own that the account's earlier file held. It writes no other
+file, and copies nothing from one account's file to another's. Where
+the cloud's answer names another account than the code's, it keeps no
+key and writes no file, and says so. Where the cloud attached the host
+and its key could not be kept, or its file could not be written, the
+refusal says so, and a new code attaches it again.
 
 With `--json` the answer is
 `{"attached":{"host":"hst-…","account":"…","cloud":"https://…","drives":[{"id":"…","name":"…"}],"file":"…/flume/accounts/<account>/host.toml"}}`,

@@ -55,19 +55,23 @@ enum HostCommand {
     /// Attach this host to an account of a cloud by the attach code that
     /// its page shows, and exit.
     ///
-    /// The host is checked first, so that a refusal spends no code. An
+    /// The host and the code are checked first, so that a refusal spends
+    /// no code. The code names the account it attaches the host to. An
     /// account that the host is attached to is sent the key kept for it,
-    /// and another account is sent a key of its own, kept once the cloud
-    /// takes it, so the host stays attached to each account. Once the
-    /// cloud attaches the host, that account's `host.toml` is written
-    /// under `accounts/<account>/` beside flume's configuration, the one
-    /// file the attach writes, and nothing is started.
+    /// wherever its cloud has moved since, so the host stays the same host,
+    /// and its `host.toml` is written with the address given. An account
+    /// that the host is not attached to is sent a key of its own, kept once
+    /// the cloud takes it, so the host stays attached to each account. A
+    /// key the cloud refuses stays kept; `--new-key` replaces the account's
+    /// key. Once the cloud attaches the host, that account's `host.toml` is
+    /// written under `accounts/<account>/` beside flume's configuration,
+    /// the one file the attach writes, and nothing is started.
     Attach {
         /// The cloud's address, as its page shows it.
         #[arg(long, value_name = "ADDRESS")]
         cloud: String,
-        /// The attach code the cloud's page shows. It lapses in minutes,
-        /// and one attach spends it.
+        /// The attach code the cloud's page shows, which names its account.
+        /// It lapses in minutes, and one attach spends it.
         code: String,
         /// Send a new key in place of the one kept for the code's account.
         /// Once the cloud takes it, the account holds a new host, and the
