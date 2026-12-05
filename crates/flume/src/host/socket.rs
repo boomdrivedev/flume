@@ -25,7 +25,8 @@
 //! stopping at the family's limit
 //! (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff,
 //! no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit). A refusal
-//! stops the account's socket until its `host.toml` is written again. One
+//! stops the account's socket until its `host.toml` is written again by
+//! other than flume host's own write of its drives. One
 //! line says when the cloud goes and one when it returns, each starting
 //! with its time
 //! (a-tool-says-one-line-when-the-cloud-goes-and-one-when-it-returns,
@@ -258,12 +259,16 @@ pub struct Kept {
     /// Whether a person wrote the file, which was left as it is though its
     /// drives differ from the account's.
     pub person_wrote: bool,
+    /// The modification time the file had after flume host wrote it, none
+    /// where it wrote nothing.
+    pub written: Option<SystemTime>,
 }
 
 /// Keeps `drives`, the account's, in the `host.toml` at `path`: nothing
 /// written where the file's drives are alike in id, name and order, or
 /// where the file is a person's; else the file written by weir's
-/// attachment crate, its drives replaced and every other key as read
+/// attachment crate, its drives replaced and every other key as read, and
+/// the modification time the write left
 /// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts). No
 /// file is no attachment, and nothing is written.
 pub fn keep_drives(path: &Path, drives: Vec<weir_attach::Drive>) -> Result<Kept, String> {
@@ -276,17 +281,20 @@ pub fn keep_drives(path: &Path, drives: Vec<weir_attach::Drive>) -> Result<Kept,
         return Ok(Kept {
             drives: vec![],
             person_wrote: false,
+            written: None,
         });
     };
     if attachment.drives == drives {
         return Ok(Kept {
             drives: ids(&drives),
             person_wrote: false,
+            written: None,
         });
     }
     let person = |attachment: &weir_attach::Attachment| Kept {
         drives: ids(&attachment.drives),
         person_wrote: true,
+        written: None,
     };
     match weir_attach::can_write_attachment(path) {
         Ok(()) => {}
@@ -299,6 +307,7 @@ pub fn keep_drives(path: &Path, drives: Vec<weir_attach::Drive>) -> Result<Kept,
         Ok(()) => Ok(Kept {
             drives: ids(&attachment.drives),
             person_wrote: false,
+            written: written(path),
         }),
         Err(AttachmentError::NotTheAttachs { .. }) => {
             attachment.drives = file;
@@ -415,20 +424,53 @@ impl Capacities {
     }
 }
 
+/// The modification time of an account's `host.toml` that flume host
+/// knows as its own: the file's when [`carry`] started its socket, then
+/// the one each write of its socket left, shared between the two so that
+/// [`carry`] starts no socket again for flume host's own write.
+#[derive(Clone, Debug, Default)]
+pub struct Written(Arc<std::sync::Mutex<Option<SystemTime>>>);
+
+impl Written {
+    /// A record that knows `at` as flume host's own.
+    pub fn at(at: Option<SystemTime>) -> Written {
+        Written(Arc::new(std::sync::Mutex::new(at)))
+    }
+
+    /// The time known as flume host's own.
+    pub fn get(&self) -> Option<SystemTime> {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Knows `at` as flume host's own, in place of the time before.
+    fn set(&self, at: SystemTime) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(at);
+    }
+}
+
 /// One account's attachment, whose socket [`hold`] holds: the account's
-/// id, the path of its `host.toml`, the store that keeps its key and the
-/// calls' words.
+/// id, the path of its `host.toml`, the store that keeps its key, the
+/// calls' words, and the modification time of the file that flume host
+/// knows as its own.
 #[derive(Clone)]
 pub struct Attached {
     pub account: String,
     pub host_toml: PathBuf,
     pub keys: Arc<dyn KeyStore + Send + Sync>,
     pub words: Words,
+    pub written: Written,
 }
 
 impl Attached {
     /// The attachment of the `host.toml` at `path` under `accounts`, its
-    /// account the name of its folder.
+    /// account the name of its folder, knowing no time of the file as
+    /// flume host's own.
     pub fn of(accounts: &Accounts, path: &Path) -> Attached {
         let account = path
             .parent()
@@ -440,6 +482,7 @@ impl Attached {
             host_toml: path.to_path_buf(),
             keys: accounts.keys.clone(),
             words: accounts.words.clone(),
+            written: Written::default(),
         }
     }
 }
@@ -617,8 +660,9 @@ impl Talk<'_> {
     }
 
     /// Reads one frame of the cloud's: a `v2.Drives` kept in the account's
-    /// `host.toml` through the core's calls, after which `reported` names
-    /// the file's drives; any other frame left unread and said in one line.
+    /// `host.toml` through the core's calls, the time a write left known as
+    /// flume host's own, after which `reported` names the file's drives;
+    /// any other frame left unread and said in one line.
     async fn read(&self, reported: &mut Reported, frame: &Message) {
         let account = &self.attached.account;
         let drives = match frame {
@@ -643,6 +687,9 @@ impl Talk<'_> {
             .and_then(|kept| kept);
         match kept {
             Ok(kept) => {
+                if let Some(at) = kept.written {
+                    self.attached.written.set(at);
+                }
                 if kept.person_wrote {
                     self.once(
                         reported,
@@ -884,11 +931,12 @@ pub async fn hold(
 }
 
 /// An account's socket as [`carry`] holds it: its scope, its task, and the
-/// modification time its `host.toml` had when it started.
+/// modification time of its `host.toml` known as flume host's own, the
+/// file's when it started or the one its socket's last write left.
 struct Holding {
     scope: Tasks,
     socket: tokio::task::JoinHandle<Ended>,
-    written: Option<SystemTime>,
+    written: Written,
 }
 
 /// The modification time of the file at `path`, none where it is not read.
@@ -908,11 +956,13 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// of `tasks`, each carrying the same capacity and following the same
 /// `repositories`. A file that goes stops its socket's scope; a file
 /// written again, by its modification time, starts its socket again where a
-/// refusal stopped it, and a running socket's own write of its drives
-/// starts nothing. With no folder or no file, no socket runs and nothing
-/// reads a key. Each capacity that leaves a stream out is said in one line,
-/// and a capacity or a folder that cannot be read is said once while its
-/// words stand.
+/// refusal stopped it, and flume host's own write of its drives, whose time
+/// its socket keeps ([`Written`]), starts nothing. Whether a socket ended
+/// is read before the files' times, so a time read is never older than its
+/// socket's last write. With no folder or no file, no socket runs and
+/// nothing reads a key. Each capacity that leaves a stream out is said in
+/// one line, and a capacity or a folder that cannot be read is said once
+/// while its words stand.
 pub async fn carry(
     build: Build,
     accounts: Accounts,
@@ -933,6 +983,11 @@ pub async fn carry(
         let read = crate::resident::core(&tasks, move || built().map(|core| core.capacity()))
             .await
             .and_then(|read| read);
+        let ended: BTreeSet<PathBuf> = held
+            .iter()
+            .filter(|(_, holding)| holding.socket.is_finished())
+            .map(|(path, _)| path.clone())
+            .collect();
         let folder = accounts.folder.clone();
         let files = crate::resident::core(&tasks, move || {
             account_files(&folder)
@@ -993,11 +1048,15 @@ pub async fn carry(
             for (path, at) in standing {
                 let due = match held.get(&path) {
                     None => true,
-                    Some(holding) => holding.socket.is_finished() && holding.written != at,
+                    Some(holding) => ended.contains(&path) && holding.written.get() != at,
                 };
                 if due {
                     let scope = tasks.scope();
-                    let attached = Attached::of(&accounts, &path);
+                    let written = Written::at(at);
+                    let attached = Attached {
+                        written: written.clone(),
+                        ..Attached::of(&accounts, &path)
+                    };
                     let follow = capacities.follow();
                     let given = repositories.follow();
                     let (on, said) = (scope.clone(), say.clone());
@@ -1007,7 +1066,7 @@ pub async fn carry(
                         Holding {
                             scope,
                             socket,
-                            written: at,
+                            written,
                         },
                     );
                 }

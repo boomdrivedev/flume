@@ -1649,6 +1649,72 @@ async fn a_written_host_toml_opens_a_stopped_socket_again() {
     host.stop().await;
 }
 
+/// flume host's own write of an account's `host.toml`, as it keeps the
+/// drives of a `v2.Drives` that changes the file, starts no socket again: a
+/// close with `1008` or with `1000` after it stops the account's socket,
+/// and through settles over 10 minutes no other open of it is tried
+/// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
+/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
+/// the spec's scenarios "A frame refused" and "A replaced socket", after a
+/// `v2.Drives` that changes the file).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn flume_hosts_own_write_of_host_toml_opens_no_refused_socket_again() {
+    let world = Arc::new(a_host_and_its_streams());
+    let (framed, replaced) = (StandIn::start().await, StandIn::start().await);
+    let host = ScratchHost::new("own-write");
+    let drives = [("drv-a", Some("atlas"))];
+    // Each file's time a minute back, so flume host's write moves it
+    // whatever the precision of the file system's times.
+    let earlier = std::time::SystemTime::now() - Duration::from_secs(60);
+    let files: Vec<PathBuf> = [("acct-frame", &framed), ("acct-replaced", &replaced)]
+        .into_iter()
+        .map(|(account, cloud)| {
+            let path = host.attach(account, &cloud.origin());
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|file| file.set_modified(earlier))
+                .expect("host.toml's time");
+            cloud.greet(vec![drives_frame(&drives)]);
+            path
+        })
+        .collect();
+    let (changed, _carried) = host.carry(&world);
+    for path in &files {
+        until("the drives kept", Duration::from_secs(5), || {
+            (drives_in(path) == owned(&drives)).then_some(())
+        })
+        .await;
+        let at = std::fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .expect("its time");
+        assert!(at > earlier, "flume host's write of {}", path.display());
+    }
+    framed.act(Act::Close(1008, "the frame is refused"));
+    replaced.act(Act::Close(
+        1000,
+        "a newer connection of this host replaced this one",
+    ));
+    for _ in 0..20 {
+        pass(Duration::from_secs(30)).await;
+        settle(&changed);
+    }
+    pass(Duration::from_secs(1)).await;
+    let frame = host.said_of("acct-frame");
+    assert!(frame.len() == 1 && frame[0].contains("1008"), "{frame:?}");
+    let replacing = host.said_of("acct-replaced");
+    assert!(
+        replacing.len() == 1 && replacing[0].contains("a newer connection of the host replaced"),
+        "{replacing:?}"
+    );
+    assert_eq!(
+        (framed.upgrades().len(), replaced.upgrades().len()),
+        (1, 1),
+        "opens after a refusal"
+    );
+    host.stop().await;
+}
+
 /// The task flume host's resident starts reads the host's capacity from
 /// its cores at each move of `changed`: an agent's start, with `changed`
 /// moved as a settle moves it, reaches the cloud as one more capacity
