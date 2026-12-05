@@ -77,7 +77,11 @@ that file's origin, signed by the host's key for that file. A
 `host.toml` that does not read keeps a drive that no file that reads
 names from opening, naming the file; the store of each other drive
 opens and serves. A drive that no file names opens
-with no backend.
+with no backend. flume host reads the files again at each run of its
+lead and at each ask that names a drive, and opens a store again, its
+events kept, where they give it another file or another backend than it
+opened with: a drive's sync stops once no `host.toml` names the drive,
+and starts once one does, with no restart of flume host.
 
 The store holds each place's launch and its end, each run of its
 stages, and each end of a run. The act that makes each commits it,
