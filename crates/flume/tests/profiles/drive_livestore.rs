@@ -620,6 +620,49 @@ fn a_repeated_end_of_a_run_commits_nothing() {
 }
 
 #[test]
+fn a_failed_runs_end_of_version_two_is_kept() {
+    // A command stage's run, then its end `failed` as `v2.StageEnded`: the
+    // store's `stage_ends` table keeps `failed`, the place reads back with
+    // that end, and the end again commits nothing (224).
+    kit::run(Setup::default(), |kit| async move {
+        let opened = Opened::at(kit.state()).await;
+        let asked = opened.drive.clone();
+        let place = drive::run(a_place(PLACE), RUN, &["failed"]);
+        let (started, ended, again, place_read) = kit
+            .tasks()
+            .core(move || {
+                let run = &place.stages[0].runs[0];
+                let started =
+                    asked.commit(&[place.launched_event(), place.started_event("code", run)]);
+                let end = place.run_ended_event(run, &run.ends[0]);
+                assert_eq!(end.name(), "v2.StageEnded");
+                (
+                    started,
+                    asked.commit(std::slice::from_ref(&end)),
+                    asked.commit(std::slice::from_ref(&end)),
+                    asked.place(PLACE).expect("the place"),
+                )
+            })
+            .await;
+        assert_eq!(started, Ok(2));
+        assert_eq!((ended, again), (Ok(1), Ok(0)));
+        assert_eq!(
+            place_read,
+            Some(drive::run(a_place(PLACE), RUN, &["failed"])),
+            "the run with its one end, failed"
+        );
+        opened.stop().await;
+        let folder = kit.state().join(STORES).join("flume_local");
+        let log = std::fs::read(folder.join("eventlog.db")).expect("the event log");
+        assert_eq!(
+            memchr::memmem::find_iter(&log, b"v2.StageEnded").count(),
+            1,
+            "the v2.StageEnded events the event log holds"
+        );
+    });
+}
+
+#[test]
 fn a_repeated_answer_of_a_move_commits_nothing() {
     kit::run(Setup::default(), |kit| async move {
         let opened = Opened::at(kit.state()).await;
