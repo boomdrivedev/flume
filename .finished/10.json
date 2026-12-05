@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 10,
+  "branch": "main",
+  "head": "74210f71fa06f848a647342e6e5c911099a4c52f",
+  "from": {
+    "agent": "bolt/attaching-a-host-again-keeps-one-host",
+    "worktree": "pull/226",
+    "head": "bolt/attaching-a-host-again-keeps-one-host"
+  },
+  "submitted": "2026-12-05T14:59:25Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "448ba0900e73b6a3edd45162060d562aaa054e62",
+    "on": "6cf1ed535ce1ed07bfc1b7a42867471362af2c36",
+    "submissions": [
+      10
+    ]
+  },
+  "result": "passed",
+  "landed_as": "58342ff1ccb7e70ea7028346cac4da4b9ee5a9f7",
+  "subject": "bolt/attaching-a-host-again-keeps-one-host",
+  "under_test_ms": 34000
+}

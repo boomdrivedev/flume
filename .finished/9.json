@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 9,
+  "branch": "main",
+  "head": "e234c002138a15000cc53ed86efd581020640431",
+  "from": {
+    "agent": "bolt/a-confirm-outlasts-a-flume-host-restart",
+    "worktree": "pull/225",
+    "head": "bolt/a-confirm-outlasts-a-flume-host-restart"
+  },
+  "submitted": "2026-12-05T13:46:07Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "058b7388d633ac82e0721375acf764ffa921cfa4",
+    "on": "d0f9df3486edd3cbc0405a87b820ec00ac3fb8cf",
+    "submissions": [
+      9
+    ]
+  },
+  "result": "passed",
+  "landed_as": "6cf1ed535ce1ed07bfc1b7a42867471362af2c36",
+  "subject": "bolt/a-confirm-outlasts-a-flume-host-restart",
+  "under_test_ms": 26000
+}
