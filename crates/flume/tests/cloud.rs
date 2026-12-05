@@ -1,36 +1,43 @@
-//! An attach proven against a running cloud, whose origin
-//! `FLUME_CLOUD_ORIGIN` names; the person or the gate that runs
+//! An attach, and the host's socket, proven against a running cloud, whose
+//! origin `FLUME_CLOUD_ORIGIN` names; the person or the gate that runs
 //! `flume:cloud` starts that cloud, and flume names nothing of how. Each
 //! test is ignored unless named. The cloud's stand-in member makes a drive
 //! and takes an attach code through the member's own routes, and a
 //! scratch host attaches by them through the function `flume host attach`
 //! calls, with the cloud itself and the host's key kept in a store in
-//! memory, so the run needs no credential and touches no keychain.
+//! memory, so the run needs no credential and touches no keychain. The
+//! scratch host then holds its socket by the function `flume host` holds
+//! each account's socket with.
 
-use flume::host::attach::{attach, words, TheCloud};
-use flume_core::Answer;
+use flume::host::attach::{attach, words, Accounts, TheCloud};
+use flume::host::socket::{self, Attached, Capacities};
+use flume::resident::Say;
+use flume_core::{Answer, HostCapacity, StreamCapacity};
 use serde_json::{json, Value};
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use weir_attach::{sync_token, HostKey, KeyError, KeyName, KeyStore};
 use weir_bounded::Halt;
+use weir_resident::tasks::Tasks;
 
-/// A store in memory: each key by its name's account.
+/// A store in memory, `Send` and `Sync`: each key by its name's account.
 #[derive(Default)]
-struct Memory(RefCell<BTreeMap<String, HostKey>>);
+struct Memory(Mutex<BTreeMap<String, HostKey>>);
 
 impl KeyStore for Memory {
     fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
         self.0
-            .borrow_mut()
+            .lock()
+            .unwrap()
             .insert(name.account().to_string(), key.clone());
         Ok(())
     }
 
     fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-        Ok(self.0.borrow().get(name.account()).cloned())
+        Ok(self.0.lock().unwrap().get(name.account()).cloned())
     }
 }
 
@@ -165,4 +172,87 @@ fn an_attach_to_a_running_cloud() {
     )
     .unwrap_or_else(|error| panic!("no sync token for {store_id}: {error}"));
     assert_eq!(token.store(), store_id);
+}
+
+/// The scratch host's socket at a running cloud: attached as
+/// `an_attach_to_a_running_cloud` attaches it, it holds its socket as
+/// flume host holds each account's, carrying a capacity whose stream
+/// `default` has a room of 3, and the account's view names the host
+/// `alive` with that capacity within 60 seconds
+/// (a-host-has-no-runner, each-host-has-one-host-object,
+/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
+/// the spec's scenario "The host alive with its streams").
+#[test]
+#[ignore = "needs a running cloud, whose origin FLUME_CLOUD_ORIGIN names"]
+fn the_host_alive_with_its_streams_at_a_running_cloud() {
+    let (_drive, code) = drive_and_code();
+    let folder = scratch_accounts();
+    let store = Arc::new(Memory::default());
+    let answer = attach(
+        &origin(),
+        &code,
+        false,
+        &folder,
+        "studio",
+        &TheCloud,
+        Ok(store.as_ref()),
+    );
+    println!("{}", answer.to_json());
+    let Answer::Attached { host, file, .. } = &answer else {
+        panic!("not attached: {}", answer.to_json());
+    };
+    let accounts = Accounts {
+        folder,
+        keys: store,
+        words: words().expect("the words of host calls version 1"),
+    };
+    let mut capacities = Capacities::new();
+    capacities.read(HostCapacity {
+        running: 1,
+        bound: Some(4),
+        room: Some(3),
+        streams: vec![StreamCapacity {
+            name: "default".into(),
+            priority: 0,
+            running: 1,
+            bound: Some(4),
+            room: Some(3),
+        }],
+    });
+    let runtime = weir_resident::tasks::runtime(8).expect("a runtime");
+    let tasks = Tasks::new();
+    let say: Say = Arc::new(|line| println!("{line}"));
+    let attached = Attached::of(&accounts, Path::new(file));
+    let follow = capacities.follow();
+    let holding = tasks.clone();
+    runtime.block_on(async {
+        tasks.spawn(move |_| socket::hold(attached, follow, holding, say));
+    });
+
+    let alive = |view: &Value| {
+        view["hosts"].as_array().is_some_and(|hosts| {
+            hosts.iter().any(|seen| {
+                seen["id"] == host.as_str()
+                    && seen["presence"] == "alive"
+                    && seen["capacity"]["streams"]
+                        .as_array()
+                        .is_some_and(|streams| {
+                            streams
+                                .iter()
+                                .any(|stream| stream["name"] == "default" && stream["room"] == 3)
+                        })
+            })
+        })
+    };
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut view = get_as_member("/api/account");
+    while !alive(&view) {
+        assert!(
+            Instant::now() < end,
+            "the Account does not name the host {host} alive with default at a room of 3 within 60 seconds: {view}"
+        );
+        std::thread::sleep(Duration::from_secs(1));
+        view = get_as_member("/api/account");
+    }
+    runtime.block_on(tasks.stop());
 }

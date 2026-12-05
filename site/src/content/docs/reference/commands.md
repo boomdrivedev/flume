@@ -781,6 +781,62 @@ the events of each place on its own. A commit a store refuses is one
 line on flume host's standard error, naming the store and the place;
 the run goes on with the next place, and the next run tries again.
 
+flume host holds a socket to the cloud of each account the host is
+attached to, one for each account's `host.toml`, and dials out for it.
+The cloud knows that the host is alive, and how much room its streams
+have, from this socket alone. A host with no `host.toml` opens no
+socket and reads no key, and works as it does without one. A
+`host.toml` written while flume host runs has its socket by the next
+settle, and an account whose `host.toml` goes has its socket closed.
+
+Each socket opens at the cloud's origin, with the statement that the
+account's key signs for that open. Its first frame on each connection
+is the host's capacity: the host's agents running, its bound and its
+room, and each stream's name, priority, agents running, bound and room,
+as `flume status` gives them, as one JSON object
+`{"id": …, "name": "v1.Capacity", "args": {…}}`. Every account's socket
+carries the same capacity. flume host reads the capacity again after
+each settle and at each change of flume's state folder, and sends it
+again only where it changed, under a new id. After a reconnect it sends
+the whole capacity again, under the id it last sent where nothing
+changed while the socket was closed. It sends nothing for the cloud to
+compare.
+
+The socket carries at most 16 streams, each named in at most 64
+characters. A capacity leaves out each stream whose name is longer, then
+each stream past the first 16 in status's order, and flume host says
+which, and why, in one line. The cloud then shows no room in a stream
+left out, so no launch goes to that stream on this host.
+
+flume host sends a WebSocket ping on each socket every 30 seconds, and
+no message of its own to keep it. A socket that gives no frame within
+30 seconds of a ping is taken as dropped. Each open, its connection,
+its TLS and its upgrade, stops after 30 seconds. A socket that drops,
+or an open that does not reach the cloud, is opened again after a
+pause: its steps begin at 1 second and double to 30 seconds, each
+pause its step and a random part of less than its step, and they begin
+again at 1 second once a socket has stayed open for 30 seconds.
+
+These stop an account's socket until its `host.toml` is written again
+or flume host starts again, each said in one line naming the account
+and why:
+
+- the cloud refuses the open's statement, with `401`;
+- no statement can be signed for the account, as for a key the
+  credential store does not keep;
+- the cloud closes the socket with `1008`, for a frame it does not
+  take;
+- the cloud closes the socket with `1000`, as it does once a newer
+  connection of the host replaced this one.
+
+Every other failure is tried again. flume host says one line when an
+account's socket drops or its first open does not reach the cloud, and
+one when it opens again, and none for each try between. Each line about
+the cloud starts with its time, in RFC 3339 and UTC to the second, then
+`flume host:` and its words. When flume host stops, it closes each
+socket with `1001`, waiting no longer than 30 seconds for the cloud's
+close.
+
 ### `flume host attach`
 
 ```sh

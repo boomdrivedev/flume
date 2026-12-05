@@ -10,13 +10,16 @@
 //! holds while it writes a lock of kinds, at
 //! `$XDG_STATE_HOME/flume/kinds-lock.lock` (41, 70, 75, 155, 191; design
 //! 6, 10). It reads no file a host writes for an account's reading (184).
-//! No tool is named here (core.1).
+//! Its attachments to the cloud are [`attach`]'s, and flume host's socket
+//! to the cloud of each of them, which carries the host's capacity, is
+//! [`socket`]'s. No tool is named here (core.1).
 
 pub mod attach;
 pub mod config;
 pub mod history;
 pub mod process;
 pub mod roles;
+pub mod socket;
 
 use config::HostConfig;
 use flume_seams::{

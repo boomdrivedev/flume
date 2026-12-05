@@ -1,0 +1,1618 @@
+//! flume host's socket to the cloud of each account the host is attached
+//! to (host-socket spec): the capacity it carries, read from the core over
+//! the fakes as status reads it, and its frames, each held to version 1 of
+//! the socket's schema; and the socket itself, at a stand-in cloud on
+//! `127.0.0.1`, on a current-thread runtime with tokio's clock paused, each
+//! account's key in a store in memory
+//! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
+//! a-gate-test-asserts-no-real-time-bound).
+
+use flume::commands::Build;
+use flume::host::attach::{words, Accounts, SCHEME};
+use flume::host::socket::{self, Attached, Capacities, Ended};
+use flume::resident::Say;
+use flume_conformance::engine::world::{launch, launched, World};
+use flume_core::{Answer, HostCapacity, HostStatus, StreamCapacity};
+use flume_seams::*;
+use futures::StreamExt as _;
+use jsonschema::{Retrieve, Uri};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{sleep, Instant};
+use tokio_tungstenite::tungstenite::handshake::server::{
+    Callback, ErrorResponse, Request, Response,
+};
+use tokio_tungstenite::tungstenite::http::StatusCode;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::Message;
+use weir_attach::{write_attachment, Attachment, HostKey, KeyError, KeyName, KeyStore, Origin};
+use weir_resident::tasks::Tasks;
+
+/// The host's part of status.
+fn host_status(world: &World) -> HostStatus {
+    match world.engine().status(None) {
+        Answer::Status { host, .. } => host,
+        other => panic!("status answered {other:?}"),
+    }
+}
+
+/// The host declares `name` with `agents` as its bound and `priority`.
+fn declare(world: &World, name: &str, agents: Option<u32>, priority: i64) {
+    world.host.set_stream(
+        name,
+        Some(Stream {
+            agents,
+            priority,
+            pool: None,
+            ..Stream::default()
+        }),
+    );
+}
+
+/// Fixes launched as `names` in `stream`, each settled once, so each
+/// runs its first agent.
+fn fixes_in(world: &World, stream: &str, names: &[&str]) {
+    for name in names {
+        launched(&world.engine.launch(&Launch {
+            stream: Some(stream.into()),
+            ..launch("fix", name, Some("x"))
+        }))
+        .unwrap_or_else(|error| panic!("the fix {name}: {error}"));
+        world.settle(&World::id("fix", name));
+    }
+}
+
+/// The host bounded at 4 with 3 agents running: `work` at priority 10
+/// runs 2 of its bound of 2, and `default` runs 1 with no bound of its
+/// own.
+fn a_host_and_its_streams() -> World {
+    let world = World::new();
+    world.host.set_bound(Some(4));
+    declare(&world, "work", Some(2), 10);
+    fixes_in(&world, "work", &["one", "two"]);
+    fixes_in(&world, DEFAULT_STREAM, &["three"]);
+    world
+}
+
+/// The capacity holds the host's agents running, its bound and its room,
+/// and each stream's name, priority, agents running, bound and room, the
+/// numbers and the order of streams that status gives at the same reading
+/// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it;
+/// the spec's scenario "A host and its streams").
+#[test]
+fn the_capacity_is_the_hosts_as_status_gives_it() {
+    let world = a_host_and_its_streams();
+    let capacity = world.engine().capacity();
+    assert_eq!(
+        capacity,
+        HostCapacity {
+            running: 3,
+            bound: Some(4),
+            room: Some(1),
+            streams: vec![
+                StreamCapacity {
+                    name: "work".into(),
+                    priority: 10,
+                    running: 2,
+                    bound: Some(2),
+                    room: Some(0),
+                },
+                StreamCapacity {
+                    name: DEFAULT_STREAM.into(),
+                    priority: 0,
+                    running: 1,
+                    bound: None,
+                    room: None,
+                },
+            ],
+        },
+        "the host's capacity"
+    );
+    let status = host_status(&world);
+    assert_eq!(
+        (status.running, status.bound, status.room),
+        (capacity.running, capacity.bound, capacity.room),
+        "the host's part of status at the same reading"
+    );
+    let streams: Vec<StreamCapacity> = status
+        .streams
+        .iter()
+        .map(|stream| StreamCapacity {
+            name: stream.name.clone(),
+            priority: stream.priority,
+            running: stream.running,
+            bound: stream.bound,
+            room: stream.room,
+        })
+        .collect();
+    assert_eq!(
+        streams, capacity.streams,
+        "each stream of status at the same reading"
+    );
+}
+
+/// The folder of version 1 of the socket's schema.
+fn version_one() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../flume-host-socket/schema/v1")
+}
+
+fn schema_file(file: &str) -> Value {
+    let path = version_one().join(file);
+    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// Gives version 1's `shared.schema.json` for the references to it, and
+/// fetches nothing.
+struct Shared(Value);
+
+impl Retrieve for Shared {
+    fn retrieve(
+        &self,
+        uri: &Uri<String>,
+    ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+        if uri.path().as_str().ends_with("/shared.schema.json") {
+            Ok(self.0.clone())
+        } else {
+            Err(format!("{uri} is no file of version 1").into())
+        }
+    }
+}
+
+/// Each way a frame fails version 1: its object holds `id`, `name` and
+/// `args` alone, `id` a string of 1 to 128 characters, `name`
+/// `v1.Capacity`, and `args` passes `Capacity.schema.json`.
+fn frame_fails(frame: &str) -> Vec<String> {
+    let value: Value =
+        serde_json::from_str(frame).unwrap_or_else(|error| panic!("the frame {frame}: {error}"));
+    let mut fails = vec![];
+    let keys: Vec<&str> = value
+        .as_object()
+        .map(|object| object.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    let mut sorted = keys.clone();
+    sorted.sort_unstable();
+    if sorted != ["args", "id", "name"] {
+        fails.push(format!("its keys are {keys:?}"));
+    }
+    let id = value["id"].as_str().unwrap_or_default();
+    if !(1..=128).contains(&id.chars().count()) {
+        fails.push(format!("its id {:?}", value["id"]));
+    }
+    if value["name"] != "v1.Capacity" {
+        fails.push(format!("its name {}", value["name"]));
+    }
+    let validator = jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .with_retriever(Shared(schema_file("shared.schema.json")))
+        .build(&schema_file("Capacity.schema.json"))
+        .unwrap_or_else(|error| panic!("Capacity's schema: {error}"));
+    fails.extend(
+        validator
+            .iter_errors(&value["args"])
+            .map(|error| format!("{error} at {}", error.instance_path())),
+    );
+    fails
+}
+
+/// A stream of the host's capacity named `name`, running 1 of a bound of
+/// 2.
+fn stream(name: &str, priority: i64) -> StreamCapacity {
+    StreamCapacity {
+        name: name.into(),
+        priority,
+        running: 1,
+        bound: Some(2),
+        room: Some(1),
+    }
+}
+
+/// A capacity holds only what version 1 carries: of 17 streams, one named
+/// in 65 characters, it holds the first 16 of status's order whose names
+/// are of 64 characters or fewer, names each stream it left out and why,
+/// and its frame passes version 1's schema
+/// (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema; the spec's
+/// scenario "Seventeen streams and a long name").
+#[test]
+fn a_capacity_holds_only_what_version_one_carries() {
+    let long = "l".repeat(65);
+    let mut streams: Vec<StreamCapacity> = (0..16)
+        .map(|at| stream(&format!("s{at:02}"), 100 - at))
+        .collect();
+    streams.insert(3, stream(&long, 97));
+    let capacity = HostCapacity {
+        running: 17,
+        bound: None,
+        room: None,
+        streams,
+    };
+    let carried = socket::carried(&capacity);
+    let names: Vec<&str> = carried
+        .capacity
+        .streams
+        .iter()
+        .map(|stream| stream.name.as_str())
+        .collect();
+    let first: Vec<String> = (0..16).map(|at| format!("s{at:02}")).collect();
+    assert_eq!(names, first, "the streams carried");
+    assert_eq!(carried.left_out.len(), 1, "{:?}", carried.left_out);
+    assert!(
+        carried.left_out[0].contains(&long) && carried.left_out[0].contains("64 characters"),
+        "{:?}",
+        carried.left_out
+    );
+    let frame = socket::frame("4d7e3c1a-0b8e-4a6f-9d2c-7e5f1a3b9c08", &carried.capacity);
+    assert_eq!(frame_fails(&frame), Vec::<String>::new(), "{frame}");
+
+    // Seventeen streams that each fit: the last of status's order is left
+    // out as past the 16, named, and the frame still passes.
+    let mut seventeen = capacity.clone();
+    seventeen.streams[3].name = "s16".into();
+    seventeen
+        .streams
+        .sort_by(|a, b| b.priority.cmp(&a.priority).then(a.name.cmp(&b.name)));
+    let last = seventeen.streams[16].name.clone();
+    let carried = socket::carried(&seventeen);
+    assert_eq!(carried.capacity.streams.len(), 16);
+    assert!(
+        carried.left_out.len() == 1
+            && carried.left_out[0].contains(&last)
+            && carried.left_out[0].contains("16 streams"),
+        "{:?}",
+        carried.left_out
+    );
+    let frame = socket::frame("an-id", &carried.capacity);
+    assert_eq!(frame_fails(&frame), Vec::<String>::new(), "{frame}");
+
+    // A capacity with no bound and no stream carries as it is.
+    let none = socket::carried(&HostCapacity {
+        running: 0,
+        bound: None,
+        room: None,
+        streams: vec![],
+    });
+    assert!(none.left_out.is_empty());
+    assert_eq!(
+        frame_fails(&socket::frame("x", &none.capacity)),
+        Vec::<String>::new()
+    );
+}
+
+/// A store of hosts' keys in memory, `Send` and `Sync`, that records each
+/// read and the time of tokio's clock it came at; one that refuses fails
+/// the test at any read.
+#[derive(Default)]
+struct Keys {
+    kept: Mutex<BTreeMap<String, HostKey>>,
+    reads: Mutex<Vec<(PathBuf, Instant)>>,
+    refuses: AtomicBool,
+}
+
+impl KeyStore for Keys {
+    fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
+        self.kept
+            .lock()
+            .unwrap()
+            .insert(name.account().to_string(), key.clone());
+        Ok(())
+    }
+
+    fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
+        self.reads
+            .lock()
+            .unwrap()
+            .push((name.path().to_path_buf(), Instant::now()));
+        assert!(
+            !self.refuses.load(Ordering::SeqCst),
+            "the key store was read for {}",
+            name.path().display()
+        );
+        Ok(self.kept.lock().unwrap().get(name.account()).cloned())
+    }
+}
+
+impl Keys {
+    /// The key kept for the `host.toml` at `path`.
+    fn of(&self, path: &Path) -> HostKey {
+        let name = KeyName::of(path).expect("an absolute path");
+        self.kept
+            .lock()
+            .unwrap()
+            .get(name.account())
+            .cloned()
+            .expect("a key kept")
+    }
+
+    /// The times of each read of the key of the `host.toml` at `path`.
+    fn reads_of(&self, path: &Path) -> Vec<Instant> {
+        self.reads
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(read, _)| read == path)
+            .map(|(_, at)| *at)
+            .collect()
+    }
+}
+
+/// A scratch host: its accounts folder, its keys in memory, the lines it
+/// says, and its tasks.
+struct ScratchHost {
+    accounts: Accounts,
+    keys: Arc<Keys>,
+    said: Arc<Mutex<Vec<String>>>,
+    tasks: Tasks,
+}
+
+impl ScratchHost {
+    fn new(label: &str) -> ScratchHost {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "flume-socket-{label}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("the scratch host");
+        let keys = Arc::new(Keys::default());
+        ScratchHost {
+            accounts: Accounts {
+                folder: root.join("accounts"),
+                keys: keys.clone(),
+                words: words().expect("the calls' words"),
+            },
+            keys,
+            said: Arc::default(),
+            tasks: Tasks::new(),
+        }
+    }
+
+    /// The `host.toml` of `account`.
+    fn host_toml(&self, account: &str) -> PathBuf {
+        self.accounts.folder.join(account).join("host.toml")
+    }
+
+    /// Attaches the host to `account` at the cloud of `origin`: a key made
+    /// and kept for the account's `host.toml`, which is written with that
+    /// key's id.
+    fn attach(&self, account: &str, origin: &str) -> PathBuf {
+        let path = self.host_toml(account);
+        let key = HostKey::make().expect("a key");
+        self.keys
+            .keep(&KeyName::of(&path).expect("an absolute path"), &key)
+            .expect("kept");
+        self.write(account, origin, &key.id());
+        path
+    }
+
+    /// Writes the `host.toml` of `account` at the cloud of `origin`, naming
+    /// the host `host_id`.
+    fn write(&self, account: &str, origin: &str, host_id: &str) {
+        let path = self.host_toml(account);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("the account's folder");
+        write_attachment(
+            &path,
+            &Attachment {
+                host_id: host_id.into(),
+                account_id: account.into(),
+                cloud_origin: Origin::read(origin).expect("an origin"),
+                drives: vec![],
+                tools: toml::Table::new(),
+            },
+        )
+        .expect("host.toml written");
+    }
+
+    /// Where the host says its lines.
+    fn say(&self) -> Say {
+        let said = self.said.clone();
+        Arc::new(move |line| said.lock().unwrap().push(line.to_string()))
+    }
+
+    fn said(&self) -> Vec<String> {
+        self.said.lock().unwrap().clone()
+    }
+
+    /// The lines said that name `account`.
+    fn said_of(&self, account: &str) -> Vec<String> {
+        let named = format!("the account {account}");
+        self.said()
+            .into_iter()
+            .filter(|line| line.contains(&named))
+            .collect()
+    }
+
+    /// Holds the socket of `account`, carrying what `capacity` holds, as
+    /// flume host holds each account's socket, in a scope of its own.
+    fn hold(
+        &self,
+        account: &str,
+        capacity: watch::Receiver<Option<socket::Sent>>,
+    ) -> (Tasks, JoinHandle<Ended>) {
+        let scope = self.tasks.scope();
+        let attached = Attached::of(&self.accounts, &self.host_toml(account));
+        let (on, say) = (scope.clone(), self.say());
+        let held = scope.spawn(move |_| socket::hold(attached, capacity, on, say));
+        (scope, held)
+    }
+
+    async fn stop(&self) {
+        self.tasks.stop().await;
+    }
+}
+
+/// What the stand-in cloud read, each at the time of tokio's clock.
+#[derive(Clone, Debug)]
+enum Seen {
+    /// An upgrade, by its connection, path and headers, each name in
+    /// lowercase.
+    Upgrade {
+        at: Instant,
+        path: String,
+        headers: BTreeMap<String, String>,
+    },
+    Text {
+        at: Instant,
+        connection: usize,
+        text: String,
+    },
+    Ping {
+        at: Instant,
+    },
+    Close {
+        code: Option<u16>,
+    },
+    /// The connection ended.
+    Ended {
+        connection: usize,
+    },
+    /// A TCP connection taken and never answered.
+    Taken {
+        at: Instant,
+    },
+}
+
+/// How the stand-in answers each upgrade from now on.
+#[derive(Clone, Copy, Debug)]
+enum Answering {
+    /// It takes the upgrade.
+    Takes,
+    /// It answers with the status and the body.
+    Refuses(u16, &'static str),
+    /// It takes the TCP connection and never answers.
+    Never,
+}
+
+/// What the stand-in does on its newest connection.
+#[derive(Clone, Debug)]
+enum Act {
+    /// Closes it with the code and the words.
+    Close(u16, &'static str),
+    /// Drops it with no close.
+    Drop,
+    /// Stops reading it, so it answers no ping.
+    Fall,
+}
+
+/// How the stand-in takes one upgrade: it records its path and headers,
+/// and answers as `answering` says.
+struct Upgrading {
+    cloud: StandIn,
+    answering: Answering,
+}
+
+impl Callback for Upgrading {
+    fn on_request(self, request: &Request, response: Response) -> Result<Response, ErrorResponse> {
+        let headers = request
+            .headers()
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_lowercase(),
+                    value.to_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        self.cloud.record(Seen::Upgrade {
+            at: Instant::now(),
+            path: request.uri().path().to_string(),
+            headers,
+        });
+        match self.answering {
+            Answering::Refuses(status, body) => {
+                let mut refused = ErrorResponse::new(Some(body.to_string()));
+                *refused.status_mut() = StatusCode::from_u16(status).expect("a status");
+                Err(refused)
+            }
+            _ => Ok(response),
+        }
+    }
+}
+
+/// A stand-in cloud on `127.0.0.1`, tokio-tungstenite's server side: it
+/// records each upgrade's path and headers and each frame it reads,
+/// answers each upgrade as a test asks, and closes as a test asks.
+#[derive(Clone)]
+struct StandIn {
+    port: u16,
+    seen: Arc<Mutex<Vec<Seen>>>,
+    answering: Arc<Mutex<Answering>>,
+    connections: Arc<Mutex<Vec<mpsc::UnboundedSender<Act>>>>,
+}
+
+impl StandIn {
+    async fn start() -> StandIn {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+        let port = listener.local_addr().expect("its address").port();
+        let cloud = StandIn {
+            port,
+            seen: Arc::default(),
+            answering: Arc::new(Mutex::new(Answering::Takes)),
+            connections: Arc::default(),
+        };
+        let serving = cloud.clone();
+        tokio::spawn(async move {
+            let mut unanswered = vec![];
+            while let Ok((stream, _)) = listener.accept().await {
+                let answering = *serving.answering.lock().unwrap();
+                if let Answering::Never = answering {
+                    serving.record(Seen::Taken { at: Instant::now() });
+                    unanswered.push(stream);
+                    continue;
+                }
+                tokio::spawn(serving.clone().connection(stream, answering));
+            }
+        });
+        cloud
+    }
+
+    fn origin(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn record(&self, seen: Seen) {
+        self.seen.lock().unwrap().push(seen);
+    }
+
+    async fn connection(self, stream: TcpStream, answering: Answering) {
+        let (act, mut acts) = mpsc::unbounded_channel();
+        let connection = {
+            let mut connections = self.connections.lock().unwrap();
+            connections.push(act);
+            connections.len() - 1
+        };
+        let answer = Upgrading {
+            cloud: self.clone(),
+            answering,
+        };
+        let Ok(mut socket) = tokio_tungstenite::accept_hdr_async(stream, answer).await else {
+            return;
+        };
+        let mut reading = true;
+        loop {
+            tokio::select! {
+                acted = acts.recv() => match acted {
+                    Some(Act::Close(code, words)) => {
+                        let _ = socket
+                            .close(Some(CloseFrame { code: code.into(), reason: words.into() }))
+                            .await;
+                    }
+                    Some(Act::Drop) | None => return,
+                    Some(Act::Fall) => reading = false,
+                },
+                read = socket.next(), if reading => {
+                    let at = Instant::now();
+                    match read {
+                        Some(Ok(Message::Text(text))) => self.record(Seen::Text { at, connection, text: text.to_string() }),
+                        Some(Ok(Message::Ping(_))) => self.record(Seen::Ping { at }),
+                        Some(Ok(Message::Close(frame))) => self.record(Seen::Close {
+                            code: frame.map(|frame| u16::from(frame.code)),
+                        }),
+                        Some(Ok(_)) => {}
+                        None | Some(Err(_)) => {
+                            self.record(Seen::Ended { connection });
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Answers each upgrade from now on as `answering` says.
+    fn answer(&self, answering: Answering) {
+        *self.answering.lock().unwrap() = answering;
+    }
+
+    /// Does `act` on the newest connection.
+    fn act(&self, act: Act) {
+        let connections = self.connections.lock().unwrap();
+        connections
+            .last()
+            .expect("a connection")
+            .send(act)
+            .expect("the connection stands");
+    }
+
+    fn seen(&self) -> Vec<Seen> {
+        self.seen.lock().unwrap().clone()
+    }
+
+    /// Each upgrade, with its time, path and headers.
+    fn upgrades(&self) -> Vec<(Instant, String, BTreeMap<String, String>)> {
+        self.seen()
+            .into_iter()
+            .filter_map(|seen| match seen {
+                Seen::Upgrade { at, path, headers } => Some((at, path, headers)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Each text frame, with its connection and time.
+    fn texts(&self) -> Vec<(usize, Instant, String)> {
+        self.seen()
+            .into_iter()
+            .filter_map(|seen| match seen {
+                Seen::Text {
+                    at,
+                    connection,
+                    text,
+                } => Some((connection, at, text)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The time of each ping.
+    fn pings(&self) -> Vec<Instant> {
+        self.seen()
+            .into_iter()
+            .filter_map(|seen| match seen {
+                Seen::Ping { at } => Some(at),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The code of each close the stand-in read.
+    fn closes(&self) -> Vec<Option<u16>> {
+        self.seen()
+            .into_iter()
+            .filter_map(|seen| match seen {
+                Seen::Close { code } => Some(code),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The time of each TCP connection taken and never answered.
+    fn taken(&self) -> Vec<Instant> {
+        self.seen()
+            .into_iter()
+            .filter_map(|seen| match seen {
+                Seen::Taken { at } => Some(at),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The text frames of the connection `connection`.
+    fn texts_of(&self, connection: usize) -> Vec<String> {
+        self.texts()
+            .into_iter()
+            .filter(|(of, _, _)| *of == connection)
+            .map(|(_, _, text)| text)
+            .collect()
+    }
+
+    /// How many connections took an upgrade.
+    fn connections(&self) -> usize {
+        self.connections.lock().unwrap().len()
+    }
+
+    /// Whether the connection `connection` ended.
+    fn ended(&self, connection: usize) -> bool {
+        self.seen()
+            .iter()
+            .any(|seen| matches!(seen, Seen::Ended { connection: ended } if *ended == connection))
+    }
+}
+
+/// Waits on tokio's clock until `check` gives a value, failing the test
+/// after `limit`, naming `what`.
+async fn until<T>(what: &str, limit: Duration, mut check: impl FnMut() -> Option<T>) -> T {
+    let end = Instant::now() + limit;
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(Instant::now() < end, "{what} within {limit:?}");
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// `bytes` in base64url with no padding, as a statement's fields are.
+fn base64url(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut text = String::new();
+    for chunk in bytes.chunks(3) {
+        let word = chunk.iter().enumerate().fold(0u32, |word, (at, byte)| {
+            word | u32::from(*byte) << (16 - 8 * at)
+        });
+        for at in 0..=chunk.len() {
+            text.push(char::from(LETTERS[(word >> (18 - 6 * at) & 63) as usize]));
+        }
+    }
+    text
+}
+
+/// A capacity of one stream, `default`, running `running` of a bound of 4.
+fn running(running: u32) -> HostCapacity {
+    HostCapacity {
+        running,
+        bound: Some(4),
+        room: Some(4 - running),
+        streams: vec![StreamCapacity {
+            name: DEFAULT_STREAM.into(),
+            priority: 0,
+            running,
+            bound: Some(4),
+            room: Some(4 - running),
+        }],
+    }
+}
+
+/// The channel of a capacity read once.
+fn read_once(capacity: HostCapacity) -> (Capacities, watch::Receiver<Option<socket::Sent>>) {
+    let mut capacities = Capacities::new();
+    capacities.read(capacity);
+    let follow = capacities.follow();
+    (capacities, follow)
+}
+
+/// The socket opens as a WebSocket upgrade at `/host/v1/connect` of the
+/// cloud's origin with no subprotocol, its `Authorization` the statement
+/// weir's attachment crate gives for a connect, under the account's key,
+/// with a fresh nonce at each open
+/// (a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach,
+/// every-connection-of-a-host-dials-out; the spec's scenario "The upgrade
+/// a stand-in cloud takes").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_socket_opens_as_a_hosts_signed_upgrade() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("upgrade");
+    let path = host.attach("acct-1", &cloud.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let (_, route, headers) = until("the first upgrade", Duration::from_secs(5), || {
+        cloud.upgrades().first().cloned()
+    })
+    .await;
+    assert_eq!(route, "/host/v1/connect");
+    assert!(
+        !headers.contains_key("sec-websocket-protocol"),
+        "a subprotocol: {headers:?}"
+    );
+    let statement = |headers: &BTreeMap<String, String>| -> Vec<String> {
+        let authorization = headers.get("authorization").expect("an Authorization");
+        let (scheme, fields) = authorization.split_once(' ').expect("a scheme");
+        assert_eq!(scheme, SCHEME, "{authorization}");
+        fields.split('.').map(str::to_string).collect()
+    };
+    let first = statement(&headers);
+    assert_eq!(
+        first.len(),
+        4,
+        "<key>.<time>.<nonce>.<signature>: {first:?}"
+    );
+    assert_eq!(
+        first[0],
+        base64url(&host.keys.of(&path).public()),
+        "the key"
+    );
+    assert!(first[1].parse::<i64>().is_ok(), "the time {}", first[1]);
+    until("the first capacity", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    cloud.act(Act::Drop);
+    let (_, route, headers) = until("the next upgrade", Duration::from_secs(5), || {
+        cloud.upgrades().get(1).cloned()
+    })
+    .await;
+    assert_eq!(route, "/host/v1/connect");
+    let next = statement(&headers);
+    assert_eq!(next[0], first[0], "the same key");
+    assert_ne!(next[2], first[2], "a fresh nonce");
+    host.stop().await;
+}
+
+/// A frame's id and its args.
+fn read_frame(text: &str) -> (String, Value) {
+    assert_eq!(frame_fails(text), Vec::<String>::new(), "{text}");
+    let value: Value = serde_json::from_str(text).expect("a frame");
+    (
+        value["id"].as_str().expect("an id").to_string(),
+        value["args"].clone(),
+    )
+}
+
+/// Whether `line` starts with its time, RFC 3339 in UTC to the second,
+/// then `flume host:`.
+fn starts_with_its_time(line: &str) -> bool {
+    line.get(..20)
+        .is_some_and(|at| at.ends_with('Z') && chrono::DateTime::parse_from_rfc3339(at).is_ok())
+        && line[20..].starts_with(" flume host: ")
+}
+
+/// Each open stops at the family's limit: an open whose upgrade the cloud
+/// never answers fails 30 seconds after it began, and a later open is
+/// tried (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit,
+/// weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote; the spec's
+/// scenario "A cloud that never answers the upgrade").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_open_stops_at_the_familys_limit() {
+    let cloud = StandIn::start().await;
+    cloud.answer(Answering::Never);
+    let host = ScratchHost::new("limit");
+    host.attach("acct-1", &cloud.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let taken = until("two opens", Duration::from_secs(40), || {
+        let taken = cloud.taken();
+        (taken.len() >= 2).then_some(taken)
+    })
+    .await;
+    let between = taken[1] - taken[0];
+    assert!(
+        between >= Duration::from_secs(31) && between < Duration::from_secs(32),
+        "the next open came {between:?} after the first"
+    );
+    let said = host.said_of("acct-1");
+    assert!(
+        said.len() == 1 && said[0].contains("did not open within 30 seconds"),
+        "{said:?}"
+    );
+    host.stop().await;
+}
+
+/// Each connection's first frame is the capacity the channel holds, a
+/// text frame of `{id, name, args}` alone whose args pass version 1's
+/// schema, and each change of the channel goes again
+/// (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema; the spec's
+/// scenarios "A frame read by its schema" and "A first connection").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_capacity_goes_first_in_a_frame_of_version_one() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("first");
+    host.attach("acct-1", &cloud.origin());
+    let (mut capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let first = until("the first frame", Duration::from_secs(5), || {
+        cloud.texts_of(0).first().cloned()
+    })
+    .await;
+    let (id, args) = read_frame(&first);
+    let carried = serde_json::to_value(socket::carried(&running(1)).capacity).unwrap();
+    assert_eq!(args, carried, "the host's capacity");
+    capacities.read(running(2));
+    let texts = until("the changed capacity", Duration::from_secs(5), || {
+        let texts = cloud.texts_of(0);
+        (texts.len() >= 2).then_some(texts)
+    })
+    .await;
+    let (next, args) = read_frame(&texts[1]);
+    assert_ne!(next, id, "a new id");
+    assert_eq!(args["running"], 2);
+    host.stop().await;
+}
+
+/// A reading that differs from the one before goes once under a new id; a
+/// reading equal to it sends nothing; a capacity that returns to an earlier
+/// one goes under an id of its own
+/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
+/// the spec's scenarios "An agent starts", "A settle that changes nothing"
+/// and "A capacity that returns to an earlier one").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_capacity_goes_again_once_on_each_change() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("change");
+    host.attach("acct-1", &cloud.origin());
+    let (mut capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until("the first frame", Duration::from_secs(5), || {
+        cloud.texts_of(0).first().cloned()
+    })
+    .await;
+    // An agent starts.
+    assert!(capacities.read(running(2)).is_some(), "a change goes");
+    let texts = until("one more capacity", Duration::from_secs(5), || {
+        let texts = cloud.texts_of(0);
+        (texts.len() >= 2).then_some(texts)
+    })
+    .await;
+    let (first, before) = read_frame(&texts[0]);
+    let (second, after) = read_frame(&texts[1]);
+    assert_ne!(first, second, "an id not read before");
+    assert_eq!(after["running"], before["running"].as_i64().unwrap() + 1);
+    assert_eq!(after["room"], before["room"].as_i64().unwrap() - 1);
+    // A settle that changes nothing.
+    assert!(capacities.read(running(2)).is_none(), "no change goes");
+    pass(Duration::from_secs(5)).await;
+    assert_eq!(cloud.texts_of(0).len(), 2, "a frame for no change");
+    // The agent ends: the capacity is again the one first sent.
+    assert!(capacities.read(running(1)).is_some(), "a change goes");
+    let texts = until("a third capacity", Duration::from_secs(5), || {
+        let texts = cloud.texts_of(0);
+        (texts.len() >= 3).then_some(texts)
+    })
+    .await;
+    let (third, again) = read_frame(&texts[2]);
+    assert_eq!(again, before, "the capacity first sent");
+    let ids: std::collections::BTreeSet<&String> = [&first, &second, &third].into();
+    assert_eq!(ids.len(), 3, "each under an id of its own");
+    pass(Duration::from_secs(5)).await;
+    assert_eq!(cloud.texts_of(0).len(), 3, "three frames");
+    host.stop().await;
+}
+
+/// After a reconnect the whole capacity goes again: the same capacity under
+/// the same id where nothing changed, and the newer one under its own id
+/// where it did, with no frame of the earlier one
+/// (sockets-hibernate-and-heartbeats-auto-respond; the spec's scenarios
+/// "A reconnect with no change" and "A reconnect after a change").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn after_a_reconnect_the_whole_capacity_goes_again() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("reconnect");
+    host.attach("acct-1", &cloud.origin());
+    let (mut capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let first = until("the first frame", Duration::from_secs(5), || {
+        cloud.texts_of(0).first().cloned()
+    })
+    .await;
+    cloud.act(Act::Drop);
+    let again = until(
+        "the frame of the next socket",
+        Duration::from_secs(5),
+        || cloud.texts_of(1).first().cloned(),
+    )
+    .await;
+    assert_eq!(again, first, "the same capacity under the same id");
+    cloud.act(Act::Drop);
+    until("the drop said", Duration::from_secs(5), || {
+        (host.said_of("acct-1").len() >= 3).then_some(())
+    })
+    .await;
+    // An agent starts while the socket is closed.
+    capacities.read(running(2));
+    until(
+        "the frame of the third socket",
+        Duration::from_secs(5),
+        || cloud.texts_of(2).first().cloned(),
+    )
+    .await;
+    pass(Duration::from_secs(1)).await;
+    let texts = cloud.texts_of(2);
+    let (id, args) = read_frame(&texts[0]);
+    assert_ne!(id, read_frame(&first).0, "a new id");
+    assert_eq!(args["running"], 2, "the changed capacity");
+    assert!(
+        texts.iter().all(|text| read_frame(text).1["running"] == 2),
+        "a frame of the earlier capacity: {texts:?}"
+    );
+    host.stop().await;
+}
+
+/// An idle socket sends a WebSocket ping every 30 seconds and no text
+/// frame of its own, and stays open
+/// (flume-host-keeps-its-socket-alive-with-websocket-pings; the spec's
+/// scenario "An idle socket").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn pings_keep_the_socket_alive() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("pings");
+    host.attach("acct-1", &cloud.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let (_, held) = host.hold("acct-1", follow);
+    let (opened, _, _) = until("the upgrade", Duration::from_secs(5), || {
+        cloud.upgrades().first().cloned()
+    })
+    .await;
+    pass_until(opened + Duration::from_secs(95)).await;
+    assert_eq!(
+        cloud.pings().len(),
+        3,
+        "the pings in 95 seconds: {:?}",
+        cloud
+            .pings()
+            .iter()
+            .map(|at| *at - opened)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        cloud.texts().len(),
+        1,
+        "the capacity first, and no text since"
+    );
+    assert!(!cloud.ended(0) && !held.is_finished(), "the socket closed");
+    assert_eq!(host.said(), Vec::<String>::new(), "lines of an idle socket");
+    host.stop().await;
+}
+
+/// Lets tokio's clock pass until `at`, in steps of 10 milliseconds: the
+/// paused clock moves to the next timer whenever every task waits, even
+/// where a frame on a socket has just woken one, so a test that slept in
+/// one step could move it past a frame still on its way.
+async fn pass_until(at: Instant) {
+    while Instant::now() < at {
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Lets tokio's clock pass `span`, in steps of 10 milliseconds.
+async fn pass(span: Duration) {
+    pass_until(Instant::now() + span).await;
+}
+
+/// A cloud that falls silent, reading nothing and answering no ping, has
+/// its socket dropped within 60 seconds of its last answer, and the socket
+/// is opened again (flume-host-keeps-its-socket-alive-with-websocket-pings;
+/// the spec's scenario "A cloud that falls silent").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_silent_cloud_drops_the_socket() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("silent");
+    let path = host.attach("acct-1", &cloud.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let answered = until("the first ping", Duration::from_secs(35), || {
+        cloud.pings().first().copied()
+    })
+    .await;
+    cloud.act(Act::Fall);
+    let reopened = until("the next open", Duration::from_secs(70), || {
+        host.keys.reads_of(&path).get(1).copied()
+    })
+    .await;
+    let said = host.said_of("acct-1");
+    assert!(
+        said.len() == 1 && said[0].contains("no frame within 30 seconds of a ping"),
+        "{said:?}"
+    );
+    // Dropped at most 60 seconds after its last answer, then a pause of
+    // less than 2 seconds before the next open.
+    assert!(
+        reopened - answered < Duration::from_secs(62),
+        "opened again {:?} after the last answer",
+        reopened - answered
+    );
+    until("the next socket", Duration::from_secs(5), || {
+        (cloud.connections() >= 2).then_some(())
+    })
+    .await;
+    host.stop().await;
+}
+
+/// The steps of the backoff, in seconds, from the first.
+const STEPS: [u64; 6] = [1, 2, 4, 8, 16, 30];
+
+/// The step of the backoff at `at`.
+fn step(at: usize) -> Duration {
+    Duration::from_secs(STEPS[at.min(STEPS.len() - 1)])
+}
+
+/// An open that does not reach the cloud is tried again after a pause of
+/// its step and a random part of less than its step, the steps 1, 2, 4,
+/// 8, 16 and then 30 seconds; and the steps begin again once a socket
+/// stayed open for 30 seconds
+/// (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff; the
+/// spec's scenario "An unreachable cloud").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_unreachable_cloud_is_tried_again_on_a_bounded_backoff() {
+    let nothing = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let port = nothing.local_addr().expect("its address").port();
+    drop(nothing);
+    let host = ScratchHost::new("unreachable");
+    let path = host.attach("acct-1", &format!("http://127.0.0.1:{port}"));
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    pass(Duration::from_secs(600)).await;
+    let opens = host.keys.reads_of(&path);
+    // Each pause is less than twice its step, so 10 minutes hold at least
+    // 14 opens.
+    assert!(opens.len() >= 14, "{} opens in 10 minutes", opens.len());
+    for (at, pair) in opens.windows(2).enumerate() {
+        let between = pair[1] - pair[0];
+        assert!(
+            between >= step(at) && between < step(at) * 2,
+            "the open {} came {between:?} after the one before, its step {:?}",
+            at + 1,
+            step(at)
+        );
+    }
+    let said = host.said_of("acct-1");
+    assert_eq!(said.len(), 1, "{said:?}");
+    host.stop().await;
+
+    // Three refusals that are tried again step the backoff up; a socket
+    // that stays open for 30 seconds begins it again at its first step.
+    let cloud = StandIn::start().await;
+    cloud.answer(Answering::Refuses(503, "{}"));
+    let host = ScratchHost::new("begins-again");
+    host.attach("acct-1", &cloud.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until("three refusals", Duration::from_secs(20), || {
+        (cloud.upgrades().len() >= 3).then_some(())
+    })
+    .await;
+    cloud.answer(Answering::Takes);
+    let (opened, _, _) = until("the socket", Duration::from_secs(20), || {
+        cloud.upgrades().get(3).cloned()
+    })
+    .await;
+    pass_until(opened + Duration::from_secs(31)).await;
+    cloud.act(Act::Drop);
+    let dropped = Instant::now();
+    let (next, _, _) = until("the next socket", Duration::from_secs(5), || {
+        cloud.upgrades().get(4).cloned()
+    })
+    .await;
+    assert!(
+        next - dropped < Duration::from_secs(2),
+        "opened again {:?} after the drop",
+        next - dropped
+    );
+    host.stop().await;
+}
+
+/// A statement refused, a statement weir cannot give and a frame refused
+/// each stop the account's socket, in one line naming the account and why,
+/// and no other open of it is tried, while each other account's socket
+/// stays open (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
+/// the spec's scenarios "A statement refused", "A key not kept" and "A
+/// frame refused").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_refusal_stops_the_accounts_socket() {
+    let refusing = StandIn::start().await;
+    refusing.answer(Answering::Refuses(401, r#"{"refused":"statement"}"#));
+    let unsigned = StandIn::start().await;
+    let closing = StandIn::start().await;
+    let open = StandIn::start().await;
+    let host = ScratchHost::new("refusal");
+    host.attach("acct-statement", &refusing.origin());
+    let other = HostKey::make().expect("a key");
+    host.write("acct-key", &unsigned.origin(), &other.id());
+    host.attach("acct-frame", &closing.origin());
+    host.attach("acct-open", &open.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let held: Vec<(&str, JoinHandle<Ended>)> =
+        ["acct-statement", "acct-key", "acct-frame", "acct-open"]
+            .into_iter()
+            .map(|account| (account, host.hold(account, follow.clone()).1))
+            .collect();
+    until("the frame refused's socket", Duration::from_secs(5), || {
+        closing.texts().first().cloned()
+    })
+    .await;
+    closing.act(Act::Close(1008, "the frame is refused"));
+    pass(Duration::from_secs(600)).await;
+    let statement = host.said_of("acct-statement");
+    assert!(
+        statement.len() == 1 && statement[0].contains("401 (statement)"),
+        "{statement:?}"
+    );
+    assert_eq!(refusing.upgrades().len(), 1, "opens of the refused account");
+    let key = host.said_of("acct-key");
+    assert!(
+        key.len() == 1 && key[0].contains("weir gave no statement"),
+        "{key:?}"
+    );
+    assert_eq!(
+        unsigned.upgrades().len(),
+        0,
+        "a connection with no statement"
+    );
+    let frame = host.said_of("acct-frame");
+    assert!(frame.len() == 1 && frame[0].contains("1008"), "{frame:?}");
+    assert_eq!(closing.upgrades().len(), 1, "opens after a frame refused");
+    assert!(host.said_of("acct-open").is_empty());
+    assert!(
+        !open.ended(0) && open.upgrades().len() == 1,
+        "the other account's socket"
+    );
+    for (account, held) in held {
+        match account {
+            "acct-open" => assert!(!held.is_finished(), "{account}'s socket ended"),
+            _ => assert!(
+                matches!(held.await.expect("its task"), Ended::Refused(_)),
+                "{account}'s socket"
+            ),
+        }
+    }
+    host.stop().await;
+}
+
+/// A close with `1000`, as when a newer connection of the host replaced
+/// this one, stops the account's socket in one line saying so, and no
+/// other open of it is tried, so two machines that share a key do not take
+/// the socket from each other in a loop
+/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
+/// the spec's scenario "A replaced socket").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_replaced_socket_is_not_opened_again() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("replaced");
+    host.attach("acct-1", &cloud.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let (_, held) = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    cloud.act(Act::Close(
+        1000,
+        "a newer connection of this host replaced this one",
+    ));
+    pass(Duration::from_secs(600)).await;
+    let said = host.said_of("acct-1");
+    assert!(
+        said.len() == 1 && said[0].contains("a newer connection of the host replaced"),
+        "{said:?}"
+    );
+    assert_eq!(
+        cloud.upgrades().len(),
+        1,
+        "opens after the socket was replaced"
+    );
+    assert!(matches!(held.await.expect("its task"), Ended::Refused(_)));
+    host.stop().await;
+}
+
+/// Every failure but a refusal is tried again after the backoff's pause:
+/// an upgrade answered 503, and a close with `1011`
+/// (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff; the
+/// spec's scenario "A failure tried again").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_failure_of_the_cloud_is_tried_again() {
+    let cloud = StandIn::start().await;
+    cloud.answer(Answering::Refuses(503, r#"{"refused":"unavailable"}"#));
+    let host = ScratchHost::new("tried-again");
+    host.attach("acct-1", &cloud.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let upgrades = until("an upgrade tried again", Duration::from_secs(5), || {
+        let upgrades = cloud.upgrades();
+        (upgrades.len() >= 2).then_some(upgrades)
+    })
+    .await;
+    let between = upgrades[1].0 - upgrades[0].0;
+    assert!(
+        between >= Duration::from_secs(1) && between < Duration::from_secs(2),
+        "tried again {between:?} after a 503"
+    );
+    cloud.answer(Answering::Takes);
+    until("the socket", Duration::from_secs(10), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    let taken = cloud.upgrades().len();
+    cloud.act(Act::Close(1011, "the cloud failed"));
+    until(
+        "an open after a close with 1011",
+        Duration::from_secs(10),
+        || (cloud.upgrades().len() > taken).then_some(()),
+    )
+    .await;
+    host.stop().await;
+}
+
+/// One line when the socket drops and one when it opens again, none for
+/// each try between, each starting with its time, RFC 3339 in UTC to the
+/// second, then `flume host:`
+/// (a-tool-says-one-line-when-the-cloud-goes-and-one-when-it-returns,
+/// each-line-of-flume-host-about-the-cloud-starts-with-its-utc-time; the
+/// spec's scenario "Five failed tries and a return").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn one_line_when_the_cloud_goes_and_one_when_it_returns() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("lines");
+    host.attach("acct-1", &cloud.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    cloud.answer(Answering::Refuses(503, "{}"));
+    cloud.act(Act::Drop);
+    until("five failed opens", Duration::from_secs(60), || {
+        (cloud.upgrades().len() >= 6).then_some(())
+    })
+    .await;
+    cloud.answer(Answering::Takes);
+    until("the sixth open", Duration::from_secs(60), || {
+        (cloud.texts().len() >= 2).then_some(())
+    })
+    .await;
+    assert_eq!(cloud.upgrades().len(), 7, "the opens");
+    let said = host.said_of("acct-1");
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].contains("dropped"), "{said:?}");
+    assert!(said[1].contains("opened again"), "{said:?}");
+    assert!(
+        said.iter().all(|line| starts_with_its_time(line)),
+        "{said:?}"
+    );
+    host.stop().await;
+}
+
+/// A socket whose stop token is cancelled sends a close with `1001` and
+/// ends, waiting no longer than the family's limit for the cloud's close
+/// (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit; the
+/// spec's scenario "flume host stops").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_stopping_flume_host_closes_each_socket() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("stops");
+    host.attach("acct-1", &cloud.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let (scope, held) = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    scope.stop().await;
+    assert!(matches!(held.await.expect("its task"), Ended::Stopped));
+    until("the close", Duration::from_secs(5), || {
+        cloud.closes().first().copied()
+    })
+    .await;
+    assert_eq!(cloud.closes(), [Some(1001)], "the closes the cloud read");
+
+    // A cloud that reads nothing more is waited on no longer than the
+    // limit.
+    let silent = StandIn::start().await;
+    host.attach("acct-2", &silent.origin());
+    let (_capacities, follow) = read_once(running(1));
+    let (scope, held) = host.hold("acct-2", follow);
+    until("the socket", Duration::from_secs(5), || {
+        silent.texts().first().cloned()
+    })
+    .await;
+    silent.act(Act::Fall);
+    pass(Duration::from_millis(100)).await;
+    let stopping = Instant::now();
+    scope.stop().await;
+    assert!(matches!(held.await.expect("its task"), Ended::Stopped));
+    assert!(
+        stopping.elapsed() <= Duration::from_secs(30),
+        "the stop waited {:?}",
+        stopping.elapsed()
+    );
+    host.stop().await;
+}
+
+/// Cores over the fakes of `world`, each built afresh at each ask, as
+/// flume host builds its cores.
+fn cores(world: &Arc<World>) -> Build {
+    let world = world.clone();
+    Arc::new(move || Ok(world.engine()))
+}
+
+impl ScratchHost {
+    /// Reads the capacity of cores over `world` and holds a socket for each
+    /// account, as flume host does, until the host stops; and the sender
+    /// that moves as a settle moves `changed`.
+    fn carry(&self, world: &Arc<World>) -> (watch::Sender<u64>, JoinHandle<()>) {
+        let (changed, changes) = watch::channel(0u64);
+        let (build, accounts, tasks, say) = (
+            cores(world),
+            self.accounts.clone(),
+            self.tasks.clone(),
+            self.say(),
+        );
+        let carried = self
+            .tasks
+            .spawn(move |_| socket::carry(build, accounts, changes, tasks, say));
+        (changed, carried)
+    }
+}
+
+/// A settle as it moves `changed`.
+fn settle(changed: &watch::Sender<u64>) {
+    changed.send_modify(|moves| *moves = moves.wrapping_add(1));
+}
+
+/// Each account the host is attached to holds a socket of its own, signed
+/// by its own account's key, and each carries the same capacity
+/// (each-account-takes-its-work-from-the-control-plane-it-names,
+/// hosts-are-registered-per-account-and-a-drive-is-served-by-any-host-of-its-stream;
+/// the spec's scenario "Two accounts").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn each_account_holds_a_socket_of_its_own() {
+    let world = Arc::new(a_host_and_its_streams());
+    let (one, two) = (StandIn::start().await, StandIn::start().await);
+    let host = ScratchHost::new("two-accounts");
+    let first = host.attach("acct-1", &one.origin());
+    let second = host.attach("acct-2", &two.origin());
+    let (_changed, _carried) = host.carry(&world);
+    let read = |cloud: &StandIn| {
+        let cloud = cloud.clone();
+        until("a capacity", Duration::from_secs(5), move || {
+            cloud.texts().first().map(|(_, _, text)| text.clone())
+        })
+    };
+    let (by_one, by_two) = (read(&one).await, read(&two).await);
+    assert_eq!(by_one, by_two, "the same capacity under the same id");
+    let carried =
+        serde_json::to_value(socket::carried(&world.engine().capacity()).capacity).unwrap();
+    assert_eq!(read_frame(&by_one).1, carried, "the host's capacity");
+    let key = |cloud: &StandIn| -> String {
+        let (_, _, headers) = cloud.upgrades().remove(0);
+        let authorization = headers["authorization"].clone();
+        authorization
+            .split_once(' ')
+            .and_then(|(_, fields)| fields.split('.').next().map(str::to_string))
+            .expect("a key")
+    };
+    assert_eq!(key(&one), base64url(&host.keys.of(&first).public()));
+    assert_eq!(key(&two), base64url(&host.keys.of(&second).public()));
+    assert_eq!((one.upgrades().len(), two.upgrades().len()), (1, 1));
+    host.stop().await;
+}
+
+/// With no accounts folder, or no `host.toml` in it, no socket is held,
+/// no connection is made and no key is read, through settles over a
+/// minute (no-open-source-tool-needs-the-cloud; the spec's scenario "No
+/// attachment").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_host_with_no_host_toml_opens_no_socket() {
+    let world = Arc::new(a_host_and_its_streams());
+    let host = ScratchHost::new("no-attachment");
+    host.keys.refuses.store(true, Ordering::SeqCst);
+    let (changed, carried) = host.carry(&world);
+    for _ in 0..6 {
+        pass(Duration::from_secs(10)).await;
+        settle(&changed);
+    }
+    // An accounts folder that holds an account's folder with no host.toml.
+    std::fs::create_dir_all(host.accounts.folder.join("acct-1")).expect("a folder");
+    for _ in 0..6 {
+        pass(Duration::from_secs(10)).await;
+        settle(&changed);
+    }
+    pass(Duration::from_secs(1)).await;
+    assert!(host.keys.reads.lock().unwrap().is_empty(), "a key read");
+    assert_eq!(
+        host.said(),
+        Vec::<String>::new(),
+        "lines with no attachment"
+    );
+    assert!(!carried.is_finished(), "the task ended");
+    host.stop().await;
+}
+
+/// A `host.toml` written while flume host runs has its socket by the next
+/// settle, and a file that goes stops its socket, which closes
+/// (a-host-has-no-runner; the spec's scenario "An attach while flume host
+/// runs").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_attach_while_flume_host_runs_opens_its_socket() {
+    let world = Arc::new(a_host_and_its_streams());
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("attach-while-running");
+    let (changed, _carried) = host.carry(&world);
+    pass(Duration::from_secs(5)).await;
+    host.attach("acct-1", &cloud.origin());
+    pass(Duration::from_secs(5)).await;
+    assert!(cloud.upgrades().is_empty(), "a socket before the settle");
+    settle(&changed);
+    until(
+        "a socket by the next settle",
+        Duration::from_secs(5),
+        || cloud.texts().first().cloned(),
+    )
+    .await;
+    std::fs::remove_dir_all(host.accounts.folder.join("acct-1")).expect("the attachment gone");
+    settle(&changed);
+    until("the close", Duration::from_secs(5), || {
+        cloud.closes().first().copied()
+    })
+    .await;
+    assert_eq!(cloud.closes(), [Some(1001)]);
+    pass(Duration::from_secs(60)).await;
+    assert_eq!(cloud.upgrades().len(), 1, "opens once the file went");
+    host.stop().await;
+}
+
+/// A socket a refusal stopped is opened again once its `host.toml` is
+/// written again, by the next settle, and not before, whatever the
+/// settles (the spec's scenario "The host.toml written again").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_written_host_toml_opens_a_stopped_socket_again() {
+    let world = Arc::new(a_host_and_its_streams());
+    let cloud = StandIn::start().await;
+    cloud.answer(Answering::Refuses(401, r#"{"refused":"statement"}"#));
+    let host = ScratchHost::new("written-again");
+    let path = host.attach("acct-1", &cloud.origin());
+    let (changed, _carried) = host.carry(&world);
+    until("the refusal", Duration::from_secs(5), || {
+        host.said_of("acct-1").first().cloned()
+    })
+    .await;
+    for _ in 0..10 {
+        pass(Duration::from_secs(30)).await;
+        settle(&changed);
+    }
+    pass(Duration::from_secs(1)).await;
+    assert_eq!(cloud.upgrades().len(), 1, "opens of a refused socket");
+    cloud.answer(Answering::Takes);
+    let key = host.keys.of(&path);
+    host.write("acct-1", &cloud.origin(), &key.id());
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(later))
+        .expect("host.toml written again");
+    settle(&changed);
+    until("the socket opened again", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    assert_eq!(cloud.upgrades().len(), 2);
+    host.stop().await;
+}
+
+/// The task flume host's resident starts reads the host's capacity from
+/// its cores at each move of `changed`: an agent's start, with `changed`
+/// moved as a settle moves it, reaches the cloud as one more capacity
+/// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop,
+/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
+/// the spec's scenario "An agent starts").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_resident_reads_the_capacity_at_each_change() {
+    let world = Arc::new(a_host_and_its_streams());
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("resident");
+    host.attach("acct-1", &cloud.origin());
+    let (changed, _carried) = host.carry(&world);
+    let first = until("the first capacity", Duration::from_secs(5), || {
+        cloud.texts().first().map(|(_, _, text)| text.clone())
+    })
+    .await;
+    let (_, before) = read_frame(&first);
+    // An agent starts in `default`, and the settle moves `changed`.
+    let launched_world = world.clone();
+    tokio::task::spawn_blocking(move || fixes_in(&launched_world, DEFAULT_STREAM, &["four"]))
+        .await
+        .expect("the launch");
+    settle(&changed);
+    let texts = until("one more capacity", Duration::from_secs(5), || {
+        let texts = cloud.texts();
+        (texts.len() >= 2).then_some(texts)
+    })
+    .await;
+    let (_, after) = read_frame(&texts[1].2);
+    assert_eq!(after["running"], before["running"].as_i64().unwrap() + 1);
+    assert_eq!(after["room"], 0, "the host's room");
+    settle(&changed);
+    pass(Duration::from_secs(5)).await;
+    assert_eq!(
+        cloud.texts().len(),
+        2,
+        "a capacity for a settle with no change"
+    );
+    host.stop().await;
+}
