@@ -274,22 +274,9 @@ fn the_fix_starts_with_the_failure(_: &()) -> Outcome {
         "the place"
     );
     let fix = World::identity("update", "a", "main.fix#1/1", 1);
-    let prompt = world.prompt(&id, &fix).ok_or_else(|| {
-        format!(
-            "the fix was given no prompt: {:?}",
-            world.held(&id).map(|held| held
-                .stages
-                .iter()
-                .map(|stage| (
-                    stage.name.clone(),
-                    stage.state,
-                    stage.refused_part.clone(),
-                    stage.refused_setting.clone(),
-                    stage.start.as_ref().map(|start| start.identity.to_string())
-                ))
-                .collect::<Vec<_>>())
-        )
-    })?;
+    let prompt = world
+        .prompt(&id, &fix)
+        .ok_or("the fix was given no prompt")?;
     ensure!(
         prompt.contains("bump the pins")
             && prompt.contains("main.move#1/1")
