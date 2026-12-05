@@ -1891,3 +1891,48 @@ async fn the_accounts_drives_are_kept_in_its_host_toml() {
     assert_eq!(cloud.connections(), 1, "the socket stays open");
     host.stop().await;
 }
+
+/// A `host.toml` that does not begin with the attach's line is a person's:
+/// at each `v2.Drives` it stays as the person wrote it, and one line for
+/// the connection names the file and says that a person wrote it, starting
+/// with its time (flume-host-attach-writes-only-host-toml; the spec's
+/// scenario "A file a person wrote").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_host_toml_a_person_wrote_stays_as_written() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("person");
+    let path = host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("drv-a", Some("atlas"))],
+        toml::Table::new(),
+    );
+    // The person's file: the attach's own, but for its first line.
+    let text = std::fs::read_to_string(&path).expect("host.toml");
+    let (first, rest) = text.split_once('\n').expect("the attach's line");
+    assert_eq!(first, weir_attach::ATTACH_LINE);
+    std::fs::write(&path, format!("# Mine.\n{rest}")).expect("the person's host.toml");
+    let written = files_under(&host.root);
+
+    let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
+    cloud.greet(vec![drives_frame(&both), drives_frame(&both)]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert_eq!(files_under(&host.root), written, "a file written");
+    let person: Vec<String> = host
+        .said_of("acct-1")
+        .into_iter()
+        .filter(|line| line.contains("a person wrote it"))
+        .collect();
+    assert_eq!(person.len(), 1, "{:?}", host.said());
+    assert!(
+        person[0].contains(&path.display().to_string()) && starts_with_its_time(&person[0]),
+        "{person:?}"
+    );
+    host.stop().await;
+}
