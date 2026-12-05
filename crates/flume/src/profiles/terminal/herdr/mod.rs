@@ -39,6 +39,16 @@
 //! agent's herdr name where its id no longer answers, its new id
 //! recorded before anything is sent (30, 98).
 //!
+//! run makes a command stage's run's pane as open makes an agent's, in
+//! the place, with the run's environment and the pane shell that sets
+//! flume's `PATH`, and once the pane's screen shows the shell's prompt
+//! runs the run's line there by `herdr pane run`, its program and its
+//! script each single-quoted whole, so the shell reads none of a word.
+//! It never calls `agent start` and checks no kind; the pane is recorded
+//! under the run's identity as an agent's is, so state, screen, close and
+//! tidy reach it alike. A run reads stopped once its pane is gone or its
+//! shell is foreground again, and working while anything else is (223).
+//!
 //! send clears what the agent holds typed with one ctrl+c, then hands the
 //! text to herdr's agent prompt (95). state reads herdr's working as
 //! working, idle and done as waiting, blocked as asking, which the core
@@ -385,6 +395,10 @@ struct Kept {
     /// The folder-trust question the open was given, which a settle
     /// answers where the program asks it after the open (34).
     trust: Option<FolderTrust>,
+    /// Whether the pane runs a command stage's run, which herdr lists as
+    /// no agent: it reads working while its shell is not foreground
+    /// (223).
+    ran: bool,
 }
 
 /// Where a pane was found: there, gone, or not readable now.
@@ -756,6 +770,7 @@ impl Herdr {
             trust: record
                 .get("trust")
                 .and_then(|trust| serde_json::from_value(trust.clone()).ok()),
+            ran: record.get("ran").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 
@@ -768,6 +783,7 @@ impl Herdr {
                 "name": kept.name,
                 "place": kept.place,
                 "trust": kept.trust,
+                "ran": kept.ran,
             }),
         )
     }
@@ -884,6 +900,32 @@ impl Herdr {
         match self.named(session) {
             Some(identity) => self.found(&identity),
             None => Found::Gone,
+        }
+    }
+
+    /// The state of a command stage's run in `pane`: stopped once the
+    /// pane is gone or its shell is foreground again, working while
+    /// anything else is, and unknown where herdr does not say (96, 223).
+    fn run_state(&self, pane: &Pane) -> AgentState {
+        let processes = match self.ask(&pane.socket, &["pane", "process-info", "--pane", &pane.id])
+        {
+            Call::Answered(processes) => processes,
+            Call::Refused { code, .. }
+                if code == "pane_not_found" || code == "server_not_running" =>
+            {
+                return AgentState::Stopped
+            }
+            Call::Refused { .. } | Call::Unanswered(_) => return AgentState::Unknown,
+        };
+        let processes = processes.get("process_info").cloned().unwrap_or_default();
+        let shell = processes.get("shell_pid").and_then(Value::as_u64);
+        let foreground = processes
+            .get("foreground_process_group_id")
+            .and_then(Value::as_u64);
+        match (shell, foreground) {
+            (Some(shell), Some(foreground)) if shell == foreground => AgentState::Stopped,
+            (Some(_), Some(_)) => AgentState::Working,
+            _ => AgentState::Unknown,
         }
     }
 
@@ -1632,6 +1674,17 @@ fn start_word(identity: &Identity) -> String {
     }
 }
 
+/// The line a run's pane's shell is given by `pane run`: the command's
+/// program and its arguments, each single-quoted whole, a `'` in it
+/// written `'\''`, so the shell reads none of a word (223).
+pub fn run_line(command: &AgentCommand) -> String {
+    std::iter::once(&command.program)
+        .chain(&command.args)
+        .map(|word| format!("'{}'", word.replace('\'', "'\\''")))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// The variables of the login environment a pane is not given: the
 /// shell's own of the shell that read it, and those the pane's own
 /// shell and flume set.
@@ -2005,6 +2058,7 @@ impl Terminal for Herdr {
                 .folder_trust
                 .clone()
                 .filter(|trust| !trust.question.is_empty()),
+            ran: false,
         };
         if let Err(reason) = self.keep(identity, &kept) {
             self.abandon(identity, &pane, &bin);
@@ -2178,6 +2232,110 @@ impl Terminal for Herdr {
         }
     }
 
+    /// A command stage's run: its pane made as an agent's is, in the place
+    /// with the run's environment and the pane shell that sets flume's
+    /// `PATH`; once the shell shows its prompt, its line run there by
+    /// `pane run`, each word quoted so the shell reads none of it. No
+    /// agent is started and no kind is checked; the pane is recorded under
+    /// the run's identity, as an agent's is (223).
+    fn run(
+        &self,
+        place: &PlaceRef,
+        folder: &str,
+        command: &AgentCommand,
+        identity: &Identity,
+        at: &OpenIn,
+        session: Option<&str>,
+    ) -> Opened {
+        let beside = matches!(at, OpenIn::Beside { .. });
+        if self.state(identity) != AgentState::Stopped {
+            return Opened::Refused {
+                reason: format!("a run or an agent is live under {identity}"),
+            };
+        }
+        let start = Path::new(folder)
+            .join("herdr")
+            .join(digest(&identity.to_string()));
+        let bin = start.join("bin");
+        if let Err(error) = fs::create_dir_all(&bin) {
+            return Opened::Refused {
+                reason: format!("{}: {error}", bin.display()),
+            };
+        }
+        let made = match self.made(place, command, &start) {
+            Ok(made) => made,
+            Err(reason) => return Opened::Refused { reason },
+        };
+        let pane = match self.new_pane(place, &identity.place, at, &made) {
+            Ok(pane) => pane,
+            Err(reason) => return Opened::Refused { reason },
+        };
+        let kept = Kept {
+            pane: pane.clone(),
+            name: herdr_name(identity),
+            place: (!beside).then(|| place.location.clone()),
+            trust: None,
+            ran: true,
+        };
+        if let Err(reason) = self.keep(identity, &kept) {
+            self.abandon(identity, &pane, &bin);
+            return Opened::Refused { reason };
+        }
+        let deadline = Instant::now() + self.start_timeout;
+        match self.prompt(&pane, deadline) {
+            Call::Answered(_) => {}
+            Call::Refused { code, words } if code == "timeout" => {
+                return Opened::NotComeUp {
+                    screen: format!(
+                        "{}\nthe pane's shell showed no prompt: herdr refused ({code}): {words}",
+                        self.visible(&pane)
+                    ),
+                }
+            }
+            Call::Refused { code, words } => {
+                self.abandon(identity, &pane, &bin);
+                return Opened::Refused {
+                    reason: format!("herdr refused ({code}): {words}"),
+                };
+            }
+            Call::Unanswered(words) => {
+                self.abandon(identity, &pane, &bin);
+                return Opened::Refused { reason: words };
+            }
+        }
+        let line = run_line(command);
+        match self.ask(&pane.socket, &["pane", "run", &pane.id, &line]) {
+            Call::Answered(_) => {}
+            Call::Refused { code, words } => {
+                self.abandon(identity, &pane, &bin);
+                return Opened::Refused {
+                    reason: format!("herdr refused ({code}): {words}"),
+                };
+            }
+            Call::Unanswered(words) => {
+                self.abandon(identity, &pane, &bin);
+                return Opened::Refused { reason: words };
+            }
+        }
+        if let Some(name) = session {
+            let named = Named {
+                session: name.into(),
+                identity: identity.clone(),
+            };
+            let written = serde_json::to_value(&named)
+                .map_err(|error| error.to_string())
+                .and_then(|value| write_json(&self.session_record(name), &value));
+            if let Err(reason) = written {
+                self.abandon(identity, &pane, &bin);
+                return Opened::Refused { reason };
+            }
+        }
+        Opened::Opened {
+            carried: false,
+            printed: None,
+        }
+    }
+
     fn send(&self, agent: &Identity, text: &str) -> Sent {
         let pane = match self.found(agent) {
             Found::At(pane) => pane,
@@ -2207,6 +2365,9 @@ impl Terminal for Herdr {
 
     fn state(&self, agent: &Identity) -> AgentState {
         match self.found(agent) {
+            Found::At(pane) if self.kept(agent).is_some_and(|kept| kept.ran) => {
+                self.run_state(&pane)
+            }
             Found::At(pane) => self.pane_state(&pane),
             Found::Gone => AgentState::Stopped,
             Found::Unknown(_) => AgentState::Unknown,
@@ -2817,6 +2978,46 @@ mod tests {
         )
     }
 
+    /// terminal-profiles' "A line the shell reads none of" (223).
+    #[test]
+    fn a_runs_line_quotes_each_word() {
+        let words = [
+            "/bin/sh",
+            "/r/places/update--one/.flume/ran/a b/run",
+            "it's",
+            "$HOME",
+            "`date`",
+            "a; rm -rf /",
+            "",
+        ];
+        let command = AgentCommand {
+            program: words[0].into(),
+            args: words[1..].iter().map(|word| word.to_string()).collect(),
+            ..AgentCommand::default()
+        };
+        let line = run_line(&command);
+        for word in words {
+            assert!(
+                line.contains(&format!("'{}'", word.replace('\'', "'\\''"))),
+                "{word:?} is quoted whole in {line}"
+            );
+        }
+        // A POSIX shell reading the line as a command's words gives each
+        // back as given, one to a line, and runs none of them.
+        let read = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!("set -- {line}; printf '%s\\n' \"$@\""))
+            .env("HOME", "/nowhere")
+            .output()
+            .expect("sh runs");
+        assert!(read.status.success(), "{read:?}");
+        let given: Vec<String> = String::from_utf8_lossy(&read.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(given, words);
+    }
+
     #[test]
     fn a_refusals_words_name_each_variable_and_hold_no_value() {
         let words = unvalued(&[
@@ -3217,6 +3418,7 @@ mod tests {
                     name: herdr_name(&identity()),
                     place: Some(place().location),
                     trust: None,
+                    ran: false,
                 },
             )
             .unwrap();
