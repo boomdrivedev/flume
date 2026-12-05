@@ -4,8 +4,9 @@
 //!
 //! open makes a pane in the place with the agent's environment set on
 //! it, the host user's login environment under it, and a shell of the
-//! start's own that reads no startup file, so nothing the host's shell
-//! files do reorders the pane's `PATH`: a split beside the pane the settings name, by its label or id on
+//! start's own that sets the pane's `PATH` itself, whatever shell herdr
+//! runs it under, and reads no startup file, so nothing the host's shell
+//! files do reorders that `PATH`: a split beside the pane the settings name, by its label or id on
 //! flume's server or as `herdr:<pane>@<socket>`; otherwise, in the herdr
 //! session the core names, or flume's own where it names the terminal's
 //! own, the session's server found by `herdr session list` and started
@@ -1083,9 +1084,9 @@ impl Herdr {
     /// `start`, the start's own folder: the place, and the host user's
     /// login environment with the agent's environment over it, `PATH`
     /// led by `start`'s `bin`, linking the kind to the program, and
-    /// `SHELL` the start's `shell`, which herdr runs as the pane's shell
-    /// and which reads no startup file, so nothing reorders that `PATH`
-    /// (29, 32, C.5).
+    /// `SHELL` the start's `shell`, which herdr runs as the pane's shell,
+    /// which sets that `PATH` itself, whatever shell herdr runs it under,
+    /// and reads no startup file, so nothing reorders it (29, 32, C.5).
     fn made(
         &self,
         place: &PlaceRef,
@@ -1093,13 +1094,21 @@ impl Herdr {
         start: &Path,
     ) -> Result<Vec<String>, String> {
         let login = self.login();
-        let shell = write_pane_shell(start, login.get("SHELL").map_or("/bin/sh", String::as_str))?;
-        let path = command
-            .env
-            .get("PATH")
-            .cloned()
-            .or_else(|| std::env::var("PATH").ok())
-            .unwrap_or_else(|| "/usr/bin:/bin".into());
+        let path = format!(
+            "{}:{}",
+            start.join("bin").display(),
+            command
+                .env
+                .get("PATH")
+                .cloned()
+                .or_else(|| std::env::var("PATH").ok())
+                .unwrap_or_else(|| "/usr/bin:/bin".into())
+        );
+        let shell = write_pane_shell(
+            start,
+            login.get("SHELL").map_or("/bin/sh", String::as_str),
+            &path,
+        )?;
         let mut env: BTreeMap<String, String> = login
             .iter()
             .filter(|(name, _)| !UNSET.contains(&name.as_str()) && !name.starts_with("HERDR_"))
@@ -1107,10 +1116,7 @@ impl Herdr {
             .collect();
         env.extend(command.env.clone());
         env.insert("SHELL".into(), shell.display().to_string());
-        env.insert(
-            "PATH".into(),
-            format!("{}:{path}", start.join("bin").display()),
-        );
+        env.insert("PATH".into(), path);
         let mut args = vec!["--cwd".to_string(), place.location.clone()];
         for (name, value) in env {
             args.extend(["--env".to_string(), format!("{name}={value}")]);
@@ -1632,17 +1638,20 @@ fn start_word(identity: &Identity) -> String {
 const UNSET: [&str; 6] = ["PATH", "SHELL", "PWD", "OLDPWD", "SHLVL", "_"];
 
 /// The pane's shell for a host user whose login shell is `login`, written
-/// in the start's folder `start` as `shell`, whose path it gives: zsh
-/// started as sh, bash with `--noprofile --norc`, any other `/bin/sh`,
-/// each reading no startup file of the host's, `ENV` and `BASH_ENV`
-/// unset, and `SHELL` the user's own again for what runs in it (29, 32,
-/// C.5). zsh reads its global zshenv, `/etc/zshenv` where it was built
-/// so, before any option it is given takes effect, `-f` among them, and
-/// a host's global zshenv may set `PATH` again, as NixOS's does; zsh
-/// started as sh reads none of its own startup files, and reads as `ENV`
-/// only `start`'s `shell.env`, which turns it back to zsh's own
-/// emulation and unsets `ENV`. So the `PATH` flume set is the pane's.
-pub fn write_pane_shell(start: &Path, login: &str) -> Result<PathBuf, String> {
+/// in the start's folder `start` as `shell`, whose path it gives: `PATH`
+/// set to `path`, flume's for the place, before anything starts, since
+/// herdr may run this shell under another, a login shell that sets
+/// `PATH` again; then zsh started as sh, bash with `--noprofile
+/// --norc`, any other `/bin/sh`, each reading no startup file of the
+/// host's, `ENV` and `BASH_ENV` unset, and `SHELL` the user's own again
+/// for what runs in it (29, 32, C.5). zsh reads its global zshenv,
+/// `/etc/zshenv` where it was built so, before any option it is given
+/// takes effect, `-f` among them, and a host's global zshenv may set
+/// `PATH` again, as NixOS's does; zsh started as sh reads none of its
+/// own startup files, and reads as `ENV` only `start`'s `shell.env`,
+/// which turns it back to zsh's own emulation and unsets `ENV`. So the
+/// `PATH` flume set is the pane's, whatever shell herdr wraps it in.
+pub fn write_pane_shell(start: &Path, login: &str, path: &str) -> Result<PathBuf, String> {
     let shell = start.join("shell");
     let name = Path::new(login)
         .file_name()
@@ -1667,7 +1676,8 @@ pub fn write_pane_shell(start: &Path, login: &str) -> Result<PathBuf, String> {
         _ => (String::new(), "/bin/sh -i".to_string()),
     };
     let script = format!(
-        "#!/bin/sh\n# flume's pane shell: no startup file of the host's is read, so PATH stays as flume set it.\nunset ENV BASH_ENV\nSHELL={}\nexport SHELL\n{env}exec {exec}\n",
+        "#!/bin/sh\n# flume's pane shell: PATH is flume's, whatever shell ran this one, and no startup file of the host's is read, so PATH stays as flume set it.\nunset ENV BASH_ENV\nPATH={}\nexport PATH\nSHELL={}\nexport SHELL\n{env}exec {exec}\n",
+        quoted(path),
         quoted(login)
     );
     fs::write(&shell, script)

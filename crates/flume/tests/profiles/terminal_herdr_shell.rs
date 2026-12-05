@@ -5,7 +5,9 @@
 //! global startup files and, where the host lets a test stand its own
 //! in a user and mount namespace, under global startup files that set
 //! `PATH` and an account's variable again, as NixOS's `/etc/zshenv`
-//! does (`an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment`).
+//! does; and a pane shell of each login shell run under a login shell
+//! that sets `PATH` again sets the `PATH` flume gave it itself
+//! (`an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment`).
 
 use crate::common::system_startup::{shells, Stood};
 use crate::common::*;
@@ -22,6 +24,10 @@ use std::process::{Command, Output, Stdio};
 const TYPED: &str =
     "command -v claude\necho \"$ACCOUNT_VALUE\"\nemulate\necho \"${ENV-unset}\"\nexit\n";
 
+/// What the test types into a pane's shell of any login shell: its
+/// `PATH` and the program `claude` names, each on a line of its own.
+const PATH_TYPED: &str = "echo \"$PATH\"\ncommand -v claude\nexit\n";
+
 /// A program at `path` that only says its name.
 fn program(path: &Path) {
     fs::create_dir_all(path.parent().expect("the program's folder")).expect("a folder");
@@ -31,7 +37,13 @@ fn program(path: &Path) {
 
 /// `command`, under the pane's environment alone, with `TYPED` on its
 /// input.
-fn typed(mut command: Command, env: &[(String, String)]) -> Output {
+fn typed(command: Command, env: &[(String, String)]) -> Output {
+    typed_lines(command, env, TYPED)
+}
+
+/// `command`, under the pane's environment alone, with `text` on its
+/// input.
+fn typed_lines(mut command: Command, env: &[(String, String)], text: &str) -> Output {
     let mut child = command
         .env_clear()
         .envs(env.iter().cloned())
@@ -44,7 +56,7 @@ fn typed(mut command: Command, env: &[(String, String)]) -> Output {
         .stdin
         .take()
         .expect("the shell's input")
-        .write_all(TYPED.as_bytes())
+        .write_all(text.as_bytes())
         .expect("the lines typed");
     child.wait_with_output().expect("the shell's output")
 }
@@ -100,17 +112,19 @@ impl World {
         self.scratch.path("system/bin/claude").display().to_string()
     }
 
+    /// The `PATH` flume gives the pane, the account layer's.
+    fn path(&self) -> String {
+        format!(
+            "{}:/usr/bin:/bin",
+            self.scratch.path("account/bin").display()
+        )
+    }
+
     /// The environment flume gives the pane: the account layer's `PATH`,
     /// the account's variable and a home.
     fn env(&self) -> Vec<(String, String)> {
         vec![
-            (
-                "PATH".to_string(),
-                format!(
-                    "{}:/usr/bin:/bin",
-                    self.scratch.path("account/bin").display()
-                ),
-            ),
+            ("PATH".to_string(), self.path()),
             ("ACCOUNT_VALUE".to_string(), "account".to_string()),
             (
                 "HOME".to_string(),
@@ -119,12 +133,13 @@ impl World {
         ]
     }
 
-    /// The pane shell for the login shell `zsh`, in a start's folder of
-    /// its own.
-    fn pane_shell(&self, n: usize, zsh: &Path) -> PathBuf {
+    /// The pane shell for the login shell `login`, in a start's folder of
+    /// its own, setting the `PATH` flume gives the pane.
+    fn pane_shell(&self, n: usize, login: &Path) -> PathBuf {
         let start = self.scratch.path(&format!("start-{n}"));
         fs::create_dir_all(&start).expect("the start's folder");
-        write_pane_shell(&start, &zsh.display().to_string()).expect("the pane's shell")
+        write_pane_shell(&start, &login.display().to_string(), &self.path())
+            .expect("the pane's shell")
     }
 }
 
@@ -182,6 +197,46 @@ fn a_zsh_pane_shell_keeps_the_environment_flume_gave_it_under_a_systems_zshenv_t
             "under {}: {}",
             zsh.display(),
             String::from_utf8_lossy(&pane.stderr)
+        );
+    }
+}
+
+#[test]
+fn a_pane_shell_run_under_a_login_shell_that_sets_path_again_sets_flumes_path_itself() {
+    // herdr may run the pane's shell under another, as a login shell
+    // whose profile sets `PATH` again, with the system's `claude` first,
+    // and then runs the pane's own shell: under zsh, bash and sh, the
+    // pane's shell sets the `PATH` flume gave it again itself, and finds
+    // the account layer's program.
+    let world = World::new("pane-shell-wrapped");
+    let logins: Vec<PathBuf> = shells("zsh")
+        .into_iter()
+        .chain(shells("bash"))
+        .chain([PathBuf::from("/bin/sh")])
+        .collect();
+    for (n, login) in logins.iter().enumerate() {
+        let mut wrapped = Command::new("/bin/sh");
+        wrapped
+            .arg("-c")
+            .arg(format!(
+                "PATH={}:/usr/bin:/bin\nexport PATH\nexec \"$0\"",
+                world.scratch.path("system/bin").display()
+            ))
+            .arg(world.pane_shell(n, login));
+        let output = typed_lines(wrapped, &world.env(), PATH_TYPED);
+        assert_eq!(
+            lines(&output),
+            [
+                world.path(),
+                world
+                    .scratch
+                    .path("account/bin/claude")
+                    .display()
+                    .to_string(),
+            ],
+            "under {}: {}",
+            login.display(),
+            String::from_utf8_lossy(&output.stderr)
         );
     }
 }
