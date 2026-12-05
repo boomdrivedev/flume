@@ -4,7 +4,7 @@ Each task names the narrowest check that shows it done.
 
 ## 1. The document's token
 
-- [ ] 1.1 In `crates/flume-seams/src/held.rs`, `HeldDocument::token` gives `/place/token` of the document as kept, none where it holds none, as `trace` and `drive` give theirs. `crates/flume-seams/src/round_trip.rs` holds `a_document_gives_the_token_its_place_holds`: a held state with the token `0a1b2c3d` gives a document whose `token()` is `0a1b2c3d` after `read_document`, and one with no token gives none. Check: `devenv shell -- cargo test -p flume-seams a_document_gives_the_token_its_place_holds`.
+- [x] 1.1 In `crates/flume-seams/src/held.rs`, `HeldDocument::token` gives `/place/token` of the document as kept, none where it holds none, as `trace` and `drive` give theirs. `crates/flume-seams/src/round_trip.rs` holds `a_document_gives_the_token_its_place_holds`: a held state with the token `0a1b2c3d` gives a document whose `token()` is `0a1b2c3d` after `read_document`, and one with no token gives none. Check: `devenv shell -- cargo test -p flume-seams a_document_gives_the_token_its_place_holds`.
 
 ## 2. The let-go of the gone
 

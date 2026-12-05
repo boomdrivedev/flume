@@ -1839,6 +1839,13 @@ impl HeldDocument {
         self.0.pointer("/trace/trace")?.as_str()
     }
 
+    /// The token its place's launch took, by which the deliveries of its
+    /// ends are keyed: a fact the document holds and flume's store does
+    /// not; none for a document that holds none (43, C.7; weir 101).
+    pub fn token(&self) -> Option<&str> {
+        self.0.pointer("/place/token")?.as_str()
+    }
+
     /// The drive whose store holds the place the document is of: the one
     /// its place names, `local` where it names none
     /// (a-places-drive-is-the-one-its-launch-names).
