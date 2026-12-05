@@ -51,6 +51,7 @@ use crate::common::*;
 use flume::host::config::HostConfig;
 use flume::host::RealHost;
 use flume::profiles::store::state_dir::StateDir;
+use flume::profiles::terminal::common::quoted;
 use flume::profiles::terminal::herdr::{
     herdr_name, Herdr, Pane, Server, NAME, SESSION, SESSION_HOME, START_TIMEOUT,
 };
@@ -82,6 +83,7 @@ log="$STAND_IN_LOG/$HERDR_PANE_ID"
 mkdir -p "$log"
 printf '%s\0' "$@" > "$log/argv"
 printf '%s\n' "$0" > "$log/program"
+printf '%s\n' "$PATH" > "$log/path"
 if [ -n "$STAND_IN_VALUE" ]; then printf '%s\n' "$STAND_IN_VALUE" > "$log/env"; fi
 pane="$HERDR_PANE_ID"
 report() {
@@ -244,6 +246,21 @@ const SET_HERDR_CONFIG: &str = "[terminal]\nshell_mode = \"login\"\n";
 /// panes run under, given the server's scratch.
 type SystemStartup<'a> = (&'a Path, &'a dyn Fn(&Scratch) -> String);
 
+/// What a test's server runs its panes' shells under.
+enum Under<'a> {
+    /// herdr's default shell mode, the server's `SHELL` the scratch's
+    /// shell that reads no startup file.
+    Default,
+    /// The system startup files of the test's own, and its login shell,
+    /// in the set's herdr configuration.
+    SystemStartup(SystemStartup<'a>),
+    /// The herdr configuration `config`, none for herdr's default, the
+    /// server's `SHELL` the scratch's `login`, a login shell that sets
+    /// `PATH` again with another `claude` first and then runs the pane's
+    /// own shell.
+    LoginShell(Option<&'a str>),
+}
+
 /// The pinned herdr, by its own path, whose folder holds nothing else.
 fn herdr_program() -> PathBuf {
     let path = std::env::var("PATH").unwrap_or_default();
@@ -266,7 +283,17 @@ fn bash_program() -> PathBuf {
 
 impl TestServer {
     fn start(label: &str) -> TestServer {
-        TestServer::made(label, None).expect("a server")
+        TestServer::made(label, Under::Default).expect("a server")
+    }
+
+    /// A server whose `SHELL` is a login shell that sets `PATH` again,
+    /// with another `claude` first, and then runs the pane's own shell,
+    /// under the herdr configuration `config`, none for herdr's default:
+    /// in herdr's login mode a pane runs the program its own `SHELL`
+    /// names, and outside it the server's `SHELL`, so in either a shell
+    /// that sets `PATH` again may run before flume's pane shell.
+    fn under_login_shell(label: &str, config: Option<&str>) -> TestServer {
+        TestServer::made(label, Under::LoginShell(config)).expect("a server")
     }
 
     /// A server whose `SHELL` is the login shell `shell`, as a host's
@@ -281,10 +308,10 @@ impl TestServer {
         shell: &Path,
         startup: &dyn Fn(&Scratch) -> String,
     ) -> Option<TestServer> {
-        TestServer::made(label, Some((shell, startup)))
+        TestServer::made(label, Under::SystemStartup((shell, startup)))
     }
 
-    fn made(label: &str, under: Option<SystemStartup<'_>>) -> Option<TestServer> {
+    fn made(label: &str, under: Under<'_>) -> Option<TestServer> {
         let scratch = Scratch::new(label);
         for dir in ["home", "bin", "other", "zdot", "log", "records", "state"] {
             fs::create_dir_all(scratch.path(dir)).expect("a scratch directory");
@@ -299,6 +326,19 @@ impl TestServer {
         // A shell that reads no startup file of the host's, so the pane's
         // `PATH` is the one flume sets.
         executable(scratch.path("bin/shell"), "#!/bin/sh\nexec /bin/sh -i\n");
+        // A login shell whose profile sets `PATH` again, another `claude`
+        // first, and then runs the pane's own shell, or, for a pane of
+        // the server's own, an interactive `/bin/sh`.
+        let login = scratch.path("bin/login");
+        executable(
+            login.clone(),
+            &format!(
+                "#!/bin/sh\nPATH={}:/usr/bin:/bin\nexport PATH\n\
+                 case $SHELL in ''|{}) exec /bin/sh -i ;; esac\nexec \"$SHELL\"\n",
+                scratch.path("other").display(),
+                quoted(&login.to_string_lossy())
+            ),
+        );
         // Startup files of each shell that put another `claude` first.
         let first = format!(
             "PATH={}:$PATH\nexport PATH\n",
@@ -353,15 +393,20 @@ impl TestServer {
         } else {
             (scratch.path("s"), None)
         };
+        let configured = |text: &str| {
+            let config = scratch.path("herdr-config.toml");
+            fs::write(&config, text).expect("herdr's configuration");
+            config
+        };
         let (stood, shell, config) = match under {
-            Some((shell, text)) => {
+            Under::SystemStartup((shell, text)) => {
                 let file = scratch.path("startup");
                 fs::write(&file, text(&scratch)).expect("the system's startup file");
-                let config = scratch.path("herdr-config.toml");
-                fs::write(&config, SET_HERDR_CONFIG).expect("herdr's configuration");
+                let config = configured(SET_HERDR_CONFIG);
                 (Some(Stood::new(&file)?), shell.to_path_buf(), Some(config))
             }
-            None => (None, scratch.path("bin/shell"), None),
+            Under::LoginShell(config) => (None, login, config.map(configured)),
+            Under::Default => (None, scratch.path("bin/shell"), None),
         };
         let mut server = TestServer {
             scratch,
@@ -1661,6 +1706,62 @@ fn system_startup_files_that_set_the_environment_again_leave_the_program_the_acc
             Closed::Closed,
             "under {}",
             shell.display()
+        );
+    }
+}
+
+#[test]
+fn the_pane_keeps_flumes_path_under_herdrs_default_and_login_shell_modes() {
+    // an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment:
+    // herdr's server runs with a login shell as its `SHELL` whose profile
+    // sets `PATH` again, another `claude` first, and then runs the pane's
+    // own shell, as a host's login zsh resets `PATH` before flume's pane
+    // shell runs. In herdr's default shell mode, and in its login mode,
+    // the program starts under flume's `PATH` for the place, the start's
+    // own folder first, and it is the program the settings name.
+    for (mode, config) in [("default", None), ("login", Some(SET_HERDR_CONFIG))] {
+        let server = TestServer::under_login_shell(&format!("herdr-path-{mode}"), config);
+        let profile = server.profile();
+        let who = identity(1);
+        let command = server.command(&[]);
+        let answer = profile.open(
+            &server.place("fix--one"),
+            &server.folder(),
+            &command,
+            &who,
+            &OpenIn::Own,
+            None,
+        );
+        assert!(
+            matches!(answer, Opened::Opened { .. }),
+            "under herdr's {mode} shell mode, open gave {answer:?}"
+        );
+        let pane = profile.pane(&who).expect("the pane recorded");
+        let start = Path::new(&server.folder())
+            .join("herdr")
+            .join(digest(&who.to_string()));
+        assert_eq!(
+            server.kept(&pane.id, "path"),
+            [format!(
+                "{}:{}",
+                start.join("bin").display(),
+                command.env["PATH"]
+            )],
+            "under herdr's {mode} shell mode, the PATH the program started under"
+        );
+        let program = server.kept(&pane.id, "program");
+        assert_eq!(
+            program
+                .iter()
+                .map(|program| fs::canonicalize(program).expect("the program that started"))
+                .collect::<Vec<_>>(),
+            [fs::canonicalize(&command.program).expect("the program the settings name")],
+            "under herdr's {mode} shell mode, the program that started: {program:?}"
+        );
+        assert_eq!(
+            profile.close(&who),
+            Closed::Closed,
+            "under herdr's {mode} shell mode"
         );
     }
 }
