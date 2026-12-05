@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 4,
+  "branch": "bolt/attaching-a-host-again-keeps-one-host",
+  "head": "d88982c41ae7b590b47c1ad9215a292326ac56da",
+  "from": {
+    "agent": "change/attaching-again-keeps-the-same-host",
+    "worktree": "change/attaching-again-keeps-the-same-host",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--attaching-again-keeps-the-same-host",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-05T14:45:24Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "c08c93f43e7b70bd8bedf668435d32039bb738bc",
+    "on": "6cf1ed535ce1ed07bfc1b7a42867471362af2c36",
+    "submissions": [
+      4
+    ]
+  },
+  "result": "passed",
+  "landed_as": "74210f71fa06f848a647342e6e5c911099a4c52f",
+  "drive": "local",
+  "under_test_ms": 76000
+}

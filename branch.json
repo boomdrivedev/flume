@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/attaching-a-host-again-keeps-one-host",
+  "log": "sluice/log@1",
+  "base": "74210f71fa06f848a647342e6e5c911099a4c52f",
+  "verified": true,
+  "covered_by": {
+    "at": "74210f71fa06f848a647342e6e5c911099a4c52f",
+    "result": "passed",
+    "ran": 4,
+    "replayed": 21
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "74210f71fa06f848a647342e6e5c911099a4c52f",
+  "kept": "2026-12-05T14:47:26Z"
+}
