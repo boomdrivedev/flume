@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 2,
+  "branch": "bolt/flume-host-holds-the-hosts-socket-to-the-cloud",
+  "head": "f59490b9e88831c7ee5566e72fbf5d584575b3e6",
+  "from": {
+    "agent": "change/flume-host-carries-the-hosts-cloud-socket",
+    "worktree": "change/flume-host-carries-the-hosts-cloud-socket",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-host-carries-the-hosts-cloud-socket",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-05T00:26:34Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "fe9c0b0606044afa9a206db83b246bfecffdb88d",
+    "on": "9670ba6475689f560b2ad8c89679a234c28a0565",
+    "submissions": [
+      2
+    ]
+  },
+  "result": "passed",
+  "landed_as": "dbadb2ecce22b7a08a933d97f20bd557cd6e1f4d",
+  "drive": "a2faed2d-595b-81ed-a8c0-2a20a97ac467",
+  "under_test_ms": 97000
+}

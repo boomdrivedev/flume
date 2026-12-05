@@ -1,0 +1,4 @@
+{"format": "weir-delivery/1", "key": "2:landed", "readers": ["change/flume-host-carries-the-hosts-cloud-socket"], "message": "[sluice] #2 landed on bolt/flume-host-holds-the-hosts-socket-to-the-cloud as dbadb2e.", "recorded_at": "2026-12-05T00:28:29Z", "expires_at": "2026-12-12T00:28:29Z"}
+{"format": "weir-handover/1", "key": "2:landed", "reader": "change/flume-host-carries-the-hosts-cloud-socket", "by": "inbox", "at": "2026-12-05T00:28:39Z"}
+{"format": "weir-confirmation/1", "key": "2:landed", "reader": "change/flume-host-carries-the-hosts-cloud-socket", "at": "2026-12-05T00:28:43Z"}
+{"format": "weir-known/1", "reader": "change/flume-host-carries-the-hosts-cloud-socket", "known_at": "2026-12-05T00:28:43Z"}
