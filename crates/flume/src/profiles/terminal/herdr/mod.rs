@@ -1093,11 +1093,7 @@ impl Herdr {
         start: &Path,
     ) -> Result<Vec<String>, String> {
         let login = self.login();
-        let shell = start.join("shell");
-        let script = pane_shell(login.get("SHELL").map_or("/bin/sh", String::as_str));
-        fs::write(&shell, script)
-            .and_then(|()| fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)))
-            .map_err(|error| format!("{}: {error}", shell.display()))?;
+        let shell = write_pane_shell(start, login.get("SHELL").map_or("/bin/sh", String::as_str))?;
         let path = command
             .env
             .get("PATH")
@@ -1635,25 +1631,55 @@ fn start_word(identity: &Identity) -> String {
 /// shell and flume set.
 const UNSET: [&str; 6] = ["PATH", "SHELL", "PWD", "OLDPWD", "SHLVL", "_"];
 
-/// The pane's shell for a host user whose login shell is `login`: zsh
-/// with `-f`, bash with `--noprofile --norc`, any other `/bin/sh`, each
-/// reading no startup file, `ENV` and `BASH_ENV` unset, and `SHELL` the
-/// user's own again for what runs in it (C.5).
-pub fn pane_shell(login: &str) -> String {
+/// The pane's shell for a host user whose login shell is `login`, written
+/// in the start's folder `start` as `shell`, whose path it gives: zsh
+/// started as sh, bash with `--noprofile --norc`, any other `/bin/sh`,
+/// each reading no startup file of the host's, `ENV` and `BASH_ENV`
+/// unset, and `SHELL` the user's own again for what runs in it (29, 32,
+/// C.5). zsh reads its global zshenv, `/etc/zshenv` where it was built
+/// so, before any option it is given takes effect, `-f` among them, and
+/// a host's global zshenv may set `PATH` again, as NixOS's does; zsh
+/// started as sh reads none of its own startup files, and reads as `ENV`
+/// only `start`'s `shell.env`, which turns it back to zsh's own
+/// emulation and unsets `ENV`. So the `PATH` flume set is the pane's.
+pub fn write_pane_shell(start: &Path, login: &str) -> Result<PathBuf, String> {
+    let shell = start.join("shell");
     let name = Path::new(login)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let exec = match name.as_str() {
-        "zsh" => format!("{} -f", quoted(login)),
-        "bash" => format!("{} --noprofile --norc", quoted(login)),
-        _ => "/bin/sh -i".to_string(),
+    let (env, exec) = match name.as_str() {
+        "zsh" => {
+            let env = start.join("shell.env");
+            fs::write(&env, PANE_ZSH_ENV).map_err(|error| format!("{}: {error}", env.display()))?;
+            (
+                format!(
+                    "# zsh started as sh reads no global zshenv, which -f does not skip.\nENV={}\nexport ENV\n",
+                    quoted(&env.display().to_string())
+                ),
+                format!("{} --emulate sh -i", quoted(login)),
+            )
+        }
+        "bash" => (
+            String::new(),
+            format!("{} --noprofile --norc", quoted(login)),
+        ),
+        _ => (String::new(), "/bin/sh -i".to_string()),
     };
-    format!(
-        "#!/bin/sh\n# flume's pane shell: no startup file is read, so PATH stays as flume set it.\nunset ENV BASH_ENV\nSHELL={}\nexport SHELL\nexec {exec}\n",
+    let script = format!(
+        "#!/bin/sh\n# flume's pane shell: no startup file of the host's is read, so PATH stays as flume set it.\nunset ENV BASH_ENV\nSHELL={}\nexport SHELL\n{env}exec {exec}\n",
         quoted(login)
-    )
+    );
+    fs::write(&shell, script)
+        .and_then(|()| fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)))
+        .map_err(|error| format!("{}: {error}", shell.display()))?;
+    Ok(shell)
 }
+
+/// What a zsh pane shell, started as sh, reads as `ENV`: zsh's own
+/// emulation again, as for the user's zsh, and `ENV` unset, so no shell
+/// started in the pane reads it.
+const PANE_ZSH_ENV: &str = "# flume's pane shell: zsh, started as sh, in its own emulation again.\nunset ENV\nemulate zsh\n";
 
 fn field(value: &Value, name: &str) -> String {
     value
