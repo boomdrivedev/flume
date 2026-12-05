@@ -809,6 +809,36 @@ async fn until<T>(what: &str, limit: Duration, mut check: impl FnMut() -> Option
     }
 }
 
+/// How long [`until_held`] waits on the system's clock: a ceiling that
+/// ends a wait that hangs and asserts no speed
+/// (a-gate-test-asserts-no-real-time-bound).
+const HELD_FOR: Duration = Duration::from_secs(60);
+
+/// Waits until `check` gives a value with tokio's clock held still, failing
+/// the test after [`HELD_FOR`] of the system's clock, naming `what`: for
+/// frames that go with no timer of the host's or the stand-in's, only over
+/// the loopback. [`until`] lets the paused clock move whenever every task
+/// waits, and tokio looks at the sockets only for a moment before it moves
+/// it, so a host under load can run a whole wait out while a frame is
+/// still on its way. A task on the blocking pool holds the paused clock
+/// still (weir-residents-kit-makes-a-unit-test-the-easy-test), so the
+/// frames take what time they take, and no timer moves.
+async fn until_held<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let end = std::time::Instant::now() + HELD_FOR;
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "{what} within {HELD_FOR:?} of the system's clock"
+        );
+        tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(1)))
+            .await
+            .expect("a step of the system's clock");
+    }
+}
+
 /// `bytes` in base64url with no padding, as a statement's fields are.
 fn base64url(bytes: &[u8]) -> String {
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -1847,13 +1877,14 @@ impl ScratchHost {
     }
 
     /// Waits until the host has read every frame the stand-in sent before
-    /// this: the stand-in sends a binary frame on its newest connection,
-    /// and the host says the line that leaves it unread, which comes after
-    /// each frame before it.
+    /// this, with tokio's clock held still ([`until_held`]): the stand-in
+    /// sends a binary frame on its newest connection, and the host says
+    /// the line that leaves it unread, which comes after each frame before
+    /// it.
     async fn read_all(&self, cloud: &StandIn) {
         let before = self.unread().len();
         cloud.act(Act::Send(Message::binary(vec![0u8])));
-        until("the frames read", Duration::from_secs(5), || {
+        until_held("the frames read", || {
             (self.unread().len() > before).then_some(())
         })
         .await;
@@ -2175,7 +2206,7 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     cloud.greet(vec![drives_frame(&both)]);
     let (_capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
-    let texts = until("two repositories", Duration::from_secs(5), || {
+    let texts = until_held("two repositories", || {
         let texts = cloud.texts_of(0);
         (texts.len() >= 3).then_some(texts)
     })
@@ -2207,7 +2238,7 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     cloud.greet(vec![drives_frame(&atlas)]);
     let (_capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
-    let texts = until("the repositories", Duration::from_secs(5), || {
+    let texts = until_held("the repositories", || {
         let texts = cloud.texts_of(0);
         (texts.len() >= 2).then_some(texts)
     })
@@ -2222,10 +2253,7 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     cloud.greet(vec![drives_frame(&atlas)]);
     let (_capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
-    until("the socket", Duration::from_secs(5), || {
-        cloud.texts().first().cloned()
-    })
-    .await;
+    until_held("the socket", || cloud.texts().first().cloned()).await;
     host.read_all(&cloud).await;
     pass(Duration::from_secs(1)).await;
     assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity"]);
@@ -2251,13 +2279,10 @@ async fn a_cloud_of_version_one_reads_no_frame_of_version_two() {
     host.give(&[("drv-a", &["boomdrivedev/flume"])]);
     let (mut capacities, follow) = read_once(running(1));
     let _held = host.hold("acct-1", follow);
-    until("the first capacity", Duration::from_secs(5), || {
-        cloud.texts_of(0).first().cloned()
-    })
-    .await;
+    until_held("the first capacity", || cloud.texts_of(0).first().cloned()).await;
     host.give(&[("drv-a", &["boomdrivedev/flume", "boomdrivedev/boom"])]);
     capacities.read(running(2));
-    until("the changed capacity", Duration::from_secs(5), || {
+    until_held("the changed capacity", || {
         (cloud.texts_of(0).len() >= 2).then_some(())
     })
     .await;
@@ -2266,16 +2291,17 @@ async fn a_cloud_of_version_one_reads_no_frame_of_version_two() {
     host.stop().await;
 }
 
-/// Waits until the stand-in's connection `connection` has read `count`
-/// text frames, then gives the repositories of those after the first
-/// `after`, once the host has read every frame since and sent no more.
+/// Waits until the stand-in's first connection has read `count` text
+/// frames, with tokio's clock held still ([`until_held`]), then gives the
+/// repositories of those after the first `after`, once the host has read
+/// every frame since and sent no more.
 async fn reported_after(
     host: &ScratchHost,
     cloud: &StandIn,
     after: usize,
     count: usize,
 ) -> Vec<(String, Vec<String>)> {
-    until("the repositories", Duration::from_secs(5), || {
+    until_held("the repositories", || {
         (cloud.texts_of(0).len() >= count).then_some(())
     })
     .await;
@@ -2378,7 +2404,7 @@ async fn a_drives_repositories_go_only_to_its_account() {
         (&one, "drv-a", "boomdrivedev/flume"),
         (&two, "drv-b", "boomdrivedev/boom"),
     ] {
-        until("the repositories", Duration::from_secs(5), || {
+        until_held("the repositories", || {
             (cloud.texts_of(0).len() >= 2).then_some(())
         })
         .await;
@@ -2421,7 +2447,7 @@ async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
     host.repositories = Arc::new(again);
     cloud.greet(vec![drives_frame(&a)]);
     let (_changed, _carried) = host.carry(&world);
-    let texts = until("the repositories", Duration::from_secs(5), || {
+    let texts = until_held("the repositories", || {
         let texts = cloud.texts_of(0);
         (texts.len() >= 2).then_some(texts)
     })
