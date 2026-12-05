@@ -72,7 +72,11 @@ pub fn update_of(text: &str, moves: ChartStage) -> Kind {
             ("main.move", moves),
             (
                 "main.fix",
-                chart_stage(listed(1), Deliverable::Commits, "Fix the move: {{brief}}."),
+                chart_stage(
+                    listed(1),
+                    Deliverable::Commits,
+                    "Fix the move: {{brief}}.{{#words}} {{words}}{{/words}}",
+                ),
             ),
         ],
     )
@@ -192,7 +196,124 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["102", "224"],
             run: a_failed_run_in_the_store,
         },
+        Scenario {
+            name: "command stages: a command stage's end read passed, and in another place failed, moves its template's region to that final state at that settle, and the kind's transition reading it moves at the next",
+            cites: &["175", "176", "223", "224"],
+            run: the_command_templates_ends,
+        },
+        Scenario {
+            name: "command stages: a move that exits 2, which its state takes to main.fix, starts the fix's one agent with a prompt holding the brief and the move's failure, and the fix's delivery passes the place on to its submission (S130)",
+            cites: &["224", "S130"],
+            run: the_fix_starts_with_the_failure,
+        },
     ]
+}
+
+fn the_command_templates_ends(_: &()) -> Outcome {
+    use super::statecharts::at;
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let passing = begun_move(&world, "p")?;
+    world.commit("update/p", &["pins.lock"]);
+    exits(&world, "p", 1, 1, 0);
+    world.settle(&passing);
+    ensure_eq!(
+        (
+            at(&world, &passing, "main.move.run"),
+            at(&world, &passing, "main")
+        ),
+        (Some("passed".to_string()), Some("move".to_string())),
+        "the passing move's regions at the settle it ended"
+    );
+    world.settle(&passing);
+    ensure_eq!(
+        at(&world, &passing, "main"),
+        Some("passed".to_string()),
+        "the passing move's place at the next settle"
+    );
+
+    let failing = begun_move(&world, "f")?;
+    exits(&world, "f", 1, 1, 2);
+    world.settle(&failing);
+    ensure_eq!(
+        (
+            at(&world, &failing, "main.move.run"),
+            at(&world, &failing, "main")
+        ),
+        (Some("failed".to_string()), Some("move".to_string())),
+        "the failing move's regions at the settle it ended"
+    );
+    world.settle(&failing);
+    ensure_eq!(
+        at(&world, &failing, "main"),
+        Some("fix".to_string()),
+        "the failing move's place at the next settle"
+    );
+    let held = world.held(&failing).ok_or("the place holds no state")?;
+    ensure_eq!(
+        held.chart
+            .as_ref()
+            .and_then(|chart| chart.stages.get("main.move"))
+            .map(|stage| stage.send_backs),
+        Some(1),
+        "the move's failures taken"
+    );
+    Ok(())
+}
+
+fn the_fix_starts_with_the_failure(_: &()) -> Outcome {
+    use super::statecharts::{at, settles};
+    let world = World::new();
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let id = begun_move(&world, "a")?;
+    exits(&world, "a", 1, 1, 2);
+    settles(&world, &id, 3);
+    ensure_eq!(
+        at(&world, &id, "main"),
+        Some("fix".to_string()),
+        "the place"
+    );
+    let fix = World::identity("update", "a", "main.fix#1/1", 1);
+    let prompt = world.prompt(&id, &fix).ok_or_else(|| {
+        format!(
+            "the fix was given no prompt: {:?}",
+            world.held(&id).map(|held| held
+                .stages
+                .iter()
+                .map(|stage| (
+                    stage.name.clone(),
+                    stage.state,
+                    stage.refused_part.clone(),
+                    stage.refused_setting.clone(),
+                    stage.start.as_ref().map(|start| start.identity.to_string())
+                ))
+                .collect::<Vec<_>>())
+        )
+    })?;
+    ensure!(
+        prompt.contains("bump the pins")
+            && prompt.contains("main.move#1/1")
+            && prompt.contains("exited with 2"),
+        "the fix's prompt holds not the brief and the move's failure: {prompt}"
+    );
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    ensure_eq!(
+        world
+            .held(&id)
+            .and_then(|held| held.chart)
+            .and_then(|chart| chart.words),
+        None,
+        "the words held once given"
+    );
+    world.commit("update/a", &["fixed.rs"]);
+    settles(&world, &id, 3);
+    ensure_eq!(
+        at(&world, &id, "main"),
+        Some("passed".to_string()),
+        "the place once the fix delivered"
+    );
+    ensure_eq!(world.queue.log.count("submit"), 1, "submissions");
+    Ok(())
 }
 
 /// The path of `file` in the run's folder of `main.move`'s start `start`

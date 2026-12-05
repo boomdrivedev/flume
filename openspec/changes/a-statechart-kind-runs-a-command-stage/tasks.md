@@ -105,7 +105,7 @@
 
 ## 7. A command stage's end, its failure and its caller
 
-- [ ] 7.1 The tick reads `failed` from a command stage as design 7 says:
+- [x] 7.1 The tick reads `failed` from a command stage as design 7 says:
   - `stage_ends` reads `passed` from a delivered session.
   - It reads `failed` from a failed session only where the stage's state has a transition reading `{ final = "failed" }` in the statechart read back at that tick, and its `send_backs` are fewer than its bound.
   - A tick that fires `failed` counts it and keeps the failure's words in `ChartHeld.words`.
