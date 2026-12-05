@@ -2192,3 +2192,89 @@ async fn a_cloud_of_version_one_reads_no_frame_of_version_two() {
     assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity", "v1.Capacity"]);
     host.stop().await;
 }
+
+/// Waits until the stand-in's connection `connection` has read `count`
+/// text frames, then gives the repositories of those after the first
+/// `after`, once the host has read every frame since and sent no more.
+async fn reported_after(
+    host: &ScratchHost,
+    cloud: &StandIn,
+    after: usize,
+    count: usize,
+) -> Vec<(String, Vec<String>)> {
+    until("the repositories", Duration::from_secs(5), || {
+        (cloud.texts_of(0).len() >= count).then_some(())
+    })
+    .await;
+    host.read_all(cloud).await;
+    pass(Duration::from_secs(1)).await;
+    let texts = cloud.texts_of(0);
+    assert_eq!(texts.len(), count, "{texts:?}");
+    reported(&texts[after..])
+}
+
+/// While a connection is open, each change of the repositories given, and
+/// each `v2.Drives` that makes the account's `host.toml` name another
+/// drive, sends one `v2.Repositories` for each drive whose repositories
+/// differ from those last sent on it, and none for any other; the same ask
+/// again sends nothing
+/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive;
+/// the spec's scenarios "A repository added", "A drive made on the page",
+/// "A drive the client no longer gives" and "The same ask again").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_repositories_go_again_at_each_change() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("each-change");
+    let first = [("drv-a", Some("atlas")), ("drv-c", Some("ceres"))];
+    host.attach_with("acct-1", &cloud.origin(), &first, toml::Table::new());
+    host.give(&[
+        ("drv-a", &["boomdrivedev/flume"]),
+        ("drv-b", &["boomdrivedev/boom"]),
+    ]);
+    cloud.greet(vec![drives_frame(&first)]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    assert_eq!(
+        reported_after(&host, &cloud, 1, 3).await,
+        [
+            report("drv-a", &["boomdrivedev/flume"]),
+            report("drv-c", &[])
+        ]
+    );
+
+    // A repository added.
+    host.give(&[
+        ("drv-a", &["boomdrivedev/flume", "boomdrivedev/weir"]),
+        ("drv-b", &["boomdrivedev/boom"]),
+    ]);
+    assert_eq!(
+        reported_after(&host, &cloud, 3, 4).await,
+        [report(
+            "drv-a",
+            &["boomdrivedev/flume", "boomdrivedev/weir"]
+        )]
+    );
+
+    // A drive made on the page, whose repositories were given before.
+    cloud.act(Act::Send(drives_frame(&[
+        ("drv-a", Some("atlas")),
+        ("drv-b", Some("boreas")),
+        ("drv-c", Some("ceres")),
+    ])));
+    assert_eq!(
+        reported_after(&host, &cloud, 4, 5).await,
+        [report("drv-b", &["boomdrivedev/boom"])]
+    );
+
+    // A drive the client no longer gives.
+    host.give(&[("drv-b", &["boomdrivedev/boom"])]);
+    assert_eq!(
+        reported_after(&host, &cloud, 5, 6).await,
+        [report("drv-a", &[])]
+    );
+
+    // The same ask again.
+    host.give(&[("drv-b", &["boomdrivedev/boom"])]);
+    assert_eq!(reported_after(&host, &cloud, 6, 6).await, []);
+    host.stop().await;
+}
