@@ -1,0 +1,13 @@
+{
+  "schema": "sluice/home@1",
+  "at": "origin",
+  "chosen_at": "d0f9df3486edd3cbc0405a87b820ec00ac3fb8cf",
+  "state": "open",
+  "came_from": {
+    "home": "here",
+    "host": "deneb",
+    "carried": {
+      "3": 3
+    }
+  }
+}

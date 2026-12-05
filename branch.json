@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-confirm-outlasts-a-flume-host-restart",
+  "log": "sluice/log@1",
+  "base": "e234c002138a15000cc53ed86efd581020640431",
+  "verified": true,
+  "covered_by": {
+    "at": "e234c002138a15000cc53ed86efd581020640431",
+    "result": "passed",
+    "ran": 10,
+    "replayed": 21
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "e234c002138a15000cc53ed86efd581020640431",
+  "kept": "2026-12-05T04:38:00Z"
+}

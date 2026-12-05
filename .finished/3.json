@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 3,
+  "branch": "bolt/a-confirm-outlasts-a-flume-host-restart",
+  "head": "497d0419ba86bc4921602b07fdcad0d9cae534ed",
+  "from": {
+    "agent": "change/a-confirmed-notice-is-not-sent-again-after-a-restart",
+    "worktree": "change/a-confirmed-notice-is-not-sent-again-after-a-restart",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-confirmed-notice-is-not-sent-again-after-a-restart",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-05T04:35:05Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "ecd631f55f4b90c9854aa3cccf15dd442902019c",
+    "on": "d0f9df3486edd3cbc0405a87b820ec00ac3fb8cf",
+    "submissions": [
+      3
+    ]
+  },
+  "result": "passed",
+  "landed_as": "e234c002138a15000cc53ed86efd581020640431",
+  "drive": "local",
+  "under_test_ms": 146000
+}
