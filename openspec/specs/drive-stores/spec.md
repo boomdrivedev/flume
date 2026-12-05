@@ -391,7 +391,7 @@ flume SHALL commit each event of a place in the store of the place's drive, `flu
 
 ### Requirement: flume host serves each drive that an attachment or a held place names
 
-flume host SHALL serve the drive `local`, each drive that an attachment of the host names, and each drive that a held place's document names, with one store for each (`flume-host-serves-each-drive-an-attachment-or-a-held-place-names`). It SHALL learn its drives from the attachments and the places alone, and SHALL read no folder's name for a drive. Each store SHALL stay open until flume host stops.
+flume host SHALL serve the drive `local`, each drive that an attachment of the host names, and each drive that a held place's document names, with one store for each (`flume-host-serves-each-drive-an-attachment-or-a-held-place-names`). It SHALL learn its drives from the attachments and the places alone, and SHALL read no folder's name for a drive. Each store SHALL stay open until flume host stops, but where the attachments give it another sync, when flume host opens it again at once.
 
 #### Scenario: The stores at the start
 
@@ -443,3 +443,12 @@ The store of a drive other than `local` that does not open SHALL stay closed wit
 
 - **WHEN** the unit test `a_drives_store_that_does_not_open_holds_back_no_other` opens flume host's stores through its lead over a held place of a drive, while the one `host.toml` does not read, and then removes the file
 - **THEN** the store of `local` opens and the drive's store stays closed, the lead's words and its document name the drive's store and the file, a read of the drive's store is refused naming the drive, and the run after the file goes opens the drive's store
+
+### Requirement: A drive's sync follows its host.toml with no restart
+
+At each run of its lead, and at each ask that names a drive, flume host SHALL read the accounts' `host.toml` files again, and SHALL open a store again, with its events, where they give it another `host.toml` or another backend than it opened with. So a drive's sync stops once no `host.toml` names the drive, and starts once one does, with no restart. A store whose file and backend are unchanged SHALL stay as it is (`a-store-syncs-with-its-object-while-host-toml-names-its-drive`).
+
+#### Scenario: A host.toml moved aside, then written again
+
+- **WHEN** the unit test `a_drives_sync_follows_its_host_toml_with_no_restart` leads flume host's stores in weir-resident's kit with one `host.toml` that names a drive, commits a place's `PlaceLaunched` in the drive's store, moves the file aside and runs the lead, puts the file back and runs the lead, runs the lead again, then moves the file aside and asks the lead to open the drive's store, as an ask that names the drive asks it
+- **THEN** the store syncs with the cloud at the file's origin at the start, has no backend after the first move, syncs at that origin again once the file is back, and has no backend after the ask, all under one lead; a read of the place gives it after each opening, and the run with nothing changed leaves the same store open
