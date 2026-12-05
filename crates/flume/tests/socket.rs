@@ -2159,3 +2159,36 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
     assert!(!host.root.join("state").join("repositories.json").exists());
     host.stop().await;
 }
+
+/// A cloud that sends no `v2.Drives` reads no frame of version 2, though
+/// repositories were given for a drive the account's `host.toml` names and
+/// given again while the socket is open: it reads `v1.Capacity` alone
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks; the spec's
+/// scenario "A cloud of version 1").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_cloud_of_version_one_reads_no_frame_of_version_two() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("version-one");
+    host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("drv-a", Some("atlas"))],
+        toml::Table::new(),
+    );
+    host.give(&[("drv-a", &["boomdrivedev/flume"])]);
+    let (mut capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until("the first capacity", Duration::from_secs(5), || {
+        cloud.texts_of(0).first().cloned()
+    })
+    .await;
+    host.give(&[("drv-a", &["boomdrivedev/flume", "boomdrivedev/boom"])]);
+    capacities.read(running(2));
+    until("the changed capacity", Duration::from_secs(5), || {
+        (cloud.texts_of(0).len() >= 2).then_some(())
+    })
+    .await;
+    pass(Duration::from_secs(5)).await;
+    assert_eq!(names_of(&cloud.texts_of(0)), ["v1.Capacity", "v1.Capacity"]);
+    host.stop().await;
+}
