@@ -48,7 +48,7 @@
 
 ## 5. The command template and the launch
 
-- [ ] 5.1 `crates/flume-core/src/command@1.toml` is the command template of design 1. `atoms.rs` gains `COMMAND`, `FAILED` and `TEMPLATES`, the stage template's text and then the command template's, and its doc names both templates.
+- [x] 5.1 `crates/flume-core/src/command@1.toml` is the command template of design 1. `atoms.rs` gains `COMMAND`, `FAILED` and `TEMPLATES`, the stage template's text and then the command template's, and its doc names both templates.
   - A launch passes `TEMPLATES` to `read_statechart`, and holds it as `ChartHeld.template`.
   - `chart_runs` takes the `machine` `stage` and the `machine` `command`, and `stage_paths` finds the states of either.
   - The weir kinds profile and the fake kinds read every statechart kind of the templates' text into `Charts.templates`, by its name.

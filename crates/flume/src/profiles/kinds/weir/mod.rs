@@ -336,12 +336,9 @@ impl Kinds for Weir {
     fn read_statechart(&self, kind: &KindStatechart, template: &str) -> Result<Charts, String> {
         let chart = one_statechart(&kind.text)
             .map_err(|why| format!("the held statechart kind \"{}\" {why}", kind.title))?;
-        let template =
-            one_statechart(template).map_err(|why| format!("the stage template {why}"))?;
-        Ok(Charts {
-            chart,
-            templates: BTreeMap::from([(template.name.clone(), template)]),
-        })
+        let templates =
+            every_statechart(template).map_err(|why| format!("the templates' text {why}"))?;
+        Ok(Charts { chart, templates })
     }
 
     fn read_named(&self, text: &str) -> Result<KindNamed, String> {
@@ -1049,6 +1046,26 @@ fn map_statechart(
 /// The one statechart kind `text` declares, read by weir-kinds; or why it
 /// gives none: refused by weir, or declaring other than one statechart
 /// kind (21, 85).
+/// Every statechart kind of `text`, the templates flume binds, by its
+/// name; refused where the text cannot be read, holds a kind that is no
+/// statechart kind, or holds none (175, 223).
+fn every_statechart(
+    text: &str,
+) -> Result<BTreeMap<String, weir_kinds::weir_engine::Statechart>, String> {
+    let declaration = weir_kinds::read_kinds(text).map_err(|refusal| {
+        let problems: Vec<String> = refusal.problems.iter().map(ToString::to_string).collect();
+        format!("could not be read: {}", problems.join("; "))
+    })?;
+    if !declaration.kinds.is_empty() || declaration.statecharts.is_empty() {
+        return Err("holds other than statechart kinds".into());
+    }
+    Ok(declaration
+        .statecharts
+        .into_iter()
+        .map(|(name, kind)| (name, kind.statechart))
+        .collect())
+}
+
 fn one_statechart(text: &str) -> Result<weir_kinds::weir_engine::Statechart, String> {
     let declaration = weir_kinds::read_kinds(text)
         .map_err(|refusal| format!("could not be read: {}", refused(&refusal)))?;

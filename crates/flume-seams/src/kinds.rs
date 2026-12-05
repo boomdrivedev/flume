@@ -155,7 +155,8 @@ impl CommandProgram {
 
 /// A statechart kind read back into the engine's types: its statechart,
 /// and the templates its states run by the name a state's `machine` gives
-/// them, the stage template's among them (175, 176; core.42).
+/// them, the stage template's and the command template's among them (175,
+/// 176, 223; core.42).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Charts {
     pub chart: weir_engine::Statechart,
@@ -900,10 +901,14 @@ pub trait Kinds: Send + Sync {
         }
     }
 
-    /// A held statechart kind's text and the stage template's text read back into the engine's statechart and templates, the same texts
-    /// always giving the same statechart; refused naming why where either
-    /// cannot be read. A profile that reads no statechart kind refuses
-    /// every one, naming it (21, 84, 85, 176; core.2).
+    /// A held statechart kind's text and the text of the templates flume
+    /// binds read back into the engine's statechart and templates, each
+    /// statechart kind of the templates' text a template by its name, the
+    /// same texts always giving the same statechart and templates; refused
+    /// naming why where either cannot be read. A place held before flume
+    /// bound `command` holds the stage template's text alone, which gives
+    /// the template `stage` alone. A profile that reads no statechart kind
+    /// refuses every one, naming it (21, 84, 85, 176, 223; core.2).
     fn read_statechart(&self, kind: &KindStatechart, _template: &str) -> Result<Charts, String> {
         Err(format!(
             "its kinds profile reads no statechart kind, \"{}\" among them",

@@ -782,7 +782,7 @@ impl Engine {
                     .map_err(unstarted)?;
                 Some(ChartHeld {
                     state: ObjectHeld::of(&state),
-                    template: atoms::STAGE_TEMPLATE.to_string(),
+                    template: atoms::TEMPLATES.to_string(),
                     answers: vec![],
                     stages: BTreeMap::new(),
                     words: None,
@@ -1409,7 +1409,8 @@ impl Engine {
     /// fix, until how one lands beside the statechart's own place is
     /// designed; a held text the kinds seam cannot read back; by
     /// `weir_engine::names` over its statechart, a template other than
-    /// `stage`, an evidence other than the kind's three, or any effect; and
+    /// `stage` and `command`, an evidence other than the kind's three, or
+    /// any effect; and
     /// for each state that runs the stage template, no stage parameters, no
     /// prompt, no agent listed, no deliverable or one flume cannot read, a
     /// rule other than `every-file` or one with no pattern, `{{file}}` in a
@@ -1433,17 +1434,18 @@ impl Engine {
         let charts = self
             .resolver
             .kinds()
-            .read_statechart(statechart, atoms::STAGE_TEMPLATE)
+            .read_statechart(statechart, atoms::TEMPLATES)
             .map_err(|reason| format!("{named} could not be read back: {reason}"))?;
         let names = weir_engine::names(&charts.chart);
         if let Some(machine) = names
             .machines
             .iter()
-            .find(|machine| *machine != atoms::TEMPLATE)
+            .find(|machine| *machine != atoms::TEMPLATE && *machine != atoms::COMMAND)
         {
             return Err(format!(
-                "{named} runs the template `{machine}`, which flume does not bind: flume binds `{}` alone (4, 175)",
-                atoms::TEMPLATE
+                "{named} runs the template `{machine}`, which flume does not bind: flume binds `{}` and `{}` (4, 175, 223)",
+                atoms::TEMPLATE,
+                atoms::COMMAND
             ));
         }
         if let Some(ev) = names
@@ -1461,24 +1463,36 @@ impl Engine {
                 "{named} performs the effect `{effect}`, an atom flume does not bind: a kind names no effect (4, 178)"
             ));
         }
+        let commands = command_paths(&charts.chart);
         for path in stage_paths(&charts.chart) {
             let at = format!("{named}'s stage {path}");
+            let machine = if commands.contains(&path) {
+                atoms::COMMAND
+            } else {
+                atoms::TEMPLATE
+            };
             let Some(stage) = statechart.stages.get(&path) else {
                 return Err(format!(
-                    "{at} runs `{}` and gives no stage parameters (4, 175)",
-                    atoms::TEMPLATE
+                    "{at} runs `{machine}` and gives no stage parameters (4, 175)"
                 ));
             };
-            chart_stage_runs(stage, &at)?;
+            if machine == atoms::TEMPLATE {
+                chart_stage_runs(stage, &at)?;
+            }
         }
         Ok(Some(charts))
     }
 }
 
-/// The path of every state of `chart` that runs the stage template,
-/// through its states' own regions, in path order (175).
-pub(crate) fn stage_paths(chart: &weir_engine::Statechart) -> Vec<String> {
-    fn walk(regions: &BTreeMap<String, weir_engine::Region>, above: &str, paths: &mut Vec<String>) {
+/// The path of every state of `chart` that runs one of `machines`,
+/// through its states' own regions, in path order.
+fn paths_running(chart: &weir_engine::Statechart, machines: &[&str]) -> Vec<String> {
+    fn walk(
+        regions: &BTreeMap<String, weir_engine::Region>,
+        above: &str,
+        machines: &[&str],
+        paths: &mut Vec<String>,
+    ) {
         for (name, region) in regions {
             let region_path = if above.is_empty() {
                 name.clone()
@@ -1487,17 +1501,34 @@ pub(crate) fn stage_paths(chart: &weir_engine::Statechart) -> Vec<String> {
             };
             for (state_name, state) in &region.states {
                 let path = format!("{region_path}.{state_name}");
-                if state.machine.as_deref() == Some(atoms::TEMPLATE) {
+                if state
+                    .machine
+                    .as_deref()
+                    .is_some_and(|machine| machines.contains(&machine))
+                {
                     paths.push(path.clone());
                 }
-                walk(&state.regions, &path, paths);
+                walk(&state.regions, &path, machines, paths);
             }
         }
     }
     let mut paths = vec![];
-    walk(&chart.regions, "", &mut paths);
+    walk(&chart.regions, "", machines, &mut paths);
     paths.sort();
     paths
+}
+
+/// The path of every state of `chart` that runs the stage template or the
+/// command template, through its states' own regions, in path order (175,
+/// 223).
+pub(crate) fn stage_paths(chart: &weir_engine::Statechart) -> Vec<String> {
+    paths_running(chart, &[atoms::TEMPLATE, atoms::COMMAND])
+}
+
+/// The path of every state of `chart` that runs the command template, a
+/// command stage, in path order (223).
+pub(crate) fn command_paths(chart: &weir_engine::Statechart) -> Vec<String> {
+    paths_running(chart, &[atoms::COMMAND])
 }
 
 /// Refuses a stage the stage template runs that flume cannot run, naming
