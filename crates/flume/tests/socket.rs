@@ -2278,3 +2278,52 @@ async fn the_repositories_go_again_at_each_change() {
     assert_eq!(reported_after(&host, &cloud, 6, 6).await, []);
     host.stop().await;
 }
+
+/// A drive's repositories go only on the socket of the account whose
+/// `host.toml` names the drive, and a drive that no `host.toml` names gets
+/// none, over `carry` as flume host's resident runs it
+/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive;
+/// the spec's scenario "Two accounts and a drive no file names").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_drives_repositories_go_only_to_its_account() {
+    let world = Arc::new(a_host_and_its_streams());
+    let (one, two) = (StandIn::start().await, StandIn::start().await);
+    let host = ScratchHost::new("only-its-account");
+    let a = [("drv-a", Some("atlas"))];
+    let b = [("drv-b", Some("boreas"))];
+    host.attach_with("acct-1", &one.origin(), &a, toml::Table::new());
+    host.attach_with("acct-2", &two.origin(), &b, toml::Table::new());
+    host.give(&[
+        ("drv-a", &["boomdrivedev/flume"]),
+        ("drv-b", &["boomdrivedev/boom"]),
+        ("drv-c", &["boomdrivedev/weir"]),
+    ]);
+    one.greet(vec![drives_frame(&a)]);
+    two.greet(vec![drives_frame(&b)]);
+    let (_changed, _carried) = host.carry(&world);
+    for (cloud, drive, name) in [
+        (&one, "drv-a", "boomdrivedev/flume"),
+        (&two, "drv-b", "boomdrivedev/boom"),
+    ] {
+        until("the repositories", Duration::from_secs(5), || {
+            (cloud.texts_of(0).len() >= 2).then_some(())
+        })
+        .await;
+        host.read_all(cloud).await;
+        pass(Duration::from_secs(1)).await;
+        let texts = cloud.texts_of(0);
+        assert_eq!(names_of(&texts), ["v1.Capacity", "v2.Repositories"]);
+        assert_eq!(reported(&texts), [report(drive, &[name])], "{drive}");
+    }
+    let every: Vec<String> = [&one, &two]
+        .iter()
+        .flat_map(|cloud| cloud.texts())
+        .map(|(_, _, text)| text)
+        .collect();
+    assert_eq!(reported(&every).len(), 2, "{every:?}");
+    assert!(
+        every.iter().all(|text| !text.contains("drv-c")),
+        "a frame names drv-c: {every:?}"
+    );
+    host.stop().await;
+}
