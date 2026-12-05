@@ -122,7 +122,122 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["4", "223"],
             run: no_command,
         },
+        Scenario {
+            name: "command stages: a launch's parameters, quotes, {{brief}}, $HOME and a line that is no JSON among them, are kept byte for byte in the place's own `params`, and the held document holds none of them",
+            cites: &["2", "62", "223"],
+            run: parameters_kept_whole,
+        },
+        Scenario {
+            name: "command stages: a kind with no command stage is launched with parameters or without, and only the place launched with them holds `params`",
+            cites: &["2", "223"],
+            run: a_kind_with_no_command_stage,
+        },
+        Scenario {
+            name: "command stages: a launch refused after its parameters were read leaves no `params` file and no folder of the place",
+            cites: &["2", "62", "223"],
+            run: a_launch_refused_after_its_parameters_were_read,
+        },
+        Scenario {
+            name: "command stages: a launch whose command asks for {{params}} and gives no parameters is refused naming the stage and the parameters, nothing made",
+            cites: &["4", "27", "223"],
+            run: no_parameters_for_a_command_that_asks_for_them,
+        },
     ]
+}
+
+/// The path of the place's own `params` in the fake store's folder.
+fn params_of(world: &World, place: &PlaceId) -> String {
+    format!("{}/{}", world.store.folder(place), flume_core::PARAMS_FILE)
+}
+
+fn parameters_kept_whole(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![update()]);
+    let text = "{\"level\": \"it's \\\"major\\\"\"}\n{{brief}} $HOME `date`\nnot JSON at all\n";
+    launched(&world.engine.launch(&update_launch("a", Some(text))))?;
+    let id = World::id("update", "a");
+    let path = params_of(&world, &id);
+    ensure_eq!(
+        world.store.file(&path).map(|(kept, _)| kept),
+        Some(text.to_string()),
+        "the parameters kept"
+    );
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure_eq!(
+        held.place.params.as_deref(),
+        Some(path.as_str()),
+        "the place records the file's path"
+    );
+    let document = serde_json::to_string(&HeldDocument::of(&held)).unwrap_or_default();
+    for line in text.lines() {
+        ensure!(
+            !document.contains(line),
+            "the held document holds the parameters' line {line:?}"
+        );
+    }
+    Ok(())
+}
+
+fn a_kind_with_no_command_stage(_: &()) -> Outcome {
+    let world = World::new();
+    launched(&world.engine.launch(&launch("fix", "one", Some("the work"))))?;
+    launched(&world.engine.launch(&Launch {
+        params: Some(PARAMS.into()),
+        ..launch("fix", "two", Some("the work"))
+    }))?;
+    ensure_eq!(
+        world
+            .store
+            .file(&params_of(&world, &World::id("fix", "one"))),
+        None,
+        "the place launched with no parameters holds none"
+    );
+    ensure_eq!(
+        world
+            .store
+            .file(&params_of(&world, &World::id("fix", "two")))
+            .map(|(kept, _)| kept),
+        Some(PARAMS.to_string()),
+        "the place launched with parameters holds them"
+    );
+    Ok(())
+}
+
+fn a_launch_refused_after_its_parameters_were_read(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![update()]);
+    world.kinds.set_binding(
+        REPOSITORY,
+        Binding {
+            place: Some("trees".into()),
+            change: Some("plans".into()),
+            merge_queue: None,
+        },
+    );
+    refused(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    let id = World::id("update", "a");
+    ensure_eq!(
+        world.store.file(&params_of(&world, &id)),
+        None,
+        "a params file kept"
+    );
+    ensure!(
+        world.store.every_text().iter().all(|text| text != PARAMS),
+        "the store holds the parameters"
+    );
+    nothing_made(&world)
+}
+
+fn no_parameters_for_a_command_that_asks_for_them(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![update()]);
+    let reason = refused(&world.engine.launch(&update_launch("a", None)))?;
+    nothing_made(&world)?;
+    ensure!(
+        reason.contains("main.move") && reason.contains("parameters"),
+        "the refusal names not the stage and the parameters: {reason}"
+    );
+    Ok(())
 }
 
 /// A launch of `kind` with parameters refused, its words, and nothing

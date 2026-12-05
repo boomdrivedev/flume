@@ -757,6 +757,23 @@ impl Engine {
                 ));
             }
         }
+        // A command that asks for the launch's parameters is never run
+        // with a blank in their place (223;
+        // a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+        if let (Some(charts), Some(statechart), None) = (&chart, &kind.statechart, &launch.params) {
+            let asks = command_paths(&charts.chart).into_iter().find(|path| {
+                statechart
+                    .stages
+                    .get(path)
+                    .and_then(|stage| stage.command.as_ref())
+                    .is_some_and(|command| command.words().any(|word| word.contains(PARAMS_PART)))
+            });
+            if let Some(path) = asks {
+                return Err(format!(
+                    "the command stage {path} asks for the launch's parameters, {PARAMS_PART}, and the launch gives none (223)"
+                ));
+            }
+        }
         if let Some(charts) = &chart {
             let paths = stage_paths(&charts.chart);
             if let Some(stage) = launch.hold.iter().find(|stage| !paths.contains(stage)) {
@@ -807,6 +824,13 @@ impl Engine {
             .location(repository, &format!("{}--{}", kind.name, launch.name))
             .map_err(|reason| format!("the place's location could not be found: {reason}"))?;
         let id = PlaceId::new(location.clone());
+        // The launch's parameters are kept whole in the place's own folder,
+        // and the place records the file's path alone (223;
+        // a-launch-carries-parameters-that-flume-never-reads).
+        let params = launch
+            .params
+            .as_ref()
+            .map(|_| format!("{}/{PARAMS_FILE}", self.store.folder(&id)));
         if reads {
             let change = change.as_ref().expect("bound");
             match change.read_change(repository, &base_revision, &launch.name) {
@@ -886,7 +910,7 @@ impl Engine {
                 token: Some(crate::deliveries::token(&self.host.secret())),
                 checkouts: checkouts.map(<[CheckoutHeld]>::to_vec).unwrap_or_default(),
                 drive,
-                params: None,
+                params: params.clone(),
             },
             phase: Phase::Making {
                 by: self.host.command(),
@@ -947,7 +971,25 @@ impl Engine {
         for (stage, program) in kind.stages.iter().zip(&programs) {
             self.pool_runs(&held.place.stream.name, &stage.name, program.as_deref())?;
         }
-        self.create(&held)?;
+        // The parameters are written once nothing refuses the launch before
+        // its held state's first write, and never over a place that stands;
+        // the folder goes where that write is not taken, as a refusal after
+        // it removes the folder with the place (2, 62, 223).
+        let wrote = match (&launch.params, &params) {
+            (Some(text), Some(path)) if self.store.read(&id).is_none() => {
+                self.store.write_file(&id, path, text).map_err(|reason| {
+                    format!("the launch's parameters could not be kept in the place's own folder: {reason}")
+                })?;
+                true
+            }
+            _ => false,
+        };
+        if let Err(reason) = self.create(&held) {
+            if wrote {
+                self.store.write(&id, None, None);
+            }
+            return Err(reason);
+        }
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
             return self.open_base_place(&held, queue.as_ref());
         }
@@ -1536,6 +1578,10 @@ pub(crate) fn command_paths(chart: &weir_engine::Statechart) -> Vec<String> {
 
 /// The part a command takes: the path of the place's parameters (223).
 pub(crate) const PARAMS_PART: &str = "{{params}}";
+
+/// The file of the place's own folder that keeps its launch's parameters
+/// whole (223; a-launch-carries-parameters-that-flume-never-reads).
+pub const PARAMS_FILE: &str = "params";
 
 /// Each part `{{<name>}}` a word names, as written, in order.
 pub(crate) fn parts_of(word: &str) -> Vec<String> {
