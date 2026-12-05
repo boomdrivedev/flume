@@ -18,4 +18,4 @@ Each task names the narrowest check that shows it done.
 
 ## 4. The site
 
-- [ ] 4.1 In `site/src/content/docs/reference/state.md`, the row of `deliveries.json` says that a record that stands keeps its deliveries whether or not flume's store of its drive can be read, so a restart of flume host sends no confirmed end again. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 4.1 In `site/src/content/docs/reference/state.md`, the row of `deliveries.json` says that a record that stands keeps its deliveries whether or not flume's store of its drive can be read, so a restart of flume host sends no confirmed end again. Check: `sluice exec <base> -- moon run site:build`.
