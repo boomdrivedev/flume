@@ -9,7 +9,7 @@
 
 ## 2. The seams
 
-- [ ] 2.1 `crates/flume-seams` gains the types of design 2 to 7, each new field left out of JSON while empty:
+- [x] 2.1 `crates/flume-seams` gains the types of design 2 to 7, each new field left out of JSON while empty:
   - `ChartStage.command`, a `StageCommand` holding a `CommandProgram` (`Repository`, `Host` or `Named`) and its arguments;
   - `ChartSession.command`, the run's words;
   - `Launch.params` and `PlaceRecord.params`;

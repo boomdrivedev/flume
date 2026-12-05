@@ -1261,6 +1261,7 @@ fn launch_at(
         hold.push(stage);
     }
     Ok(Launch {
+        params: None,
         repository,
         kind: args.kind.clone(),
         name: args.name.clone(),

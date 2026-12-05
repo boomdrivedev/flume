@@ -1155,6 +1155,7 @@ fn map_chart_stage(
         }
     };
     ChartStage {
+        command: None,
         agents,
         join,
         deliverables: params

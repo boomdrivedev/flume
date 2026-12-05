@@ -966,6 +966,7 @@ impl Engine {
             stage.room = None;
             stage.end = None;
             stage.start = Some(StartHeld {
+                command: false,
                 n,
                 started_at: now,
                 start_head,

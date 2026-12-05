@@ -524,6 +524,7 @@ fn session(
             repeats: false,
             hibernates: false,
         },
+        command: vec![],
     };
     session.declared.name = session.name();
     session

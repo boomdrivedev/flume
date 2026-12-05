@@ -76,7 +76,8 @@ pub struct KindStatechart {
     pub stages: BTreeMap<String, ChartStage>,
 }
 
-/// The stage template's parameters a state gives (175, C.2).
+/// The parameters a state of the stage template or the command template
+/// gives (175, 223, C.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChartStage {
     /// The agents it runs its sessions as: entries it lists, or a rule
@@ -98,9 +99,58 @@ pub struct ChartStage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_fail: Option<String>,
     /// How many times it is sent back before the place waits on its
-    /// caller; none where it names none, flume's default then (112).
+    /// caller, or for a command stage how many of its failures its kind
+    /// takes on; none where it names none, flume's default then (112,
+    /// 224).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_back_limit: Option<u32>,
+    /// For a command stage, the command it runs in place of an agent, as
+    /// the kinds profile found its program, its words unfilled; none where
+    /// the state names none, and in a kind read before (223).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<StageCommand>,
+}
+
+/// A command stage's command: its program, as the kinds profile found it
+/// beside the declaration, and then its arguments as written, their parts
+/// unfilled (223; a-command-stage-runs-one-declared-command-in-place-of-an-agent).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageCommand {
+    pub program: CommandProgram,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<String>,
+}
+
+impl StageCommand {
+    /// Each word of the command as written: its program's and then its
+    /// arguments.
+    pub fn words(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.program.word()).chain(self.arguments.iter().map(String::as_str))
+    }
+}
+
+/// Where a command stage's program is: a file of the repository by its
+/// path from the repository's root, for a repository's declaration; a
+/// file of the host by its absolute path, for a launch's file or a
+/// package; or a program the host user's login environment finds by its
+/// name, for a word that holds no `/` (223).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandProgram {
+    Repository(String),
+    Host(String),
+    Named(String),
+}
+
+impl CommandProgram {
+    /// The program's word: its path or its name.
+    pub fn word(&self) -> &str {
+        match self {
+            CommandProgram::Repository(word)
+            | CommandProgram::Host(word)
+            | CommandProgram::Named(word) => word,
+        }
+    }
 }
 
 /// A statechart kind read back into the engine's types: its statechart,

@@ -230,6 +230,7 @@ fn place_status() -> PlaceStatus {
             state: StageState::EndedShort,
             starts: 2,
             end: Some(StageEnd {
+                ran: None,
                 left_in_pane: true,
                 idle_since: None,
                 open_until: Some(3720),
