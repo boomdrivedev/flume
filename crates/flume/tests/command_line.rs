@@ -675,9 +675,12 @@ fn each_commands_help_says_its_words() {
     // given, confirm's the keys and `--recipient`, wait's `--confirm`,
     // list's that status gives a place's every fact, wake's that an
     // address is a role a source declares for a stream the host declares,
-    // and take's that the base place takes its base in through the merge
+    // take's that the base place takes its base in through the merge
     // queue with its checks and no agent, only a conflict or a failure
-    // launching its fix (212);
+    // launching its fix (212), and host's that it holds a socket to the
+    // cloud of each account the host is attached to and a host attached to
+    // none opens none, citing no claim and naming no hosting
+    // (host-socket spec);
     // none names a word of ours, launch's names no `--caller`, and needs'
     // never says "cannot deliver past" (7, 41, 42, 43, 49, 53, 61, 130,
     // 132, 143, 193, 200; core.35).
@@ -722,6 +725,8 @@ fn each_commands_help_says_its_words() {
         ("take", "The base place takes its base in through the merge queue"),
         ("take", "with the base place's checks and no agent"),
         ("take", "only a conflict or a failure launches its fix"),
+        ("host", "It holds a socket to the cloud of each account the host is attached to"),
+        ("host", "a host attached to no account opens none"),
     ] {
         let words = help(&world, command);
         assert!(
@@ -740,6 +745,8 @@ fn each_commands_help_says_its_words() {
         ("inbox", "partition"),
         ("wake", "partition"),
         ("wake", "[roles]"),
+        ("host", "hosting"),
+        ("host", "a-host-has-no-runner"),
     ] {
         let words = help(&world, command);
         assert!(
