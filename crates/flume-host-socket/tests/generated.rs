@@ -37,19 +37,35 @@ fn the_generated_rust_is_what_weir_writes() {
     let generated = crate_dir().join("src/generated");
     assert_eq!(differences(&generated), Vec::<String>::new());
 
-    // A copy with one byte of v1.rs changed is named, by v1.rs alone.
-    let copy = scratch("host-socket-generated-changed");
-    for name in ["mod.rs", "v1.rs"] {
-        std::fs::copy(generated.join(name), copy.join(name)).expect("a copy");
+    let mut files: Vec<String> = std::fs::read_dir(&generated)
+        .expect("the generated folder")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    files.sort();
+    assert_eq!(files, ["mod.rs", "v1.rs", "v2.rs"], "the generated files");
+
+    // A copy with one byte of a version's file changed is named, by that
+    // file alone.
+    for changed in ["v1.rs", "v2.rs"] {
+        let copy = scratch(&format!("host-socket-generated-changed-{changed}"));
+        for name in &files {
+            std::fs::copy(generated.join(name), copy.join(name)).expect("a copy");
+        }
+        let mut bytes = std::fs::read(copy.join(changed)).expect(changed);
+        let last = bytes.len() - 1;
+        bytes[last] = if bytes[last] == b'\n' { b' ' } else { b'\n' };
+        std::fs::write(copy.join(changed), bytes).expect("a file changed");
+        let named = differences(&copy);
+        assert_eq!(named.len(), 1, "{changed}: {named:?}");
+        assert!(
+            named[0].contains(changed) && named[0].contains("differs"),
+            "{changed}: {named:?}"
+        );
     }
-    let mut bytes = std::fs::read(copy.join("v1.rs")).expect("v1.rs");
-    let last = bytes.len() - 1;
-    bytes[last] = if bytes[last] == b'\n' { b' ' } else { b'\n' };
-    std::fs::write(copy.join("v1.rs"), bytes).expect("v1.rs changed");
-    let named = differences(&copy);
-    assert_eq!(named.len(), 1, "{named:?}");
-    assert!(
-        named[0].contains("v1.rs") && named[0].contains("differs"),
-        "{named:?}"
-    );
 }
