@@ -261,7 +261,7 @@ pub enum Ended {
 /// A line of flume host about the cloud: its time, RFC 3339 in UTC to the
 /// second, then `flume host:` and its words
 /// (each-line-of-flume-host-about-the-cloud-starts-with-its-utc-time).
-fn line(clock: &Clock, words: &str) -> String {
+pub(crate) fn line(clock: &Clock, words: &str) -> String {
     let at = chrono::DateTime::from_timestamp(clock.now().unix_timestamp(), 0)
         .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
         .unwrap_or_default();
