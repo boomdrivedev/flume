@@ -1,14 +1,15 @@
-//! Each example of each message of the socket's schema passes its JSON
-//! Schema and reads through the message's generated Rust type back as the
-//! same JSON; and the schema takes each value in its range and refuses
-//! what no capacity may carry
+//! Each example of each message of the socket's schema, in every version,
+//! passes its JSON Schema and reads through the message's generated Rust
+//! type back as the same JSON; and the schema takes each value in its range
+//! and refuses what no message may carry, with the version's files alone
+//! and nothing fetched
 //! (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 
-use flume_host_socket::v1;
+use flume_host_socket::{v1, v2};
 use jsonschema::{Retrieve, Uri, Validator};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 
 /// The folder of the schema.
@@ -16,13 +17,9 @@ fn schema() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema")
 }
 
-/// The folder of version 1 of the schema.
-fn version_one() -> PathBuf {
-    schema().join("v1")
-}
-
-fn read(file: &str) -> Value {
-    let path = version_one().join(file);
+/// The file `file` of the version `version`, `v1` or `v2`, as JSON.
+fn read(version: &str, file: &str) -> Value {
+    let path = schema().join(version).join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
@@ -44,80 +41,109 @@ impl Retrieve for Shared {
     }
 }
 
-/// The validator of a message's JSON Schema in version 1.
-fn validator(message: &str) -> Validator {
+/// The validator of a message's JSON Schema in its version.
+fn validator(version: &str, message: &str) -> Validator {
     jsonschema::options()
         .with_draft(jsonschema::Draft::Draft202012)
-        .with_retriever(Shared(read("shared.schema.json")))
-        .build(&read(&format!("{message}.schema.json")))
-        .unwrap_or_else(|error| panic!("{message}'s schema: {error}"))
+        .with_retriever(Shared(read(version, "shared.schema.json")))
+        .build(&read(version, &format!("{message}.schema.json")))
+        .unwrap_or_else(|error| panic!("{version}.{message}'s schema: {error}"))
 }
 
 /// Each way `instance` fails the message's JSON Schema, by where.
-fn fails(message: &str, instance: &Value) -> Vec<String> {
-    validator(message)
+fn fails_in(version: &str, message: &str, instance: &Value) -> Vec<String> {
+    validator(version, message)
         .iter_errors(instance)
         .map(|error| format!("{} at {}", error, error.instance_path()))
         .collect()
 }
 
-/// Holds each example of the message `name` to its schema, and reads it
-/// through `T` and back as the same JSON; gives how many it held.
-fn holds<T: Serialize + DeserializeOwned>(name: &str) -> usize {
-    let examples = read(&format!("{name}.schema.json"))["examples"]
+/// Each way `instance` fails the JSON Schema of version 1's `message`.
+fn fails(message: &str, instance: &Value) -> Vec<String> {
+    fails_in("v1", message, instance)
+}
+
+/// Holds each example of the message `name` of `version` to its schema,
+/// and reads it through `T` and back as the same JSON; gives how many it
+/// held.
+fn holds<T: Serialize + DeserializeOwned>(version: &str, name: &str) -> usize {
+    let examples = read(version, &format!("{name}.schema.json"))["examples"]
         .as_array()
         .cloned()
         .unwrap_or_default();
-    assert!(!examples.is_empty(), "{name} gives no example");
+    assert!(!examples.is_empty(), "{version}.{name} gives no example");
     for example in &examples {
         assert_eq!(
-            fails(name, example),
+            fails_in(version, name, example),
             Vec::<String>::new(),
-            "{name}: {example}"
+            "{version}.{name}: {example}"
         );
         let read: T = serde_json::from_value(example.clone())
-            .unwrap_or_else(|error| panic!("v1.{name} refuses {example}: {error}"));
-        assert_eq!(&serde_json::to_value(&read).unwrap(), example, "v1.{name}");
+            .unwrap_or_else(|error| panic!("{version}.{name} refuses {example}: {error}"));
+        assert_eq!(
+            &serde_json::to_value(&read).unwrap(),
+            example,
+            "{version}.{name}"
+        );
     }
     examples.len()
 }
 
-/// The names of the folders under the schema, and of the messages' files
-/// of version 1, each without its ending.
-fn on_disk() -> (Vec<String>, Vec<String>) {
-    let names = |dir: PathBuf| -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(&dir)
-            .unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
-            .map(|entry| {
-                entry
-                    .expect("an entry")
-                    .file_name()
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect();
-        names.sort();
-        names
-    };
-    let messages = names(version_one())
-        .into_iter()
-        .filter_map(|name| name.strip_suffix(".schema.json").map(str::to_string))
-        .filter(|name| name != "shared")
+/// The names of the entries of `dir`, sorted.
+fn names(dir: PathBuf) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect();
-    (names(schema()), messages)
+    names.sort();
+    names
+}
+
+/// Each message's file of every version's folder under the schema, as
+/// `<version>.<Name>`, sorted.
+fn on_disk() -> Vec<String> {
+    names(schema())
+        .into_iter()
+        .flat_map(|version| {
+            names(schema().join(&version))
+                .into_iter()
+                .filter_map(|name| name.strip_suffix(".schema.json").map(str::to_string))
+                .filter(|name| name != "shared")
+                .map(move |name| format!("{version}.{name}"))
+        })
+        .collect()
 }
 
 #[test]
 fn each_example_reads_through_its_type_and_its_schema() {
-    let held = [("Capacity", holds::<v1::Capacity>("Capacity"))];
+    let held = [
+        ("v1.Capacity", holds::<v1::Capacity>("v1", "Capacity")),
+        ("v2.Drives", holds::<v2::Drives>("v2", "Drives")),
+        (
+            "v2.Repositories",
+            holds::<v2::Repositories>("v2", "Repositories"),
+        ),
+    ];
     for (name, count) in held {
         assert!(count >= 1, "{name} gives no example");
     }
+    // Repositories gives an example with no names among its examples.
+    let repositories = read("v2", "Repositories.schema.json")["examples"].clone();
+    assert!(
+        repositories.as_array().is_some_and(|examples| examples
+            .iter()
+            .any(|example| example["repositories"] == json!([]))),
+        "v2.Repositories gives no example with no names"
+    );
     // Every version, and every message's file of it, is among them.
-    let (versions, messages) = on_disk();
-    assert_eq!(versions, ["v1"], "the schema's versions");
     let names: Vec<&str> = held.iter().map(|(name, _)| *name).collect();
-    assert_eq!(messages, names, "version 1's messages");
+    assert_eq!(on_disk(), names, "the schema's messages");
 }
 
 /// A full host: a bound of 4, 4 running and no room, its one stream the
@@ -252,6 +278,202 @@ fn the_capacity_is_closed() {
         assert!(
             serde_json::from_value::<v1::Capacity>(instance).is_err(),
             "v1.Capacity takes {case}"
+        );
+    }
+}
+
+/// An instance of `Drives` of `count` drives, each named but the second,
+/// the first with an id of 128 characters and a name of 64.
+fn drives(count: usize) -> Value {
+    let drives: Vec<Value> = (0..count)
+        .map(|n| match n {
+            0 => json!({ "id": "d".repeat(128), "name": "n".repeat(64) }),
+            1 => json!({ "id": "drv-1" }),
+            n => json!({ "id": format!("drv-{n}"), "name": format!("drive {n}") }),
+        })
+        .collect();
+    json!({ "drives": drives })
+}
+
+/// An instance of `Repositories` of the drive `drv-a` naming `names`.
+fn repositories(names: &[String]) -> Value {
+    json!({ "drive": "drv-a", "repositories": names })
+}
+
+/// `count` names that read, each once.
+fn many(count: usize) -> Vec<String> {
+    (0..count)
+        .map(|n| format!("owner/repository-{n}"))
+        .collect()
+}
+
+#[test]
+fn a_drives_id_and_name_are_text_of_their_lengths() {
+    let longest = drives(256);
+    assert_eq!(
+        fails_in("v2", "Drives", &longest),
+        Vec::<String>::new(),
+        "256 drives, the longest id and name, and a drive with no name"
+    );
+    serde_json::from_value::<v2::Drives>(longest.clone())
+        .unwrap_or_else(|error| panic!("v2.Drives refuses 256 drives: {error}"));
+
+    for (case, message, instance, at) in [
+        ("257 drives", "Drives", drives(257), "/drives"),
+        (
+            "a drive whose id is empty",
+            "Drives",
+            with(&longest, "/drives/0/id", "".into()),
+            "/drives/0/id",
+        ),
+        (
+            "a drive whose id is 129 characters",
+            "Drives",
+            with(&longest, "/drives/0/id", "d".repeat(129).into()),
+            "/drives/0/id",
+        ),
+        (
+            "a drive whose name is empty",
+            "Drives",
+            with(&longest, "/drives/0/name", "".into()),
+            "/drives/0/name",
+        ),
+        (
+            "a drive whose name is 65 characters",
+            "Drives",
+            with(&longest, "/drives/0/name", "n".repeat(65).into()),
+            "/drives/0/name",
+        ),
+        (
+            "repositories whose drive is empty",
+            "Repositories",
+            json!({ "drive": "", "repositories": [] }),
+            "/drive",
+        ),
+    ] {
+        let failed = fails_in("v2", message, &instance);
+        assert!(!failed.is_empty(), "the schema takes {case}");
+        assert!(
+            failed
+                .iter()
+                .all(|failure| failure.ends_with(&format!(" at {at}"))),
+            "{case} fails elsewhere than {at}: {failed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_drives_repositories_are_names_each_once() {
+    for (case, names) in [
+        (
+            "names that read",
+            vec![
+                "boomdrivedev/flume".to_string(),
+                "madswan-dev/website".into(),
+                "a/.github".into(),
+            ],
+        ),
+        ("512 names", many(512)),
+        ("no name", vec![]),
+        // The schema says nothing of a name given twice: flume host sends
+        // each once, and a receiver folds a repeat.
+        ("a name given twice", vec!["a/b".to_string(), "a/b".into()]),
+    ] {
+        let instance = repositories(&names);
+        assert_eq!(
+            fails_in("v2", "Repositories", &instance),
+            Vec::<String>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v2::Repositories>(instance)
+            .unwrap_or_else(|error| panic!("v2.Repositories refuses {case}: {error}"));
+    }
+
+    let mut too_many = many(512);
+    too_many.push("owner/one-more".into());
+    for (case, names, at) in [
+        (
+            "a name of no owner",
+            vec!["flume".to_string()],
+            "/repositories/0",
+        ),
+        (
+            "an owner that begins with -",
+            vec!["-a/b".into()],
+            "/repositories/0",
+        ),
+        (
+            "a name of three parts",
+            vec!["a/b/c".into()],
+            "/repositories/0",
+        ),
+        (
+            "a name with a space",
+            vec!["a/b c".into()],
+            "/repositories/0",
+        ),
+        (
+            "an owner of 40 characters",
+            vec![format!("{}/b", "o".repeat(40))],
+            "/repositories/0",
+        ),
+        (
+            "a name of 101 characters",
+            vec![format!("a/{}", "n".repeat(101))],
+            "/repositories/0",
+        ),
+        ("513 names", too_many, "/repositories"),
+    ] {
+        let failed = fails_in("v2", "Repositories", &repositories(&names));
+        assert!(!failed.is_empty(), "the schema takes {case}");
+        assert!(
+            failed
+                .iter()
+                .all(|failure| failure.ends_with(&format!(" at {at}"))),
+            "{case} fails elsewhere than {at}: {failed:?}"
+        );
+    }
+}
+
+#[test]
+fn version_two_is_closed() {
+    let mut account = drives(2);
+    account["account"] = "acct-1".into();
+    let mut drive_repositories = drives(2);
+    drive_repositories["drives"][0]["repositories"] = json!(["a/b"]);
+    let no_drives = json!({});
+    for (case, instance) in [
+        ("a field `account` beside the drives'", account),
+        (
+            "a field `repositories` beside a drive's",
+            drive_repositories,
+        ),
+        ("drives that lack `drives`", no_drives),
+    ] {
+        assert!(
+            !fails_in("v2", "Drives", &instance).is_empty(),
+            "the schema takes {case}: {instance}"
+        );
+        assert!(
+            serde_json::from_value::<v2::Drives>(instance).is_err(),
+            "v2.Drives takes {case}"
+        );
+    }
+
+    let mut host = repositories(&["a/b".to_string()]);
+    host["host"] = "deneb".into();
+    let no_repositories = json!({ "drive": "drv-a" });
+    for (case, instance) in [
+        ("a field `host` beside the repositories'", host),
+        ("repositories that lack `repositories`", no_repositories),
+    ] {
+        assert!(
+            !fails_in("v2", "Repositories", &instance).is_empty(),
+            "the schema takes {case}: {instance}"
+        );
+        assert!(
+            serde_json::from_value::<v2::Repositories>(instance).is_err(),
+            "v2.Repositories takes {case}"
         );
     }
 }
