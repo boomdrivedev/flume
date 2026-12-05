@@ -535,6 +535,13 @@ struct LaunchArgs {
     brief: Option<String>,
     #[arg(long, value_name = "FILE")]
     brief_file: Option<PathBuf>,
+    /// A file of parameters the launch carries, read whole: flume keeps
+    /// it in the place's own folder as `params`, and reads, rewrites and
+    /// runs no word of it. A command stage's `{{params}}` is that file's
+    /// path. A file that cannot be read, or is not UTF-8 text, refuses the
+    /// launch before anything is made (223).
+    #[arg(long, value_name = "FILE")]
+    params_file: Option<PathBuf>,
     /// A declaration of kinds the launch carries (19).
     #[arg(long, value_name = "FILE")]
     kinds: Option<PathBuf>,
@@ -1235,6 +1242,20 @@ fn launch_at(
         ),
         (None, None) => None,
     };
+    let params = args
+        .params_file
+        .as_ref()
+        .map(|file| {
+            let bytes = std::fs::read(file)
+                .map_err(|error| format!("the parameters {}: {error}", file.display()))?;
+            String::from_utf8(bytes).map_err(|_| {
+                format!(
+                    "the parameters {} are not UTF-8 text, which a launch carries",
+                    file.display()
+                )
+            })
+        })
+        .transpose()?;
     let declaration = args
         .kinds
         .as_ref()
@@ -1261,7 +1282,7 @@ fn launch_at(
         hold.push(stage);
     }
     Ok(Launch {
-        params: None,
+        params,
         repository,
         kind: args.kind.clone(),
         name: args.name.clone(),

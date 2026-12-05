@@ -68,7 +68,7 @@
   - A refusal after the write leaves no folder.
 
   The engine scenarios hold `launching`'s "Parameters kept whole", "A kind with no command stage", "A launch refused after its parameters were read" and "No parameters for a command that asks for them". Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 5.6 `flume launch --params-file <file>`, in `LaunchArgs` and `launch_at`, reads the file whole into `Launch.params`. A file that cannot be read, or that is not UTF-8, refuses the launch naming the file, before anything is made. Its help says that flume reads no word of the file. The end-to-end test `a_launch_keeps_its_params_file_whole` in `crates/flume/tests/commands.rs` holds "A parameters file kept whole". Check: `devenv shell -- cargo test -p flume --test commands a_launch_keeps_its_params_file_whole`.
+- [x] 5.6 `flume launch --params-file <file>`, in `LaunchArgs` and `launch_at`, reads the file whole into `Launch.params`. A file that cannot be read, or that is not UTF-8, refuses the launch naming the file, before anything is made. Its help says that flume reads no word of the file. The end-to-end test `a_launch_keeps_its_params_file_whole` in `crates/flume/tests/commands.rs` holds "A parameters file kept whole". Check: `devenv shell -- cargo test -p flume --test commands a_launch_keeps_its_params_file_whole`.
 
 ## 6. A command's run
 

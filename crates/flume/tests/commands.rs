@@ -2313,3 +2313,134 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
         "the place still waits on an answer: {waiting}"
     );
 }
+
+/// A declaration the launch carries of update@1, beside its program
+/// `bin/move` holding `script` and the fix's prompt: its move runs
+/// `bin/move {{params}}` by the command template, on to `done` once it
+/// passes and to its fix once it fails, its fix a stage of the stand-in;
+/// it lands nowhere (223, 224).
+fn update_kinds(host: &Host, script: &str) -> String {
+    let dir = host.scratch.path("update");
+    std::fs::create_dir_all(dir.join("prompts")).expect("the kinds' folder");
+    std::fs::create_dir_all(dir.join("bin")).expect("the programs' folder");
+    std::fs::write(
+        dir.join("prompts/fix.md"),
+        "Fix the move of {{name}} in {{place}}. To stop short: {{needs}}\n",
+    )
+    .expect("the prompt");
+    let program = dir.join("bin/move");
+    std::fs::write(&program, script).expect("the program");
+    std::fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )
+    .expect("the program made executable");
+    let declaration = dir.join("kinds.toml");
+    std::fs::write(
+        &declaration,
+        format!(
+            r#"[kinds.update]
+title = "An update's move"
+
+[kinds.update.regions.main]
+initial = "move"
+
+[kinds.update.regions.main.states.move]
+machine = "command"
+params = {{ command = ["bin/move", "{{{{params}}}}"] }}
+transitions = [
+  {{ when = {{ final = "passed" }}, to = "done" }},
+  {{ when = {{ final = "failed" }}, to = "fix" }},
+]
+
+[kinds.update.regions.main.states.fix]
+machine = "stage"
+params = {{ agents = [{{ program = "{STAND_IN}" }}], deliverables = ["commits"], prompt = "prompts/fix.md" }}
+transitions = [{{ when = {{ final = "passed" }}, to = "done" }}]
+
+[kinds.update.regions.main.states.done]
+final = true
+"#
+        ),
+    )
+    .expect("the declaration");
+    declaration.to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_launch_keeps_its_params_file_whole() {
+    // The command-line spec's "A parameters file kept whole": update@1
+    // launched with a file of JSON with a trailing line keeps its bytes in
+    // the place's own `params`, and a launch naming a file that does not
+    // exist is refused naming it, no place, worktree or branch made (223).
+    let host = Host::new("params-file");
+    let repository = repository("params-file", None);
+    let kinds = update_kinds(&host, "#!/bin/sh\nexit 0\n");
+    let params = host.scratch.path("params.json");
+    let bytes = b"{\"level\": \"patch\", \"pins\": [\"weir\"]}\n";
+    std::fs::write(&params, bytes).expect("the parameters");
+    let launched = host.stand_in(
+        &repository.dir,
+        &[
+            "launch",
+            "--kind",
+            "update",
+            "--name",
+            "a",
+            "--kinds",
+            &kinds,
+            "--params-file",
+            &params.to_string_lossy(),
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "update--a");
+    let kept = Path::new(&host.folder(&place)).join("params");
+    assert_eq!(
+        std::fs::read(&kept).expect("the place's params"),
+        bytes.to_vec()
+    );
+
+    let missing = host.scratch.path("missing.json");
+    let refused = host.stand_in(
+        &repository.dir,
+        &[
+            "launch",
+            "--kind",
+            "update",
+            "--name",
+            "b",
+            "--kinds",
+            &kinds,
+            "--params-file",
+            &missing.to_string_lossy(),
+            "--json",
+        ],
+        &[],
+    );
+    assert_ne!(refused.code, 0, "{}", refused.text);
+    assert!(
+        refused.text.contains(&*missing.to_string_lossy()),
+        "the refusal names not the file: {}",
+        refused.text
+    );
+    let other = host.place_of(&repository, "update--b");
+    assert!(
+        StateDir::at(host.state())
+            .read(&PlaceId::new(&other))
+            .is_none(),
+        "a place was held"
+    );
+    assert!(!Path::new(&other).exists(), "a worktree was made");
+    let branches = std::process::Command::new("git")
+        .args(["branch", "--list", "update/b"])
+        .current_dir(&repository.dir)
+        .output()
+        .expect("git lists the branches");
+    assert!(
+        String::from_utf8_lossy(&branches.stdout).trim().is_empty(),
+        "a branch was made"
+    );
+}

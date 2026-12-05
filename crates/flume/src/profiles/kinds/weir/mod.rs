@@ -1216,8 +1216,8 @@ fn map_chart_stage(
 /// repository's tree at the base's revision, given by its path from the
 /// repository's root, where `tree` says so, and otherwise beside a
 /// launch's file or in a package, given by its absolute path on the host;
-/// one that is absolute or goes through `..` is given as written, for the
-/// launch to refuse by name. A word with no `/` is a program the host
+/// one that is absolute or goes through `..` lies outside the
+/// declaration's folder, and is a problem. A word with no `/` is a program the host
 /// user's login environment finds by its name. The arguments are kept as
 /// written, their parts unfilled. A command that is no list of words, or
 /// whose program file is absent, is a problem naming `at` (223; core.4).
@@ -1253,11 +1253,10 @@ fn map_command(
             .components()
             .any(|part| matches!(part, std::path::Component::ParentDir))
     {
-        if tree {
-            CommandProgram::Repository(program.to_string())
-        } else {
-            CommandProgram::Host(program.to_string())
-        }
+        problems.push(format!(
+            "{at}: its program {program} lies outside its declaration's folder: a program is a file beside its declaration, or a program found by its name"
+        ));
+        return None;
     } else {
         match beside(program) {
             Ok((found, _)) if tree => CommandProgram::Repository(found),

@@ -1620,11 +1620,19 @@ fn chart_command_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
     if program.is_empty() {
         return Err(no_command());
     }
+    // A repository's program is its path from the repository's root, and
+    // a host's the absolute path the kinds profile found beside its
+    // declaration: neither goes through `..`, and a repository's is never
+    // absolute.
     let written = std::path::Path::new(program);
-    let outside = written.is_absolute()
-        || written
-            .components()
-            .any(|part| matches!(part, std::path::Component::ParentDir));
+    let through = written
+        .components()
+        .any(|part| matches!(part, std::path::Component::ParentDir));
+    let outside = match &command.program {
+        CommandProgram::Repository(_) => written.is_absolute() || through,
+        CommandProgram::Host(_) => through,
+        CommandProgram::Named(_) => false,
+    };
     if outside {
         return Err(format!(
             "{at} runs the program {program}, which lies outside its declaration's folder: a command's program is a file beside its declaration, or a program found by its name (4, 223)"
