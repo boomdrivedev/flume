@@ -4,7 +4,7 @@
 //! (a-tools-store-carries-only-the-fields-its-schema-names,
 //! a-tools-store-holds-no-repository-content).
 
-use flume_events::v1;
+use flume_events::{v1, v2};
 use jsonschema::{Retrieve, Uri, Validator};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -14,11 +14,6 @@ use std::path::PathBuf;
 /// The folder of version `version` of the schema.
 fn version_folder(version: u32) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("schema/v{version}"))
-}
-
-/// The folder of version 1 of the schema.
-fn version_one() -> PathBuf {
-    version_folder(1)
 }
 
 /// A file of version `version`'s folder, read as JSON.
@@ -73,25 +68,53 @@ fn fails(event: &str, instance: &Value) -> Vec<String> {
     fails_in(1, event, instance)
 }
 
-/// Holds each example of the event `name` to its schema, and reads it
-/// through `T` and back as the same JSON.
+/// Holds each example of the event `name` of version 1 to its schema, and
+/// reads it through `T` and back as the same JSON.
 fn holds<T: Serialize + DeserializeOwned>(name: &str) -> usize {
-    let examples = read(&format!("{name}.schema.json"))["examples"]
+    holds_in::<T>(1, name)
+}
+
+/// Holds each example of the event `name` of version `version` to its
+/// schema, and reads it through `T` and back as the same JSON.
+fn holds_in<T: Serialize + DeserializeOwned>(version: u32, name: &str) -> usize {
+    let examples = read_in(version, &format!("{name}.schema.json"))["examples"]
         .as_array()
         .cloned()
         .unwrap_or_default();
-    assert!(!examples.is_empty(), "{name} gives no example");
+    assert!(!examples.is_empty(), "v{version}.{name} gives no example");
     for example in &examples {
         assert_eq!(
-            fails(name, example),
+            fails_in(version, name, example),
             Vec::<String>::new(),
-            "{name}: {example}"
+            "v{version}.{name}: {example}"
         );
         let read: T = serde_json::from_value(example.clone())
-            .unwrap_or_else(|error| panic!("v1.{name} refuses {example}: {error}"));
-        assert_eq!(&serde_json::to_value(&read).unwrap(), example, "v1.{name}");
+            .unwrap_or_else(|error| panic!("v{version}.{name} refuses {example}: {error}"));
+        assert_eq!(
+            &serde_json::to_value(&read).unwrap(),
+            example,
+            "v{version}.{name}"
+        );
     }
     examples.len()
+}
+
+/// The name of each event file of version `version`'s folder, sorted.
+fn event_files(version: u32) -> Vec<String> {
+    let mut files: Vec<String> = std::fs::read_dir(version_folder(version))
+        .expect("a version's folder")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter_map(|name| name.strip_suffix(".schema.json").map(str::to_string))
+        .filter(|name| name != "shared")
+        .collect();
+    files.sort();
+    files
 }
 
 #[test]
@@ -132,23 +155,15 @@ fn each_example_reads_through_its_type_and_its_schema() {
         ("MoveMade", holds::<v1::MoveMade>("MoveMade")),
         ("MoveAnswered", holds::<v1::MoveAnswered>("MoveAnswered")),
     ];
-    // Every event file of the version is among them.
-    let mut files: Vec<String> = std::fs::read_dir(version_one())
-        .expect("version 1's folder")
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .filter_map(|name| name.strip_suffix(".schema.json").map(str::to_string))
-        .filter(|name| name != "shared")
-        .collect();
-    files.sort();
+    // Every event file of version 1 is among them.
     let mut names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
     names.sort();
-    assert_eq!(files, names);
+    assert_eq!(event_files(1), names);
+
+    // And every event file of version 2.
+    let held = [("StageEnded", holds_in::<v2::StageEnded>(2, "StageEnded"))];
+    let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
+    assert_eq!(event_files(2), names);
 }
 
 #[test]

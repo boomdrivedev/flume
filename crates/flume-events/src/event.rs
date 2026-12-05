@@ -2,7 +2,7 @@
 //! schema, with its name, `v<N>.<Name>`, and its JSON, read back from a
 //! name and its JSON.
 
-use crate::v1;
+use crate::{v1, v2};
 use livestore_schema::{Event as _, EventInput};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -93,6 +93,7 @@ events! {
     LiveControlAnswered(v1::LiveControlAnswered),
     MoveMade(v1::MoveMade),
     MoveAnswered(v1::MoveAnswered),
+    V2StageEnded(v2::StageEnded),
 }
 
 impl Event {
@@ -114,6 +115,7 @@ impl Event {
             Event::MoveMade(event) => Some(&event.place),
             Event::MoveAnswered(event) => Some(&event.place),
             Event::StageEnded(_)
+            | Event::V2StageEnded(_)
             | Event::LaunchOffered(_)
             | Event::LeaseTaken(_)
             | Event::LiveControlAsked(_)

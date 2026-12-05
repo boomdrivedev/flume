@@ -62,12 +62,13 @@ pub struct RunFacts {
     pub ends: Vec<RunEndFacts>,
 }
 
-/// An end of a run, as `StageEnded` gives it: its number within its run
-/// from 1, its outcome, and when flume read it.
+/// An end of a run, as `StageEnded` of either version gives it: its number
+/// within its run from 1, its outcome, and when flume read it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunEndFacts {
     pub end: i64,
-    /// `delivered`, `ended-short`, `finished`, `lost` or `never-begun`.
+    /// `delivered`, `ended-short`, `finished`, `lost` or `never-begun`, as
+    /// version 1 gives them, or `failed`, as version 2 gives it.
     pub outcome: String,
     pub ended_at: String,
 }
@@ -248,7 +249,8 @@ impl PlaceFacts {
     }
 
     /// `StageEnded` of `end`, an end of the place's run `run`, which names
-    /// its place only through its run.
+    /// its place only through its run: `v2.StageEnded` for an end `failed`,
+    /// which version 2 alone holds, and `v1.StageEnded` for every other.
     pub fn run_ended_event(&self, run: &RunFacts, end: &RunEndFacts) -> Event {
         let mut fields = json!({
             "run_id": run.run_id,
@@ -257,8 +259,12 @@ impl PlaceFacts {
             "ended_at": end.ended_at,
         });
         fields["lease"] = self.lease_json();
-        Event::read("v1.StageEnded", fields)
-            .unwrap_or_else(|why| panic!("a run's facts make v1.StageEnded: {why}"))
+        let name = if end.outcome == FAILED {
+            "v2.StageEnded"
+        } else {
+            "v1.StageEnded"
+        };
+        Event::read(name, fields).unwrap_or_else(|why| panic!("a run's facts make {name}: {why}"))
     }
 
     /// `QuestionAsked` of `question`.
@@ -540,7 +546,11 @@ impl Places {
                     }
                 }
                 Event::StageStarted(started) if working.started_again(started)? => continue,
-                Event::StageEnded(ended) if working.ended_again(ended)? => continue,
+                Event::StageEnded(_) | Event::V2StageEnded(_)
+                    if working.ended_again(&run_end_of(event).expect("a run's end"))? =>
+                {
+                    continue
+                }
                 Event::QuestionAsked(asked) if working.asked_again(asked)? => continue,
                 Event::QuestionAnswered(answered) => {
                     let held = working.asked(&answered.place, &answered.question)?;
@@ -695,8 +705,8 @@ impl Places {
     /// Whether `ended` repeats an end the places hold, by its run and
     /// number; or why the guard refuses it: its run is not held, or its
     /// number is not one past the run's last.
-    fn ended_again(&self, ended: &v1::StageEnded) -> Result<bool, String> {
-        let run_id = ended.run_id.as_str();
+    fn ended_again(&self, ended: &RunEnd<'_>) -> Result<bool, String> {
+        let run_id = ended.run_id;
         let Some((_, _, run)) = self.run(run_id) else {
             return Err(format!(
                 "the run {run_id} is not started in flume's store, so it cannot end"
@@ -719,7 +729,7 @@ impl Places {
     /// it, and the store keeps it; the first `PlaceEnded` of a place that
     /// stands sets its end; a `StageStarted` of a place that stands pushes
     /// its run, and makes its stage, where its number is one past the
-    /// stage's last and its id names no run held; a `StageEnded` pushes its
+    /// stage's last and its id names no run held; a `StageEnded` of either version pushes its
     /// end to the run its id names, where its number is one past the run's
     /// last; the first `QuestionAsked` of a key of a place that stands makes
     /// its question; a `QuestionAnswered` sets the first answer of the
@@ -790,8 +800,9 @@ impl Places {
                     );
                 }
             }
-            Event::StageEnded(ended) => {
-                let run_id = ended.run_id.as_str();
+            Event::StageEnded(_) | Event::V2StageEnded(_) => {
+                let ended = run_end_of(event).expect("a run's end");
+                let run_id = ended.run_id;
                 let Some((place, stage)) = self.runs.get(run_id) else {
                     return;
                 };
@@ -807,8 +818,8 @@ impl Places {
                 if ended.end == last + 1 {
                     run.ends.push(RunEndFacts {
                         end: ended.end,
-                        outcome: word(&ended.outcome),
-                        ended_at: ended.ended_at.0.clone(),
+                        outcome: ended.outcome,
+                        ended_at: ended.ended_at.to_string(),
                     });
                 }
             }
@@ -911,6 +922,37 @@ impl Places {
                 });
             }
         }
+    }
+}
+
+/// The outcome of a run's end that version 2 alone holds: a command stage's
+/// run that failed.
+const FAILED: &str = "failed";
+
+/// A run's end as `StageEnded` of either version gives it.
+struct RunEnd<'a> {
+    run_id: &'a str,
+    end: i64,
+    outcome: String,
+    ended_at: &'a str,
+}
+
+/// The run's end `event` gives, where it is `StageEnded` of a version.
+fn run_end_of(event: &Event) -> Option<RunEnd<'_>> {
+    match event {
+        Event::StageEnded(ended) => Some(RunEnd {
+            run_id: &ended.run_id,
+            end: ended.end,
+            outcome: word(&ended.outcome),
+            ended_at: &ended.ended_at,
+        }),
+        Event::V2StageEnded(ended) => Some(RunEnd {
+            run_id: &ended.run_id,
+            end: ended.end,
+            outcome: word(&ended.outcome),
+            ended_at: &ended.ended_at,
+        }),
+        _ => None,
     }
 }
 

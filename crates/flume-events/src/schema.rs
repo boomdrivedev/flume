@@ -47,6 +47,10 @@ files! {
         "StageEnded.schema.json",
         "StageStarted.schema.json",
     ],
+    2: [
+        "shared.schema.json",
+        "StageEnded.schema.json",
+    ],
 }
 
 /// The text of the file of the event named `v<N>.<Name>`, where the schema
