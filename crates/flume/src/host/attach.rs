@@ -1386,6 +1386,30 @@ pub(crate) mod tests {
         assert_eq!(host.text("acct-1"), text);
     }
 
+    /// host-attachment's "A host.toml whose key is not kept": a key made
+    /// new is sent, kept under the file's path once the cloud takes it.
+    #[test]
+    fn key_made_new_where_none_is_kept() {
+        let host = host("key-none-kept");
+        let store = Memory::default();
+        let file = write_account(&host.accounts, "acct-1", &[]);
+        let cloud = fake(ACCT_1);
+        let answer = host.attach(&cloud, &store);
+        let (id, account) = attached(&answer);
+        assert_eq!(account, "acct-1");
+        assert_ne!(id, HOST_ID);
+        let calls = cloud.calls.borrow();
+        let [called] = &calls[..] else {
+            panic!("one call, not {calls:?}");
+        };
+        assert_eq!(called.code, code_of("acct-1"));
+        assert_eq!(store.kept_at(&file), Some(called.key.clone()));
+        let written = read_attachment(&file)
+            .expect("host.toml reads")
+            .expect("host.toml stands");
+        assert_eq!(written.host_id, id);
+    }
+
     /// host-attachment's "The kept key refused": the cloud's refusal is the
     /// answer, and no key made new takes the kept key's place.
     #[test]
