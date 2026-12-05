@@ -763,6 +763,21 @@ socket takes no `store` ask. A client that says its hello and closes
 asked nothing: it reached flume host, which says nothing of it. Each
 command that builds flume's core reaches flume host so before it acts.
 
+A client that links the host's drives gives flume host each drive's
+repositories with
+`{"ask":"repositories","drives":{<drive id>:[<owner>/<name>, …]}}`. The
+ask gives every drive's at once, in place of every drive's an earlier ask
+gave, so a drive the ask leaves out has none. flume host keeps each name
+once, answers `{"taken":true}`, and closes the connection. An ask whose
+drive id is empty or longer than 128 characters, which names a
+repository that is not `<owner>/<name>`, or which gives a drive more than
+512 repositories is answered `{"error": <words>}`, naming each drive and
+repository that does not read, and flume host keeps the repositories it
+held. flume host keeps them in `repositories.json` in its state folder,
+written only when an ask changes them, so a restart loses none of them.
+A `repositories.json` that does not read is said in one line, and flume
+host then holds none until the next ask.
+
 flume host leads flume's store of each drive it serves, `flume_<drive>`:
 the host's own drive, `local`, each drive that an attachment of the host
 names, and each drive that a place it holds names
@@ -812,6 +827,32 @@ characters. A capacity leaves out each stream whose name is longer, then
 each stream past the first 16 in status's order, and flume host says
 which, and why, in one line. The cloud then shows no room in a stream
 left out, so no launch goes to that stream on this host.
+
+The cloud sends the account's drives on the socket, whole, as
+`{"id": …, "name": "v2.Drives", "args": {"drives": [{"id": …, "name": …}, …]}}`,
+when the socket opens and again when a drive is made, renamed or
+removed. While the socket is open, flume host keeps those drives in the
+account's `host.toml` where they differ from the file's, and keeps every
+other key of the file as it is. It writes no other file. A `host.toml`
+that does not begin with the attach's line is a person's: flume host
+leaves it as it is, and says so in one line on each connection.
+
+On each connection where the cloud has sent `v2.Drives`, flume host
+sends each drive that the account's `host.toml` names its repositories,
+those a client gave it or none, one frame for each drive,
+`{"id": …, "name": "v2.Repositories", "args": {"drive": …, "repositories": […]}}`.
+It sends again, for each drive whose repositories differ from those it
+last sent on that connection, when a client gives other repositories or
+the cloud's drives make the file name another drive. A drive no
+`host.toml` names gets nothing, and a host that no client gave
+repositories sends none. On a connection where the cloud sent no
+`v2.Drives`, flume host sends `v1.Capacity` alone.
+
+flume host leaves unread each frame of the cloud's that it does not
+take: one that is not text holding one JSON object with exactly `id`,
+`name` and `args`, one that names a message other than `v2.Drives`, or
+one whose `args` its schema refuses. It says one line for each, naming
+the account and the check it failed, and the socket stays open.
 
 flume host sends a WebSocket ping on each socket every 30 seconds, and
 no message of its own to keep it. A socket that gives no frame within

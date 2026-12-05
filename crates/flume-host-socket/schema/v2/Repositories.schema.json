@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One drive's repositories, whole, as the host's configuration gives them, which flume host sends on the socket of the account whose host.toml names the drive. An empty list drops the host's repositories on the drive. flume host sends each name once, and a receiver takes the list as a set.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["drive", "repositories"],
+  "properties": {
+    "drive": {
+      "$ref": "shared.schema.json#/$defs/drive_id"
+    },
+    "repositories": {
+      "description": "Each repository of the drive.",
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "$ref": "shared.schema.json#/$defs/repository"
+      }
+    }
+  },
+  "examples": [
+    {
+      "drive": "drv-a",
+      "repositories": ["boomdrivedev/boom", "boomdrivedev/flume"]
+    },
+    {
+      "drive": "drv-b",
+      "repositories": []
+    }
+  ]
+}
