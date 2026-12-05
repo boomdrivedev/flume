@@ -1,0 +1,156 @@
+## Purpose
+
+A statechart kind's command stage: a stage that runs one command its kind declares in place of an agent, filled from the launch's parameters, run through the terminal by flume's launcher, ended by its recorded exit and the place's branch, its failure taken on as the kind says or waited on, and run again by a retry.
+
+## ADDED Requirements
+
+### Requirement: flume binds the command template
+
+flume SHALL bind a second template, `command`, beside `stage`, a statechart of flume's own in weir's format. Its region `run` SHALL start at `working`, plan `start_sessions` there until `stage.started` proves it, and move to the final state `passed` or `failed` that `stage.end` names. A state whose `machine` is `command` SHALL be a command stage (`a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds`, `each-atom-is-bound-to-one-operation-of-one-seam`).
+
+#### Scenario: The command template's ends
+
+- **WHEN** a command stage's `stage.end` reads `passed`, and in another place `failed`
+- **THEN** each stage's region `run` moves to the final state of that name at that settle, and the kind's `{ final = "<end>" }` transition reads it at the next
+
+### Requirement: A command stage declares its command
+
+A command stage's `params` SHALL give `command`, its program and then its arguments, as a list of words, and MAY give `max_send_backs`. A program word that holds `/` SHALL name a file relative to the declaration's own folder, as a prompt's path does. Any other program word SHALL name a program that the host user's login environment finds by its name (`a-command-stage-runs-one-declared-command-in-place-of-an-agent`).
+
+#### Scenario: A program beside the repository's declaration
+
+- **WHEN** a repository's `.config/flume.toml` declares update@1, whose state `main.move` runs `command = ["bin/move", "--level", "{{params}}"]`, and the repository holds `.config/bin/move`
+- **THEN** the launch is taken, and the run's program is `.config/bin/move` within the place, its arguments `--level` and the path of the place's parameters
+
+### Requirement: A command stage flume cannot run is refused
+
+A launch SHALL be refused, naming the command stage and making nothing, where the stage gives no command or an empty one, names a program by an absolute path or a path through `..`, names a program file that is not where its declaration's folder puts it, names a part other than `{{params}}`, or gives `agents`, `join`, `deliverables`, `prompt` or `on_fail` (`flume-refuses-a-launch-that-asks-for-more-than-it-runs`, `a-launch-makes-one-place-whole-or-leaves-nothing`).
+
+#### Scenario: A program outside the declaration's folder
+
+- **WHEN** update@1's `main.move` runs `/usr/local/bin/move`, then in another launch `../bin/move`, then in a third `bin/gone`, which the repository does not hold
+- **THEN** each launch is refused naming `main.move` and the program, and nothing is made
+
+#### Scenario: A part or a parameter a command does not take
+
+- **WHEN** update@1's `main.move` runs `bin/move {{brief}}`, and in another launch gives `prompt = "prompts/move.md"` beside its command
+- **THEN** the first is refused naming `main.move` and `{{brief}}`, the second naming `main.move` and `prompt`, and nothing is made
+
+#### Scenario: No command
+
+- **WHEN** a state whose `machine` is `command` gives no `command`
+- **THEN** its launch is refused naming the state and `command`, and nothing is made
+
+### Requirement: A command is filled from the launch's parameters alone
+
+Each word of a command SHALL have `{{params}}` filled with the absolute path of the place's own `params` file, and nothing else filled. flume SHALL put no word of the parameters in a command's words, a prompt, the held document or an event, and SHALL run no word of a command through a shell's reading (`a-launch-carries-parameters-that-flume-never-reads`).
+
+#### Scenario: The run's words
+
+- **WHEN** update@1 is launched with a parameters file
+- **THEN** the run's words are the program's path, `--level` and the path of the place's `params`, and neither the held document, the run's prompt nor any event committed holds the parameters' text
+
+### Requirement: A command's run takes no room, no account and no prompt
+
+A command stage's one session SHALL start at the settle that records it, whatever the host's bound and its stream's. It SHALL take no room, no account and no points, and SHALL have no prompt and no agent's settings. It SHALL count against no bound of agents, and no agent's start SHALL wait for it (`how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it`).
+
+#### Scenario: A host whose bound is spent
+
+- **WHEN** update@1 is launched with parameters on a host whose bound of one is spent by another place's working agent
+- **THEN** the move's run starts at that launch, takes no account, sends no prompt and opens no agent, and the host's queue counts one agent running
+
+### Requirement: A command's run is a start of its own
+
+A command's run SHALL start under a fresh identity that names its session and its start's number, with a fresh secret. Its start's record SHALL be marked a command's, and SHALL name its program and no account. flume SHALL commit the run's `StageStarted` before the terminal runs it, as for any start (`each-agent-carries-an-identity-that-no-other-live-agent-carries`, `an-act-is-done-only-after-its-event-is-committed`).
+
+#### Scenario: The run's start
+
+- **WHEN** update@1 is launched with parameters over the fakes
+- **THEN** the session `main.move#1/1` holds start 1, marked a command's with no account, and the fake drive store's log holds its `StageStarted` before the fake terminal's run
+
+### Requirement: The stream's terminal runs a command as a program
+
+flume SHALL ask the stream's terminal to run the start's run script in the place, as a program of a pane or a block, and never to open it as an agent. The script SHALL run flume's launcher with the command's words, keep the command's output whole in `ran/<identity>/output.log` of the place's own folder, and then tell flume the command's exit (`a-command-stage-runs-one-declared-command-in-place-of-an-agent`, `each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened`).
+
+#### Scenario: One run, no agent
+
+- **WHEN** update@1 is launched with parameters over the fakes
+- **THEN** the fake terminal logs one run and no open, and the run's command is `/bin/sh` and the start's run script, which holds flume's launcher by its absolute path, the program's path and the path of the place's `params`, each quoted whole
+
+### Requirement: A run delivers on its exit and its commit
+
+A run SHALL be begun once its launcher's word that the start matched stands, and delivered once its recorded exit is 0 and the place's branch holds a commit made since it started (`a-deliverable-counts-only-when-made-since-its-stage-started`).
+
+#### Scenario: A move that commits
+
+- **WHEN** update@1's move runs, its launcher's word stands, it commits on the place's branch and its exit 0 is recorded
+- **THEN** the move's session is delivered, `main.move` passes, and the place goes on to its next state
+
+### Requirement: A run fails on its exit, an empty run, a start that differs or a stop
+
+A run SHALL fail where its recorded exit is not 0, it exited 0 with nothing committed, its launcher's word says it began otherwise than recorded, or the terminal reads it stopped with no exit recorded. A reading the terminal cannot make SHALL fail nothing (`flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it`).
+
+#### Scenario: A move that commits nothing
+
+- **WHEN** update@1's move exits 0 with nothing committed since it started
+- **THEN** the move's session is failed, its words saying it exited 0 and committed nothing
+
+#### Scenario: A run that began otherwise, and one that stopped with no exit
+
+- **WHEN** update@1's move's launcher records that the start began otherwise than recorded, and in another place the terminal reads the move's run stopped with its launcher's word standing and no exit recorded
+- **THEN** each move's session is failed, its words saying why
+
+#### Scenario: A terminal that reads nothing
+
+- **WHEN** update@1's move runs through a terminal that reads its run's state as unknown, and no exit is recorded
+- **THEN** the move's session stays begun, and nothing fails it
+
+### Requirement: A failed run is an end that status gives
+
+A failed run SHALL be an end, `failed`, recorded once and delivered to the place's recipients as any end is. Its words SHALL name the session, how its command exited and its output's path, and never what the output holds. Status SHALL give the run's state, its exit and its output's path (`status-reads-each-fact-where-it-lives-and-changes-nothing`).
+
+#### Scenario: A move that exits 2
+
+- **WHEN** update@1's move exits 2 with nothing committed
+- **THEN** the move's session reads `failed`, status gives its exit 2 and its `output.log`'s path, its end is pending for the place's recipients, and its words say that `main.move#1/1` exited with 2 and where its output lies
+
+### Requirement: The kind takes a failure on within its bound
+
+`stage.end` SHALL read `failed` for a command stage whose run failed only where its state has a transition reading that end and the stage's failures taken are fewer than its `max_send_backs`, flume's own where it names none. The stage the kind enters next that runs agents SHALL start its sessions with the failure's words.
+
+#### Scenario: The fix starts with the failure
+
+- **WHEN** update@1's move exits 2, its state reads `{ final = "failed" }` to `main.fix`, a stage of one agent, and no failure was taken before
+- **THEN** `main.fix`'s session starts with a prompt that holds the brief and the move's failure, and the fix's delivery passes the place on to its submission
+
+### Requirement: A failure no stage takes waits on its caller
+
+Where a command stage's run failed and its `stage.end` reads nothing, because no transition of its state reads `failed` or its failures taken reached its bound, the stage SHALL keep working and the place SHALL wait on its caller for a failed command stage, with the failure's words, and stall after five minutes as any wait does (`a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes`).
+
+#### Scenario: Past its bound
+
+- **WHEN** update@1's `main.move` gives `max_send_backs = 1`, its first failure is taken to the fix, and its run fails again
+- **THEN** `main.move`'s template region stays `working`, the place waits on its caller for the failed command stage with the second failure's words, and is stalled five minutes later
+
+#### Scenario: A kind that takes no failure
+
+- **WHEN** a kind's command stage has no transition reading `failed`, and its run fails
+- **THEN** the place waits on its caller for the failed command stage at once
+
+### Requirement: A retry runs a command again
+
+A retry naming a command stage by its path or its session SHALL run its command again from the place's head under the session's next start, ending a run that works first with no force. A retry with words SHALL be refused, naming the stage as a command stage, since a command takes no prompt (`a-retry-runs-the-stage-it-names-afresh-with-its-words`).
+
+#### Scenario: A retry with words, then without
+
+- **WHEN** update@1's move failed past its bound, and its caller retries `main.move` with words, then with none
+- **THEN** the first is refused naming `main.move#1/1` as a command stage, and the second runs the command again under start 2, which commits its own `StageStarted`
+
+### Requirement: A caller's stop ends a command's run
+
+A caller's stop SHALL end a command stage's run whether or not it works, with no force, since it is no agent. The run SHALL read stopped, and the stage SHALL neither end nor move on, its place waiting on its caller for a retry or a drop (`a-stop-ends-the-agent-and-nothing-else`).
+
+#### Scenario: A stop and a retry
+
+- **WHEN** update@1's move runs, its launcher's word standing, and its caller stops the place with no force
+- **THEN** the stop is taken, the terminal closes the run, the move's session reads stopped, its template region stays `working`, and a retry naming `main.move` runs the command again
