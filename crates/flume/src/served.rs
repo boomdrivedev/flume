@@ -1963,6 +1963,61 @@ mod tests {
         served.handle.await.unwrap();
     }
 
+    /// Asks `ask` of `served` and reads its answer: the hello, one `error`
+    /// line, whose words it gives, and then the connection's end.
+    async fn refused(served: &Served, ask: &str) -> String {
+        let mut lines = client(&served.socket, ask).await;
+        line(&mut lines).await.expect("the hello");
+        let answer = line(&mut lines).await.expect("an answer");
+        assert_eq!(line(&mut lines).await, None, "flume host closed it");
+        answer["error"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no error line: {answer}"))
+            .to_string()
+    }
+
+    #[tokio::test]
+    async fn a_repositories_ask_that_does_not_read_is_an_error() {
+        let served = served("repositories-refused");
+        taken(
+            &served,
+            r#"{"ask":"repositories","drives":{"drv-a":["boomdrivedev/flume"]}}"#,
+        )
+        .await;
+        let before = held_repositories(&served);
+
+        let words = refused(
+            &served,
+            r#"{"ask":"repositories","drives":{"drv-a":["flume","boomdrivedev/boom"]}}"#,
+        )
+        .await;
+        assert!(
+            words.contains("drv-a") && words.contains("\"flume\""),
+            "{words}"
+        );
+        assert_eq!(held_repositories(&served), before);
+
+        let words = refused(
+            &served,
+            r#"{"ask":"repositories","drives":{"":["boomdrivedev/flume"]}}"#,
+        )
+        .await;
+        assert!(words.contains("the drive \"\""), "{words}");
+        assert_eq!(held_repositories(&served), before);
+
+        let many: Vec<String> = (0..513).map(|n| format!("owner/repository-{n}")).collect();
+        let ask = json!({ "ask": "repositories", "drives": { "drv-a": many } }).to_string();
+        let words = refused(&served, &ask).await;
+        assert!(words.contains("drv-a") && words.contains("513"), "{words}");
+        assert_eq!(
+            held_repositories(&served),
+            before,
+            "flume host holds what it held before"
+        );
+        served.stop.cancel();
+        served.handle.await.unwrap();
+    }
+
     #[test]
     fn a_reach_is_said_nothing_of() {
         kit::run(Setup::default(), |kit| async move {
