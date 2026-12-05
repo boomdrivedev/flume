@@ -7,6 +7,7 @@
 //! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
 //! a-gate-test-asserts-no-real-time-bound).
 
+use flume::commands::Build;
 use flume::host::attach::{words, Accounts, SCHEME};
 use flume::host::socket::{self, Attached, Capacities, Ended};
 use flume::resident::Say;
@@ -1398,6 +1399,220 @@ async fn a_stopping_flume_host_closes_each_socket() {
         stopping.elapsed() <= Duration::from_secs(30),
         "the stop waited {:?}",
         stopping.elapsed()
+    );
+    host.stop().await;
+}
+
+/// Cores over the fakes of `world`, each built afresh at each ask, as
+/// flume host builds its cores.
+fn cores(world: &Arc<World>) -> Build {
+    let world = world.clone();
+    Arc::new(move || Ok(world.engine()))
+}
+
+impl ScratchHost {
+    /// Reads the capacity of cores over `world` and holds a socket for each
+    /// account, as flume host does, until the host stops; and the sender
+    /// that moves as a settle moves `changed`.
+    fn carry(&self, world: &Arc<World>) -> (watch::Sender<u64>, JoinHandle<()>) {
+        let (changed, changes) = watch::channel(0u64);
+        let (build, accounts, tasks, say) = (
+            cores(world),
+            self.accounts.clone(),
+            self.tasks.clone(),
+            self.say(),
+        );
+        let carried = self
+            .tasks
+            .spawn(move |_| socket::carry(build, accounts, changes, tasks, say));
+        (changed, carried)
+    }
+}
+
+/// A settle as it moves `changed`.
+fn settle(changed: &watch::Sender<u64>) {
+    changed.send_modify(|moves| *moves = moves.wrapping_add(1));
+}
+
+/// Each account the host is attached to holds a socket of its own, signed
+/// by its own account's key, and each carries the same capacity
+/// (each-account-takes-its-work-from-the-control-plane-it-names,
+/// hosts-are-registered-per-account-and-a-drive-is-served-by-any-host-of-its-stream;
+/// the spec's scenario "Two accounts").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn each_account_holds_a_socket_of_its_own() {
+    let world = Arc::new(a_host_and_its_streams());
+    let (one, two) = (StandIn::start().await, StandIn::start().await);
+    let host = ScratchHost::new("two-accounts");
+    let first = host.attach("acct-1", &one.origin());
+    let second = host.attach("acct-2", &two.origin());
+    let (_changed, _carried) = host.carry(&world);
+    let read = |cloud: &StandIn| {
+        let cloud = cloud.clone();
+        until("a capacity", Duration::from_secs(5), move || {
+            cloud.texts().first().map(|(_, _, text)| text.clone())
+        })
+    };
+    let (by_one, by_two) = (read(&one).await, read(&two).await);
+    assert_eq!(by_one, by_two, "the same capacity under the same id");
+    let carried =
+        serde_json::to_value(socket::carried(&world.engine().capacity()).capacity).unwrap();
+    assert_eq!(read_frame(&by_one).1, carried, "the host's capacity");
+    let key = |cloud: &StandIn| -> String {
+        let (_, _, headers) = cloud.upgrades().remove(0);
+        let authorization = headers["authorization"].clone();
+        authorization
+            .split_once(' ')
+            .and_then(|(_, fields)| fields.split('.').next().map(str::to_string))
+            .expect("a key")
+    };
+    assert_eq!(key(&one), base64url(&host.keys.of(&first).public()));
+    assert_eq!(key(&two), base64url(&host.keys.of(&second).public()));
+    assert_eq!((one.upgrades().len(), two.upgrades().len()), (1, 1));
+    host.stop().await;
+}
+
+/// With no accounts folder, or no `host.toml` in it, no socket is held,
+/// no connection is made and no key is read, through settles over a
+/// minute (no-open-source-tool-needs-the-cloud; the spec's scenario "No
+/// attachment").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_host_with_no_host_toml_opens_no_socket() {
+    let world = Arc::new(a_host_and_its_streams());
+    let host = ScratchHost::new("no-attachment");
+    host.keys.refuses.store(true, Ordering::SeqCst);
+    let (changed, carried) = host.carry(&world);
+    for _ in 0..6 {
+        pass(Duration::from_secs(10)).await;
+        settle(&changed);
+    }
+    // An accounts folder that holds an account's folder with no host.toml.
+    std::fs::create_dir_all(host.accounts.folder.join("acct-1")).expect("a folder");
+    for _ in 0..6 {
+        pass(Duration::from_secs(10)).await;
+        settle(&changed);
+    }
+    pass(Duration::from_secs(1)).await;
+    assert!(host.keys.reads.lock().unwrap().is_empty(), "a key read");
+    assert_eq!(
+        host.said(),
+        Vec::<String>::new(),
+        "lines with no attachment"
+    );
+    assert!(!carried.is_finished(), "the task ended");
+    host.stop().await;
+}
+
+/// A `host.toml` written while flume host runs has its socket by the next
+/// settle, and a file that goes stops its socket, which closes
+/// (a-host-has-no-runner; the spec's scenario "An attach while flume host
+/// runs").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_attach_while_flume_host_runs_opens_its_socket() {
+    let world = Arc::new(a_host_and_its_streams());
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("attach-while-running");
+    let (changed, _carried) = host.carry(&world);
+    pass(Duration::from_secs(5)).await;
+    host.attach("acct-1", &cloud.origin());
+    pass(Duration::from_secs(5)).await;
+    assert!(cloud.upgrades().is_empty(), "a socket before the settle");
+    settle(&changed);
+    until(
+        "a socket by the next settle",
+        Duration::from_secs(5),
+        || cloud.texts().first().cloned(),
+    )
+    .await;
+    std::fs::remove_dir_all(host.accounts.folder.join("acct-1")).expect("the attachment gone");
+    settle(&changed);
+    until("the close", Duration::from_secs(5), || {
+        cloud.closes().first().copied()
+    })
+    .await;
+    assert_eq!(cloud.closes(), [Some(1001)]);
+    pass(Duration::from_secs(60)).await;
+    assert_eq!(cloud.upgrades().len(), 1, "opens once the file went");
+    host.stop().await;
+}
+
+/// A socket a refusal stopped is opened again once its `host.toml` is
+/// written again, by the next settle, and not before, whatever the
+/// settles (the spec's scenario "The host.toml written again").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_written_host_toml_opens_a_stopped_socket_again() {
+    let world = Arc::new(a_host_and_its_streams());
+    let cloud = StandIn::start().await;
+    cloud.answer(Answering::Refuses(401, r#"{"refused":"statement"}"#));
+    let host = ScratchHost::new("written-again");
+    let path = host.attach("acct-1", &cloud.origin());
+    let (changed, _carried) = host.carry(&world);
+    until("the refusal", Duration::from_secs(5), || {
+        host.said_of("acct-1").first().cloned()
+    })
+    .await;
+    for _ in 0..10 {
+        pass(Duration::from_secs(30)).await;
+        settle(&changed);
+    }
+    pass(Duration::from_secs(1)).await;
+    assert_eq!(cloud.upgrades().len(), 1, "opens of a refused socket");
+    cloud.answer(Answering::Takes);
+    let key = host.keys.of(&path);
+    host.write("acct-1", &cloud.origin(), &key.id());
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(later))
+        .expect("host.toml written again");
+    settle(&changed);
+    until("the socket opened again", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    assert_eq!(cloud.upgrades().len(), 2);
+    host.stop().await;
+}
+
+/// The task flume host's resident starts reads the host's capacity from
+/// its cores at each move of `changed`: an agent's start, with `changed`
+/// moved as a settle moves it, reaches the cloud as one more capacity
+/// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop,
+/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
+/// the spec's scenario "An agent starts").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_resident_reads_the_capacity_at_each_change() {
+    let world = Arc::new(a_host_and_its_streams());
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("resident");
+    host.attach("acct-1", &cloud.origin());
+    let (changed, _carried) = host.carry(&world);
+    let first = until("the first capacity", Duration::from_secs(5), || {
+        cloud.texts().first().map(|(_, _, text)| text.clone())
+    })
+    .await;
+    let (_, before) = read_frame(&first);
+    // An agent starts in `default`, and the settle moves `changed`.
+    let launched_world = world.clone();
+    tokio::task::spawn_blocking(move || fixes_in(&launched_world, DEFAULT_STREAM, &["four"]))
+        .await
+        .expect("the launch");
+    settle(&changed);
+    let texts = until("one more capacity", Duration::from_secs(5), || {
+        let texts = cloud.texts();
+        (texts.len() >= 2).then_some(texts)
+    })
+    .await;
+    let (_, after) = read_frame(&texts[1].2);
+    assert_eq!(after["running"], before["running"].as_i64().unwrap() + 1);
+    assert_eq!(after["room"], 0, "the host's room");
+    settle(&changed);
+    pass(Duration::from_secs(5)).await;
+    assert_eq!(
+        cloud.texts().len(),
+        2,
+        "a capacity for a settle with no change"
     );
     host.stop().await;
 }

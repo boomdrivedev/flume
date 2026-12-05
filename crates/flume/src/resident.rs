@@ -114,6 +114,14 @@ pub trait Subscribes: Send + Sync + 'static {
 /// Where the resident says what it did, a line at a time.
 pub type Say = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// The words of each line that `lines` writes whole, after `flume host:`:
+/// the lines of every task of flume host but its sockets to the cloud,
+/// whose lines start with their time
+/// (each-line-of-flume-host-about-the-cloud-starts-with-its-utc-time).
+pub fn subject(lines: Say) -> Say {
+    Arc::new(move |words| lines(&format!("flume host: {words}")))
+}
+
 /// Runs the resident until the token of `tasks` is cancelled: a settle
 /// at once, then one each time `queue`'s subscription hears a change, the
 /// changes heard within [`GATHER`] of the first and while a settle runs
@@ -964,12 +972,19 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 /// is opened into the slots that each core flume host builds takes, and
 /// only then is its socket bound at `socket`, so no ask reaches flume host
 /// before its stores are open. Then the lead of the stores, the socket's
-/// server and the watch, with `every` as its bound, each run as a task of
-/// `tasks`. The words that kept it from serving: the store of `local` that
-/// does not open refuses flume host's start, and the host's service
-/// manager starts it again. The store of another drive that does not open
-/// stays closed with its words, which the lead's first run says, and holds
-/// back no other (flume-host-opens-its-store-before-it-binds-its-socket).
+/// server, the watch, with `every` as its bound, and the task that reads
+/// the host's capacity and holds a socket to the cloud of each account the
+/// host is attached to ([`crate::host::socket::carry`]), each run as a
+/// task of `tasks`
+/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once,
+/// a-host-has-no-runner). `lines` writes each line whole: each task's
+/// words follow `flume host:` ([`subject`]), and each line about the cloud
+/// starts with its time. The words that kept it from serving: the store
+/// of `local` that does not open refuses flume host's start, and the
+/// host's service manager starts it again. The store of another drive
+/// that does not open stays closed with its words, which the lead's first
+/// run says, and holds back no other
+/// (flume-host-opens-its-store-before-it-binds-its-socket).
 #[allow(clippy::too_many_arguments)]
 pub async fn serves<Q: Subscribes>(
     build: Build,
@@ -979,8 +994,9 @@ pub async fn serves<Q: Subscribes>(
     socket: &std::path::Path,
     accounts: crate::host::attach::Accounts,
     tasks: &Tasks,
-    say: Say,
+    lines: Say,
 ) -> Result<(), String> {
+    let say = subject(lines.clone());
     // flume host's slots of its open stores, which each core it builds
     // takes (reads-go-through-the-resident), each commit they take moving
     // `changed`.
@@ -992,7 +1008,7 @@ pub async fn serves<Q: Subscribes>(
         tasks.clone(),
         opened.clone(),
     )
-    .with_accounts(accounts);
+    .with_accounts(accounts.clone());
     keeps
         .open_drive(flume_core::drive::LOCAL_DRIVE)
         .await
@@ -1046,6 +1062,17 @@ pub async fn serves<Q: Subscribes>(
         });
     }
     {
+        // The host's capacity, read at once and at each move of `changed`,
+        // carried on a socket to the cloud of each account the host is
+        // attached to; none where it is attached to none.
+        let cores = opened.cores(build.clone());
+        let changes = changed.subscribe();
+        let carrying = tasks.clone();
+        tasks.spawn(move |_| async move {
+            crate::host::socket::carry(cores, accounts, changes, carrying, lines).await;
+        });
+    }
+    {
         let watch = Watch::new(opened.cores(build), every, say.clone(), tasks.clone());
         let ran = tasks.clone();
         tasks.spawn(move |_| async move {
@@ -1086,16 +1113,10 @@ pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(),
         let mut interrupt = signal(SignalKind::interrupt())
             .map_err(|error| format!("listening for SIGINT: {error}"))?;
         let tasks = Tasks::new();
-        let say: Say = Arc::new(|words| eprintln!("flume host: {words}"));
+        let lines: Say = Arc::new(|line| eprintln!("{line}"));
+        let say = subject(lines.clone());
         let served = serves(
-            build,
-            queue,
-            every,
-            &state,
-            &socket,
-            accounts,
-            &tasks,
-            say.clone(),
+            build, queue, every, &state, &socket, accounts, &tasks, lines,
         );
         if let Err(why) = served.await {
             tasks.stop().await;
