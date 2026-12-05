@@ -31,7 +31,12 @@
 //! while it waits (34, 35). Once ready, the block's program is read from
 //! the host's process table and must be the one the settings name (32).
 //! Only a program the pinned Rex was read to take Program Status from runs
-//! under it: Claude Code, by the kind `claude`.
+//! under it: Claude Code, by the kind `claude`. run makes a command
+//! stage's run's block as open makes an agent's, its start script running
+//! the run's program and arguments in the place under the run's
+//! environment, with no kind checked and no Program Status awaited: the
+//! run reads working while its block's child runs and stopped once its
+//! program exited or its block is gone (223).
 //!
 //! send clears held input with one ctrl+c only while the agent waits, then
 //! types the text in pieces Rex takes and presses Enter (95). state is the
@@ -702,6 +707,7 @@ impl Rex {
             return AgentState::Stopped;
         };
         match located_in(&record) {
+            Some(located) if record["ran"].as_bool() == Some(true) => self.run_state(&located),
             Some(located) => self.block_state(&located),
             None => {
                 let claimer = record["claimed_by"]
@@ -748,6 +754,19 @@ impl Rex {
         };
         let status = self.block_call(located, "program_status").answer()?;
         Ok(read_state(&process, &status))
+    }
+
+    /// A command stage's run's state from its block's `process`, as an
+    /// agent's is read but for the Program Status a run never reports:
+    /// stopped where its program exited or its block is gone, working
+    /// while its child runs, unknown otherwise (96, 223).
+    fn run_state(&self, located: &Located) -> AgentState {
+        match self.process(located) {
+            Ok(None) => AgentState::Stopped,
+            Ok(Some(process)) if !process["last_exit"].is_null() => AgentState::Stopped,
+            Ok(Some(process)) if process["child"]["pid"].as_u64().is_some() => AgentState::Working,
+            Ok(Some(_)) | Err(_) => AgentState::Unknown,
+        }
     }
 
     /// The block's state, unknown where it could not be read (96, 98).
@@ -1925,6 +1944,121 @@ impl Terminal for Rex {
             }
         };
         if let Err(reason) = self.runs(&located, child, &program) {
+            self.abandon(identity, &located);
+            return refused(reason);
+        }
+        Opened::Opened {
+            carried: false,
+            printed: None,
+        }
+    }
+
+    /// A command stage's run in a block of its own, made as an agent's
+    /// is, in the place, its start script running the run's program and
+    /// arguments under the run's environment; no agent kind is checked and
+    /// no Program Status awaited, and the record marks it a run, whose
+    /// state its block's process gives (223).
+    fn run(
+        &self,
+        place: &PlaceRef,
+        folder: &str,
+        command: &AgentCommand,
+        identity: &Identity,
+        at: &OpenIn,
+        session: Option<&str>,
+    ) -> Opened {
+        let refused = |reason: String| Opened::Refused { reason };
+        match at {
+            OpenIn::Own => {
+                if let Err(reason) = self.socket(None) {
+                    return refused(reason);
+                }
+            }
+            OpenIn::Session { name } => {
+                if let Err(reason) = self.socket(Some(name)) {
+                    return refused(reason);
+                }
+            }
+            OpenIn::Beside { pane } => {
+                if Block::named(pane).is_none() {
+                    return refused(format!(
+                        "Rex opens beside a block named rex:<block>@<socket>, and {pane} names none"
+                    ));
+                }
+            }
+        }
+        let path = command
+            .env
+            .get("PATH")
+            .cloned()
+            .or_else(|| std::env::var("PATH").ok())
+            .unwrap_or_default();
+        let Some(program) = program_path(&command.program, &path) else {
+            return refused(format!(
+                "the program {} is on no folder of PATH",
+                command.program
+            ));
+        };
+        let beside = matches!(at, OpenIn::Beside { .. });
+        let name = rex_name(identity);
+        let start = Path::new(folder)
+            .join("rex")
+            .join(digest(&identity.to_string()));
+        let mut record = json!({
+            "identity": identity,
+            "name": name,
+            "place": (!beside).then(|| place.location.clone()),
+            "start": start,
+            "trust": null,
+            "named": session,
+            "claimed_by": std::process::id(),
+            "ran": true,
+        });
+        if let Err(reason) = self.claim(identity, &record) {
+            return refused(reason);
+        }
+        if let Some(name) = session {
+            if let Some(holder) = self.carrier(name, identity) {
+                let _ = fs::remove_file(self.agent_record(identity));
+                return refused(format!(
+                    "the live agent {holder} carries the session name {name}"
+                ));
+            }
+        }
+        let bin = start.join("bin");
+        let script = start.join("start");
+        let written = fs::create_dir_all(&start)
+            .and_then(|()| fs::set_permissions(&start, fs::Permissions::from_mode(0o700)))
+            .and_then(|()| {
+                let _ = fs::remove_file(&script);
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o700)
+                    .open(&script)
+            })
+            .and_then(|mut file| {
+                file.write_all(
+                    self.start_script(&script, &program, command, &bin)
+                        .as_bytes(),
+                )
+            });
+        if let Err(error) = written {
+            self.forget(identity);
+            return refused(format!("{}: {error}", start.display()));
+        }
+        let layout = self.block_layout(&name, place, &script);
+        let located = match self.new_block(place, at, &layout) {
+            Ok(located) => located,
+            Err(reason) => {
+                self.forget(identity);
+                return refused(reason);
+            }
+        };
+        record["block"] = json!(located.block.id);
+        record["socket"] = json!(located.block.socket);
+        record["session"] = json!(located.session);
+        if let Err(reason) = write_json(&self.agent_record(identity), &record) {
             self.abandon(identity, &located);
             return refused(reason);
         }
