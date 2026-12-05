@@ -39,12 +39,6 @@ pub const WORD: &str = "boomdrive";
 /// it; in no help and no output.
 pub const SCHEME: &str = "BoomdriveHost";
 
-/// The checks under which the cloud refuses a key for a code that is not
-/// that key's to take: a key that another account holds, and a code that
-/// another key took. The attach then tries the next key; the code is not
-/// spent.
-const NOT_THIS_KEY: [&str; 2] = ["another-account", "taken"];
-
 /// The file that holds one account's attachment, in that account's folder.
 const FILE: &str = "host.toml";
 
@@ -144,14 +138,19 @@ impl Cloud for TheCloud {
 /// account's attachment under `accounts`, its key in `store`, or the
 /// store's refusal.
 ///
-/// It checks the host first, so a refusal before the call spends no code
+/// It checks the host and the code's form first, so a refusal before the
+/// call spends no code
 /// (an-enrollment-checks-the-host-before-it-sends-the-token). It then
-/// sends the code with the key kept for each account of that cloud, in
-/// turn, since the cloud takes it with the key of the account it is for
-/// and refuses each other key; and where none is taken, or with `new_key`,
-/// with a key made new. A key made new is kept only once the cloud takes
-/// it, in place of any key kept for that account, so a refused attach
-/// leaves every key as it was. The account's `host.toml` is then written
+/// sends the code once, with one key chosen by the account that the code
+/// names (flume-host-attach-makes-a-new-key-only-on-the-persons-ask): the
+/// key kept for that account's `host.toml`, whatever cloud the file names,
+/// so an attach again stays the same host; and a key made new where the
+/// host holds no file of that account or keeps no key for it, or with
+/// `new_key`. It sends no key of another account, and no second key where
+/// the cloud refuses the first, so no account's key is replaced without
+/// `new_key`. A key made new is kept only once the cloud takes it, in place
+/// of any key kept for that account, so a refused attach leaves every key
+/// as it was. The account's `host.toml` is then written
 /// whole, keeping each tool's own keys of the file it replaces, and no
 /// other file; each other account's file is left as it is. The answer is
 /// `attached`, or `refused` with what failed; neither holds the code nor a
@@ -196,16 +195,21 @@ fn said(error: &dyn Display) -> String {
 }
 
 impl Attach<'_> {
+    /// Checks the host, then sends the code once with one key: the key kept
+    /// for the `host.toml` of the code's account, wherever the file names
+    /// the cloud, or a key made new where the host keeps none for it or with
+    /// `new_key`. The cloud's refusal of that key is the answer, and no
+    /// other key is sent.
     fn run(
         &self,
         cloud: &dyn Cloud,
         store: Result<&dyn KeyStore, KeyError>,
     ) -> Result<Answer, String> {
         // 1. The address: nothing is sent for an attach that cannot go.
-        let origin = Origin::of_address(self.address).map_err(|error| said(&error))?;
+        Origin::of_address(self.address).map_err(|error| said(&error))?;
         // 2. The code: the account it names, whose folder holds the file.
         let account = account_of_code(self.code)?;
-        account_file(self.accounts, account)?;
+        let path = account_file(self.accounts, account)?;
         // 3. The files: each account's host.toml. One a person wrote is
         //    left as it is, and one of the attach's that does not read
         //    would lose a tool's own keys.
@@ -217,27 +221,22 @@ impl Attach<'_> {
                 self.accounts.display()
             )
         })?;
-        // 5. The store, and the key it keeps for each account of this
-        //    cloud.
+        // 5. The store, and the key it keeps for the code's account.
         let store = store.map_err(|error| said(&error))?;
         let kept = if self.new_key {
-            vec![]
+            None
         } else {
-            kept_keys(&held, &origin, store)?
+            kept_key(&held, &path, store)?
         };
         // 6. The machine's name, which the cloud records the host by.
         if self.machine.is_empty() {
             return Err("the machine has no name to give the cloud, and nothing was sent".into());
         }
         let words = words()?;
-        for key in kept {
-            match cloud.attach(&words, self.address, self.code, &key, self.machine) {
-                Ok(attachment) => return self.keep(attachment, &key, &held, store),
-                Err(error) if not_this_key(&error) => {}
-                Err(error) => return Err(call_words(&error)),
-            }
-        }
-        let key = HostKey::make().map_err(|error| said(&error))?;
+        let key = match kept {
+            Some(key) => key,
+            None => HostKey::make().map_err(|error| said(&error))?,
+        };
         let attachment = cloud
             .attach(&words, self.address, self.code, &key, self.machine)
             .map_err(|error| call_words(&error))?;
@@ -570,32 +569,19 @@ fn held(accounts: &Path) -> Result<Vec<Held>, String> {
     Ok(held)
 }
 
-/// The key that `store` keeps for each account of the cloud at `origin`,
-/// in the order of the accounts. A file whose key the store gives back as
-/// none, or as another host's, has no key to try: the cloud takes a key
-/// made new for its account.
-fn kept_keys(held: &[Held], origin: &Origin, store: &dyn KeyStore) -> Result<Vec<HostKey>, String> {
-    let mut keys = vec![];
-    for held in held
-        .iter()
-        .filter(|held| held.attachment.cloud_origin == *origin)
-    {
-        match key_of(&held.path, &held.attachment, store) {
-            Ok(key) => keys.push(key),
-            Err(KeyError::NoneKept(_) | KeyError::AnotherHost { .. }) => {}
-            Err(error) => return Err(said(&error)),
-        }
+/// The key that `store` keeps for the account's `host.toml` at `path`,
+/// whatever cloud the file names. Where the host holds no file there, or
+/// the store gives back none or another host's key for it, there is no
+/// key to send: the cloud takes a key made new for the account.
+fn kept_key(held: &[Held], path: &Path, store: &dyn KeyStore) -> Result<Option<HostKey>, String> {
+    let Some(held) = held.iter().find(|held| held.path == path) else {
+        return Ok(None);
+    };
+    match key_of(&held.path, &held.attachment, store) {
+        Ok(key) => Ok(Some(key)),
+        Err(KeyError::NoneKept(_) | KeyError::AnotherHost { .. }) => Ok(None),
+        Err(error) => Err(said(&error)),
     }
-    Ok(keys)
-}
-
-/// Whether the cloud refused the key, and not the code: the code is for
-/// another account's key, or another key took it.
-fn not_this_key(error: &CallError) -> bool {
-    matches!(
-        error.failure(),
-        Some(Failure::Refused { refused, .. }) if NOT_THIS_KEY.contains(&refused.as_str())
-    )
 }
 
 /// The words of a call that failed, in flume's own words: what the cloud
@@ -1253,9 +1239,9 @@ pub(crate) mod tests {
 
     #[test]
     fn writes_a_second_account_beside_the_first() {
-        // "A host serves several accounts at once": the first account's
-        // key is tried, refused as another account's, and a key of the
-        // second account's own attaches it; the first stays as it was.
+        // host-attachment's "A second account": the code of an account the
+        // host holds no file of is sent once, with a key made new and never
+        // the first account's; the first stays as it was.
         let host = host("second");
         let store = Memory::default();
         let cloud = fake(ACCT_1);
@@ -1275,15 +1261,15 @@ pub(crate) mod tests {
         };
         assert_eq!(*file, host.file("acct-2").display().to_string());
         let calls = cloud.calls.borrow();
-        assert_eq!(calls.len(), 3, "{calls:?}");
-        assert_eq!(Some(calls[1].key.clone()), first_key);
-        assert_ne!(calls[2].key, calls[1].key);
+        assert_eq!(calls.len(), 2, "one call for each attach: {calls:?}");
+        assert_eq!(calls[1].code, code_of("acct-2"));
+        assert_ne!(Some(calls[1].key.clone()), first_key);
 
         assert_eq!(host.text("acct-1"), tooled);
         assert_eq!(store.kept_at(&host.file("acct-1")), first_key);
         assert_eq!(
             store.kept_at(&host.file("acct-2")),
-            Some(calls[2].key.clone())
+            Some(calls[1].key.clone())
         );
         let table: toml::Table = toml::from_str(&host.text("acct-2")).expect("host.toml reads");
         assert!(!table.contains_key("mill"), "{table}");
