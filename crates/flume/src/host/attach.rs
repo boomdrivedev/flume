@@ -1277,10 +1277,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn sends_no_key_of_another_cloud() {
-        // A key kept for an account of another cloud is not sent: that
-        // cloud does not hold it, and would take it as a host of its own.
-        let host = host("other-cloud");
+    fn sends_no_key_of_another_account() {
+        // host-attachment's "A key of another account": the key kept for
+        // `acct-9`, of another cloud, is not sent with a code of `acct-1`.
+        let host = host("other-account");
         let store = Memory::default();
         attach(
             "https://elsewhere.example",
@@ -1296,6 +1296,7 @@ pub(crate) mod tests {
         attached(&host.attach(&cloud, &store));
         let calls = cloud.calls.borrow();
         assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0].code, code_of("acct-1"));
         assert_ne!(calls[0].key, elsewhere);
     }
 
