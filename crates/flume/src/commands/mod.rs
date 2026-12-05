@@ -248,8 +248,13 @@ enum Command {
     /// over the host until stopped, settling the places where something
     /// is pending at once, at each change its subscription to the merge
     /// queue's resident hears, and every `--every` where it heard none.
-    /// `flume host attach` attaches the host to a cloud instead.
-    // The help cites nothing; the attach is a-host-has-no-runner's.
+    /// It holds a socket to the cloud of each account the host is attached
+    /// to, which carries the host's capacity; a host attached to no
+    /// account opens none. `flume host attach` attaches the host to a
+    /// cloud instead.
+    // The help cites nothing; the attach and the socket are
+    // a-host-has-no-runner's, the socket
+    // flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once's.
     #[command(args_conflicts_with_subcommands = true)]
     Host {
         /// The watch's bound, as `<n>`, `<n>s`, `<n>m` or `<n>h`: the
