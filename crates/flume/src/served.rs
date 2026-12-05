@@ -41,7 +41,9 @@
 //! no run of the lead (each-tool-keeps-its-own-store-for-each-drive,
 //! reads-go-through-the-resident). Or the client asks
 //! `{"ask":"commit","drive":<id>,"events":[...]}`, each event written whole
-//! as `{"name": "v1.<Name>", "args": {...}}`: flume host commits them
+//! as `{"name": "v<N>.<Name>", "args": {...}}`, an event of any version that
+//! flume's store's schema holds, version 2's `StageEnded` among them: flume
+//! host commits them
 //! through that drive's store in one batch and answers
 //! `{"committed": <n>}`, how many the store took, or `{"error": <words>}`
 //! where the store refuses them or is not open
@@ -1822,6 +1824,37 @@ mod tests {
                 .expect("an answer");
             assert!(refused["error"].is_string(), "{refused}");
             assert_eq!(store.commits().len(), 2, "the commits asked of the store");
+        });
+    }
+
+    /// command-line's "A failed run's end of version 2".
+    #[test]
+    fn a_commit_ask_takes_a_failed_end_of_version_two() {
+        kit::run(Setup::default(), |kit| async move {
+            let place = a_place(ONE, "update/one");
+            let (served, store) = over_a_store(&kit, std::slice::from_ref(&place));
+            let run = flume_seams::RunFacts {
+                run_id: "019ad4c8-2b3c-7d4e-8f5a-6b7c8d9e0f1a".into(),
+                run: 1,
+                started_at: "2026-12-05T09:20:00Z".into(),
+                ends: vec![],
+            };
+            let started = place.started_event("main.move#1/1", &run);
+            let failed = flume_seams::RunEndFacts {
+                end: 1,
+                outcome: "failed".into(),
+                ended_at: "2026-12-05T09:40:00Z".into(),
+            };
+            let ended = place.run_ended_event(&run, &failed);
+            assert_eq!(ended.name(), "v2.StageEnded");
+            for event in [started, ended] {
+                let ask = json!({"ask": "commit", "drive": "local", "events": [event]});
+                assert_eq!(answer(&served, &ask).await, Some(json!({ "committed": 1 })));
+            }
+            let held = store.place(ONE).expect("a read").expect("the place");
+            let runs = &held.stage("main.move#1/1").expect("the stage").runs;
+            assert_eq!(runs.len(), 1, "{held:?}");
+            assert_eq!(runs[0].ends, vec![failed]);
         });
     }
 
