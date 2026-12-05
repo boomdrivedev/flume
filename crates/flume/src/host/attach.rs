@@ -599,7 +599,8 @@ pub(crate) mod tests {
 
     const CLOUD: &str = "https://cloud.example/console/";
     const ORIGIN: &str = "https://cloud.example";
-    const CODE: &str = "ac-7f3a9c41d2e8b605";
+    /// An attach code of the cloud's form, for `acct-1`.
+    const CODE: &str = "bda1.acct-1.code-7f3a.c2VjcmV0";
     /// A host's id, as the cloud names a host.
     pub(crate) const HOST_ID: &str = "hst-0123456789abcdef0123456789abcdef";
 
@@ -747,6 +748,11 @@ pub(crate) mod tests {
         accounts: PathBuf,
     }
 
+    /// An attach code of the cloud's form, for the account `account`.
+    fn code_of(account: &str) -> String {
+        format!("bda1.{account}.code-7f3a.c2VjcmV0")
+    }
+
     fn host(test: &str) -> Host {
         let root = std::env::temp_dir().join(format!("flume-attach-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -758,14 +764,27 @@ pub(crate) mod tests {
     }
 
     impl Host {
+        /// An attach with the code of the account that `cloud` is told to
+        /// attach, `acct-1`'s where it refuses or reaches no cloud.
         fn attach(&self, cloud: &Fake, store: &Memory) -> Answer {
-            self.attach_as("studio", false, cloud, store)
+            let code = match cloud.told.get() {
+                Told::Attach(account) => code_of(account),
+                Told::Refuse(..) | Told::Unreached => CODE.to_string(),
+            };
+            self.attach_as(&code, "studio", false, cloud, store)
         }
 
-        fn attach_as(&self, machine: &str, new_key: bool, cloud: &Fake, store: &Memory) -> Answer {
+        fn attach_as(
+            &self,
+            code: &str,
+            machine: &str,
+            new_key: bool,
+            cloud: &Fake,
+            store: &Memory,
+        ) -> Answer {
             attach(
                 CLOUD,
-                CODE,
+                code,
                 new_key,
                 &self.accounts,
                 machine,
@@ -1082,7 +1101,7 @@ pub(crate) mod tests {
         let host = host("no-name");
         let cloud = fake(ACCT_1);
         let store = Memory::default();
-        let answer = host.attach_as("", false, &cloud, &store);
+        let answer = host.attach_as(CODE, "", false, &cloud, &store);
         assert!(
             refusal(&answer).contains("the machine has no name"),
             "{answer:?}"
@@ -1175,7 +1194,7 @@ pub(crate) mod tests {
         let store = Memory::default();
         attach(
             "https://elsewhere.example",
-            CODE,
+            &code_of("acct-9"),
             false,
             &host.accounts,
             "studio",
@@ -1229,7 +1248,7 @@ pub(crate) mod tests {
         let first = fake(ACCT_1);
         let once = host.attach(&first, &store);
         let again = fake(ACCT_1);
-        let twice = host.attach_as("studio", true, &again, &store);
+        let twice = host.attach_as(CODE, "studio", true, &again, &store);
         assert_eq!(again.calls.borrow().len(), 1);
         assert_ne!(first.calls.borrow()[0].key, again.calls.borrow()[0].key);
         assert_ne!(attached(&once).0, attached(&twice).0);
@@ -1247,7 +1266,7 @@ pub(crate) mod tests {
         host.attach(&fake(ACCT_1), &store);
         let key = store.kept_at(&host.file("acct-1"));
         let text = host.text("acct-1");
-        let answer = host.attach_as("studio", true, &fake(LAPSED), &store);
+        let answer = host.attach_as(CODE, "studio", true, &fake(LAPSED), &store);
         assert!(refusal(&answer).contains("lapsed"), "{answer:?}");
         assert_eq!(store.kept_at(&host.file("acct-1")), key);
         assert_eq!(store.kept().len(), 1);
@@ -1349,7 +1368,7 @@ pub(crate) mod tests {
             std::fs::remove_file(&file).expect("the file goes");
             std::fs::create_dir(&file).expect("a folder in its place");
         }));
-        let answer = host.attach_as("studio", true, &cloud, &store);
+        let answer = host.attach_as(CODE, "studio", true, &cloud, &store);
         assert!(refusal(&answer).contains("was not written"), "{answer:?}");
         assert_eq!(store.kept_at(&host.file("acct-1")), key);
     }
@@ -1358,7 +1377,7 @@ pub(crate) mod tests {
 
     #[test]
     fn answers_with_no_part_of_the_code() {
-        let secret = &CODE[3..];
+        let secret = CODE.rsplit('.').next().expect("the code's secret");
         let mut answers = vec![attach_told("code-attached", ACCT_1).1];
         for (test, told) in [("code-lapsed", LAPSED), ("code-unreached", Told::Unreached)] {
             answers.push(attach_told(test, told).1);
