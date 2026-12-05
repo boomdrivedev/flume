@@ -1,10 +1,10 @@
 # Verify
 
-The verify stage of `a-connected-host-keeps-its-drives-and-reports-their-repositories`, on `change/a-connected-host-keeps-its-drives-and-reports-their-repositories` at `8dd9db752`, cut from `bolt/a-connected-host-reports-its-drives-repositories`. The whole checks pass, OpenSpec reads every task done and the change valid, and every scenario of the change's specs has a test that passes. The work falls short in one place: flume host's own write of an account's `host.toml` opens that account's socket again after a later refusal, which design 4 says it never does and which breaks the existing requirement "A refusal stops the account's socket until its host.toml is written again". So the change is not archived, and it goes back to its code stage.
+The verify stage of `a-connected-host-keeps-its-drives-and-reports-their-repositories`, on `change/a-connected-host-keeps-its-drives-and-reports-their-repositories` at `374457e28`, cut from `bolt/a-connected-host-reports-its-drives-repositories` at `6cf1ed535`. The whole checks pass, OpenSpec reads every task done and the change valid, and every requirement and scenario of the change's specs has a test that passes. The work holds, so the change is archived.
 
 ## The whole checks
 
-`sluice exec bolt/a-connected-host-reports-its-drives-repositories`, run once: **passed**, exit 0. It ran the checks that the worktree's changes since `6cf1ed5` affect, 6 tasks, and recorded their results under their keys for `8dd9db7`:
+`sluice exec bolt/a-connected-host-reports-its-drives-repositories`, run once: **passed**, exit 0. It ran the checks that the change's commits affect, 6 tasks, and recorded their results under their keys for `374457e`:
 
 | task | outcome |
 |---|---|
@@ -15,7 +15,7 @@ The verify stage of `a-connected-host-keeps-its-drives-and-reports-their-reposit
 
 ## OpenSpec
 
-- `openspec instructions apply --change a-connected-host-keeps-its-drives-and-reports-their-repositories --json`: `state` is `all_done`. All 20 tasks are done.
+- `openspec instructions apply --change a-connected-host-keeps-its-drives-and-reports-their-repositories --json`: `state` is `all_done`. All 21 tasks are done.
 - `openspec validate a-connected-host-keeps-its-drives-and-reports-their-repositories --strict`: `Change 'a-connected-host-keeps-its-drives-and-reports-their-repositories' is valid`.
 
 ## The tasks' tests
@@ -24,7 +24,7 @@ The gate runs no test, so the stage ran the tests that the tasks name once, each
 
 - `cargo test -p flume-host-socket`: `tests/check.rs` 1 of 1, `tests/examples.rs` 6 of 6, `tests/generated.rs` 1 of 1, `tests/schema.rs` 2 of 2.
 - `cargo test -p flume --lib -- host::repositories served::tests::a_repositories`: 5 of 5.
-- `cargo test -p flume --test socket`: 28 of 28.
+- `cargo test -p flume --test socket`: 29 of 29.
 
 `Cargo.lock` is unchanged from the base, so it gains no second copy of `jsonschema` (task 1.7).
 
@@ -62,6 +62,8 @@ The gate runs no test, so the stage ran the tests that the tasks name once, each
 | A message of version 2 goes only where the cloud spoke version 2 | A cloud of version 1 | `a_cloud_of_version_one_reads_no_frame_of_version_two` |
 | A frame of the cloud's that flume host does not take is left unread | Frames left unread, then one read | `a_frame_flume_host_does_not_take_is_left_unread` |
 
+The existing requirement "A refusal stops the account's socket until its host.toml is written again" holds with the drives kept: flume host's own write of `host.toml` (design 4, task 3.4) starts no socket again. In `crates/flume/src/host/socket.rs`, each socket keeps the modification time its write left in a `Written` record that it shares with `carry`. `carry` reads which sockets ended before it reads the files' times, and starts a socket that a refusal stopped only where the file's time differs from that record. `flume_hosts_own_write_of_host_toml_opens_no_refused_socket_again`, over `carry`, holds the scenarios "A frame refused" and "A replaced socket" where the stand-in first sends a `v2.Drives` that changes the file: after the close with `1008` or `1000`, one line each, and through settles over 10 minutes no other open. `a_written_host_toml_opens_a_stopped_socket_again` holds "The host.toml written again", and `a_refusal_stops_the_accounts_socket` and `a_replaced_socket_is_not_opened_again` hold the refusals with no `v2.Drives`.
+
 ### host-socket-schema
 
 | requirement | scenario | held by |
@@ -77,15 +79,3 @@ The gate runs no test, so the stage ran the tests that the tasks name once, each
 | | Each example of version 2 | `each_example_reads_through_its_type_and_its_schema` |
 
 The operator's page, `site/src/content/docs/reference/commands.md`, says each of task 5.1's five points and names no cloud's product.
-
-## Where the work falls short
-
-flume host's own write of an account's `host.toml` opens that account's socket again after a later refusal.
-
-- `carry` (`crates/flume/src/host/socket.rs`) starts a held socket again where `holding.socket.is_finished() && holding.written != at`. It sets `holding.written`, the file's modification time, only when it spawns the socket.
-- A running socket now writes the same file at a `v2.Drives` whose drives differ (`keep_drives` through `write_attachment`). That moves the file's modification time while `holding.written` keeps the time of the spawn.
-- So when the cloud later stops that socket with a refusal (`1008`, or `1000` for a replaced connection), the next run of `carry` finds the socket finished and the times different, and opens the account's socket again. Nothing wrote the file after the refusal.
-
-This breaks the requirement "A refusal stops the account's socket until its host.toml is written again" of `openspec/specs/host-socket/spec.md`: in its scenario "A frame refused", a stand-in that first sends a `v2.Drives` naming a drive the file does not name, and then closes with `1008`, takes a second open at the next settle. In its scenario "A replaced socket", the same sequence ending in the close with `1000` opens the replaced socket again. It also contradicts design 4, "The write moves the file's modification time, which `carry` reads only for a socket that a refusal stopped, so the write starts no socket again", and `carry`'s doc, "a running socket's own write of its drives starts nothing". No test covers the sequence: `a_refusal_stops_the_accounts_socket` and `a_replaced_socket_is_not_opened_again` send no `v2.Drives` before the refusal.
-
-The code stage's work: make flume host's own write of `host.toml` start no socket again. For example, `carry` can take the file's time as the socket's own while the socket runs, or the socket can give `carry` the time of its own write. Add a test in `tests/socket.rs` where the stand-in sends a `v2.Drives` that changes the file, then refuses, and no other open of the account is tried over 10 minutes.
