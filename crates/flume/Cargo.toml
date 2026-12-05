@@ -48,6 +48,33 @@ flume-events = { path = "../flume-events" }
 # the host's capacity on each attachment's socket
 # (flume-hosts-socket-schema-is-a-crate-of-its-own).
 flume-host-socket = { path = "../flume-host-socket" }
+# The WebSocket client of flume host's socket to the cloud of each
+# attachment, at the version the build already holds for LiveStore's
+# sync, so one client is in the build; no socket is written by hand. It
+# opens `wss` over rustls with webpki's roots.
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+# The TLS of that socket, with ring's provider, which each connect is
+# given in a configuration of its own, so flume sets no default of the
+# process; at the version tokio-tungstenite takes.
+rustls = { version = "0.23", default-features = false, features = [
+  "ring",
+  "std",
+] }
+# The roots that configuration trusts, at the version tokio-tungstenite
+# takes.
+webpki-roots = "0.26"
+# The pauses of a socket that drops, or an open that does not reach the
+# cloud, before it is tried again: an exponential backoff with jitter, the
+# crate the merge queue takes for its retries; `std` for a random seed of
+# its jitter on each host
+# (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff).
+backon = { version = "1.6", default-features = false, features = [
+  "std",
+  "tokio-sleep",
+] }
+# The id of each capacity the socket sends, a random UUID of version 4,
+# and of each message the cloud proof's calls send (tests/cloud.rs).
+uuid = { version = "1", features = ["v4"] }
 # LiveStore's Rust client, the drive store's one profile: its store, the
 # leader that keeps a store's events in a folder, and the schema its
 # tables and materializers are built with
@@ -96,10 +123,11 @@ nix = { version = "0.31", features = ["fs"] }
 # member's own routes, made as the attachment crate's own proof makes them
 # (tests/cloud.rs).
 ureq = { version = "3.5.2", default-features = false }
-# A message's id for each of those calls.
-uuid = { version = "1", features = ["v4"] }
 # The time the cloud proof asks a sync token at.
 time.workspace = true
+# Holds each frame of the host's socket to its message's JSON Schema in
+# version 1, with the version's files alone (tests/socket.rs).
+jsonschema.workspace = true
 # weir-resident's kit, which runs a unit on a resident's runtime with a
 # state folder and tasks of its own, and serves flume host for the
 # binary's tests (weir-residents-kit-makes-a-unit-test-the-easy-test).

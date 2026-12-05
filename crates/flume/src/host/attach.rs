@@ -454,7 +454,7 @@ pub fn attached_drives(accounts: &Path) -> Vec<String> {
 /// The path of each account's `host.toml` under `accounts` that stands,
 /// in the order of the accounts' ids; none where the folder does not
 /// exist, or the words saying why it cannot be read.
-fn account_files(accounts: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
+pub(crate) fn account_files(accounts: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
     let entries = match std::fs::read_dir(accounts) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
