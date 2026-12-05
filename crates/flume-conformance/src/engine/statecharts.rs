@@ -13,9 +13,19 @@ use std::collections::BTreeMap;
 pub fn scenarios() -> Vec<Scenario<()>> {
     vec![
         Scenario {
-            name: "statechart: a statechart kind launched makes its place, holding its statechart, the stage template and its first state",
-            cites: &["2", "21", "175", "176"],
+            name: "statechart: a statechart kind launched makes its place, holding its statechart, the text of both templates flume binds and its first state",
+            cites: &["2", "21", "175", "176", "223"],
             run: a_statechart_kind_launched,
+        },
+        Scenario {
+            name: "statechart: a kind running one state by the stage template and another by the command template refuses neither template at its launch",
+            cites: &["4", "175", "223"],
+            run: both_templates_taken,
+        },
+        Scenario {
+            name: "statechart: a place held before flume bound `command`, holding the stage template's text alone, reads its statechart back with the stage template and its stage runs as before",
+            cites: &["21", "176"],
+            run: a_place_held_with_the_stage_template_alone,
         },
         Scenario {
             name: "statechart: a place settled twice with nothing changed ticks once to start its stage's session, then fires nothing and performs no effect",
@@ -231,8 +241,13 @@ fn a_statechart_kind_launched(_: &()) -> Outcome {
     let chart = held.chart.ok_or("the place holds no statechart")?;
     ensure_eq!(
         chart.template.as_str(),
-        flume_core::atoms::STAGE_TEMPLATE,
-        "the stage template held"
+        flume_core::atoms::TEMPLATES,
+        "the text of both templates held"
+    );
+    ensure!(
+        chart.template.contains("[kinds.stage]") && chart.template.contains("[kinds.command]"),
+        "the templates held lack one: {}",
+        chart.template
     );
     ensure_eq!(
         chart.state.regions.get("main").map(String::as_str),
@@ -267,6 +282,87 @@ fn a_statechart_kind_launched(_: &()) -> Outcome {
         "the identity's stage"
     );
     ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    Ok(())
+}
+
+fn both_templates_taken(_: &()) -> Outcome {
+    use super::command_stages::{update, update_launch, PARAMS};
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![update()]);
+    launched(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    let held = world
+        .held(&World::id("update", "a"))
+        .ok_or("the place holds no state")?;
+    ensure!(
+        held.failures
+            .iter()
+            .all(|failure| !failure.contains("template")),
+        "a template was refused: {:?}",
+        held.failures
+    );
+    ensure_eq!(
+        at(&world, &World::id("update", "a"), "main"),
+        Some("move".to_string()),
+        "the region's state"
+    );
+    // A template other than the two is still refused, naming both.
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![one(&one_stage(false, "session", ON_PASSED), listed(1))],
+    );
+    let reason = refused(&world.engine.launch(&launch("one", "a", Some("the work"))))?;
+    ensure!(
+        reason.contains("`stage`") && reason.contains("`command`"),
+        "the refusal names not both templates: {reason}"
+    );
+    Ok(())
+}
+
+fn a_place_held_with_the_stage_template_alone(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![one(&one_stage(false, "stage", ON_PASSED), listed(1))],
+    );
+    launched(&world.engine.launch(&launch("one", "a", Some("the work"))))?;
+    let id = World::id("one", "a");
+    // Its held state as flume wrote it before it bound `command`.
+    let mut before = world.held(&id).ok_or("the place holds no state")?;
+    if let Some(chart) = before.chart.as_mut() {
+        chart.template = flume_core::atoms::STAGE_TEMPLATE.to_string();
+    }
+    world.store.put(&id, before);
+    world.settle(&id);
+    ensure_eq!(
+        session(&world, &id, "main.work#1/1").map(|(state, _)| state),
+        Some(StageState::Begun),
+        "the session"
+    );
+    world.commit("one/a", &["work.rs"]);
+    world.settle(&id);
+    ensure_eq!(
+        at(&world, &id, "main.work.run"),
+        Some("passed".to_string()),
+        "the stage's template region once it delivered"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        at(&world, &id, "main"),
+        Some("done".to_string()),
+        "the kind's region at the next settle"
+    );
+    let held = world.held(&id).ok_or("the place holds no state")?;
+    ensure!(
+        held.failures.is_empty(),
+        "the place recorded failures: {:?}",
+        held.failures
+    );
+    ensure_eq!(
+        held.chart.map(|chart| chart.template),
+        Some(flume_core::atoms::STAGE_TEMPLATE.to_string()),
+        "the templates' text it holds"
+    );
     Ok(())
 }
 
@@ -641,7 +737,7 @@ pub fn regions(world: &World, id: &PlaceId) -> BTreeMap<String, String> {
 }
 
 /// The state the region at `path` holds, or none.
-fn at(world: &World, id: &PlaceId, path: &str) -> Option<String> {
+pub fn at(world: &World, id: &PlaceId, path: &str) -> Option<String> {
     regions(world, id).get(path).cloned()
 }
 

@@ -54,7 +54,7 @@
   - The weir kinds profile and the fake kinds read every statechart kind of the templates' text into `Charts.templates`, by its name.
 
   The profile test `a_held_statechart_reads_back_the_same` holds `kinds-profile`'s "Read back twice" and "The stage template's text alone". Check: `devenv shell -- cargo test -p flume --test profiles a_held_statechart_reads_back_the_same`.
-- [ ] 5.2 The new file `crates/flume-conformance/src/engine/command_stages.rs`, named in `engine/mod.rs`'s scenarios, holds update@1. update@1 is a kind whose `main.move` runs `bin/move --level {{params}}` by `command`, takes `{ final = "passed" }` to `passed` and `{ final = "failed" }` to `main.fix`, and whose `main.fix` is a stage of one agent delivering commits. The file's scenarios cite 223, 224 and S130 where they build them. The statechart scenarios gain these:
+- [x] 5.2 The new file `crates/flume-conformance/src/engine/command_stages.rs`, named in `engine/mod.rs`'s scenarios, holds update@1. update@1 is a kind whose `main.move` runs `bin/move --level {{params}}` by `command`, takes `{ final = "passed" }` to `passed` and `{ final = "failed" }` to `main.fix`, and whose `main.fix` is a stage of one agent delivering commits. The file's scenarios cite 223, 224 and S130 where they build them. The statechart scenarios gain these:
   - "Both templates taken";
   - "A statechart kind launched", whose held state holds both templates;
   - "A place held with the stage template alone".
