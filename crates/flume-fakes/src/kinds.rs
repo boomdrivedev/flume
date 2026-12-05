@@ -606,8 +606,6 @@ fn read(kinds: Vec<Kind>) -> KindsRead {
     }
 }
 
-/// The one statechart kind `text` declares, read through weir-kinds; or why
-/// it gives none (21, 85).
 /// Every statechart kind of `text`, the templates flume binds, by its
 /// name; refused where the text cannot be read, holds a kind that is no
 /// statechart kind, or holds none (175, 223).
@@ -628,6 +626,8 @@ fn every_statechart(
         .collect())
 }
 
+/// The one statechart kind `text` declares, read through weir-kinds; or why
+/// it gives none (21, 85).
 fn one_statechart(text: &str) -> Result<weir_kinds::weir_engine::Statechart, String> {
     let declaration = weir_kinds::read_kinds(text).map_err(|refusal| {
         let problems: Vec<String> = refusal.problems.iter().map(ToString::to_string).collect();

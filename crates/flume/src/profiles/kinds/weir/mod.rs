@@ -30,10 +30,18 @@
 //! statechart: its title, its table spelled again as a declaration of it
 //! alone, and each state's stage parameters by the state's path, a
 //! state's `prompt` in its `params` read beside the declaration as a
-//! simple stage's prompt is; every other key of `params` is the
-//! template's, and ignored (21, 23, 84, 175, C.2; weir 94). A held
-//! statechart kind's text and the stage template's are read back by
-//! weir-kinds into the engine's types at each settle (85, 176).
+//! simple stage's prompt is. `command` beside `prompt` is the other key of
+//! `params` that weir does not name and the profile reads: a command
+//! stage's program and its arguments as a list of words, its program
+//! found beside the declaration as a prompt's path is, as the
+//! repository's path in a repository's declaration and as the host's
+//! absolute path beside a launch's file or in a package, and a word with
+//! no `/` a program found by its name; every other key of `params` is the
+//! template's, and ignored (21, 23, 84, 175, 223, C.2; weir 94). A held
+//! statechart kind's text and the text of the templates flume binds are
+//! read back by weir-kinds into the engine's types at each settle, each
+//! statechart kind of the templates' text a template by its name (85,
+//! 176).
 //!
 //! flume's own kinds are packages, each read through weir-kinds' package
 //! reader at its identity, `flume/<name>@<version>`, with its content's
@@ -84,9 +92,10 @@
 use crate::git::{tree_path, Git, REMOTE};
 use crate::own::{self, Reader};
 use flume_seams::{
-    Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, Deliverable, HeldFrom,
-    Join, Kind, KindIdentity, KindNamed, KindSettings, KindStatechart, Kinds, KindsRead, LockEntry,
-    LockRead, PackageRead, Packaged, Revision, Settings, SourceRead, Stage,
+    Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, CommandProgram,
+    Deliverable, HeldFrom, Join, Kind, KindIdentity, KindNamed, KindSettings, KindStatechart,
+    Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged, Revision, Settings, SourceRead,
+    Stage, StageCommand,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -823,12 +832,10 @@ fn read(text: &str, whose: Whose, beside: Reader) -> KindsRead {
         .collect();
     if !declaration.statecharts.is_empty() {
         let tables = weir_kinds::toml::from_str::<Table>(text).unwrap_or_default();
-        kinds.extend(
-            declaration
-                .statecharts
-                .values()
-                .map(|kind| map_statechart(kind, &tables, beside, &mut problems)),
-        );
+        kinds.extend(declaration.statecharts.values().map(|kind| {
+            let tree = whose == Whose::Repository;
+            map_statechart(kind, &tables, beside, tree, &mut problems)
+        }));
         kinds.sort_by(|a, b| a.name.cmp(&b.name));
     }
     let settings = declaration
@@ -920,7 +927,7 @@ fn map_package_kind(
                 .ok()
                 .and_then(|(_, text)| weir_kinds::toml::from_str::<Table>(&text).ok())
                 .unwrap_or_default();
-            map_statechart(kind, &tables, beside, problems)
+            map_statechart(kind, &tables, beside, false, problems)
         }
     }
 }
@@ -986,6 +993,7 @@ fn map_statechart(
     kind: &weir_kinds::StatechartKind,
     tables: &Table,
     beside: Reader,
+    tree: bool,
     problems: &mut Vec<String>,
 ) -> Kind {
     let name = kind.name();
@@ -1015,7 +1023,7 @@ fn map_statechart(
         .map(|(path, params)| {
             let at = state_at(&at, path);
             let state = state_of(&kind.statechart, path);
-            let stage = map_chart_stage(params, state, &at, beside, problems);
+            let stage = map_chart_stage(params, state, &at, beside, tree, problems);
             (path.clone(), stage)
         })
         .collect();
@@ -1043,9 +1051,6 @@ fn map_statechart(
     }
 }
 
-/// The one statechart kind `text` declares, read by weir-kinds; or why it
-/// gives none: refused by weir, or declaring other than one statechart
-/// kind (21, 85).
 /// Every statechart kind of `text`, the templates flume binds, by its
 /// name; refused where the text cannot be read, holds a kind that is no
 /// statechart kind, or holds none (175, 223).
@@ -1066,6 +1071,9 @@ fn every_statechart(
         .collect())
 }
 
+/// The one statechart kind `text` declares, read by weir-kinds; or why it
+/// gives none: refused by weir, or declaring other than one statechart
+/// kind (21, 85).
 fn one_statechart(text: &str) -> Result<weir_kinds::weir_engine::Statechart, String> {
     let declaration = weir_kinds::read_kinds(text)
         .map_err(|refusal| format!("could not be read: {}", refused(&refusal)))?;
@@ -1111,13 +1119,16 @@ fn state_of<'a>(
     found
 }
 
-/// A state's stage parameters at `at`, its `prompt` read from the state's
-/// own `params` by `beside` (23, 175, C.2).
+/// A state's stage parameters at `at`, its `prompt` and its `command` read
+/// from the state's own `params` by `beside`, a command's program found
+/// in the repository's tree where `tree` says the declaration is a
+/// repository's (23, 175, 223, C.2).
 fn map_chart_stage(
     params: &weir_kinds::Params,
     state: Option<&weir_kinds::weir_engine::State>,
     at: &str,
     beside: Reader,
+    tree: bool,
     problems: &mut Vec<String>,
 ) -> ChartStage {
     let agents = match &params.agents {
@@ -1171,8 +1182,20 @@ fn map_chart_stage(
             None
         }
     };
+    let command = state
+        .and_then(|state| state.params.as_ref())
+        .and_then(|params| params.get("command"))
+        .and_then(|command| {
+            map_command(
+                command,
+                &format!("{at}.params.command"),
+                beside,
+                tree,
+                problems,
+            )
+        });
     ChartStage {
-        command: None,
+        command,
         agents,
         join,
         deliverables: params
@@ -1185,6 +1208,71 @@ fn map_chart_stage(
         on_fail: params.on_fail.clone(),
         send_back_limit,
     }
+}
+
+/// A command stage's `command` at `at`, read raw as weir names it not: a
+/// list of words, the first its program. A program word that holds `/` is
+/// found beside the declaration as a prompt's path is, by `beside`: in the
+/// repository's tree at the base's revision, given by its path from the
+/// repository's root, where `tree` says so, and otherwise beside a
+/// launch's file or in a package, given by its absolute path on the host;
+/// one that is absolute or goes through `..` is given as written, for the
+/// launch to refuse by name. A word with no `/` is a program the host
+/// user's login environment finds by its name. The arguments are kept as
+/// written, their parts unfilled. A command that is no list of words, or
+/// whose program file is absent, is a problem naming `at` (223; core.4).
+fn map_command(
+    command: &Value,
+    at: &str,
+    beside: Reader,
+    tree: bool,
+    problems: &mut Vec<String>,
+) -> Option<StageCommand> {
+    let words: Option<Vec<&str>> = command
+        .as_array()
+        .map(|words| words.iter().map(Value::as_str).collect())
+        .unwrap_or_default();
+    let Some(words) = words else {
+        problems.push(format!(
+            "{at}: must be a list of words, the program and then its arguments"
+        ));
+        return None;
+    };
+    let Some((program, arguments)) = words.split_first() else {
+        return Some(StageCommand {
+            program: CommandProgram::Named(String::new()),
+            arguments: vec![],
+        });
+    };
+    let arguments: Vec<String> = arguments.iter().map(|word| word.to_string()).collect();
+    let written = Path::new(program);
+    let program = if !program.contains('/') {
+        CommandProgram::Named(program.to_string())
+    } else if written.is_absolute()
+        || written
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        if tree {
+            CommandProgram::Repository(program.to_string())
+        } else {
+            CommandProgram::Host(program.to_string())
+        }
+    } else {
+        match beside(program) {
+            Ok((found, _)) if tree => CommandProgram::Repository(found),
+            Ok((found, _)) => CommandProgram::Host(
+                std::path::absolute(&found)
+                    .map(|path| path.display().to_string())
+                    .unwrap_or(found),
+            ),
+            Err(reason) => {
+                problems.push(format!("{at}: its program {reason}"));
+                return None;
+            }
+        }
+    };
+    Some(StageCommand { program, arguments })
 }
 
 fn map_stage(
