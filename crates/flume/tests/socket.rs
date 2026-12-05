@@ -1066,8 +1066,10 @@ async fn pass(span: Duration) {
 
 /// A cloud that falls silent, reading nothing and answering no ping, has
 /// its socket dropped within 60 seconds of its last answer, and the socket
-/// is opened again (flume-host-keeps-its-socket-alive-with-websocket-pings;
-/// the spec's scenario "A cloud that falls silent").
+/// is opened again, said in one line when it drops and one when it opens
+/// again (flume-host-keeps-its-socket-alive-with-websocket-pings,
+/// a-tool-says-one-line-when-the-cloud-goes-and-one-when-it-returns; the
+/// spec's scenario "A cloud that falls silent").
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_silent_cloud_drops_the_socket() {
     let cloud = StandIn::start().await;
@@ -1084,11 +1086,6 @@ async fn a_silent_cloud_drops_the_socket() {
         host.keys.reads_of(&path).get(1).copied()
     })
     .await;
-    let said = host.said_of("acct-1");
-    assert!(
-        said.len() == 1 && said[0].contains("no frame within 30 seconds of a ping"),
-        "{said:?}"
-    );
     // Dropped at most 60 seconds after its last answer, then a pause of
     // less than 2 seconds before the next open.
     assert!(
@@ -1100,6 +1097,19 @@ async fn a_silent_cloud_drops_the_socket() {
         (cloud.connections() >= 2).then_some(())
     })
     .await;
+    // The line of the return is said once the upgrade is answered, which
+    // the read of the key comes before.
+    let said = until("the line of the return", Duration::from_secs(5), || {
+        let said = host.said_of("acct-1");
+        (said.len() >= 2).then_some(said)
+    })
+    .await;
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(
+        said[0].contains("dropped: the cloud gave no frame within 30 seconds of a ping"),
+        "{said:?}"
+    );
+    assert!(said[1].contains("opened again"), "{said:?}");
     host.stop().await;
 }
 
