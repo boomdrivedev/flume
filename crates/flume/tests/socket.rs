@@ -2327,3 +2327,32 @@ async fn a_drives_repositories_go_only_to_its_account() {
     );
     host.stop().await;
 }
+
+/// The repositories a client gave before flume host stopped go on the
+/// first connection after it starts again, from the holder its resident
+/// makes over its state folder at its start
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages; the
+/// spec's scenario "A restart").
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
+    let world = Arc::new(a_host_and_its_streams());
+    let cloud = StandIn::start().await;
+    let mut host = ScratchHost::new("restart");
+    let a = [("drv-a", Some("atlas"))];
+    host.attach_with("acct-1", &cloud.origin(), &a, toml::Table::new());
+    host.give(&[("drv-a", &["boomdrivedev/flume"])]);
+    // flume host stops, and starts again: its holder made again over its
+    // state folder, as its resident makes it at its start.
+    let (again, unread) = Repositories::over(&host.root.join("state"));
+    assert_eq!(unread, None);
+    host.repositories = Arc::new(again);
+    cloud.greet(vec![drives_frame(&a)]);
+    let (_changed, _carried) = host.carry(&world);
+    let texts = until("the repositories", Duration::from_secs(5), || {
+        let texts = cloud.texts_of(0);
+        (texts.len() >= 2).then_some(texts)
+    })
+    .await;
+    assert_eq!(reported(&texts), [report("drv-a", &["boomdrivedev/flume"])]);
+    host.stop().await;
+}

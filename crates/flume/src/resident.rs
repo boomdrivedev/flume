@@ -1058,7 +1058,14 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
 /// host is attached to ([`crate::host::socket::carry`]), each run as a
 /// task of `tasks`
 /// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once,
-/// a-host-has-no-runner). `lines` writes each line whole: each task's
+/// a-host-has-no-runner). The repositories a client gave each drive are
+/// read from `repositories.json` in `state` at its start, a file that does
+/// not read said in one line, and the one holder of them is handed to the
+/// socket's server, which takes the asks that change them, and to each
+/// socket to the cloud, which sends them
+/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive,
+/// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+/// `lines` writes each line whole: each task's
 /// words follow `flume host:` ([`subject`]), and each line about the cloud
 /// starts with its time. The words that kept it from serving: the store
 /// of `local` that does not open refuses flume host's start, and the
