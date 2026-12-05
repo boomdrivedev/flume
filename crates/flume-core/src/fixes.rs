@@ -587,7 +587,7 @@ mod tests {
         // merge queue's words whole (112, 212).
         let verdict = Verdict::Conflict {
             files: vec!["README.md".into()],
-            words: "[sluice] #4 conflicts on train/spring in README.md.\n\nThe files contested: README.md.\nThe base's revision the merge queue took: c0ffee.".into(),
+            words: "[queue] #4 conflicts on train/spring in README.md.\n\nThe files contested: README.md.\nThe base's revision the merge queue took: c0ffee.".into(),
         };
         let found = Found::take(&spring(), 1, "4", &verdict, Some(&Revision::new("c0ffee")))
             .expect("a conflicting take's fix");
@@ -621,12 +621,12 @@ mod tests {
         // the checks that failed when the merge queue took main in, over
         // the merge queue's words naming the check (112, 212).
         let verdict = Verdict::Failed {
-            words: "[sluice] #5 failed on train/spring: test.".into(),
+            words: "[queue] #5 failed on train/spring: test.".into(),
         };
         let found = Found::take(&spring(), 2, "5", &verdict, None).expect("a failed take's fix");
         assert_eq!(
             found.brief,
-            "Merge main into train/spring and make it pass the checks that failed when the merge queue took main in.\n\n[sluice] #5 failed on train/spring: test."
+            "Merge main into train/spring and make it pass the checks that failed when the merge queue took main in.\n\n[queue] #5 failed on train/spring: test."
         );
         let at = Found::take(&spring(), 2, "5", &verdict, Some(&Revision::new("d00d")))
             .expect("a failed take's fix");
@@ -645,7 +645,7 @@ mod tests {
         assert_eq!(cause_words(&found.cause), "a failed take");
         assert_eq!(
             found.said,
-            "take 2 of main failed: [sluice] #5 failed on train/spring: test."
+            "take 2 of main failed: [queue] #5 failed on train/spring: test."
         );
         assert!(Found::take(&spring(), 2, "6", &Verdict::Withdrawn, None).is_none());
     }
