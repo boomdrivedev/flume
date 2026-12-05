@@ -152,7 +152,173 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["223", "27"],
             run: the_runs_words,
         },
+        Scenario {
+            name: "command stages: a move launched on a host whose bound of one another place's working agent spends starts its run at that launch, taking no account, sending no prompt and opening no agent, and the host counts one agent running",
+            cites: &["70", "223"],
+            run: a_host_whose_bound_is_spent,
+        },
+        Scenario {
+            name: "command stages: the move's session holds start 1, marked a command's with no account and a record naming its program, its StageStarted committed before the terminal runs it",
+            cites: &["30", "33", "102", "223"],
+            run: the_runs_start,
+        },
+        Scenario {
+            name: "command stages: the terminal logs one run and no open, the run's command `/bin/sh` and its script, which holds flume's launcher, the program's path and the place's `params`, each quoted whole, written as the command's one file",
+            cites: &["94", "196", "223"],
+            run: one_run_no_agent,
+        },
     ]
+}
+
+/// The status of the host's agents.
+fn host_status(world: &World) -> Result<flume_core::HostStatus, String> {
+    match world.engine.status(None) {
+        flume_core::Answer::Status { host, .. } => Ok(host),
+        other => Err(format!("status answered {other:?}")),
+    }
+}
+
+fn a_host_whose_bound_is_spent(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_bound(Some(1));
+    launched(&world.engine.launch(&launch("fix", "one", Some("the work"))))?;
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    let id = launched_update(&world, "a")?;
+    let run = the_move(&world, "a", 1)?;
+    let start = run.start.ok_or("the move did not start")?;
+    ensure!(start.live && start.command, "the move's start: {start:?}");
+    ensure_eq!(start.account, None, "the run's account");
+    ensure!(
+        start.prompt.text.is_empty(),
+        "the run was given a prompt: {}",
+        start.prompt.text
+    );
+    ensure_eq!(world.terminal.log.count("open"), 1, "agents opened");
+    ensure_eq!(world.terminal.log.count("run"), 1, "commands run");
+    ensure_eq!(
+        world.terminal.ran(&start.identity).is_some(),
+        true,
+        "the terminal ran the move"
+    );
+    ensure!(
+        world
+            .agent
+            .log
+            .calls()
+            .iter()
+            .all(|call| !call.contains("main.move")),
+        "the agent seam was asked of the run: {:?}",
+        world.agent.log.calls()
+    );
+    let host = host_status(&world)?;
+    ensure_eq!(host.running, 1, "agents running");
+    ensure!(host.queue.is_empty(), "the host's queue: {:?}", host.queue);
+    world.settle(&id);
+    ensure_eq!(
+        host_status(&world)?.running,
+        1,
+        "agents running after a settle"
+    );
+    Ok(())
+}
+
+fn the_runs_start(_: &()) -> Outcome {
+    let world = World::new();
+    world.kinds.set_kinds(REPOSITORY, vec![update()]);
+    let drive = world.drive.clone();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let at_run = seen.clone();
+    world.terminal.before_next_open(move || {
+        let started = drive
+            .events()
+            .iter()
+            .filter(|event| event.name() == "v1.StageStarted")
+            .count();
+        *at_run.lock().expect("the count") = Some(started);
+    });
+    launched(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    let run = the_move(&world, "a", 1)?;
+    let start = run.start.ok_or("the move did not start")?;
+    ensure_eq!(start.n, 1, "the start's number");
+    ensure!(start.command, "the start is not marked a command's");
+    ensure_eq!(start.account, None, "the run's account");
+    ensure_eq!(
+        start.identity,
+        World::identity("update", "a", "main.move#1/1", 1),
+        "the run's identity"
+    );
+    ensure_eq!(
+        start.start_record.program,
+        format!("{}/{MOVE}", World::id("update", "a").0),
+        "the program its record names"
+    );
+    ensure_eq!(
+        start.start_record.account,
+        None,
+        "the account its record names"
+    );
+    let mut names: Vec<&str> = start.start_record.env.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    ensure_eq!(
+        names,
+        vec!["FLUME_AGENT", "FLUME_PLACE", "FLUME_STAGE"],
+        "the variables its record holds"
+    );
+    ensure_eq!(
+        *seen.lock().expect("the count"),
+        Some(1),
+        "the runs committed when the terminal ran the move"
+    );
+    Ok(())
+}
+
+fn one_run_no_agent(_: &()) -> Outcome {
+    let world = World::new();
+    let id = launched_update(&world, "a")?;
+    ensure_eq!(world.terminal.log.count("run"), 1, "commands run");
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    let identity = World::identity("update", "a", "main.move#1/1", 1);
+    let command = world
+        .terminal
+        .ran(&identity)
+        .ok_or("the terminal ran no move")?;
+    ensure_eq!(command.program.as_str(), "/bin/sh", "the run's program");
+    ensure_eq!(command.kind, None, "the run's kind");
+    ensure!(command.prompt_args.is_empty(), "the run carries a prompt");
+    let script = command.args.first().ok_or("the run names no script")?;
+    ensure_eq!(command.args.len(), 1, "the run's arguments");
+    ensure!(
+        script.starts_with(&world.store.folder(&id)),
+        "the script lies outside the place's folder: {script}"
+    );
+    let (text, mode) = world
+        .store
+        .file(script)
+        .ok_or("the script was not written")?;
+    ensure_eq!(mode, 0o600, "the script's mode");
+    ensure_eq!(
+        command.files.get(script),
+        Some(&text),
+        "the command's one file"
+    );
+    for word in [
+        flume_fakes::LAUNCHER.to_string(),
+        format!("{}/{MOVE}", id.0),
+        params_of(&world, &id),
+    ] {
+        ensure!(
+            text.contains(&format!("'{word}'")),
+            "the script holds not {word} quoted whole: {text}"
+        );
+    }
+    let mut names: Vec<&str> = command.env.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    ensure_eq!(
+        names,
+        vec!["FLUME_AGENT", "FLUME_PLACE", "FLUME_SECRET", "FLUME_STAGE"],
+        "the run's environment"
+    );
+    Ok(())
 }
 
 /// The session `main.move#<entry>/1` of update@1's place `name`.

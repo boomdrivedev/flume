@@ -41,6 +41,21 @@ impl Engine {
             return self.end_left(id, held, index);
         }
         let at = Some(index);
+        // A command stage's session is no agent: its run is read from its
+        // records, and one whose start flume's store refused starts again
+        // (223).
+        if held.stages[index]
+            .session
+            .as_ref()
+            .is_some_and(|session| !session.command.is_empty())
+        {
+            return match held.stages[index].state {
+                StageState::NotReached if held.stages[index].start.is_none() => {
+                    !matches!(self.start_stage(id, index, None), Start::NoPlace)
+                }
+                _ => false,
+            };
+        }
         match held.stages[index].state {
             // A session waiting on readiness a retry has since passed starts
             // (12, 49).

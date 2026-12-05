@@ -78,7 +78,7 @@
   - its declared stage delivering `commits`, with no prompt and no agents.
 
   The engine scenarios hold "A program beside the repository's declaration" and "The run's words": no word, prompt, held document or event committed holds the parameters' text. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 6.2 `claim` in `crates/flume-core/src/start.rs` takes a session with a command on its own path (design 4):
+- [x] 6.2 `claim` in `crates/flume-core/src/start.rs` takes a session with a command on its own path (design 4):
   - no settings resolution, no account and no `must_wait`, and no prompt;
   - the next identity and a fresh secret;
   - a `StartRecord` naming the program, no account and the digests of `FLUME_AGENT`, `FLUME_PLACE` and `FLUME_STAGE`;
@@ -86,7 +86,7 @@
 
   The room's `queue` in `room.rs` counts no start marked `command`, and `start_waiting` holds none. The engine scenarios hold "A host whose bound is spent" and "The run's start". Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
 - [x] 6.3 The new `crates/flume-core/src/command.rs`, named in `lib.rs`, holds `run_script`, the pure function of design 5 that writes the script's text from the launcher's path, the run's folder and the words, each single-quoted. Its unit test `the_run_script_quotes_each_word` runs the script's words through `/bin/sh` with a stand-in launcher that prints its arguments. The words hold a space, `'`, `$HOME`, a backtick and `;`, and come back as given. Check: `devenv shell -- cargo test -p flume-core --lib command::tests::the_run_script_quotes_each_word`.
-- [ ] 6.4 `open` in `start.rs` takes a start marked `command` as design 4 says:
+- [x] 6.4 `open` in `start.rs` takes a start marked `command` as design 4 says:
   - it writes the script as the command's one file through `write_files`;
   - it asks the stream's terminal to `run` `/bin/sh` and the script, with the run's environment and no prompt, building nothing through the agent seam;
   - it reads a refused run, or one that never came up, as `Failed`, with the terminal's words.
