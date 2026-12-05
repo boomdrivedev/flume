@@ -555,6 +555,35 @@ fn start_order(standings: &[Standing<'_>]) -> Vec<usize> {
     order
 }
 
+/// The order status gives the host's streams in: the higher priority
+/// first, then by name (56, 143).
+fn status_order(a: (i64, &str), b: (i64, &str)) -> std::cmp::Ordering {
+    b.0.cmp(&a.0).then(a.1.cmp(b.1))
+}
+
+/// The host's capacity: its agents running, its bound and its room, and
+/// each of its streams in status's order, as one reading of the room
+/// queue gives them (56, 70, 143).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostCapacity {
+    pub running: u32,
+    pub bound: Option<u32>,
+    pub room: Option<u32>,
+    pub streams: Vec<StreamCapacity>,
+}
+
+/// One stream of the host's capacity: its name, its priority, its agents
+/// running, its bound and its room, none of the last two where it states
+/// no bound (143).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamCapacity {
+    pub name: String,
+    pub priority: i64,
+    pub running: u32,
+    pub bound: Option<u32>,
+    pub room: Option<u32>,
+}
+
 /// A stage waiting for room.
 pub(crate) struct Waiting {
     pub place: PlaceId,
@@ -1151,7 +1180,7 @@ impl Engine {
                 },
             })
             .collect();
-        streams.sort_by(|a, b| b.priority.cmp(&a.priority).then(a.name.cmp(&b.name)));
+        streams.sort_by(|a, b| status_order((a.priority, &a.name), (b.priority, &b.name)));
         let pools = queue
             .pools
             .iter()
@@ -1200,6 +1229,33 @@ impl Engine {
             configuration,
             sources: self.host_sources(&roles),
             expired: self.expired(owing),
+        }
+    }
+
+    /// The host's capacity from one reading of the room queue, as status's
+    /// host part reads it: the host's agents running, its bound and its
+    /// room, and each stream's name, priority, agents running, bound and
+    /// room, in status's order of streams (56, 70, 143;
+    /// how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+    pub fn capacity(&self) -> HostCapacity {
+        let queue = self.queue();
+        let mut streams: Vec<StreamCapacity> = queue
+            .streams
+            .iter()
+            .map(|(name, stream)| StreamCapacity {
+                name: name.clone(),
+                priority: stream.priority,
+                running: stream.running,
+                bound: stream.bound,
+                room: stream.room(),
+            })
+            .collect();
+        streams.sort_by(|a, b| status_order((a.priority, &a.name), (b.priority, &b.name)));
+        HostCapacity {
+            running: queue.running,
+            bound: queue.bound,
+            room: queue.room(),
+            streams,
         }
     }
 

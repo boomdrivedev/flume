@@ -694,6 +694,7 @@ dependencies = [
  "flume-core",
  "flume-events",
  "flume-fakes",
+ "flume-host-socket",
  "flume-seams",
  "futures",
  "libc",

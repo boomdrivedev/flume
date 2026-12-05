@@ -44,6 +44,10 @@ opentelemetry_sdk.workspace = true
 opentelemetry-otlp.workspace = true
 # flume's events, which the drive store's profile commits and reads.
 flume-events = { path = "../flume-events" }
+# The schema of flume host's socket, whose message of version 1 carries
+# the host's capacity on each attachment's socket
+# (flume-hosts-socket-schema-is-a-crate-of-its-own).
+flume-host-socket = { path = "../flume-host-socket" }
 # LiveStore's Rust client, the drive store's one profile: its store, the
 # leader that keeps a store's events in a folder, and the schema its
 # tables and materializers are built with
