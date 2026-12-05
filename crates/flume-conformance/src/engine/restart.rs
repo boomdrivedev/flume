@@ -2,9 +2,11 @@
 //! every place again, and loses nothing flume held.
 
 use super::carried_conversations::{talk, talking};
+use super::settling::deliver_fix;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_core::Retry;
+use flume_fakes::Plan;
 use flume_seams::*;
 
 pub fn scenarios() -> Vec<Scenario<()>> {
@@ -38,6 +40,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "restart: the caller's stop closes the agent the terminal brought back bare in a lost talk's pane",
             cites: &["51", "77"],
             run: a_stop_ends_the_agent_left,
+        },
+        Scenario {
+            name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store",
+            cites: &["43", "77"],
+            run: a_confirmed_end_across_a_restart_with_the_drive_unread,
         },
     ]
 }
@@ -249,6 +256,117 @@ fn a_stop_ends_the_agent_left(_: &()) -> Outcome {
             Some(StageState::Lost)
         ),
         "the agents closed, talk's start and talk once stopped"
+    );
+    Ok(())
+}
+
+/// The end-delivery spec's "A restart while the drive's store cannot be
+/// read": a fix for `ops` and `boomdrive` delivers code, each is handed it
+/// by notice and confirms it; flume host restarts, its first settle runs
+/// while flume's store of the place's drive cannot be read, and two run
+/// once it reads again. The end stays confirmed by both under its one key,
+/// recorded once and noticed to neither again (43, 77; weir 101, 102).
+fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let recipients = ["ops", "boomdrive"];
+    for recipient in recipients {
+        world.terminal.add_session(recipient, AgentState::Waiting);
+    }
+    let mut fix = launch("fix", "one", Some("mend it"));
+    fix.recipients = recipients.iter().map(|name| name.to_string()).collect();
+    launched(&world.engine.launch(&fix))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let code = "stage/code/1/delivered";
+    let key = world
+        .delivery_key("fix--one", code)
+        .ok_or("code's delivery was not recorded")?;
+    for recipient in recipients {
+        let handed = world
+            .terminal
+            .notices(recipient)
+            .iter()
+            .filter(|notice| notice.contains(&format!("[{code}]")))
+            .count();
+        ensure_eq!(handed, 1, "code's notices to {recipient}");
+        world.confirm(recipient, "fix--one", &[code])?;
+    }
+    let notices = world.terminal.every_notice();
+    let logged = |start: &str| -> Vec<String> {
+        world
+            .host
+            .logged
+            .calls()
+            .into_iter()
+            .filter(|line| line.starts_with(start))
+            .collect()
+    };
+    let recorded = logged("recorded the delivery");
+
+    world.host.restart();
+    world.terminal.forget_all();
+    world
+        .drive
+        .unreadable(Some("flume's store of the drive is shut"));
+    world.engine().settle_every(30);
+    world.drive.unreadable(None);
+    for _ in 0..2 {
+        world.host.advance(60);
+        world.engine().settle_every(30);
+    }
+
+    let end = world
+        .status(&id)?
+        .ends
+        .into_iter()
+        .find(|end| end.key.to_string() == code)
+        .ok_or("status gives no end of code")?;
+    ensure_eq!(end.delivery, Some(key.clone()), "the key status names");
+    ensure!(
+        end.pending_for.is_empty()
+            && end
+                .confirmed
+                .iter()
+                .map(|by| by.recipient.as_str())
+                .eq(recipients),
+        "code's end, confirmed by both: {end:?}"
+    );
+    let deliveries = world.deliveries();
+    let of_key = |record: &&weir_delivery::Record| match record {
+        weir_delivery::Record::Delivery(delivery) => delivery.key().as_str() == key,
+        _ => false,
+    };
+    let confirmations = |record: &&weir_delivery::Record| match record {
+        weir_delivery::Record::Confirmation(confirmation) => confirmation.key.as_str() == key,
+        _ => false,
+    };
+    ensure_eq!(
+        deliveries.iter().filter(of_key).count(),
+        1,
+        "the deliveries of {key} the host holds"
+    );
+    ensure_eq!(
+        deliveries.iter().filter(confirmations).count(),
+        2,
+        "the confirmations of {key} the host holds"
+    );
+    ensure_eq!(
+        world.terminal.every_notice(),
+        notices,
+        "the notices after the restart"
+    );
+    ensure_eq!(
+        logged("let go of the delivery"),
+        Vec::<String>::new(),
+        "the deliveries let go of"
+    );
+    ensure_eq!(
+        logged("recorded the delivery"),
+        recorded,
+        "the deliveries recorded"
     );
     Ok(())
 }
