@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "The definitions that version 2's events share.",
+  "$defs": {
+    "time": {
+      "description": "A moment, in RFC 3339 in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "lease": {
+      "description": "The launch and the number of the lease that a place runs under, or null for a place that no lease gave.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["launch", "number"],
+      "properties": {
+        "launch": {
+          "description": "The lease's launch, by the id planning gives it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "number": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "run_id": {
+      "description": "A run's id: a UUID version 7, hyphenated and in lower case, which the start makes before flume opens the run's agent or runs its command.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "outcome": {
+      "description": "How a run ended, in status's word for it: it delivered, it ended short, it finished, its agent was lost, its prompt was never begun, or its command failed.",
+      "type": "string",
+      "enum": ["delivered", "ended-short", "finished", "lost", "never-begun", "failed"]
+    }
+  }
+}
