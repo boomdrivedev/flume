@@ -1331,6 +1331,28 @@ pub(crate) mod tests {
         assert_eq!(attached(&once).0, attached(&twice).0);
     }
 
+    /// host-attachment's "The code chooses the key": of the two accounts'
+    /// keys, the code's account's alone is sent.
+    #[test]
+    fn key_chosen_by_the_code() {
+        let host = host("key-chosen");
+        let store = Memory::default();
+        host.attach(&fake(ACCT_1), &store);
+        let second = host.attach(&fake(ACCT_2), &store);
+        let second = attached(&second).0.to_string();
+        let kept = store.kept_at(&host.file("acct-2"));
+        assert_ne!(kept, store.kept_at(&host.file("acct-1")));
+        let cloud = fake(ACCT_2);
+        let answer = host.attach(&cloud, &store);
+        let calls = cloud.calls.borrow();
+        let [called] = &calls[..] else {
+            panic!("one call, not {calls:?}");
+        };
+        assert_eq!(called.code, code_of("acct-2"));
+        assert_eq!(Some(called.key.clone()), kept);
+        assert_eq!(attached(&answer), (second.as_str(), "acct-2"));
+    }
+
     #[test]
     fn key_made_new_on_the_ask() {
         let host = host("key-new");
