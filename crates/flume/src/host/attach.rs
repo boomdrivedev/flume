@@ -48,6 +48,10 @@ const NOT_THIS_KEY: [&str; 2] = ["another-account", "taken"];
 /// The file that holds one account's attachment, in that account's folder.
 const FILE: &str = "host.toml";
 
+/// The first part of an attach code of the cloud's form,
+/// `bda1.<account id>.<code id>.<secret>`.
+const CODE_PREFIX: &str = "bda1";
+
 /// The folder of the host's attachments, `$XDG_CONFIG_HOME/flume/accounts`,
 /// beside the host's configuration file and found as it is: one folder in
 /// it for each account that the host is attached to, by the account's id,
@@ -69,6 +73,31 @@ pub fn account_file(accounts: &Path, account: &str) -> Result<PathBuf, String> {
         Ok(accounts.join(account).join(FILE))
     } else {
         Err(format!("the account's id {account:?} names no folder"))
+    }
+}
+
+/// The account's id that the attach code `code` names, read with the
+/// cloud's own shape of a code, `bda1.<account id>.<code id>.<secret>`:
+/// four parts split at `.`, the first `bda1`, the account and the code's id
+/// each non-empty with no whitespace, and the secret non-empty of ASCII
+/// letters, digits, `-` and `_`
+/// (flume-host-attach-makes-a-new-key-only-on-the-persons-ask). A code of
+/// any other form is refused, in words that hold no part of it.
+fn account_of_code(code: &str) -> Result<&str, String> {
+    let named = |part: &str| !part.is_empty() && !part.chars().any(char::is_whitespace);
+    let secret = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    };
+    match code.split('.').collect::<Vec<_>>()[..] {
+        [CODE_PREFIX, account, id, last] if named(account) && named(id) && secret(last) => {
+            Ok(account)
+        }
+        _ => Err(format!(
+            "the attach code is not of the form {CODE_PREFIX}.<account>.<code>.<secret>, and nothing was sent"
+        )),
     }
 }
 
@@ -174,18 +203,21 @@ impl Attach<'_> {
     ) -> Result<Answer, String> {
         // 1. The address: nothing is sent for an attach that cannot go.
         let origin = Origin::of_address(self.address).map_err(|error| said(&error))?;
-        // 2. The files: each account's host.toml. One a person wrote is
+        // 2. The code: the account it names, whose folder holds the file.
+        let account = account_of_code(self.code)?;
+        account_file(self.accounts, account)?;
+        // 3. The files: each account's host.toml. One a person wrote is
         //    left as it is, and one of the attach's that does not read
         //    would lose a tool's own keys.
         let held = held(self.accounts)?;
-        // 3. The folder of the attachments, made where it is missing.
+        // 4. The folder of the attachments, made where it is missing.
         std::fs::create_dir_all(self.accounts).map_err(|error| {
             format!(
                 "{} cannot be made to hold the host's attachments: {error}, and nothing was sent",
                 self.accounts.display()
             )
         })?;
-        // 4. The store, and the key it keeps for each account of this
+        // 5. The store, and the key it keeps for each account of this
         //    cloud.
         let store = store.map_err(|error| said(&error))?;
         let kept = if self.new_key {
@@ -193,7 +225,7 @@ impl Attach<'_> {
         } else {
             kept_keys(&held, &origin, store)?
         };
-        // 5. The machine's name, which the cloud records the host by.
+        // 6. The machine's name, which the cloud records the host by.
         if self.machine.is_empty() {
             return Err("the machine has no name to give the cloud, and nothing was sent".into());
         }
@@ -1076,6 +1108,78 @@ pub(crate) mod tests {
         assert!(refusal(&answer).contains("not-an-origin"), "{answer:?}");
         assert!(cloud.calls.borrow().is_empty());
         assert!(store.kept().is_empty());
+    }
+
+    /// host-attachment's "A code of another form": each refused before
+    /// anything is sent, its words holding no part of the code.
+    #[test]
+    fn checked_a_code_of_another_form() {
+        let host = host("code-form");
+        let cloud = fake(ACCT_1);
+        let store = Memory::default();
+        for code in [
+            "ac-7f3a9c41d2e8b605",
+            "bda1.acct-1.code-7f3a",
+            "bda1.acct-1.code-7f3a.c2VjcmV0.bW9yZQ",
+            "bda1..code-7f3a.c2VjcmV0",
+        ] {
+            let answer = host.attach_as(code, "studio", false, &cloud, &store);
+            let words = refusal(&answer);
+            assert!(
+                words.contains("the attach code is not of the form bda1.<account>.<code>.<secret>"),
+                "{words}"
+            );
+            for text in [answer.to_json(), crate::commands::print::person(&answer)] {
+                for part in ["7f3a9c41d2e8b605", "code-7f3a", "c2VjcmV0", "bW9yZQ"] {
+                    assert!(!text.contains(part), "{part} in {text}");
+                }
+            }
+        }
+        assert!(cloud.calls.borrow().is_empty());
+        assert!(store.kept().is_empty());
+        assert!(host.files().is_empty());
+    }
+
+    /// host-attachment's "A code whose account names no folder".
+    #[test]
+    fn checked_a_code_whose_account_names_no_folder() {
+        let host = host("code-account");
+        let cloud = fake(ACCT_1);
+        let store = Memory::default();
+        let answer = host.attach_as(
+            "bda1.acct_7~Z.code-7f3a.c2VjcmV0",
+            "studio",
+            false,
+            &cloud,
+            &store,
+        );
+        let words = refusal(&answer);
+        assert!(words.contains("names no folder"), "{words}");
+        assert!(words.contains("acct_7~Z"), "{words}");
+        assert!(cloud.calls.borrow().is_empty());
+        assert!(store.kept().is_empty());
+        assert!(host.files().is_empty());
+    }
+
+    /// host-attachment's "The address before the code".
+    #[test]
+    fn checked_the_address_before_the_code() {
+        let host = host("address-code");
+        let cloud = fake(ACCT_1);
+        let store = Memory::default();
+        let answer = attach(
+            "not-an-origin",
+            "ac-7f3a9c41d2e8b605",
+            false,
+            &host.accounts,
+            "studio",
+            &cloud,
+            Ok(&store),
+        );
+        assert!(refusal(&answer).contains("not-an-origin"), "{answer:?}");
+        assert!(cloud.calls.borrow().is_empty());
+        assert!(store.kept().is_empty());
+        assert!(host.files().is_empty());
     }
 
     #[test]
