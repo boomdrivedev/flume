@@ -7,7 +7,7 @@
 //! a command, and its fix a stage of one agent.
 
 use super::world::*;
-use crate::Scenario;
+use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
 
 /// update@1's statechart: `main.move` runs the command template, on to
@@ -106,5 +106,112 @@ pub const PARAMS: &str = "{\"level\": \"patch\", \"pins\": [\"weir\"]}\n";
 
 /// Every command stage scenario.
 pub fn scenarios() -> Vec<Scenario<()>> {
-    vec![]
+    vec![
+        Scenario {
+            name: "command stages: a move whose program is absolute, goes through `..`, or is not where its declaration's folder puts it refuses the launch naming main.move and the program, nothing made",
+            cites: &["4", "223"],
+            run: a_program_outside_the_declarations_folder,
+        },
+        Scenario {
+            name: "command stages: a move naming a part other than {{params}}, or giving a parameter of the stage template, refuses the launch naming main.move and the part or the parameter, nothing made",
+            cites: &["4", "27", "223"],
+            run: a_part_or_a_parameter_a_command_does_not_take,
+        },
+        Scenario {
+            name: "command stages: a state running the command template with no command refuses the launch naming the state and `command`, nothing made",
+            cites: &["4", "223"],
+            run: no_command,
+        },
+    ]
+}
+
+/// A launch of `kind` with parameters refused, its words, and nothing
+/// made: no place, no held state, no agent opened and no command run (4;
+/// core.8).
+fn refused_whole(world: &World, kind: Kind) -> Result<String, String> {
+    world.kinds.set_kinds(REPOSITORY, vec![kind]);
+    let reason = refused(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    nothing_made(world)?;
+    Ok(reason)
+}
+
+/// Nothing made of a refused launch: no place, no held state, no agent
+/// opened and no command run (4; core.8).
+fn nothing_made(world: &World) -> Outcome {
+    ensure_eq!(world.place.log.count("make"), 0, "places made");
+    ensure_eq!(world.store.log.count("write"), 0, "held states written");
+    ensure!(world.store.places().is_empty(), "held state was left");
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    ensure_eq!(world.terminal.log.count("run"), 0, "commands run");
+    Ok(())
+}
+
+/// update@1 whose move runs `program` with `arguments`.
+fn moving(program: CommandProgram, arguments: &[&str]) -> Kind {
+    update_of(UPDATE, command_stage(program, arguments, None))
+}
+
+fn a_program_outside_the_declarations_folder(_: &()) -> Outcome {
+    for program in ["/usr/local/bin/move", "../bin/move"] {
+        let world = World::new();
+        let reason = refused_whole(
+            &world,
+            moving(CommandProgram::Repository(program.into()), &["{{params}}"]),
+        )?;
+        ensure!(
+            reason.contains("main.move") && reason.contains(program),
+            "the refusal names not the stage and {program}: {reason}"
+        );
+    }
+    // A program the repository does not hold: the kinds profile's read
+    // answers could not be read, naming the command.
+    let world = World::new();
+    world.kinds.unreadable_kinds(
+        REPOSITORY,
+        "kinds.update.regions.main.states.move.params.command: its program .config/bin/gone is not in main",
+    );
+    let reason = refused(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    nothing_made(&world)?;
+    ensure!(
+        reason.contains("params.command") && reason.contains("bin/gone"),
+        "the refusal names not the command and its program: {reason}"
+    );
+    Ok(())
+}
+
+fn a_part_or_a_parameter_a_command_does_not_take(_: &()) -> Outcome {
+    let world = World::new();
+    let reason = refused_whole(
+        &world,
+        moving(CommandProgram::Repository(MOVE.into()), &["{{brief}}"]),
+    )?;
+    ensure!(
+        reason.contains("main.move") && reason.contains("{{brief}}"),
+        "the refusal names not the stage and the part: {reason}"
+    );
+    let world = World::new();
+    let mut moves = command_stage(
+        CommandProgram::Repository(MOVE.into()),
+        &["{{params}}"],
+        None,
+    );
+    moves.prompt = Some("Move the pins.".into());
+    let reason = refused_whole(&world, update_of(UPDATE, moves))?;
+    ensure!(
+        reason.contains("main.move") && reason.contains("prompt"),
+        "the refusal names not the stage and its prompt: {reason}"
+    );
+    Ok(())
+}
+
+fn no_command(_: &()) -> Outcome {
+    let world = World::new();
+    let mut moves = command_stage(CommandProgram::Repository(MOVE.into()), &[], None);
+    moves.command = None;
+    let reason = refused_whole(&world, update_of(UPDATE, moves))?;
+    ensure!(
+        reason.contains("main.move") && reason.contains("`command`"),
+        "the refusal names not the state and its command: {reason}"
+    );
+    Ok(())
 }

@@ -1415,8 +1415,9 @@ impl Engine {
     /// prompt, no agent listed, no deliverable or one flume cannot read, a
     /// rule other than `every-file` or one with no pattern, `{{file}}` in a
     /// deliverable while its agents are listed, or a count above the agents
-    /// it lists. Gives its statechart read back; a simple kind passes with
-    /// none (4, 177).
+    /// it lists; and for each state that runs the command template, what
+    /// [`chart_command_runs`] refuses. Gives its statechart read back; a
+    /// simple kind passes with none (4, 177, 223).
     pub(crate) fn chart_runs(
         &self,
         kind: &Kind,
@@ -1478,6 +1479,8 @@ impl Engine {
             };
             if machine == atoms::TEMPLATE {
                 chart_stage_runs(stage, &at)?;
+            } else {
+                chart_command_runs(stage, &at)?;
             }
         }
         Ok(Some(charts))
@@ -1529,6 +1532,83 @@ pub(crate) fn stage_paths(chart: &weir_engine::Statechart) -> Vec<String> {
 /// command stage, in path order (223).
 pub(crate) fn command_paths(chart: &weir_engine::Statechart) -> Vec<String> {
     paths_running(chart, &[atoms::COMMAND])
+}
+
+/// The part a command takes: the path of the place's parameters (223).
+pub(crate) const PARAMS_PART: &str = "{{params}}";
+
+/// Each part `{{<name>}}` a word names, as written, in order.
+pub(crate) fn parts_of(word: &str) -> Vec<String> {
+    let mut parts = vec![];
+    let mut rest = word;
+    while let Some(open) = rest.find("{{") {
+        let Some(close) = rest[open..].find("}}") else {
+            break;
+        };
+        parts.push(rest[open..open + close + 2].to_string());
+        rest = &rest[open + close + 2..];
+    }
+    parts
+}
+
+/// Refuses a command stage flume cannot run, naming it as `at` (4, 223,
+/// C.2;
+/// flume-refuses-a-launch-that-asks-for-more-than-it-runs): one that names
+/// no command or an empty one; whose program is named by an absolute
+/// path or a path through `..`, since a program lies beside its
+/// declaration or is found by its name; one a word of which names a part
+/// other than `{{params}}`; and one that gives a parameter of the stage
+/// template, `agents`, `join`, `deliverables`, `prompt` or `on_fail`,
+/// which a command stage does not take. A program file that is not where
+/// its declaration's folder puts it is refused by the kinds profile's
+/// read (223).
+fn chart_command_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
+    let no_command = || {
+        format!(
+            "{at} runs `{}` and names no `command`, the program it runs and its arguments (4, 223)",
+            atoms::COMMAND
+        )
+    };
+    let command = stage.command.as_ref().ok_or_else(no_command)?;
+    let program = command.program.word();
+    if program.is_empty() {
+        return Err(no_command());
+    }
+    let written = std::path::Path::new(program);
+    let outside = written.is_absolute()
+        || written
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir));
+    if outside {
+        return Err(format!(
+            "{at} runs the program {program}, which lies outside its declaration's folder: a command's program is a file beside its declaration, or a program found by its name (4, 223)"
+        ));
+    }
+    if let Some(part) = command
+        .words()
+        .flat_map(parts_of)
+        .find(|part| part != PARAMS_PART)
+    {
+        return Err(format!(
+            "{at} names {part} in its command, a part a command does not take: a command takes {PARAMS_PART} alone (4, 223)"
+        ));
+    }
+    let given = [
+        (
+            "agents",
+            !matches!(&stage.agents, ChartAgents::Entries(entries) if entries.is_empty()),
+        ),
+        ("join", stage.join != Join::All),
+        ("deliverables", !stage.deliverables.is_empty()),
+        ("prompt", stage.prompt.is_some()),
+        ("on_fail", stage.on_fail.is_some()),
+    ];
+    if let Some((parameter, _)) = given.iter().find(|(_, given)| *given) {
+        return Err(format!(
+            "{at} gives `{parameter}`, a parameter of the stage template, which a command stage does not take: it runs its command in place of an agent (4, 223)"
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses a stage the stage template runs that flume cannot run, naming
