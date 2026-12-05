@@ -221,7 +221,140 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["130", "224"],
             run: a_kind_that_takes_no_failure,
         },
+        Scenario {
+            name: "command stages: a retry with words naming a move failed past its bound is refused naming its session as a command stage's, and one with none runs its command again under start 2, which commits its own StageStarted",
+            cites: &["49", "224"],
+            run: a_retry_with_words_then_without,
+        },
+        Scenario {
+            name: "command stages: a caller's stop with no force ends a move's working run, the terminal closing it, its session stopped and its template region working, and a retry naming main.move runs it again",
+            cites: &["49", "51", "224"],
+            run: a_stop_and_a_retry,
+        },
     ]
+}
+
+/// Each run of `main.move#1/1` the fake drive store took, by its number.
+fn runs_committed(world: &World) -> Vec<i64> {
+    world
+        .drive
+        .events()
+        .iter()
+        .filter(|event| event.name() == "v1.StageStarted")
+        .map(|event| event.json())
+        .filter(|json| json["stage"] == "main.move#1/1")
+        .filter_map(|json| json["run"].as_i64())
+        .collect()
+}
+
+fn a_retry_with_words_then_without(_: &()) -> Outcome {
+    use flume_core::Retry;
+    let world = World::new();
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![update_of(
+            UPDATE,
+            command_stage(
+                CommandProgram::Repository(MOVE.into()),
+                &["--level", "{{params}}"],
+                Some(0),
+            ),
+        )],
+    );
+    launched(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    let id = World::id("update", "a");
+    launcher_says(&world, "a", 1, 1, true);
+    exits(&world, "a", 1, 1, 2);
+    world.settle(&id);
+    ensure_eq!(
+        waits_on(&world, &id)?.map(|on| on.why),
+        Some(Waits::Failed),
+        "the place's wait past the move's bound"
+    );
+    let reason = refused(&world.engine.retry(
+        &id,
+        Retry::Stage("main.move".into()),
+        Some("try the minor level".into()),
+        false,
+    ))?;
+    ensure!(
+        reason.contains("main.move#1/1") && reason.contains("command stage"),
+        "the refusal names not the session as a command stage's: {reason}"
+    );
+    ensure_eq!(
+        runs_committed(&world),
+        vec![1],
+        "the runs committed after the refusal"
+    );
+    let answer = world
+        .engine
+        .retry(&id, Retry::Stage("main.move".into()), None, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "the retry was refused: {answer:?}"
+    );
+    let run = the_move(&world, "a", 1)?;
+    let start = run.start.ok_or("the move has no start")?;
+    ensure_eq!(start.n, 2, "the move's start");
+    ensure!(
+        start.live && start.command,
+        "the move's second start: {start:?}"
+    );
+    ensure!(
+        world.terminal.ran(&start.identity).is_some(),
+        "the terminal ran no second start"
+    );
+    ensure_eq!(runs_committed(&world), vec![1, 2], "the runs committed");
+    Ok(())
+}
+
+fn a_stop_and_a_retry(_: &()) -> Outcome {
+    use flume_core::Retry;
+    let world = World::new();
+    let id = begun_move(&world, "a")?;
+    let identity = World::identity("update", "a", "main.move#1/1", 1);
+    let answer = world.engine.stop(&id, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "the stop was refused: {answer:?}"
+    );
+    ensure!(
+        world
+            .terminal
+            .log
+            .calls()
+            .contains(&format!("close {identity}")),
+        "the terminal did not close the run"
+    );
+    ensure_eq!(
+        the_move(&world, "a", 1)?.state,
+        StageState::Stopped,
+        "the move's session"
+    );
+    world.settle(&id);
+    ensure_eq!(
+        super::statecharts::at(&world, &id, "main.move.run"),
+        Some("working".to_string()),
+        "the move's template region"
+    );
+    ensure_eq!(
+        the_move(&world, "a", 1)?.state,
+        StageState::Stopped,
+        "the move's session after a settle"
+    );
+    let answer = world
+        .engine
+        .retry(&id, Retry::Stage("main.move".into()), None, false);
+    ensure!(
+        answer.refusal().is_none(),
+        "the retry was refused: {answer:?}"
+    );
+    let start = the_move(&world, "a", 1)?
+        .start
+        .ok_or("the move has no start")?;
+    ensure_eq!(start.n, 2, "the move's start after the retry");
+    ensure!(start.live, "the move's second start is not live");
+    Ok(())
 }
 
 /// update@1 whose fix, once it passes, moves again: `max_send_backs = 1`

@@ -106,6 +106,28 @@ impl Engine {
             return Ok(());
         };
         let identity = start.identity.clone();
+        // A command's run is no agent: it is ended with no force, since it
+        // has no quiet to wait for, and reads stopped (223; design 8).
+        if start.command {
+            if let Closed::Refused { reason } = self.agent_on(start).close() {
+                if self.agent_on(start).state() != AgentState::Stopped {
+                    self.failed_end(id, &identity, &reason);
+                    return Err(format!("the run {identity} did not end: {reason}"));
+                }
+            }
+            self.end_start(
+                id,
+                &identity,
+                |start, state| {
+                    start.live = false;
+                    if *state == StageState::Starting || state.running() {
+                        *state = StageState::Stopped;
+                    }
+                },
+                None,
+            );
+            return Ok(());
+        }
         let reading = self.read_agent(id, start);
         let starting = (read.state.stages[index].state == StageState::Starting)
             .then(|| self.read_out(&read.state, start, true));
@@ -265,6 +287,9 @@ impl Engine {
             Retry::Current => Some(held.current.unwrap_or(0)),
             Retry::Stage(name) => match held.stages.iter().position(|stage| &stage.name == name) {
                 Some(index) => Some(index),
+                // A command stage by its path: its newest session, its run
+                // run again (224; design 8).
+                None if latest_run(&held, name).is_some() => latest_run(&held, name),
                 // A statechart kind's stage by its path: its hold ended and
                 // each of its sessions it held started (47, 175).
                 None if crate::chart::is_chart_stage(&held, name) => {
@@ -279,6 +304,12 @@ impl Engine {
             }
             Retry::Submission => None,
         };
+        // A command stage's session: its run run again, a working one ended
+        // first with no force; refused with words, since a command takes
+        // no prompt (224; design 8).
+        if let Some(at) = index.filter(|&at| is_run(&held, at)) {
+            return self.retry_run(place, at, words.as_deref(), answering);
+        }
         // An answer naming its key is taken once, while the place waits on
         // the stop-short it names, before anything is ended, started or
         // typed (42, 49).
@@ -1616,6 +1647,93 @@ fn hold_waiting(
 /// The live start of the stage at `at` of a statechart place, a
 /// session's; else the place's live start, a simple kind's place's one
 /// (30, 175; core.10).
+/// Whether the stage at `index` is a command stage's session (223).
+fn is_run(held: &HeldState, index: usize) -> bool {
+    held.stages[index]
+        .session
+        .as_ref()
+        .is_some_and(|session| !session.command.is_empty())
+}
+
+/// The newest session of the command stage at `path`, by its index; none
+/// where `path` is no command stage's, or it has no session yet (224).
+fn latest_run(held: &HeldState, path: &str) -> Option<usize> {
+    (0..held.stages.len())
+        .filter(|&index| is_run(held, index))
+        .filter(|&index| {
+            held.stages[index]
+                .session
+                .as_ref()
+                .is_some_and(|session| session.stage == path)
+        })
+        .max_by_key(|&index| {
+            held.stages[index]
+                .session
+                .as_ref()
+                .map(|session| session.entry)
+        })
+}
+
+impl Engine {
+    /// A retry of the command stage's session at `index` (224; design 8;
+    /// a-retry-runs-the-stage-it-names-afresh-with-its-words): refused with
+    /// `words`, naming the session as a command stage's, since a command
+    /// takes no prompt; otherwise a run that works is ended with no force,
+    /// the hold on the session or its stage ended, and the session's next
+    /// start runs its command again from the place's head, committing its
+    /// own `StageStarted`.
+    fn retry_run(
+        &self,
+        place: &PlaceId,
+        index: usize,
+        words: Option<&str>,
+        answering: &Answering,
+    ) -> Answer {
+        let Some(read) = self.store.read(place) else {
+            return Answer::refused(format!("no place {place} stands on this host"));
+        };
+        let held = read.state;
+        let name = held.stages[index].name.clone();
+        if words.is_some() {
+            return Answer::refused(format!(
+                "{name} is a command stage's session, whose command takes no words: retry it with none (224)"
+            ));
+        }
+        if let Err(reason) = self.end_agent_at(place, Some(index), true) {
+            return Answer::refused(reason);
+        }
+        let path = held.stages[index]
+            .session
+            .as_ref()
+            .map(|session| session.stage.clone())
+            .unwrap_or_default();
+        self.update(place, |held| {
+            take_move(held, answering.made.as_ref());
+            held.holds.retain(|hold| {
+                !matches!(&hold.on, HoldOn::Stage { stage } if *stage == name || *stage == path)
+                    && hold.on != HoldOn::Waiting
+            });
+            Step::Write(())
+        });
+        match self.start_stage(place, index, None) {
+            Start::Opened(_) | Start::Held(_) | Start::NeverBegun(_) | Start::WaitingForRoom => {
+                self.settle_place(place);
+                self.acted(Act::Retry, place)
+            }
+            Start::NotOpened(reason) => {
+                Answer::refused(format!("the terminal did not run {name}: {reason}"))
+            }
+            Start::AgentLive => Answer::refused(format!("{name}'s run is live")),
+            Start::Refused(part) => Answer::refused(format!(
+                "{name} asks for {}, which has nothing to fill it",
+                part.name()
+            )),
+            Start::Unrecorded(reason) | Start::Unresolved(reason) => Answer::refused(reason),
+            Start::NoPlace => Answer::refused(format!("no place {place} stands on this host")),
+        }
+    }
+}
+
 fn live_at(held: &HeldState, at: Option<usize>) -> Option<(usize, &StartHeld)> {
     match (held.chart.is_some(), at) {
         (true, Some(at)) => held.stages[at]
