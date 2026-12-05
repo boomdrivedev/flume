@@ -2645,3 +2645,103 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
     assert_eq!(word["differed"], json!(["FLUME_STAGE"]), "{word}");
     assert!(!word_text.contains("another-stage"), "{word_text}");
 }
+
+#[test]
+fn an_exit_is_recorded_and_the_place_settled() {
+    // The command-line spec's "An exit recorded": the printed line of a
+    // command's run whose program commits on the place's branch and exits
+    // 0 keeps its output whole and records its exit, and flume host,
+    // asked to settle the place, reads the run delivered; an exit told
+    // with another secret is refused and writes nothing (223).
+    let host = Host::new("exited");
+    let repository = repository("exited", None);
+    let kinds = moving_kinds(
+        &host,
+        "#!/bin/sh\necho moved > moved.txt\ngit add moved.txt\ngit -c user.name=move -c user.email=move@example.com -c core.hooksPath=/dev/null commit --quiet -m moved\necho the move committed\nexit 0\n",
+    );
+    let params = host.scratch.path("params.json");
+    std::fs::write(&params, "{\"level\": \"patch\"}\n").expect("the parameters");
+    let launched = host.flume(
+        &repository.dir,
+        &[
+            "launch",
+            "--kind",
+            "moving",
+            "--name",
+            "a",
+            "--kinds",
+            &kinds,
+            "--params-file",
+            &params.to_string_lossy(),
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "moving--a");
+    let line = printed_line(&host, &place, "main.move#1/1");
+    let ran_line = run_as_a_person(&host, &repository.dir, &line);
+    assert_eq!(ran_line.code, 0, "{}", ran_line.text);
+    let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
+    assert!(
+        std::fs::read_to_string(ran_in.join("output.log"))
+            .expect("the output kept")
+            .contains("the move committed"),
+        "the output was not kept whole"
+    );
+    let exit = std::fs::read_to_string(ran_in.join("exit.json")).expect("the exit recorded");
+    assert_eq!(
+        serde_json::from_str::<Value>(&exit).expect("the exit's JSON"),
+        json!({"exit": 0})
+    );
+
+    // flume host settled the place once asked: its status reads the run
+    // delivered.
+    let delivered = || {
+        let status = host.flume(&repository.dir, &["status", &place, "--json"], &[]);
+        let answer = status.json();
+        answer["status"]["places"][0]["stages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|stage| stage["name"] == "main.move#1/1" && stage["state"] == "delivered")
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !delivered() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the run was not read delivered: {}",
+            host.flume(&repository.dir, &["status", &place, "--json"], &[])
+                .text
+        );
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+
+    // An exit told with another secret is refused and writes nothing.
+    let env_file = Path::new(&host.folder(&place))
+        .join("printed")
+        .read_dir()
+        .expect("the printed marks")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.to_string_lossy().ends_with(".env"))
+        .expect("the run's environment file");
+    let text = std::fs::read_to_string(&env_file).expect("the environment");
+    let agent = text
+        .lines()
+        .find_map(|line| line.strip_prefix("FLUME_AGENT="))
+        .expect("the run's identity")
+        .trim_matches('\'')
+        .to_string();
+    let refused = host.flume(
+        &repository.dir,
+        &["ack", "exited", "2"],
+        &[("FLUME_AGENT", &agent), ("FLUME_SECRET", "another secret")],
+    );
+    assert_ne!(refused.code, 0, "{}", refused.text);
+    assert_eq!(
+        std::fs::read_to_string(ran_in.join("exit.json")).expect("the exit recorded"),
+        exit,
+        "the refused ack wrote"
+    );
+}

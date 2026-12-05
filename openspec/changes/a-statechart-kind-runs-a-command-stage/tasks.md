@@ -101,7 +101,7 @@
   - `drive-stores`' "A failed run".
 
   Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 6.7 `Engine::exited(identity, secret, code)` takes the secret against the start and writes `ran/<identity>/exit.json`, `{"exit": <code>}`. `flume ack exited <code>` asks it, then asks flume host to settle the place, as the plugin's hooks do. One whose secret is not its start's is refused, writing nothing. The end-to-end test `an_exit_is_recorded_and_the_place_settled` holds "An exit recorded". Check: `devenv shell -- cargo test -p flume --test commands an_exit_is_recorded_and_the_place_settled`.
+- [x] 6.7 `Engine::exited(identity, secret, code)` takes the secret against the start and writes `ran/<identity>/exit.json`, `{"exit": <code>}`. `flume ack exited <code>` asks it, then asks flume host to settle the place, as the plugin's hooks do. One whose secret is not its start's is refused, writing nothing. The end-to-end test `an_exit_is_recorded_and_the_place_settled` holds "An exit recorded". Check: `devenv shell -- cargo test -p flume --test commands an_exit_is_recorded_and_the_place_settled`.
 
 ## 7. A command stage's end, its failure and its caller
 
