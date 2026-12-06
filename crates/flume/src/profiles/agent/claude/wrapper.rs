@@ -14,6 +14,7 @@
 //! wrapper doing anything else is not read as one, and the program the
 //! settings name runs as named.
 
+use crate::host::process::wrapped;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
@@ -55,6 +56,28 @@ pub fn located(program: &str, path: &str) -> Option<PathBuf> {
     std::env::split_paths(path)
         .map(|dir| dir.join(program))
         .find(|candidate| candidate.is_file())
+}
+
+/// Each file that counts as the program at `file`, by its canonical path,
+/// as the terminal counts the program a start runs: the file itself; the
+/// program a nix wrapper there runs in its place, which the start runs
+/// with the wrapper's variables ([`unwrapped`]); and each file beside that
+/// program that its nix wrappers run in its place, every level of them
+/// ([`wrapped`]). So nixpkgs' claude-code on Linux, whose wrapper leads
+/// `PATH` with its sandbox's tools and is run as found, since this reads
+/// no variables of it, counts its `.claude-wrapped` as the program. A
+/// plain script that runs a program from another folder counts only
+/// itself (32, 161; record 0018).
+pub fn counted(file: &Path) -> Vec<PathBuf> {
+    let canonical = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+    let runs = unwrapped(file).map_or_else(|| file.to_path_buf(), |wrapped| wrapped.program);
+    let mut counted = vec![canonical(file)];
+    for file in std::iter::once(canonical(&runs)).chain(wrapped(&runs)) {
+        if !counted.contains(&file) {
+            counted.push(file);
+        }
+    }
+    counted
 }
 
 /// What the nix wrapper at `file` runs and sets; none where `file` is no
@@ -331,6 +354,44 @@ mod tests {
             assert_eq!(unwrapped(&dir.join("bin/claude")), None, "{text}");
         }
         assert_eq!(unwrapped(&dir.join("bin/missing")), None);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_files_that_count_as_the_program() {
+        // 161: a wrapper this reads counts the program it runs, which the
+        // start runs; one whose `PATH` lines this does not read, as
+        // nixpkgs' claude-code is on Linux, counts the file beside it that
+        // its words name all the same; a program that is no wrapper counts
+        // itself alone, and a plain script counts no program of another
+        // folder.
+        let dir = scratch("counted");
+        let (wrapper, program) = (dir.join("bin/claude"), dir.join("bin/.claude"));
+        let canonical = |file: &Path| file.canonicalize().expect("a file");
+        let wrote = |text: String| fs::write(&wrapper, text).expect("the wrapper");
+        wrote(format!(
+            "#! /nix/store/x-bash/bin/bash -e\nexport DISABLE_AUTOUPDATER='1'\nexec -a \"claude\" \"{}\"  \"$@\" \n",
+            program.display()
+        ));
+        let read = counted(&wrapper);
+        wrote(format!(
+            "#! /nix/store/x-bash/bin/bash -e\nexport DISABLE_AUTOUPDATER='1'\n\
+             PATH='/nix/store/x-socat/bin'${{PATH:+':'}}$PATH\nexport PATH\n\
+             exec -a \"claude\" \"{}\"  \"$@\" \n",
+            program.display()
+        ));
+        let beside = counted(&wrapper);
+        let elsewhere = dir.join("elsewhere");
+        fs::write(&elsewhere, "the program elsewhere").expect("a program elsewhere");
+        wrote(format!(
+            "#!/bin/sh\nset -e\nexec {} \"$@\"\n",
+            elsewhere.display()
+        ));
+        let plain = counted(&wrapper);
+        assert_eq!(read, vec![canonical(&wrapper), canonical(&program)]);
+        assert_eq!(beside, vec![canonical(&wrapper), canonical(&program)]);
+        assert_eq!(plain, vec![canonical(&wrapper)]);
+        assert_eq!(counted(&program), vec![canonical(&program)]);
         let _ = fs::remove_dir_all(dir);
     }
 }
