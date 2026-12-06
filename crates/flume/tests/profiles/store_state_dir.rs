@@ -395,7 +395,7 @@ fn the_hosts_deliveries_are_seen_by_another_process() {
     let dropped = engine.drop_place(&id, true);
     assert!(dropped.refusal().is_none(), "the drop: {dropped:?}");
     let (version, written) = read(&one).expect("the deliveries read");
-    let recorded = owing(&written, world.host.now());
+    let recorded = owing(&written, world.host.now(), &[]);
     assert!(
         recorded
             .deliveries

@@ -1085,6 +1085,14 @@ pub trait Host: Send + Sync {
         ENDS_EXPIRE
     }
 
+    /// Each recipient that keeps its own position in a store of its own,
+    /// `[host] readers_with_storage` as the host's configuration stands
+    /// now, for which flume holds no position; none by default (C.7;
+    /// a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+    fn readers_with_storage(&self) -> Vec<String> {
+        vec![]
+    }
+
     /// The managed layer's `[telemetry]` as the host's configuration
     /// stands now; none where it gives none, and then flume sends nothing
     /// (216, C.7). None by default.

@@ -42,7 +42,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_stop_ends_the_agent_left,
         },
         Scenario {
-            name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store",
+            name: "restart: an end each recipient confirmed is recorded and noticed again to neither when the first settle after the restart cannot read the drive's store, the host's deliveries holding it once and each recipient's position at its number",
             cites: &["43", "77"],
             run: a_confirmed_end_across_a_restart_with_the_drive_unread,
         },
@@ -265,7 +265,10 @@ fn a_stop_ends_the_agent_left(_: &()) -> Outcome {
 /// by notice and confirms it; flume host restarts, its first settle runs
 /// while flume's store of the place's drive cannot be read, and two run
 /// once it reads again. The end stays confirmed by both under its one key,
-/// recorded once and noticed to neither again (43, 77; weir 101, 102).
+/// the host's deliveries holding it once and each recipient's position at
+/// its number, recorded once and noticed to neither again (43, 77; weir
+/// 101, 102;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
@@ -353,6 +356,19 @@ fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
         2,
         "the confirmations of {key} the host holds"
     );
+    let owing = world.owing();
+    let number = owing
+        .deliveries
+        .get(&key)
+        .map(|delivery| delivery.number)
+        .ok_or("no number of code's delivery")?;
+    for recipient in recipients {
+        ensure_eq!(
+            owing.position(recipient).map(|position| position.number),
+            Some(number),
+            "{recipient}'s position, at code's number"
+        );
+    }
     ensure_eq!(
         world.terminal.every_notice(),
         notices,

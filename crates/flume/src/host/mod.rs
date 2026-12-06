@@ -297,6 +297,10 @@ impl Host for RealHost {
         self.config.ends_expire
     }
 
+    fn readers_with_storage(&self) -> Vec<String> {
+        self.config.readers_with_storage.clone()
+    }
+
     fn telemetry(&self) -> Option<TelemetryTable> {
         self.config.telemetry.clone()
     }

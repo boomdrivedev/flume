@@ -771,25 +771,66 @@ pub struct Owing {
     pub deliveries: BTreeMap<String, EndDelivery>,
     /// Each name a recipient has confirmed under (weir 106).
     pub known: std::collections::BTreeSet<String>,
-    /// Each delivery's key in the order the host's deliveries recorded
-    /// them, by which a recipient takes what is pending for it (43, 214).
+    /// Each delivery's key in the order of their numbers in the host's
+    /// feed, by which a recipient takes what is pending for it (43, 214;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     pub order: Vec<String>,
+    /// Each reader's position the host's deliveries hold, by its name: the
+    /// delivery its furthest confirm named, and when the position last
+    /// moved; none for a reader that never confirmed
+    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    pub positions: BTreeMap<String, Position>,
+    /// The feed's last number: the highest a delivery or a position of
+    /// the host's deliveries holds, 0 where none does
+    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    pub last: u64,
+    /// Each reader the host names a reader with storage of its own, as
+    /// this reading took them
+    /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+    pub own: Vec<String>,
 }
 
 impl Owing {
-    /// Each delivery in the order the host's deliveries recorded them
-    /// (43, 214).
+    /// Each delivery in the order of their numbers in the host's feed (43,
+    /// 214).
     pub fn in_order(&self) -> impl Iterator<Item = &EndDelivery> {
         self.order.iter().filter_map(|key| self.deliveries.get(key))
     }
+
+    /// `reader`'s position, where it confirmed anything (a-reader-keeps-its-own-position).
+    pub fn position(&self, reader: &str) -> Option<&Position> {
+        self.positions.get(reader)
+    }
+
+    /// Whether the host names `reader` a reader with storage of its own
+    /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+    pub fn keeps_its_own(&self, reader: &str) -> bool {
+        self.own.iter().any(|own| own == reader)
+    }
+}
+
+/// A reader's position in the host's feed: the number of the delivery
+/// its furthest confirm named, that delivery's key, and when the position
+/// moved there
+/// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Position {
+    pub number: u64,
+    pub key: String,
+    pub at: Seconds,
 }
 
 /// One end's delivery as the host's deliveries hold it at the time it was
-/// read: its readers, when it expires, each reader that has not confirmed
-/// it, each confirmation and each hand-over (43; weir 100 to 106).
+/// read: its number in the host's feed, its readers, when it expires,
+/// each reader it is owed to, each reader whose position passed it, each
+/// reader with storage of its own, and each hand-over (43; weir 100 to
+/// 106; a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EndDelivery {
     pub key: String,
+    /// Its number in the host's feed, given when it was recorded
+    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    pub number: u64,
     pub readers: Vec<String>,
     /// Its message as recorded, every reader's: the end's notice but the
     /// way to confirm it, which a notice adds for the recipient it goes
@@ -798,10 +839,17 @@ pub struct EndDelivery {
     /// When it was recorded (C.8; weir 100).
     pub recorded_at: Seconds,
     pub expires_at: Seconds,
-    /// Each reader that has not confirmed it, in its readers' order.
+    /// Each reader with no storage of its own whose position lies before
+    /// it, in its readers' order.
     pub owed: Vec<OwedTo>,
-    /// Each reader's confirmation, in the order added.
+    /// Each reader whose position stands at or past it, with the time of
+    /// the confirm that first moved the position there, in the order those
+    /// confirms were added.
     pub confirmed: Vec<ConfirmedBy>,
+    /// Each of its readers the host names a reader with storage of its
+    /// own, which keeps its own position, in its readers' order
+    /// (a-reader-keeps-its-own-position).
+    pub own: Vec<String>,
     /// Each hand-over, to whom, when and by what, in the order added.
     pub handovers: Vec<Delivery>,
 }
@@ -816,7 +864,9 @@ pub struct OwedTo {
     pub known: bool,
 }
 
-/// A recipient's confirmation of an end, and when (43; weir 102).
+/// A recipient whose position passed an end, and when the confirm that
+/// first moved it there was made (43; weir 102;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfirmedBy {
     pub recipient: String,
@@ -985,10 +1035,11 @@ impl EndHeld {
     }
 
     /// The recipients the end stands pending for, of the place `place`:
-    /// each reader of its delivery that has not confirmed it, as `owing`
-    /// read it; or, where no delivery of it is recorded yet, each of its
-    /// recipients the old form delivered nothing to, as its record would
-    /// read (43, 130; weir 102, 105).
+    /// each reader of its delivery with no storage of its own whose
+    /// position does not reach its number, as `owing` read it; or, where no
+    /// delivery of it is recorded yet, each of its recipients the old form
+    /// delivered nothing to, as its record would read (43, 130; weir 102,
+    /// 105; a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     pub fn pending(&self, place: &PlaceRecord, owing: &Owing) -> Vec<String> {
         match self.delivery(place, owing) {
             Some(delivery) => delivery
@@ -999,7 +1050,9 @@ impl EndHeld {
             None => self
                 .recipients(&place.recipients)
                 .into_iter()
-                .filter(|recipient| !self.delivered_to(recipient))
+                .filter(|recipient| {
+                    !self.delivered_to(recipient) && !owing.keeps_its_own(recipient)
+                })
                 .collect(),
         }
     }

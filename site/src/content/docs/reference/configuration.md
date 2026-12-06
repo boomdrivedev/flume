@@ -104,6 +104,7 @@ attribution = { commit = "", pr = "", sessionUrl = false }
 | `terminal_app` | `"ghostty"`, `"terminal"`, `"printed"` | The program that opens a stream's window where the stream names none: Ghostty, Terminal.app on macOS, or none, `flume open` printing the line to run. `"printed"` where none is given. Any other name refuses each stream's `flume open` that takes it, naming the window profiles there are; every other command runs. |
 | `pool` | a pool's name | The pool of a place whose stream names none. With none, such a place's agents run under no account. |
 | `ends_expire` | a string, `<n>` or `<n>s` seconds, `<n>m` minutes or `<n>h` hours, `<n>` from 1 | How long an end may stay pending for a recipient before status shows it expired: a week, `"168h"`, where none is given. An expired end is never dropped; it stays pending, shown expired with its recipient and whether anything was ever confirmed under that name, until the recipient confirms it ([flume confirm](/flume/reference/commands/#flume-confirm)). Each end's delivery takes the span as it stands when the end's delivery is recorded. `"0"` and any other form refuse the configuration, naming `host.ends_expire`. |
+| `readers_with_storage` | a list of recipients' names, such as `["runner"]` | Each recipient that keeps its own position in a store of its own and reads past it by [`flume inbox --after`](/flume/reference/commands/#flume-inbox). For each, flume holds no position, sends no notice or batch, records no hand-over, wakes nothing, keeps no record of a place for it and refuses no drop for it; status shows it keeping its own position, never pending or expired, and its `flume confirm` is refused. None where none is given. The managed layer alone gives it: a local layer that sets it is not taken. A value that is not a list of non-empty names refuses the configuration, naming `host.readers_with_storage`. |
 | `pin` | a list of dotted keys, such as `"streams.work.agents"` | The keys the local layer may not set over the managed one. Each names a key the local layer could set, or a table of such keys, as `"streams.work"` does. A local key a pin holds is passed over, status naming it with its pin, and the rest of the local file is taken. |
 
 ### `[streams.<stream>]`
@@ -476,6 +477,8 @@ flume refuses the file, naming the key, for:
   programs among them, naming the table and the key;
 - a `[host] ends_expire` that is not such a string, or is `"0"`, naming
   `host.ends_expire`;
+- a `[host] readers_with_storage` that is not a list of non-empty names,
+  naming `host.readers_with_storage`;
 - a `[telemetry]` whose `send` is `true` with no `collector`, a
   `collector` that is not `http://`, a host of the loopback and a port,
   a key `[telemetry]` does not read, a value its key does not take, or

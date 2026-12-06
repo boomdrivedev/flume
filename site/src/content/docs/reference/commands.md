@@ -23,8 +23,8 @@ sidebar:
 | `flume tidy [<place>]` | Remove what is over, for one place or every place. |
 | `flume settle [<place>]` | Move a place, or every place, on; with `--every <time>`, the places where something is pending, as a watch over the host. |
 | `flume wait <place>` | Wait on a stage's end or the submission's outcome, as a recipient; `--confirm` confirms the end as it is answered. |
-| `flume inbox [<place>]` | Collect every end and every message pending for a recipient, on every place of the host, or the ends of the place named alone; `--confirm` confirms each as it is given. |
-| `flume confirm <key>…` | Confirm, as a recipient, each end's or message's delivery by its key, so it is delivered and pending for it no more. |
+| `flume inbox [<place>]` | Collect every end and every message pending for a recipient, on every place of the host, or the ends of the place named alone; `--confirm` confirms on receipt what it gave from the recipient's position; `--after <number>` reads past a reader's own position, recording nothing. |
+| `flume confirm <key>…` | Confirm, as a recipient, each end's or message's delivery by its key, moving its position there, so that delivery and each earlier one owed to it are delivered and pending for it no more. |
 | `flume wake <address>` | Wake a role's address, `<stream>/<role>`: launch its run where none stands, and nothing where an agent already holds it. |
 | `flume kinds lock <identity>…` | Record each kind at its content's hash in a lock of kinds, or take it out. |
 | `flume open [<session>]` | Show a session of a stream's, by the session's name, in its stream's view: a window its terminal app opens, its multiplexer's own app, or the line to run. |
@@ -985,19 +985,35 @@ refused: the agent east-planner this command runs in stands for east/ops and eas
 
 ```sh
 flume inbox [<place>] [--recipient <name>] [--confirm]
+flume inbox --after <number> [--recipient <name>]
 ```
 
 Every end pending for the recipient, on every place of the host, a
 tidied place's kept record among them, each recorded handed to it by
-the inbox, each with its key and its delivery's key, a drop's or a
-done's among them, and whether it is expired; and, under `messages`,
-every message pending at it, with its key, who sent it, when and its
-words, each handed to it by the inbox. A hand-over delivers
-nothing: an end the inbox gives stays pending, and the next inbox gives
-it again, until the recipient confirms it, by `--confirm` as the inbox
-gives it, or by [`flume confirm`](#flume-confirm) naming its delivery's
-key. Prints `nothing pending for <recipient>` when there is none. The
-recipient defaults as for `flume wait`.
+the inbox, each with its key, its delivery's key and number, a drop's
+or a done's among them, and whether it is expired; and, under
+`messages`, every message pending at it, with its key, who sent it, when
+and its words, each handed to it by the inbox. A hand-over delivers
+nothing: an end the inbox gives stays owed, and the next inbox gives it
+again, until the recipient confirms it or a later delivery, by
+`--confirm` as the inbox gives it, or by
+[`flume confirm`](#flume-confirm) naming its delivery's key or a later
+one's. `--confirm` moves the recipient's position to the last of the
+unbroken run of deliveries it gave from that position, never past a
+delivery owed to the recipient that it did not give, as an end of
+another place is when the inbox names one; `left_owed` names each
+delivery it gave and left owed. Prints `nothing pending for <recipient>`
+when there is none. The recipient defaults as for `flume wait`.
+
+With `--after <number>`, the inbox is a read for a reader that keeps its
+own position, one [`[host] readers_with_storage`](/flume/reference/configuration/)
+names: under `read_after`, every delivery naming the recipient whose
+number lies past the one given, in order, each with its `number`, `key`
+and `message`, and an end whole while a record of its place stands; and
+`last`, the feed's last number, for the reader to save as its position
+with what it did with them. It records no hand-over, moves no position
+and confirms nothing. `--after` beside a place or `--confirm` is
+refused, naming `--after`.
 
 Naming a place, as `flume status` names one, the inbox collects that
 place's ends alone, and no message: those of its record, or, once it was tidied, of the
@@ -1029,15 +1045,22 @@ recipient, `flume confirm --recipient <recipient> <key>`. A notice, a wait, the 
 hand an end over, and a hand-over delivers nothing: the end stays
 pending for its recipient until the recipient confirms it, so a
 recipient that stopped before it acted on what it was handed is handed
-it again. Each key answers with when it was confirmed; a key confirmed
-before writes nothing and gives when it first was. A key no end is
-under, or one whose end is another recipient's, is refused, naming the
-key and what failed, and the keys after it are not confirmed. The
-recipient defaults as for `flume wait`.
+it again. A confirm moves the recipient's position forward to the key's
+delivery, so it delivers that delivery and each earlier one owed to the
+recipient. Each key answers with whether it moved the position and
+when, and the answer gives the position after it, with when it moved
+there; a key at or before the position writes nothing and says where the
+position stands. A key no end is under, or one whose end is another
+recipient's, is refused, naming the key and what failed, and the keys
+after it are not confirmed. A recipient that keeps its own position,
+one [`[host] readers_with_storage`](/flume/reference/configuration/)
+names, is refused, naming it and `--after`. The recipient defaults as
+for `flume wait`.
 
 ```console
 $ flume confirm fix--one/0a1b2c3d/submission/1/landed --recipient ci
-fix--one/0a1b2c3d/submission/1/landed confirmed by ci at 1794150120
+fix--one/0a1b2c3d/submission/1/landed confirmed by ci at 1794150120, moving its position
+ci's position: 4, fix--one/0a1b2c3d/submission/1/landed, since 1794150120
 ```
 
 An end nobody confirms is never dropped: once the host's span,

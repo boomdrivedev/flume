@@ -73,6 +73,9 @@ struct HostState {
     bound: Option<u32>,
     /// The host's span for an end pending for a recipient (43, C.7).
     ends_expire: Seconds,
+    /// The host's readers with storage of their own, none until set
+    /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+    readers_with_storage: Vec<String>,
     /// The managed layer's `[telemetry]`, none until set (216, C.7).
     telemetry: Option<TelemetryTable>,
     /// The drives the host's attachments name, none until set.
@@ -162,6 +165,7 @@ impl Default for FakeHost {
                 alive: BTreeSet::from(["command-1".to_string()]),
                 bound: None,
                 ends_expire: flume_seams::ENDS_EXPIRE,
+                readers_with_storage: vec![],
                 telemetry: None,
                 attached_drives: BTreeSet::new(),
                 recipient: None,
@@ -244,6 +248,13 @@ impl FakeHost {
     /// set (43, C.7).
     pub fn set_ends_expire(&self, span: Seconds) {
         lock(&self.state).ends_expire = span;
+    }
+
+    /// The host's readers with storage of their own, none until set
+    /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+    pub fn set_readers_with_storage(&self, readers: &[&str]) {
+        lock(&self.state).readers_with_storage =
+            readers.iter().map(|reader| reader.to_string()).collect();
     }
 
     /// The managed layer's `[telemetry]`, or none (216, C.7).
@@ -628,6 +639,10 @@ impl Host for FakeHost {
 
     fn ends_expire(&self) -> Seconds {
         lock(&self.state).ends_expire
+    }
+
+    fn readers_with_storage(&self) -> Vec<String> {
+        lock(&self.state).readers_with_storage.clone()
     }
 
     fn telemetry(&self) -> Option<TelemetryTable> {

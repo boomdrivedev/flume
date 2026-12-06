@@ -309,11 +309,14 @@ enum Command {
     /// Wait on a place's stage or submission as a recipient: an end
     /// pending for it is answered and handed to it, one it confirmed is
     /// read, and otherwise the host's state is followed until one comes
-    /// (43). A hand-over delivers nothing until its recipient confirms it:
-    /// with `--confirm` the end is confirmed as it is answered, and
-    /// otherwise it stays pending until `flume confirm` names its key.
-    /// Exits 0 for a stage delivered or finished or a submission landed, 2
-    /// for any other end, 3 for still waiting at the timeout.
+    /// (43). A hand-over delivers nothing until its recipient confirms it,
+    /// and a confirm delivers each delivery up to the key's: with
+    /// `--confirm` the end is confirmed as it is answered, unless a
+    /// delivery owed to the recipient before it was not given, and
+    /// otherwise it stays pending until `flume confirm` names its key or a
+    /// later one's. Exits 0 for a stage delivered or finished or a
+    /// submission landed, 2 for any other end, 3 for still waiting at the
+    /// timeout.
     Wait {
         /// A location, or `<kind>--<name>` in the repository.
         place: String,
@@ -338,7 +341,8 @@ enum Command {
         #[arg(long)]
         timeout: Option<String>,
         /// Confirm the end answered as its recipient, on receipt, so it is
-        /// delivered and pending no more.
+        /// delivered and pending no more, unless a delivery owed to the
+        /// recipient before it was not given.
         #[arg(long)]
         confirm: bool,
     },
@@ -346,9 +350,12 @@ enum Command {
     /// host, and every message pending at it, each handed to it; an inbox
     /// naming a place collects that place's ends alone (43, 62, 214). A
     /// hand-over delivers nothing until its recipient confirms it: an end
-    /// the inbox gives stays pending, as a message does, and is given again
-    /// by the next inbox, until `--confirm` confirms it on receipt or `flume
-    /// confirm` names its delivery's key.
+    /// the inbox gives stays owed until its recipient confirms it or a
+    /// later delivery, as a message does, and is given again by the next
+    /// inbox, until `--confirm` confirms on receipt the deliveries it gave
+    /// from the recipient's position or `flume confirm` names its
+    /// delivery's key or a later one's. `--after` reads past a reader's
+    /// own position, recording nothing, for a reader that keeps its own.
     Inbox {
         /// The place whose ends alone are collected, named as `flume
         /// status` names one: a location, or `<kind>--<name>` in the
@@ -367,13 +374,22 @@ enum Command {
         /// delivered and given no more.
         #[arg(long)]
         confirm: bool,
+        /// Read past a reader's own position: every delivery naming the
+        /// recipient whose number lies past this one, each with its
+        /// number, and the feed's last number for the reader to save as
+        /// its position, recording nothing. For a reader that keeps its
+        /// own position; refused beside a place or `--confirm`.
+        #[arg(long, value_name = "NUMBER")]
+        after: Option<u64>,
     },
     /// Confirm, as a recipient, each delivery key given: a notice, a wait,
     /// the inbox and a session's start hand an end or a message over, and
     /// a hand-over delivers nothing until its recipient confirms it by its
     /// key, which `flume inbox`, `flume wait`, `flume status` and the
     /// notice give as its delivery's, a message's beginning `message/`
-    /// (43, 214). A key confirmed before says when it first was; a key no
+    /// (43, 214). A confirm delivers each delivery up to the key's, moving
+    /// the recipient's position to it. A key at or before the position
+    /// writes nothing and says where the position stands; a key no
     /// delivery is under, or one that is another recipient's, is refused
     /// naming it, and the keys after it are not confirmed. Exits 1 on a
     /// refusal.
@@ -1101,7 +1117,25 @@ fn act(
             place,
             recipient,
             confirm,
+            after,
         } => {
+            if let Some(after) = after {
+                if let Some(place) = place {
+                    return Err(format!(
+                        "--after {after} reads past a position, which covers every place, and \
+                         names no place: {place} was named beside it; nothing was handed over"
+                    ));
+                }
+                if *confirm {
+                    return Err(format!(
+                        "--after {after} reads past a reader's own position and confirms \
+                         nothing, so it takes no --confirm; nothing was handed over"
+                    ));
+                }
+                let core = build()?;
+                let recipient = recipient_of(&core, env, recipient)?;
+                return Ok(core.read_after(&recipient, *after));
+            }
             let place = maybe(place)?;
             let core = build()?;
             let recipient = recipient_of(&core, env, recipient)?;

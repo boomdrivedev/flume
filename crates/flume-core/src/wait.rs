@@ -24,7 +24,7 @@
 //! session as the terminal names it, as a launch's (7, 132; core.28).
 
 use crate::held::stop_short_waited;
-use crate::{end_words, Answer, Collected, EndStatus, Engine, WaitingPlace};
+use crate::{end_words, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, WaitingPlace};
 use flume_seams::*;
 
 /// How often a wait reads the host's state again (design 9).
@@ -100,6 +100,7 @@ impl Engine {
                         recipient: recipient.into(),
                         end: None,
                         delivered: false,
+                        left_owed: vec![],
                     }
                 }
                 Some(deadline) => WAIT_POLL.min(deadline - now),
@@ -154,11 +155,26 @@ impl Engine {
                 owing = self.owing();
             }
         }
+        let status = EndStatus::of(end, &held.place, &owing);
+        let left_owed = match &status.delivery {
+            Some(key)
+                if confirms
+                    && delivered
+                    && !status
+                        .confirmed
+                        .iter()
+                        .any(|confirmed| confirmed.recipient == recipient) =>
+            {
+                vec![key.clone()]
+            }
+            _ => vec![],
+        };
         Ok(Some(Answer::Waited {
             place: place.clone(),
             recipient: recipient.into(),
-            end: Some(EndStatus::of(end, &held.place, &owing)),
+            end: Some(status),
             delivered,
+            left_owed,
         }))
     }
 
@@ -241,12 +257,28 @@ impl Engine {
                 }
             }
         }
-        let keys: Vec<String> = pending.iter().map(|(_, _, key)| key.clone()).collect();
-        let handed = if keys.is_empty() {
+        let owed_messages = match place {
+            Some(_) => vec![],
+            None => Self::messages_owed(&owing, recipient),
+        };
+        // The ends and the messages are handed over in one write, which
+        // confirms on receipt the run they make from the recipient's
+        // position (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        let keys: Vec<String> = pending
+            .iter()
+            .map(|(_, _, key)| key.clone())
+            .chain(
+                owed_messages
+                    .iter()
+                    .map(|(delivery, _)| delivery.key.clone()),
+            )
+            .collect();
+        let mut handed = if keys.is_empty() {
             vec![]
         } else {
             self.hand_over(&keys, recipient, by, self.host.now(), confirms)
         };
+        let handed_messages = handed.split_off(pending.len().min(handed.len()));
         let owing_before = owing.clone();
         let owing = if keys.is_empty() { owing } else { self.owing() };
         let expired_before: Vec<bool> = pending
@@ -277,29 +309,130 @@ impl Engine {
                 }
             }
             let place = &held.place;
+            let status = EndStatus::of(end, place, &owing);
+            let confirmed = status
+                .confirmed
+                .iter()
+                .any(|confirmed| confirmed.recipient == recipient);
             ends.push(Collected {
                 place: PlaceId::new(place.location.clone()),
                 kind: place.kind.name.clone(),
                 name: place.name.clone(),
-                end: EndStatus::of(end, place, &owing),
-                confirmed: confirms,
+                end: status,
+                confirmed,
                 expired,
             });
         }
-        let messages = match place {
-            Some(_) => vec![],
-            None => self.collect_messages(recipient, by, confirms),
-        };
+        let mut messages = vec![];
+        for ((delivery, expired), handed) in owed_messages.into_iter().zip(handed_messages) {
+            match handed {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(why) => {
+                    self.log(&format!(
+                        "the message {} was not handed to {recipient} by the inbox: {why}",
+                        delivery.key
+                    ));
+                    continue;
+                }
+            }
+            messages.push(Self::collected_message(
+                delivery, expired, recipient, &owing,
+            ));
+        }
+        let mut left_owed: Vec<(u64, String)> = vec![];
+        if confirms {
+            let number = |key: &str| {
+                owing
+                    .deliveries
+                    .get(key)
+                    .map_or(0, |delivery| delivery.number)
+            };
+            for collected in ends.iter().filter(|collected| !collected.confirmed) {
+                if let Some(key) = &collected.end.delivery {
+                    left_owed.push((number(key), key.clone()));
+                }
+            }
+            for message in messages.iter().filter(|message| !message.confirmed) {
+                left_owed.push((number(&message.key), message.key.clone()));
+            }
+            left_owed.sort();
+        }
         Answer::Inbox {
             recipient: recipient.into(),
             ends,
             waiting,
             messages,
+            left_owed: left_owed.into_iter().map(|(_, key)| key).collect(),
         }
     }
 }
 
 impl Engine {
+    /// The read past a position of `recipient`, a reader that keeps its
+    /// own: every delivery naming it whose number lies past `after`, in
+    /// order, through weir's `read_after` over one reading of the host's
+    /// deliveries, each with its number, its key and its message, and an
+    /// end whole while a document of its place stands; and the feed's
+    /// last number. It settles nothing and writes nothing: no hand-over,
+    /// no position, no confirm
+    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    /// a-reader-keeps-its-own-position).
+    pub fn read_after(&self, recipient: &str, after: u64) -> Answer {
+        let whole = match self.deliveries() {
+            Ok(whole) => whole,
+            Err(why) => return Answer::refused(why),
+        };
+        let read = match weir_delivery::read_after(&whole.records, after, Some(recipient)) {
+            Ok(read) => read,
+            Err(refusal) => {
+                return Answer::refused(format!(
+                    "the host's deliveries were not read past {after} for {recipient}: {refusal}"
+                ))
+            }
+        };
+        let owing = self.owing_of(&whole);
+        let documents: Vec<HeldState> = self
+            .store
+            .read_every()
+            .into_iter()
+            .map(|read| read.state)
+            .collect();
+        let end_of = |key: &str| {
+            documents.iter().find_map(|held| {
+                let end = held
+                    .ends
+                    .iter()
+                    .find(|end| held.place.delivery_key(&end.of).as_deref() == Some(key))?;
+                Some(EndRead {
+                    place: PlaceId::new(held.place.location.clone()),
+                    kind: held.place.kind.name.clone(),
+                    name: held.place.name.clone(),
+                    end: EndStatus::of(end, &held.place, &owing),
+                })
+            })
+        };
+        let deliveries = read
+            .deliveries
+            .iter()
+            .map(|delivery| {
+                let key = delivery.key().to_string();
+                DeliveryRead {
+                    number: delivery.number().get(),
+                    message: delivery.message().to_string(),
+                    end: end_of(&key),
+                    key,
+                }
+            })
+            .collect();
+        Answer::ReadAfter {
+            recipient: recipient.into(),
+            after,
+            deliveries,
+            last: read.last,
+        }
+    }
+
     /// The inbox run as the calling session the terminal names, never as
     /// the caller's environment's recipient or a role's run's address, so a
     /// person's session never takes a role's ends; none where no terminal
@@ -325,6 +458,7 @@ pub fn session_words(answer: &Answer) -> Option<String> {
         ends,
         waiting,
         messages,
+        ..
     } = answer
     else {
         return None;
