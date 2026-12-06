@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A run of a place's stage ended: the run by its id, the end's number within the run, its outcome, and when flume read it. A run ends more than once where its agent stops short and is answered. A command stage's run that failed ends `failed`. The write that records the end commits it first.",
+  "x-permission": "boomdrive.host.report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run_id", "lease", "end", "outcome", "ended_at"],
+  "properties": {
+    "run_id": {
+      "$ref": "shared.schema.json#/$defs/run_id"
+    },
+    "lease": {
+      "$ref": "shared.schema.json#/$defs/lease"
+    },
+    "end": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The end's number within its run, from 1."
+    },
+    "outcome": {
+      "$ref": "shared.schema.json#/$defs/outcome"
+    },
+    "ended_at": {
+      "$ref": "shared.schema.json#/$defs/time",
+      "description": "When flume read the end."
+    }
+  },
+  "examples": [
+    {
+      "run_id": "019ad4c8-2b3c-7d4e-8f5a-6b7c8d9e0f1a",
+      "lease": null,
+      "end": 1,
+      "outcome": "failed",
+      "ended_at": "2026-12-05T09:40:00Z"
+    },
+    {
+      "run_id": "019ad4b0-1a2b-7c3d-9e4f-5a6b7c8d9e0f",
+      "lease": {
+        "launch": "c0ffee00-1234-4abc-9def-0123456789ab",
+        "number": 1
+      },
+      "end": 1,
+      "outcome": "delivered",
+      "ended_at": "2026-12-05T10:30:00Z"
+    }
+  ]
+}

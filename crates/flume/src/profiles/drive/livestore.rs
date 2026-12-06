@@ -188,6 +188,9 @@ impl DriveStore for LiveStoreDrive {
         for event in events {
             match event {
                 Event::StageEnded(ended) => named.extend(place_of_run(&store, &ended.run_id)?),
+                Event::V2StageEnded(ended) => {
+                    named.extend(place_of_run(&store, &ended.run_id)?);
+                }
                 Event::QuestionAsked(asked) => {
                     named.extend(place_of(&store, "questions", &asked.id)?);
                 }
@@ -371,11 +374,33 @@ fn lease_of(lease: &flume_events::v1::Lease) -> (SqlValue, SqlValue) {
     }
 }
 
+/// The row an end of a run takes, of either version's `StageEnded`, where
+/// it is one past the run's last and its run stands; any other changes
+/// nothing.
+fn stage_ended(run_id: &str, end: i64, outcome: SqlValue, ended_at: &str) -> SqlStatement {
+    statement(
+        r#"insert into "stage_ends" ("run_id", "end", "outcome", "ended_at")
+           select ?, ?, ?, ? where exists (select 1 from "stage_starts" where "run_id" = ?)
+             and ? = 1 + (select count(*) from "stage_ends" where "run_id" = ?)
+           on conflict do nothing"#,
+        vec![
+            text(run_id),
+            number(end),
+            outcome,
+            text(ended_at),
+            text(run_id),
+            number(end),
+            text(run_id),
+        ],
+    )
+}
+
 /// The schema of flume's store as LiveStore keeps it: the generated event
-/// of each version, its tables, and the materializer of each event, each
-/// writing what `Places::apply` gives for it.
+/// of each version, version 2's `StageEnded` beside version 1's events,
+/// its tables, and the materializer of each event, each writing what
+/// `Places::apply` gives for it.
 pub fn schema() -> Arc<Schema> {
-    use flume_events::v1;
+    use flume_events::{v1, v2};
     Schema::builder()
         .table(places_table())
         .table(stage_starts_table())
@@ -447,20 +472,21 @@ pub fn schema() -> Arc<Schema> {
         // An end of a run that stands takes its row where it is one past the
         // run's last; any other changes nothing.
         .materialize::<v1::StageEnded, _>(|e, _| -> Made {
-            Ok(vec![statement(
-                r#"insert into "stage_ends" ("run_id", "end", "outcome", "ended_at")
-                   select ?, ?, ?, ? where exists (select 1 from "stage_starts" where "run_id" = ?)
-                     and ? = 1 + (select count(*) from "stage_ends" where "run_id" = ?)
-                   on conflict do nothing"#,
-                vec![
-                    text(&e.run_id),
-                    number(e.end),
-                    word(&e.outcome),
-                    text(&e.ended_at),
-                    text(&e.run_id),
-                    number(e.end),
-                    text(&e.run_id),
-                ],
+            Ok(vec![stage_ended(
+                &e.run_id,
+                e.end,
+                word(&e.outcome),
+                &e.ended_at,
+            )])
+        })
+        // So does a command stage's failed run's end, which version 2 alone
+        // holds (224).
+        .materialize::<v2::StageEnded, _>(|e, _| -> Made {
+            Ok(vec![stage_ended(
+                &e.run_id,
+                e.end,
+                word(&e.outcome),
+                &e.ended_at,
             )])
         })
         // A question of a place that stands takes its row once by its key;

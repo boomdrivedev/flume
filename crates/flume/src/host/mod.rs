@@ -282,6 +282,18 @@ impl Host for RealHost {
         this_command().to_string()
     }
 
+    /// This executable, as the operating system names it, made absolute
+    /// against the working folder where it is not (223).
+    fn launcher(&self) -> String {
+        let exe = std::env::current_exe()
+            .or_else(|_| std::env::args_os().next().map(PathBuf::from).ok_or(()))
+            .unwrap_or_else(|()| PathBuf::from("flume"));
+        std::path::absolute(&exe)
+            .unwrap_or(exe)
+            .to_string_lossy()
+            .into_owned()
+    }
+
     fn alive(&self, command: &str) -> bool {
         let Some((pid, start)) = command.split_once('@') else {
             return false;
@@ -444,6 +456,22 @@ impl Host for RealHost {
 
 #[cfg(test)]
 mod tests {
+    use flume_seams::Host;
+
+    /// The seam-contracts scenario "The launcher by its path" (223).
+    #[test]
+    fn the_real_host_names_its_own_executable() {
+        let state = std::env::temp_dir().join("flume-launcher-test");
+        let host = super::RealHost::new(&state, super::HostConfig::default(), None);
+        let launcher = std::path::PathBuf::from(host.launcher());
+        assert!(launcher.is_absolute(), "{}", launcher.display());
+        let running = std::env::current_exe().expect("the running executable");
+        assert_eq!(
+            std::fs::canonicalize(&launcher).expect("the launcher is a file"),
+            std::fs::canonicalize(&running).expect("the running executable is a file"),
+        );
+    }
+
     #[test]
     fn the_machine_name_is_the_hosts_name() {
         // The name `hostname` prints, whole, however long.

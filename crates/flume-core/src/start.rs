@@ -20,8 +20,27 @@ use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// A start written as live, its agent or its command still to open.
+pub(crate) enum Claim {
+    Agent(Box<AgentClaim>),
+    /// A command stage's run, which is no agent (223).
+    Run(Box<RunClaim>),
+}
+
+/// A command stage's run written as live, its script still to run: its
+/// identity and secret, the place, the command's words, the terminal of
+/// its stream and the session it runs in (223).
+pub(crate) struct RunClaim {
+    identity: Identity,
+    secret: Secret,
+    place: PlaceRef,
+    words: Vec<String>,
+    terminal: Arc<dyn Terminal>,
+    opens_in: Option<SessionHeld>,
+}
+
 /// A start written as live, its agent still to open.
-pub(crate) struct Claim {
+pub(crate) struct AgentClaim {
     identity: Identity,
     secret: Secret,
     text: String,
@@ -55,9 +74,13 @@ pub(crate) struct Claim {
 }
 
 impl Claim {
-    /// The account the start runs under, none where it has no pool.
+    /// The account the start runs under, none where it has no pool, and
+    /// none for a command's run, which takes no account (144, 223).
     pub(crate) fn account(&self) -> Option<&AccountHeld> {
-        self.account.as_ref()
+        match self {
+            Claim::Agent(claim) => claim.account.as_ref(),
+            Claim::Run(_) => None,
+        }
     }
 }
 
@@ -471,6 +494,15 @@ impl Engine {
         let Some(read) = self.store.read(id) else {
             return Err(Start::NoPlace);
         };
+        // A command stage's session is no agent's: its run takes a path of
+        // its own (223).
+        if read.state.stages[index]
+            .session
+            .as_ref()
+            .is_some_and(|session| !session.command.is_empty())
+        {
+            return self.claim_run(id, index, admit.queue());
+        }
         let place = &read.state.place;
         let queue = admit.queue();
         // A stream whose labels are at fault, or whose multiplexer names a
@@ -966,6 +998,7 @@ impl Engine {
             stage.room = None;
             stage.end = None;
             stage.start = Some(StartHeld {
+                command: false,
                 n,
                 started_at: now,
                 start_head,
@@ -1021,7 +1054,7 @@ impl Engine {
                 held.terminals.push(named.clone());
             }
             held.current = Some(index);
-            Step::Write(Ok(Claim {
+            Step::Write(Ok(Claim::Agent(Box::new(AgentClaim {
                 identity,
                 secret,
                 text,
@@ -1036,7 +1069,7 @@ impl Engine {
                 mode: resolution.mode.clone(),
                 resume: resume.clone(),
                 own: resolution.own_keys(),
-            }))
+            }))))
         });
         let claimed = claimed.unwrap_or(Err(Start::NoPlace));
         if let Err(Start::Unrecorded(why)) = &claimed {
@@ -1045,14 +1078,179 @@ impl Engine {
             ));
         }
         if let Some(batched) = &batched {
-            if !matches!(&claimed, Ok(claim) if claim.identity == batched.identity) {
+            if !matches!(&claimed, Ok(Claim::Agent(claim)) if claim.identity == batched.identity) {
                 self.release_start(&batched.identity);
             }
         }
         if let (Ok(claim), Some(place), Some(program)) = (&claimed, self.store.read(id), &program) {
-            if let Some(account) = &claim.account {
+            if let Some(account) = claim.account() {
                 self.affinity_after(&place.state.place, program, account, intent_moved.as_ref());
             }
+        }
+        claimed
+    }
+
+    /// Claims a command stage's run (223; design 4): no settings resolved,
+    /// no account chosen and no room asked, since a run is no agent and
+    /// counts against no bound; no prompt filled; the next identity and a
+    /// fresh secret; a start's record naming the command's program, no
+    /// account and the digests of `FLUME_AGENT`, `FLUME_PLACE` and
+    /// `FLUME_STAGE`; its `StageStarted` committed before the start is
+    /// written, the start marked a command's. A stream whose multiplexer
+    /// names a terminal profile the resolver does not carry refuses it, as
+    /// it refuses an agent's start (190).
+    fn claim_run(
+        &self,
+        id: &PlaceId,
+        index: usize,
+        queue: &crate::room::Queue,
+    ) -> Result<Claim, Start> {
+        let Some(read) = self.store.read(id) else {
+            return Err(Start::NoPlace);
+        };
+        let place = &read.state.place;
+        let stage_name = read.state.declared(index).name.clone();
+        let terminal = self
+            .stream_terminal(&place.stream.name)
+            .and_then(|terminal| {
+                let opens_in = queue.session_of(
+                    &place.stream.name,
+                    &place.kind.name,
+                    &stage_name,
+                    &Settings::default(),
+                )?;
+                Ok((terminal, opens_in))
+            });
+        let now = self.host.now();
+        let made_from = self.store.made(id).len();
+        let claimed = self.update(id, |held| {
+            if held.phase != Phase::Live {
+                return Step::Keep(Err(Start::NoPlace));
+            }
+            if held.live_starts().any(|(at, _)| at == index) {
+                return Step::Write(Err(Start::AgentLive));
+            }
+            let Some(words) = held.stages[index]
+                .session
+                .as_ref()
+                .map(|session| session.command.clone())
+                .filter(|words| !words.is_empty())
+            else {
+                return Step::Keep(Err(Start::NoPlace));
+            };
+            let ((terminal, named), opens_in) = match &terminal {
+                Ok(terminal) => terminal.clone(),
+                Err(reason) => {
+                    let stage = &mut held.stages[index];
+                    stage.state = StageState::Refused;
+                    stage.refused_part = None;
+                    stage.refused_setting = Some(reason.clone());
+                    stage.room = None;
+                    held.current = Some(index);
+                    return Step::Write(Err(Start::Unresolved(reason.clone())));
+                }
+            };
+            let head = self
+                .history
+                .head(&held.place.repository, &held.place.branch)
+                .unwrap_or_else(|| held.place.base_revision.clone());
+            let identity = self.next_identity(held, index);
+            if let Err(why) = self.commit_run(held, index, identity.start, now) {
+                return Step::Keep(Err(Start::Unrecorded(format!(
+                    "{why}; the run starts again at the next settle"
+                ))));
+            }
+            let secret = self.host.secret();
+            let program = words[0].clone();
+            let start_record = start_record(
+                &program,
+                None,
+                &BTreeMap::new(),
+                &[],
+                &identity,
+                &held.place.location,
+                &secret,
+            );
+            let stage = &mut held.stages[index];
+            let counts = carried_count(
+                stage,
+                None,
+                Counted {
+                    start: identity.start,
+                    at: now,
+                    head: head.clone(),
+                    made_from,
+                },
+            );
+            stage.state = StageState::Starting;
+            stage.starts = stage.starts.max(identity.start);
+            stage.refused_part = None;
+            stage.refused_setting = None;
+            stage.room = None;
+            stage.end = None;
+            stage.start = Some(StartHeld {
+                command: true,
+                n: identity.start,
+                started_at: now,
+                start_head: head.clone(),
+                made_from,
+                words: None,
+                identity: identity.clone(),
+                secret: secret.clone(),
+                program,
+                settings: Settings::default(),
+                from: BTreeMap::new(),
+                account: None,
+                start_record,
+                record: None,
+                prompt: Prompt::default(),
+                live: true,
+                begun_at: None,
+                first_quiet: None,
+                last_head: head,
+                last_head_move: now,
+                past_limit: false,
+                printed: None,
+                group: None,
+                may_name: vec![],
+                opening: Some(self.host.command()),
+                dialog: None,
+                conversation: None,
+                session: opens_in.clone(),
+                label: None,
+                terminal: Some(named.clone()),
+                own: None,
+                answered: 0,
+                hibernated: None,
+                resumes: vec![],
+                handing: None,
+                messages: vec![],
+                counts,
+                span: None,
+                asking_since: None,
+            });
+            if !held
+                .terminals
+                .iter()
+                .any(|opened| opened.profile == named.profile)
+            {
+                held.terminals.push(named.clone());
+            }
+            held.current = Some(index);
+            Step::Write(Ok(Claim::Run(Box::new(RunClaim {
+                identity,
+                secret,
+                place: held.place.place_ref(),
+                words,
+                terminal: terminal.clone(),
+                opens_in: opens_in.clone(),
+            }))))
+        });
+        let claimed = claimed.unwrap_or(Err(Start::NoPlace));
+        if let Err(Start::Unrecorded(why)) = &claimed {
+            self.log(&format!(
+                "the run of {id}'s command stage {stage_name} was not made: {why}"
+            ));
         }
         claimed
     }
@@ -1093,7 +1291,11 @@ impl Engine {
     /// question stays starting, the question's words kept with it, and
     /// waits on a person (34, 35).
     pub(crate) fn open(&self, id: &PlaceId, claim: Claim) -> Start {
-        let Claim {
+        let claim = match claim {
+            Claim::Run(run) => return self.open_run(id, *run),
+            Claim::Agent(claim) => *claim,
+        };
+        let AgentClaim {
             identity,
             secret,
             text,
@@ -1187,6 +1389,121 @@ impl Engine {
                 Start::NotOpened(reason)
             }
         }
+    }
+
+    /// Runs a claimed command's run (223; design 4, 5): its script written
+    /// as the command's one file in the place's own folder, readable by the
+    /// host's user alone, and the stream's terminal asked to run `/bin/sh`
+    /// with the script's path, under `FLUME_AGENT`, `FLUME_SECRET`,
+    /// `FLUME_PLACE` and `FLUME_STAGE`, with no prompt and no kind, and
+    /// nothing built through the agent seam. A terminal that refuses the
+    /// run, or a run that never comes up, fails it with the terminal's
+    /// words, since the command stopped with no exit recorded.
+    fn open_run(&self, id: &PlaceId, run: RunClaim) -> Start {
+        let RunClaim {
+            identity,
+            secret,
+            place,
+            words,
+            terminal,
+            opens_in,
+        } = run;
+        let folder = self.store.folder(id);
+        let ran = crate::command::run_folder(&folder, &identity);
+        let script = format!("{ran}/{}", crate::command::SCRIPT);
+        let text = crate::command::run_script(&self.host.launcher(), &ran, &words);
+        let command = AgentCommand {
+            program: "/bin/sh".into(),
+            args: vec![script.clone()],
+            env: BTreeMap::from([
+                (
+                    crate::start_record::AGENT_VARIABLE.to_string(),
+                    identity.to_string(),
+                ),
+                ("FLUME_SECRET".to_string(), secret.0.clone()),
+                (
+                    crate::start_record::PLACE_VARIABLE.to_string(),
+                    place.location.clone(),
+                ),
+                (
+                    crate::start_record::STAGE_VARIABLE.to_string(),
+                    identity.stage.clone(),
+                ),
+            ]),
+            files: BTreeMap::from([(script, text)]),
+            ..AgentCommand::default()
+        };
+        if let Err(failure) = self.write_files(id, &folder, &command) {
+            self.run_failed(
+                id,
+                &identity,
+                &format!("{identity}'s script was not written: {failure}"),
+            );
+            return Start::NotOpened(failure);
+        }
+        let at = match opens_in {
+            Some(SessionHeld {
+                name: Some(name), ..
+            }) => OpenIn::Session { name },
+            _ => OpenIn::Own,
+        };
+        let opened = terminal.run(&place, &folder, &command, &identity, &at, None);
+        self.with_start(id, &identity, |start, _| {
+            start.opening = None;
+            if let Opened::Opened { printed, .. } = &opened {
+                start.printed.clone_from(printed);
+            }
+        });
+        match opened {
+            Opened::Opened { .. } | Opened::Held { .. } => Start::Opened(identity),
+            Opened::NotComeUp { screen } => {
+                self.run_failed(
+                    id,
+                    &identity,
+                    &format!("the terminal read {identity}'s run never come up: {screen}"),
+                );
+                Start::NeverBegun(identity)
+            }
+            Opened::Refused { reason } => {
+                self.run_failed(
+                    id,
+                    &identity,
+                    &format!("the terminal did not run {identity}: {reason}"),
+                );
+                Start::NotOpened(reason)
+            }
+        }
+    }
+
+    /// The command's run under `identity` failed with `words`, as its start
+    /// stopped with no exit recorded: its session reads failed, its end
+    /// carrying the words and its output's path, and the words kept with
+    /// the place (223, 224).
+    pub(crate) fn run_failed(&self, id: &PlaceId, identity: &Identity, words: &str) {
+        let output = format!(
+            "{}/{}",
+            crate::command::run_folder(&self.store.folder(id), identity),
+            crate::command::OUTPUT
+        );
+        self.update(id, |held| {
+            if let Some(index) = held.index_of(identity) {
+                let stage = &mut held.stages[index];
+                stage.state = StageState::Failed;
+                if let Some(start) = stage.start.as_mut() {
+                    start.live = false;
+                }
+                stage.end = Some(StageEnd {
+                    words: Some(words.to_string()),
+                    ran: Some(Ran {
+                        exit: None,
+                        output: output.clone(),
+                    }),
+                    ..StageEnd::default()
+                });
+                held.failures.push(words.to_string());
+            }
+            Step::Write(())
+        });
     }
 
     /// The start under `identity` ended never begun, its room freed, and

@@ -41,6 +41,24 @@ impl Engine {
             return self.end_left(id, held, index);
         }
         let at = Some(index);
+        // A command stage's session is no agent: its run is read from its
+        // records, and one whose start flume's store refused starts again
+        // (223).
+        if held.stages[index]
+            .session
+            .as_ref()
+            .is_some_and(|session| !session.command.is_empty())
+        {
+            return match held.stages[index].state {
+                StageState::NotReached if held.stages[index].start.is_none() => {
+                    !matches!(self.start_stage(id, index, None), Start::NoPlace)
+                }
+                StageState::Starting | StageState::Started | StageState::Begun => {
+                    self.read_run(id, index)
+                }
+                _ => false,
+            };
+        }
         match held.stages[index].state {
             // A session waiting on readiness a retry has since passed starts
             // (12, 49).
@@ -91,6 +109,27 @@ impl Engine {
                 })
                 .unwrap_or(false);
         };
+        // A command's run is no agent: it is ended at once, with no force
+        // and no quiet to wait for (223).
+        if start.command {
+            if let Closed::Refused { reason } = self.agent_on(&start).close() {
+                if self.agent_on(&start).state() != AgentState::Stopped {
+                    self.failed_end(id, &start.identity, &reason);
+                }
+            }
+            self.end_start(
+                id,
+                &start.identity,
+                |start, state| {
+                    start.live = false;
+                    if *state == StageState::Starting || state.running() {
+                        *state = StageState::Stopped;
+                    }
+                },
+                None,
+            );
+            return true;
+        }
         let reading = self.read_agent(id, &start);
         if reading.state != AgentState::Stopped {
             if !reading.quiet() {
@@ -159,7 +198,14 @@ impl Engine {
             .unwrap_or_else(|| place.base_revision.clone());
         let state = chart.state.state();
         let now = self.host.now();
-        let ends = stage_ends(&held, statechart, chart, &state, self.defaults.send_backs);
+        let ends = stage_ends(
+            &held,
+            statechart,
+            chart,
+            &state,
+            self.defaults.send_backs,
+            &charts.chart,
+        );
         let snapshot = snapshot_of(&held, chart, &state, &ends, now);
         let proofs = BTreeMap::from([(
             atoms::START_SESSIONS.to_string(),
@@ -198,7 +244,9 @@ impl Engine {
             return false;
         }
         // Each stage `start_sessions` was planned at, by its path, with the
-        // entry it records and the sessions of that entry (175, 178).
+        // entry it records and the sessions of that entry: a command stage's
+        // one, its command's run (175, 178, 223).
+        let commands = crate::launch::command_paths(&charts.chart);
         let planned: Vec<(String, u32, Vec<ChartSession>)> = tick
             .fired
             .iter()
@@ -209,16 +257,24 @@ impl Engine {
             .filter_map(|path| {
                 let stage = statechart.stages.get(&path)?;
                 let entry = entry_of(&state, &path);
-                let sessions = self.sessions_of(&held, &path, entry, stage, &head);
+                let sessions = if commands.contains(&path) {
+                    vec![command_session(&path, entry, stage, &held.place)]
+                } else {
+                    self.sessions_of(&held, &path, entry, stage, &head)
+                };
                 Some((path, entry, sessions))
             })
             .collect();
         // Each stage the tick sent back, by its path, with the words of the
-        // session that found work (112, 131, 175).
+        // session that found work, and each command stage whose failure the
+        // tick took, with the failure's words (112, 131, 175, 224).
         let sent_back: Vec<(String, Option<String>)> = tick
             .fired
             .iter()
-            .filter(|fired| fired.to == atoms::SENT_BACK && fired.from != fired.to)
+            .filter(|fired| {
+                (fired.to == atoms::SENT_BACK || fired.to == atoms::FAILED)
+                    && fired.from != fired.to
+            })
             .filter_map(|fired| stage_of(&fired.region))
             .map(|path| {
                 let words = ends.get(&path).and_then(|end| end.words.clone());
@@ -301,7 +357,10 @@ impl Engine {
                         ));
                     }
                 }
-                let words = (!sessions.is_empty()).then(|| chart.words.take()).flatten();
+                // The words go to the first entry whose sessions run agents,
+                // never to a command's run, which takes no prompt (224).
+                let agents = sessions.iter().any(|session| session.command.is_empty());
+                let words = agents.then(|| chart.words.take()).flatten();
                 for session in sessions {
                     // A hold naming the stage's path, or the session, holds
                     // it until a retry names either (47, 175).
@@ -524,6 +583,66 @@ fn session(
             repeats: false,
             hibernates: false,
         },
+        command: vec![],
+    };
+    session.declared.name = session.name();
+    session
+}
+
+/// The one session of the command stage at `path` for its entry `entry`,
+/// its command's run: its declaration a stage delivering commits with no
+/// prompt and no agent, and its words the command's, its program made
+/// absolute, a repository's joined to the place's location, and each
+/// `{{params}}` filled with the path of the place's own `params`, nothing
+/// else filled (223;
+/// a-launch-carries-parameters-that-flume-never-reads).
+fn command_session(
+    path: &str,
+    entry: u32,
+    stage: &ChartStage,
+    place: &PlaceRecord,
+) -> ChartSession {
+    let fill = |word: &str| match &place.params {
+        Some(params) => word.replace(crate::launch::PARAMS_PART, params),
+        None => word.to_string(),
+    };
+    let command = stage
+        .command
+        .as_ref()
+        .map(|command| {
+            let program = match &command.program {
+                CommandProgram::Repository(path) => format!(
+                    "{}/{}",
+                    place.location.trim_end_matches('/'),
+                    path.trim_start_matches("./")
+                ),
+                CommandProgram::Host(path) | CommandProgram::Named(path) => path.clone(),
+            };
+            std::iter::once(fill(&program))
+                .chain(command.arguments.iter().map(|word| fill(word)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut session = ChartSession {
+        stage: path.to_string(),
+        entry,
+        n: 1,
+        file: None,
+        declared: Stage {
+            name: String::new(),
+            prompt: String::new(),
+            conversation: false,
+            deliverables: vec![Deliverable::Commits],
+            agents: vec![],
+            waits: false,
+            quiet_limit: None,
+            send_back_to: None,
+            send_back_limit: None,
+            makes: vec![],
+            repeats: false,
+            hibernates: false,
+        },
+        command,
     };
     session.declared.name = session.name();
     session
@@ -594,14 +713,21 @@ pub(crate) struct StageEnded {
 /// one found work, where its rule gave no session, or where too few of its
 /// sessions are left that were not stopped for its join; else passed
 /// where its join is met by sessions delivered; else none. A session that
-/// asks, is lost, stuck or never begun keeps its stage working.
+/// asks, is lost, stuck or never begun keeps its stage working. A command
+/// stage of `read`, the statechart as read back at the tick, reads from
+/// its one session: passed where it delivered, and failed where it failed,
+/// its state has a transition reading `{ final = "failed" }` and its
+/// failures taken are fewer than its bound; else none, so a failure no
+/// stage takes, and a stopped run, keep it working (224; design 7).
 pub(crate) fn stage_ends(
     held: &HeldState,
     statechart: &KindStatechart,
     chart: &ChartHeld,
     state: &weir_engine::ObjectState,
     send_backs: u32,
+    read: &weir_engine::Statechart,
 ) -> BTreeMap<String, StageEnded> {
+    let commands = crate::launch::command_paths(read);
     let mut ends = BTreeMap::new();
     for (path, recorded) in &chart.stages {
         let region = template_region(path);
@@ -637,6 +763,22 @@ pub(crate) fn stage_ends(
         let needed = stage.join.needs(sessions.len());
         let limit = stage.send_back_limit.unwrap_or(send_backs);
         let ended = |end: &'static str, words: Option<String>| StageEnded { end, words };
+        if commands.contains(path) {
+            let end = sessions.first().and_then(|run| match run.state {
+                StageState::Delivered => Some(ended(atoms::PASSED, None)),
+                StageState::Failed if takes_failure(read, path) && recorded.send_backs < limit => {
+                    Some(ended(
+                        atoms::FAILED,
+                        run.end.as_ref().and_then(|end| end.words.clone()),
+                    ))
+                }
+                _ => None,
+            });
+            if let Some(end) = end {
+                ends.insert(path.clone(), end);
+            }
+            continue;
+        }
         let end = match found {
             Some(found) => {
                 let words = found.end.as_ref().and_then(|end| end.words.clone());
@@ -655,6 +797,50 @@ pub(crate) fn stage_ends(
         }
     }
     ends
+}
+
+/// The state at `path` of `chart`, `<region>.<state>` and so on down
+/// through its states' own regions.
+pub(crate) fn state_at<'a>(
+    chart: &'a weir_engine::Statechart,
+    path: &str,
+) -> Option<&'a weir_engine::State> {
+    let parts: Vec<&str> = path.split('.').collect();
+    let mut regions = &chart.regions;
+    let mut found = None;
+    for pair in parts.chunks(2) {
+        let [region, state] = pair else {
+            return None;
+        };
+        let held = regions.get(*region)?.states.get(*state)?;
+        regions = &held.regions;
+        found = Some(held);
+    }
+    found
+}
+
+/// Whether the state at `path` of `chart` has a transition whose guard
+/// reads its command's failure, `{ final = "failed" }` or its region's
+/// `{ final = "run.failed" }`, as the kind takes a failure on (224).
+pub(crate) fn takes_failure(chart: &weir_engine::Statechart, path: &str) -> bool {
+    fn reads(guard: &weir_engine::Guard) -> bool {
+        match guard {
+            weir_engine::Guard::Final(name) => {
+                name == atoms::FAILED
+                    || name == &format!("{}.{}", atoms::TEMPLATE_REGION, atoms::FAILED)
+            }
+            weir_engine::Guard::All(guards) | weir_engine::Guard::Any(guards) => {
+                guards.iter().any(reads)
+            }
+            _ => false,
+        }
+    }
+    state_at(chart, path).is_some_and(|state| {
+        state
+            .transitions
+            .iter()
+            .any(|transition| reads(&transition.when))
+    })
 }
 
 /// The tick's one snapshot of the place at `now` (176, 178): at each live

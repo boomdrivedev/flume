@@ -1,11 +1,12 @@
-//! Version 1 of flume's store's schema, read through weir's own reader:
-//! each event with its one permission and the fields it requires
+//! flume's store's schema, read through weir's own reader: each event of
+//! each version with its one permission and the fields it requires
 //! (a-stores-schema-holds-one-file-for-each-event-with-its-permission).
 
 use std::path::PathBuf;
 use weir_schema::{check_schema, read_schema, Event, Form};
 
-fn version_one() -> Vec<Event> {
+/// The events of version `number` of the schema, as weir reads it whole.
+fn version(number: u32) -> Vec<Event> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
     let tree = read_schema(&dir).unwrap_or_else(|error| panic!("the schema: {error}"));
     let schema = check_schema(&tree, Form::Store).unwrap_or_else(|refusals| {
@@ -17,13 +18,17 @@ fn version_one() -> Vec<Event> {
         .iter()
         .map(|version| version.number)
         .collect();
-    assert_eq!(numbers, [1], "the schema's versions");
+    assert_eq!(numbers, [1, 2], "the schema's versions");
     schema
         .versions
         .into_iter()
-        .next()
-        .expect("version 1")
+        .find(|version| version.number == number)
+        .unwrap_or_else(|| panic!("version {number}"))
         .events
+}
+
+fn version_one() -> Vec<Event> {
+    version(1)
 }
 
 /// The fields an event's file requires.
@@ -153,26 +158,35 @@ fn version_one_holds_each_event_with_its_permission() {
 }
 
 #[test]
+fn version_two_holds_a_failed_runs_end_alone() {
+    let events = version(2);
+    let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(names, ["StageEnded"]);
+    assert_eq!(
+        events[0].permission.as_deref(),
+        Some("boomdrive.host.report")
+    );
+}
+
+#[test]
 fn each_file_of_the_schema_is_built_in() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema/v1");
-    let mut on_disk: Vec<(String, String)> = std::fs::read_dir(&dir)
-        .expect("version 1's folder")
-        .map(|entry| {
-            entry
+    let mut on_disk: Vec<(u32, String, String)> = vec![];
+    for version in [1, 2] {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("schema/v{version}"));
+        for entry in std::fs::read_dir(&dir).expect("a version's folder") {
+            let file = entry
                 .expect("an entry")
                 .file_name()
                 .to_string_lossy()
-                .into_owned()
-        })
-        .map(|file| {
+                .into_owned();
             let text = std::fs::read_to_string(dir.join(&file)).expect("the file");
-            (file, text)
-        })
-        .collect();
+            on_disk.push((version, file, text));
+        }
+    }
     on_disk.sort();
-    let mut built_in: Vec<(String, String)> = flume_events::schema::FILES
+    let mut built_in: Vec<(u32, String, String)> = flume_events::schema::FILES
         .iter()
-        .map(|held| (held.file.to_string(), held.text.to_string()))
+        .map(|held| (held.version, held.file.to_string(), held.text.to_string()))
         .collect();
     built_in.sort();
     assert_eq!(built_in, on_disk);

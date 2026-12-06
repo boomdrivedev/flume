@@ -9,6 +9,7 @@ use flume::host::config::HostConfig;
 use flume::host::process::listed;
 use flume::host::RealHost;
 use flume::profiles::store::state_dir::StateDir;
+use flume::profiles::terminal::common::quoted;
 use flume::profiles::terminal::rex::{
     caller, rex_key, rex_name, Block, Rex, RexKey, NAME, PIECE, RUNTIME_ROOT, SEND_KEY_REFUSES,
 };
@@ -2975,4 +2976,70 @@ fn the_stand_in_reports_its_state_to_rex() {
     });
     let log = fs::read_to_string(fixture.path("stand-in.log")).unwrap_or_default();
     assert!(log.contains("took the prompt: \"the prompt\""), "{log}");
+}
+
+/// terminal-profiles' "A command in a block": a run's script that prints
+/// a line, waits, and exits 3 runs in a block of the place under the
+/// run's environment, read working while it waits and stopped once it
+/// ended, and Rex was asked for no agent: no kind was linked, and the
+/// block reports no Program Status (223).
+#[test]
+fn a_command_runs_in_a_rex_block() {
+    let fixture = Fixture::new();
+    let profile = fixture.profile();
+    let place = fixture.place("update--one");
+    let folder = fixture.folder("update--one");
+    let who = Identity {
+        stage: "main.move#1/1".into(),
+        ..identity_of("update--one", 1)
+    };
+    let release = fixture.path("release");
+    let seen = fixture.path("seen");
+    fixture.executable(
+        "run.sh",
+        &format!(
+            "printf 'the move ran in %s as %s\\n' \"$PWD\" \"$FLUME_AGENT\" > {seen}\nwhile [ ! -e {release} ]; do sleep 0.1; done\nexit 3\n",
+            seen = quoted(&seen.to_string_lossy()),
+            release = quoted(&release.to_string_lossy())
+        ),
+    );
+    let command = AgentCommand {
+        program: "/bin/sh".into(),
+        args: vec![fixture.path("run.sh").to_string_lossy().into()],
+        env: BTreeMap::from([
+            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("FLUME_AGENT".to_string(), who.to_string()),
+        ]),
+        ..AgentCommand::default()
+    };
+    let ran = profile.run(&place, &folder, &command, &who, &OpenIn::Own, None);
+    assert!(matches!(ran, Opened::Opened { .. }), "run gave {ran:?}");
+    let block = profile.block(&who).expect("the block recorded");
+    within("the script did not run", || seen.exists());
+    within("the run was not read working while it waits", || {
+        profile.state(&who) == AgentState::Working
+    });
+    assert_eq!(
+        fs::read_to_string(&seen).expect("what the script saw"),
+        format!("the move ran in {} as {who}\n", place.location)
+    );
+    let again = profile.run(&place, &folder, &command, &who, &OpenIn::Own, None);
+    assert!(
+        matches!(&again, Opened::Refused { reason } if reason.contains(&who.to_string())),
+        "a second run while the first is live gave {again:?}"
+    );
+    let status = rex(
+        &block.socket,
+        &["block", "call", "-b", &block.id, "program_status"],
+    );
+    assert_eq!(
+        status["records"].as_array().map(Vec::len).unwrap_or(0),
+        0,
+        "the block reports Program Status: {status}"
+    );
+    fs::write(&release, "").expect("the release");
+    within("the run was not read stopped once it ended", || {
+        profile.state(&who) == AgentState::Stopped
+    });
+    assert_eq!(profile.close(&who), Closed::Closed);
 }

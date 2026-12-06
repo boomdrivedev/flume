@@ -298,7 +298,8 @@ impl Engine {
 
 /// Records in `ends`, once each by its key, every end the held state
 /// shows at `now` that it has not recorded: each stage's start
-/// delivered, ended short, finished, lost or never begun, or stuck once
+/// delivered, ended short, finished, lost, never begun or, for a command
+/// stage's run, failed, or stuck once
 /// what was read of it is written, with what was read; each outcome of
 /// a submission the merge queue gave, and a landing read from its
 /// record; a base place's take that failed, conflicted, was refused or
@@ -323,7 +324,8 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
             | StageState::EndedShort
             | StageState::Finished
             | StageState::Lost
-            | StageState::NeverBegun => true,
+            | StageState::NeverBegun
+            | StageState::Failed => true,
             StageState::Stuck => stage.end.is_some(),
             _ => false,
         };

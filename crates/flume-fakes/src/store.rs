@@ -195,6 +195,17 @@ impl FakeStore {
             .find_map(|files| files.get(path).cloned())
     }
 
+    /// The file at `path` under the place's folder holding `text`, past
+    /// the log and every check, as a command stage's run script would
+    /// write it there for flume to read (223).
+    pub fn put_file(&self, place: &PlaceId, path: &str, text: &str) {
+        lock(&self.state)
+            .files
+            .entry(place.clone())
+            .or_default()
+            .insert(path.to_string(), (text.to_string(), 0o600));
+    }
+
     /// Whether the place's folder holds a line of what was made.
     pub fn holds_made(&self, place: &PlaceId) -> bool {
         lock(&self.state).made.contains_key(place)
@@ -379,6 +390,21 @@ impl Store for FakeStore {
             .or_default()
             .insert(path.to_string(), (text.to_string(), 0o600));
         Ok(())
+    }
+
+    /// Gives the text of each file written or put under the place's
+    /// folder, and none for any other path (223).
+    fn read_file(&self, place: &PlaceId, path: &str) -> Option<String> {
+        self.log.push(format!("read_file {place} {path}"));
+        let under = format!("{}/", self.folder(place));
+        if !path.starts_with(&under) || path.split('/').any(|part| part == "..") {
+            return None;
+        }
+        lock(&self.state)
+            .files
+            .get(place)
+            .and_then(|files| files.get(path))
+            .map(|(text, _)| text.clone())
     }
 
     fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {

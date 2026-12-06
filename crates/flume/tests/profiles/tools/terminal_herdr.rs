@@ -4698,3 +4698,66 @@ fn relay_types_each_of_flumes_key_names_into_a_pane() {
         "the pane reads gone once every key was typed"
     );
 }
+
+/// terminal-profiles' "A command in a pane": a run's script that prints a
+/// line, waits, and exits 3 runs in a pane of the place, read working
+/// while it waits and stopped once it ended, the pane showing its line,
+/// and herdr started no agent (223).
+#[test]
+fn a_command_runs_in_a_herdr_pane() {
+    let server = TestServer::start("herdr-run");
+    let profile = server.profile().with_start_timeout(HARNESS_START);
+    let place = server.place("update--one");
+    let who = Identity {
+        stage: "main.move#1/1".into(),
+        ..identity_of("update--one", 1)
+    };
+    let release = server.scratch.path("release");
+    let script = server.scratch.path("run.sh");
+    fs::write(
+        &script,
+        format!(
+            "printf 'the move ran in %s\\n' \"$PWD\"\nwhile [ ! -e {release} ]; do sleep 0.1; done\nexit 3\n",
+            release = quoted(&release.to_string_lossy())
+        ),
+    )
+    .expect("the script");
+    let command = AgentCommand {
+        program: "/bin/sh".into(),
+        args: vec![script.to_string_lossy().into()],
+        env: BTreeMap::from([
+            ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+            ("FLUME_AGENT".to_string(), who.to_string()),
+        ]),
+        ..AgentCommand::default()
+    };
+    let ran = profile.run(&place, &server.folder(), &command, &who, &OpenIn::Own, None);
+    assert!(matches!(ran, Opened::Opened { .. }), "run gave {ran:?}");
+    let pane = profile.pane(&who).expect("the pane recorded");
+    // The pane wraps a long line at its width.
+    let shown = format!("the move ran in {}", place.location);
+    server.within("the script's line was not shown", || {
+        profile
+            .screen(&who)
+            .is_some_and(|screen| screen.replace('\n', "").contains(&shown))
+    });
+    assert_eq!(profile.state(&who), AgentState::Working, "while it waits");
+    let again = profile.run(&place, &server.folder(), &command, &who, &OpenIn::Own, None);
+    assert!(
+        matches!(&again, Opened::Refused { reason } if reason.contains(&who.to_string())),
+        "a second run while the first is live gave {again:?}"
+    );
+    fs::write(&release, "").expect("the release");
+    server.within("the run was not read stopped once it ended", || {
+        profile.state(&who) == AgentState::Stopped
+    });
+    let pane_got = server.herdr(&["pane", "get", &pane.id]);
+    assert!(pane_got["pane"]["agent"].is_null(), "{pane_got}");
+    let listed = server.herdr(&["agent", "list"]);
+    assert_eq!(
+        listed["agents"].as_array().map(Vec::len),
+        Some(0),
+        "herdr started an agent: {listed}"
+    );
+    assert_eq!(profile.close(&who), Closed::Closed);
+}

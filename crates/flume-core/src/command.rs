@@ -1,0 +1,390 @@
+//! A command stage's run (223, 224;
+//! a-command-stage-runs-one-declared-command-in-place-of-an-agent): the
+//! run's script, which the core writes into the place's own folder and the
+//! stream's terminal runs as a program, so no process of flume's is the
+//! command's parent. The script runs flume's launcher, `flume ack
+//! launched`, with the command's words, which compares the start's record
+//! with its environment and becomes the command; keeps the command's
+//! output whole in the run's folder; and tells flume the command's exit
+//! by `flume ack exited`.
+
+use crate::Engine;
+use flume_seams::{AgentState, Identity, PlaceId, Ran, StageEnd, StageState, StartHeld};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// The folder of the place's own folder `folder` that holds a run's
+/// script, its launcher's word, its output and its exit, under `ran/`, the
+/// run's identity its name with each `/` written `%` (223).
+pub fn run_folder(folder: &str, identity: &Identity) -> String {
+    format!(
+        "{}/ran/{}",
+        folder.trim_end_matches('/'),
+        identity.to_string().replace('/', "%")
+    )
+}
+
+/// The run's script within its folder.
+pub const SCRIPT: &str = "run";
+
+/// The launcher's word within the run's folder: whether the start matched.
+pub const LAUNCHED: &str = "launched.json";
+
+/// The command's exit within the run's folder.
+pub const EXIT: &str = "exit.json";
+
+/// The command's output, kept whole, within the run's folder.
+pub const OUTPUT: &str = "output.log";
+
+/// The exit status the braces of the script keep, until `ack exited` is
+/// told it.
+pub const CODE: &str = "code";
+
+/// The launcher's word, `launched.json`: when it read the start, whether
+/// the start matched its record, the variables that differed, each by its
+/// name alone, and whether the program differed (223; design 5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchedWord {
+    pub at: flume_seams::Seconds,
+    pub matched: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differed: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub program: bool,
+}
+
+/// The command's exit, `exit.json`, as `flume ack exited` records it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExitWord {
+    pub exit: i32,
+}
+
+impl Engine {
+    /// The live command start `identity` names, its place and its folder,
+    /// given only with that start's secret (223).
+    fn run_start(&self, identity: &str, secret: &str) -> Result<(PlaceId, StartHeld), String> {
+        let found = self.store.read_every().into_iter().find_map(|read| {
+            let start = read
+                .state
+                .stages
+                .iter()
+                .filter_map(|stage| stage.start.as_ref())
+                .find(|start| start.live && start.command && start.identity.to_string() == identity)
+                .cloned()?;
+            Some((read.state.place.id, start))
+        });
+        let Some((place, start)) = found else {
+            return Err(format!("no live command's run is {identity}"));
+        };
+        if start.secret.0 != secret {
+            return Err(format!("the secret is not {identity}'s start's"));
+        }
+        Ok((place, start))
+    }
+
+    /// flume's launcher's ask (223; design 5;
+    /// flume-runs-every-program-its-terminal-can-start-under-a-profile): the
+    /// start of the command's run `identity` names, taken with its secret,
+    /// compared with `env`, the launcher's environment, as an agent's
+    /// started ack compares its own, each variable the start's record
+    /// names by its digest and the program by its path, `program` being
+    /// the one the launcher is to become; its word written to
+    /// `launched.json` of the run's folder: the time, whether it matched,
+    /// and each variable that differed by name alone. Refused, writing
+    /// nothing, for a secret that is not the start's or a run that is not
+    /// live.
+    pub fn launched(
+        &self,
+        identity: &str,
+        secret: &str,
+        env: &BTreeMap<String, String>,
+        program: &str,
+    ) -> Result<LaunchedWord, String> {
+        let (place, start) = self.run_start(identity, secret)?;
+        let differed: Vec<String> = start
+            .start_record
+            .env
+            .iter()
+            .filter(|(name, digest)| {
+                env.get(*name).is_none_or(|value| {
+                    &crate::start_record::variable_digest(&start.secret, name, value) != *digest
+                })
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        let program = program != start.start_record.program;
+        let word = LaunchedWord {
+            at: self.host.now(),
+            matched: differed.is_empty() && !program,
+            differed,
+            program,
+        };
+        let path = format!(
+            "{}/{LAUNCHED}",
+            run_folder(&self.store.folder(&place), &start.identity)
+        );
+        let text = serde_json::to_string(&word).map_err(|error| error.to_string())?;
+        self.store.write_file(&place, &path, &format!("{text}\n"))?;
+        Ok(word)
+    }
+
+    /// A command's run's exit `code`, told by its script's `flume ack
+    /// exited` with the start's secret: written to `exit.json` of the run's
+    /// folder, `{"exit": <code>}`, and the place it is of given, for its
+    /// settle to be asked. Refused, writing nothing, for a secret that is
+    /// not the start's or a run that is not live (223; design 5).
+    pub fn exited(&self, identity: &str, secret: &str, code: i32) -> Result<PlaceId, String> {
+        let (place, start) = self.run_start(identity, secret)?;
+        let path = format!(
+            "{}/{EXIT}",
+            run_folder(&self.store.folder(&place), &start.identity)
+        );
+        let text =
+            serde_json::to_string(&ExitWord { exit: code }).map_err(|error| error.to_string())?;
+        self.store.write_file(&place, &path, &format!("{text}\n"))?;
+        Ok(place)
+    }
+}
+
+impl Engine {
+    /// Steps the command's run of the session at `index`, in place of an
+    /// agent's delivery and end (223, 224; design 6): its launcher's word
+    /// and its exit read from the run's folder, and its state through the
+    /// terminal that ran it. It takes the first of these that holds: an
+    /// exit 0 with a commit on the place's branch since the run started,
+    /// delivered; any other exit, or an exit 0 with nothing committed,
+    /// failed; the launcher's word that the start began otherwise, failed;
+    /// the launcher's word that it matched and no exit, begun; the run
+    /// read stopped with no exit recorded, failed. An unknown reading
+    /// fails nothing. At an end, the run's exit and its output's path are
+    /// recorded with words that say how it ended and never what its output
+    /// holds, and its pane or block is closed. True when it changed
+    /// something.
+    pub(crate) fn read_run(&self, id: &PlaceId, index: usize) -> bool {
+        let Some(read) = self.store.read(id) else {
+            return false;
+        };
+        let held = read.state;
+        let stage = &held.stages[index];
+        let Some(start) = stage
+            .start
+            .clone()
+            .filter(|start| start.live && start.command)
+        else {
+            return false;
+        };
+        let session = stage.name.clone();
+        let ran = run_folder(&self.store.folder(id), &start.identity);
+        let output = format!("{ran}/{OUTPUT}");
+        let launched: Option<LaunchedWord> = self
+            .store
+            .read_file(id, &format!("{ran}/{LAUNCHED}"))
+            .and_then(|text| serde_json::from_str(&text).ok());
+        let exit = self
+            .store
+            .read_file(id, &format!("{ran}/{EXIT}"))
+            .and_then(|text| serde_json::from_str::<ExitWord>(&text).ok())
+            .map(|word| word.exit);
+        let otherwise = launched.as_ref().filter(|word| !word.matched).map(|word| {
+            let mut how: Vec<String> = word
+                .differed
+                .iter()
+                .map(|name| format!("{name} differed"))
+                .collect();
+            if word.program {
+                how.push("its program differed".into());
+            }
+            format!(
+                "`{session}` began otherwise than its start recorded, {}, so its command was not run",
+                how.join(", ")
+            )
+        });
+        let place = &held.place;
+        let head = self
+            .history
+            .head(&place.repository, &place.branch)
+            .unwrap_or_else(|| place.base_revision.clone());
+        let ended = |words: Option<String>| StageEnd {
+            head: Some(head.clone()),
+            words,
+            ran: Some(Ran {
+                exit,
+                output: output.clone(),
+            }),
+            ..StageEnd::default()
+        };
+        let (state, end) = match (exit, otherwise) {
+            (Some(0), None) if self.history.holds_since(&place.repository, &head, &start.start_head) => {
+                (StageState::Delivered, ended(None))
+            }
+            (Some(0), None) => (
+                StageState::Failed,
+                ended(Some(format!(
+                    "`{session}` exited with 0 and committed nothing on {} since it started; its output is at {output}",
+                    place.branch
+                ))),
+            ),
+            (Some(code), otherwise) => (
+                StageState::Failed,
+                ended(Some(match otherwise {
+                    Some(otherwise) => format!("{otherwise}: it exited with {code}; its output is at {output}"),
+                    None => format!("`{session}` exited with {code}; its output is at {output}"),
+                })),
+            ),
+            (None, Some(otherwise)) => (
+                StageState::Failed,
+                ended(Some(format!("{otherwise}; its output is at {output}"))),
+            ),
+            (None, None) => {
+                if launched.is_some() && stage.state != StageState::Begun {
+                    let now = self.host.now();
+                    self.with_start(id, &start.identity, |start, state| {
+                        if start.live {
+                            *state = StageState::Begun;
+                            start.begun_at.get_or_insert(now);
+                        }
+                    });
+                    return true;
+                }
+                if self.agent_on(&start).state() != AgentState::Stopped {
+                    return false;
+                }
+                (
+                    StageState::Failed,
+                    ended(Some(format!(
+                        "`{session}` stopped with no exit recorded; its output is at {output}"
+                    ))),
+                )
+            }
+        };
+        // The run ended by its own records: its pane or block goes, and a
+        // terminal that leaves a run's end to a person, as the printed
+        // command does, keeps it with nothing to end.
+        let _ = self.agent_on(&start).close();
+        self.end_start(
+            id,
+            &start.identity,
+            |start, held_state| {
+                if start.live {
+                    start.live = false;
+                    *held_state = state;
+                }
+            },
+            Some(end),
+        );
+        true
+    }
+}
+
+/// `word` single-quoted whole, a `'` in it written `'\''`, so no shell
+/// reads any of it.
+fn quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+/// The text of a run's script, from flume's launcher by its absolute path
+/// `launcher`, the run's folder `ran` and the command's `words`, each
+/// single-quoted (223; design 5). It runs `<launcher> ack launched --
+/// <words>` inside braces that keep its status in `code`, both of the
+/// braces' streams piped through `tee` into `output.log`, so a person who
+/// watches sees the output and the folder keeps it whole; then it becomes
+/// `<launcher> ack exited <code>`. A script that is killed tells nothing,
+/// and the terminal reads its run stopped with no exit recorded.
+pub fn run_script(launcher: &str, ran: &str, words: &[String]) -> String {
+    let launcher = quoted(launcher);
+    let at = |file: &str| quoted(&format!("{ran}/{file}"));
+    let words: Vec<String> = words.iter().map(|word| quoted(word)).collect();
+    format!(
+        "#!/bin/sh\n\
+         # flume's run of a command stage: its launcher checks the start and becomes the\n\
+         # command, whose output is kept whole beside this script, and then flume is told\n\
+         # the command's exit.\n\
+         {{ {launcher} ack launched -- {words}; printf '%s\\n' \"$?\" > {code}; }} 2>&1 | tee {output}\n\
+         exec {launcher} ack exited \"$(cat {code})\"\n",
+        words = words.join(" "),
+        code = at(CODE),
+        output = at(OUTPUT),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The words a run's script hands its launcher come back as given,
+    /// each word's quotes, `$HOME`, backtick and `;` read by no shell, and
+    /// the exit it records is the launcher's status (223; design 5).
+    #[test]
+    fn the_run_script_quotes_each_word() {
+        let scratch = std::env::temp_dir().join(format!(
+            "flume-run-script-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_nanos())
+        ));
+        let ran = scratch.join("a run's folder");
+        std::fs::create_dir_all(&ran).expect("the run's folder");
+        // A stand-in launcher that prints each of its arguments on a line
+        // of its own, then exits 3 where it is asked to launch.
+        let launcher = scratch.join("flume");
+        std::fs::write(
+            &launcher,
+            "#!/bin/sh\nfor word in \"$@\"; do printf '[%s]\\n' \"$word\"; done\n[ \"$2\" = launched ] && exit 3\nexit 0\n",
+        )
+        .expect("the stand-in launcher");
+        std::fs::set_permissions(
+            &launcher,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .expect("the launcher made executable");
+        let words: Vec<String> = [
+            "/r/places/update--one/.config/bin/move",
+            "a word with spaces",
+            "it's",
+            "$HOME",
+            "`date`",
+            "a; touch gone",
+            "",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        let ran_text = ran.to_string_lossy().into_owned();
+        let script = run_script(&launcher.to_string_lossy(), &ran_text, &words);
+        let path = ran.join(SCRIPT);
+        std::fs::write(&path, &script).expect("the script");
+        let output = std::process::Command::new("/bin/sh")
+            .arg(&path)
+            .current_dir(&scratch)
+            .env("HOME", "/nowhere")
+            .output()
+            .expect("sh runs the script");
+        assert!(output.status.success(), "{output:?}");
+        let mut expected: Vec<String> = ["ack", "launched", "--"].map(str::to_string).to_vec();
+        expected.extend(words.iter().cloned());
+        let kept = std::fs::read_to_string(ran.join(OUTPUT)).expect("the output kept");
+        let printed: Vec<String> = kept
+            .lines()
+            .map(|line| {
+                line.trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(printed, expected, "{script}");
+        assert_eq!(
+            std::fs::read_to_string(ran.join(CODE)).expect("the code kept"),
+            "3\n"
+        );
+        let told: Vec<String> = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert!(
+            told.ends_with(&["[ack]".into(), "[exited]".into(), "[3]".into()]),
+            "{told:?}"
+        );
+        assert!(!scratch.join("gone").exists(), "a word was run");
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+}

@@ -33,6 +33,7 @@ sidebar:
 | `flume mcp` | Serve flume's status, and its `message`, `launch`, `wake`, `hibernate` and `resume`, over MCP on standard input and output. |
 | `flume needs <words>` | From an agent flume started: its stage cannot deliver without an answer, or found work; `--to` names the role the words are for. |
 | `flume ack started`, `flume ack received` | From an agent flume started: it started, or it received a prompt. |
+| `flume ack launched`, `flume ack exited` | From a command stage's run flume started: check its start and become its command, or record its command's exit. |
 | `flume hook <event>` | From an agent program's hook: what flume does with the hook's input. |
 
 `flume --help` and `flume <command> --help` print each command's own
@@ -94,6 +95,7 @@ flume launch --kind <kind> --name <name> [--brief <text> | --brief-file <file>] 
 | `--base <branch>` | The branch the place is cut from and lands on; where none is named, the repository's [default branch](/flume/reference/configuration/#the-repositorys-configflumetoml), its remote's. |
 | `--brief <text>` | What the work is, given whole to every stage whose prompt asks for `{{brief}}`. |
 | `--brief-file <file>` | The brief, read from a file once at the launch. |
+| `--params-file <file>` | The launch's parameters, read whole from a file once at the launch. flume keeps the file in the place's own folder as `params`, and reads, rewrites and runs no word of it; a command stage's `{{params}}` is its path ([command stages](/flume/guides/kinds/#command-stages)). A file that cannot be read, or is not UTF-8 text, refuses the launch before anything is made. |
 | `--kinds <file>` | A declaration of kinds the launch carries, read from disk with its prompts beside it. |
 | `--hold <stage>=<words>` | Hold that stage before it starts, with words saying what it waits for. Repeatable. |
 | `--hold-submission` | Hold the submission once the last stage delivers. |
@@ -122,6 +124,8 @@ nothing it made, when:
 - the kind lands and the repository binds no merge queue, or reads a
   change and binds no change tool;
 - a stage's prompt asks for `{{brief}}` and the launch gives none;
+- a command stage's command asks for `{{params}}` and the launch gives
+  no parameters;
 - the name gives no valid branch;
 - the base's current revision cannot be read, a failed fetch among the
   causes;
@@ -476,7 +480,10 @@ flume retry <place> --submission
 | `--submission` | Submit the place's head again, starting no agent. |
 
 A retry ends the place's agent first, starts the stage with a fresh
-agent, and ends a hold on it. It never ends an agent whose stage has
+agent, and ends a hold on it. A retry of a command stage, by its path or
+its session, ends its run with no `--force` and runs its command again;
+one with `--words` is refused, since a command takes no prompt
+([command stages](/flume/guides/kinds/#command-stages)). It never ends an agent whose stage has
 started or begun: the retry is refused, forced or not, naming the
 agent, and `flume stop <place>` ends it first.
 
@@ -742,7 +749,9 @@ through these asks:
   store of that drive with no run of the lead, as `{"places": […]}`,
   which each command's read of a store's places asks;
 - `{"ask":"commit","drive":<id>,"events":[…]}`, each event written whole
-  as `{"name": "v1.<Name>", "args": {…}}`: flume host commits them
+  as `{"name": "v<N>.<Name>", "args": {…}}`, of any version of flume's
+  store's schema, version 2's `StageEnded` of a failed command among
+  them: flume host commits them
   through the store of that drive in one batch and answers
   `{"committed": <n>}`, how many events the store took. A launch or an
   end the store holds already takes nothing;
@@ -1357,8 +1366,11 @@ it as its `flume` server.
 ## Run by agents
 
 These run inside an agent flume started, where `FLUME_AGENT` and
-`FLUME_SECRET` name its start. Elsewhere they refuse, or in the hook's
-case do nothing but `session-start`, which collects for the session
+`FLUME_SECRET` name its start, and `flume ack launched` and `flume ack
+exited` inside a command stage's run, from its script
+([command stages](/flume/guides/kinds/#command-stages)). Elsewhere they
+refuse, or in the hook's case do nothing but `session-start`, which
+collects for the session
 ([a session of your own](/flume/guides/claude-code/#a-session-of-your-own)).
 
 | Command | |
@@ -1366,6 +1378,8 @@ case do nothing but `session-start`, which collects for the session
 | `flume needs [--found] [--to <role or address>] <words>` | The stage ends short with the words: it needs an answer. `--found` says it found work a stage before its own must do again instead. `--to` names the role the words are for, one the stage's prompt lists: a role alone, `<role>`, is the place's own stream's, and an address, `<stream>/<role>`, any stream's. The end goes to that role alone, in place of the place's recipients; a name the prompt did not list is refused, naming those it did, and the stage goes on ([asking a role](/flume/guides/callers-and-holds/#asking-a-role)). Where its multiplexer can type into a running agent, the agent is kept open for the answer, but for found work that starts the kind's fix round ([the agent kept open](/flume/guides/callers-and-holds/#the-agent-kept-open)). |
 | `flume ack started --session <id> --transcript <path> --plugin-version <v> [--source <how>]` | The agent started under its identity and secret, in a session with a transcript. `--source` says how the session began, `startup` where none is given. flume takes it only where the agent runs the program its start recorded and every variable of the record matches. Otherwise it refuses, naming each variable that differed and whether the program did, and starts a settle of the place. |
 | `flume ack received --digest <hex> [--mode <mode>]` | The agent received a prompt, by the SHA-256 digest of its text with paste tags taken off and whitespace collapsed. At the start's first prompt, where its start passed a mode, flume takes it only where `--mode` names that mode as the program names it. Otherwise it refuses, naming the mode asked and the one given, records the start begun without its settings and starts a settle of the place. A later prompt compares no mode. |
+| `flume ack launched -- <program> [<argument>…]` | flume's launcher of a command stage's run. It compares the start with its environment, each variable of the start's record and the program, and writes its word in `ran/<identity>/launched.json` of the place's own folder: when, whether the start matched, and each variable that differed, by its name alone. Where the start matched, it becomes the program with `FLUME_AGENT` and `FLUME_SECRET` unset, so the command runs as its own process and cannot speak as its start. Otherwise it runs nothing and exits `125`. |
+| `flume ack exited <code>` | The command of a command stage's run exited with `<code>`: it records `{"exit": <code>}` in `ran/<identity>/exit.json` of the place's own folder and asks flume host to settle the place, as an agent's quiet does. One whose secret is not its start's is refused, and writes nothing. |
 | `flume hook <event>` | What the hook for the event does with the input on standard input: `session-start`, `user-prompt-submit`, `pre-tool-use`, `permission-request`, `post-tool-use`, `stop`, `stop-failure` or `session-end`. Any other event does nothing. It always exits `0`. |
 | `flume hook deliver` | Prints what the agent `FLUME_AGENT` names, under the secret `FLUME_SECRET` gives, takes at its wait in the place `FLUME_PLACE` names: a message to its place waiting on its start, else every end and message pending at a role's run's address as one prompt, each recorded handed. Only where the agent's program takes words by its own channel; it prints nothing where nothing waits, the agent asks or its prompt is not yet received, reads no standard input and always exits `0`. |
 | `flume hook status-line` | Prints the line of the place `FLUME_PLACE` names, as `flume status <place> --line` gives it, ending `· this session is not its agent` where `FLUME_AGENT` is not the current stage's live start. It needs `FLUME_PLACE` and `FLUME_AGENT` alone, and reads no standard input. It prints nothing where they are missing or the place cannot be read, writes nothing, settles nothing and always exits `0`. |

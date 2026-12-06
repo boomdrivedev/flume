@@ -241,6 +241,39 @@ fn a_read_joins_a_stages_runs_from_the_store() {
 }
 
 #[test]
+fn a_failed_end_joins_as_failed() {
+    // A command stage's run that failed: the store holds its end as
+    // `v2.StageEnded` `failed`, which the read gives back as the stage
+    // state `failed`, at the store's time (224).
+    let at = 1_764_494_400;
+    let mut stored = landed(TRACE);
+    stored.phase = Phase::Live;
+    stored.stages[0].state = StageState::Failed;
+    stored.stages[0].starts = 1;
+    stored.ends = vec![code_end(1, StageState::Failed, 0, at)];
+    let mut put = stored.clone();
+    put.ends = vec![code_end(1, StageState::Failed, 0, 100)];
+    let mut events = vec![launched_of(&put).expect("a launch")];
+    events.extend(crate::tests::runs_of(&stored));
+    assert!(
+        events.iter().any(|event| event.name() == "v2.StageEnded"),
+        "{events:?}"
+    );
+    let (joined, _) = join(std::slice::from_ref(&put), &events);
+    let read = joined.read(&put.place.id).expect("the place reads").state;
+    let ends: Vec<(u32, StageState, Seconds)> = read
+        .ends
+        .iter()
+        .map(|end| match &end.of {
+            EndOf::Stage { start, state, .. } => (*start, *state, end.read_at),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(ends, [(1, StageState::Failed, at)]);
+    assert_eq!(read, stored);
+}
+
+#[test]
 fn a_document_with_an_end_the_store_lacks_reads_as_no_place() {
     // The store holds the code stage's two runs, and of the second run no
     // end: the document's delivery of it pairs with none.

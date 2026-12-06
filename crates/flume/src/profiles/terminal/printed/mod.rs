@@ -17,7 +17,11 @@
 //! once for an identity is printed for it never again, kept as a mark in
 //! the place's own folder (98, 128). The command's environment is kept beside the
 //! mark in a file the host's user alone may read, which the line names,
-//! so no value of it, a secret's or a token's, is printed (32, 56).
+//! so no value of it, a secret's or a token's, is printed (32, 56). A
+//! command stage's run is printed as an agent's command is, its program
+//! and its script each quoted, for a person to run in the place, and its
+//! state is unknown as an agent's is, so an unread run fails nothing
+//! (223).
 
 use crate::shell;
 use flume_seams::{
@@ -106,15 +110,17 @@ fn write_new(path: &Path, text: &str, private: bool) -> std::io::Result<()> {
     options.open(path)?.write_all(text.as_bytes())
 }
 
-impl Terminal for Printed {
-    fn open(
-        &self,
+impl Printed {
+    /// The line printed for `command` under `identity`, marked once in the
+    /// place's own folder with its environment beside the mark; `carried`
+    /// says the line carries a prompt, as an agent's does and a run's
+    /// does not.
+    fn print(
         place: &PlaceRef,
         folder: &str,
         command: &AgentCommand,
         identity: &Identity,
-        _at: &OpenIn,
-        _session: Option<&str>,
+        carried: bool,
     ) -> Opened {
         let env = environment(folder, identity);
         let printed = line(place, command, &env);
@@ -130,7 +136,7 @@ impl Terminal for Printed {
             .and_then(|()| write_new(&env, &environment_text(command), true));
         match made {
             Ok(()) => Opened::Opened {
-                carried: true,
+                carried,
                 printed: Some(printed),
             },
             Err(error) if error.kind() == ErrorKind::AlreadyExists => Opened::Refused {
@@ -140,6 +146,35 @@ impl Terminal for Printed {
                 reason: format!("{}: {error}", mark.display()),
             },
         }
+    }
+}
+
+impl Terminal for Printed {
+    fn open(
+        &self,
+        place: &PlaceRef,
+        folder: &str,
+        command: &AgentCommand,
+        identity: &Identity,
+        _at: &OpenIn,
+        _session: Option<&str>,
+    ) -> Opened {
+        Printed::print(place, folder, command, identity, true)
+    }
+
+    /// A command stage's run, printed as an agent's command is, with no
+    /// prompt: a person runs its program and its script in the place,
+    /// each word quoted, its environment read from its file (223).
+    fn run(
+        &self,
+        place: &PlaceRef,
+        folder: &str,
+        command: &AgentCommand,
+        identity: &Identity,
+        _at: &OpenIn,
+        _session: Option<&str>,
+    ) -> Opened {
+        Printed::print(place, folder, command, identity, false)
     }
 
     fn send(&self, _agent: &Identity, _text: &str) -> Sent {

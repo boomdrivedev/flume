@@ -507,7 +507,31 @@ enum Ack {
         #[arg(long)]
         mode: Option<String>,
     },
+    /// flume's launcher of a command stage's run, which its run script
+    /// runs: it compares the start its environment names with that start's
+    /// record, records its word in the run's folder, and, where they agree,
+    /// becomes the command with `FLUME_AGENT` and `FLUME_SECRET` unset;
+    /// otherwise it runs nothing and exits 125, its word naming each
+    /// variable that differed by name alone (223).
+    Launched {
+        /// The command's program and then its arguments, after `--`.
+        #[arg(last = true, required = true, value_name = "PROGRAM")]
+        command: Vec<String>,
+    },
+    /// A command stage's run's exit, which its run script tells once its
+    /// command ended: recorded in the run's folder with the start's
+    /// secret, then flume host is asked to settle the place, as an agent's
+    /// quiet asks it (223).
+    Exited {
+        /// The command's exit status.
+        #[arg(allow_hyphen_values = true)]
+        code: i32,
+    },
 }
+
+/// The exit of a launcher that runs nothing: its start differed from its
+/// record, or could not be read (223).
+pub const LAUNCH_REFUSED: u8 = 125;
 
 #[derive(Debug, Args)]
 struct Forced {
@@ -535,6 +559,13 @@ struct LaunchArgs {
     brief: Option<String>,
     #[arg(long, value_name = "FILE")]
     brief_file: Option<PathBuf>,
+    /// A file of parameters the launch carries, read whole: flume keeps
+    /// it in the place's own folder as `params`, and reads, rewrites and
+    /// runs no word of it. A command stage's `{{params}}` is that file's
+    /// path. A file that cannot be read, or is not UTF-8 text, refuses the
+    /// launch before anything is made (223).
+    #[arg(long, value_name = "FILE")]
+    params_file: Option<PathBuf>,
     /// A declaration of kinds the launch carries (19).
     #[arg(long, value_name = "FILE")]
     kinds: Option<PathBuf>,
@@ -792,6 +823,8 @@ where
                 Ack::Received { digest, mode } => {
                     crate::profiles::ack_received(digest, mode.as_deref(), build)
                 }
+                Ack::Launched { command } => return launch_command(command, build),
+                Ack::Exited { code } => ack_exited(*code, build),
             };
             return match acked {
                 Ok(text) => Outcome {
@@ -1200,6 +1233,78 @@ fn build_for(
     Ok(act(&build()?, &place, forced.force))
 }
 
+/// flume's launcher (223; design 5): the start `FLUME_AGENT` and
+/// `FLUME_SECRET` name compared with this process's environment through
+/// the core, once flume host is reached, the program the command names
+/// among it; where the start matched, this process becomes the command,
+/// `FLUME_AGENT` and `FLUME_SECRET` unset, so no process of flume's runs
+/// it and it cannot speak as its start. Otherwise nothing runs, and the
+/// launcher exits [`LAUNCH_REFUSED`] with its words.
+fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>) -> Outcome {
+    let refused = |reason: String| Outcome {
+        text: format!("refused: {reason}"),
+        usage: false,
+        code: LAUNCH_REFUSED,
+    };
+    let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
+        return refused(format!(
+            "flume ack launched runs only in a command's run flume started, and {AGENT} or {SECRET} is not set"
+        ));
+    };
+    let Some(program) = command.first() else {
+        return refused("flume ack launched names no program".into());
+    };
+    let env: BTreeMap<String, String> = std::env::vars().collect();
+    let word = match build().and_then(|core| core.launched(&identity, &secret, &env, program)) {
+        Ok(word) => word,
+        Err(reason) => return refused(reason),
+    };
+    if !word.matched {
+        let mut how: Vec<String> = word
+            .differed
+            .iter()
+            .map(|name| format!("{name} differed"))
+            .collect();
+        if word.program {
+            how.push(format!(
+                "the program {program} is not the one its start recorded"
+            ));
+        }
+        return refused(format!(
+            "{identity} began otherwise than its start recorded: {}, so nothing was run",
+            how.join(", ")
+        ));
+    }
+    use std::os::unix::process::CommandExt;
+    let error = std::process::Command::new(program)
+        .args(&command[1..])
+        .env_remove(AGENT)
+        .env_remove(SECRET)
+        .exec();
+    Outcome {
+        text: format!("refused: {program} could not be run: {error}"),
+        usage: false,
+        code: 127,
+    }
+}
+
+/// A command's run's exit, recorded through the core with the start's
+/// secret, then flume host asked to settle the place it is of, as an
+/// agent's quiet asks it (223; no-terminal-settles-a-place).
+fn ack_exited(code: i32, build: &dyn Fn() -> Result<Engine, String>) -> Result<String, String> {
+    let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
+        return Err(format!(
+            "flume ack exited runs only in a command's run flume started, and {AGENT} or {SECRET} is not set"
+        ));
+    };
+    let place = build()?.exited(&identity, &secret, code)?;
+    crate::served::settle(&crate::served::Settling {
+        place: place.0,
+        on_quiet: false,
+    })?;
+    Ok(format!("{identity} exited with {code}"))
+}
+
 /// What an agent's environment gives in `name`, or the refusal saying the
 /// command runs only in an agent flume started (41).
 fn from_agent(env: &Env<'_>, name: &str) -> Result<String, String> {
@@ -1235,6 +1340,20 @@ fn launch_at(
         ),
         (None, None) => None,
     };
+    let params = args
+        .params_file
+        .as_ref()
+        .map(|file| {
+            let bytes = std::fs::read(file)
+                .map_err(|error| format!("the parameters {}: {error}", file.display()))?;
+            String::from_utf8(bytes).map_err(|_| {
+                format!(
+                    "the parameters {} are not UTF-8 text, which a launch carries",
+                    file.display()
+                )
+            })
+        })
+        .transpose()?;
     let declaration = args
         .kinds
         .as_ref()
@@ -1261,6 +1380,7 @@ fn launch_at(
         hold.push(stage);
     }
     Ok(Launch {
+        params,
         repository,
         kind: args.kind.clone(),
         name: args.name.clone(),

@@ -340,7 +340,8 @@ pub struct ChartStageHeld {
 /// named `<path>#<entry>/<n>`: its stage's path, its entry and number,
 /// each from 1, the file its rule gave it, and its declaration, the
 /// stage's prompt and deliverables with its parts filled and its entry's
-/// settings as its one agent (30, 33, 175).
+/// settings as its one agent; for a command stage's one session, the
+/// run's words (30, 33, 175, 223).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChartSession {
     pub stage: String,
@@ -349,6 +350,12 @@ pub struct ChartSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     pub declared: Stage,
+    /// For a command stage's session, the command's words, its program's
+    /// path made absolute and each `{{params}}` filled with the path of
+    /// the place's parameters; empty for a stage of agents, and in a
+    /// session written before (223).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command: Vec<String>,
 }
 
 impl ChartSession {
@@ -724,6 +731,10 @@ pub enum Waits {
     /// A decision standing in a statechart place's region, with no answer
     /// given it unapplied (130, 176).
     Decision,
+    /// A command stage whose run failed, which no stage of its kind takes
+    /// on: no transition of its state reads the failure, or its failures
+    /// taken reached its bound (224).
+    Failed,
 }
 
 /// An end of a place, recorded once by its key when a settle or an act
@@ -1582,6 +1593,12 @@ pub struct PlaceRecord {
         skip_serializing_if = "crate::is_local_drive"
     )]
     pub drive: String,
+    /// The absolute path of the file in the place's own folder that holds
+    /// its launch's parameters whole; none where the launch gave none,
+    /// and in a record written before
+    /// (a-launch-carries-parameters-that-flume-never-reads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<String>,
 }
 
 /// A checkout of a standing role's place as its wake fixed it and its
@@ -2058,10 +2075,14 @@ pub enum StageState {
     /// the stage neither ended nor moved on, and a resume, a message or a
     /// caller's word resumes it (212, 213).
     Hibernating,
+    /// A command stage's run that failed: its command exited otherwise
+    /// than 0, or exited 0 with nothing committed, began otherwise than
+    /// its start recorded, or stopped with no exit recorded (224).
+    Failed,
 }
 
 impl StageState {
-    const ALL: [StageState; 17] = [
+    const ALL: [StageState; 18] = [
         StageState::NotReached,
         StageState::OnHold,
         StageState::WaitingOnReadiness,
@@ -2079,6 +2100,7 @@ impl StageState {
         StageState::EndedShort,
         StageState::Finished,
         StageState::Hibernating,
+        StageState::Failed,
     ];
 
     /// The state's word in an end's key, `ended-short` for
@@ -2102,6 +2124,7 @@ impl StageState {
             StageState::EndedShort => "ended-short",
             StageState::Finished => "finished",
             StageState::Hibernating => "hibernating",
+            StageState::Failed => "failed",
         }
     }
 
@@ -2112,7 +2135,8 @@ impl StageState {
     }
 
     /// The state ends a run, as flume's store holds the run's end: its
-    /// outcome, delivered, ended short, finished, lost or never begun
+    /// outcome, delivered, ended short, finished, lost, never begun or, for
+    /// a command stage's run, failed
     /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
     pub fn ends_a_run(self) -> bool {
         matches!(
@@ -2122,6 +2146,7 @@ impl StageState {
                 | StageState::Finished
                 | StageState::Lost
                 | StageState::NeverBegun
+                | StageState::Failed
         )
     }
 
@@ -2363,6 +2388,21 @@ pub struct StageEnd {
     /// written before (44).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_since: Option<Seconds>,
+    /// For a command stage's run, what it ran to: its exit, and the path
+    /// of its output; none for an agent's end, and in an end written
+    /// before (224).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ran: Option<Ran>,
+}
+
+/// What a command stage's run ran to: its command's exit, none where its
+/// run recorded none, and the absolute path of the file in the place's
+/// own folder that keeps its output whole (224).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ran {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
+    pub output: String,
 }
 
 /// One line a stage's run wrote of what it made (129): a JSON object
@@ -2399,9 +2439,14 @@ impl Made {
     }
 }
 
-/// One start of a stage and its agent.
+/// One start of a stage and its agent, or of a command stage's run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartHeld {
+    /// Whether it is a command stage's run, which is no agent: it took no
+    /// room and no account, and its terminal runs its command; false for
+    /// an agent's start, and in a start written before (223).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub command: bool,
     pub n: u32,
     pub started_at: Seconds,
     /// The branch's head when the stage started (25).

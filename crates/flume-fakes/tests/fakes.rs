@@ -3463,7 +3463,7 @@ fn the_fake_kinds_reads_a_held_statechart() {
     let words = kinds
         .read_statechart(&statechart, "[kinds.stage")
         .expect_err("an unreadable template read");
-    assert!(words.contains("stage template"), "{words}");
+    assert!(words.contains("the templates' text"), "{words}");
 }
 
 /// A place's launch, valid by its schema.
@@ -3648,4 +3648,89 @@ fn the_fake_host_scripts_its_attached_drives() {
     assert_eq!(host.attached_drives(), vec!["drv-a", "drv-b"]);
     host.set_attached_drives(&[]);
     assert!(host.attached_drives().is_empty());
+}
+
+#[test]
+fn the_fake_store_reads_back_a_file_put_under_a_folder() {
+    // The seam-fakes spec's "A file put by a scenario": a file put under a
+    // place's folder, as a run's script would write it, reads back whole,
+    // and a path nothing was put at reads none (223).
+    let store = FakeStore::default();
+    let place = PlaceId::new("/r/places/update--one");
+    let folder = store.folder(&place);
+    let exit = format!("{folder}/ran/r1~update--one~main.move#1/1~1/exit.json");
+    store.put_file(&place, &exit, "{\"exit\": 0}\n");
+    assert_eq!(
+        store.read_file(&place, &exit).as_deref(),
+        Some("{\"exit\": 0}\n")
+    );
+    let launched = format!("{folder}/ran/r1~update--one~main.move#1/1~1/launched.json");
+    assert_eq!(store.read_file(&place, &launched), None);
+    assert_eq!(
+        store.read_file(&PlaceId::new("/r/places/fix--two"), &exit),
+        None,
+        "another place's folder holds nothing at the path"
+    );
+    assert!(store
+        .log
+        .calls()
+        .contains(&format!("read_file {place} {exit}")));
+}
+
+#[test]
+fn the_fake_terminal_keeps_a_run_and_scripts_its_state() {
+    // The seam-fakes spec's "A run kept and scripted": a run is taken as
+    // an open is, logged `run` with no `open`, its command kept whole; a
+    // second run under its identity is refused while it is live; its
+    // state reads as scripted, and it closes (223).
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host.clone());
+    let place = place_ref();
+    let run = identity("main.move#1/1", 1);
+    let command = AgentCommand {
+        program: "/bin/sh".into(),
+        args: vec!["/host/state/flume/r%places%update--one/ran/run".into()],
+        env: BTreeMap::from([
+            ("FLUME_AGENT".into(), run.to_string()),
+            ("FLUME_SECRET".into(), "secret-1".into()),
+        ]),
+        ..AgentCommand::default()
+    };
+    let folder = "/host/state/flume/r%places%update--one";
+    assert!(matches!(
+        terminal.run(&place, folder, &command, &run, &OpenIn::Own, None),
+        Opened::Opened { .. }
+    ));
+    assert_eq!(terminal.ran(&run), Some(command.clone()));
+    assert_eq!(terminal.state(&run), AgentState::Working);
+    let again = terminal.run(&place, folder, &command, &run, &OpenIn::Own, None);
+    assert!(
+        matches!(&again, Opened::Refused { reason } if reason.contains(&run.to_string())),
+        "{again:?}"
+    );
+    terminal.set_state(&run, AgentState::Stopped);
+    assert_eq!(terminal.state(&run), AgentState::Stopped);
+    assert_eq!(terminal.close(&run), Closed::Closed);
+    let calls = terminal.log.calls();
+    let runs = calls
+        .iter()
+        .filter(|call| call.starts_with(&format!("run {run} ")))
+        .count();
+    assert_eq!(runs, 2, "{calls:?}");
+    assert!(
+        !calls.iter().any(|call| call.starts_with("open ")),
+        "{calls:?}"
+    );
+
+    // An agent opened is no run.
+    let agent = identity("code", 1);
+    terminal.open(
+        &place,
+        folder,
+        &AgentCommand::default(),
+        &agent,
+        &OpenIn::Own,
+        None,
+    );
+    assert_eq!(terminal.ran(&agent), None);
 }

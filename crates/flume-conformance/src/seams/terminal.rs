@@ -155,6 +155,20 @@ pub trait TerminalHarness {
     fn relays(&self) -> bool {
         false
     }
+
+    /// A command stage's run's command, a short script that runs until it
+    /// is ended: `/bin/sh` waiting half a minute by default (223).
+    fn run_command(&self) -> AgentCommand {
+        AgentCommand {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "sleep 30".into()],
+            env: std::collections::BTreeMap::from([(
+                "PATH".to_string(),
+                "/usr/bin:/bin".to_string(),
+            )]),
+            ..AgentCommand::default()
+        }
+    }
 }
 
 fn identity(start: u32) -> Identity {
@@ -311,7 +325,87 @@ pub fn scenarios<H: TerminalHarness>() -> Vec<Scenario<H>> {
             cites: &["221", "222", "4"],
             run: relay_refused::<H>,
         },
+        Scenario {
+            name: "terminal: a run is read and closed as an agent is: no second run under a live identity, stopped only once its program no longer runs, and a close the terminal refuses reports no end",
+            cites: &["223", "96", "97", "98"],
+            run: a_run_read_and_closed::<H>,
+        },
     ]
+}
+
+/// A command stage's run under the identity of `main.move`'s start
+/// `start` in the place `fix--one`, as the terminal answers it.
+fn ran<H: TerminalHarness>(harness: &H, start: u32) -> Result<Identity, String> {
+    let who = Identity {
+        stage: "main.move#1/1".into(),
+        ..identity(start)
+    };
+    match harness.seam().run(
+        &harness.place(),
+        &harness.folder(),
+        &harness.run_command(),
+        &who,
+        &OpenIn::Own,
+        None,
+    ) {
+        Opened::Opened { .. } => Ok(who),
+        other => Err(format!("run gave {other:?}")),
+    }
+}
+
+/// The seam-contracts scenario "A run read and closed": a run under an
+/// identity, then a second under it while the first is live, refused;
+/// its state, stopped only once its program no longer runs; its close,
+/// and a close the terminal refuses, which reports no end (223, 96, 97,
+/// 98).
+fn a_run_read_and_closed<H: TerminalHarness>(harness: &H) -> Outcome {
+    let who = ran(harness, 1)?;
+    ensure!(
+        matches!(
+            harness.seam().run(
+                &harness.place(),
+                &harness.folder(),
+                &harness.run_command(),
+                &who,
+                &OpenIn::Own,
+                None
+            ),
+            Opened::Refused { .. }
+        ),
+        "a second run under a live identity"
+    );
+    ensure!(
+        harness.seam().state(&who) != AgentState::Stopped,
+        "a run whose program runs reads stopped"
+    );
+    if !harness.closes() {
+        ensure!(
+            matches!(harness.seam().close(&who), Closed::Refused { .. }),
+            "a terminal that leaves a run's end to a person reported it ended"
+        );
+        ensure!(
+            harness.seam().state(&who) != AgentState::Stopped,
+            "a run no close ended reads stopped"
+        );
+        return Ok(());
+    }
+    ensure_eq!(harness.seam().close(&who), Closed::Closed, "close");
+    ensure_eq!(
+        harness.seam().state(&who),
+        AgentState::Stopped,
+        "a closed run"
+    );
+    let stubborn = ran(harness, 2)?;
+    harness.stubborn(&stubborn);
+    ensure!(
+        matches!(harness.seam().close(&stubborn), Closed::Refused { .. }),
+        "a run that did not end was reported closed"
+    );
+    ensure!(
+        harness.seam().state(&stubborn) != AgentState::Stopped,
+        "a run that did not end reads stopped"
+    );
+    Ok(())
 }
 
 /// How long a relay's typing may take to show on its screen (222).
@@ -1046,6 +1140,19 @@ impl Terminal for Counted {
 
     fn close(&self, agent: &Identity) -> Closed {
         self.call().close(agent)
+    }
+
+    fn run(
+        &self,
+        place: &PlaceRef,
+        folder: &str,
+        command: &AgentCommand,
+        identity: &Identity,
+        at: &OpenIn,
+        session: Option<&str>,
+    ) -> Opened {
+        self.call()
+            .run(place, folder, command, identity, at, session)
     }
 
     fn tidy(&self, place: &PlaceRef) -> TerminalTidy {

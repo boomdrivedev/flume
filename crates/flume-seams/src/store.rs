@@ -63,6 +63,13 @@ pub trait Store: Send + Sync {
     /// core.17).
     fn write_file(&self, place: &crate::PlaceId, path: &str, text: &str) -> Result<(), String>;
 
+    /// The text of the file at `path`, an absolute path under the place's
+    /// own folder, as it stands; none where the file is absent, cannot be
+    /// read as text, or the path lies outside the folder. It reads what a
+    /// command stage's run wrote there (62, 223;
+    /// a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
+    fn read_file(&self, place: &crate::PlaceId, path: &str) -> Option<String>;
+
     /// The host's own document under `key` and the version it was read
     /// at; none where there is none (153).
     fn read_host(&self, key: &HostKey) -> Option<HostVersioned>;
