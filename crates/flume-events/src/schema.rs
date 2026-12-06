@@ -1,9 +1,9 @@
-//! The files of flume's store's schema, built in, and the check that
-//! holds an event to its version's JSON Schema with nothing read from
-//! disk.
+//! The files of flume's store's schema, built into the binary. The module
+//! also checks an event against its version's JSON Schema. The check reads
+//! nothing from disk.
 
-/// One file of the schema: its version, its name in its version's folder,
-/// and its text.
+/// One file of the schema: its version, its file name in the version's
+/// folder, and its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SchemaFile {
     pub version: u32,
@@ -11,7 +11,7 @@ pub struct SchemaFile {
     pub text: &'static str,
 }
 
-/// The file of the definitions a version's events share.
+/// The file of the definitions that the events of one version share.
 pub const SHARED: &str = "shared.schema.json";
 
 macro_rules! files {
@@ -53,8 +53,8 @@ files! {
     ],
 }
 
-/// The text of the file of the event named `v<N>.<Name>`, where the schema
-/// holds it.
+/// The schema file of the event called `v<N>.<Name>`. It is none when the
+/// schema holds no such file.
 pub fn event_schema(name: &str) -> Option<&'static SchemaFile> {
     let (version, event) = name.strip_prefix('v')?.split_once('.')?;
     let version: u32 = version.parse().ok()?;
@@ -64,14 +64,16 @@ pub fn event_schema(name: &str) -> Option<&'static SchemaFile> {
         .find(|held| held.version == version && held.file == file)
 }
 
-/// The shared definitions of version `version`, where it has them.
+/// The file of shared definitions of version `version`. It is none when
+/// the version has no such file.
 pub fn shared(version: u32) -> Option<&'static SchemaFile> {
     FILES
         .iter()
         .find(|held| held.version == version && held.file == SHARED)
 }
 
-/// Gives a version's shared definitions for the references to them.
+/// Gives the shared definitions of a version to the references that point
+/// at them.
 struct Shared(serde_json::Value);
 
 impl jsonschema::Retrieve for Shared {
@@ -87,8 +89,8 @@ impl jsonschema::Retrieve for Shared {
     }
 }
 
-/// The validator of the event named `name`, its formats checked; or why
-/// there is none.
+/// Builds the validator of the event called `name`. The validator also
+/// checks formats. The error says why no validator can be built.
 fn validator(name: &str) -> Result<jsonschema::Validator, String> {
     let file = event_schema(name).ok_or_else(|| format!("{name} has no file in the schema"))?;
     let schema: serde_json::Value = serde_json::from_str(file.text)
@@ -106,7 +108,7 @@ fn validator(name: &str) -> Result<jsonschema::Validator, String> {
         .map_err(|error| format!("{name}'s schema: {error}"))
 }
 
-/// The validator of each event, by its name, built once.
+/// The validator of each event, by the event's name. It is built once.
 fn validators(
 ) -> &'static std::collections::BTreeMap<&'static str, Result<jsonschema::Validator, String>> {
     static BUILT: std::sync::OnceLock<
@@ -120,10 +122,11 @@ fn validators(
     })
 }
 
-/// Holds `event` to its version's JSON Schema, as each end does before it
-/// reads it: why it fails, naming the event, its place where it has one,
-/// and the JSON Pointer of each place it fails at
-/// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+/// Checks `event` against the JSON Schema of its version. Each end checks an
+/// event this way before it reads it
+/// (each-stores-schema-is-closed-json-schema-one-folder-per-version). The
+/// error names the event and the event's place, if it has one. It gives the
+/// JSON Pointer of each location that fails.
 pub fn check(event: &crate::Event) -> Result<(), String> {
     let name = event.name();
     let validator = match validators().get(name) {

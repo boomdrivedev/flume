@@ -1,8 +1,8 @@
-//! A place's held state, read with its version and written at it (73 to
-//! 76, 102, 103): every act reads, decides and writes at the version it
-//! read, and a write refused because the version moved is read again and
-//! decided again, so two acts on one place leave it as one or the other
-//! would have (75).
+//! A place's held state, read with its version and written at that
+//! version. Every act reads the state, decides, and writes at the version
+//! it read. When the version moved, the store refuses the write, and the
+//! act reads and decides again. So two acts on one place leave it as one
+//! of them would (flume-host-decides-each-places-events-in-turn).
 
 use crate::base::base_place;
 use crate::status::waiting_on;
@@ -13,7 +13,7 @@ use flume_seams::{
     StartHeld, StopShortWaited, Verdict, Versioned, Waiting, WaitingOn, Waits, Written,
 };
 
-/// What an act decided of a place's held state.
+/// What an act decided to do with a place's held state.
 pub enum Step<T> {
     /// Write the state as the act left it, then answer `T`.
     Write(T),
@@ -21,24 +21,26 @@ pub enum Step<T> {
     Keep(T),
 }
 
-/// How many times an act reads again after a refused write before it
-/// gives up.
+/// How many times an act reads again after a refused write. After that
+/// the act gives up.
 const TRIES: usize = 32;
 
 impl Engine {
-    /// A place's held state and the version it was read at (102).
+    /// A place's held state and the version that flume read it at.
     pub fn held(&self, place: &PlaceId) -> Option<Versioned> {
         self.store.read(place)
     }
 
-    /// A new place's first held state, naming its trace, its place's span
-    /// and the launch's time, its `PlaceLaunched` committed to flume's
-    /// store first and the document written only if the place has none:
-    /// its version. Where the store refuses the launch, it writes nothing
-    /// and answers the store's words; where held state stands, it commits
-    /// the launch's end, `refused`, and answers that the place stands
-    /// (75, 103, 217; an-act-is-done-only-after-its-event-is-committed,
-    /// a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// Writes a new place's first held state and answers its version. The
+    /// state names the place's trace, the place's span and the launch's
+    /// time (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
+    /// It commits `PlaceLaunched` to flume's store first
+    /// (an-act-is-done-only-after-its-event-is-committed). Then it writes
+    /// the document, only if the place has none. When the store refuses
+    /// the launch, it writes nothing and answers the store's words. When a
+    /// held state already exists, it commits the launch's end, `refused`,
+    /// and answers that the place exists
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
     pub fn create(&self, state: &HeldState) -> Result<u64, String> {
         let mut first = state.clone();
         let signals = self.trace(None, &mut first);
@@ -57,11 +59,11 @@ impl Engine {
         }
     }
 
-    /// The words of a launch that made no place, once its end, `refused`,
-    /// is committed and its first document removed, so no launch leaves a
-    /// place the store reads as live; the store's words beside `reason`
-    /// where it refused the end
-    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
+    /// Refuses a launch that made no place, and answers its words. It first
+    /// commits the launch's end, `refused`, and removes the first document.
+    /// So no launch leaves a place that the store reads as live
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing). When the store
+    /// refuses the end, the answer adds the store's words to `reason`.
     pub(crate) fn refuse_launch(&self, place: &PlaceId, reason: String) -> String {
         let ended = match self.store.read(place) {
             Some(read) => self.commit_end(&read.state, "refused", None),
@@ -74,8 +76,8 @@ impl Engine {
         }
     }
 
-    /// Commits `event` of the place `held` to flume's store, or answers
-    /// the store's words, naming the place.
+    /// Commits `event` of the place `held` to flume's store. When the store
+    /// refuses, it answers the store's words and names the place.
     fn commit(&self, held: &HeldState, event: flume_seams::Event) -> Result<(), String> {
         let drive = self.drive_of(&held.place);
         drive.commit(&[event]).map(|_| ()).map_err(|why| {
@@ -87,11 +89,11 @@ impl Engine {
         })
     }
 
-    /// Commits the end of the place `held`'s work, `PlaceEnded` with the
-    /// word `word` and the commit that landed, read or taken now; or
-    /// answers the store's words, naming the place. An end committed
-    /// before is a repeat, which the store takes nothing of
-    /// (every-act-of-flume-is-safe-to-repeat).
+    /// Commits the end of the work of the place `held`. The event is
+    /// `PlaceEnded` with the word `word`, the commit that landed, and the
+    /// time now. When the store refuses, it answers the store's words and
+    /// names the place. The store takes nothing of an end that it already
+    /// holds (every-act-of-flume-is-safe-to-repeat).
     pub(crate) fn commit_end(
         &self,
         held: &HeldState,
@@ -103,12 +105,12 @@ impl Engine {
         self.commit(held, ended)
     }
 
-    /// Reads the place's held state, lets `decide` change it, and writes
-    /// it at the version read; a refused write reads again and decides
-    /// again. None when the place has no held state, and where flume's
-    /// store refuses an end of a run the write would record: nothing is
-    /// written, and the next read finds the end again
-    /// (flume-confirms-an-outcome-only-once-it-acted-on-it).
+    /// Reads the place's held state, lets `decide` change it, and writes it
+    /// at the version read. After a refused write, it reads and decides
+    /// again. It answers none when the place has no held state. It also
+    /// answers none when flume's store refuses an end of a run that the
+    /// write records. Then nothing is written, and the next read finds the
+    /// end again (flume-confirms-an-outcome-only-once-it-acted-on-it).
     pub fn update<T>(
         &self,
         place: &PlaceId,
@@ -139,16 +141,23 @@ impl Engine {
         None
     }
 
-    /// Stamps since when each stage stands in its state and the place
-    /// waits for its caller, wherever an act changed them, so status says
-    /// since when a place waits (56, 130); a base place's wait read from
-    /// the live places on its branch as they stand (203); records each end
-    /// the state shows, each new end of a run committed to flume's store
-    /// first; and names the trace's spans the write opens, giving the
-    /// signals it makes, which go only once it lands (217). Where the store
-    /// refuses an end of a run, or holds no run it ends, it answers the
-    /// store's words
-    /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+    /// Prepares `next` for its write, and answers the signals that the
+    /// write makes. It does these things:
+    ///
+    /// - It stamps since when each stage is in its state, and since when
+    ///   the place waits on its caller, where an act changed them. So
+    ///   status says since when a place waits
+    ///   (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+    /// - It reads a base place's wait from the live places on its branch.
+    /// - It records each end that the state shows. It commits each new end
+    ///   of a run to flume's store first
+    ///   (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+    /// - It names the spans of the trace that the write opens. The signals
+    ///   go only once the write lands
+    ///   (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
+    ///
+    /// When the store refuses an end of a run, or holds no run that the end
+    /// ends, it answers the store's words.
     fn stamp(&self, was: &HeldState, next: &mut HeldState) -> Result<Vec<Signal>, String> {
         let now = self.host.now();
         for (index, stage) in next.stages.iter_mut().enumerate() {
@@ -169,13 +178,14 @@ impl Engine {
         Ok(self.trace(Some(was), next))
     }
 
-    /// Commits, in one batch, `StageEnded` of each end of a run among the
-    /// ends of `next` at `recorded`, read at `now`: the run its stage and
-    /// start name in the store's place, read once, and the end numbered one
-    /// past the ends of that stage and start that `next` records before it;
-    /// or the store's words, naming the place, where it refuses them or
-    /// holds no run one of them ends
-    /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+    /// Commits `StageEnded` for each end of a run in `next.ends` at
+    /// `recorded`, in one batch, read at `now`
+    /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). It
+    /// reads the store's place once and finds each run by its stage and
+    /// start. Each end's number is one past the ends of that stage and start
+    /// that `next` records before it. When the store refuses the batch, or
+    /// holds no run that an end ends, it answers the store's words and names
+    /// the place.
     fn commit_run_ends(
         &self,
         next: &HeldState,
@@ -235,10 +245,11 @@ impl Engine {
         drive.commit(&events).map(|_| ()).map_err(refused)
     }
 
-    /// The signals the write from `was`, none for a launch's, to `next`
-    /// makes, its spans named in `next`: each id from the host's source of
-    /// secrets, and a start's conversation as its agent seam reads it in
-    /// the place's own folder (217, 218; design 5, 7).
+    /// The signals that the write from `was` to `next` makes. `was` is none
+    /// for a launch's write. It names the spans in `next`. Each id comes
+    /// from the host's source of secrets. The agent seam reads a start's
+    /// conversation in the place's own folder
+    /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     fn trace(&self, was: Option<&HeldState>, next: &mut HeldState) -> Vec<Signal> {
         let folder = self.store.folder(&next.place.id);
         let conversation = |start: &StartHeld| {
@@ -257,8 +268,8 @@ impl Engine {
         )
     }
 
-    /// A new id of `digits` hex digits, read from a secret of the host's,
-    /// so the fakes give fixed ones (217; design 5).
+    /// A new id of `digits` hex digits, made from a secret of the host. So
+    /// the fakes give fixed ids.
     fn new_id(&self, digits: usize) -> String {
         use sha2::{Digest, Sha256};
         let digest = Sha256::digest(self.host.secret().0.as_bytes());
@@ -267,22 +278,22 @@ impl Engine {
     }
 
     /// A new run's id: a UUID version 7 of the host's clock and ten bytes
-    /// of a digest of a secret of the host's, so the fakes give fixed ones
+    /// of a digest of a secret of the host. So the fakes give fixed ids
     /// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
     pub(crate) fn new_run_id(&self) -> String {
         crate::drive::run_id_of(&self.host.secret().0, self.host.now())
     }
 
-    /// Hands `signals` to the engine's telemetry, once their write landed
-    /// (216, 217).
+    /// Hands `signals` to the engine's telemetry, after their write landed
+    /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     pub(crate) fn hand_on(&self, signals: Vec<Signal>) {
         for signal in signals {
             self.telemetry.send(signal);
         }
     }
 
-    /// Removes the place's held state, and its folder with it, at the
-    /// version read (62, 103).
+    /// Removes the place's held state and its folder, at the version read
+    /// (flume-keeps-only-the-live-state-of-its-places).
     pub fn remove_held(&self, place: &PlaceId) -> bool {
         for _ in 0..TRIES {
             let Some(read) = self.store.read(place) else {
@@ -296,19 +307,28 @@ impl Engine {
     }
 }
 
-/// Records in `ends`, once each by its key, every end the held state
-/// shows at `now` that it has not recorded: each stage's start
-/// delivered, ended short, finished, lost, never begun or, for a command
-/// stage's run, failed, or stuck once
-/// what was read of it is written, with what was read; each outcome of
-/// a submission the merge queue gave, and a landing read from its
-/// record; a base place's take that failed, conflicted, was refused or
-/// was withdrawn; and a drop or a done, as the end of the place's work. A
-/// stage's end carries the answers its start had taken in its session,
-/// so a stop-short after an answer is an end of its own (42). Written in
-/// the same write as the end itself, so whatever act or settle reads an
-/// end records it, and a repeat records nothing (43, 52, 74, 114, 133).
-/// It answers where in `ends` the ends it recorded stand.
+/// Records in `ends` each end that the held state shows at `now` and has not
+/// recorded yet. It records each end once, by its key. The ends are:
+///
+/// - A stage's start that delivered, ended short, finished, was lost or
+///   never began. A command stage's run can also fail.
+/// - A stage's start that is stuck, once what flume read of it is written.
+///   The end holds what flume read.
+/// - Each outcome of a submission that the merge queue gave, and a landing
+///   read from the place's record.
+/// - A base place's take that failed, conflicted, was refused or was
+///   withdrawn.
+/// - A drop or a done, as the end of the place's work
+///   (a-drop-or-a-done-makes-the-work-over).
+///
+/// A stage's end carries the answers that its start took in its session. So
+/// a stop-short after an answer is an end of its own
+/// (a-stage-that-needs-an-answer-waits-for-one-answer-and-goes-on-in-its-agents-session-while-kept-open).
+/// The end is recorded in the same write that makes it. So any act or
+/// settle that reads an end records it, and a repeat records nothing
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it,
+/// every-act-of-flume-is-safe-to-repeat). It answers the range of `ends`
+/// that it recorded.
 fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
     let from = next.ends.len();
     if matches!(next.phase, Phase::Tidied { .. }) {
@@ -374,7 +394,8 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
         }
     }
     // A base place's take of its base that did not land is an end of its
-    // own, by its number; a landed take is none (43, 212).
+    // own, by its number. A take that landed is no end
+    // (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
     match &next.take.verdict {
         Some(Verdict::Landed { .. }) | None => {}
         Some(verdict) => read.push(EndOf::Take {
@@ -408,13 +429,14 @@ fn record_ends(next: &mut HeldState, now: Seconds) -> std::ops::Range<usize> {
     from..next.ends.len()
 }
 
-/// Reads, from the held state alone, and for a base place `on_branch`,
-/// the count of the live places on its branch, the move the place waits
-/// on its caller for: a move read for the first time is kept with since
-/// when it stood so, the same move keeps its since and whether it
-/// stalled, and none clears it; a hold on the move ends once the place
-/// waits on another move or none, the move made (56, 130, 203; design 5,
-/// 7).
+/// Reads the move that the place waits on its caller for
+/// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+/// It reads the held state alone. For a base place, `on_branch` gives the
+/// count of the live places on its branch. A move read for the first time
+/// keeps since when it began. The same move keeps its since and whether it
+/// stalled. When the place waits on no move, the wait clears. When the
+/// place waits on another move or none, the hold on the earlier move ends,
+/// because the move was made.
 pub(crate) fn refresh_waiting(next: &mut HeldState, now: Seconds, on_branch: Option<usize>) {
     let was = next.waiting.clone();
     next.waiting = waiting_read(next, on_branch, Some(now));
@@ -428,11 +450,12 @@ pub(crate) fn refresh_waiting(next: &mut HeldState, now: Seconds, on_branch: Opt
     }
 }
 
-/// The move the place waits on its caller for as status, its line and
-/// the list give it when asked: as the last settle or act wrote it, but
-/// a base place's read again from `on_branch`, the live places on its
-/// branch as they stand, keeping since when and whether it stalled where
-/// the move is the one written (56, 58, 130, 203; core.15).
+/// The move that the place waits on its caller for, as status, the place's
+/// line and the list give it. It is the move that the last settle or act
+/// wrote. For a base place, it reads the move again from `on_branch`, the
+/// live places on its branch now
+/// (status-reads-each-fact-where-it-lives-and-changes-nothing). When that
+/// move is the one written, it keeps since when and whether it stalled.
 pub(crate) fn waiting_now(held: &HeldState, on_branch: Option<usize>) -> Option<Waiting> {
     if base_place(&held.place.kind) {
         waiting_read(held, on_branch, None)
@@ -441,9 +464,9 @@ pub(crate) fn waiting_now(held: &HeldState, on_branch: Option<usize>) -> Option<
     }
 }
 
-/// The move `held` waits on its caller for, read again, the same move
-/// keeping its since and whether it stalled, and a move read for the
-/// first time since `now` where one is given.
+/// Reads again the move that `held` waits on its caller for. The same move
+/// keeps its since and whether it stalled. A move read for the first time
+/// takes `now` as its since, when `now` is given.
 fn waiting_read(
     held: &HeldState,
     on_branch: Option<usize>,
@@ -464,20 +487,29 @@ fn waiting_read(
     })
 }
 
-/// Reads the place stalled where it has waited on its caller under no
-/// hold's words for its bound, recording the stall as an end once, with
-/// the stop-short the place waits on, to be delivered to each recipient,
-/// to the role that stop-short named and to the answerer `answerer` reads
-/// of the place as the stall is recorded (43, 130, 193; core.24). A hold
-/// on the waiting move holds it from stalling until its bound passes:
-/// the settle that reads it passed lapses it, recorded with when, and
-/// stalls the place again at once, its stall naming the lapsed hold's
-/// words. A stall an earlier flume recorded, which read neither the
-/// answerer nor the stop-short, is read for them at the first settle that
-/// reads it while the place still waits so, and delivered as a new stall
-/// would be. A hold with words never stalls, a stage waiting for room is
-/// no move of its caller's (70), and nor is a base place's wait on the
-/// places on its branch (203).
+/// Reads whether the place is stalled. A place stalls when it waited on
+/// its caller, with no hold's words, for its bound
+/// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+/// It records the stall as an end once, with the stop-short that the
+/// place waits on. The stall goes to each recipient, to the role that the
+/// stop-short named, and to the answerer. `answerer` reads the answerer of
+/// the place when the stall is recorded
+/// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
+///
+/// A hold on the waiting move stops the stall until the hold's bound
+/// passes. The settle that reads the bound passed lapses the hold, and
+/// records when. That settle stalls the place again at once, and the stall
+/// names the words of the lapsed hold.
+///
+/// An earlier flume recorded some stalls without the answerer and the
+/// stop-short. The first settle that reads such a stall, while the place
+/// still waits on the same move, reads them. The stall then goes out as a
+/// new stall would.
+///
+/// A hold with words never stalls. A stage that waits for room is no move
+/// of its caller (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+/// A base place's wait on the places on its branch is also no move of its
+/// caller.
 pub(crate) fn read_stall(
     next: &mut HeldState,
     now: Seconds,
@@ -540,10 +572,11 @@ pub(crate) fn read_stall(
     }
 }
 
-/// Reads, for the stall of the move the place still waits on since
-/// `since` that an earlier flume recorded, the answerer behind its stream
-/// and the stop-short it waits on, so the stall stands pending for them
-/// (130, 193).
+/// Completes a stall that an earlier flume recorded. The stall is of the
+/// move that the place still waits on since `since`. It reads the answerer
+/// behind the place's stream and the stop-short that the place waits on. So
+/// the stall is pending for them
+/// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 fn read_earlier_stall(
     next: &mut HeldState,
     since: Seconds,
@@ -586,11 +619,12 @@ fn read_earlier_stall(
     *answerer_read = true;
 }
 
-/// The stop-short the move `waiting` answers: the end of the place's
-/// current stage's start that ended short, where the move is a retry
-/// that answers it, with its words, whether it needs an answer or found
-/// work, its key and the role it named; none for any other move (41, 42,
-/// 130).
+/// The stop-short that the move `waiting` answers. It is the end of the
+/// start of the place's current stage that ended short, when the move is a
+/// retry that answers it. It gives the stop-short's words, whether it needs
+/// an answer or found work, its key and the role that it named
+/// (an-agent-stops-short-only-through-flume-with-its-starts-secret). It is
+/// none for any other move.
 pub(crate) fn stop_short_waited(held: &HeldState, waiting: &WaitingOn) -> Option<StopShortWaited> {
     if waiting.act != Act::Retry || !matches!(waiting.why, Waits::Answer | Waits::PastBound) {
         return None;
@@ -599,8 +633,9 @@ pub(crate) fn stop_short_waited(held: &HeldState, waiting: &WaitingOn) -> Option
     if stage.state != StageState::EndedShort {
         return None;
     }
-    // The current start's own number: the stage's count of runs is the
-    // store's, which a run committed and never written passes.
+    // Use the current start's own number. The stage's count of runs comes
+    // from the store, and a run that was committed but never written makes
+    // that count larger.
     let current = stage.start.as_ref()?.n;
     held.ends.iter().rev().find_map(|end| match &end.of {
         EndOf::Stage {

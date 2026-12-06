@@ -1,12 +1,13 @@
-//! flume's store's schema and its events: the JSON Schema of each version
-//! under `schema/`, in weir's form, the Rust that weir's generator writes
-//! from it, and what the events mean
-//! (each-stores-schema-is-closed-json-schema-one-folder-per-version,
-//! each-stores-events-have-one-schema-and-one-generator).
+//! The schema of flume's store and the store's events. The JSON Schema of
+//! each version is under `schema/`, in weir's form
+//! (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+//! weir's generator writes Rust from it
+//! (each-stores-events-have-one-schema-and-one-generator). This crate also
+//! says what the events mean.
 
 // The Rust that `weir schema gen crates/flume-events/schema --rust
-// crates/flume-events/src/generated` writes, held byte for byte by
-// tests/generated.rs, so neither rustfmt nor any hand edits it.
+// crates/flume-events/src/generated` writes. tests/generated.rs checks it
+// byte for byte, so neither rustfmt nor a person edits it.
 #[rustfmt::skip]
 #[path = "generated/mod.rs"]
 mod generated;
