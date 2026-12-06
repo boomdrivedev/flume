@@ -3587,8 +3587,14 @@ fn the_log_names_each_delivery(_: &()) -> Outcome {
             .ok_or(format!("no delivery of {end}"))?;
         let status = end_keyed(&world, &id, end)?;
         let expires = status.expires_at.ok_or(format!("no expiry of {end}"))?;
+        let number = world
+            .owing()
+            .deliveries
+            .get(&key)
+            .map(|delivery| delivery.number)
+            .ok_or(format!("no number of {end}"))?;
         recorded.push(format!(
-            "recorded the delivery {key} of {id}, owed to ops, expiring at {}",
+            "recorded the delivery {key}, numbered {number}, of {id}, owed to ops, expiring at {}",
             flume_core::deliveries::time(expires)
         ));
         keys.push(key);

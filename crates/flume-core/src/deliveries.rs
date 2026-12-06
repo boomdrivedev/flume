@@ -390,19 +390,21 @@ impl Engine {
     }
 
     /// Records, through weir's `record`, the delivery of each end of
-    /// `documents` that has a recipient and no record: under its key, its
+    /// `documents` that has a recipient and no record, numbered next in
+    /// the host's feed: under its key, its
     /// readers the end's recipients, its message the end's notice as the
     /// document stands but the way to confirm it, which each notice adds
     /// for its recipient ([`crate::ends::notice_to`]), at the time the end was read, expiring the host's
     /// span after it. An end with no recipient records none, and an end
     /// whose key is held records nothing again, so recording again is the
-    /// same act (43; weir 100, 101, 104; core.17; design 3, 4). An end the
+    /// same act (43; weir 100, 101, 104; core.17; design 3, 4;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position). An end the
     /// old form delivered has, after its delivery, a hand-over by each old
     /// delivery's way at its time, confirmed on receipt, since the old form
     /// counted it delivered; once those records stand, its document's next
     /// write empties its old list. True where it emptied one (43, 61;
     /// core.17; design 11). flume's log names each delivery this write
-    /// recorded, its place, its readers and its expiry.
+    /// recorded, its number, its place, its readers and its expiry.
     pub(crate) fn record_deliveries(&self, documents: &[HeldState]) -> bool {
         struct Wanted {
             place: PlaceId,
@@ -468,18 +470,22 @@ impl Engine {
                     span,
                 ) {
                     Ok(Recorded::Add(records)) => {
-                        let expires = records.iter().find_map(|record| match record {
-                            Record::Delivery(delivery) => {
-                                Some(delivery.expires_at().as_str().to_string())
-                            }
-                            _ => None,
-                        });
+                        let (number, expires) = records
+                            .iter()
+                            .find_map(|record| match record {
+                                Record::Delivery(delivery) => Some((
+                                    delivery.number().get(),
+                                    delivery.expires_at().as_str().to_string(),
+                                )),
+                                _ => None,
+                            })
+                            .unwrap_or_default();
                         newly.push(format!(
-                            "recorded the delivery {} of {}, owed to {}, expiring at {}",
+                            "recorded the delivery {}, numbered {number}, of {}, owed to {}, \
+                             expiring at {expires}",
                             wanted.key,
                             wanted.place,
                             and_list(&wanted.readers),
-                            expires.unwrap_or_default()
                         ));
                         add(records, &mut all);
                     }
@@ -1249,6 +1255,122 @@ mod tests {
         let third = &own.deliveries["fix--one/0a1b2c3d/3"];
         assert!(third.owed.is_empty(), "{:?}", third.owed);
         assert_eq!(third.own, vec!["boomdrive".to_string()]);
+    }
+
+    /// A fix's end of `of`, read at the fake host's start.
+    fn end(of: EndOf) -> EndHeld {
+        EndHeld {
+            of,
+            read_at: 1_000_000,
+            deliveries: vec![],
+            noticing: vec![],
+            answer: None,
+            claim: None,
+        }
+    }
+
+    /// A fix's code end, delivered.
+    fn code() -> EndHeld {
+        end(EndOf::Stage {
+            stage: "code".into(),
+            start: 1,
+            state: flume_seams::StageState::Delivered,
+            quiet_from: None,
+            answered: 0,
+            end: Box::default(),
+        })
+    }
+
+    /// A fix's landing of its submission `submit`.
+    fn landing(submit: u32) -> EndHeld {
+        end(EndOf::Submission {
+            submit,
+            verdict: flume_seams::Verdict::Landed {
+                commit: flume_seams::Revision::new("abc1234"),
+                place_removed: true,
+                branch_removed: true,
+            },
+        })
+    }
+
+    /// Each delivery's key the host's deliveries hold, with its number,
+    /// in the order of their numbers.
+    fn numbered(store: &dyn Store, host: &FakeHost) -> Vec<(String, u64)> {
+        let owes = owing(&read(store).unwrap().1, host.now(), &[]);
+        owes.in_order()
+            .map(|delivery| (delivery.key.clone(), delivery.number))
+            .collect()
+    }
+
+    #[test]
+    fn deliveries_are_numbered_in_order() {
+        // The deliveries delta's "Numbered in order": on a host whose
+        // deliveries are empty, a fix's code end, a message to
+        // `east/planner` and the fix's landing are recorded in that order,
+        // and read the numbers 1, 2 and 3; the log names each number
+        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        let (engine, store, _, host) = engine();
+        let mut held = document("/r/places/fix--one", Phase::Live);
+        held.ends = vec![code()];
+        engine.record_deliveries(std::slice::from_ref(&held));
+        let message = engine
+            .record_message("east/planner", None, "the plan moved")
+            .unwrap();
+        held.ends.push(landing(1));
+        engine.record_deliveries(std::slice::from_ref(&held));
+        let code_key = held.place.delivery_key(&held.ends[0].of).unwrap();
+        let landing_key = held.place.delivery_key(&held.ends[1].of).unwrap();
+        assert_eq!(
+            numbered(&*store, &host),
+            vec![
+                (code_key.clone(), 1),
+                (message.clone(), 2),
+                (landing_key.clone(), 3)
+            ]
+        );
+        let recorded: Vec<String> = host
+            .logged
+            .calls()
+            .into_iter()
+            .filter(|line| line.starts_with("recorded the delivery"))
+            .collect();
+        assert_eq!(recorded.len(), 3, "{recorded:?}");
+        assert!(recorded[0].starts_with(&format!(
+            "recorded the delivery {code_key}, numbered 1, of "
+        )));
+        assert!(recorded[1].starts_with(&format!("recorded the delivery {message}, numbered 2, ")));
+        assert!(recorded[2].starts_with(&format!(
+            "recorded the delivery {landing_key}, numbered 3, of "
+        )));
+    }
+
+    #[test]
+    fn a_number_after_a_let_go() {
+        // The deliveries delta's "A number after a let-go": the deliveries
+        // numbered 1 to 3 let go of, every reader's position past them and
+        // no document of their places standing, and a new end recorded,
+        // which takes the number 4
+        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        let (engine, store, _, host) = engine();
+        let mut held = document("/r/places/fix--one", Phase::Live);
+        held.ends = vec![code(), landing(1)];
+        engine.record_deliveries(std::slice::from_ref(&held));
+        engine.record_message("ops", None, "a word").unwrap();
+        let keys: Vec<String> = numbered(&*store, &host)
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        assert_eq!(keys.len(), 3);
+        let confirmed = engine.confirm("ops", &[keys[2].clone()]);
+        assert!(confirmed.refusal().is_none(), "{confirmed:?}");
+        engine.let_go_where(|_| true, "no document of its place stands");
+        assert!(numbered(&*store, &host).is_empty(), "the deliveries kept");
+        held.ends = vec![landing(2)];
+        engine.record_deliveries(std::slice::from_ref(&held));
+        assert_eq!(
+            numbered(&*store, &host),
+            vec![(held.place.delivery_key(&held.ends[0].of).unwrap(), 4)]
+        );
     }
 
     #[test]

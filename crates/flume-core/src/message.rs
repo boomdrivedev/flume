@@ -245,11 +245,13 @@ impl Engine {
     }
 
     /// Records, through weir's `record`, the message `words` to `address`
-    /// from `from`: under a key of its own token, its one reader the
-    /// address, expiring the host's span after now; its key, or why it
-    /// was not recorded. flume's log names the delivery recorded, its
-    /// reader and its expiry (43, 214, C.7; weir 100, 101, 104).
-    fn record_message(
+    /// from `from`: under a key of its own token, numbered next in the
+    /// host's feed, its one reader the address, expiring the host's span
+    /// after now; its key, or why it was not recorded. flume's log names
+    /// the delivery recorded, its number, its reader and its expiry (43,
+    /// 214, C.7; weir 100, 101, 104;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    pub(crate) fn record_message(
         &self,
         address: &str,
         from: Option<&str>,
@@ -261,6 +263,7 @@ impl Engine {
         let mut key = String::new();
         let mut refused: Option<String> = None;
         let mut expires = String::new();
+        let mut number = 0;
         let written = self.add_deliveries(|records| {
             refused = None;
             // A token another message holds is drawn again, so two
@@ -276,12 +279,13 @@ impl Engine {
             }
             match weir_delivery::record(records, &key, &message, &[address], &at, span) {
                 Ok(Recorded::Add(added)) => {
-                    expires = added
+                    (number, expires) = added
                         .iter()
                         .find_map(|record| match record {
-                            Record::Delivery(delivery) => {
-                                Some(delivery.expires_at().as_str().to_string())
-                            }
+                            Record::Delivery(delivery) => Some((
+                                delivery.number().get(),
+                                delivery.expires_at().as_str().to_string(),
+                            )),
                             _ => None,
                         })
                         .unwrap_or_default();
@@ -303,7 +307,8 @@ impl Engine {
             return Err(why);
         }
         self.log(&format!(
-            "recorded the delivery {key}, a message owed to {address}, expiring at {expires}"
+            "recorded the delivery {key}, numbered {number}, a message owed to {address}, \
+             expiring at {expires}"
         ));
         Ok(key)
     }
