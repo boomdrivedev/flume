@@ -367,6 +367,13 @@ enum Command {
         /// delivered and given no more.
         #[arg(long)]
         confirm: bool,
+        /// Read past a reader's own position: every delivery naming the
+        /// recipient whose number lies past this one, each with its
+        /// number, and the feed's last number for the reader to save as
+        /// its position, recording nothing. For a reader that keeps its
+        /// own position; refused beside a place or `--confirm`.
+        #[arg(long, value_name = "NUMBER")]
+        after: Option<u64>,
     },
     /// Confirm, as a recipient, each delivery key given: a notice, a wait,
     /// the inbox and a session's start hand an end or a message over, and
@@ -1101,7 +1108,25 @@ fn act(
             place,
             recipient,
             confirm,
+            after,
         } => {
+            if let Some(after) = after {
+                if let Some(place) = place {
+                    return Err(format!(
+                        "--after {after} reads past a position, which covers every place, and \
+                         names no place: {place} was named beside it; nothing was handed over"
+                    ));
+                }
+                if *confirm {
+                    return Err(format!(
+                        "--after {after} reads past a reader's own position and confirms \
+                         nothing, so it takes no --confirm; nothing was handed over"
+                    ));
+                }
+                let core = build()?;
+                let recipient = recipient_of(&core, env, recipient)?;
+                return Ok(core.read_after(&recipient, *after));
+            }
             let place = maybe(place)?;
             let core = build()?;
             let recipient = recipient_of(&core, env, recipient)?;

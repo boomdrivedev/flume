@@ -1589,6 +1589,117 @@ fn open_under_the_printed_command() {
 }
 
 #[test]
+fn a_read_after_a_position_through_the_binary() {
+    // The command-line delta's "A read after a position through the
+    // binary": the managed layer naming `runner` a reader with storage of
+    // its own, a fix launched for `runner` dropped, and `flume inbox
+    // --recipient runner --after 0 --json` run twice, each giving the end
+    // `over/dropped` with its number and the feed's last number and
+    // exiting 0, and the host's deliveries holding no hand-over to `runner`
+    // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    // a-reader-keeps-its-own-position).
+    let host = Host::new("read-after");
+    host.configure("[host]\nreaders_with_storage = [\"runner\"]\n");
+    let repository = repository("read-after", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--kinds",
+            &kinds,
+            "--recipient",
+            "runner",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    host.end_agent(&place, "code", 1);
+    let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
+    assert_eq!(dropped.code, 0, "{}", dropped.text);
+    let read = || {
+        answered(
+            &host.stand_in(
+                dir,
+                &["inbox", "--recipient", "runner", "--after", "0", "--json"],
+                &[],
+            ),
+            0,
+        )
+    };
+    let first = read();
+    let deliveries = first["read_after"]["deliveries"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no deliveries: {first}"));
+    let dropped_end = deliveries
+        .iter()
+        .find(|delivery| {
+            delivery["key"]
+                .as_str()
+                .is_some_and(|key| key.starts_with("fix--one/") && key.ends_with("/over/dropped"))
+        })
+        .unwrap_or_else(|| panic!("no over/dropped: {first}"));
+    let number = dropped_end["number"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no number: {first}"));
+    let last = first["read_after"]["last"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no last number: {first}"));
+    assert!(number >= 1 && number <= last, "{first}");
+    assert_eq!(first["read_after"]["recipient"], "runner", "{first}");
+    let second = read();
+    assert_eq!(second, first, "the second read");
+    let deliveries: Value = serde_json::from_str(
+        &std::fs::read_to_string(host.state().join("deliveries.json"))
+            .expect("the host's deliveries"),
+    )
+    .expect("the host's deliveries' JSON");
+    fn handed_to_runner(value: &Value) -> bool {
+        match value {
+            Value::Object(object) => {
+                (object.get("format") == Some(&json!("weir-handover/1"))
+                    && object.get("reader") == Some(&json!("runner")))
+                    || object.values().any(handed_to_runner)
+            }
+            Value::Array(values) => values.iter().any(handed_to_runner),
+            _ => false,
+        }
+    }
+    assert!(
+        !handed_to_runner(&deliveries),
+        "a hand-over to runner: {deliveries}"
+    );
+}
+
+#[test]
+fn after_is_refused_beside_a_place_or_confirm() {
+    // The command-line delta's "--after refused beside a place or
+    // --confirm": each refused naming `--after`, exiting non-zero.
+    let host = Host::new("after-refused");
+    let repository = repository("after-refused", None);
+    let dir = &repository.dir;
+    for args in [
+        &["inbox", "fix--one", "--after", "0", "--json"][..],
+        &["inbox", "--after", "0", "--confirm", "--json"][..],
+    ] {
+        let ran = host.stand_in(dir, args, &[]);
+        assert_ne!(ran.code, 0, "{args:?}: {}", ran.text);
+        assert!(ran.text.contains("--after"), "{args:?}: {}", ran.text);
+    }
+    assert!(
+        !host.state().join("deliveries.json").exists(),
+        "the host's deliveries written by a refusal"
+    );
+}
+
+#[test]
 fn a_key_confirmed_through_the_binary() {
     // 43; weir 102: the command-line spec's "A key confirmed through the
     // binary": the drop's end's delivery key the inbox gives, confirmed
