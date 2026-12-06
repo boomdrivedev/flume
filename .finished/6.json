@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 6,
+  "branch": "main",
+  "head": "8314f6662a66cf466816862028774f230dd94550",
+  "from": {
+    "agent": "fix/main--the-pane-keeps-the-path-flume-set",
+    "worktree": "pull/222",
+    "head": "fix/main--the-pane-keeps-the-path-flume-set"
+  },
+  "submitted": "2026-12-05T02:43:37Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "729f4c1e3cf72c2f94066e630c57b7e1c4bac9f2",
+    "on": "3787404f4ab2fd51826907d021e3ffcd61ca1c11",
+    "submissions": [
+      6
+    ]
+  },
+  "result": "passed",
+  "landed_as": "ba874d374c838a010e7830823bf890d3df14c371",
+  "subject": "fix/main--the-pane-keeps-the-path-flume-set",
+  "under_test_ms": 57000
+}

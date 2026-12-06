@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 3,
+  "branch": "main",
+  "head": "ea24309a72ca7a376248124061e591d723e9645b",
+  "from": {
+    "agent": "bolt/a-bolt-takes-in-main-with-no-agent",
+    "worktree": "pull/219",
+    "head": "bolt/a-bolt-takes-in-main-with-no-agent"
+  },
+  "submitted": "2026-12-04T22:03:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "91755ff2199aec48370d2b8459f3c2a377a693a9",
+    "on": "974d474d8d30badcc6b1ee168bd8bdeacd0eb2e5",
+    "submissions": [
+      3
+    ]
+  },
+  "result": "passed",
+  "landed_as": "9670ba6475689f560b2ad8c89679a234c28a0565",
+  "subject": "bolt/a-bolt-takes-in-main-with-no-agent",
+  "under_test_ms": 48000
+}

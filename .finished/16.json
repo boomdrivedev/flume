@@ -1,0 +1,27 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 16,
+  "branch": "main",
+  "head": "645d5229dcc842da7917c5e53ee7e0006de1e6d3",
+  "from": {
+    "agent": "bolt/a-kinds-stage-runs-one-command",
+    "worktree": "pull/232",
+    "head": "bolt/a-kinds-stage-runs-one-command"
+  },
+  "submitted": "2026-12-06T01:46:27Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b101632a6611c9ebffcee81573e3bbf8c9f76257",
+    "on": "0f38da79731f23b263f32aef5a3f7f9019cafccf",
+    "submissions": [
+      16
+    ]
+  },
+  "result": "passed",
+  "landed_as": "4a070a981fcfd22dbf8bda433cb66cabcd6e0643",
+  "subject": "bolt/a-kinds-stage-runs-one-command",
+  "under_test_ms": 99000
+}
