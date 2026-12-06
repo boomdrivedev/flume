@@ -882,9 +882,16 @@ pub struct EndStatus {
     /// 56; weir 104 to 106).
     #[serde(default)]
     pub owed: Vec<OwedTo>,
-    /// Each recipient's confirmation of it, and when (43; weir 102).
+    /// Each recipient whose position passed it, and when the confirm
+    /// that first moved the position there was made (43; weir 102;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     #[serde(default)]
     pub confirmed: Vec<ConfirmedBy>,
+    /// Each recipient the host names a reader with storage of its own,
+    /// which keeps its own position: never owed, never expired
+    /// (a-reader-keeps-its-own-position).
+    #[serde(default)]
+    pub own: Vec<String>,
 }
 
 impl EndStatus {
@@ -898,11 +905,12 @@ impl EndStatus {
         // An end whose delivery is not recorded yet reads as its record
         // would: owed to each recipient the old form delivered nothing to,
         // each old delivery confirmed at its time (43, 61).
-        let (owed, confirmed, expires_at) = match end.delivery(place, owing) {
+        let (owed, confirmed, expires_at, own) = match end.delivery(place, owing) {
             Some(delivery) => (
                 delivery.owed.clone(),
                 delivery.confirmed.clone(),
                 Some(delivery.expires_at),
+                delivery.own.clone(),
             ),
             None => {
                 let mut confirmed: Vec<ConfirmedBy> = vec![];
@@ -926,7 +934,12 @@ impl EndStatus {
                         expired: false,
                     })
                     .collect();
-                (owed, confirmed, None)
+                let own = end
+                    .recipients(&place.recipients)
+                    .into_iter()
+                    .filter(|recipient| owing.keeps_its_own(recipient))
+                    .collect();
+                (owed, confirmed, None, own)
             }
         };
         // Only a key the host's deliveries hold is named, so a recipient
@@ -945,6 +958,7 @@ impl EndStatus {
             expires_at,
             owed,
             confirmed,
+            own,
             open_until: match &end.of {
                 EndOf::Stage {
                     state: StageState::EndedShort,

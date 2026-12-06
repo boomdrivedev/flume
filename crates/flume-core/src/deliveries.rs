@@ -825,10 +825,23 @@ impl Engine {
     /// when, a key at or before the position writing nothing and giving
     /// when the position moved there; and the position after the call; or,
     /// at the first key weir refuses, that refusal naming the key and its
-    /// field, the keys before it confirmed and none after it (43; weir
-    /// 102, 106, 110; core.25;
-    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    /// field, the keys before it confirmed and none after it. A recipient
+    /// the host names a reader with storage of its own is refused, naming
+    /// it and `--after`, writing nothing (43; weir 102, 106, 110; core.25;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    /// a-reader-keeps-its-own-position).
     pub fn confirm(&self, recipient: &str, keys: &[String]) -> Answer {
+        if self
+            .readers_with_storage()
+            .iter()
+            .any(|own| own == recipient)
+        {
+            return Answer::refused(format!(
+                "{recipient} is a reader with storage of its own, which keeps its own position: \
+                 flume holds none for it and takes no confirm of it; it reads past its position by \
+                 flume inbox --recipient {recipient} --after <number>; nothing was written"
+            ));
+        }
         let now = self.host.now();
         let at = time(now);
         let mut confirmed: Vec<KeyConfirmed> = vec![];

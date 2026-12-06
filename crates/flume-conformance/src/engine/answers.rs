@@ -533,6 +533,7 @@ fn place_status() -> PlaceStatus {
                     recipient: "east/design".into(),
                     at: 112,
                 }],
+                own: vec![],
             },
             EndStatus {
                 end: EndHeld {
@@ -566,6 +567,7 @@ fn place_status() -> PlaceStatus {
                     known: false,
                 }],
                 confirmed: vec![],
+                own: vec![],
             },
             EndStatus {
                 end: EndHeld {
@@ -585,6 +587,7 @@ fn place_status() -> PlaceStatus {
                 expires_at: None,
                 owed: vec![],
                 confirmed: vec![],
+                own: vec![],
             },
             EndStatus {
                 end: EndHeld {
@@ -616,6 +619,7 @@ fn place_status() -> PlaceStatus {
                     recipient: "boomdrive".into(),
                     at: 131,
                 }],
+                own: vec!["runner".into()],
             },
         ],
         role: Some("madswan/planner".into()),

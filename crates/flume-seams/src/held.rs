@@ -1050,7 +1050,9 @@ impl EndHeld {
             None => self
                 .recipients(&place.recipients)
                 .into_iter()
-                .filter(|recipient| !self.delivered_to(recipient))
+                .filter(|recipient| {
+                    !self.delivered_to(recipient) && !owing.keeps_its_own(recipient)
+                })
                 .collect(),
         }
     }

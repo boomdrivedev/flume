@@ -349,6 +349,26 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_later_key_delivers_the_earlier,
         },
         Scenario {
+            name: "end delivery: the host naming runner a reader with storage of its own, a fix for ops and runner delivers its code end while both wait in their panes, one notice going to ops and none to runner, the end's delivery naming both and no hand-over to runner recorded",
+            cites: &["43"],
+            run: a_recipient_that_is_a_reader_with_storage,
+        },
+        Scenario {
+            name: "end delivery: the host naming runner a reader with storage of its own, a fix for runner alone lands, no notice sent, the tidy keeping no document of the place and the host's deliveries keeping the landing's delivery",
+            cites: &["43"],
+            run: a_reader_with_storage_alone,
+        },
+        Scenario {
+            name: "end delivery: flume confirm as runner, a reader with storage of its own, of a key naming it is refused naming runner and --after, nothing written",
+            cites: &["43"],
+            run: a_confirm_by_a_reader_with_storage_refused,
+        },
+        Scenario {
+            name: "end delivery: status of a place whose code end names ops and runner, runner a reader with storage of its own, past the host's span gives the end expired for ops and runner keeping its own position, which the host's expired does not list",
+            cites: &["43"],
+            run: status_of_an_end_for_a_reader_with_storage,
+        },
+        Scenario {
             name: "end delivery: ops confirming a key of boomdrive's end is refused naming the key and reader, and a key no end is under refused naming key, nothing written (weir 102)",
             cites: &["43"],
             run: a_key_of_another_recipients,
@@ -3559,6 +3579,157 @@ fn a_later_key_delivers_the_earlier(_: &()) -> Outcome {
         owing.position("ops").map(|position| position.number),
         Some(later),
         "ops's position"
+    );
+    Ok(())
+}
+
+/// The end-delivery spec's "A recipient that is a reader with storage"
+/// (43; a-reader-keeps-its-own-position).
+fn a_recipient_that_is_a_reader_with_storage(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_readers_with_storage(&["runner"]);
+    world.terminal.add_session("ops", AgentState::Waiting);
+    world.terminal.add_session("runner", AgentState::Waiting);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_with(&world, "one", &["ops", "runner"])?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    world.engine().settle(None);
+    ensure_eq!(world.terminal.notices("ops").len(), 1, "the notices to ops");
+    ensure!(
+        world.terminal.notices("runner").is_empty(),
+        "a notice to runner: {:?}",
+        world.terminal.notices("runner")
+    );
+    let key = world
+        .delivery_key("fix--one", "stage/code/1/delivered")
+        .ok_or("no delivery of code")?;
+    let owing = world.owing();
+    let delivery = owing.deliveries.get(&key).ok_or("no delivery")?;
+    ensure_eq!(
+        delivery.readers,
+        vec!["ops".to_string(), "runner".to_string()],
+        "the delivery's readers"
+    );
+    ensure!(
+        !delivery
+            .handovers
+            .iter()
+            .any(|handover| handover.recipient == "runner"),
+        "a hand-over to runner: {:?}",
+        delivery.handovers
+    );
+    ensure_eq!(
+        delivery.own,
+        vec!["runner".to_string()],
+        "the readers with storage"
+    );
+    Ok(())
+}
+
+/// The end-delivery spec's "A reader with storage alone" (43, 62;
+/// a-reader-keeps-its-own-position).
+fn a_reader_with_storage_alone(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_readers_with_storage(&["runner"]);
+    world.terminal.add_session("runner", AgentState::Waiting);
+    let id = landed_with(&world, "one", &["runner"])?;
+    world.engine().settle(None);
+    world.engine().tidy(None);
+    ensure!(
+        world.terminal.every_notice().is_empty(),
+        "a notice sent: {:?}",
+        world.terminal.every_notice()
+    );
+    ensure!(world.held(&id).is_none(), "the place's own document");
+    ensure!(tidied(&world).is_empty(), "a document kept for runner");
+    let landing = world
+        .deliveries()
+        .into_iter()
+        .find_map(|record| match record {
+            weir_delivery::Record::Delivery(delivery)
+                if delivery.key().as_str().ends_with("/submission/1/landed") =>
+            {
+                Some(delivery)
+            }
+            _ => None,
+        });
+    ensure!(landing.is_some(), "the landing's delivery let go of");
+    Ok(())
+}
+
+/// The end-delivery spec's "A confirm refused" (43;
+/// a-reader-keeps-its-own-position).
+fn a_confirm_by_a_reader_with_storage_refused(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_readers_with_storage(&["runner"]);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_with(&world, "one", &["ops", "runner"])?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    let key = world
+        .delivery_key("fix--one", "stage/code/1/delivered")
+        .ok_or("no delivery of code")?;
+    let version = deliveries_version(&world);
+    let answer = world.engine().confirm("runner", std::slice::from_ref(&key));
+    let reason = refused(&answer)?;
+    ensure!(
+        reason.contains("runner") && reason.contains("--after"),
+        "the refusal: {reason}"
+    );
+    ensure_eq!(answer.exit(), 1, "the refusal's exit");
+    ensure_eq!(
+        deliveries_version(&world),
+        version,
+        "the deliveries written by the refusal"
+    );
+    ensure!(
+        world.owing().position("runner").is_none(),
+        "runner's position"
+    );
+    Ok(())
+}
+
+/// The end-delivery spec's "Status of an end for a reader with storage"
+/// (43, 56; weir 104; a-reader-keeps-its-own-position).
+fn status_of_an_end_for_a_reader_with_storage(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_readers_with_storage(&["runner"]);
+    world.queue.plan_submits(vec![Plan::Hold]);
+    let id = fix_with(&world, "one", &["ops", "runner"])?;
+    deliver_fix(&world, &id);
+    world.settle(&id);
+    world.host.advance(ENDS_EXPIRE);
+    let end = end_keyed(&world, &id, "stage/code/1/delivered")?;
+    ensure_eq!(
+        end.owed,
+        vec![OwedTo {
+            recipient: "ops".into(),
+            expired: true,
+            known: false,
+        }],
+        "whom code's end is owed to"
+    );
+    ensure_eq!(
+        end.own,
+        vec!["runner".to_string()],
+        "keeping its own position"
+    );
+    ensure_eq!(end.pending_for, vec!["ops".to_string()], "pending for");
+    let Answer::Status { host, .. } = world.engine().status(None) else {
+        return Err("the host's status was refused".into());
+    };
+    ensure!(
+        host.expired.iter().all(|end| end.recipient != "runner"),
+        "runner listed expired: {:?}",
+        host.expired
+    );
+    ensure!(
+        host.expired
+            .iter()
+            .any(|end| end.recipient == "ops" && end.key.to_string() == "stage/code/1/delivered"),
+        "ops's expired end not listed: {:?}",
+        host.expired
     );
     Ok(())
 }

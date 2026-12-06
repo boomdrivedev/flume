@@ -302,9 +302,14 @@ impl World {
     }
 
     /// What the host's deliveries hold of each end's delivery now, as an
-    /// engine reads them (43; weir 111).
+    /// engine reads them, the host's readers with storage of their own kept
+    /// apart (43; weir 111; a-reader-keeps-its-own-position).
     pub fn owing(&self) -> Owing {
-        flume_core::deliveries::owing(&self.deliveries(), self.host.now(), &[])
+        flume_core::deliveries::owing(
+            &self.deliveries(),
+            self.host.now(),
+            &self.host.readers_with_storage(),
+        )
     }
 
     /// The key of the newest delivery recorded of the end `end_key` of the

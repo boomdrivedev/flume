@@ -3767,6 +3767,7 @@ mod tests {
             delivery: None,
             expires_at: None,
             owed: vec![],
+            own: vec![],
         }
     }
 
@@ -4965,6 +4966,7 @@ mod tests {
             delivery: None,
             expires_at: None,
             owed: vec![],
+            own: vec![],
         };
         let place = PlaceStatus {
             agent: Some(AgentStatus {
@@ -5734,6 +5736,7 @@ mod tests {
             delivery: None,
             expires_at: None,
             owed: vec![],
+            own: vec![],
         };
         let place = PlaceStatus {
             ends: vec![stall.clone()],
@@ -5797,6 +5800,7 @@ mod tests {
             delivery: None,
             expires_at: None,
             owed: vec![],
+            own: vec![],
         };
         let place = PlaceStatus {
             ends: vec![answered.clone()],
