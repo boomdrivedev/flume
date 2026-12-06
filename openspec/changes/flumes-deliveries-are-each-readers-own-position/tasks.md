@@ -39,7 +39,7 @@ lands").
 ## 6. A document written before
 
 - [x] 6.1 `crates/flume-core/src/deliveries.rs`'s tests hold `a_deliveries_document_of_the_earlier_form_loses_nothing_owed`, as the `deliveries` delta's "A host's deliveries upgraded" says: a document of weir's earlier form, its records as the pinned revision before this change spelled them, holds three deliveries for `ops`, the first and the third confirmed and the second handed by notice; a settle reads them numbered 1 to 3, the second owed to `ops`, sends no notice to `ops`, and a second settle writes nothing. Where weir's read of the earlier form puts `ops`'s position past the second, the code stage stops short to weir naming the gap (design.md, "An earlier document reads through weir"). Check: `devenv shell -- cargo test -p flume-core deliveries::tests::a_deliveries_document_of_the_earlier_form_loses_nothing_owed`.
-- [ ] 6.2 In `crates/flume-conformance/src/engine/restart.rs`, the scenario of "A restart while the drive's store cannot be read" holds the `end-delivery` delta's words: the host's deliveries hold the delivery once and each recipient's position at its number. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
+- [x] 6.2 In `crates/flume-conformance/src/engine/restart.rs`, the scenario of "A restart while the drive's store cannot be read" holds the `end-delivery` delta's words: the host's deliveries hold the delivery once and each recipient's position at its number. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
 
 ## 7. Status and the command line
 
