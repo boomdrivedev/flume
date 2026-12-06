@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 9,
+  "branch": "bolt/flumes-drive-store-code-reads-plainly",
+  "head": "face6bc1ad959c53b269891191ad96a7191b6fb9",
+  "from": {
+    "agent": "chore/flumes-drive-store-code-speaks-plainly",
+    "worktree": "chore/flumes-drive-store-code-speaks-plainly",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flumes-drive-store-code-speaks-plainly",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-06T23:22:16Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "243c3a0e1b76979801d973f12a509da23a755237",
+    "on": "a45cf01a75e1acef2e83d9f9fc459c6bf4b8a624",
+    "submissions": [
+      9
+    ]
+  },
+  "result": "passed",
+  "landed_as": "b582cb41bde2c8c4a73f10a223c0f2209cad9edf",
+  "drive": "local",
+  "under_test_ms": 85000
+}

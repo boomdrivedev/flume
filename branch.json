@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flumes-drive-store-code-reads-plainly",
+  "log": "sluice/log@1",
+  "base": "b582cb41bde2c8c4a73f10a223c0f2209cad9edf",
+  "verified": true,
+  "covered_by": {
+    "at": "b582cb41bde2c8c4a73f10a223c0f2209cad9edf",
+    "result": "passed",
+    "ran": 12,
+    "replayed": 10
+  },
+  "window": 4,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "b582cb41bde2c8c4a73f10a223c0f2209cad9edf",
+  "kept": "2026-12-06T23:25:39Z"
+}
