@@ -304,7 +304,7 @@ impl World {
     /// What the host's deliveries hold of each end's delivery now, as an
     /// engine reads them (43; weir 111).
     pub fn owing(&self) -> Owing {
-        flume_core::deliveries::owing(&self.deliveries(), self.host.now())
+        flume_core::deliveries::owing(&self.deliveries(), self.host.now(), &[])
     }
 
     /// The key of the newest delivery recorded of the end `end_key` of the

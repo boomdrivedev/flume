@@ -25,7 +25,7 @@
 //! its own address; a settle of every place hands the batch of every
 //! recipient a delivery is pending for, once each in the pass.
 
-use crate::deliveries::{owing, time};
+use crate::deliveries::time;
 use crate::ends::notice_to;
 use crate::message::is_message_key;
 use crate::standing::{Reached, Standing};
@@ -243,7 +243,7 @@ impl Engine {
             if claims.iter().all(|claim| claim.start.is_none()) {
                 return None;
             }
-            let owing = owing(records, now);
+            let owing = self.owing_over(records, now);
             let mut all = records.to_vec();
             let mut next: Vec<DeliveryClaim> = vec![];
             for claim in claims {
@@ -475,7 +475,7 @@ impl Engine {
         let mut claimed: Vec<Item> = vec![];
         let written = self.rewrite_deliveries_whole(|records, claims| {
             claimed.clear();
-            let owing = owing(records, now);
+            let owing = self.owing_over(records, now);
             let kept: Vec<DeliveryClaim> = claims
                 .iter()
                 .filter(|claim| stands(claim, &owing))
@@ -735,7 +735,7 @@ impl Engine {
         let mut taken: Vec<Item> = vec![];
         let written = self.rewrite_deliveries_whole(|records, claims| {
             taken.clear();
-            let owing = owing(records, at);
+            let owing = self.owing_over(records, at);
             let kept: Vec<DeliveryClaim> = claims
                 .iter()
                 .filter(|claim| stands(claim, &owing))

@@ -397,7 +397,7 @@ const PLANNER: &str = "east/planner";
 /// The deliveries the host's deliveries hold keyed as a message's.
 fn message_keys(world: &World) -> Vec<String> {
     let (_, records) = flume_core::deliveries::read(&*world.store).expect("the host's deliveries");
-    flume_core::deliveries::owing(&records, world.host.now())
+    flume_core::deliveries::owing(&records, world.host.now(), &[])
         .deliveries
         .into_keys()
         .filter(|key| key.starts_with("message/"))
