@@ -241,12 +241,28 @@ impl Engine {
                 }
             }
         }
-        let keys: Vec<String> = pending.iter().map(|(_, _, key)| key.clone()).collect();
-        let handed = if keys.is_empty() {
+        let owed_messages = match place {
+            Some(_) => vec![],
+            None => Self::messages_owed(&owing, recipient),
+        };
+        // The ends and the messages are handed over in one write, which
+        // confirms on receipt the run they make from the recipient's
+        // position (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        let keys: Vec<String> = pending
+            .iter()
+            .map(|(_, _, key)| key.clone())
+            .chain(
+                owed_messages
+                    .iter()
+                    .map(|(delivery, _)| delivery.key.clone()),
+            )
+            .collect();
+        let mut handed = if keys.is_empty() {
             vec![]
         } else {
             self.hand_over(&keys, recipient, by, self.host.now(), confirms)
         };
+        let handed_messages = handed.split_off(pending.len().min(handed.len()));
         let owing_before = owing.clone();
         let owing = if keys.is_empty() { owing } else { self.owing() };
         let expired_before: Vec<bool> = pending
@@ -277,19 +293,37 @@ impl Engine {
                 }
             }
             let place = &held.place;
+            let status = EndStatus::of(end, place, &owing);
+            let confirmed = status
+                .confirmed
+                .iter()
+                .any(|confirmed| confirmed.recipient == recipient);
             ends.push(Collected {
                 place: PlaceId::new(place.location.clone()),
                 kind: place.kind.name.clone(),
                 name: place.name.clone(),
-                end: EndStatus::of(end, place, &owing),
-                confirmed: confirms,
+                end: status,
+                confirmed,
                 expired,
             });
         }
-        let messages = match place {
-            Some(_) => vec![],
-            None => self.collect_messages(recipient, by, confirms),
-        };
+        let mut messages = vec![];
+        for ((delivery, expired), handed) in owed_messages.into_iter().zip(handed_messages) {
+            match handed {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(why) => {
+                    self.log(&format!(
+                        "the message {} was not handed to {recipient} by the inbox: {why}",
+                        delivery.key
+                    ));
+                    continue;
+                }
+            }
+            messages.push(Self::collected_message(
+                delivery, expired, recipient, &owing,
+            ));
+        }
         Answer::Inbox {
             recipient: recipient.into(),
             ends,

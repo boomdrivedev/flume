@@ -888,15 +888,20 @@ impl Engine {
     }
 
     /// Hands the delivery under each of `keys` to `recipient` `by` a way at
-    /// `at`, through weir's `hand`, in one write, confirming each on
-    /// receipt where `confirms`: for each key, whether this call handed it
-    /// over, false where the recipient had confirmed it or, `by` a notice,
-    /// where a notice's hand-over to it is recorded already, or the refusal
-    /// weir gave. A notice's hand-over is so recorded once in the write
-    /// that reads the records, however many settles record it: the settle
-    /// that sent it on the terminal's answer, and another that read its
-    /// claim while the send was in flight. A hand-over confirms nothing by
-    /// itself (43, 75; weir 103, 109; core.25).
+    /// `at`, through weir's `deliver`, in one write: for each key, whether
+    /// this call handed it over, false where the recipient's position
+    /// passed it or, `by` a notice, where a notice's hand-over to it is
+    /// recorded already, or the refusal weir gave. Where `confirms`, the
+    /// same write confirms, through weir's `confirm`, the delivery
+    /// [`confirmed_on_receipt`] gives: the last of the unbroken run of
+    /// deliveries it handed over just past the recipient's position, never
+    /// past a delivery owed to it that the call did not hand over. A
+    /// notice's hand-over is so recorded once in the write that reads the
+    /// records, however many settles record it: the settle that sent it on
+    /// the terminal's answer, and another that read its claim while the
+    /// send was in flight. A hand-over confirms nothing by itself (43, 75;
+    /// weir 103, 109; core.25;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     pub(crate) fn hand_over(
         &self,
         keys: &[String],
@@ -907,23 +912,36 @@ impl Engine {
     ) -> Vec<Result<bool, String>> {
         let at = time(at);
         let mut answers: Vec<Result<bool, String>> = vec![];
+        let mut refused: Option<String> = None;
         let written = self.add_deliveries(|records| {
             answers.clear();
+            refused = None;
             let mut all = records.to_vec();
             let mut added = vec![];
+            let mut given: Vec<&str> = vec![];
             for key in keys {
                 if by == DeliveredBy::Notice && noticed(&all, key, recipient) {
                     answers.push(Ok(false));
                     continue;
                 }
-                match weir_delivery::deliver(&all, key, recipient, by.way(), &at, confirms) {
+                match weir_delivery::deliver(&all, key, recipient, by.way(), &at, false) {
                     Ok(Delivered::Add(records)) => {
                         all.extend(records.iter().cloned());
                         added.extend(records);
                         answers.push(Ok(true));
+                        given.push(key);
                     }
                     Ok(Delivered::AlreadyConfirmed(_)) => answers.push(Ok(false)),
                     Err(refusal) => answers.push(Err(format!("{key}: {refusal}"))),
+                }
+            }
+            if confirms {
+                if let Some(key) = run_given(&all, recipient, &given, &at) {
+                    match weir_delivery::confirm(&all, &key, recipient, &at) {
+                        Ok(Confirmed::Add(records)) => added.extend(records),
+                        Ok(Confirmed::AlreadyConfirmed(_)) => {}
+                        Err(refusal) => refused = Some(format!("{key}: {refusal}")),
+                    }
                 }
             }
             added
@@ -931,8 +949,44 @@ impl Engine {
         if let Err(why) = written {
             return keys.iter().map(|_| Err(why.clone())).collect();
         }
+        if let Some(why) = refused {
+            self.log(&format!(
+                "a delivery handed to {recipient} was not confirmed on receipt: {why}"
+            ));
+        }
         answers
     }
+}
+
+/// The delivery a call that confirms on receipt confirms, of the
+/// deliveries owed to a recipient past its position, `owed`, in the order
+/// of their numbers, and those the call gave, `given`: the last of the
+/// unbroken run of given deliveries just past the position, or none where
+/// the first owed was not given. It never passes a delivery owed to the
+/// recipient that the call did not give
+/// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+pub fn confirmed_on_receipt<T: PartialEq + Copy>(owed: &[T], given: &[T]) -> Option<T> {
+    owed.iter()
+        .take_while(|delivery| given.contains(delivery))
+        .last()
+        .copied()
+}
+
+/// The key of the delivery a call that handed `given` to `recipient`
+/// over `records` confirms on receipt, through [`confirmed_on_receipt`]
+/// over what weir's `pending` gives the recipient owed at `at`; none where
+/// that is none.
+fn run_given(records: &[Record], recipient: &str, given: &[&str], at: &str) -> Option<String> {
+    let pending = weir_delivery::pending(records, at).ok()?;
+    let owed: Vec<&str> = pending
+        .readers
+        .iter()
+        .find(|reader| reader.reader.as_str() == recipient)?
+        .deliveries
+        .iter()
+        .map(|owed| owed.delivery.key().as_str())
+        .collect();
+    confirmed_on_receipt(&owed, given).map(str::to_string)
 }
 
 /// `reader`'s position as `records` hold it, through weir's `pending`:

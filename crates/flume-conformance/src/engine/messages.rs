@@ -57,7 +57,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_message_collected,
         },
         Scenario {
-            name: "message: a message at east/planner handed to the address, confirmed by it, and the host settled is let go of with its records, its weir-known/1 kept, and the log names it let go of with east/planner",
+            name: "message: a message at east/planner handed to the address, confirmed by it, and the host settled is let go of with its hand-overs, the address's position and known name kept, and the log names it let go of with east/planner",
             cites: &["43", "53"],
             run: confirmed_then_let_go_of,
         },
@@ -470,8 +470,8 @@ fn confirmed_then_let_go_of(_: &()) -> Outcome {
     let records = records(&world)?;
     ensure_eq!(
         records.iter().map(Record::format).collect::<Vec<_>>(),
-        vec![weir_delivery::KNOWN],
-        "the records left"
+        vec![weir_delivery::CONFIRMATION, weir_delivery::KNOWN],
+        "the records left, the address's position and its known name"
     );
     ensure!(
         world.host.logged.calls().iter().any(|line| line

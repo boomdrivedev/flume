@@ -63,19 +63,11 @@ pub fn sent(message: &str) -> (Option<String>, String) {
 }
 
 impl Engine {
-    /// Collects every message pending for `recipient`, in the order the
-    /// host's deliveries recorded them, each handed to it `by` a way in
-    /// one write, and confirmed on receipt where `confirms`; one the
-    /// recipient confirmed before, or whose hand-over weir refused, is
-    /// left out (43, 214; weir 102, 103).
-    pub(crate) fn collect_messages(
-        &self,
-        recipient: &str,
-        by: DeliveredBy,
-        confirms: bool,
-    ) -> Vec<CollectedMessage> {
-        let owing = self.owing();
-        let pending: Vec<(EndDelivery, bool)> = owing
+    /// Every message owed to `recipient` as `owing` reads the host's
+    /// deliveries, in the order of their numbers, each with whether it is
+    /// expired for it (43, 214; weir 105).
+    pub(crate) fn messages_owed(owing: &Owing, recipient: &str) -> Vec<(EndDelivery, bool)> {
+        owing
             .in_order()
             .filter(|delivery| is_message_key(&delivery.key))
             .filter_map(|delivery| {
@@ -85,40 +77,34 @@ impl Engine {
                     .find(|owed| owed.recipient == recipient)?;
                 Some((delivery.clone(), owed.expired))
             })
-            .collect();
-        if pending.is_empty() {
-            return vec![];
+            .collect()
+    }
+
+    /// The message `delivery` as an inbox collected it for `recipient`,
+    /// confirmed where `owing`, read after the inbox's write, has the
+    /// recipient's position at or past it (43, 214; weir 102).
+    pub(crate) fn collected_message(
+        delivery: EndDelivery,
+        expired: bool,
+        recipient: &str,
+        owing: &Owing,
+    ) -> CollectedMessage {
+        let confirmed = owing.deliveries.get(&delivery.key).is_some_and(|after| {
+            after
+                .confirmed
+                .iter()
+                .any(|confirmed| confirmed.recipient == recipient)
+        });
+        let (from, words) = sent(&delivery.message);
+        CollectedMessage {
+            key: delivery.key,
+            address: recipient.into(),
+            from,
+            at: delivery.recorded_at,
+            words,
+            confirmed,
+            expired,
         }
-        let keys: Vec<String> = pending
-            .iter()
-            .map(|(delivery, _)| delivery.key.clone())
-            .collect();
-        let handed = self.hand_over(&keys, recipient, by, self.host.now(), confirms);
-        let mut collected = vec![];
-        for ((delivery, expired), handed) in pending.into_iter().zip(handed) {
-            match handed {
-                Ok(true) => {}
-                Ok(false) => continue,
-                Err(why) => {
-                    self.log(&format!(
-                        "the message {} was not handed to {recipient} by the inbox: {why}",
-                        delivery.key
-                    ));
-                    continue;
-                }
-            }
-            let (from, words) = sent(&delivery.message);
-            collected.push(CollectedMessage {
-                key: delivery.key,
-                address: recipient.into(),
-                from,
-                at: delivery.recorded_at,
-                words,
-                confirmed: confirms,
-                expired,
-            });
-        }
-        collected
     }
 
     /// Messages the role's address `address` `words`, from the recipient

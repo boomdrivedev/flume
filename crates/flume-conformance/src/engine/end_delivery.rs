@@ -89,7 +89,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: under_the_printed_command,
         },
         Scenario {
-            name: "end delivery: a place landing with its recipient away is tidied, its document kept pending until its recipient confirms its ends, then removed and their deliveries let go of, its name kept known (weir 106, 107)",
+            name: "end delivery: a place landing with its recipient away is tidied, its document kept pending until its recipient confirms its ends, then removed and their deliveries let go of, its position and its name kept (weir 106, 107)",
             cites: &["43", "62", "66", "67"],
             run: a_landing_with_its_recipient_away,
         },
@@ -324,9 +324,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: an_inbox_before_the_notices_claim,
         },
         Scenario {
-            name: "end delivery: ops confirming a code end's delivery key twice is confirmed at the first time and delivered, the second writing nothing and giving the first time (weir 102)",
+            name: "end delivery: ops confirming a code end's delivery key twice moves its position to the end's number with when, the end delivered to ops, and the second writes nothing and gives the position unmoved and when it moved there (weir 102)",
             cites: &["43", "74"],
             run: confirmed_twice,
+        },
+        Scenario {
+            name: "end delivery: ops confirming the later of two owed ends' keys delivers both, its position at the later's number",
+            cites: &["43"],
+            run: a_later_key_delivers_the_earlier,
         },
         Scenario {
             name: "end delivery: ops confirming a key of boomdrive's end is refused naming the key and reader, and a key no end is under refused naming key, nothing written (weir 102)",
@@ -981,8 +986,13 @@ fn a_landing_with_its_recipient_away(_: &()) -> Outcome {
         .map(weir_delivery::json::write)
         .collect();
     ensure!(
-        left.len() == 1 && left[0].contains("weir-known/1") && left[0].contains("\"ops\""),
-        "the deliveries once let go of: {left:?}"
+        left.len() == 2
+            && left.iter().all(|record| record.contains("\"ops\""))
+            && left.iter().any(|record| record.contains("weir-known/1"))
+            && left
+                .iter()
+                .any(|record| record.contains("weir-confirmation/2")),
+        "the deliveries once let go of, ops's position and its name kept: {left:?}"
     );
     Ok(())
 }
@@ -1171,10 +1181,14 @@ fn landing_of(world: &World, id: &PlaceId) -> Result<EndStatus, String> {
         .ok_or("no landing in status".into())
 }
 
-/// The end-delivery spec's "A wait that confirms": its hand-over and the
-/// recipient's confirmation recorded together (43; weir 103).
+/// The end-delivery spec's "A wait that confirms": the recipient, owed
+/// nothing before the landing, runs the wait again with `--confirm`, and
+/// its position stands at the landing's number, the wait's hand-over and
+/// its confirm recorded together (43; weir 103;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 fn a_wait_that_confirms(_: &()) -> Outcome {
     let (world, id) = restarted_and_waited()?;
+    world.confirm("ops", "fix--one", &["stage/code/1/delivered"])?;
     world.host.advance(60);
     let confirmed = world
         .engine()
@@ -1225,6 +1239,11 @@ fn a_wait_that_confirms(_: &()) -> Outcome {
             Some(now)
         ),
         "the confirmation and the hand-over it was recorded with"
+    );
+    ensure_eq!(
+        owing.position("ops").map(|position| position.number),
+        Some(delivery.number),
+        "ops's position at the landing's number"
     );
     Ok(())
 }
@@ -3217,6 +3236,70 @@ fn confirmed_twice(_: &()) -> Outcome {
         deliveries_version(&world),
         version,
         "the deliveries written by the second"
+    );
+    Ok(())
+}
+
+/// The end-delivery spec's "A later key delivers the earlier": two ends
+/// owed to `ops`, after a delivery to another recipient, and `ops`
+/// confirms the later's key; both read delivered to `ops` and its
+/// position stands at the later's number (43;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+fn a_later_key_delivers_the_earlier(_: &()) -> Outcome {
+    let world = World::new();
+    landed_with(&world, "theirs", &["boomdrive"])?;
+    landed_away(&world, "one")?;
+    let code = world
+        .delivery_key("fix--one", "stage/code/1/delivered")
+        .ok_or("no delivery of code")?;
+    let landing = world
+        .delivery_key("fix--one", "submission/1/landed")
+        .ok_or("no delivery of the landing")?;
+    let number = |key: &str| {
+        world
+            .owing()
+            .deliveries
+            .get(key)
+            .map(|delivery| delivery.number)
+            .ok_or(format!("no number of {key}"))
+    };
+    let (earlier, later) = (number(&code)?, number(&landing)?);
+    ensure!(
+        1 < earlier && earlier < later,
+        "the ends' numbers, {earlier} and {later}, after boomdrive's"
+    );
+    let answer = world
+        .engine()
+        .confirm("ops", std::slice::from_ref(&landing));
+    ensure!(
+        matches!(&answer, Answer::Confirmed { position: Some(position), .. }
+            if position.number == later && position.key == landing),
+        "ops's position once it confirmed the later key: {answer:?}"
+    );
+    let owing = world.owing();
+    for key in [&code, &landing] {
+        let delivery = owing
+            .deliveries
+            .get(key)
+            .ok_or(format!("{key} let go of"))?;
+        ensure!(
+            delivery
+                .confirmed
+                .iter()
+                .any(|confirmed| confirmed.recipient == "ops"),
+            "{key} delivered to ops: {:?}",
+            delivery.confirmed
+        );
+        ensure!(
+            !delivery.owed.iter().any(|owed| owed.recipient == "ops"),
+            "{key} still owed to ops: {:?}",
+            delivery.owed
+        );
+    }
+    ensure_eq!(
+        owing.position("ops").map(|position| position.number),
+        Some(later),
+        "ops's position"
     );
     Ok(())
 }
