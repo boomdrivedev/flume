@@ -69,6 +69,7 @@
 
   The engine scenarios hold `launching`'s "Parameters kept whole", "A kind with no command stage", "A launch refused after its parameters were read" and "No parameters for a command that asks for them". Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
 - [x] 5.6 `flume launch --params-file <file>`, in `LaunchArgs` and `launch_at`, reads the file whole into `Launch.params`. A file that cannot be read, or that is not UTF-8, refuses the launch naming the file, before anything is made. Its help says that flume reads no word of the file. The end-to-end test `a_launch_keeps_its_params_file_whole` in `crates/flume/tests/commands.rs` holds "A parameters file kept whole". Check: `devenv shell -- cargo test -p flume --test commands a_launch_keeps_its_params_file_whole`.
+- [x] 5.7 The fake kinds' test `the_fake_kinds_reads_a_held_statechart` in `crates/flume-fakes/tests/fakes.rs` expects the fake's refusal of a templates' text it cannot read in the words that 5.1 gave it, naming "the templates' text" as the weir profile's refusal does. Check: `sluice exec <base> -- cargo test -p flume-fakes --test fakes the_fake_kinds_reads_a_held_statechart`.
 
 ## 6. A command's run
 
@@ -102,6 +103,7 @@
 
   Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
 - [x] 6.7 `Engine::exited(identity, secret, code)` takes the secret against the start and writes `ran/<identity>/exit.json`, `{"exit": <code>}`. `flume ack exited <code>` asks it, then asks flume host to settle the place, as the plugin's hooks do. One whose secret is not its start's is refused, writing nothing. The end-to-end test `an_exit_is_recorded_and_the_place_settled` holds "An exit recorded". Check: `devenv shell -- cargo test -p flume --test commands an_exit_is_recorded_and_the_place_settled`.
+- [ ] 6.8 The end-to-end test `the_launcher_becomes_the_command_once_its_start_matches` runs no `ps`, a setuid program that the sandbox of the suites sluice runs refuses. Its program writes its environment, its process id and its parent's, and waits while the test reads the file its parent runs from the process table through `flume::host::process::executable`, as flume reads a process. Through sluice, the test holds "The launcher becomes the command" and "A start that differs". Check: `sluice exec <base> -- cargo test -p flume --test commands the_launcher_becomes_the_command_once_its_start_matches`.
 
 ## 7. A command stage's end, its failure and its caller
 
