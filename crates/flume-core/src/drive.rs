@@ -1,10 +1,15 @@
-//! flume's store for each drive its host serves
-//! (each-tool-keeps-its-own-store-for-each-drive): a place's id in the
-//! store, the drive a place goes to, what the store holds of a place, the
-//! events of a place's questions that bring the store into line with the
-//! held state, and the events that the acts commit. A place's launch, its
-//! end, each run of its stages and each end of a run are committed by the
-//! acts that make them, never by the lead
+//! flume's store for each drive that its host serves
+//! (each-tool-keeps-its-own-store-for-each-drive). This module gives:
+//!
+//! - A place's id in the store, and the drive that a place goes to.
+//! - What the store holds of a place.
+//! - The events of a place's questions that bring the store into line with
+//!   the held state.
+//! - The events that the acts commit.
+//!
+//! The act that makes a launch, an end of a place, a run of a stage or an
+//! end of a run commits it. The task that brings the store into line with
+//! the held state never commits them
 //! (each-event-of-a-place-holds-its-own-facts,
 //! a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
 
@@ -13,12 +18,12 @@ use std::collections::BTreeMap;
 
 pub use flume_seams::LOCAL_DRIVE;
 
-/// The name of flume's store, which a drive's store's id begins with
+/// The name of flume's store. The id of each drive's store begins with it
 /// (a-store-of-a-drive-is-named-by-its-store-and-its-drive).
 pub const STORE: &str = "flume";
 
-/// The drive whose store holds a place's events: the one its record
-/// keeps, which its launch gave it
+/// The drive whose store holds a place's events. The launch names the
+/// drive, and the place's record keeps it
 /// (a-places-drive-is-the-one-its-launch-names).
 pub fn drive_of(place: &PlaceRecord) -> &str {
     &place.drive
@@ -30,14 +35,15 @@ pub fn store_id_of(drive: &str) -> String {
 }
 
 /// A place's id in flume's store: the 32 hexadecimal digits of the trace
-/// its document names, and none for a document that names no trace, which
-/// the store does not hold (a-place-is-named-in-flumes-store-by-its-trace).
+/// that its document names (a-place-is-named-in-flumes-store-by-its-trace).
+/// It is none for a document that names no trace. The store does not hold
+/// such a place.
 pub fn store_id(trace: Option<&TraceHeld>) -> Option<String> {
     trace.map(|trace| trace.trace.clone())
 }
 
-/// The kind's identity as its source spells it, where the launch read
-/// where the kind came from; the kind's name where it did not.
+/// The kind's identity as its source spells it, when the launch read where
+/// the kind came from. When the launch did not, it is the kind's name.
 pub fn kind_identity(place: &PlaceRecord) -> String {
     place.kind_from.as_ref().map_or_else(
         || place.kind.name.clone(),
@@ -45,10 +51,11 @@ pub fn kind_identity(place: &PlaceRecord) -> String {
     )
 }
 
-/// A place's end as its phase gives it: why its work is over and the
-/// commit that landed, for a phase that is over, gone or tidied; none for
-/// one that is making or live. A phase holds no time of its end, so the
-/// end's time is blank (each-place-is-a-state-machine-built-from-its-events).
+/// A place's end as its phase gives it. For a phase that is over, gone or
+/// tidied, it gives why the work is over and the commit that landed. It is
+/// none for a phase that is making or live. A phase holds no time of its
+/// end, so the end's time is blank
+/// (each-place-is-a-state-machine-built-from-its-events).
 pub fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
     let over = match phase {
         Phase::Making { .. } | Phase::Live => return None,
@@ -65,10 +72,12 @@ pub fn ended_of_phase(phase: &Phase) -> Option<EndedFacts> {
     })
 }
 
-/// What a question of a place is, as its held state gives it: a
-/// stop-short that needs an answer, of its stage, by its end's key; a
-/// decision of a statechart place, at its region; or any other wait on the
-/// place's caller (each-wait-of-a-place-on-its-caller-is-one-question).
+/// What a question of a place is, as its held state gives it
+/// (each-wait-of-a-place-on-its-caller-is-one-question). It is one of:
+///
+/// - A stop-short that needs an answer, of its stage, by its end's key.
+/// - A decision of a statechart place, at its region.
+/// - Any other wait on the place's caller.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
     StopShort { stage: String, key: EndKey },
@@ -76,17 +85,17 @@ pub enum Asked {
     Wait,
 }
 
-/// A question of a place as its held state gives it: what it is, and its
-/// facts as the store holds them.
+/// A question of a place as its held state gives it: what the question is,
+/// and its facts as the store holds them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldQuestion {
     pub asked: Asked,
     pub facts: QuestionFacts,
 }
 
-/// The question `key` of the place `place`, first read at `at`, with its
-/// id and time, its stage, words and addressee, and its answer; no move
-/// and no hold yet.
+/// The question `key` of the place `place`, first read at `at`. It has its
+/// id and time, its stage, words and addressee, and its answer. It has no
+/// move and no hold yet.
 fn question_of(
     place: &str,
     key: String,
@@ -107,9 +116,9 @@ fn question_of(
     }
 }
 
-/// The question of a stop-short that needs an answer, of the place
-/// `place`, by its end's key, read when the end was, with the answer flume
-/// took for it; none for every other end.
+/// The question of a stop-short of the place `place` that needs an answer.
+/// Its key is the end's key, and it was read when the end was read. It has
+/// the answer that flume took for it. It is none for every other end.
 pub fn stop_short_question(place: &str, end: &EndHeld) -> Option<HeldQuestion> {
     let EndOf::Stage {
         stage,
@@ -148,8 +157,8 @@ pub fn stop_short_question(place: &str, end: &EndHeld) -> Option<HeldQuestion> {
     })
 }
 
-/// The words a decision asks a person: what it shows, or its kind where
-/// it shows nothing.
+/// The words that a decision asks a person: what the decision shows, or its
+/// kind when it shows nothing.
 fn decision_words(decision: &DecisionHeld) -> String {
     if decision.shows.is_empty() {
         decision.kind.clone()
@@ -158,14 +167,17 @@ fn decision_words(decision: &DecisionHeld) -> String {
     }
 }
 
-/// The questions of a statechart place's decisions, of the place `place`
-/// launched at `launched`: each answer given, by its id `<region>#<n>`,
-/// with its answer; and each decision standing that waits on an answer, by
-/// the id its answer will take. A decision's time is its since while it
-/// stands, and its answer's once it stands no longer. A decision standing
-/// whose answer is given and not yet applied is the question of that
-/// answer, its words the decision's
-/// (a-persons-decision-is-kept-by-the-tool-that-asks).
+/// The questions of the decisions of a statechart place `place`, launched
+/// at `launched` (a-persons-decision-is-kept-by-the-tool-that-asks):
+///
+/// - Each answer given, by its id `<region>#<n>`, with the answer.
+/// - Each standing decision that waits on an answer, by the id that its
+///   answer will take.
+///
+/// A decision's time is its since while it stands. Once it stands no
+/// longer, its time is its answer's. A standing decision whose answer is
+/// given but not yet applied is the question of that answer. That question
+/// takes the decision's words.
 pub fn decision_questions(
     place: &str,
     launched: Seconds,
@@ -234,12 +246,12 @@ pub fn decision_questions(
     questions
 }
 
-/// The most characters a question's words and a hold's words hold, as the
-/// schema allows.
+/// The most characters that a question's words and a hold's words hold.
+/// The schema sets this limit.
 pub(crate) const WORDS: usize = 8000;
 
 /// A wait's reason as status's JSON writes it: `lost`, `on_hold` and the
-/// rest.
+/// others.
 fn why_word(why: Waits) -> String {
     match serde_json::to_value(why) {
         Ok(serde_json::Value::String(word)) => word,
@@ -248,10 +260,12 @@ fn why_word(why: Waits) -> String {
 }
 
 /// The key of the question of the wait `on`, a wait that is neither a
-/// stop-short's nor a decision's: `wait/<why>/<target>/<since>`, its reason
-/// as status writes it, the stage it names or `submission`, and when flume
-/// first read it, in seconds; none where flume has not read when
-/// (each-wait-of-a-place-on-its-caller-is-one-question).
+/// stop-short's nor a decision's
+/// (each-wait-of-a-place-on-its-caller-is-one-question). The key is
+/// `wait/<why>/<target>/<since>`. `<why>` is the reason as status writes
+/// it. `<target>` is the stage that the wait names, or `submission`.
+/// `<since>` is when flume first read the wait, in seconds. It is none when
+/// flume did not read when the wait began.
 pub fn wait_key(on: &WaitingOn) -> Option<String> {
     let since = on.since?;
     Some(format!(
@@ -261,9 +275,9 @@ pub fn wait_key(on: &WaitingOn) -> Option<String> {
     ))
 }
 
-/// The words of the question of the wait `on`: the word the place's line
-/// gives its reason, then `: ` and the wait's own words where it has any,
-/// cut at the characters the schema allows.
+/// The words of the question of the wait `on`. They are the word that the
+/// place's line gives the reason, then `: ` and the wait's own words, if
+/// any. They are cut at the limit that the schema allows.
 pub fn wait_words(on: &WaitingOn) -> String {
     let word = crate::line::wait_word(on.why);
     let words = match on.words.as_deref().filter(|words| !words.is_empty()) {
@@ -274,9 +288,9 @@ pub fn wait_words(on: &WaitingOn) -> String {
 }
 
 /// The question of the wait `on` of the place `place`, a wait that is
-/// neither a stop-short's nor a decision's, by its key, with its words and
-/// its stage and none addressed, first read at its since; none where flume
-/// has not read when it began.
+/// neither a stop-short's nor a decision's. It has its key, its words and
+/// its stage, and no addressee. It was first read at the wait's since. It
+/// is none when flume did not read when the wait began.
 pub fn wait_question(place: &str, on: &WaitingOn) -> Option<HeldQuestion> {
     Some(HeldQuestion {
         asked: Asked::Wait,
@@ -290,16 +304,22 @@ pub fn wait_question(place: &str, on: &WaitingOn) -> Option<HeldQuestion> {
     })
 }
 
-/// The moves a question takes now, in the order `answer`, `retry`,
-/// `hold`, `drop`: none where the place's work is over or the question is
-/// answered, `open` false; `answer` where it is `answerable`, a stop-short
-/// the place waits on or a decision standing; `retry` where it is the move
-/// the place waits on, `waited`, and that move is a retry; `hold` where it
-/// is the move the place waits on, but a stage or a submission on hold,
-/// and while no hold on that move stands, `holding` false; and `drop`
-/// where it takes any other, or a hold stands on it
+/// The moves that a question takes now, in the order `answer`, `retry`,
+/// `hold`, `drop`
 /// (each-wait-of-a-place-on-its-caller-is-one-question,
-/// flume-host-does-a-members-move-once-while-its-question-takes-it).
+/// flume-host-does-a-members-move-once-while-its-question-takes-it):
+///
+/// - None when `open` is false: the place's work is over or the question
+///   has an answer.
+/// - `answer` when the question is `answerable`: a stop-short that the
+///   place waits on, or a standing decision.
+/// - `retry` when the question is the move that the place waits on,
+///   `waited`, and that move is a retry.
+/// - `hold` when the question is the move that the place waits on, unless
+///   that move is a stage or submission on hold. It also needs `holding`
+///   false: no hold on that move stands.
+/// - `drop` when the question takes any other move, or a hold stands on
+///   it.
 pub fn moves_now(
     open: bool,
     answerable: bool,
@@ -324,9 +344,10 @@ pub fn moves_now(
     .collect()
 }
 
-/// The hold on the move a place waits on, as the store holds a question's
-/// hold: its words, who held it and when, and when it lapsed, where its
-/// bound passed; none for a hold with no words.
+/// The hold on the move that a place waits on, in the form that the store
+/// holds a question's hold. It has the hold's words, who put it and when.
+/// When the hold's bound passed, it also has when the hold lapsed. It is
+/// none for a hold with no words.
 pub fn hold_facts(hold: &Hold) -> Option<HoldFacts> {
     Some(HoldFacts {
         words: hold.words.clone().filter(|words| !words.is_empty())?,
@@ -336,23 +357,28 @@ pub fn hold_facts(hold: &Hold) -> Option<HoldFacts> {
     })
 }
 
-/// A question's id: a UUID version 7 of the milliseconds of `at`, the time
-/// flume first read it, and ten bytes of a digest of the place's id
-/// `place` and the question's key `key`, so the same question read at the
-/// same time has the same id wherever it is read
-/// (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
+/// A question's id: a UUID version 7 (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
+/// It holds the milliseconds of `at`, when flume first read the question.
+/// It also holds ten bytes of a digest of the place's id `place` and the
+/// question's key `key`. So the same question, read at the same time, has
+/// the same id wherever flume reads it.
 pub fn question_id_of(place: &str, key: &str, at: Seconds) -> String {
     run_id_of(&format!("{place}\n{key}"), at)
 }
 
-/// Each question of a place whose id in flume's store is `place`, launched
-/// at `launched`, as its held state gives them, with what it is, its id,
-/// its time, the moves it takes now and the hold on it: each stop-short
-/// that needs an answer, by its end's key; each decision of a statechart
-/// place, by its id; and the move the place waits on its caller for,
-/// where it is neither, by its wait's key. A stall is its wait's question,
-/// and the hold on the waiting move is the hold of the question the place
-/// waits on (each-wait-of-a-place-on-its-caller-is-one-question).
+/// Each question of a place, as its held state gives them
+/// (each-wait-of-a-place-on-its-caller-is-one-question). `place` is the
+/// place's id in flume's store, and `launched` is the time of its launch.
+/// Each question has what it is, its id, its time, the moves that it takes
+/// now and the hold on it. The questions are:
+///
+/// - Each stop-short that needs an answer, by its end's key.
+/// - Each decision of a statechart place, by its id.
+/// - The move that the place waits on its caller for, by its wait's key,
+///   when that move is neither of the others.
+///
+/// A stall is the question of its wait. The hold on the waiting move is the
+/// hold of the question that the place waits on.
 pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<HeldQuestion> {
     let live = held.phase == Phase::Live;
     let waiting = held
@@ -363,8 +389,8 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
     let waited_end = waiting
         .filter(|on| on.why == Waits::Answer)
         .and_then(|_| crate::acts::waited_key(held));
-    // The hold on the waiting move is its question's: the last put, and
-    // whether it stands.
+    // The hold on the waiting move belongs to that move's question. It is
+    // the last hold put, with whether it stands.
     let hold = held
         .holds
         .iter()
@@ -378,8 +404,8 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
             continue;
         };
         let open = live && question.facts.answer.is_none();
-        // The stop-short the place waits on is its wait's question, though
-        // answered, which then takes no move.
+        // The stop-short that the place waits on is the question of its
+        // wait, even when it has an answer. Then it takes no move.
         let waited = live && waited_end.as_ref() == Some(&end.of.end_key());
         waits_asked |= waited;
         question.facts.moves = moves_now(open, waited, waiting.filter(|_| waited), holding);
@@ -419,7 +445,8 @@ pub fn questions_of(held: &HeldState, place: &str, launched: Seconds) -> Vec<Hel
 }
 
 /// Each question of the place `held`, as [`questions_of`] gives them under
-/// its id in flume's store; none for a document that names no trace.
+/// the place's id in flume's store. It gives none for a document that names
+/// no trace.
 pub fn held_questions(held: &HeldState) -> Vec<HeldQuestion> {
     held.trace
         .as_ref()
@@ -427,15 +454,16 @@ pub fn held_questions(held: &HeldState) -> Vec<HeldQuestion> {
         .unwrap_or_default()
 }
 
-/// What the store holds of a place, as its held state gives it: its id,
-/// its launch, its end where its work is over, and each question, a
-/// stop-short that needs an answer, a statechart decision or any other
-/// wait on the place's caller, with its id, its time, the moves it takes
-/// now and the answer flume took, by its key; none for a document that
-/// names no trace. It gives no stage and no move made on a question: a
-/// held state holds no run's id, the acts commit each run and each end of
-/// a run, and a member's moves are the store's alone
-/// (flume-host-brings-flumes-store-into-line-with-the-held-state).
+/// What the store holds of a place, as its held state gives it
+/// (flume-host-brings-flumes-store-into-line-with-the-held-state). It
+/// gives the place's id, its launch, and its end when its work is over. It
+/// gives each question by its key, with its id, its time, the moves that it
+/// takes now and the answer that flume took. It is none for a document that
+/// names no trace.
+///
+/// It gives no stage and no move made on a question. A held state holds no
+/// run's id. The acts commit each run and each end of a run. Only the
+/// store holds a member's moves.
 pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
     let trace = held.trace.as_ref()?;
     let place = &held.place;
@@ -457,17 +485,18 @@ pub fn facts_of_held(held: &HeldState) -> Option<PlaceFacts> {
     Some(facts)
 }
 
-/// `PlaceLaunched` of a place, as its joined held state gives its launch,
-/// its lease none; none for a state with no trace
-/// (each-leased-event-names-its-lease-and-each-act-runs-once).
+/// `PlaceLaunched` of a place, from the launch that its joined held state
+/// gives. Its lease is none
+/// (each-leased-event-names-its-lease-and-each-act-runs-once). It is none
+/// for a state with no trace.
 pub fn launched_of(held: &HeldState) -> Option<Event> {
     facts_of_held(held).map(|facts| facts.launched_event())
 }
 
-/// `PlaceEnded` of a place, as its joined held state names it, with the
-/// outcome `outcome`, `landed`, `dropped`, `done` or `refused`, the commit
-/// that landed, and when flume read or took the end, its lease none; none
-/// for a state with no trace.
+/// `PlaceEnded` of the place that the joined held state names. It has the
+/// outcome `outcome`: `landed`, `dropped`, `done` or `refused`. It has the
+/// commit that landed, and `at`, when flume read or took the end. Its lease
+/// is none. It is none for a state with no trace.
 pub fn ended_of(
     held: &HeldState,
     outcome: &str,
@@ -483,9 +512,9 @@ pub fn ended_of(
     facts.ended_event()
 }
 
-/// A run's id: a UUID version 7, hyphenated and in lower case, of the time
-/// `at` and ten bytes of the digest of `secret`
-/// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+/// A run's id: a UUID version 7, with hyphens and in lower case
+/// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). It
+/// holds the time `at` and ten bytes of the digest of `secret`.
 pub fn run_id_of(secret: &str, at: Seconds) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(secret.as_bytes());
@@ -497,8 +526,8 @@ pub fn run_id_of(secret: &str, at: Seconds) -> String {
         .to_string()
 }
 
-/// A run of a stage, as `StageStarted` names it: its id, its number and
-/// its start's time, with no end.
+/// A run of a stage, as `StageStarted` names it: its id, its number and the
+/// time of its start. It has no end.
 fn run_facts(run_id: &str, run: u32, at: Seconds) -> RunFacts {
     RunFacts {
         run_id: run_id.to_string(),
@@ -509,8 +538,9 @@ fn run_facts(run_id: &str, run: u32, at: Seconds) -> RunFacts {
 }
 
 /// `StageStarted` of the run `run` of the place's stage `stage`, under the
-/// id `run_id`, taken at `at`, its lease none; none for a state with no
-/// trace (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+/// id `run_id`, taken at `at`
+/// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). Its
+/// lease is none. It is none for a state with no trace.
 pub fn started_of(
     held: &HeldState,
     stage: &str,
@@ -522,12 +552,13 @@ pub fn started_of(
     Some(facts.started_event(stage, &run_facts(run_id, run, at)))
 }
 
-/// `StageEnded` of the end `end` of the run `run_id`, its outcome the
-/// stage's state `state`, read at `at`, its lease none: `v2.StageEnded`
-/// for a command stage's run that failed, which version 2 alone holds,
-/// and `v1.StageEnded` for every other; none for a state with no trace,
-/// or a state that ends no run (224;
-/// a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+/// `StageEnded` of the end `end` of the run `run_id`, read at `at`
+/// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone). Its
+/// outcome is the stage's state `state`, and its lease is none. A failed
+/// run of a command stage takes `v2.StageEnded`, because only version 2
+/// holds it. Every other end takes `v1.StageEnded`
+/// (a-failed-command-run-ends-in-version-two-of-flumes-store). It is none
+/// for a state with no trace, or for a state that ends no run.
 pub fn stage_ended_of(
     held: &HeldState,
     run_id: &str,
@@ -547,8 +578,8 @@ pub fn stage_ended_of(
     Some(facts.run_ended_event(&run_facts(run_id, 0, 0), &end))
 }
 
-/// Each of `items` once by its key, the first of each, in order of the
-/// keys, as the store keeps a place's questions.
+/// Each of `items` once by its key, in order of key. It keeps the first
+/// item of each key. The store keeps a place's questions this way.
 pub fn by_key<T>(items: Vec<T>, key: impl Fn(&T) -> &String) -> Vec<T> {
     let mut kept: BTreeMap<String, T> = BTreeMap::new();
     for item in items {
@@ -568,10 +599,9 @@ pub(crate) fn phase_rank(phase: &Phase) -> u8 {
     }
 }
 
-/// The held state's places by their ids, each given with its phase: of
-/// two documents that name one id, as a tidied place's does for a moment
-/// while its document moves to `<location>@<at>`, the one whose phase is
-/// furthest on.
+/// The held state's places by id, each given with its phase. Two documents
+/// can name one id for a moment, while a tidied place's document moves to
+/// `<location>@<at>`. Then it keeps the one whose phase is furthest on.
 pub fn held_places<'a>(
     held: impl IntoIterator<Item = (&'a Phase, PlaceFacts)>,
 ) -> BTreeMap<String, PlaceFacts> {
@@ -592,13 +622,16 @@ pub fn held_places<'a>(
 }
 
 /// The events that bring the store's places into line with the held
-/// state's, one list for each place that differs, in order of its id, each
-/// in an order the fold reads, read at `at`: for each place that both the
-/// store and the held state give, the event of each of its questions that
-/// differs. It makes no launch, no end, no run and no end of a run, which
-/// the acts that make them commit, and nothing for a place on one side
-/// only. Where nothing differs there are none
-/// (flume-host-brings-flumes-store-into-line-with-the-held-state).
+/// state's places, read at `at`
+/// (flume-host-brings-flumes-store-into-line-with-the-held-state). It
+/// gives one list for each place that differs, in order of the place's id.
+/// Each list is in an order that the fold ([`Places::apply`]) reads. For
+/// each place that both sides give, the list holds the event of each
+/// question that differs.
+///
+/// It makes no launch, no end, no run and no end of a run, because the acts
+/// that make them commit them. It makes nothing for a place on one side
+/// only. When nothing differs, it gives no list.
 pub fn events_between(
     store: &[PlaceFacts],
     held: &BTreeMap<String, PlaceFacts>,
@@ -611,22 +644,30 @@ pub fn events_between(
         .collect()
 }
 
-/// The events of the questions of `to` that `from`, the same place, lacks,
-/// each named with the lease the store holds the place under and each
-/// holding only its own facts: `QuestionAsked` once for each question the
-/// store lacks, with the moves it takes now; `QuestionHeld` of each hold
-/// the store lacks, and `QuestionAnswered` of each answer the store lacks,
-/// by the question's id; `QuestionHoldEnded` of each hold the store holds
-/// standing that `to` gives lapsed, at its lapse, or gives no more, read at
-/// `at`; and, read at `at`, `QuestionWordsChanged` of each question whose
-/// words differ where `to` gives words, and `QuestionMovesChanged` of each
-/// question whose moves differ, and of each question the store holds with
-/// a move that `to` gives no longer, its wait moved on, with no move, its
-/// hold ended. A question the store holds keeps the id and the time the
-/// store holds for its key
-/// (a-rail-item-is-ordered-by-its-questions-time-ordered-id,
-/// each-wait-of-a-place-on-its-caller-is-one-question,
-/// each-event-of-a-place-holds-its-own-facts).
+/// The events of the questions of `to` that `from` lacks. `from` is the
+/// same place as the store holds it
+/// (each-wait-of-a-place-on-its-caller-is-one-question). Each event names
+/// the lease that the store holds the place under. Each event holds only
+/// its own facts (each-event-of-a-place-holds-its-own-facts). The events
+/// are:
+///
+/// - `QuestionAsked` once for each question that the store lacks, with the
+///   moves that it takes now.
+/// - `QuestionHeld` of each hold that the store lacks, by the question's id.
+/// - `QuestionAnswered` of each answer that the store lacks, by the
+///   question's id.
+/// - `QuestionHoldEnded` of each standing hold in the store that `to` gives
+///   as lapsed, at its lapse. When `to` no longer gives the hold, the time
+///   is `at`.
+/// - `QuestionWordsChanged`, at `at`, of each question whose words differ,
+///   when `to` gives words.
+/// - `QuestionMovesChanged`, at `at`, of each question whose moves differ.
+/// - For each question in the store that `to` no longer gives, while it
+///   has a move: `QuestionMovesChanged` with no move, because its wait
+///   moved on. Its standing hold ends too.
+///
+/// A question that the store holds keeps the id and the time that the store
+/// holds for its key (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
 pub fn facts_between(from: &PlaceFacts, to: &PlaceFacts, at: &str) -> Vec<Event> {
     let mut to = to.clone();
     to.lease.clone_from(&from.lease);
@@ -686,10 +727,10 @@ pub fn facts_between(from: &PlaceFacts, to: &PlaceFacts, at: &str) -> Vec<Event>
     events
 }
 
-/// One run bringing flume's stores of some drives into line: each commit
-/// it made, its events, and the words of each store it could not read and
-/// of each place whose commit a store refused, each drive in order of its
-/// id and each place in order of its id.
+/// One run that brings flume's stores of some drives into line. It holds
+/// the events of each commit that it made. It also holds the words of each
+/// store that it could not read, and of each place whose commit a store
+/// refused. Drives are in order of id, and so are places.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Kept {
     pub committed: Vec<Vec<Event>>,
@@ -697,24 +738,26 @@ pub struct Kept {
 }
 
 impl crate::Engine {
-    /// Each drive that a held place's document names, in order of its id:
-    /// with the drives of the host's attachments and `local`, the drives
-    /// flume host serves
+    /// Each drive that a held place's document names, in order of id. With
+    /// the drives of the host's attachments and `local`, these are the
+    /// drives that flume host serves
     /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
     pub fn held_drives(&self) -> std::collections::BTreeSet<String> {
         self.store.drives()
     }
 
-    /// Brings flume's store of each drive of `drives` into line with the
-    /// held state in one run: each store's places read once, every
-    /// place's document read once and joined with them, and for each
-    /// drive in order of its id the events of each of its places'
-    /// questions between the two committed, one commit for each place, in
-    /// order of its id. A store that cannot be read, and a place whose
-    /// commit a store refuses, hold back no other: the run goes on past
-    /// each, and the next run commits what this one did not. It answers
-    /// each commit made and the words of each refusal
-    /// (flume-host-brings-flumes-store-into-line-with-the-held-state).
+    /// Brings flume's store of each drive in `drives` into line with the
+    /// held state, in one run
+    /// (flume-host-brings-flumes-store-into-line-with-the-held-state). It
+    /// reads each store's places once. It reads every place's document once
+    /// and joins it with them. For each drive in order of id, it commits the
+    /// events of the questions that differ. It makes one commit for each
+    /// place, in order of the place's id.
+    ///
+    /// A store that cannot be read holds back no other store. A place whose
+    /// commit a store refuses holds back no other place. The run goes on
+    /// past each, and the next run commits what this run did not. It
+    /// answers each commit made and the words of each refusal.
     pub fn keep_drives(&self, drives: &[String]) -> Kept {
         let mut kept = Kept::default();
         let mut stores: BTreeMap<String, Vec<PlaceFacts>> = BTreeMap::new();

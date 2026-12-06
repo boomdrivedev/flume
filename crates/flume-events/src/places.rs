@@ -1,40 +1,43 @@
-//! What flume's store gives of each place, [`PlaceFacts`], the fold that
-//! makes them from the store's events, [`Places::apply`], and the guard
-//! that holds a commit's launches, ends, runs and ends of runs against the
-//! places a store holds, [`Places::admit`]: the one meaning of the events
-//! in Rust
+//! The one meaning of flume's events in Rust
 //! (each-place-is-a-state-machine-built-from-its-events,
-//! each-event-of-a-place-holds-its-own-facts).
+//! each-event-of-a-place-holds-its-own-facts). The module has three parts:
+//!
+//! - [`PlaceFacts`]: what flume's store gives of each place.
+//! - [`Places::apply`]: the fold that makes those places from the store's
+//!   events.
+//! - [`Places::admit`]: the guard that checks the launches, ends, runs and
+//!   ends of runs in a commit against the places that a store holds.
 
 use crate::{v1, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-/// The lease a place runs under: its launch and the lease's number.
+/// The lease that a place runs under: its launch and the lease's number.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LeaseFacts {
     pub launch: String,
     pub number: i64,
 }
 
-/// A place's launch, as `PlaceLaunched` gives it: its name, its kind's
-/// identity as its source spells it, its repository, its branch and base,
-/// and the launch's time, `launched_at`.
+/// A place's launch, as `PlaceLaunched` gives it. It holds the place's name
+/// and the kind's identity, as the kind's source spells it. It also holds
+/// the repository, the branch, the base and `launched_at`, the launch's
+/// time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchFacts {
     pub name: String,
     /// The kind's identity, `<source>/<name>@<version>`.
     pub kind: String,
-    /// The repository's `owner/name`, where its clone has a forge origin.
+    /// The repository's `owner/name`, when its clone has a forge origin.
     pub repository: Option<String>,
     pub branch: String,
     pub base: String,
     pub launched_at: String,
 }
 
-/// A place's end, as `PlaceEnded` gives it: its outcome, the commit that
-/// landed, and when flume read or took it, `ended_at`.
+/// A place's end, as `PlaceEnded` gives it. It holds the outcome, the commit
+/// that landed, and `ended_at`, the time when flume read or took the end.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EndedFacts {
     /// `landed`, `dropped`, `done` or `refused`.
@@ -43,17 +46,17 @@ pub struct EndedFacts {
     pub ended_at: String,
 }
 
-/// A stage of a place, by its name, unique within its place, with each of
-/// its runs in order of their numbers.
+/// A stage of a place, with each of its runs in order of number. The
+/// stage's name is unique within its place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageFacts {
     pub name: String,
     pub runs: Vec<RunFacts>,
 }
 
-/// A run of a stage, as `StageStarted` gives it: its id, its number within
-/// its stage from 1, when flume took its start, and each of its ends in
-/// order of their numbers.
+/// A run of a stage, as `StageStarted` gives it. It holds the run's id, its
+/// number within the stage from 1, and the time when flume took its start.
+/// It holds each end of the run in order of number.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunFacts {
     pub run_id: String,
@@ -62,18 +65,20 @@ pub struct RunFacts {
     pub ends: Vec<RunEndFacts>,
 }
 
-/// An end of a run, as `StageEnded` of either version gives it: its number
-/// within its run from 1, its outcome, and when flume read it.
+/// An end of a run, as `StageEnded` of either version gives it. It holds
+/// the end's number within the run from 1, its outcome, and the time when
+/// flume read it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunEndFacts {
     pub end: i64,
-    /// `delivered`, `ended-short`, `finished`, `lost` or `never-begun`, as
-    /// version 1 gives them, or `failed`, as version 2 gives it.
+    /// `delivered`, `ended-short`, `finished`, `lost` or `never-begun` in
+    /// version 1. Version 2 adds `failed`.
     pub outcome: String,
     pub ended_at: String,
 }
 
-/// The answer flume took for a question: its words, who gave it and when.
+/// The answer that flume took for a question: its words, who gave it and
+/// when.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerFacts {
     pub words: String,
@@ -81,9 +86,9 @@ pub struct AnswerFacts {
     pub at: String,
 }
 
-/// A hold on a question the place waits on, as `QuestionHeld` gives it:
-/// its words, who held it and when; and when it stood no more, as
-/// `QuestionHoldEnded` gives it, none while it stands.
+/// A hold on a question that the place waits on. `QuestionHeld` gives its
+/// words, who put the hold and when. `QuestionHoldEnded` gives `ended`, the
+/// time when the hold stopped. `ended` is none while the hold stands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HoldFacts {
     pub words: String,
@@ -93,22 +98,27 @@ pub struct HoldFacts {
 }
 
 impl HoldFacts {
-    /// Whether `other` is the same hold put: its words, who held it and
-    /// when, whether it ended or not.
+    /// Whether `other` is the same hold. Two holds are the same when their
+    /// words, who put them and when are equal. Whether they ended does not
+    /// count.
     pub fn same_put(&self, other: &HoldFacts) -> bool {
         (&self.words, &self.by, &self.at) == (&other.words, &other.by, &other.at)
     }
 }
 
-/// A question that waits on a place's caller, by its key: a stop-short's
-/// end's key, a decision's id `<region>#<n>`, or any other wait's
-/// `wait/<why>/<target>/<since>`; its id, a UUID version 7 kept for it; its
-/// stage, its words and whom it names, as it was asked; when flume first
-/// read it; the moves it takes now, in the order `answer`, `retry`,
-/// `hold`, `drop`; the last hold put on it, once one was; and the answer
-/// flume took for it, once it took one
+/// A question that waits on a place's caller
 /// (each-wait-of-a-place-on-its-caller-is-one-question,
-/// each-event-of-a-place-holds-its-own-facts).
+/// each-event-of-a-place-holds-its-own-facts). The fields are:
+///
+/// - `key`: the key of a stop-short's end, a decision's id `<region>#<n>`,
+///   or `wait/<why>/<target>/<since>` for any other wait.
+/// - `id`: a UUID version 7 that the question keeps.
+/// - `stage`, `words` and `addressee`: as the question was asked.
+/// - `asked_at`: when flume first read the question.
+/// - `moves`: the moves that the question takes now, in the order
+///   `answer`, `retry`, `hold`, `drop`.
+/// - `hold`: the last hold put on the question, if any.
+/// - `answer`: the answer that flume took for the question, if any.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionFacts {
     pub key: String,
@@ -122,8 +132,8 @@ pub struct QuestionFacts {
     pub answer: Option<AnswerFacts>,
 }
 
-/// flume's answer to a member's move, as `MoveAnswered` gives it: whether
-/// flume did it, why not, the host, and when.
+/// flume's answer to a member's move, as `MoveAnswered` gives it. It says
+/// whether flume did the move, why not, the host, and when.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveAnswerFacts {
     pub done: bool,
@@ -132,10 +142,11 @@ pub struct MoveAnswerFacts {
     pub at: String,
 }
 
-/// A member's move on a question of a place, as `MoveMade` gives it: its
-/// id, its place, its question's id, the move, its words, the member who
-/// made it and when, and flume's answer to it, once flume answered
-/// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
+/// A member's move on a question of a place, as `MoveMade` gives it
+/// (a-members-move-on-a-places-question-is-an-event-in-flumes-store). It
+/// holds the move's id, the place, the question's id, the move, its words,
+/// and the member who made it and when. It holds flume's answer once flume
+/// answers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveFacts {
     pub id: String,
@@ -149,11 +160,12 @@ pub struct MoveFacts {
     pub answer: Option<MoveAnswerFacts>,
 }
 
-/// What flume's store gives of a place: its id, its lease, its launch,
-/// its end once it ended, each stage with its runs in order of their
-/// names, each question with its answer in order of its key, and each
-/// move made on its questions with its answer in order of its id. The
-/// store keeps a place once it is launched, its end with it.
+/// What flume's store gives of a place. It holds the place's id, lease and
+/// launch, and its end once it ended. It holds each stage with its runs, in
+/// order of the stage's name. It holds each question with its answer, in
+/// order of key. It holds each move made on the questions with its answer,
+/// in order of id. The store keeps a place from its launch on, and keeps
+/// its end too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaceFacts {
     pub id: String,
@@ -166,8 +178,8 @@ pub struct PlaceFacts {
 }
 
 impl PlaceFacts {
-    /// A place as its `PlaceLaunched` alone makes it: not ended, with no
-    /// stage, and nothing asked.
+    /// A place as its `PlaceLaunched` alone makes it. It has no end, no
+    /// stage and no question.
     pub fn launched(id: &str, lease: Option<LeaseFacts>, launch: LaunchFacts) -> PlaceFacts {
         PlaceFacts {
             id: id.to_string(),
@@ -180,33 +192,33 @@ impl PlaceFacts {
         }
     }
 
-    /// The stage of the name, where the place holds a run of it.
+    /// The stage called `name`, when the place holds a run of it.
     pub fn stage(&self, name: &str) -> Option<&StageFacts> {
         self.stages.iter().find(|stage| stage.name == name)
     }
 
-    /// The question of the id, where the place holds it.
+    /// The question whose id is `id`, when the place holds it.
     pub fn question_of_id(&self, id: &str) -> Option<&QuestionFacts> {
         self.questions.iter().find(|question| question.id == id)
     }
 
-    /// The move of the id, where the place holds it.
+    /// The move whose id is `id`, when the place holds it.
     pub fn move_of(&self, id: &str) -> Option<&MoveFacts> {
         self.moves.iter().find(|made| made.id == id)
     }
 
-    /// The run of the stage `stage` numbered `run`, where the place holds
+    /// The run numbered `run` of the stage `stage`, when the place holds
     /// it.
     pub fn run(&self, stage: &str, run: i64) -> Option<&RunFacts> {
         self.stage(stage)?.runs.iter().find(|held| held.run == run)
     }
 }
 
-/// The events that say a place's facts, each of version 1: each builds the
-/// event of one fact of the place as it stands, so that the fold of the
-/// event gives that fact.
+/// The events that state a place's facts. Each method builds the event of
+/// one fact of the place as it stands now. The fold of that event gives the
+/// same fact back. Each event is of version 1, except a failed run's end.
 impl PlaceFacts {
-    /// `PlaceLaunched` of the place's launch and its lease.
+    /// `PlaceLaunched` of the place's launch and lease.
     pub fn launched_event(&self) -> Event {
         let launch = &self.launch;
         self.event(
@@ -222,7 +234,8 @@ impl PlaceFacts {
         )
     }
 
-    /// `PlaceEnded` of the place's end, where it ended.
+    /// `PlaceEnded` of the place's end. It is none when the place did not
+    /// end.
     pub fn ended_event(&self) -> Option<Event> {
         let ended = self.ended.as_ref()?;
         Some(self.event(
@@ -248,9 +261,10 @@ impl PlaceFacts {
         )
     }
 
-    /// `StageEnded` of `end`, an end of the place's run `run`, which names
-    /// its place only through its run: `v2.StageEnded` for an end `failed`,
-    /// which version 2 alone holds, and `v1.StageEnded` for every other.
+    /// `StageEnded` of `end`, an end of the place's run `run`. The event
+    /// names its place only through its run. An end `failed` takes
+    /// `v2.StageEnded`, because only version 2 holds it. Every other end
+    /// takes `v1.StageEnded`.
     pub fn run_ended_event(&self, run: &RunFacts, end: &RunEndFacts) -> Event {
         let mut fields = json!({
             "run_id": run.run_id,
@@ -283,8 +297,8 @@ impl PlaceFacts {
         )
     }
 
-    /// `QuestionAnswered` of `question`'s answer, by the question's id,
-    /// where it has one.
+    /// `QuestionAnswered` of the answer of `question`, by the question's
+    /// id. It is none when the question has no answer.
     pub fn answered_event(&self, question: &QuestionFacts) -> Option<Event> {
         let answer = question.answer.as_ref()?;
         Some(self.event(
@@ -298,7 +312,8 @@ impl PlaceFacts {
         ))
     }
 
-    /// `QuestionHeld` of `question`'s hold, by its id, where it has one.
+    /// `QuestionHeld` of the hold of `question`, by the question's id. It is
+    /// none when the question has no hold.
     pub fn held_event(&self, question: &QuestionFacts) -> Option<Event> {
         let hold = question.hold.as_ref()?;
         Some(self.event(
@@ -312,8 +327,8 @@ impl PlaceFacts {
         ))
     }
 
-    /// `QuestionHoldEnded` of `question`, by its id: its hold stands no
-    /// more, read so at `at`.
+    /// `QuestionHoldEnded` of `question`, by the question's id. It says
+    /// that the hold stopped, as flume read at `at`.
     pub fn hold_ended_event(&self, question: &QuestionFacts, at: &str) -> Event {
         self.event(
             "v1.QuestionHoldEnded",
@@ -324,8 +339,9 @@ impl PlaceFacts {
         )
     }
 
-    /// `QuestionWordsChanged` of `question`, by its id: its words now, read
-    /// at `at`, where it has words.
+    /// `QuestionWordsChanged` of `question`, by the question's id. It gives
+    /// the words now, read at `at`. It is none when the question has no
+    /// words.
     pub fn words_changed_event(&self, question: &QuestionFacts, at: &str) -> Option<Event> {
         let words = question.words.as_ref()?;
         Some(self.event(
@@ -338,8 +354,8 @@ impl PlaceFacts {
         ))
     }
 
-    /// `QuestionMovesChanged` of `question`, by its id: the moves it takes
-    /// now, read at `at`.
+    /// `QuestionMovesChanged` of `question`, by the question's id. It gives
+    /// the moves that the question takes now, read at `at`.
     pub fn moves_changed_event(&self, question: &QuestionFacts, at: &str) -> Event {
         self.event(
             "v1.QuestionMovesChanged",
@@ -380,14 +396,16 @@ impl PlaceFacts {
         )
     }
 
-    /// The event `name` of the place, its id and its lease with `fields`.
+    /// The event `name` of the place: `fields` with the place's id and
+    /// lease added.
     fn event(&self, name: &str, mut fields: Value) -> Event {
         fields["place"] = json!(self.id);
         fields["lease"] = self.lease_json();
         Event::read(name, fields).unwrap_or_else(|why| panic!("a place's facts make {name}: {why}"))
     }
 
-    /// The place's lease as an event writes it, null for none.
+    /// The place's lease as an event writes it. It is null when the place
+    /// has no lease.
     fn lease_json(&self) -> Value {
         match &self.lease {
             Some(lease) => json!({ "launch": lease.launch, "number": lease.number }),
@@ -396,7 +414,7 @@ impl PlaceFacts {
     }
 }
 
-/// Each move of `places` that holds no answer, in order of its id
+/// Each move of `places` that has no answer, in order of id
 /// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
 pub fn unanswered_of(places: &[PlaceFacts]) -> Vec<MoveFacts> {
     let mut moves: Vec<MoveFacts> = places
@@ -409,8 +427,8 @@ pub fn unanswered_of(places: &[PlaceFacts]) -> Vec<MoveFacts> {
     moves
 }
 
-/// The places a list of events makes, by their ids, and the place and
-/// stage of each run they hold, by the run's id.
+/// The places that a list of events makes, by id. It also keeps the place
+/// and stage of each run, by the run's id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Places {
     places: BTreeMap<String, PlaceFacts>,
@@ -418,7 +436,7 @@ pub struct Places {
 }
 
 impl Places {
-    /// The places `held` stand as, each run found by its id.
+    /// The places as `held` gives them, with each run indexed by its id.
     pub fn holding(held: &[PlaceFacts]) -> Places {
         let mut places = Places::default();
         for place in held {
@@ -434,7 +452,7 @@ impl Places {
         places
     }
 
-    /// The places `events` make, applied in order.
+    /// The places that `events` make, applied in order.
     pub fn of<'a>(events: impl IntoIterator<Item = &'a Event>) -> Places {
         let mut places = Places::default();
         for event in events {
@@ -443,7 +461,7 @@ impl Places {
         places
     }
 
-    /// The question of the id `id` of the place `place`, where both stand.
+    /// The question `id` of the place `place`, when both exist.
     fn question_mut(&mut self, place: &str, id: &str) -> Option<&mut QuestionFacts> {
         self.places
             .get_mut(place)?
@@ -452,18 +470,18 @@ impl Places {
             .find(|question| question.id == id)
     }
 
-    /// The places, in order of their ids.
+    /// The places, in order of id.
     pub fn places(&self) -> Vec<PlaceFacts> {
         self.places.values().cloned().collect()
     }
 
-    /// The place of the id, where one stands.
+    /// The place whose id is `id`, when it exists.
     pub fn get(&self, id: &str) -> Option<&PlaceFacts> {
         self.places.get(id)
     }
 
-    /// The run of the id, with its place and the name of its stage, where
-    /// one stands.
+    /// The run whose id is `run_id`, with its place and the name of its
+    /// stage, when the run exists.
     pub fn run(&self, run_id: &str) -> Option<(&PlaceFacts, &str, &RunFacts)> {
         let (place, stage) = self.runs.get(run_id)?;
         let place = self.places.get(place)?;
@@ -475,40 +493,56 @@ impl Places {
         Some((place, stage, run))
     }
 
-    /// The guard of a commit: of `events`, the batch a commit gives, those
-    /// the store takes, held against `held`, the places the store holds of
-    /// the places the batch names and of the runs its ends of runs name,
-    /// and against the batch's own events before each. A `PlaceLaunched` of
-    /// a place held with the same lease and launch, its time aside, a
-    /// `PlaceEnded` of a place ended with the same outcome and commit, a
-    /// `StageStarted` of a run held by its place, stage and number, and a
-    /// `StageEnded` of an end held by its run and number, are repeats, and
-    /// drop out, whatever their times, ids or outcomes; so do a
-    /// `QuestionAsked` of a question held by its key and id, a
-    /// `QuestionAnswered` of a question held answered, whatever its words
-    /// and time, a `QuestionHeld` of the hold a question holds, ended or
-    /// not, a `QuestionHoldEnded` of a hold held ended, a
-    /// `QuestionWordsChanged` of a question held with the same words, and a
-    /// `QuestionMovesChanged` of a question held with the same moves,
-    /// whatever its time, a `MoveMade` of a move its place holds, and a
-    /// `MoveAnswered` of a move held answered, whatever its words. A
-    /// `PlaceLaunched` that differs from the launch held, a `PlaceEnded`
-    /// that differs from the end held, a `PlaceEnded` or a `StageStarted`
-    /// of a place not held, a run or an end that is not one past the last,
-    /// a run under an id held of another run, an end of a run not held, a
-    /// `QuestionAsked` of a key held under another id or under an id held
-    /// of another question, a `QuestionAnswered`, a `QuestionHeld`, a
-    /// `QuestionHoldEnded`, a `QuestionWordsChanged` or a
-    /// `QuestionMovesChanged` of a question not held, a `QuestionHoldEnded`
-    /// of a question that holds no hold, a `MoveMade` under an
-    /// id held of another place's move, and a `MoveAnswered` of a move not
-    /// held, refuse the batch, naming the place, the stage
-    /// and the run, the run, the question or the move. Every other event
-    /// passes
+    /// The guard of a commit. It answers which of `events` the store takes
     /// (every-act-of-flume-is-safe-to-repeat,
     /// each-leased-event-names-its-lease-and-each-act-runs-once,
     /// a-rail-item-is-ordered-by-its-questions-time-ordered-id,
-    /// each-event-of-a-place-holds-its-own-facts).
+    /// each-event-of-a-place-holds-its-own-facts). `events` is the batch
+    /// that a commit gives. `held` is what the store holds of the places
+    /// that the batch names, and of the runs that its ends of runs name.
+    /// The guard checks each event against `held` and against the earlier
+    /// events of the batch.
+    ///
+    /// These events are repeats, and the guard drops them:
+    ///
+    /// - `PlaceLaunched` of a place held with the same lease and launch,
+    ///   whatever its time.
+    /// - `PlaceEnded` of a place that ended with the same outcome and
+    ///   commit, whatever its time.
+    /// - `StageStarted` of a run that the place holds by stage and number,
+    ///   whatever its id and time.
+    /// - `StageEnded` of an end that the run holds by number, whatever its
+    ///   outcome and time.
+    /// - `QuestionAsked` of a question held by its key and id.
+    /// - `QuestionAnswered` of a question that has an answer, whatever its
+    ///   words and time.
+    /// - `QuestionHeld` of the hold that the question holds, ended or not.
+    /// - `QuestionHoldEnded` of a hold that ended.
+    /// - `QuestionWordsChanged` of a question held with the same words.
+    /// - `QuestionMovesChanged` of a question held with the same moves,
+    ///   whatever its time.
+    /// - `MoveMade` of a move that its place holds.
+    /// - `MoveAnswered` of a move that has an answer, whatever its words.
+    ///
+    /// These events refuse the whole batch:
+    ///
+    /// - `PlaceLaunched` that differs from the launch held.
+    /// - `PlaceEnded` that differs from the end held.
+    /// - `PlaceEnded` or `StageStarted` of a place that is not held.
+    /// - A run or an end whose number is not one past the last.
+    /// - A run under an id that another run holds.
+    /// - An end of a run that is not held.
+    /// - `QuestionAsked` of a key held under another id, or under an id
+    ///   that another question holds.
+    /// - `QuestionAnswered`, `QuestionHeld`, `QuestionHoldEnded`,
+    ///   `QuestionWordsChanged` or `QuestionMovesChanged` of a question
+    ///   that is not held.
+    /// - `QuestionHoldEnded` of a question with no hold.
+    /// - `MoveMade` under an id that a move of another place holds.
+    /// - `MoveAnswered` of a move that is not held.
+    ///
+    /// The error names the place, the stage and run, the run, the question
+    /// or the move. Every other event passes.
     pub fn admit(events: &[Event], held: &[PlaceFacts]) -> Result<Vec<Event>, String> {
         let mut working = Places::holding(held);
         let mut taken = vec![];
@@ -614,10 +648,11 @@ impl Places {
         Ok(taken)
     }
 
-    /// Whether `started` repeats a run the places hold, by its place, stage
-    /// and number; or why the guard refuses it: its place is not held, its
-    /// number is not one past the stage's last, or its id is held of
-    /// another run.
+    /// Whether `started` repeats a run that the places hold, by its place,
+    /// stage and number. The guard refuses `started` when its place is not
+    /// held, or its number is not one past the stage's last. It also
+    /// refuses `started` when another run holds its id. The error says
+    /// which.
     fn started_again(&self, started: &v1::StageStarted) -> Result<bool, String> {
         let (id, stage, run) = (started.place.as_str(), &started.stage, started.run);
         let Some(place) = self.get(id) else {
@@ -646,9 +681,10 @@ impl Places {
         Ok(false)
     }
 
-    /// Whether `asked` repeats a question the places hold, by its key and
-    /// id; or why the guard refuses it: the question of its key is held
-    /// under another id, or its id is held of another question.
+    /// Whether `asked` repeats a question that the places hold, by its key
+    /// and id. The guard refuses `asked` when the question of its key has
+    /// another id, or when another question has its id. The error says
+    /// which.
     fn asked_again(&self, asked: &v1::QuestionAsked) -> Result<bool, String> {
         let (place, key, id) = (asked.place.as_str(), &asked.question, asked.id.as_str());
         if let Some(held) = self
@@ -674,8 +710,9 @@ impl Places {
         Ok(false)
     }
 
-    /// Whether `made` repeats a move the places hold, by its place and id;
-    /// or why the guard refuses it: its id is held of another place's move.
+    /// Whether `made` repeats a move that the places hold, by its place and
+    /// id. The guard refuses `made` when a move of another place has its
+    /// id.
     fn made_again(&self, made: &v1::MoveMade) -> Result<bool, String> {
         let (place, id) = (made.place.as_str(), made.id.as_str());
         for held in self.places.values() {
@@ -692,8 +729,8 @@ impl Places {
         Ok(false)
     }
 
-    /// The question of the id `id` of the place `place`; or why the guard
-    /// refuses an event of it: the place holds no such question.
+    /// The question `id` of the place `place`. The guard refuses an event
+    /// of the question when the place holds no such question.
     fn asked(&self, place: &str, id: &str) -> Result<&QuestionFacts, String> {
         self.get(place)
             .and_then(|held| held.question_of_id(id))
@@ -702,9 +739,9 @@ impl Places {
             })
     }
 
-    /// Whether `ended` repeats an end the places hold, by its run and
-    /// number; or why the guard refuses it: its run is not held, or its
-    /// number is not one past the run's last.
+    /// Whether `ended` repeats an end that the places hold, by its run and
+    /// number. The guard refuses `ended` when its run is not held, or when
+    /// its number is not one past the run's last. The error says which.
     fn ended_again(&self, ended: &RunEnd<'_>) -> Result<bool, String> {
         let run_id = ended.run_id;
         let Some((_, _, run)) = self.run(run_id) else {
@@ -725,24 +762,32 @@ impl Places {
         Ok(false)
     }
 
-    /// The fold of one event: the first `PlaceLaunched` of a place makes
-    /// it, and the store keeps it; the first `PlaceEnded` of a place that
-    /// stands sets its end; a `StageStarted` of a place that stands pushes
-    /// its run, and makes its stage, where its number is one past the
-    /// stage's last and its id names no run held; a `StageEnded` of either version pushes its
-    /// end to the run its id names, where its number is one past the run's
-    /// last; the first `QuestionAsked` of a key of a place that stands makes
-    /// its question; a `QuestionAnswered` sets the first answer of the
-    /// question its id names, a `QuestionHeld` its hold, in place of any
-    /// before, a `QuestionHoldEnded` the end of a hold that stands, a
-    /// `QuestionWordsChanged` its words, and a `QuestionMovesChanged` its
-    /// moves; a
-    /// `MoveMade` of a place that stands pushes its move once
-    /// by its id; a `MoveAnswered` sets the first answer of the move its id
-    /// names; and any other run, end or event of a place that does not
-    /// stand changes nothing. An offer, a lease and a live
-    /// control change no place. A place launches once and ends once, so a
-    /// launch or an end again changes nothing.
+    /// The fold of one event:
+    ///
+    /// - The first `PlaceLaunched` of a place makes the place, and the
+    ///   store keeps it.
+    /// - The first `PlaceEnded` of a place that exists sets its end.
+    /// - `StageStarted` of a place that exists pushes its run, and makes a
+    ///   new stage. The run's number must be one past the stage's last, and
+    ///   its id must name no run held.
+    /// - `StageEnded` of either version pushes its end to the run that its
+    ///   id names. The end's number must be one past the run's last.
+    /// - The first `QuestionAsked` of a key of a place that exists makes the
+    ///   question.
+    /// - `QuestionAnswered` sets the first answer of the question that its
+    ///   id names.
+    /// - `QuestionHeld` sets the question's hold, in place of any earlier
+    ///   hold.
+    /// - `QuestionHoldEnded` sets the end of a hold that stands.
+    /// - `QuestionWordsChanged` sets the question's words.
+    /// - `QuestionMovesChanged` sets the question's moves.
+    /// - `MoveMade` of a place that exists pushes its move once, by its id.
+    /// - `MoveAnswered` sets the first answer of the move that its id names.
+    ///
+    /// Any other run or end, and any event of a place that does not exist,
+    /// changes nothing. An offer, a lease and a live control change no
+    /// place. A place launches once and ends once, so a second launch or
+    /// end changes nothing.
     pub fn apply(&mut self, event: &Event) {
         match event {
             Event::PlaceLaunched(launched) => {
@@ -925,11 +970,11 @@ impl Places {
     }
 }
 
-/// The outcome of a run's end that version 2 alone holds: a command stage's
-/// run that failed.
+/// The outcome of a run's end that only version 2 holds: a run of a command
+/// stage that failed.
 const FAILED: &str = "failed";
 
-/// A run's end as `StageEnded` of either version gives it.
+/// The end of a run, as `StageEnded` of either version gives it.
 struct RunEnd<'a> {
     run_id: &'a str,
     end: i64,
@@ -937,7 +982,8 @@ struct RunEnd<'a> {
     ended_at: &'a str,
 }
 
-/// The run's end `event` gives, where it is `StageEnded` of a version.
+/// The end of a run that `event` gives, when `event` is `StageEnded` of
+/// either version.
 fn run_end_of(event: &Event) -> Option<RunEnd<'_>> {
     match event {
         Event::StageEnded(ended) => Some(RunEnd {
@@ -956,7 +1002,7 @@ fn run_end_of(event: &Event) -> Option<RunEnd<'_>> {
     }
 }
 
-/// The word a generated value of text is written as.
+/// The word that a generated text value writes as.
 fn word<T: Serialize>(value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(word)) => word,
