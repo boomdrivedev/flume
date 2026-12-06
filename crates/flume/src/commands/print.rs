@@ -576,6 +576,9 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
             flume_core::what_ended(&end.end.of)
         );
         line.push_str(&stall_words(&end.end.of));
+        if let Some(number) = end.number {
+            line.push_str(&format!("; number {number}"));
+        }
         if let Some(answer) = &end.end.answer {
             line.push_str(&format!("; {}", answered_words(answer)));
         }
@@ -2094,8 +2097,10 @@ fn address_messages_lines(address: &flume_core::AddressStatus) -> Vec<String> {
 }
 
 /// Under an end, each of its recipients: pending, and expired since when
-/// where its span passed, or confirmed and when; a name never confirmed
-/// under said so (43, 56; weir 104, 106).
+/// where its span passed; delivered by its position and when the position
+/// passed it; or keeping its own position; a name never confirmed under
+/// said so (43, 56; weir 104, 106;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 fn recipient_lines(end: &flume_core::EndStatus) -> Vec<String> {
     let mut lines = vec![];
     for owed in &end.owed {
@@ -2109,9 +2114,12 @@ fn recipient_lines(end: &flume_core::EndStatus) -> Vec<String> {
     }
     for confirmed in &end.confirmed {
         lines.push(format!(
-            "    {}: confirmed at {}",
+            "    {}: delivered by its position at {}",
             confirmed.recipient, confirmed.at
         ));
+    }
+    for own in &end.own {
+        lines.push(format!("    {own}: keeps its own position"));
     }
     lines
 }
@@ -3620,9 +3628,10 @@ mod tests {
 
     #[test]
     fn an_ends_recipients_pending_expired_and_confirmed() {
-        // 43, 56; weir 104, 106: under an end, each recipient pending,
-        // expired since when and never confirmed under, or confirmed and
-        // when.
+        // 43, 56; weir 104, 106: under an end, its number, and each
+        // recipient pending, expired since when and never confirmed under,
+        // delivered by its position and when, or keeping its own position
+        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
         let end = EndStatus {
             owed: vec![
                 flume_seams::OwedTo {
@@ -3640,8 +3649,10 @@ mod tests {
                 recipient: "boomdrive".into(),
                 at: 131,
             }],
+            own: vec!["runner".into()],
             delivery: Some("fix--one/0a1b2c3d/submission/1/landed".into()),
             expires_at: Some(604_930),
+            number: Some(5),
             pending_for: vec!["bomdrive".into(), "ops".into()],
             ..end_status(
                 &EndHeld {
@@ -3659,7 +3670,7 @@ mod tests {
                     claim: None,
                     noticing: vec![],
                 },
-                &["bomdrive", "ops", "boomdrive"],
+                &["bomdrive", "ops", "boomdrive", "runner"],
             )
         };
         let lines = place_lines(&PlaceStatus {
@@ -3670,12 +3681,14 @@ mod tests {
             .iter()
             .position(|line| line.starts_with("  ended submission/1/landed: "))
             .expect("the landing's line");
+        assert!(lines[at].contains("; number 5"), "{lines:#?}");
         assert_eq!(
-            lines[at + 1..at + 4],
+            lines[at + 1..at + 5],
             [
                 "    bomdrive: pending, expired since 604930, never confirmed".to_string(),
                 "    ops: pending".to_string(),
-                "    boomdrive: confirmed at 131".to_string(),
+                "    boomdrive: delivered by its position at 131".to_string(),
+                "    runner: keeps its own position".to_string(),
             ],
             "{lines:#?}"
         );
@@ -3785,6 +3798,7 @@ mod tests {
             confirmed: vec![],
             delivery: None,
             expires_at: None,
+            number: None,
             owed: vec![],
             own: vec![],
         }
@@ -4986,6 +5000,7 @@ mod tests {
             expires_at: None,
             owed: vec![],
             own: vec![],
+            number: None,
         };
         let place = PlaceStatus {
             agent: Some(AgentStatus {
@@ -5756,6 +5771,7 @@ mod tests {
             expires_at: None,
             owed: vec![],
             own: vec![],
+            number: None,
         };
         let place = PlaceStatus {
             ends: vec![stall.clone()],
@@ -5820,6 +5836,7 @@ mod tests {
             expires_at: None,
             owed: vec![],
             own: vec![],
+            number: None,
         };
         let place = PlaceStatus {
             ends: vec![answered.clone()],

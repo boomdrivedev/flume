@@ -889,6 +889,11 @@ pub struct EndStatus {
     /// recorded; none where none is recorded (43; weir 104).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<Seconds>,
+    /// Its delivery's number in the host's feed, given when it was
+    /// recorded; none where none is recorded
+    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u64>,
     /// Each recipient that has not confirmed it, whether it is expired
     /// for it, and whether anything was ever confirmed under its name (43,
     /// 56; weir 104 to 106).
@@ -968,6 +973,7 @@ impl EndStatus {
                 .collect(),
             delivery,
             expires_at,
+            number: end.delivery(place, owing).map(|delivery| delivery.number),
             owed,
             confirmed,
             own,
