@@ -88,7 +88,7 @@ pub fn scenarios<H: StoreHarness>() -> Vec<Scenario<H>> {
             run: deliveries_round_trip::<H>,
         },
         Scenario {
-            name: "store: two engines confirming one end at the version both read, one write lands and the other reads again, so the host's deliveries hold one confirmation and one known name (weir 101, 102)",
+            name: "store: two engines confirming one end as ops at the version both read, one write lands and the other reads again, so the host's deliveries hold ops's position once, at the end's number, and its name known once (weir 101, 102)",
             cites: &["43", "75", "103"],
             run: two_confirmations_at_once::<H>,
         },
@@ -512,6 +512,18 @@ fn two_confirmations_at_once<H: StoreHarness>(harness: &H) -> Outcome {
         matches!(confirmations[0], weir_delivery::Record::Confirmation(confirmation)
             if confirmation.at.as_str() == "2026-11-08T15:04:00Z"),
         "the confirmation held is the other engine's: {held:?}"
+    );
+    let number = held
+        .iter()
+        .find_map(|record| match record {
+            weir_delivery::Record::Delivery(delivery) => Some(delivery.number()),
+            _ => None,
+        })
+        .ok_or("no delivery held")?;
+    ensure!(
+        matches!(confirmations[0], weir_delivery::Record::Confirmation(confirmation)
+            if confirmation.reader.as_str() == "ops" && confirmation.number == number),
+        "ops's position stands at the end's number, {number}: {held:?}"
     );
     ensure_eq!(
         HostDeliveries::new(&*harness.another()).read()?,
