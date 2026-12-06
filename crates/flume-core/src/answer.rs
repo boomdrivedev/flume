@@ -343,13 +343,16 @@ pub struct LockedKind {
 
 /// A delivery key confirmed: whether this call moved the recipient's
 /// position to it, and when; where it lay at or before the position, when
-/// the position moved there, nothing written (43; weir 102;
+/// the position moved there, nothing written, and `before` saying so, as
+/// the answer gave it before positions, since an answer only ever gains
+/// fields (43, 60, 61; weir 102;
 /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyConfirmed {
     pub key: String,
     pub at: Seconds,
     pub moved: bool,
+    pub before: bool,
 }
 
 /// What a wake of a role's address came to (132): its run launched by

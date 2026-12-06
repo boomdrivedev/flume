@@ -1906,6 +1906,7 @@ fn a_key_confirmed_through_the_binary() {
     for (key, answer) in keys.iter().zip(confirmed) {
         assert_eq!(answer["key"], key.as_str(), "{first}");
         assert_eq!(answer["moved"], true, "{first}");
+        assert_eq!(answer["before"], false, "{first}");
         assert!(answer["at"].as_u64().is_some(), "{first}");
     }
     let position = &first["confirmed"]["position"];
@@ -1928,6 +1929,7 @@ fn a_key_confirmed_through_the_binary() {
         .zip(second["confirmed"]["confirmed"].as_array().expect("keys"))
     {
         assert_eq!(again["moved"], false, "{second}");
+        assert_eq!(again["before"], true, "{second}");
         assert_eq!(again["key"], first["key"], "{second}");
     }
     assert_eq!(

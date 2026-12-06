@@ -862,12 +862,14 @@ impl Engine {
                             key: key.clone(),
                             at: now,
                             moved: true,
+                            before: false,
                         });
                     }
                     Ok(Confirmed::AlreadyConfirmed(standing)) => confirmed.push(KeyConfirmed {
                         key: key.clone(),
                         at: seconds(standing.at.as_str()).unwrap_or_default(),
                         moved: false,
+                        before: true,
                     }),
                     Err(refusal) => {
                         refused = Some(format!(
@@ -1493,6 +1495,7 @@ mod tests {
                     key: "fix--one/0a1b2c3d/5".into(),
                     at: host.now(),
                     moved: true,
+                    before: false,
                 }],
                 position: Some(fifth.clone()),
             }
@@ -1507,6 +1510,7 @@ mod tests {
                     key: "fix--one/0a1b2c3d/3".into(),
                     at: host.now(),
                     moved: false,
+                    before: true,
                 }],
                 position: Some(fifth.clone()),
             }
