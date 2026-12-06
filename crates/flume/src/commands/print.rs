@@ -96,6 +96,7 @@ pub fn person(answer: &Answer) -> String {
             recipient,
             end,
             delivered,
+            left_owed,
         } => lines.push(match end {
             None => format!("still waiting on {place} as {recipient}"),
             Some(end) => {
@@ -105,6 +106,11 @@ pub fn person(answer: &Answer) -> String {
                     .any(|confirmed| confirmed.recipient == *recipient);
                 let how = match (*delivered, confirmed) {
                     (true, true) => "handed over and confirmed by this wait".to_string(),
+                    (true, false) if !left_owed.is_empty() => format!(
+                        "handed over by this wait and left owed, since a delivery owed to \
+                         {recipient} before it was not given; pending until {recipient} confirms it{}",
+                        confirm_words(end, recipient)
+                    ),
                     (true, false) => format!(
                         "handed over by this wait; pending until {recipient} confirms it{}",
                         confirm_words(end, recipient)
@@ -122,6 +128,7 @@ pub fn person(answer: &Answer) -> String {
             ends,
             waiting,
             messages,
+            left_owed,
         } => {
             if ends.is_empty() && messages.is_empty() {
                 lines.push(format!("nothing pending for {recipient}"));
@@ -161,6 +168,13 @@ pub fn person(answer: &Answer) -> String {
                 for line in message.words.lines() {
                     lines.push(format!("  {line}"));
                 }
+            }
+            if !left_owed.is_empty() {
+                lines.push(format!(
+                    "left owed to {recipient}, each past a delivery owed to it that this inbox \
+                     did not give: {}",
+                    left_owed.join(", ")
+                ));
             }
             for place in waiting {
                 lines.extend(waiting_place_lines(recipient, place));
@@ -3714,6 +3728,7 @@ mod tests {
             }],
             waiting: vec![],
             messages: vec![],
+            left_owed: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -3726,6 +3741,7 @@ mod tests {
             recipient: "east/ops".into(),
             end: Some(end),
             delivered: true,
+            left_owed: vec![],
         };
         assert_eq!(
             person(&wait),
@@ -4986,6 +5002,7 @@ mod tests {
             }],
             waiting: vec![],
             messages: vec![],
+            left_owed: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -5211,6 +5228,7 @@ mod tests {
             }],
             waiting: vec![],
             messages: vec![],
+            left_owed: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -5258,6 +5276,7 @@ mod tests {
                 }),
             }],
             messages: vec![],
+            left_owed: vec![],
         };
         assert_eq!(
             person(&inbox),

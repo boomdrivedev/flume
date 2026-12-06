@@ -100,6 +100,7 @@ impl Engine {
                         recipient: recipient.into(),
                         end: None,
                         delivered: false,
+                        left_owed: vec![],
                     }
                 }
                 Some(deadline) => WAIT_POLL.min(deadline - now),
@@ -154,11 +155,26 @@ impl Engine {
                 owing = self.owing();
             }
         }
+        let status = EndStatus::of(end, &held.place, &owing);
+        let left_owed = match &status.delivery {
+            Some(key)
+                if confirms
+                    && delivered
+                    && !status
+                        .confirmed
+                        .iter()
+                        .any(|confirmed| confirmed.recipient == recipient) =>
+            {
+                vec![key.clone()]
+            }
+            _ => vec![],
+        };
         Ok(Some(Answer::Waited {
             place: place.clone(),
             recipient: recipient.into(),
-            end: Some(EndStatus::of(end, &held.place, &owing)),
+            end: Some(status),
             delivered,
+            left_owed,
         }))
     }
 
@@ -324,11 +340,30 @@ impl Engine {
                 delivery, expired, recipient, &owing,
             ));
         }
+        let mut left_owed: Vec<(u64, String)> = vec![];
+        if confirms {
+            let number = |key: &str| {
+                owing
+                    .deliveries
+                    .get(key)
+                    .map_or(0, |delivery| delivery.number)
+            };
+            for collected in ends.iter().filter(|collected| !collected.confirmed) {
+                if let Some(key) = &collected.end.delivery {
+                    left_owed.push((number(key), key.clone()));
+                }
+            }
+            for message in messages.iter().filter(|message| !message.confirmed) {
+                left_owed.push((number(&message.key), message.key.clone()));
+            }
+            left_owed.sort();
+        }
         Answer::Inbox {
             recipient: recipient.into(),
             ends,
             waiting,
             messages,
+            left_owed: left_owed.into_iter().map(|(_, key)| key).collect(),
         }
     }
 }
@@ -359,6 +394,7 @@ pub fn session_words(answer: &Answer) -> Option<String> {
         ends,
         waiting,
         messages,
+        ..
     } = answer
     else {
         return None;

@@ -179,14 +179,29 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: collected_after_a_restart,
         },
         Scenario {
-            name: "end delivery: an inbox with --confirm gives every end pending for its recipient, each confirmed by this call, and the next inbox gives nothing",
+            name: "end delivery: an inbox with --confirm gives every end owed to its recipient, moving its position to the later one's number, and the next inbox gives nothing",
             cites: &["43", "57"],
             run: collected_and_confirmed,
         },
         Scenario {
-            name: "end delivery: of two fixes launched for ops and boomdrive, which no pane holds, landed and tidied, boomdrive's inbox naming the first collects its ends alone, the second's ends and document staying until an inbox names it by its document",
+            name: "end delivery: of two fixes launched for ops and boomdrive, which no pane holds, landed and tidied, the first's ends recorded before the second's, boomdrive's inbox with --confirm naming the first collects its ends alone and moves boomdrive's position to its landing's number, the second's ends and document staying until an inbox names it by its document",
             cites: &["43", "62"],
             run: an_inbox_naming_a_place,
+        },
+        Scenario {
+            name: "end delivery: boomdrive's inbox with --confirm naming fix A, A's code end, then fix B's, then A's landing owed to it, gives A's code end and landing, moves its position to A's code end alone, names A's landing left owed, and B's code end stays owed",
+            cites: &["43"],
+            run: a_named_places_end_after_another_places,
+        },
+        Scenario {
+            name: "end delivery: an inbox with --confirm naming no place, a message and a later end owed to east/planner past its position and a delivery to another between them, gives both, names none left owed and moves the position to the end's number",
+            cites: &["43"],
+            run: every_owed_delivery_given,
+        },
+        Scenario {
+            name: "end delivery: a wait with --confirm on fix B's submission while fix A's code end is owed to ops and not given answers with B's landing, ops's position staying none and the landing named left owed",
+            cites: &["43"],
+            run: a_wait_behind_an_owed_end,
         },
         Scenario {
             name: "end delivery: an inbox naming a place under which no document stands is refused naming it, and marks nothing delivered",
@@ -1549,6 +1564,20 @@ fn collected_and_confirmed(_: &()) -> Outcome {
             status.ends
         );
     }
+    let later = world
+        .delivery_key("fix--two", "stage/code/1/delivered")
+        .ok_or("no delivery of fix--two's code")?;
+    let owing = world.owing();
+    ensure_eq!(
+        owing.position("ops").map(|position| position.key.clone()),
+        Some(later),
+        "ops's position, moved to the later end's number"
+    );
+    ensure!(
+        matches!(&answer, Answer::Inbox { ends, left_owed, .. }
+            if left_owed.is_empty() && ends.iter().all(|collected| collected.confirmed)),
+        "each end confirmed by this call: {answer:?}"
+    );
     ensure!(
         collected(&world.engine().inbox("ops", None, false))?.is_empty(),
         "a third inbox gave something"
@@ -2688,7 +2717,10 @@ fn an_inbox_naming_a_place(_: &()) -> Outcome {
         ],
         "what boomdrive's inbox naming fix--one collected"
     );
-    let Answer::Inbox { ends, .. } = &answer else {
+    let Answer::Inbox {
+        ends, left_owed, ..
+    } = &answer
+    else {
         return Err(format!("the inbox answered {answer:?}"));
     };
     ensure!(
@@ -2697,6 +2729,18 @@ fn an_inbox_naming_a_place(_: &()) -> Outcome {
         }),
         "the landing's deliveries: {:?}",
         ends[0].end.end.deliveries
+    );
+    ensure!(left_owed.is_empty(), "left owed: {left_owed:?}");
+    let landing = world
+        .delivery_key("fix--one", "submission/1/landed")
+        .ok_or("no delivery of fix--one's landing")?;
+    ensure_eq!(
+        world
+            .owing()
+            .position("boomdrive")
+            .map(|position| position.key.clone()),
+        Some(landing),
+        "boomdrive's position, moved to the first's landing"
     );
     world.engine().settle(None);
     let kept = tidied(&world);
@@ -2729,6 +2773,221 @@ fn an_inbox_naming_a_place(_: &()) -> Outcome {
     );
     world.engine().settle(None);
     ensure!(tidied(&world).is_empty(), "a document kept");
+    Ok(())
+}
+
+/// The number of the delivery under `key`, as the host's deliveries hold
+/// it.
+fn number_of(world: &World, key: &str) -> Result<u64, String> {
+    world
+        .owing()
+        .deliveries
+        .get(key)
+        .map(|delivery| delivery.number)
+        .ok_or(format!("no delivery under {key}"))
+}
+
+/// The end-delivery spec's "A named place's end after another place's":
+/// fix A's code end, fix B's code end and A's landing owed to
+/// `boomdrive`, whose position is none, in the order of their numbers;
+/// its inbox with `--confirm` naming A gives A's ends, moves its position
+/// to A's code end alone and names A's landing left owed, B's code end
+/// staying owed (43;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+fn a_named_places_end_after_another_places(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+    let a = fix_with(&world, "a", &["boomdrive"])?;
+    let b = fix_with(&world, "b", &["boomdrive"])?;
+    deliver_fix(&world, &a);
+    world.settle(&a);
+    deliver_fix(&world, &b);
+    world.settle(&b);
+    world.queue.decide(REPOSITORY, "fix/a", Plan::Land);
+    world.settle(&a);
+    let a_code = world
+        .delivery_key("fix--a", "stage/code/1/delivered")
+        .ok_or("no delivery of A's code")?;
+    let b_code = world
+        .delivery_key("fix--b", "stage/code/1/delivered")
+        .ok_or("no delivery of B's code")?;
+    let a_landing = world
+        .delivery_key("fix--a", "submission/1/landed")
+        .ok_or("no delivery of A's landing")?;
+    let numbers = (
+        number_of(&world, &a_code)?,
+        number_of(&world, &b_code)?,
+        number_of(&world, &a_landing)?,
+    );
+    ensure!(
+        numbers.0 < numbers.1 && numbers.1 < numbers.2,
+        "A's code, B's code and A's landing in that order: {numbers:?}"
+    );
+    ensure!(world.owing().position("boomdrive").is_none(), "a position");
+    let answer = world.engine().inbox("boomdrive", Some(&a), true);
+    let landed = world.git.branch_head(REPOSITORY, "main").ok_or("no main")?;
+    ensure_eq!(
+        collected(&answer)?,
+        vec![
+            "fix--a code delivered".to_string(),
+            format!("fix--a submission landed {landed}"),
+        ],
+        "what boomdrive's inbox naming A collected"
+    );
+    ensure!(
+        matches!(&answer, Answer::Inbox { left_owed, .. } if *left_owed == vec![a_landing.clone()]),
+        "A's landing named left owed: {answer:?}"
+    );
+    let owing = world.owing();
+    ensure_eq!(
+        owing.position("boomdrive").map(|position| position.number),
+        Some(numbers.0),
+        "boomdrive's position, at A's code end"
+    );
+    for key in [&b_code, &a_landing] {
+        ensure!(
+            owing.deliveries.get(key).is_some_and(|delivery| delivery
+                .owed
+                .iter()
+                .any(|owed| owed.recipient == "boomdrive")),
+            "{key} owed to boomdrive"
+        );
+    }
+    Ok(())
+}
+
+/// The end-delivery spec's "Every owed delivery given": a message and,
+/// after a delivery to another, an end owed to `east/planner`, whose
+/// position stands before both; its inbox with `--confirm` naming no
+/// place gives both, names none left owed, and its position stands at the
+/// end's number (43;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+fn every_owed_delivery_given(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_stream("east", Some(Stream::default()));
+    world.host.set_standing(
+        "east/planner",
+        Some(StandingAgent {
+            source: "acme".into(),
+            agent: "east-planner".into(),
+            session: Some("east".into()),
+            answers: None,
+            answerer: false,
+        }),
+    );
+    let message = |words: &str| match world.engine.message_address(
+        "east/planner",
+        words,
+        None,
+        &flume_core::Answering::default(),
+    ) {
+        Answer::Messaged { key, .. } => Ok(key),
+        other => Err(format!("the message answered {other:?}")),
+    };
+    let mut before = vec![];
+    for words in ["one", "two", "three"] {
+        before.push(message(words)?);
+    }
+    world
+        .engine()
+        .confirm("east/planner", std::slice::from_ref(&before[2]));
+    let fourth = message("four")?;
+    world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
+    let other = fix_with(&world, "other", &["boomdrive"])?;
+    deliver_fix(&world, &other);
+    world.settle(&other);
+    let theirs = fix_with(&world, "theirs", &["east/planner"])?;
+    deliver_fix(&world, &theirs);
+    world.settle(&theirs);
+    let end = world
+        .delivery_key("fix--theirs", "stage/code/1/delivered")
+        .ok_or("no delivery of the end")?;
+    let numbers = (number_of(&world, &fourth)?, number_of(&world, &end)?);
+    ensure_eq!(numbers, (4, 6), "the message's and the end's numbers");
+    ensure_eq!(
+        world
+            .owing()
+            .position("east/planner")
+            .map(|position| position.number),
+        Some(3),
+        "the position before"
+    );
+    let answer = world.engine().inbox("east/planner", None, true);
+    let Answer::Inbox {
+        ends,
+        messages,
+        left_owed,
+        ..
+    } = &answer
+    else {
+        return Err(format!("the inbox answered {answer:?}"));
+    };
+    ensure_eq!(
+        (
+            ends.iter()
+                .map(|collected| collected.end.delivery.clone())
+                .collect::<Vec<_>>(),
+            messages
+                .iter()
+                .map(|message| message.key.clone())
+                .collect::<Vec<_>>()
+        ),
+        (vec![Some(end)], vec![fourth]),
+        "what the inbox gave"
+    );
+    ensure!(left_owed.is_empty(), "left owed: {left_owed:?}");
+    ensure_eq!(
+        world
+            .owing()
+            .position("east/planner")
+            .map(|position| position.number),
+        Some(6),
+        "the position after"
+    );
+    Ok(())
+}
+
+/// The end-delivery spec's "A wait behind an owed end": fix A's code end
+/// owed to `ops` and not given, and `ops` waits on fix B's submission with
+/// `--confirm`; the wait answers with B's landing, `ops`'s position stays
+/// none, and the answer names the landing left owed (43;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+fn a_wait_behind_an_owed_end(_: &()) -> Outcome {
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold, Plan::Land]);
+    let a = fix_for_ops(&world, "a")?;
+    deliver_fix(&world, &a);
+    world.settle(&a);
+    let b = fix_for_ops(&world, "b")?;
+    deliver_fix(&world, &b);
+    world.settle(&b);
+    let a_code = world
+        .delivery_key("fix--a", "stage/code/1/delivered")
+        .ok_or("no delivery of A's code")?;
+    let landing = world
+        .delivery_key("fix--b", "submission/1/landed")
+        .ok_or("no delivery of B's landing")?;
+    ensure!(
+        number_of(&world, &a_code)? < number_of(&world, &landing)?,
+        "A's code end before B's landing"
+    );
+    let answer = world
+        .engine()
+        .wait(&b, &WaitFor::Submission, "ops", Some(10), true);
+    let (end, delivered) = waited(&answer)?.ok_or("still waiting")?;
+    ensure!(
+        delivered && end.delivery.as_deref() == Some(landing.as_str()),
+        "the wait's answer: {answer:?}"
+    );
+    ensure!(
+        matches!(&answer, Answer::Waited { left_owed, .. } if *left_owed == vec![landing.clone()]),
+        "the landing named left owed: {answer:?}"
+    );
+    ensure!(
+        world.owing().position("ops").is_none(),
+        "ops's position: {:?}",
+        world.owing().position("ops")
+    );
     Ok(())
 }
 

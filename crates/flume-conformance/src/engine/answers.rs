@@ -1129,6 +1129,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                 recipient: "operator".into(),
                 end: place_status().ends.pop(),
                 delivered: true,
+                left_owed: vec!["fix--one/0a1b2c3d/submission/2/landed".into()],
             },
         ),
         (
@@ -1186,6 +1187,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                     confirmed: true,
                     expired: false,
                 }],
+                left_owed: vec!["message/east/planner/1a2b3c4d".into()],
             },
         ),
         (
@@ -2773,6 +2775,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "waited.end.verdict.landed.place_removed",
             "waited.place",
             "waited.recipient",
+            "waited.left_owed",
         ],
     ),
     (
@@ -2842,6 +2845,7 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "inbox.messages[].from",
             "inbox.messages[].key",
             "inbox.messages[].words",
+            "inbox.left_owed",
         ],
     ),
     (

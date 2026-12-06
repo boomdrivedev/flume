@@ -65,6 +65,12 @@ pub enum Answer {
         end: Option<EndStatus>,
         /// This wait handed the end over; false for a read.
         delivered: bool,
+        /// Where the wait confirms on receipt, the end's delivery key
+        /// where it handed the end over and left it owed, since a delivery
+        /// owed to the recipient before it was not given; none otherwise
+        /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left_owed: Vec<String>,
     },
     /// Every end pending for the recipient, of every place on the host,
     /// tidied places kept for their ends among them, each handed to it by
@@ -81,6 +87,13 @@ pub enum Answer {
         /// place (43, 214).
         #[serde(default)]
         messages: Vec<CollectedMessage>,
+        /// Where the inbox confirms on receipt, the key of each delivery
+        /// it gave and left owed, in the order of their numbers: each past
+        /// a delivery owed to the recipient that it did not give; none
+        /// otherwise
+        /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left_owed: Vec<String>,
     },
     /// Each delivery key a recipient confirmed, with whether it moved the
     /// recipient's position and when, and the position after the call
