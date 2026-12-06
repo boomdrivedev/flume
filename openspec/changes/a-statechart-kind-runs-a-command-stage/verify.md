@@ -1,42 +1,22 @@
 # Verify: a-statechart-kind-runs-a-command-stage
 
 Verified on `change/a-statechart-kind-runs-a-command-stage` at
-`f1402ea`, cut from `bolt/a-kinds-stage-runs-one-command` (merge base
+`6d7197a`, cut from `bolt/a-kinds-stage-runs-one-command` (merge base
 `d389c44`), on 2026-12-05.
 
-**Outcome: the work falls short, and the change is not archived.** The
-whole checks pass, and so does OpenSpec. But two of the crates' tests
-fail when they run as the repository runs its suites, through sluice:
-
-1. `crates/flume-fakes/tests/fakes.rs:3466`
-   `the_fake_kinds_reads_a_held_statechart`. Commit `007e7cef1` changed
-   the fake kinds' refusal of unreadable templates' text to "the
-   templates' text could not be read: …" (`crates/flume-fakes/src/kinds.rs:426`).
-   The test still expects words holding `stage template`. It panics:
-   `the templates' text could not be read: line 1, column 13: unclosed
-   table, expected ']'`. The test fails the same way wherever it runs.
-2. `crates/flume/tests/commands.rs:2593`
-   `the_launcher_becomes_the_command_once_its_start_matches`. The test's
-   stand-in program finds its parent with `ps -o comm= -p "$PPID"`.
-   Sluice runs suites in a sandbox that refuses `/bin/ps`
-   (`sh: /bin/ps: Operation not permitted`, exit 126), so the file holds
-   nothing. The test panics with `the program's parent is no shell of
-   its script: ` (empty). The rest of the test, "A start that differs"
-   included, never runs under sluice. The same test passes when run
-   directly (`devenv shell -- cargo test -p flume --test commands
-   the_launcher_becomes_the_command_once_its_start_matches`: 1 passed),
-   so the behavior holds. The fault is the test's: it needs a tool the
-   suite's sandbox refuses.
-
-The code stage must fix both. Every other test, scenario and check
-below passes.
+**Outcome: the work holds, and the change is ready to archive.** The whole
+checks pass, OpenSpec validates the change with every task done, and
+each requirement and scenario of its specs is held by a test or an
+engine scenario that passes when run as the repository runs its
+suites, through sluice. The two tools tests of `terminal-profiles`
+belong to the `check-tools` layer and were not run here (below).
 
 ## The whole checks
 
 `devenv shell -- sluice exec bolt/a-kinds-stage-runs-one-command` ran
 the gate's checks, `#check-static`, for the projects that the branch's
 changes affect. Its outcome: **passed: 14 tasks**, exit 0. Sluice
-recorded the 14 results under their keys for `f1402ea`.
+recorded the 14 results under their keys for `6d7197a`.
 
 | task | outcome |
 |---|---|
@@ -52,7 +32,7 @@ recorded the 14 results under their keys for `f1402ea`.
 ## OpenSpec
 
 - `openspec instructions apply --change a-statechart-kind-runs-a-command-stage --json`:
-  `state` is `all_done`, progress 38 of 38, no task left undone.
+  `state` is `all_done`, progress 40 of 40, no task left undone.
 - `openspec validate a-statechart-kind-runs-a-command-stage --strict`:
   `Change 'a-statechart-kind-runs-a-command-stage' is valid`.
 
@@ -60,7 +40,11 @@ recorded the 14 results under their keys for `f1402ea`.
 
 The gate runs no test. To show that each scenario holds, the crates'
 tests ran through sluice beside the whole checks, as `CLAUDE.md` runs
-suites (`sluice exec bolt/a-kinds-stage-runs-one-command -- …`):
+suites (`sluice exec bolt/a-kinds-stage-runs-one-command -- …`). The
+first six runs were made at `f1402ea`. `6d7197a` holds that tree with
+two test files changed, `crates/flume/tests/commands.rs` and
+`crates/flume-fakes/tests/fakes.rs`, so the last run takes both of
+those targets whole at `6d7197a`:
 
 | run | outcome |
 |---|---|
@@ -69,8 +53,9 @@ suites (`sluice exec bolt/a-kinds-stage-runs-one-command -- …`):
 | `moon run events:test` | every binary passed (2, 11, 1, 14, 3) |
 | `moon run conformance:test` | every binary passed (10, 3, 2, 15, 1), the engine's scenarios among them |
 | `moon run conformance:coverage` | passed |
-| `cargo test -p flume -p flume-fakes --no-fail-fast` | **2 targets failed**: `-p flume --test commands` (23 passed, 1 failed) and `-p flume-fakes --test fakes` (77 passed, 1 failed). lib 481, main 2, `command_line` 22, `host` 33, `profiles` 237, `scratch` 2, `socket` 29, `telemetry` 6 passed |
 | `moon run site:build` | passed, 18 pages built |
+| `cargo test -p flume -p flume-fakes --no-fail-fast`, each target but `commands` and `fakes` | lib 481, main 2, `command_line` 22, `host` 33, `profiles` 237, `scratch` 2, `socket` 29, `telemetry` 6 passed |
+| `cargo test -p flume --test commands -p flume-fakes --test fakes --no-fail-fast`, at `6d7197a` | `commands` 24 passed, `fakes` 78 passed, 0 failed, exit 0; `the_launcher_becomes_the_command_once_its_start_matches` and `the_fake_kinds_reads_a_held_statechart` among them |
 
 The tools tests `a_command_runs_in_a_herdr_pane` and
 `a_command_runs_in_a_rex_block` belong to the `check-tools` layer, which
@@ -125,9 +110,9 @@ template: region `run`, initial `working`, `start_sessions` until
 | Both templates taken | `engine/statecharts.rs`: "a kind running one state by the stage template and another by the command template refuses neither template" | yes |
 
 The fake kinds' own test of a held statechart,
-`the_fake_kinds_reads_a_held_statechart`, fails: its refusal words no
-longer match (failure 1 above). The fake reads both templates as the
-spec says. The test was not changed to match.
+`the_fake_kinds_reads_a_held_statechart`, passes: the fake reads both
+templates, and refuses a templates' text it cannot read in the words
+the weir profile gives.
 
 ### launching (ADDED)
 
@@ -143,8 +128,8 @@ spec says. The test was not changed to match.
 | scenario | held by | holds |
 |---|---|---|
 | A parameters file kept whole | `a_launch_keeps_its_params_file_whole` | yes |
-| The launcher becomes the command | `the_launcher_becomes_the_command_once_its_start_matches` | **not shown under sluice**: fails at its `ps` step (failure 2 above). Passes run directly |
-| A start that differs | the same test, second half | **not shown under sluice**: never reached. Passes run directly |
+| The launcher becomes the command | `the_launcher_becomes_the_command_once_its_start_matches`, which reads the program's parent from the process table through `flume::host::process::executable` | yes |
+| A start that differs | the same test, second half | yes |
 | An exit recorded | `an_exit_is_recorded_and_the_place_settled` | yes |
 | A commit | `a_commit_ask_commits_through_the_open_store` | yes |
 | A commit the store refuses | `a_refused_commit_ask_commits_nothing` | yes |
