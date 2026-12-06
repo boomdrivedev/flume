@@ -1542,6 +1542,54 @@ mod tests {
     }
 
     #[test]
+    fn a_confirm_on_receipt_never_passes_a_delivery_it_did_not_give() {
+        // design.md, "A call that confirms on receipt confirms the run it
+        // gave": over every feed of up to 8 deliveries past one
+        // recipient's position, each not owed to it, owed and not given,
+        // or owed and given by a call, no delivery owed and not given lies
+        // at or before the number confirmed, and every given delivery
+        // before the first not given lies at or before it
+        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        let mut feeds = 0;
+        for length in 0..=8u32 {
+            for mut feed in 0..3u32.pow(length) {
+                let (mut owed, mut given) = (vec![], vec![]);
+                for number in 1..=u64::from(length) {
+                    match feed % 3 {
+                        1 => owed.push(number),
+                        2 => {
+                            owed.push(number);
+                            given.push(number);
+                        }
+                        _ => {}
+                    }
+                    feed /= 3;
+                }
+                let confirmed = confirmed_on_receipt(&owed, &given);
+                let first_not_given = owed.iter().find(|number| !given.contains(number));
+                for number in owed.iter().filter(|number| !given.contains(number)) {
+                    assert!(
+                        confirmed.is_none_or(|confirmed| *number > confirmed),
+                        "owed {owed:?}, given {given:?}: {number} passed by {confirmed:?}"
+                    );
+                }
+                for number in given
+                    .iter()
+                    .filter(|number| first_not_given.is_none_or(|first| *number < first))
+                {
+                    assert!(
+                        confirmed.is_some_and(|confirmed| *number <= confirmed),
+                        "owed {owed:?}, given {given:?}: {number} left past {confirmed:?}"
+                    );
+                }
+                assert!(confirmed.is_none_or(|confirmed| given.contains(&confirmed)));
+                feeds += 1;
+            }
+        }
+        assert_eq!(feeds, (0..=8).map(|length| 3u32.pow(length)).sum::<u32>());
+    }
+
+    #[test]
     fn a_hosts_second_is_written_in_utc_and_read_back() {
         assert_eq!(time(1_794_150_120), "2026-11-08T15:02:00Z");
         assert_eq!(seconds("2026-11-08T15:02:00Z"), Some(1_794_150_120));
