@@ -1,8 +1,9 @@
-//! The profiles of Part C built into the binary, one module each, bound
-//! by the repository's binding and the host's (105, core.3). Each seam
-//! has one marker below which a profile unit appends its module line;
-//! the lists are append-only, so the units that write the profiles stay
-//! apart (design 13).
+//! The profiles built into the binary, one module for each. The
+//! repository's binding and the host's configuration bind them
+//! (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed). Each
+//! seam has one marker line. A profile unit adds its module line below
+//! that marker. The lists only grow, so the units that write the profiles
+//! stay apart.
 
 use crate::host::config::{self, HostConfig};
 use crate::host::history::GitHistory;
@@ -69,16 +70,19 @@ pub mod window {
     pub mod terminal;
 }
 
-/// The program an agent runs where no layer of its settings names one:
-/// Claude Code (32, C.4; design 16).
+/// The program that an agent runs where no layer of its settings names
+/// one. The program is Claude Code
+/// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 pub const DEFAULT_PROGRAM: &str = "claude";
 
-/// The send-backs a kind allows where it sets none (23, 112; design 16).
+/// How many times a kind sends a place back where the kind sets no number
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
 pub const SEND_BACKS: u32 = 3;
 
-/// What the engine is built with where the statement leaves the value
-/// to flume: Claude Code with no model, instructions or environment, and
-/// three send-backs (32, 23; design 16).
+/// The values that the engine is built with where the rules leave the
+/// value to flume. The engine gets Claude Code with no model, instructions
+/// or environment, and three send-backs
+/// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 pub fn defaults() -> Defaults {
     Defaults {
         settings: Settings {
@@ -89,26 +93,36 @@ pub fn defaults() -> Defaults {
     }
 }
 
-/// The resolver from a binding's profile names to the profiles built in
-/// (105, core.3): the kinds through weir's format, the place through
-/// plain `git worktree` bound with the merge queue's data, the change
-/// through OpenSpec, the merge queue through sluice, the agent by its
-/// program, and the terminal and the window by their names. A name it
-/// does not hold resolves to nothing, so the core refuses naming it.
+/// The resolver from the profile names of a binding to the profiles built
+/// in (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed). It
+/// resolves each seam so:
+///
+/// - the kinds through weir's format
+/// - the place through plain `git worktree`, bound with the merge queue's
+///   data
+/// - the change through OpenSpec
+/// - the merge queue through sluice
+/// - the agent by its program
+/// - the terminal and the window by their names
+///
+/// A name that the resolver does not hold resolves to nothing, and the
+/// core refuses that name.
 #[derive(Clone, Debug, Default)]
 pub struct BuiltIn {
-    /// The login environment the place's steps run in, the host user's
-    /// where none is given.
+    /// The login environment that the steps of a place run in. Where none
+    /// is given, the steps run in the host user's own.
     login: Option<Vec<(String, String)>>,
-    /// The terminal profiles built for this command, shared by its
-    /// clones.
+    /// The terminal profiles built for this command. The clones of the
+    /// resolver share them.
     terminals: Arc<Terminals>,
 }
 
-/// The terminal profiles a command built, by name, each at most once, so
-/// the host's own is the very one the core is built with; and flume's
-/// state directory their records go under, none until the core is built
-/// over the resolver (105, 190; design 2).
+/// The terminal profiles that a command built, by name. The command builds
+/// each profile at most once, so the host's own terminal is the same one
+/// that the core is built with. The struct also holds flume's state
+/// directory, where the terminals keep their records. The directory is
+/// unset until the core is built over the resolver
+/// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 #[derive(Default)]
 struct Terminals {
     state: OnceLock<PathBuf>,
@@ -126,13 +140,14 @@ impl fmt::Debug for Terminals {
 }
 
 impl BuiltIn {
-    /// The profiles built in, a place's steps run in the host user's
+    /// The profiles built in. The steps of a place run in the host user's
     /// login environment.
     pub fn new() -> BuiltIn {
         BuiltIn::default()
     }
 
-    /// The profiles built in, a place's steps run in exactly `variables`.
+    /// The profiles built in. The steps of a place run in exactly
+    /// `variables`.
     pub fn with_login(variables: &[(&str, &str)]) -> BuiltIn {
         BuiltIn {
             login: Some(
@@ -145,19 +160,22 @@ impl BuiltIn {
         }
     }
 
-    /// The same profiles, their terminals' records under flume's state
-    /// directory `state`, as the core built over them keeps them, so a
-    /// resolver that wraps them gives terminals by name before
-    /// [`core_with`] builds the core over it (105, 190).
+    /// The same profiles, with the terminals' records under flume's state
+    /// directory `state`, where the core built over them keeps them. So a
+    /// resolver that wraps these profiles gives terminals by name before
+    /// [`core_with`] builds the core over it
+    /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     pub fn over(self, state: &Path) -> BuiltIn {
         let _ = self.terminals.state.set(state.to_path_buf());
         self
     }
 
-    /// The terminal profile `name` names, the printed command where none,
-    /// its records under flume's state directory `state`: the one built
-    /// before for this command, else built now and kept; or the refusal
-    /// naming the profiles there are (105, 190).
+    /// The terminal profile that `name` names, or the printed command where
+    /// `name` is none. The profile keeps its records under flume's state
+    /// directory `state`. The call gives the profile built before for this
+    /// command, or builds one now and keeps it. Where no profile has the
+    /// name, the call gives a refusal that names the profiles there are
+    /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
     fn terminal_named(
         &self,
         name: Option<&str>,
@@ -177,8 +195,9 @@ impl BuiltIn {
         Ok(profile)
     }
 
-    /// The login environment's `$XDG_DATA_HOME`, or its
-    /// `$HOME/.local/share`, where the resolver was given one.
+    /// The `$XDG_DATA_HOME` of the login environment, else its
+    /// `$HOME/.local/share`. None where the resolver was given no login
+    /// environment.
     fn login_data(&self) -> Option<PathBuf> {
         let variables = self.login.as_ref()?;
         let given = |name: &str| {
@@ -230,13 +249,14 @@ impl Resolver for BuiltIn {
         }
     }
 
-    /// Claude Code's profile for the program [`DEFAULT_PROGRAM`] names,
-    /// by that name or by a path to it, with flume's plugin; any other
-    /// program resolves to nothing, and a launch naming it is refused
-    /// (32, 105, C.4).
+    /// Claude Code's profile, with flume's plugin, for the program that
+    /// [`DEFAULT_PROGRAM`] names. The program matches by that name or by a
+    /// path to it. Any other program resolves to nothing, and flume refuses
+    /// a launch that names it
+    /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
     /// The plugin is written under the login environment's
-    /// `$XDG_DATA_HOME`, or its `$HOME/.local/share`, where the resolver
-    /// was given one.
+    /// `$XDG_DATA_HOME`, else its `$HOME/.local/share`, where the resolver
+    /// was given a login environment.
     fn agent(&self, program: &str) -> Option<Arc<dyn Agent>> {
         let name = Path::new(program).file_name()?.to_str()?;
         if name != agent::claude::NAME {
@@ -255,9 +275,11 @@ impl Resolver for BuiltIn {
     }
 
     /// The terminal profile named `profile`, built at most once for the
-    /// command, the host's own the very one the core is built with; none
-    /// for a name it does not hold, or before the core is built over it,
-    /// with no state directory for the records (105, 190).
+    /// command. The host's own terminal is the same one that the core is
+    /// built with. None for a name that the resolver does not hold. None
+    /// also before the core is built over the resolver, while no state
+    /// directory holds the records
+    /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     fn terminal(&self, profile: &str) -> Option<Arc<dyn Terminal>> {
         if !terminal_profiles().iter().any(|name| name == profile) {
             return None;
@@ -270,9 +292,10 @@ impl Resolver for BuiltIn {
         terminal_profiles()
     }
 
-    /// The window profile named `profile`, Ghostty's started in the login
-    /// environment the resolver was given where it was given one; none
-    /// for a name it does not hold (105, 188).
+    /// The window profile named `profile`, or none for a name that the
+    /// resolver does not hold. Ghostty's profile starts in the login
+    /// environment that the resolver was given, where it was given one
+    /// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
     fn window(&self, profile: &str) -> Option<Arc<dyn Window>> {
         window(profile, self.login.as_deref())
     }
@@ -282,15 +305,25 @@ impl Resolver for BuiltIn {
     }
 }
 
-/// The place profile over plain `git worktree` for one repository, bound
-/// with the data its merge queue profile declares for the place's base
-/// at each call (design 9, 13): the readiness, asked at the revision the
-/// place's launch read, which a ready is given, so a retry readies as the
-/// launch did; the teardown; and where the base lives; none of it where
-/// no merge queue is bound (12, 20, C.1). The resolver hands the one
-/// profile's data to the other, and neither calls the other (core.2). flume's own data directory, where every place goes
-/// (record 0027), is the login environment's where the resolver was
-/// given one, as the plugin's is.
+/// The place profile over plain `git worktree` for one repository. At each
+/// call, the profile is bound with the data that its merge queue profile
+/// declares for the place's base:
+///
+/// - the readiness, asked at the revision that the place's launch read
+/// - the teardown
+/// - where the base lives
+///
+/// A ready call is given the launch's revision, so a retry readies the
+/// place as the launch did. Where no merge queue is bound, the profile
+/// gets none of this data
+/// (a-place-is-made-ready-only-by-its-merge-queues-equipping). The
+/// resolver hands the data of one profile to the other, and neither
+/// profile calls the other
+/// (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
+/// flume's own data directory holds every place
+/// (a-place-is-a-git-worktree-under-flumes-own-data-directory). That
+/// directory is the login environment's where the resolver was given a
+/// login environment, as the plugin's is.
 struct BoundPlace {
     repository: String,
     merge_queue: Option<String>,
@@ -298,17 +331,22 @@ struct BoundPlace {
     own: Option<PathBuf>,
 }
 
-/// The step a place's data is named by where the merge queue's policy
-/// could not be read.
+/// The name of the step that fails where flume cannot read the merge
+/// queue's policy for a place's data.
 const POLICY_STEP: &str = "the merge queue's policy";
 
-/// What the merge queue named `merge_queue` declares for the places of
-/// `repository` on `base`, as the resolver binds the place profile with
-/// it: the readiness, the merge queue's equipping of the place asked at
-/// `revision`, the revision its launch read, where one is given, as one
-/// step with the merge queue profile's reading of what it printed (12,
-/// 20, 79); the teardown; and where the base lives; none of it where no
-/// merge queue is bound (11).
+/// What the merge queue `merge_queue` declares for the places of
+/// `repository` on `base`. The resolver binds the place profile with this
+/// data:
+///
+/// - the readiness: the merge queue equips the place at `revision`, the
+///   revision that the launch read, where one is given. Each equipping is
+///   one step, and the merge queue profile reads what the step printed.
+/// - the teardown
+/// - where the base lives
+///
+/// Where no merge queue is bound, the data is empty
+/// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
 pub fn place_data(
     repository: &str,
     merge_queue: Option<&str>,
@@ -340,8 +378,8 @@ pub fn place_data(
 }
 
 impl BoundPlace {
-    /// What the merge queue declares for the places on `base`, the
-    /// readiness asked at `revision` where one is given.
+    /// What the merge queue declares for the places on `base`. The
+    /// readiness is asked at `revision`, where one is given.
     fn data(&self, base: &str, revision: Option<&Revision>) -> Result<PlaceData, String> {
         place_data(
             &self.repository,
@@ -416,14 +454,16 @@ impl Place for BoundPlace {
     fn remove_branch(&self, repository: &str, branch: &str, base: &str) -> BranchRemoved {
         match self.data(base, None) {
             Ok(data) => self.bound(data).remove_branch(repository, branch, base),
-            // A base whose place cannot be read judges nothing: the branch
-            // is kept (67).
+            // Without the merge queue's data for the base, nothing judges
+            // the branch, so the branch stays
+            // (a-branch-goes-only-when-its-base-holds-each-change-of-it).
             Err(_) => BranchRemoved::Kept { commits: vec![] },
         }
     }
 
-    /// A standing role's checkouts take no readiness and no teardown, so
-    /// nothing of the merge queue's is read for them (193; core.47).
+    /// The checkouts of a standing role take no readiness and no teardown.
+    /// So the profile reads nothing of the merge queue's for them
+    /// (a-place-is-made-ready-only-by-its-merge-queues-equipping).
     fn make_checkouts(&self, location: &str, checkouts: &[Checkout]) -> MakeOutcome {
         self.bound(PlaceData::default())
             .make_checkouts(location, checkouts)
@@ -440,8 +480,10 @@ impl Place for BoundPlace {
     }
 }
 
-/// The terminal profiles built in, by the name `[host] terminal` gives
-/// them; the printed command where it names none (105, C.5).
+/// The names of the terminal profiles built in, as `[host] terminal`
+/// gives them. Where `[host] terminal` names none, the terminal is the
+/// printed command
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 pub fn terminal_profiles() -> Vec<String> {
     vec![
         terminal::printed::NAME.into(),
@@ -450,10 +492,11 @@ pub fn terminal_profiles() -> Vec<String> {
     ]
 }
 
-/// The terminal profile `name` binds for the host, its records under
-/// flume's state directory `state`, its panes given exactly `login` for
-/// the host user's login environment where it is given one, or the
-/// refusal naming the profiles there are (105, C.5).
+/// The terminal profile that `name` binds for the host, or a refusal that
+/// names the profiles there are. The profile keeps its records under
+/// flume's state directory `state`. Where `login` is given, the profile's
+/// panes get exactly `login` as the host user's login environment
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 pub fn terminal(
     name: Option<&str>,
     state: &Path,
@@ -488,8 +531,10 @@ pub fn terminal(
     }
 }
 
-/// The window profiles built in, by the name `terminal_app` gives them;
-/// the printed window where none names one (105, 188, C.8).
+/// The names of the window profiles built in, as `terminal_app` gives
+/// them. Where no `terminal_app` names one, the window is the printed
+/// window
+/// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
 pub fn window_profiles() -> Vec<String> {
     vec![
         window::ghostty::NAME.into(),
@@ -498,9 +543,10 @@ pub fn window_profiles() -> Vec<String> {
     ]
 }
 
-/// The window profile `name` names, for the host's own system, Ghostty's
-/// started in exactly `login` for the host user's login environment where
-/// it is given one; none for a name no profile holds (105, 188, C.8).
+/// The window profile that `name` names, for the host's own system, or
+/// none for a name that no profile holds. Where `login` is given, Ghostty
+/// starts in exactly `login` as the host user's login environment
+/// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
 pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn Window>> {
     match name {
         window::printed::NAME => Some(Arc::new(window::printed::PrintedWindow)),
@@ -522,14 +568,18 @@ pub fn window(name: &str, login: Option<&[(String, String)]>) -> Option<Arc<dyn 
     }
 }
 
-/// The core over the profiles built in, for one command on this host:
-/// flume's state in `$XDG_STATE_HOME/flume`, the host's configuration in
-/// `$XDG_CONFIG_HOME/flume/config.toml` and `config.local.toml` over it,
-/// and the recipient
-/// `$FLUME_RECIPIENT` names; a configuration that cannot be read is
-/// refused, naming its fault (C.7; design 16); its signals handed to the
-/// command's telemetry, which the managed layer's `[telemetry]` chose as
-/// the command's first engine was built (216).
+/// The core over the profiles built in, for one command on this host.
+///
+/// - flume's state is in `$XDG_STATE_HOME/flume`.
+/// - The host's configuration is `$XDG_CONFIG_HOME/flume/config.toml`,
+///   with `config.local.toml` read over it.
+/// - The recipient is the one that `$FLUME_RECIPIENT` names.
+///
+/// The call refuses a configuration that it cannot read, and names the
+/// fault (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+/// The core hands its signals to the command's telemetry. The managed
+/// layer's `[telemetry]` chose that telemetry when the command built its
+/// first engine (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 pub fn core() -> Result<Engine, String> {
     let config = HostConfig::of_host()?;
     let telemetry = crate::telemetry::held(config.telemetry.as_ref());
@@ -542,12 +592,15 @@ pub fn core() -> Result<Engine, String> {
     .with_telemetry(telemetry))
 }
 
-/// The core over `resolver`, the terminal `config` binds, built through
-/// `resolver` so the one it gives by that name is the core's own (190),
-/// the store in flume's state directory `state`, git's history, and the
-/// host with `config` and `recipient`, and the login environment
-/// `resolver` was given where it was given one, with flume's
-/// [`defaults`] (design 16).
+/// The core over `resolver`, with flume's [`defaults`]. The core gets:
+///
+/// - the terminal that `config` binds, built through `resolver`, so the
+///   terminal that `resolver` gives by that name is the core's own
+///   (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened)
+/// - the store in flume's state directory `state`
+/// - git's history
+/// - the host with `config` and `recipient`, and the login environment
+///   that `resolver` was given, where it was given one
 pub fn core_over(
     state: &Path,
     config: HostConfig,
@@ -568,12 +621,18 @@ pub fn core_over(
 }
 
 /// The core over any resolver, as [`core_over`] builds it over the
-/// profiles built in: the terminal `config` binds, the one `resolver`
-/// gives by that name where it gives one, so a start in the host's own
-/// terminal reaches the core's own (190), the store in `state`, git's
-/// history, and the host with `config`, `recipient` and exactly `login`
-/// for the host user's login environment where it is given one (design
-/// 16). A test binds a stand-in agent program through it.
+/// profiles built in. The core gets:
+///
+/// - the terminal that `config` binds: the one that `resolver` gives by
+///   that name, where it gives one, so a start in the host's own terminal
+///   reaches the core's own
+///   (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened)
+/// - the store in `state`
+/// - git's history
+/// - the host with `config` and `recipient`, and exactly `login` as the
+///   host user's login environment, where `login` is given
+///
+/// A test binds a stand-in agent program through this call.
 pub fn core_with(
     state: &Path,
     config: HostConfig,
@@ -607,9 +666,9 @@ fn core_built(
         resolver,
         terminal,
         Arc::new(store::state_dir::StateDir::at(state)),
-        // Every process reaches flume's store through flume host's socket;
-        // flume host gives its own cores its open store
-        // (reads-go-through-the-resident).
+        // Every process reaches flume's store through flume host's socket.
+        // flume host gives the cores of its own process the store that it
+        // holds open (reads-go-through-the-resident).
         Arc::new(crate::served::SocketDrives::new(crate::served::socket_of(
             state,
         ))),
@@ -619,9 +678,10 @@ fn core_built(
     ))
 }
 
-/// The words `flume hook` takes, one per hook of the agent program's
-/// plugin, the status line its module pins and the usage windows its
-/// module passes (184, 211, C.4; design 5).
+/// The words that `flume hook` takes. Each hook of the agent program's
+/// plugin has one word. The status line that the plugin's module pins has
+/// one, and so do the usage windows that the module passes
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 pub fn hook_events() -> Vec<&'static str> {
     agent::claude::hook::EVENTS
         .iter()
@@ -633,25 +693,29 @@ pub fn hook_events() -> Vec<&'static str> {
         .collect()
 }
 
-/// The subscription `flume host` holds to the merge queue's resident:
-/// sluice host's, the one merge queue whose resident serves one (record
-/// 0082; core.1).
+/// The subscription that `flume host` holds to the merge queue's resident.
+/// The subscription is to sluice host, since sluice is the one merge queue
+/// whose resident serves a subscription
+/// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription,
+/// code-outside-a-profile-names-no-tool).
 pub fn merge_queue_subscription() -> merge_queue::sluice::subscription::Subscription {
     merge_queue::sluice::subscription::Subscription::of_host()
 }
 
-/// The folder in flume's state folder that holds flume's stores, one
-/// folder for each by its id, as weir-resident keeps a tool's stores,
-/// which the watch of flume's state folder passes over.
+/// The folder in flume's state folder that holds flume's stores, with one
+/// folder for each store by its id. weir-resident keeps a tool's stores
+/// there (a-tool-opens-its-store-for-a-drive-through-weir-resident). The
+/// watch of flume's state folder passes over this folder.
 pub const DRIVE_STORES: &str = weir_resident::store::STORES;
 
-/// flume's store of the drive `drive`, `flume_<drive>`, opened through
-/// weir-resident in flume's state folder `state` on the current runtime
-/// with `attached`, the `host.toml` that attaches the drive and the source
-/// of its sync tokens, or none, its end on the tracker of `tasks` under a
-/// child of their token: LiveStore's, the drive store seam's one profile;
-/// or why it cannot be opened, naming the folder. weir-resident gives the
-/// store its backend from `attached`, and the profile chooses none
+/// Opens flume's store of the drive `drive`, `flume_<drive>`, through
+/// weir-resident in flume's state folder `state`, on the current runtime.
+/// The store is LiveStore's, the one profile of the drive store seam.
+/// `attached` is the `host.toml` that attaches the drive, with the source
+/// of its sync tokens, or none. The store's task runs on the tracker of
+/// `tasks` and ends under a child of their token. Where the store cannot be
+/// opened, the call gives why and names the folder. weir-resident gives
+/// the store its backend from `attached`, and the profile chooses none
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed,
 /// a-tool-opens-its-store-for-a-drive-through-weir-resident,
 /// a-store-syncs-with-its-object-while-host-toml-names-its-drive).
@@ -677,30 +741,30 @@ pub async fn drive_store(
     ))
 }
 
-/// flume's store of a drive as the drive store's profile opens it, which
-/// gives the wait on its moves with no answer
+/// flume's store of a drive, as the drive store's profile opens it. This
+/// type gives the wait on the store's moves with no answer
 /// (code-outside-a-profile-names-no-tool).
 pub type OpenDrive = drive::livestore::LiveStoreDrive;
 
 /// weir-resident's wait on the moves with no answer in flume's store, as
-/// the drive store's profile gives it, `LiveStoreDrive::follow_moves`, so
-/// that flume host's lead names no item of LiveStore
+/// the drive store's profile gives it from `LiveStoreDrive::follow_moves`.
+/// So flume host's lead names no item of LiveStore
 /// (code-outside-a-profile-names-no-tool,
 /// a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
 pub use drive::livestore::MovesWait;
 
-/// Whether the hook for `event` reads its input on standard input: every
-/// hook of the agent program's does, and the usage windows' report, and
-/// the status line reads none (211; design 5).
+/// Whether the hook for `event` reads its input on standard input. Every
+/// hook of the agent program reads its input, and so does the report of
+/// the usage windows. The status line and the deliver word read none.
 pub fn hook_reads_input(event: &str) -> bool {
     event != agent::claude::status_line::EVENT && event != agent::claude::hook::DELIVER
 }
 
 /// What the agent program's hook for `event` answers to `input`, in the
-/// agent this process's environment names, the core built by `build`
-/// where the hook needs it: outside an agent flume started, nothing but
-/// SessionStart's, what waits on the session the terminal names (43, C.4;
-/// design 14).
+/// agent that this process's environment names. The hook builds the core
+/// with `build` where it needs one. Outside an agent that flume started,
+/// only SessionStart's hook answers, with what waits on the session that
+/// the terminal names.
 pub fn hook(event: &str, input: &str, build: &dyn Fn() -> Result<Engine, String>) -> String {
     agent::claude::hook::hook(
         event,
@@ -710,10 +774,12 @@ pub fn hook(event: &str, input: &str, build: &dyn Fn() -> Result<Engine, String>
     )
 }
 
-/// The started ack of the agent this process's environment names: its
-/// session, transcript, source and plugin version, with the transcript's
-/// length the ack measures, taken only where the start's record matches
-/// it, the session among it where the start resumes one (135, 161, 179).
+/// The started ack of the agent that this process's environment names.
+/// The ack carries the agent's session, transcript, source and plugin
+/// version, and measures the transcript's length. flume takes the ack only
+/// where the start's record matches it. Where the start resumes a session,
+/// the match includes that session
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 pub fn ack_started(
     session: &str,
     transcript: &str,
@@ -734,10 +800,13 @@ pub fn ack_started(
     )
 }
 
-/// The received ack of the agent this process's environment names: the
-/// submitted prompt's digest, not taken at the start's first prompt where
-/// the mode the session runs in, as its program names it, is not the one
-/// its start recorded (89, 161, 162).
+/// The received ack of the agent that this process's environment names,
+/// with the digest of the submitted prompt
+/// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+/// At the start's first prompt, flume refuses the ack where the session's
+/// mode, in its program's word, differs from the start's recorded mode
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word,
+/// an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 pub fn ack_received(
     digest: &str,
     mode: Option<&str>,

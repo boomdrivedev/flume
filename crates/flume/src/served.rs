@@ -1,69 +1,90 @@
-//! flume host's socket (flume-host-serves-status-and-its-subscription-on-
-//! its-socket; residents-speak-json-lines-over-a-unix-socket): status, and
-//! a subscription to status, served by the host's resident, and the client
-//! every other surface asks it through.
+//! flume host's socket. flume host's resident serves status, and a
+//! subscription to status, on the socket. Every other surface asks flume
+//! host through the client here
+//! (flume-host-serves-status-and-its-subscription-on-its-socket,
+//! residents-speak-json-lines-over-a-unix-socket).
 //!
-//! The socket is `host-<key>.sock` in the user's own directory, `/tmp`
-//! resolved and `flume-<uid>`, or `$FLUME_USER_SCRATCH` where set, the
-//! key the first 10 hex digits of the SHA-1 of flume's resolved state
-//! folder, as the merge queue's resident names its own. Each line is one
-//! JSON object.
-//! The client says `{"hello":"<client>/<version>"}`; flume host answers
-//! `{"version", "protocol", "pid", "since"}`. The client then asks one
-//! thing: `{"ask":"status"}`, answered by one `{"document": <answer>}`
-//! line, the answer as `flume --json status` prints it, after which flume
-//! host closes the connection; or `{"ask":"subscribe"}`, answered by a
-//! `document` line at once and another each time the answer differs from
-//! the last one sent, until the client closes it. flume host answers each
-//! from the status it keeps ([`Kept`]): it reads a status again only after
-//! a change, and the asks of one status at once share one read. Each ask
-//! may name a
-//! `place`, by its location, and ask each place's `line`; and, asking no
-//! line, may name `repositories` by their folders, each read beside the
-//! places under the answer's `repositories`. Or the client asks
-//! `{"ask":"settle","place":<location>}`, with `"on_quiet":true` where the
-//! agent's own quiet asks it, answered by one `{"taken":true}` line, after
-//! which flume host closes the connection and settles the place itself:
-//! a settle a hook asks for is a request to flume host, so a terminal
-//! that closes the agent's pane ends only the client (121;
-//! nothing-detached; one-resident-per-tool). A line flume
-//! host cannot read gets `{"error": <words>}`, and the connection closes.
-//! Or the client asks `{"ask":"read"}`, which reads flume's stores: flume
-//! host brings each store into line, answers one
-//! `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...]}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...]}}`
-//! line, each open store in order of its drive's id and each store that
-//! is not open with why, and closes the connection; or
-//! `{"ask":"place","drive":<id>,"place":<id>}`, answered with that place's
-//! facts alone from the store of that drive, `{"place": <facts>}`, or
-//! `{"place": null}` where the store does not hold it, and
-//! `{"ask":"places","drive":<id>}`, answered with every place of that
-//! drive's store, `{"places": [...]}`, each read from the open store with
-//! no run of the lead (each-tool-keeps-its-own-store-for-each-drive,
-//! reads-go-through-the-resident). Or the client asks
-//! `{"ask":"commit","drive":<id>,"events":[...]}`, each event written whole
-//! as `{"name": "v<N>.<Name>", "args": {...}}`, an event of any version that
-//! flume's store's schema holds, version 2's `StageEnded` among them: flume
-//! host commits them
-//! through that drive's store in one batch and answers
-//! `{"committed": <n>}`, how many the store took, or `{"error": <words>}`
-//! where the store refuses them or is not open
-//! (each-command-of-flume-asks-flume-host). A `place`, a `places` and a
-//! `commit` ask each require their drive, and a line that names none is
-//! not read; where its store is not open, flume host opens it where an
-//! attachment of the host names the drive, and answers an `error` naming
-//! the drive otherwise. Or the client asks
-//! `{"ask":"drives"}`, answered by `{"drives": [<id>, ...]}`, each drive
-//! whose store is open, in order of its id. Or the client asks
-//! `{"ask":"repositories","drives":{<drive id>:[<owner>/<name>, ...]}}`,
-//! the repositories of each drive it links, whole, in place of every
-//! drive's that an ask gave before: flume host keeps them
-//! ([`crate::host::repositories`]), answers one `{"taken":true}` line, or
-//! one `{"error": <words>}` naming each drive and name that does not read,
-//! and closes the connection; its socket to the cloud of each account then
-//! sends each drive that the account's `host.toml` names its repositories
+//! The socket is `host-<key>.sock` in the user's own directory. That
+//! directory is `$FLUME_USER_SCRATCH` where it is set, else `flume-<uid>` in
+//! `/tmp` resolved. The key is the first 10 hex digits of the SHA-1 of
+//! flume's resolved state folder. The merge queue's resident names its own
+//! socket the same way. Each line is one JSON object.
+//!
+//! The client sends `{"hello":"<client>/<version>"}` first. flume host
+//! answers `{"version", "protocol", "pid", "since"}`. Then the client asks
+//! one thing. A line that flume host cannot read gets `{"error": <words>}`,
+//! and flume host closes the connection. Where a client closes the
+//! connection after its hello, it asked nothing. It reached flume host, and
+//! flume host says nothing of it.
+//!
+//! The client asks for status in one of two ways:
+//!
+//! - `{"ask":"status"}`: flume host answers one `{"document": <answer>}`
+//!   line, then closes the connection. The answer is what
+//!   `flume --json status` prints.
+//! - `{"ask":"subscribe"}`: flume host answers one `document` line at once.
+//!   It sends another line each time the answer differs from the last one
+//!   sent, until the client closes the connection.
+//!
+//! flume host answers both from the status it keeps ([`Kept`]). It reads a
+//! status again only after a change. The asks of one status at one time
+//! share one read. An ask can name one `place` by its location, and can ask
+//! for each place's `line`. An ask with no `line` can name `repositories` by
+//! their folders. flume host reads each repository beside the places, under
+//! the answer's `repositories`.
+//!
+//! `{"ask":"settle","place":<location>}` asks flume host to settle a place.
+//! The ask carries `"on_quiet":true` where the agent's own quiet asks for the
+//! settle. flume host answers one `{"taken":true}` line and closes the
+//! connection. Then flume host settles the place itself. So a settle that a
+//! hook asks for is a request to flume host. A terminal that closes the
+//! agent's pane ends only the client
+//! (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may, nothing-detached,
+//! one-resident-per-tool).
+//!
+//! These asks read and write flume's stores, one store for each drive
+//! (each-tool-keeps-its-own-store-for-each-drive,
+//! reads-go-through-the-resident):
+//!
+//! - `{"ask":"read"}`: flume host brings each store into line. Then it
+//!   answers one line and closes the connection:
+//!   `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...]}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...]}}`.
+//!   `stores` holds each open store, in order of its drive's id. `closed`
+//!   holds each store that is not open, with why.
+//! - `{"ask":"place","drive":<id>,"place":<id>}`: flume host answers
+//!   `{"place": <facts>}`, the facts of that one place from the store of that
+//!   drive. It answers `{"place": null}` where the store does not hold the
+//!   place.
+//! - `{"ask":"places","drive":<id>}`: flume host answers `{"places": [...]}`,
+//!   every place of that drive's store.
+//! - `{"ask":"commit","drive":<id>,"events":[...]}`: flume host commits the
+//!   events through that drive's store in one batch. Each event is written
+//!   whole as `{"name": "v<N>.<Name>", "args": {...}}`. An event can be of
+//!   any version that the schema of flume's store holds, version 2's
+//!   `StageEnded` among them. flume host answers `{"committed": <n>}`, the
+//!   number of events that the store took. It answers `{"error": <words>}`
+//!   where the store refuses them or is not open
+//!   (each-command-of-flume-asks-flume-host).
+//! - `{"ask":"drives"}`: flume host answers `{"drives": [<id>, ...]}`, each
+//!   drive whose store is open, in order of its id.
+//!
+//! flume host reads `place` and `places` from the open store, with no run of
+//! the lead. The lead is the task that brings flume's stores into line. A
+//! `place`, `places` or `commit` ask must name its drive, and flume host
+//! does not read a line that names none. Where the drive's store is not
+//! open, flume host opens it if flume host serves the drive. Otherwise it
+//! answers an `error` that names the drive
+//! (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
+//!
+//! `{"ask":"repositories","drives":{<drive id>:[<owner>/<name>, ...]}}`
+//! gives the repositories of each drive that the client links. The ask is
+//! whole: it replaces what an earlier ask gave, for every drive. flume host
+//! keeps the repositories ([`crate::host::repositories`]). It answers one
+//! `{"taken":true}` line, or one `{"error": <words>}` line that names each
+//! drive and name that does not read. Then it closes the connection. Next,
+//! flume host's socket to the cloud of each account sends each drive its
+//! repositories, for each drive that the account's `host.toml` names
 //! (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
-//! A client that closes after its hello asked nothing: it reached flume
-//! host, which says nothing of it.
 
 use crate::host::repositories::Repositories;
 use crate::resident::LeadAsk;
@@ -86,19 +107,20 @@ use tokio::time::{sleep, timeout, Instant};
 use tokio_util::sync::CancellationToken;
 use weir_resident::tasks::Tasks;
 
-/// The variable the tests and a host name the user's own directory in,
-/// which flume host's socket is in.
+/// The variable that names the user's own directory, where flume host's
+/// socket is. The tests and a host set it.
 pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 
-/// The version of the lines flume host speaks: 4 since the asks of flume's
-/// stores name their drive, `drives` gives each open store's, and a
-/// `read`'s document holds a list of stores. The `repositories` ask is one
-/// more, which changes no answer an older client reads, so the protocol
-/// stays 4 (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+/// The version of the lines that flume host speaks. In version 4, the asks
+/// of flume's stores name their drive. A `drives` ask gives each open
+/// store, and the document of a `read` holds a list of stores. The
+/// `repositories` ask came after version 4. That ask changes no answer
+/// that an older client reads, so the protocol stays at 4
+/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 pub const PROTOCOL: u32 = 4;
 
-/// How long either side waits for the other's hello or ask, and a client
-/// for its answer.
+/// How long each side waits for the other's hello or ask. A client also
+/// waits this long for its answer.
 pub const WITHIN: Duration = Duration::from_secs(60);
 
 /// What a client asks after its hello.
@@ -112,31 +134,32 @@ pub enum Ask {
     /// One `taken` line, then the connection closes and flume host
     /// settles the place.
     Settle(Settling),
-    /// flume's stores brought into line, their one document, then the
-    /// connection closes.
+    /// flume host brings flume's stores into line and answers their one
+    /// document. Then the connection closes.
     Read,
-    /// The facts of the place by its id in the store of the drive alone,
-    /// read with no run of the lead, then the connection closes.
+    /// The facts of one place, by its id, from the store of the drive alone.
+    /// flume host reads them with no run of the lead. Then the connection closes.
     Place { drive: String, place: String },
-    /// Every place of the store of the drive, read with no run of the
-    /// lead, then the connection closes.
+    /// Every place of the store of the drive, read with no run of the lead.
+    /// Then the connection closes.
     Places { drive: String },
-    /// The events committed through the store of the drive in one batch,
-    /// how many it took, then the connection closes.
+    /// flume host commits the events through the store of the drive in one
+    /// batch, and answers how many the store took. Then the connection closes.
     Commit { drive: String, events: Vec<Event> },
     /// Each drive whose store is open, then the connection closes.
     Drives,
-    /// The repositories of each drive a client links, by the drive's id,
-    /// whole in place of the earlier, kept; one `taken` line, then the
-    /// connection closes.
+    /// The repositories of each drive that a client links, by the drive's id.
+    /// flume host keeps them whole, in place of the earlier ones. It answers one
+    /// `taken` line, then the connection closes.
     Repositories {
         drives: BTreeMap<String, Vec<String>>,
     },
 }
 
-/// The place a client asks flume host to settle, by its location, and
-/// whether its agent's own quiet asks it, so flume host first reads the
-/// agent until it is quiet (121).
+/// The place that a client asks flume host to settle, by its location.
+/// `on_quiet` says whether the agent's own quiet asks for the settle. If it
+/// does, flume host first reads the agent until the agent is quiet
+/// (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settling {
     pub place: String,
@@ -144,17 +167,20 @@ pub struct Settling {
     pub on_quiet: bool,
 }
 
-/// How long flume host, or `flume settle --on-quiet`, reads a place's
-/// agent for until it is quiet, before a settle its quiet asks for (121;
-/// design 14).
+/// The longest time that flume host, or `flume settle --on-quiet`, reads a
+/// place's agent until the agent is quiet. The settle that the agent's
+/// quiet asks for comes after that read
+/// (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
 pub const ON_QUIET_WITHIN: Duration = Duration::from_secs(60);
 
 /// How often flume host reads the agent while it waits for its quiet.
 pub const QUIET_EVERY: Duration = Duration::from_secs(1);
 
-/// What status a client asks: one place's by its location, or every
-/// place's, each place's line alone where `line`; and each repository it
-/// names by its folder, read beside the places, which a line asks none of.
+/// The status that a client asks for. `place` names one place by its
+/// location, and none asks for every place. `line` asks for each place's
+/// line alone. `repositories` names repositories by their folders, and
+/// flume host reads each beside the places. An ask for lines names no
+/// repository.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Asked {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -165,8 +191,8 @@ pub struct Asked {
     pub repositories: Vec<String>,
 }
 
-/// The socket flume host answers on for the process whose environment
-/// `var` reads, or the words saying why there is none.
+/// The socket that flume host answers on, for the process whose environment
+/// `var` reads, or the words that say why there is none.
 pub fn socket_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, String> {
     let state = match var("XDG_STATE_HOME").filter(|dir| !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
@@ -178,8 +204,8 @@ pub fn socket_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, St
     socket_in(&state, &var)
 }
 
-/// The socket of the flume host whose state folder is `state`, in the
-/// user's own directory as `var` names it.
+/// The socket of the flume host whose state folder is `state`. The socket is
+/// in the user's own directory, as `var` names it.
 fn socket_in(state: &Path, var: &impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, String> {
     let state = state.canonicalize().map_err(|error| {
         format!(
@@ -195,8 +221,8 @@ pub fn socket() -> Result<PathBuf, String> {
     socket_from(|name| std::env::var_os(name))
 }
 
-/// The user's own directory: `$FLUME_USER_SCRATCH`, else `/tmp` resolved
-/// and `flume-<uid>`.
+/// The user's own directory: `$FLUME_USER_SCRATCH`, else `flume-<uid>` in
+/// `/tmp` resolved.
 fn user_dir(var: &impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, String> {
     match var(USER_SCRATCH).filter(|dir| !dir.is_empty()) {
         Some(dir) => Ok(PathBuf::from(dir)),
@@ -211,8 +237,9 @@ fn user_dir(var: &impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, String> 
     }
 }
 
-/// The key a folder names its socket by: the first 10 hex digits of the
-/// SHA-1 of its path's bytes, as the merge queue's resident keys its own.
+/// The key that names a folder's socket: the first 10 hex digits of the
+/// SHA-1 of the bytes of the folder's path. The merge queue's resident keys
+/// its own socket the same way.
 fn key(folder: &Path) -> String {
     use sha1::{Digest, Sha1};
     use std::os::unix::ffi::OsStrExt as _;
@@ -231,9 +258,9 @@ fn unanswered(socket: &Path, error: impl std::fmt::Display) -> String {
     )
 }
 
-/// Asks the flume host answering on `socket` for `asked`'s status: the
-/// answer's JSON as `flume --json status` prints it, or the words saying
-/// why none came. It builds no core and starts no process.
+/// Asks the flume host on `socket` for the status that `asked` names. It
+/// gives the answer's JSON as `flume --json status` prints it, or the words
+/// that say why no answer came. It builds no core and starts no process.
 pub fn status_at(socket: &Path, asked: &Asked) -> Result<String, String> {
     let answer = ask_at(socket, Some(&Ask::Status(asked.clone())))?;
     answer
@@ -242,9 +269,9 @@ pub fn status_at(socket: &Path, asked: &Asked) -> Result<String, String> {
         .ok_or_else(|| format!("flume host gave no document: {answer}"))
 }
 
-/// Asks the flume host answering on `socket` to read flume's stores: its
-/// document's JSON, each store's id, its drive and its places, or the
-/// words saying why none came. It builds no core and opens no store
+/// Asks the flume host on `socket` to read flume's stores. It gives the JSON
+/// of their document, with each store's id, drive and places, or the words
+/// that say why no document came. It builds no core and opens no store
 /// (reads-go-through-the-resident).
 pub fn store_at(socket: &Path) -> Result<String, String> {
     let answer = ask_at(socket, Some(&Ask::Read))?;
@@ -254,22 +281,22 @@ pub fn store_at(socket: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("flume host gave no document: {answer}"))
 }
 
-/// flume's store, from this host's flume host.
+/// flume's stores, as this host's flume host reads them.
 pub fn store() -> Result<String, String> {
     socket().and_then(|socket| store_at(&socket))
 }
 
-/// The socket of the flume host whose state folder is `state`, in the user's
-/// own directory as this process's environment names it.
+/// The socket of the flume host whose state folder is `state`. The socket is
+/// in the user's own directory, as this process's environment names it.
 pub fn socket_of(state: &Path) -> Result<PathBuf, String> {
     socket_in(state, &|name: &str| std::env::var_os(name))
 }
 
-/// The drive store seam over flume host's socket: every process of
-/// flume's but flume host reaches flume's store of a drive,
-/// `flume_<drive>`, through it, reading its places by a `read` ask of its
-/// `places`, one place by a `read` ask naming it, neither running the
-/// lead, and committing by a `commit` ask, each naming the drive
+/// The drive store seam over flume host's socket. Every process of flume's
+/// except flume host reaches flume's store of a drive, `flume_<drive>`,
+/// through it. A `places` ask reads every place of the store, and a `place`
+/// ask reads one place. Neither ask runs the lead. A `commit` ask commits
+/// events. Each ask names the drive
 /// (reads-go-through-the-resident, each-command-of-flume-asks-flume-host).
 pub struct SocketDrive {
     socket: Result<PathBuf, String>,
@@ -278,9 +305,9 @@ pub struct SocketDrive {
 }
 
 impl SocketDrive {
-    /// The store of the drive `drive` of the flume host answering on
-    /// `socket`, or the words saying why there is no socket, which each
-    /// read and commit answers.
+    /// The store of the drive `drive`, through the flume host on `socket`. Where
+    /// there is no socket, `socket` holds the words that say why, and each read
+    /// and commit answers with those words.
     pub fn new(socket: Result<PathBuf, String>, drive: &str) -> SocketDrive {
         SocketDrive {
             socket,
@@ -294,16 +321,17 @@ impl SocketDrive {
     }
 }
 
-/// The stores of the host's drives over flume host's socket, each a
-/// [`SocketDrive`] of its drive, and the drives whose stores flume host
-/// holds open by a `drives` ask (reads-go-through-the-resident).
+/// The stores of the host's drives over flume host's socket. Each store is a
+/// [`SocketDrive`] of its drive. A `drives` ask gives the drives whose stores
+/// flume host holds open (reads-go-through-the-resident).
 pub struct SocketDrives {
     socket: Result<PathBuf, String>,
 }
 
 impl SocketDrives {
-    /// The stores of the flume host answering on `socket`, or the words
-    /// saying why there is no socket, which each read and commit answers.
+    /// The stores of the flume host on `socket`. Where there is no socket,
+    /// `socket` holds the words that say why, and each read and commit answers
+    /// with those words.
     pub fn new(socket: Result<PathBuf, String>) -> SocketDrives {
         SocketDrives { socket }
     }
@@ -364,9 +392,9 @@ impl DriveStore for SocketDrive {
     }
 }
 
-/// Asks the flume host answering on `socket` to settle the place
-/// `settling` names; the words saying why it did not take the ask. It
-/// waits for no settle, builds no core and starts no process
+/// Asks the flume host on `socket` to settle the place that `settling`
+/// names. Where flume host does not take the ask, it gives the words that
+/// say why. It waits for no settle, builds no core and starts no process
 /// (nothing-detached).
 pub fn settle_at(socket: &Path, settling: &Settling) -> Result<(), String> {
     let answer = ask_at(socket, Some(&Ask::Settle(settling.clone())))?;
@@ -376,16 +404,16 @@ pub fn settle_at(socket: &Path, settling: &Settling) -> Result<(), String> {
     }
 }
 
-/// Asks this host's flume host to settle the place `settling` names; the
-/// words saying why it did not take the ask.
+/// Asks this host's flume host to settle the place that `settling` names.
+/// Where flume host does not take the ask, it gives the words that say why.
 pub fn settle(settling: &Settling) -> Result<(), String> {
     socket().and_then(|socket| settle_at(&socket, settling))
 }
 
-/// Reaches the flume host answering on `socket`: says the hello, reads
-/// its answer and closes, asking nothing; or is refused with the words
-/// [`status_at`] gives where nothing answers, naming the socket and the
-/// host's service manager. It builds no core and starts no process
+/// Reaches the flume host on `socket`. It sends the hello, reads the answer
+/// and closes the connection, and asks nothing. Where nothing answers, it
+/// refuses with the words that [`status_at`] gives, which name the socket
+/// and the host's service manager. It builds no core and starts no process
 /// (each-command-of-flume-asks-flume-host).
 pub fn reach_at(socket: &Path) -> Result<(), String> {
     ask_at(socket, None).map(drop)
@@ -396,9 +424,10 @@ pub fn reach() -> Result<(), String> {
     socket().and_then(|socket| reach_at(&socket))
 }
 
-/// Says the hello to the flume host answering on `socket`, asks `ask`
-/// where given, and gives the first line of its answer, or its hello
-/// where it asks nothing; the words saying why none came, or its refusal.
+/// Sends the hello to the flume host on `socket`, and asks `ask` where it is
+/// given. It gives the first line of the answer, or the hello where it asks
+/// nothing. Otherwise it gives the words that say why no answer came, or
+/// flume host's refusal.
 fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
     use std::io::{BufRead, Write};
     let stream =
@@ -441,8 +470,8 @@ fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
     Ok(answer)
 }
 
-/// The status `asked` names, from this host's flume host: its answer, or
-/// the refusal naming why none came.
+/// The status that `asked` names, from this host's flume host. Where no
+/// answer comes, it gives the refusal that says why.
 pub fn status(asked: &Asked) -> Answer {
     let read = socket().and_then(|socket| status_at(&socket, asked));
     match read.and_then(|json| {
@@ -454,64 +483,68 @@ pub fn status(asked: &Asked) -> Answer {
     }
 }
 
-/// How flume host reads the status a client asks.
+/// How flume host reads the status that a client asks for.
 pub trait Reads: Send + Sync + 'static {
     /// The answer's JSON, as `flume --json status` prints it.
     fn read(&self, asked: &Asked) -> impl Future<Output = String> + Send;
-    /// The stamp of the held state that a read reads beside flume's
-    /// store, which each write to it changes; none where it reads none.
+    /// The stamp of the held state that a read reads beside flume's stores.
+    /// Each write to the held state changes the stamp. It is 0 where the read
+    /// reads no held state.
     fn stamp(&self) -> impl Future<Output = u64> + Send {
         async { 0 }
     }
 }
 
-/// How flume host settles the place a client asks it to.
+/// How flume host settles the place that a client asks it to settle.
 pub trait Settles: Send + Sync + 'static {
-    /// Whether the place's agent is quiet: neither working nor asking,
-    /// nor waiting on own work; a place with no agent is quiet (121).
+    /// Whether the place's agent is quiet: neither working, nor asking, nor
+    /// waiting on its own work. A place with no agent is quiet.
     fn quiet(&self, place: &str) -> impl Future<Output = bool> + Send;
-    /// Settles the place, as its agent's own quiet starts a settle where
-    /// `on_quiet` (121, 212).
+    /// Settles the place. Where `on_quiet` is true, it settles the place as the
+    /// agent's own quiet starts a settle
+    /// (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may).
     fn settle(&self, place: &str, on_quiet: bool) -> impl Future<Output = ()> + Send;
 }
 
-/// How flume host answers a `read` ask, a `commit` ask and a `drives`
-/// ask: through its lead of flume's stores of its drives, and through
-/// each open store.
+/// How flume host answers the asks of its stores: `read`, `place`, `places`,
+/// `commit` and `drives`. It answers through the lead of flume's stores of
+/// its drives, and through each open store.
 pub trait Drives: Send + Sync + 'static {
-    /// flume's stores brought into line, then their document's JSON; or
-    /// the words saying why it gives none.
+    /// Brings flume's stores into line, then gives the JSON of their document.
+    /// Where it gives none, it gives the words that say why.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
-    /// Every place of the store of `drive`, read from the open store with
-    /// no run of the lead; or the words saying why it gives none.
+    /// Every place of the store of `drive`, read from the open store with no run
+    /// of the lead. Where it gives none, it gives the words that say why.
     fn places(&self, drive: &str) -> impl Future<Output = Result<Vec<PlaceFacts>, String>> + Send;
-    /// The place of the id `id` in the store of `drive`, read from the open
-    /// store with no run of the lead, none where the store does not hold
-    /// it; or the words saying why it gives none.
+    /// The place with the id `id` in the store of `drive`, read from the open
+    /// store with no run of the lead. It is none where the store does not hold
+    /// the place. Where the read fails, it gives the words that say why.
     fn place(
         &self,
         drive: &str,
         id: &str,
     ) -> impl Future<Output = Result<Option<PlaceFacts>, String>> + Send;
-    /// `events` committed through the open store of `drive` in one batch:
-    /// how many it took, or the words saying why it took none.
+    /// Commits `events` through the open store of `drive` in one batch. It
+    /// gives how many events the store took, or the words that say why it took
+    /// none.
     fn commit(
         &self,
         drive: &str,
         events: Vec<Event>,
     ) -> impl Future<Output = Result<u64, String>> + Send;
-    /// Each drive whose store is open, in order of its id; or the words
-    /// saying why they cannot be read.
+    /// Each drive whose store is open, in order of its id, or the words that
+    /// say why the drives cannot be read.
     fn drives(&self) -> impl Future<Output = Result<Vec<String>, String>> + Send;
 }
 
-/// The reads and settles of the host's own core: each builds the core
-/// afresh through [`Tasks::core`], as a settle does, and asks it status or
-/// a settle (a-residents-core-stays-synchronous-behind-a-tokio-edge); a
-/// `read` ask, and the opening of a drive's store that an ask names and
-/// flume host holds not open, handed to the task that leads flume's
-/// stores; and a `read` that names a place and a `commit` answered from
-/// flume host's open store of their drive, on [`Tasks::core`].
+/// The reads and settles of the host's own core. A status read builds the
+/// core again through [`Tasks::core`], as a settle does, and asks the core
+/// for the status or the settle
+/// (a-residents-core-stays-synchronous-behind-a-tokio-edge). A `read` ask
+/// goes to the task that leads flume's stores. So does the opening of a
+/// drive's store that an ask names and flume host does not hold open. A
+/// `place`, `places` or `commit` ask gets its answer on [`Tasks::core`],
+/// from flume host's open store of its drive.
 pub struct CoreReads {
     build: crate::commands::Build,
     tasks: Tasks,
@@ -521,9 +554,9 @@ pub struct CoreReads {
 }
 
 impl CoreReads {
-    /// The core's reads on `tasks`, with each `read` ask and each opening
-    /// of a store handed to `store`, and each read of a place and each
-    /// commit made through the stores `opened` holds.
+    /// The core's reads on `tasks`. Each `read` ask and each opening of a store
+    /// goes to `store`. Each read of a place and each commit goes through the
+    /// stores that `opened` holds.
     pub fn with_store(
         build: crate::commands::Build,
         tasks: Tasks,
@@ -539,8 +572,8 @@ impl CoreReads {
         }
     }
 
-    /// The reads, each status stamped with the held state in flume's
-    /// state folder `state`.
+    /// The reads, with each status stamped with the held state in flume's state
+    /// folder `state`.
     pub fn stamping(self, state: &Path) -> CoreReads {
         CoreReads {
             state: Some(state.to_path_buf()),
@@ -548,9 +581,10 @@ impl CoreReads {
         }
     }
 
-    /// The open store of `drive`; where it is not open, opened by the lead
-    /// of the stores where flume host serves the drive, the attachments
-    /// read again; or the words saying why not, naming the drive
+    /// The open store of `drive`. Where the store is not open, the lead of the
+    /// stores opens it if flume host serves the drive. The lead reads the
+    /// attachments again to decide. Otherwise it gives the words that say why,
+    /// which name the drive
     /// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
     async fn store_of(&self, drive: &str) -> Result<Arc<dyn DriveStore>, String> {
         if let Some(store) = self.opened.open_store(drive) {
@@ -646,7 +680,7 @@ impl Settles for CoreReads {
     }
 }
 
-/// `asked`'s status from the core `build` gives, as its JSON.
+/// The status that `asked` names, from the core that `build` gives, as JSON.
 pub fn read_core(build: &dyn Fn() -> Result<Engine, String>, asked: &Asked) -> String {
     let place = asked.place.as_deref().map(PlaceId::new);
     if asked.line && !asked.repositories.is_empty() {
@@ -663,14 +697,16 @@ pub fn read_core(build: &dyn Fn() -> Result<Engine, String>, asked: &Asked) -> S
     .to_json()
 }
 
-/// The status flume host keeps for each ask of it, the document its last
-/// read gave. A read serves an ask where it began after the ask arrived,
-/// or where nothing changed between its start and the ask: no move of
-/// `changed`, which each settle and each commit of flume's store makes,
-/// and the same stamp of the held state ([`Reads::stamp`]). Otherwise the
-/// ask waits its turn for the next read, which the asks waiting with it
-/// share. So many asks of one status make one read in flight, and each
-/// answer holds every change made before its ask arrived
+/// The status that flume host keeps for each ask: the document that its last
+/// read gave. A read serves an ask where the read began after the ask
+/// arrived. A read also serves an ask where nothing changed between the
+/// start of the read and the ask. That is, `changed` did not move, and the
+/// stamp of the held state ([`Reads::stamp`]) is the same. Each settle and
+/// each commit to flume's store moves `changed`.
+///
+/// Otherwise the ask waits its turn for the next read, and the asks that
+/// wait with it share that read. So many asks of one status make one read
+/// in flight. Each answer holds every change made before its ask arrived
 /// (reads-go-through-the-resident, one-read-in-flight,
 /// flume-host-answers-status-from-the-status-it-keeps).
 #[derive(Default)]
@@ -686,8 +722,8 @@ struct Keeping {
     turn: tokio::sync::Mutex<()>,
 }
 
-/// When an ask arrived or a read began, in the order of [`Kept`]'s ticks,
-/// with the move of `changed` and the stamp of the held state then.
+/// When an ask arrived or a read began, in the order of [`Kept`]'s ticks. It
+/// holds the move of `changed` and the stamp of the held state at that time.
 #[derive(Clone, Copy)]
 struct Mark {
     tick: u64,
@@ -696,7 +732,7 @@ struct Mark {
 }
 
 impl Keeping {
-    /// The kept document, where its read serves the ask `arrived` marks.
+    /// The kept document, where its read serves the ask that `arrived` marks.
     fn serves(&self, arrived: Mark) -> Option<String> {
         held(&self.read)
             .as_ref()
@@ -714,9 +750,9 @@ impl Keeping {
 }
 
 impl Kept {
-    /// `asked`'s status as `reads` reads it, from a read that serves this
-    /// ask. A status read before the newest move, which no ask waits on,
-    /// is let go.
+    /// The status that `asked` names, as `reads` reads it, from a read that
+    /// serves this ask. Where no ask waits on a status that was read before the
+    /// newest move, flume host lets that status go.
     pub async fn status<R: Reads>(
         &self,
         reads: &R,
@@ -753,22 +789,23 @@ impl Kept {
     }
 }
 
-/// What `lock` holds, though a thread panicked holding it.
+/// What `lock` holds, even where a thread panicked while it held the lock.
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether a change to the entry named `name` in flume's state folder
-/// changes status: flume's log and the locks change nothing it reads.
+/// Whether a change to the entry `name` in flume's state folder changes
+/// status. flume's log and the locks change nothing that status reads.
 fn counts(name: &str) -> bool {
     name != "flume.log" && !name.ends_with(".lock")
 }
 
-/// The stamp of the held state in flume's state folder `state`: the path
-/// of each entry that [`counts`] outside flume's stores, and each file's
-/// length and time of change, so each write to the held state changes it.
-/// A command writes the held state itself, and the watch of the folder
-/// hears that write only after the command's next ask can arrive.
+/// The stamp of the held state in flume's state folder `state`. It adds up
+/// a hash of each entry that [`counts`], outside flume's stores. The hash
+/// holds the entry's path, and a file's length and time of change. So each
+/// write to the held state changes the stamp. A command writes the held
+/// state itself, and the watch of the folder hears that write only after the
+/// command's next ask can arrive.
 pub fn stamp(state: &Path) -> u64 {
     use std::hash::{Hash, Hasher};
     fn walk(dir: &Path, top: bool, sum: &mut u64) {
@@ -807,10 +844,10 @@ fn since() -> &'static str {
     })
 }
 
-/// Binds flume host's socket at `socket`, its directory made the user's
-/// alone, a socket no process answers on taken away first; the words
-/// saying why not. The caller holds the resident's lock, so no other
-/// flume host's socket is taken away.
+/// Binds flume host's socket at `socket`. It makes the socket's folder the
+/// user's alone. It first removes an old socket, which no process answers
+/// on. Where it cannot bind, it gives the words that say why. The caller
+/// holds the resident's lock, so it removes no other flume host's socket.
 pub fn bind(socket: &Path) -> Result<UnixListener, String> {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = socket
@@ -830,13 +867,13 @@ pub fn bind(socket: &Path) -> Result<UnixListener, String> {
     })
 }
 
-/// Serves `listener` until the token of `tasks` is cancelled: each
-/// connection on a task of its own, on a scope of `tasks`, each status
-/// answered from the status it keeps ([`Kept`]), a subscription read
-/// again at each move of `changed`, the moves that come within
-/// [`GATHER`] of the first making one read, a settle asked run on its
-/// connection's task, and the repositories a client gives kept by
-/// `repositories`. It ends once every connection's task has
+/// Serves `listener` until the token of `tasks` is cancelled. Each
+/// connection runs on a task of its own, on a scope of `tasks`. Each status
+/// comes from the status that flume host keeps ([`Kept`]). A subscription
+/// reads again at each move of `changed`, and the moves that come within
+/// [`GATHER`] of the first one make one read. A settle runs on its
+/// connection's task. `repositories` keeps the repositories that a client
+/// gives. `serve` returns once the task of each connection has ended
 /// (workers-end-with-their-owner).
 pub async fn serve<R: Reads + Settles + Drives>(
     listener: UnixListener,
@@ -875,8 +912,8 @@ pub async fn serve<R: Reads + Settles + Drives>(
     connections.stop().await;
 }
 
-/// The repositories a client gives, kept by their holder through the
-/// core's calls of `tasks`.
+/// The repositories that a client gives, kept by their holder through the
+/// core's calls on `tasks`.
 struct Given {
     repositories: Arc<Repositories>,
     tasks: Tasks,
@@ -919,8 +956,8 @@ async fn connection<R: Reads + Settles + Drives>(
         }),
     )
     .await?;
-    // A client that closes after its hello reached flume host and asked
-    // nothing, which flume host says nothing of.
+    // A client that closes the connection after its hello reached flume
+    // host and asked nothing. flume host says nothing of it.
     let Some(line) = next().await? else {
         return Ok(());
     };
@@ -1006,10 +1043,12 @@ async fn connection<R: Reads + Settles + Drives>(
     }
 }
 
-/// The settle a client asked: where its agent's quiet asked it, the agent
-/// read each [`QUIET_EVERY`] until it is quiet or [`ON_QUIET_WITHIN`] has
-/// passed, a stop meanwhile ending it with no settle; then the place
-/// settled, which runs to its end (121; workers-end-with-their-owner).
+/// Runs the settle that a client asked for. Where the agent's quiet asked
+/// for it, it first reads the agent each [`QUIET_EVERY`] until the agent is
+/// quiet or [`ON_QUIET_WITHIN`] passes. A stop in that time ends it with no
+/// settle. Then it settles the place, and the settle runs to its end
+/// (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may,
+/// workers-end-with-their-owner).
 async fn settle_asked<S: Settles>(settles: &S, settling: &Settling, stop: &CancellationToken) {
     if settling.on_quiet {
         let until = Instant::now() + ON_QUIET_WITHIN;
@@ -1043,13 +1082,13 @@ async fn send(writer: &mut tokio::net::unix::OwnedWriteHalf, line: &Value) -> Re
 }
 
 /// Moves `changed` at each event in flume's state folder `state` that
-/// changes it, outside its log, its locks and flume's stores, until
-/// `stop` is cancelled: each command of flume's writes its places' state
-/// there
+/// changes the folder, for as long as the watcher that it gives lives. It
+/// counts no event in flume's log, its locks or flume's stores. Each command
+/// of flume's writes the state of its places in the folder
 /// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
-/// The watch asks the system for no event of an open, and counts no event
-/// that only says a file was opened or read ([`changes_held_state`]).
-/// The words saying why it watches nothing.
+/// The watch asks the system for no event of an open. It counts no event
+/// that only says a file was opened or read ([`changes_held_state`]). Where
+/// it watches nothing, it gives the words that say why.
 pub fn watch_state(
     state: &Path,
     changed: watch::Sender<u64>,
@@ -1063,8 +1102,8 @@ pub fn watch_state(
             changed.send_modify(|moves| *moves = moves.wrapping_add(1));
         }
     };
-    // notify's own default asks inotify for each open of a file as well,
-    // which here would only be counted out.
+    // notify's own default also asks inotify for each open of a file. Here
+    // the watch would only count those events out.
     let config = notify::Config::default()
         .with_event_kinds(notify::EventKindMask::CORE | notify::EventKindMask::ACCESS_CLOSE);
     let mut watcher = notify::RecommendedWatcher::new(heard, config)
@@ -1075,17 +1114,19 @@ pub fn watch_state(
     Ok(watcher)
 }
 
-/// Whether `event`, in the state folder that `roots` name, changes the
-/// held state: it changes a path there that [`counts`], outside flume's
-/// stores, whose own files flume host writes as it brings them into line
-/// and which change nothing status reads. An event that only says a file
-/// was opened, read or closed after a read changes nothing. On Linux,
-/// inotify reports each open and read, and each status and each run of
-/// the lead reads the places' documents here: such an event counted as a
-/// change has flume host read them again, which opens them again, with no
-/// end, and a `read` ask then waits on the lead's runs (macOS's FSEvents
-/// reports no read). A close after a write is a change. The merge queue's
-/// host counts file events by the same rule.
+/// Whether `event`, in the state folder that `roots` name, changes the held
+/// state. It does where it changes a path there that [`counts`], outside
+/// flume's stores. flume host writes the files of the stores as it brings
+/// them into line, and those files change nothing that status reads.
+///
+/// An event that only says a file was opened, read, or closed after a read
+/// changes nothing. On Linux, inotify reports each open and read. Each
+/// status and each run of the lead reads the places' documents here. If
+/// such an event counted as a change, flume host would read the documents
+/// again, which opens them again, with no end. A `read` ask would then wait
+/// on the lead's runs. macOS's FSEvents reports no read. A close after a
+/// write is a change. The merge queue's host counts file events by the same
+/// rule.
 fn changes_held_state(event: &notify::Event, roots: &[PathBuf]) -> bool {
     use notify::event::{AccessKind, AccessMode, EventKind};
     if matches!(event.kind, EventKind::Access(access) if access != AccessKind::Close(AccessMode::Write))
@@ -1109,9 +1150,9 @@ mod tests {
     use super::*;
     use weir_resident::kit::{self, Setup};
 
-    /// Reads that give the answer the test holds, counting themselves;
-    /// and settles that record when they ran, the agent read quiet from
-    /// its `quiet_at`th read on, and never where it holds none.
+    /// Reads that give the answer that the test holds, and count themselves.
+    /// Settles that record when they ran. The agent reads quiet from its
+    /// `quiet_at`th read on, and never where `quiet_at` holds none.
     #[derive(Default)]
     struct Held {
         answer: Mutex<String>,
@@ -1139,8 +1180,8 @@ mod tests {
         }
     }
 
-    /// The stand-in for flume host's lead of its stores: the document of
-    /// the stores it holds, as `DriveLead` gives it.
+    /// The stand-in for flume host's lead of its stores. It gives the document
+    /// of the stores that it holds, as `DriveLead` gives it.
     impl Drives for Held {
         async fn document(&self) -> Result<String, String> {
             *self.led.lock().unwrap() += 1;
@@ -1184,8 +1225,7 @@ mod tests {
                 .ok_or_else(|| format!("the test's flume host holds no store of {drive} open"))
         }
 
-        /// The test's flume host holding `store` open as the store of
-        /// `drive`.
+        /// Makes the test's flume host hold `store` open as the store of `drive`.
         fn hold(&self, drive: &str, store: Arc<dyn flume_seams::DriveStore>) {
             self.stores.lock().unwrap().insert(drive.to_string(), store);
         }
@@ -1236,8 +1276,8 @@ mod tests {
         serving(scratch(test).join("host.sock"), held, Tasks::new(), quiet())
     }
 
-    /// `held` served on `socket`, on `tasks`, saying each line of its own
-    /// to `say`.
+    /// Serves `held` on `socket`, on `tasks`. Each line that flume host says of
+    /// its own goes to `say`.
     fn serving(socket: PathBuf, held: Arc<Held>, tasks: Tasks, say: Say) -> Served {
         let listener = bind(&socket).expect("the socket");
         let (changed, following) = watch::channel(0);
@@ -1320,8 +1360,8 @@ mod tests {
                 ..Asked::default()
             })
         );
-        // The asks of one store require their drive: a line that names
-        // none is not read.
+        // The asks of one store must name their drive. flume host does not read a
+        // line that names none.
         let ask: Ask = serde_json::from_str(r#"{"ask":"places","drive":"drv-a"}"#).unwrap();
         assert_eq!(
             ask,
@@ -1449,8 +1489,8 @@ mod tests {
             line(&mut lines).await.unwrap(),
             json!({"document": {"status": {"n": 1}}})
         );
-        // A move with the same answer sends nothing; one with another
-        // answer sends it, the moves within the gather making one read.
+        // A move with the same answer sends nothing. A move with another answer
+        // sends it, and the moves within the gather make one read.
         served.changed.send_modify(|n| *n += 1);
         sleep(GATHER * 2).await;
         *served.held.answer.lock().unwrap() = r#"{"status":{"n":2}}"#.into();
@@ -1483,8 +1523,8 @@ mod tests {
                 kit.tasks().scope(),
                 quiet(),
             );
-            // Three asks at once, the first one's read held until each
-            // connection waits: the clock moves only then.
+            // Three asks at once. The read of the first ask waits until each
+            // connection waits, and only then does the clock move.
             let mut asks = vec![];
             for _ in 0..3 {
                 asks.push(client(&served.socket, r#"{"ask":"status"}"#).await);
@@ -1504,8 +1544,8 @@ mod tests {
                     Some(json!({"document": {"status": {"n": 1}}}))
                 );
             }
-            // An ask with no change since is answered from the kept read,
-            // and an ask after a change reads again.
+            // An ask with no change since gets its answer from the kept read. An ask
+            // after a change reads again.
             *served.held.answer.lock().unwrap() = r#"{"status":{"n":2}}"#.into();
             let ask = json!({"ask": "status"});
             assert_eq!(
@@ -1546,11 +1586,10 @@ mod tests {
 
     #[test]
     fn a_read_of_the_held_state_changes_nothing() {
-        // On Linux, inotify reports each open and read of a file, and each
-        // read of the held state opens the places' documents: such an event
-        // counted as a change had the lead run again with no end, and a
-        // `store` ask waited on it (residents-learn-of-change-from-events-
-        // and-poll-once-a-minute-as-a-backstop).
+        // On Linux, inotify reports each open and read of a file. Each read of the
+        // held state opens the places' documents. When such an event counted as a
+        // change, the lead ran again with no end, and a `store` ask waited on it
+        // (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop).
         use notify::event::{
             AccessKind, AccessMode, CreateKind, DataChange, EventKind, ModifyKind, RemoveKind,
             RenameMode,
@@ -1587,8 +1626,8 @@ mod tests {
         assert!(!at(write, &store), "flume's store");
     }
 
-    /// Asks `ask` of `served` and reads its answer: the `taken` line, and
-    /// then the connection's end.
+    /// Asks `ask` of `served` and reads the answer: the `taken` line, and then
+    /// the end of the connection.
     async fn taken(served: &Served, ask: &str) {
         let mut lines = client(&served.socket, ask).await;
         line(&mut lines).await.unwrap();
@@ -1684,8 +1723,9 @@ mod tests {
         served.handle.await.unwrap();
     }
 
-    /// command-line's "A read": flume host served over the store of
-    /// `local` holding one place and the empty store of an attached drive.
+    /// A `read` ask gives the document of the stores. flume host serves the
+    /// store of `local`, which holds one place, and the empty store of an
+    /// attached drive.
     #[test]
     fn a_read_gives_the_stores_document() {
         kit::run(Setup::default(), |kit| async move {
@@ -1737,7 +1777,7 @@ mod tests {
     const ONE: &str = "0af7651916cd43dd8448eb211c80319c";
     const TWO: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 
-    /// flume host served in the kit over a fake store of `local` holding
+    /// flume host served in the kit over a fake store of `local` that holds
     /// `places`.
     fn over_a_store(
         kit: &kit::Kit,
@@ -1766,7 +1806,9 @@ mod tests {
         answer
     }
 
-    /// command-line's "A read of one place" and "A read with no drive".
+    /// A `place` ask gives the facts of that one place, and `null` for a
+    /// place that the store does not hold. A `place` ask that names no drive
+    /// gets an error. No ask runs the lead.
     #[test]
     fn a_read_of_a_place_gives_its_facts_alone() {
         kit::run(Setup::default(), |kit| async move {
@@ -1827,7 +1869,7 @@ mod tests {
         });
     }
 
-    /// command-line's "A failed run's end of version 2".
+    /// A `commit` ask takes a failed run's end, which is of version 2.
     #[test]
     fn a_commit_ask_takes_a_failed_end_of_version_two() {
         kit::run(Setup::default(), |kit| async move {
@@ -1915,14 +1957,14 @@ mod tests {
             assert_eq!(local.events().len(), 1, "local's events");
             assert_eq!(attached.events(), vec![], "drv-a's events");
             assert_eq!(*served.held.led.lock().unwrap(), 0, "the lead's runs");
-            // A drive with no socket refuses each call with its words.
+            // A drive with no socket refuses each call with the words that say why.
             let unsocketed = SocketDrive::new(Err("no state folder".into()), "local");
             assert_eq!(unsocketed.places(), Err("no state folder".to_string()));
         });
     }
 
-    /// command-line's "The drives": flume host served over the stores of
-    /// `local` and one attached drive.
+    /// A `drives` ask gives each drive whose store is open. flume host serves
+    /// the stores of `local` and of one attached drive.
     #[test]
     fn a_drives_ask_gives_each_open_store() {
         kit::run(Setup::default(), |kit| async move {
@@ -1941,7 +1983,7 @@ mod tests {
         });
     }
 
-    /// The repositories `served`'s holder holds, by drive.
+    /// The repositories that the holder of `served` holds, by drive.
     fn held_repositories(served: &Served) -> Option<BTreeMap<String, Vec<String>>> {
         served.repositories.held()
     }
@@ -1996,8 +2038,9 @@ mod tests {
         served.handle.await.unwrap();
     }
 
-    /// Asks `ask` of `served` and reads its answer: the hello, one `error`
-    /// line, whose words it gives, and then the connection's end.
+    /// Asks `ask` of `served` and reads the answer: the hello, one `error` line,
+    /// and then the end of the connection. It gives the words of the `error`
+    /// line.
     async fn refused(served: &Served, ask: &str) -> String {
         let mut lines = client(&served.socket, ask).await;
         line(&mut lines).await.expect("the hello");
@@ -2105,8 +2148,8 @@ mod tests {
             let handle = tasks.spawn(move |_| async move {
                 serve(listener, reads, given, following, &serving, quiet()).await;
             });
-            // Each ask is answered with the panic as a refusal, the second
-            // once the first panicked, so flume host serves on.
+            // Each ask gets the panic as a refusal. The second ask comes after the
+            // first one panicked, so flume host serves on.
             for _ in 0..2 {
                 let asked = socket.clone();
                 let read = kit

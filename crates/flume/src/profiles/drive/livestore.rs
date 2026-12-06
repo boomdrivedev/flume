@@ -1,22 +1,26 @@
 //! The drive store seam through LiveStore's Rust client
-//! (the-shared-framework-is-livestore-and-effect): flume's store as
-//! weir-resident opens a tool's store for a drive, the store `flume` of a
-//! drive in `stores/flume_<drive>/` of flume's state folder, synced with
-//! the cloud where the `host.toml` it was opened with names the drive and
-//! with no backend otherwise, its tables made from the events by flume's
-//! materializers.
-//! weir-resident keeps its folder, its one leader's lock, its client id and
-//! its end (a-tool-opens-its-store-for-a-drive-through-weir-resident). This
-//! is the one module of flume that names LiveStore's store.
+//! (the-shared-framework-is-livestore-and-effect). This is the one module
+//! of flume that names LiveStore's store.
 //!
-//! The seam's calls are synchronous, and each runs on a thread of the
-//! runtime's blocking pool, as the core runs: a read runs on the open
-//! store's LiveStore store, and a commit waits on weir-resident's commit
-//! through the runtime's handle
-//! (a-residents-core-stays-synchronous-behind-a-tokio-edge). A commit holds
-//! the profile's own lock while it reads the places its batch names and the
-//! place of each run its ends of runs name, holds the batch against them by
-//! the guard of a repeated commit, and commits what the guard takes, so two
+//! flume's store is the store `flume` of a drive, in
+//! `stores/flume_<drive>/` of flume's state folder. weir-resident opens it
+//! as it opens any tool's store for a drive. The store syncs with the cloud
+//! where the `host.toml` that opened it names the drive, and has no backend
+//! otherwise. flume's materializers make the store's tables from the
+//! events. weir-resident keeps the store's folder, its one leader's lock,
+//! its client id and its end
+//! (a-tool-opens-its-store-for-a-drive-through-weir-resident).
+//!
+//! The seam's calls are synchronous. Each call runs on a thread of the
+//! runtime's blocking pool, as the core runs. A read runs on the LiveStore
+//! store that the open store holds. A commit waits on weir-resident's
+//! commit through the runtime's handle
+//! (a-residents-core-stays-synchronous-behind-a-tokio-edge).
+//!
+//! A commit holds the profile's own lock while it does three things. It
+//! reads the places that its batch names, and the place of each run that
+//! its ends of runs name. It holds the batch against those places by the
+//! guard of a repeated commit. It commits what the guard takes. So two
 //! commits at once never take one fact twice
 //! (every-act-of-flume-is-safe-to-repeat).
 
@@ -36,9 +40,9 @@ use tokio_util::sync::CancellationToken;
 use weir_resident::store::OpenStore;
 use weir_resident::wait::Watch;
 
-/// flume's store, open: weir-resident's open store, the handle of the
-/// runtime it runs on, which a commit waits on, and the lock that one
-/// commit holds at a time.
+/// flume's store, open. The struct holds weir-resident's open store and
+/// the handle of the runtime that the store runs on. A commit waits on that
+/// handle. The struct also holds the lock that one commit at a time holds.
 pub struct LiveStoreDrive {
     open: OpenStore,
     runtime: Handle,
@@ -56,10 +60,11 @@ impl LiveStoreDrive {
         }
     }
 
-    /// A wait on the moves with no answer, which a commit that changes them
-    /// wakes, whether flume committed it or the store's sync brought it, and
-    /// the minute wakes where none does; or the words that the store is
-    /// shut (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
+    /// A wait on the moves with no answer. A commit that changes those moves
+    /// wakes the wait, whether flume made the commit or the store's sync
+    /// brought it. Where no commit wakes the wait, the minute does. Where
+    /// the store is shut, the call gives words that say so
+    /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
     pub fn follow_moves(&self) -> Result<MovesWait, String> {
         let decode: Decoder<Vec<String>> = Arc::new(|rows| {
             Ok(rows
@@ -74,22 +79,23 @@ impl LiveStoreDrive {
             .map_err(|ended| format!("flume's store {}: {ended}", self.open.id()))
     }
 
-    /// The store's backend, as weir-resident gave it at the opening, fixed
-    /// for as long as the store is open
+    /// The store's backend, as weir-resident gave it when it opened the
+    /// store. The backend stays fixed while the store is open
     /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
     pub fn backend(&self) -> &weir_resident::sync::Backend {
         self.open.backend()
     }
 
-    /// Shuts the store, its sync among it, and returns once its locks are
-    /// free, so that it opens again at once with another backend; or the
-    /// words naming the folder whose lock was still held. Each read and
-    /// commit of it after is refused as shut.
+    /// Shuts the store and its sync, and returns once the store's locks are
+    /// free. So the store can open again at once with another backend.
+    /// Where a lock is still held, the call gives words that name the folder
+    /// of that lock. After the shut, the profile refuses each read and
+    /// commit as shut.
     pub async fn shut(&self) -> Result<(), String> {
         self.open.shut().await.map_err(|error| error.to_string())
     }
 
-    /// LiveStore's store, or the words that it is shut.
+    /// LiveStore's store, or words that say the store is shut.
     fn store(&self) -> Result<Store, String> {
         self.open
             .store()
@@ -97,23 +103,24 @@ impl LiveStoreDrive {
     }
 }
 
-/// weir-resident's wait on the moves with no answer in flume's store: the
-/// ids of those moves, as the query that `unanswered` reads gives them.
+/// weir-resident's wait on the moves with no answer in flume's store. The
+/// wait follows the ids of those moves, as the query that `unanswered`
+/// reads gives them.
 pub struct MovesWait {
     watch: Watch<DbQueryDef<Vec<String>>>,
 }
 
 impl MovesWait {
-    /// Marks the moves with no answer as they stand seen, and gives their
-    /// ids, so that a commit during the read that follows still wakes the
+    /// Marks the moves with no answer, as they stand now, as seen, and gives
+    /// their ids. So a commit during the read that follows still wakes the
     /// next [`MovesWait::changed`].
     pub fn seen(&mut self) -> Vec<String> {
         self.watch.seen()
     }
 
-    /// Returns at the first of a commit that changed the moves with no
-    /// answer since they were last seen, the minute, and `stop`; or the
-    /// words why the wait ended, at the stop or where the store shut.
+    /// Returns at the first commit that changed the moves with no answer
+    /// since they were last seen, or at the minute. At `stop`, or where the
+    /// store shut, the call gives words that say why the wait ended.
     pub async fn changed(&mut self, stop: &CancellationToken) -> Result<(), String> {
         self.watch
             .changed(stop)
@@ -121,9 +128,10 @@ impl MovesWait {
             .map_err(|ended| ended.to_string())
     }
 
-    /// Runs `fact` on the ids of the moves with no answer at the start and
-    /// at each wake, and returns its first answer; or the words why the
-    /// wait ended, at the stop or where the store shut.
+    /// Runs `fact` on the ids of the moves with no answer, at the start and
+    /// at each wake. Returns the first answer that `fact` gives. At
+    /// `stop`, or where the store shut, the call gives words that say why
+    /// the wait ended.
     pub async fn until<A>(
         &mut self,
         stop: &CancellationToken,
@@ -157,18 +165,23 @@ impl DriveStore for LiveStoreDrive {
             .collect()
     }
 
-    /// Holds each event to its version's JSON Schema, then, under the
-    /// profile's lock, holds the batch against the places it names, the
-    /// place of each run its ends of runs name, and the place that holds
-    /// each id its questions and moves are made under, by the guard of a repeated
-    /// commit, and commits what the guard takes: an event that fails its
-    /// schema, or a launch, an end, a run, an end of a run, a question or an
-    /// answer of a move that the guard refuses, refuses the commit whole,
-    /// before the store is asked
+    /// Checks each event against its version's JSON Schema. Then, under the
+    /// profile's lock, holds the batch by the guard of a repeated commit
+    /// against these places:
+    ///
+    /// - each place that the batch names
+    /// - the place of each run that the batch's ends of runs name
+    /// - the place that holds each id that the batch's questions and moves
+    ///   are made under
+    ///
+    /// Then commits what the guard takes. The profile refuses the whole
+    /// commit, before it asks the store, where an event fails its schema.
+    /// It also refuses the whole commit where the guard refuses a launch,
+    /// an end, a run, an end of a run, a question or a move's answer
     /// (each-stores-schema-is-closed-json-schema-one-folder-per-version,
-    /// every-act-of-flume-is-safe-to-repeat). The commit is answered, with
-    /// how many events the store took, once the store's leader holds them
-    /// in the store's folder.
+    /// every-act-of-flume-is-safe-to-repeat). The call answers how many
+    /// events the store took, once the store's leader holds them in the
+    /// store's folder.
     fn commit(&self, events: &[Event]) -> Result<u64, String> {
         for event in events {
             flume_events::schema::check(event)?;
@@ -183,8 +196,8 @@ impl DriveStore for LiveStoreDrive {
             .filter_map(Event::place)
             .map(str::to_string)
             .collect();
-        // The place each id of the batch names in the whole store, so the
-        // guard sees a run, a question or a move of another place.
+        // Find the place in the whole store that each id of the batch names.
+        // So the guard sees a run, a question or a move of another place.
         for event in events {
             match event {
                 Event::StageEnded(ended) => named.extend(place_of_run(&store, &ended.run_id)?),
@@ -216,7 +229,7 @@ impl DriveStore for LiveStoreDrive {
 
 // ---- the store's tables, and what each event makes of them ----
 
-/// A place's launch and its end, once it ended.
+/// A place's launch, and its end once the place ended.
 fn places_table() -> Table {
     Table::new("places")
         .column(Column::text("id").primary_key())
@@ -233,8 +246,9 @@ fn places_table() -> Table {
         .column(Column::text("ended_at").nullable())
 }
 
-/// Each run of a place's stage, by its id, and by its place, stage and
-/// number (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+/// Each run of a place's stage. A run is unique by its id, and by its
+/// place, stage and number
+/// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
 fn stage_starts_table() -> Table {
     Table::new("stage_starts")
         .column(Column::text("run_id"))
@@ -246,7 +260,7 @@ fn stage_starts_table() -> Table {
         .unique_index("runs_of_a_stage", &["place", "stage", "run"])
 }
 
-/// Each end of a run, by its run and its number.
+/// Each end of a run, unique by its run and its number.
 fn stage_ends_table() -> Table {
     Table::new("stage_ends")
         .column(Column::text("run_id"))
@@ -256,11 +270,15 @@ fn stage_ends_table() -> Table {
         .unique_index("ends_of_a_run", &["run_id", "end"])
 }
 
-/// Each question of a place, by its key, with its id, unique, its stage,
-/// words and addressee, as it was asked or as its words changed since, its
-/// time, its moves now as JSON text, the last hold put on it and when that
-/// hold ended, and the answer flume took
-/// (a-rail-item-is-ordered-by-its-questions-time-ordered-id).
+/// Each question of a place, by its key. A row holds:
+///
+/// - the question's id, unique in the table
+///   (a-rail-item-is-ordered-by-its-questions-time-ordered-id)
+/// - its stage, words and addressee, as asked or as its words changed since
+/// - its time
+/// - its moves now, as JSON text
+/// - the last hold put on it, and when that hold ended
+/// - the answer that flume took
 fn questions_table() -> Table {
     Table::new("questions")
         .column(Column::text("place"))
@@ -282,9 +300,9 @@ fn questions_table() -> Table {
         .unique_index("questions_by_id", &["id"])
 }
 
-/// Each member's move by its id, with its place, its question's id, the
-/// move, its words, who made it and when, and flume's answer to it
-/// (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
+/// Each member's move, by its id. A row holds the move's place, its
+/// question's id, the move, its words, who made it and when, and flume's
+/// answer (a-members-move-on-a-places-question-is-an-event-in-flumes-store).
 fn moves_table() -> Table {
     Table::new("moves")
         .column(Column::text("id").primary_key())
@@ -300,8 +318,8 @@ fn moves_table() -> Table {
         .column(Column::text("answer_at").nullable())
 }
 
-/// The query of the moves with no answer, in order of their ids, which
-/// `unanswered` reads and the wait on the moves follows.
+/// The query of the moves with no answer, in order of their ids.
+/// `unanswered` reads this query, and the wait on the moves follows it.
 pub const UNANSWERED: &str = r#"select * from "moves" where "answer_at" is null order by "id""#;
 
 fn offers_table() -> Table {
@@ -353,7 +371,8 @@ fn number(value: i64) -> SqlValue {
     SqlValue::Integer(value)
 }
 
-/// A value of the schema's words as the text it is written as.
+/// A word of the schema, as the text that it is written as. Any value that
+/// is not written as text is null.
 fn word<T: serde::Serialize>(value: &T) -> SqlValue {
     match serde_json::to_value(value) {
         Ok(Value::String(word)) => SqlValue::Text(word),
@@ -374,9 +393,9 @@ fn lease_of(lease: &flume_events::v1::Lease) -> (SqlValue, SqlValue) {
     }
 }
 
-/// The row an end of a run takes, of either version's `StageEnded`, where
-/// it is one past the run's last and its run stands; any other changes
-/// nothing.
+/// The row that an end of a run takes, from either version's `StageEnded`.
+/// The end takes its row only where it is one past the run's last end and
+/// its run stands. Any other end changes nothing.
 fn stage_ended(run_id: &str, end: i64, outcome: SqlValue, ended_at: &str) -> SqlStatement {
     statement(
         r#"insert into "stage_ends" ("run_id", "end", "outcome", "ended_at")
@@ -395,10 +414,11 @@ fn stage_ended(run_id: &str, end: i64, outcome: SqlValue, ended_at: &str) -> Sql
     )
 }
 
-/// The schema of flume's store as LiveStore keeps it: the generated event
-/// of each version, version 2's `StageEnded` beside version 1's events,
-/// its tables, and the materializer of each event, each writing what
-/// `Places::apply` gives for it.
+/// The schema of flume's store, as LiveStore keeps it. The schema holds
+/// the generated events of each version, with version 2's `StageEnded`
+/// beside version 1's events. It also holds the tables and the
+/// materializer of each event. Each materializer writes what
+/// `Places::apply` gives for its event.
 pub fn schema() -> Arc<Schema> {
     use flume_events::{v1, v2};
     Schema::builder()
@@ -410,8 +430,8 @@ pub fn schema() -> Arc<Schema> {
         .table(offers_table())
         .table(leases_table())
         .table(controls_table())
-        // A place's first launch makes its row, which the store keeps; a
-        // launch again changes nothing.
+        // A place's first launch makes its row, and the store keeps the
+        // row. A launch again changes nothing.
         .materialize::<v1::PlaceLaunched, _>(|e, _| -> Made {
             let (launch, number_) = lease_of(&e.lease);
             Ok(vec![statement(
@@ -432,8 +452,8 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
-        // A place's first end sets its row's end; an end again changes
-        // nothing.
+        // A place's first end sets the end in its row. An end again
+        // changes nothing.
         .materialize::<v1::PlaceEnded, _>(|e, _| -> Made {
             Ok(vec![statement(
                 r#"update "places" set "ended_outcome" = ?, "ended_commit" = ?, "ended_at" = ?
@@ -446,9 +466,9 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
-        // A run of a place that stands takes its row where it is one past
-        // the stage's last and its id names no run held; any other changes
-        // nothing.
+        // A run of a place that stands takes its row only where it is one
+        // past the stage's last run. Its id must also name no run held. Any
+        // other run changes nothing.
         .materialize::<v1::StageStarted, _>(|e, _| -> Made {
             Ok(vec![statement(
                 r#"insert into "stage_starts" ("run_id", "place", "stage", "run", "started_at")
@@ -470,7 +490,7 @@ pub fn schema() -> Arc<Schema> {
             )])
         })
         // An end of a run that stands takes its row where it is one past the
-        // run's last; any other changes nothing.
+        // run's last end. Any other end changes nothing.
         .materialize::<v1::StageEnded, _>(|e, _| -> Made {
             Ok(vec![stage_ended(
                 &e.run_id,
@@ -479,8 +499,8 @@ pub fn schema() -> Arc<Schema> {
                 &e.ended_at,
             )])
         })
-        // So does a command stage's failed run's end, which version 2 alone
-        // holds (224).
+        // The end of a command stage's failed run does the same. Only
+        // version 2 holds that end.
         .materialize::<v2::StageEnded, _>(|e, _| -> Made {
             Ok(vec![stage_ended(
                 &e.run_id,
@@ -489,8 +509,8 @@ pub fn schema() -> Arc<Schema> {
                 &e.ended_at,
             )])
         })
-        // A question of a place that stands takes its row once by its key;
-        // an asking again changes nothing.
+        // A question of a place that stands takes its row once, by its key.
+        // Asking the question again changes nothing.
         .materialize::<v1::QuestionAsked, _>(|e, _| -> Made {
             let moves = serde_json::to_string(&e.moves)
                 .map_err(|error| MaterializeError::Other(error.to_string()))?;
@@ -512,8 +532,8 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
-        // A question's first answer sets its row's answer, by the
-        // question's id; an answer again changes nothing.
+        // A question's first answer sets the answer in its row, by the
+        // question's id. An answer again changes nothing.
         .materialize::<v1::QuestionAnswered, _>(|e, _| -> Made {
             Ok(vec![statement(
                 r#"update "questions" set "answer_words" = ?, "answer_by" = ?, "answer_at" = ?
@@ -527,8 +547,8 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
-        // A hold on a question sets its row's hold, by the question's id,
-        // in place of any before, standing.
+        // A hold on a question sets the hold in its row, by the question's
+        // id. The hold replaces any hold before it, and stands.
         .materialize::<v1::QuestionHeld, _>(|e, _| -> Made {
             Ok(vec![statement(
                 r#"update "questions" set "hold_words" = ?, "hold_by" = ?, "hold_at" = ?,
@@ -543,7 +563,7 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
-        // The end of a question's hold sets when it ended, by the
+        // The end of a question's hold sets when the hold ended, by the
         // question's id, where a hold stands.
         .materialize::<v1::QuestionHoldEnded, _>(|e, _| -> Made {
             Ok(vec![statement(
@@ -553,14 +573,16 @@ pub fn schema() -> Arc<Schema> {
                 vec![text(&e.at), text(&e.question), text(&e.place)],
             )])
         })
-        // A change of a question's words sets its row's words, by its id.
+        // A change of a question's words sets the words in its row, by the
+        // question's id.
         .materialize::<v1::QuestionWordsChanged, _>(|e, _| -> Made {
             Ok(vec![statement(
                 r#"update "questions" set "words" = ? where "id" = ? and "place" = ?"#,
                 vec![text(&e.words), text(&e.question), text(&e.place)],
             )])
         })
-        // A change of a question's moves sets its row's moves, by its id.
+        // A change of a question's moves sets the moves in its row, by the
+        // question's id.
         .materialize::<v1::QuestionMovesChanged, _>(|e, _| -> Made {
             let moves = serde_json::to_string(&e.moves)
                 .map_err(|error| MaterializeError::Other(error.to_string()))?;
@@ -569,7 +591,7 @@ pub fn schema() -> Arc<Schema> {
                 vec![text(&moves), text(&e.question), text(&e.place)],
             )])
         })
-        // A move of a place that stands takes its row once by its id.
+        // A move of a place that stands takes its row once, by its id.
         .materialize::<v1::MoveMade, _>(|e, _| -> Made {
             Ok(vec![statement(
                 r#"insert into "moves" ("id", "place", "question", "move", "words", "by",
@@ -588,7 +610,7 @@ pub fn schema() -> Arc<Schema> {
                 ],
             )])
         })
-        // A move's first answer sets its row's answer; an answer again
+        // A move's first answer sets the answer in its row. An answer again
         // changes nothing.
         .materialize::<v1::MoveAnswered, _>(|e, _| -> Made {
             Ok(vec![statement(
@@ -689,7 +711,7 @@ fn needed(row: &Map<String, Value>, name: &str) -> Result<String, String> {
     field(row, name).ok_or_else(|| format!("flume's store holds a row with no {name}: {row:?}"))
 }
 
-/// The id of the place of the run `run_id`, where the store holds it.
+/// The id of the place of the run `run_id`, where the store holds the run.
 fn place_of_run(store: &Store, run_id: &str) -> Result<Option<String>, String> {
     let rows = rows(
         store,
@@ -699,8 +721,8 @@ fn place_of_run(store: &Store, run_id: &str) -> Result<Option<String>, String> {
     Ok(rows.first().and_then(|row| field(row, "place")))
 }
 
-/// The place of the row of the id `id` in the table `table`, `questions` or
-/// `moves`, where the store holds one.
+/// The place of the row with the id `id` in the table `table`, `questions`
+/// or `moves`, where the store holds that row.
 fn place_of(store: &Store, table: &str, id: &str) -> Result<Option<String>, String> {
     let rows = rows(
         store,
@@ -737,10 +759,10 @@ fn move_of(row: &Map<String, Value>) -> Result<MoveFacts, String> {
     })
 }
 
-/// The stages of the place `place` with their runs, in order of their
-/// names, each run with its ends, in order of their numbers.
+/// The stages of the place `place`, in order of their names, each with its
+/// runs. Each run comes with its ends, in order of their numbers.
 fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, String> {
-    // Every end of the place's runs in one query, by its run's id.
+    // Read every end of the place's runs in one query, by the run's id.
     let mut ends: BTreeMap<String, Vec<RunEndFacts>> = BTreeMap::new();
     for end in rows(
         store,
@@ -781,10 +803,10 @@ fn stages_of(store: &Store, place: &[SqlValue]) -> Result<Vec<StageFacts>, Strin
     Ok(stages)
 }
 
-/// Each place the store's tables hold, or the place of the id `id` alone,
-/// in order of its id, with its launch and its end, its stages' runs and
-/// their ends, its questions in order of their keys, and its moves in
-/// order of their ids.
+/// Each place that the store's tables hold, in order of its id, or only
+/// the place with the id `id`. Each place comes with its launch, its end,
+/// and the runs of its stages with their ends. It also comes with its
+/// questions in order of their keys, and its moves in order of their ids.
 fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
     let (sql, binds) = match id {
         Some(id) => (r#"select * from "places" where "id" = ?"#, vec![text(id)]),
