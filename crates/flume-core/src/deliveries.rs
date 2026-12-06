@@ -1603,6 +1603,107 @@ mod tests {
         assert_eq!(feeds, (0..=8).map(|length| 3u32.pow(length)).sum::<u32>());
     }
 
+    /// A host's deliveries document of weir's earlier form, its records as
+    /// the revision before the position form spelled them: three
+    /// deliveries for `ops`, each handed to it by a notice, the first and
+    /// the third then confirmed by it, and its name known.
+    const EARLIER: &str =
+        "format: weir-delivery/1\nkey: fix--one/0a1b2c3d/stage/code/1/delivered\n\
+        reader: ops\nmessage: fix--one code delivered\n\
+        recorded_at: 1970-01-12T13:46:40Z\nexpires_at: 1970-01-19T13:46:40Z\n\n\
+        format: weir-handover/1\nkey: fix--one/0a1b2c3d/stage/code/1/delivered\nreader: ops\n\
+        by: notice\nat: 1970-01-12T13:46:40Z\n\n\
+        format: weir-delivery/1\nkey: fix--one/0a1b2c3d/submission/1/failed\n\
+        reader: ops\nmessage: fix--one submission failed\n\
+        recorded_at: 1970-01-12T13:47:40Z\nexpires_at: 1970-01-19T13:47:40Z\n\n\
+        format: weir-handover/1\nkey: fix--one/0a1b2c3d/submission/1/failed\nreader: ops\n\
+        by: notice\nat: 1970-01-12T13:47:40Z\n\n\
+        format: weir-delivery/1\nkey: fix--one/0a1b2c3d/submission/2/landed\n\
+        reader: ops\nmessage: fix--one submission landed\n\
+        recorded_at: 1970-01-12T13:48:40Z\nexpires_at: 1970-01-19T13:48:40Z\n\n\
+        format: weir-handover/1\nkey: fix--one/0a1b2c3d/submission/2/landed\nreader: ops\n\
+        by: notice\nat: 1970-01-12T13:48:40Z\n\n\
+        format: weir-confirmation/1\nkey: fix--one/0a1b2c3d/stage/code/1/delivered\nreader: ops\n\
+        at: 1970-01-12T13:49:40Z\n\n\
+        format: weir-confirmation/1\nkey: fix--one/0a1b2c3d/submission/2/landed\nreader: ops\n\
+        at: 1970-01-12T13:50:40Z\n\n\
+        format: weir-known/1\nreader: ops\nknown_at: 1970-01-12T13:49:40Z\n";
+
+    #[test]
+    fn a_deliveries_document_of_the_earlier_form_loses_nothing_owed() {
+        // The deliveries delta's "A host's deliveries upgraded": a
+        // document of weir's earlier form, three deliveries for `ops`, the
+        // first and the third confirmed and the second handed by notice; a
+        // settle reads them numbered 1 to 3, the second owed to `ops`,
+        // sends `ops` no notice, and a second settle writes nothing (core.17;
+        // every-record-names-its-format-and-major,
+        // a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        let git = FakeGit::new();
+        let host = Arc::new(FakeHost::default());
+        let store = Arc::new(FakeStore::default());
+        let terminal = Arc::new(FakeTerminal::new(host.clone()));
+        let engine = Engine::new(
+            Arc::new(FakeResolver::new(Arc::new(FakeKinds::default()))),
+            terminal.clone(),
+            store.clone(),
+            Arc::new(flume_fakes::FakeDriveStores::with_local(Arc::new(
+                FakeDriveStore::default(),
+            ))),
+            Arc::new(FakeHistory::new(git)),
+            host.clone(),
+            Defaults {
+                settings: Settings::default(),
+                send_backs: 2,
+            },
+        );
+        terminal.add_session("ops", flume_seams::AgentState::Waiting);
+        let earlier = weir_delivery::rec::read(EARLIER).unwrap();
+        assert!(earlier
+            .iter()
+            .any(|record| matches!(record, Record::Earlier(_))));
+        rewrite(&*store, |_| Some(earlier.clone())).unwrap();
+        let keys = [
+            "fix--one/0a1b2c3d/stage/code/1/delivered",
+            "fix--one/0a1b2c3d/submission/1/failed",
+            "fix--one/0a1b2c3d/submission/2/landed",
+        ];
+        let owes = owing(&read(&*store).unwrap().1, host.now(), &[]);
+        assert_eq!(
+            keys.iter()
+                .map(|key| owes.deliveries[*key].number)
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3],
+            "the deliveries numbered in the order added"
+        );
+        engine.settle(None);
+        let owes = owing(&read(&*store).unwrap().1, host.now(), &[]);
+        let second = &owes.deliveries[keys[1]];
+        assert_eq!(second.number, 2);
+        assert!(
+            second.owed.iter().any(|owed| owed.recipient == "ops"),
+            "the second not owed to ops: {second:?}"
+        );
+        assert!(
+            owes.position("ops")
+                .is_none_or(|position| position.number < 2),
+            "ops's position past the second: {:?}",
+            owes.position("ops")
+        );
+        assert!(
+            terminal.notices("ops").is_empty(),
+            "a notice to ops: {:?}",
+            terminal.notices("ops")
+        );
+        let version = store.host_version(&HostKey::Deliveries);
+        engine.settle(None);
+        assert_eq!(
+            store.host_version(&HostKey::Deliveries),
+            version,
+            "the second settle wrote the host's deliveries"
+        );
+        assert!(terminal.notices("ops").is_empty());
+    }
+
     #[test]
     fn a_hosts_second_is_written_in_utc_and_read_back() {
         assert_eq!(time(1_794_150_120), "2026-11-08T15:02:00Z");
