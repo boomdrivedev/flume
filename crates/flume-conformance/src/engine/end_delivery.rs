@@ -369,6 +369,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: status_of_an_end_for_a_reader_with_storage,
         },
         Scenario {
+            name: "end delivery: runner, a reader with storage of its own, reading after 0 while the feed holds three deliveries naming it, then after 3 once a delivery to another reader and an end for runner are recorded, is given the three with the last number 3, then the end numbered 5 alone with the last number 5, the host's deliveries holding no hand-over and no position of runner",
+            cites: &["43"],
+            run: read_twice,
+        },
+        Scenario {
+            name: "end delivery: runner reading past an end whose place's documents were removed is given the end's key, number and message as its delivery recorded them",
+            cites: &["43"],
+            run: an_end_whose_place_is_gone,
+        },
+        Scenario {
             name: "end delivery: ops confirming a key of boomdrive's end is refused naming the key and reader, and a key no end is under refused naming key, nothing written (weir 102)",
             cites: &["43"],
             run: a_key_of_another_recipients,
@@ -3730,6 +3740,115 @@ fn status_of_an_end_for_a_reader_with_storage(_: &()) -> Outcome {
             .any(|end| end.recipient == "ops" && end.key.to_string() == "stage/code/1/delivered"),
         "ops's expired end not listed: {:?}",
         host.expired
+    );
+    Ok(())
+}
+
+/// What a read past a position gave: each delivery's number and key, and
+/// the feed's last number.
+fn read_after(answer: &Answer) -> Result<(Vec<(u64, String)>, u64), String> {
+    match answer {
+        Answer::ReadAfter {
+            deliveries, last, ..
+        } => Ok((
+            deliveries
+                .iter()
+                .map(|delivery| (delivery.number, delivery.key.clone()))
+                .collect(),
+            *last,
+        )),
+        other => Err(format!("the read answered {other:?}")),
+    }
+}
+
+/// The end-delivery spec's "Read twice" (43;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+fn read_twice(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_readers_with_storage(&["runner"]);
+    world
+        .queue
+        .plan_submits(vec![Plan::Land, Plan::Hold, Plan::Hold]);
+    landed_with(&world, "one", &["runner"])?;
+    let two = fix_with(&world, "two", &["runner"])?;
+    deliver_fix(&world, &two);
+    world.settle(&two);
+    let key = |short: &str, end: &str| {
+        world
+            .delivery_key(short, end)
+            .ok_or(format!("no delivery of {short} [{end}]"))
+    };
+    let three = vec![
+        (1, key("fix--one", "stage/code/1/delivered")?),
+        (2, key("fix--one", "submission/1/landed")?),
+        (3, key("fix--two", "stage/code/1/delivered")?),
+    ];
+    let version = deliveries_version(&world);
+    ensure_eq!(
+        read_after(&world.engine().read_after("runner", 0))?,
+        (three, 3),
+        "the first read"
+    );
+    ensure_eq!(
+        deliveries_version(&world),
+        version,
+        "the deliveries written by a read"
+    );
+    let theirs = fix_with(&world, "theirs", &["ops"])?;
+    deliver_fix(&world, &theirs);
+    world.settle(&theirs);
+    world.queue.decide(REPOSITORY, "fix/two", Plan::Land);
+    world.settle(&two);
+    ensure_eq!(
+        number_of(&world, &key("fix--theirs", "stage/code/1/delivered")?)?,
+        4,
+        "the delivery to another reader"
+    );
+    ensure_eq!(
+        read_after(&world.engine().read_after("runner", 3))?,
+        (vec![(5, key("fix--two", "submission/1/landed")?)], 5),
+        "the second read"
+    );
+    let records = world.deliveries();
+    ensure!(
+        !records.iter().any(|record| matches!(record,
+            weir_delivery::Record::Handover(handover) if handover.reader.as_str() == "runner")),
+        "a hand-over to runner"
+    );
+    ensure!(
+        world.owing().position("runner").is_none(),
+        "runner's position"
+    );
+    Ok(())
+}
+
+/// The end-delivery spec's "An end whose place is gone" (43, 62;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+fn an_end_whose_place_is_gone(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_readers_with_storage(&["runner"]);
+    let id = landed_with(&world, "one", &["runner"])?;
+    world.engine().settle(None);
+    ensure!(
+        world.held(&id).is_none() && tidied(&world).is_empty(),
+        "a document of the place stands"
+    );
+    let landing = world
+        .delivery_key("fix--one", "submission/1/landed")
+        .ok_or("no delivery of the landing")?;
+    let recorded = delivery_under(&world, &landing).ok_or("the landing's delivery")?;
+    let answer = world.engine().read_after("runner", 0);
+    let Answer::ReadAfter { deliveries, .. } = &answer else {
+        return Err(format!("the read answered {answer:?}"));
+    };
+    let read = deliveries
+        .iter()
+        .find(|delivery| delivery.key == landing)
+        .ok_or(format!("the landing not read: {answer:?}"))?;
+    ensure_eq!(
+        (read.number, read.message.as_str(), read.end.is_none()),
+        (recorded.number().get(), recorded.message().as_str(), true),
+        "the landing as its delivery recorded it"
     );
     Ok(())
 }

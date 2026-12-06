@@ -24,7 +24,7 @@
 //! session as the terminal names it, as a launch's (7, 132; core.28).
 
 use crate::held::stop_short_waited;
-use crate::{end_words, Answer, Collected, EndStatus, Engine, WaitingPlace};
+use crate::{end_words, Answer, Collected, DeliveryRead, EndRead, EndStatus, Engine, WaitingPlace};
 use flume_seams::*;
 
 /// How often a wait reads the host's state again (design 9).
@@ -369,6 +369,70 @@ impl Engine {
 }
 
 impl Engine {
+    /// The read past a position of `recipient`, a reader that keeps its
+    /// own: every delivery naming it whose number lies past `after`, in
+    /// order, through weir's `read_after` over one reading of the host's
+    /// deliveries, each with its number, its key and its message, and an
+    /// end whole while a document of its place stands; and the feed's
+    /// last number. It settles nothing and writes nothing: no hand-over,
+    /// no position, no confirm
+    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    /// a-reader-keeps-its-own-position).
+    pub fn read_after(&self, recipient: &str, after: u64) -> Answer {
+        let whole = match self.deliveries() {
+            Ok(whole) => whole,
+            Err(why) => return Answer::refused(why),
+        };
+        let read = match weir_delivery::read_after(&whole.records, after, Some(recipient)) {
+            Ok(read) => read,
+            Err(refusal) => {
+                return Answer::refused(format!(
+                    "the host's deliveries were not read past {after} for {recipient}: {refusal}"
+                ))
+            }
+        };
+        let owing = self.owing_of(&whole);
+        let documents: Vec<HeldState> = self
+            .store
+            .read_every()
+            .into_iter()
+            .map(|read| read.state)
+            .collect();
+        let end_of = |key: &str| {
+            documents.iter().find_map(|held| {
+                let end = held
+                    .ends
+                    .iter()
+                    .find(|end| held.place.delivery_key(&end.of).as_deref() == Some(key))?;
+                Some(EndRead {
+                    place: PlaceId::new(held.place.location.clone()),
+                    kind: held.place.kind.name.clone(),
+                    name: held.place.name.clone(),
+                    end: EndStatus::of(end, &held.place, &owing),
+                })
+            })
+        };
+        let deliveries = read
+            .deliveries
+            .iter()
+            .map(|delivery| {
+                let key = delivery.key().to_string();
+                DeliveryRead {
+                    number: delivery.number().get(),
+                    message: delivery.message().to_string(),
+                    end: end_of(&key),
+                    key,
+                }
+            })
+            .collect();
+        Answer::ReadAfter {
+            recipient: recipient.into(),
+            after,
+            deliveries,
+            last: read.last,
+        }
+    }
+
     /// The inbox run as the calling session the terminal names, never as
     /// the caller's environment's recipient or a role's run's address, so a
     /// person's session never takes a role's ends; none where no terminal

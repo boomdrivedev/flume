@@ -95,6 +95,18 @@ pub enum Answer {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         left_owed: Vec<String>,
     },
+    /// A read past a reader's own position, `flume inbox --after`: every
+    /// delivery naming the reader whose number lies past `after`, in
+    /// order, and the feed's last number for the reader to save; it
+    /// records nothing
+    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    /// a-reader-keeps-its-own-position).
+    ReadAfter {
+        recipient: String,
+        after: u64,
+        deliveries: Vec<DeliveryRead>,
+        last: u64,
+    },
     /// Each delivery key a recipient confirmed, with whether it moved the
     /// recipient's position and when, and the position after the call
     /// with when it moved there; none where the recipient holds none (43;
@@ -988,6 +1000,29 @@ pub struct Collected {
     /// since it was read (43; weir 104).
     #[serde(default)]
     pub expired: bool,
+}
+
+/// A delivery a read past a position gave: its number in the host's
+/// feed, its key and its message as recorded, and, for an end while a
+/// document of its place stands, the end whole with its place
+/// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryRead {
+    pub number: u64,
+    pub key: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<EndRead>,
+}
+
+/// An end a read past a position gave whole: the place it is of, by its
+/// location and its kind and name, and the end as status gives it (43).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndRead {
+    pub place: PlaceId,
+    pub kind: String,
+    pub name: String,
+    pub end: EndStatus,
 }
 
 /// A message the inbox collected: its delivery's key, the address it

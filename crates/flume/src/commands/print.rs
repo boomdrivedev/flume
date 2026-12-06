@@ -180,6 +180,25 @@ pub fn person(answer: &Answer) -> String {
                 lines.extend(waiting_place_lines(recipient, place));
             }
         }
+        Answer::ReadAfter {
+            recipient,
+            after,
+            deliveries,
+            last,
+        } => {
+            if deliveries.is_empty() {
+                lines.push(format!("nothing for {recipient} past {after}"));
+            }
+            for delivery in deliveries {
+                lines.push(format!("{} [{}]", delivery.number, delivery.key));
+                for line in delivery.message.lines() {
+                    lines.push(format!("  {line}"));
+                }
+            }
+            lines.push(format!(
+                "the feed's last number: {last}; save it as {recipient}'s position"
+            ));
+        }
         Answer::Confirmed {
             recipient,
             confirmed,

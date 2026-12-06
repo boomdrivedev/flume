@@ -1195,6 +1195,25 @@ pub fn full() -> Vec<(&'static str, Answer)> {
             },
         ),
         (
+            "read_after",
+            Answer::ReadAfter {
+                recipient: "runner".into(),
+                after: 3,
+                deliveries: vec![DeliveryRead {
+                    number: 5,
+                    key: "fix--one/0a1b2c3d/submission/2/landed".into(),
+                    message: "fix--one landed c9".into(),
+                    end: place_status().ends.pop().map(|end| EndRead {
+                        place: PlaceId::new("/r/places/fix--one"),
+                        kind: "fix".into(),
+                        name: "one".into(),
+                        end,
+                    }),
+                }],
+                last: 5,
+            },
+        ),
+        (
             "confirmed",
             Answer::Confirmed {
                 recipient: "operator".into(),
@@ -2850,6 +2869,27 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "inbox.messages[].key",
             "inbox.messages[].words",
             "inbox.left_owed",
+        ],
+    ),
+    (
+        "read_after",
+        &[
+            "read_after",
+            "read_after.recipient",
+            "read_after.after",
+            "read_after.deliveries",
+            "read_after.deliveries[].number",
+            "read_after.deliveries[].key",
+            "read_after.deliveries[].message",
+            "read_after.deliveries[].end",
+            "read_after.deliveries[].end.place",
+            "read_after.deliveries[].end.kind",
+            "read_after.deliveries[].end.name",
+            "read_after.deliveries[].end.end",
+            "read_after.deliveries[].end.end.delivery",
+            "read_after.deliveries[].end.end.owed",
+            "read_after.deliveries[].end.end.own",
+            "read_after.last",
         ],
     ),
     (
