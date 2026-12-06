@@ -880,10 +880,18 @@ impl Engine {
         let mut running = 0u32;
         let mut on_accounts: BTreeMap<(String, String), u32> = BTreeMap::new();
         for held in every.iter().map(|read| &read.state) {
+            // A command stage's run is no agent: it counts against no bound
+            // of agents, and no agent's start waits for it (223;
+            // how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
             let live: Vec<&StartHeld> = held
                 .stages
                 .iter()
-                .filter_map(|stage| stage.start.as_ref().filter(|start| start.live))
+                .filter_map(|stage| {
+                    stage
+                        .start
+                        .as_ref()
+                        .filter(|start| start.live && !start.command)
+                })
                 .collect();
             let count = u32::try_from(live.len()).unwrap_or(u32::MAX);
             running = running.saturating_add(count);

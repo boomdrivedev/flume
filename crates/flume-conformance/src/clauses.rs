@@ -93,12 +93,6 @@ pub const PROFILES: &str = "record 0026's change, every program the terminal sta
 pub const MCP_SERVERS: &str =
     "the answer to section 10's question on how a host's MCP servers reach an agent";
 
-/// What builds clauses 223 and 224 and S130: a statechart kind's command
-/// stage and a launch's parameters, from the update-ladder talk of
-/// 2026-11-12, after statechart kinds.
-pub const COMMAND_STAGES: &str =
-    "the update ladder's change, command stages and a launch's parameters, after statechart kinds";
-
 /// The change that builds record 0065: a stage counts what any of its
 /// starts made since it last delivered.
 pub const MADE_SINCE: &str =
@@ -133,11 +127,6 @@ pub fn unbuilt() -> Vec<(String, &'static str)> {
         .chain((71..=75).map(|scenario| format!("S{scenario}")))
         .map(|clause| (clause, PROFILES));
     let mcp_servers = std::iter::once(("183".to_string(), MCP_SERVERS));
-    let command_stages = [223, 224]
-        .map(|clause| clause.to_string())
-        .into_iter()
-        .chain(["S130".to_string()])
-        .map(|clause| (clause, COMMAND_STAGES));
     let made_since = std::iter::once(("S131".to_string(), MADE_SINCE));
     let deliveries = (121..=123).map(|scenario| (format!("S{scenario}"), DELIVERIES));
     standing
@@ -145,7 +134,6 @@ pub fn unbuilt() -> Vec<(String, &'static str)> {
         .chain(points)
         .chain(profiles)
         .chain(mcp_servers)
-        .chain(command_stages)
         .chain(made_since)
         .chain(deliveries)
         .collect()
@@ -206,12 +194,20 @@ mod tests {
             assert!(part_b().contains(&clause), "{clause} is not in Part B");
         }
         assert!(!part_b().contains(&225), "225 is in Part B");
+        // The command stages' scenarios build 223, 224 and S130.
+        for built in ["223", "224", "S130"] {
+            assert!(
+                unbuilt().iter().all(|(clause, _)| clause != built),
+                "{built} is named unbuilt"
+            );
+        }
+        assert_eq!(unbuilt().len(), 3 + 2 + 3 + 6 + 10 + 1 + 1 + 3);
     }
 
     #[test]
     fn the_clauses_unbuilt_are_named_by_the_changes_that_build_them() {
         let unbuilt = unbuilt();
-        assert_eq!(unbuilt.len(), 3 + 2 + 3 + 6 + 10 + 1 + 3 + 1 + 3);
+        assert_eq!(unbuilt.len(), 3 + 2 + 3 + 6 + 10 + 1 + 1 + 3);
         assert!(unbuilt.iter().all(|(clause, _)| all().contains(clause)));
         for built in [
             "140", "141", "142", "143", "144", "145", "146", "147", "151", "153", "154", "157",
@@ -225,7 +221,7 @@ mod tests {
             "S110", "S111", "S112", "S118", "193", "S93", "S94", "S98", "S99", "210", "S120",
             "S119", "211", "216", "217", "218", "219", "220", "S129", "175", "176", "177", "178",
             "S76", "S77", "212", "213", "S124", "S125", "S127", "214", "215", "S126", "S128",
-            "221", "222", "S92",
+            "221", "222", "S92", "223", "224", "S130",
         ] {
             assert!(
                 unbuilt.iter().all(|(clause, _)| clause != built),

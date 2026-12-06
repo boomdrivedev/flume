@@ -2708,27 +2708,40 @@ fn the_stage_template_names_the_atoms_flume_binds() {
 #[test]
 fn a_held_statechart_reads_back_the_same() {
     // The kinds-profile spec's "Read back twice": persona's held text and
-    // the stage template's read back give the same statechart each time,
-    // the one read-kinds gave at the launch, and the template `stage`; a
-    // text holding no statechart kind is refused naming why (21, 85, 176).
+    // the templates' text read back give the same statechart each time,
+    // the one read-kinds gave at the launch, and the templates `stage` and
+    // `command`; and "The stage template's text alone": a place held
+    // before flume bound `command` reads back with the template `stage`
+    // alone, and the same statechart. A text holding no statechart kind is
+    // refused naming why (21, 85, 176, 223).
     let (repository, revision) = declaring_persona("persona-back");
     let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &revision) else {
         panic!("persona did not read");
     };
     let held = kinds[1].statechart.clone().expect("persona's statechart");
-    let template = flume_core::atoms::STAGE_TEMPLATE;
-    let first = Weir.read_statechart(&held, template).expect("read back");
+    let templates = flume_core::atoms::TEMPLATES;
+    let first = Weir.read_statechart(&held, templates).expect("read back");
     let second = Weir
-        .read_statechart(&held, template)
+        .read_statechart(&held, templates)
         .expect("read back again");
     assert_eq!(first, second, "the same texts give the same statechart");
     let launched = weir_kinds::read_kinds(PERSONA).expect("persona reads");
     assert_eq!(first.chart, launched.statecharts["persona"].statechart);
-    assert_eq!(first.templates.keys().collect::<Vec<_>>(), vec!["stage"]);
+    assert_eq!(
+        first.templates.keys().collect::<Vec<_>>(),
+        vec!["command", "stage"]
+    );
+    let template = flume_core::atoms::STAGE_TEMPLATE;
+    let alone = Weir
+        .read_statechart(&held, template)
+        .expect("read back with the stage template alone");
+    assert_eq!(alone.chart, first.chart, "the same statechart");
+    assert_eq!(alone.templates.keys().collect::<Vec<_>>(), vec!["stage"]);
+    assert_eq!(alone.templates["stage"], first.templates["stage"]);
     let words = Weir
         .read_statechart(&held, "[kinds.bump]\nstages = []\nlands = true\n")
         .expect_err("a template that is no statechart kind read");
-    assert!(words.contains("stage template"), "{words}");
+    assert!(words.contains("templates"), "{words}");
     let unreadable = KindStatechart {
         text: "[kinds.persona".into(),
         ..held
@@ -2737,4 +2750,123 @@ fn a_held_statechart_reads_back_the_same() {
         .read_statechart(&unreadable, template)
         .expect_err("an unreadable held text read");
     assert!(words.contains("Persona test"), "{words}");
+}
+
+/// update@1's declaration: its state `main.move` runs the command
+/// template with `command`, as written, and its `main.fix` the stage
+/// template with one agent (223, 224).
+fn updating(command: &str) -> String {
+    format!(
+        "[kinds.update]\nversion = 1\ntitle = \"An update's move\"\nbranch = \"update\"\nlands = true\n\n\
+         [kinds.update.regions.main]\ninitial = \"move\"\n\n\
+         [kinds.update.regions.main.states.move]\nmachine = \"command\"\n\
+         params = {{ command = {command}, max_send_backs = 1 }}\n\
+         transitions = [{{ when = {{ final = \"passed\" }}, to = \"passed\" }}, {{ when = {{ final = \"failed\" }}, to = \"fix\" }}]\n\n\
+         [kinds.update.regions.main.states.fix]\nmachine = \"stage\"\n\
+         params = {{ agents = [{{}}], deliverables = [\"commits\"], prompt = \"prompts/fix.md\" }}\n\
+         transitions = [{{ when = {{ final = \"passed\" }}, to = \"passed\" }}]\n\n\
+         [kinds.update.regions.main.states.passed]\nfinal = true\n"
+    )
+}
+
+#[test]
+fn a_command_stages_program_is_read_beside_its_declaration() {
+    // The kinds-profile spec's "A command stage's command read through
+    // weir's crate" (223).
+    let path = "kinds.update.regions.main.states.move.params.command";
+
+    // A program in the repository: found at the base's revision, given by
+    // its path from the repository's root, its argument unfilled.
+    let repository = Repository::new("update-repository");
+    repository.write(DECLARATION, &updating(r#"["bin/move", "{{params}}"]"#));
+    repository.write(".config/prompts/fix.md", "Fix the move. {{brief}}");
+    repository.write(".config/bin/move", "#!/bin/sh\nexit 0\n");
+    let revision = Revision::new(repository.commit("update@1 with its move"));
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &revision) else {
+        panic!("update@1 did not read");
+    };
+    let chart = kinds[0].statechart.clone().expect("update@1's statechart");
+    assert_eq!(
+        chart.stages["main.move"].command,
+        Some(StageCommand {
+            program: CommandProgram::Repository(".config/bin/move".into()),
+            arguments: vec!["{{params}}".into()],
+        })
+    );
+    assert_eq!(chart.stages["main.move"].send_back_limit, Some(1));
+    assert_eq!(chart.stages["main.fix"].command, None);
+
+    // A program in a host's package: given by its absolute path in the
+    // package's folder.
+    let scratch = Scratch::new("packaged-update");
+    let kinds_dir = scratch.path("kinds/acme");
+    write_package(
+        &kinds_dir,
+        "update@1",
+        &updating(r#"["bin/move", "--level", "{{params}}"]"#),
+        &[
+            ("prompts/fix.md", "Fix the move. {{brief}}"),
+            ("bin/move", "#!/bin/sh\nexit 0\n"),
+        ],
+    );
+    let package = package_at(&kinds_dir, "update", 1);
+    let chart = package.kind.statechart.expect("update@1's statechart");
+    let Some(StageCommand {
+        program: CommandProgram::Host(program),
+        arguments,
+    }) = chart.stages["main.move"].command.clone()
+    else {
+        panic!(
+            "the package's program is not the host's: {:?}",
+            chart.stages["main.move"].command
+        );
+    };
+    assert!(Path::new(&program).is_absolute(), "{program}");
+    assert_eq!(
+        Path::new(&program).canonicalize().expect("the program"),
+        kinds_dir
+            .join("update@1/bin/move")
+            .canonicalize()
+            .expect("the package's program")
+    );
+    assert_eq!(arguments, ["--level", "{{params}}"]);
+
+    // A repository whose base's revision holds no `.config/bin/move`: could
+    // not be read, naming the command.
+    let lacking = Repository::new("update-lacking");
+    lacking.write(DECLARATION, &updating(r#"["bin/move", "{{params}}"]"#));
+    lacking.write(".config/prompts/fix.md", "Fix the move. {{brief}}");
+    let revision = Revision::new(lacking.commit("update@1 with no move"));
+    let KindsRead::CouldNotRead { reason } = Weir.read_kinds(&lacking.name(), &revision) else {
+        panic!("update@1 read with no program");
+    };
+    assert!(reason.contains(path), "{reason}");
+
+    // A command that is no list of words: could not be read, naming it.
+    let worded = Repository::new("update-worded");
+    worded.write(DECLARATION, &updating(r#""bin/move {{params}}""#));
+    worded.write(".config/prompts/fix.md", "Fix the move. {{brief}}");
+    worded.write(".config/bin/move", "#!/bin/sh\nexit 0\n");
+    let revision = Revision::new(worded.commit("update@1 with its command in words"));
+    let KindsRead::CouldNotRead { reason } = Weir.read_kinds(&worded.name(), &revision) else {
+        panic!("a command that is no list of words read");
+    };
+    assert!(reason.contains(path), "{reason}");
+
+    // A program found by its name is named.
+    let named = Repository::new("update-named");
+    named.write(DECLARATION, &updating(r#"["move", "{{params}}"]"#));
+    named.write(".config/prompts/fix.md", "Fix the move. {{brief}}");
+    let revision = Revision::new(named.commit("update@1 with a named move"));
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&named.name(), &revision) else {
+        panic!("update@1 did not read");
+    };
+    let chart = kinds[0].statechart.clone().expect("update@1's statechart");
+    assert_eq!(
+        chart.stages["main.move"]
+            .command
+            .as_ref()
+            .map(|command| &command.program),
+        Some(&CommandProgram::Named("move".into()))
+    );
 }

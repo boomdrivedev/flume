@@ -12,22 +12,30 @@ decisions a caller answers (4, 175 to 178, S76, S77).
 ### Requirement: A launch of a statechart kind is taken
 
 A launch of a statechart kind from a repository's declaration or a
-launch's SHALL make its place, keep the kind and the stage template as
-the launch read them, record its statechart's first state as the engine
-starts it, and settle the place once, so a first stage's sessions start
-at the launch (2, 21, 175, 176).
+launch's SHALL make its place, keep the kind and the text of the
+templates flume binds, `stage` and `command`, as the launch read them,
+record its statechart's first state as the engine starts it, and settle
+the place once, so a first stage's sessions start at the launch (2, 21,
+175, 176). A place launched before flume bound `command` SHALL keep the
+stage template's text alone and read as before.
 
 #### Scenario: A statechart kind launched
 
 - **WHEN** a repository declares a statechart kind whose one region starts at a state running the stage template with one agent, and it is launched
-- **THEN** the launch makes the place, its held state holds the kind's statechart and the stage template's text, its region holds its initial state, and the stage's one session has started (2, 21, 175, 176)
+- **THEN** the launch makes the place, its held state holds the kind's statechart and the text of both templates, its region holds its initial state, and the stage's one session has started (2, 21, 175, 176)
+
+#### Scenario: A place held with the stage template alone
+
+- **WHEN** a statechart place whose held state was written before flume bound `command`, its templates' text the stage template's alone, is settled
+- **THEN** the kinds seam reads its statechart back with the stage template, and its stage runs as before
 
 ### Requirement: A launch naming what flume does not bind is refused
 
 A launch of a statechart kind SHALL be refused, naming it and making
-nothing, where its statechart names a template other than `stage`, a
-rule other than `every-file`, an evidence other than `region.entered`,
-`place.submission` and `place.submissions`, or any effect (4, 175, 178).
+nothing, where its statechart names a template other than `stage` and
+`command`, a rule other than `every-file`, an evidence other than
+`region.entered`, `place.submission` and `place.submissions`, or any
+effect (4, 175, 178).
 
 #### Scenario: A template flume does not bind
 
@@ -43,6 +51,11 @@ rule other than `every-file`, an evidence other than `region.entered`,
 
 - **WHEN** a stage-template state's agents give `rule = "every-persona-definition"`
 - **THEN** its launch is refused naming the rule and the state (4, 175)
+
+#### Scenario: Both templates taken
+
+- **WHEN** a statechart kind runs one state by `stage` and another by `command`
+- **THEN** its launch refuses neither template
 
 ### Requirement: A stage flume cannot run is refused
 

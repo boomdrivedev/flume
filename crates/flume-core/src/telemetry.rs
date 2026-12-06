@@ -796,6 +796,7 @@ pub(crate) mod tests {
     /// [`PHRASE`] and a path, under the account `work/work-1`.
     pub(crate) fn start(n: u32, at: Seconds) -> StartHeld {
         StartHeld {
+            command: false,
             n,
             started_at: at,
             start_head: Revision::new("c1"),

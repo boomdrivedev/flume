@@ -4,22 +4,27 @@
 //! (a-tools-store-carries-only-the-fields-its-schema-names,
 //! a-tools-store-holds-no-repository-content).
 
-use flume_events::v1;
+use flume_events::{v1, v2};
 use jsonschema::{Retrieve, Uri, Validator};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// The folder of version 1 of the schema.
-fn version_one() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema/v1")
+/// The folder of version `version` of the schema.
+fn version_folder(version: u32) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("schema/v{version}"))
+}
+
+/// A file of version `version`'s folder, read as JSON.
+fn read_in(version: u32, file: &str) -> Value {
+    let path = version_folder(version).join(file);
+    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
 fn read(file: &str) -> Value {
-    let path = version_one().join(file);
-    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    read_in(1, file)
 }
 
 /// Gives a version's `shared.schema.json` for the references to it.
@@ -38,43 +43,78 @@ impl Retrieve for Shared {
     }
 }
 
-/// The validator of an event's JSON Schema, its formats checked.
-fn validator(event: &str) -> Validator {
+/// The validator of an event's JSON Schema in version `version`, its
+/// formats checked.
+fn validator_in(version: u32, event: &str) -> Validator {
     jsonschema::options()
         .with_draft(jsonschema::Draft::Draft202012)
         .should_validate_formats(true)
-        .with_retriever(Shared(read("shared.schema.json")))
-        .build(&read(&format!("{event}.schema.json")))
-        .unwrap_or_else(|error| panic!("{event}'s schema: {error}"))
+        .with_retriever(Shared(read_in(version, "shared.schema.json")))
+        .build(&read_in(version, &format!("{event}.schema.json")))
+        .unwrap_or_else(|error| panic!("v{version}.{event}'s schema: {error}"))
 }
 
-/// Each way `instance` fails the event's JSON Schema, by where.
-fn fails(event: &str, instance: &Value) -> Vec<String> {
-    validator(event)
+/// Each way `instance` fails the event's JSON Schema in version
+/// `version`, by where.
+fn fails_in(version: u32, event: &str, instance: &Value) -> Vec<String> {
+    validator_in(version, event)
         .iter_errors(instance)
         .map(|error| format!("{} at {}", error, error.instance_path()))
         .collect()
 }
 
-/// Holds each example of the event `name` to its schema, and reads it
-/// through `T` and back as the same JSON.
+/// Each way `instance` fails the event's JSON Schema in version 1.
+fn fails(event: &str, instance: &Value) -> Vec<String> {
+    fails_in(1, event, instance)
+}
+
+/// Holds each example of the event `name` of version 1 to its schema, and
+/// reads it through `T` and back as the same JSON.
 fn holds<T: Serialize + DeserializeOwned>(name: &str) -> usize {
-    let examples = read(&format!("{name}.schema.json"))["examples"]
+    holds_in::<T>(1, name)
+}
+
+/// Holds each example of the event `name` of version `version` to its
+/// schema, and reads it through `T` and back as the same JSON.
+fn holds_in<T: Serialize + DeserializeOwned>(version: u32, name: &str) -> usize {
+    let examples = read_in(version, &format!("{name}.schema.json"))["examples"]
         .as_array()
         .cloned()
         .unwrap_or_default();
-    assert!(!examples.is_empty(), "{name} gives no example");
+    assert!(!examples.is_empty(), "v{version}.{name} gives no example");
     for example in &examples {
         assert_eq!(
-            fails(name, example),
+            fails_in(version, name, example),
             Vec::<String>::new(),
-            "{name}: {example}"
+            "v{version}.{name}: {example}"
         );
         let read: T = serde_json::from_value(example.clone())
-            .unwrap_or_else(|error| panic!("v1.{name} refuses {example}: {error}"));
-        assert_eq!(&serde_json::to_value(&read).unwrap(), example, "v1.{name}");
+            .unwrap_or_else(|error| panic!("v{version}.{name} refuses {example}: {error}"));
+        assert_eq!(
+            &serde_json::to_value(&read).unwrap(),
+            example,
+            "v{version}.{name}"
+        );
     }
     examples.len()
+}
+
+/// The name of each event file of version `version`'s folder, sorted.
+fn event_files(version: u32) -> Vec<String> {
+    let mut files: Vec<String> = std::fs::read_dir(version_folder(version))
+        .expect("a version's folder")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter_map(|name| name.strip_suffix(".schema.json").map(str::to_string))
+        .filter(|name| name != "shared")
+        .collect();
+    files.sort();
+    files
 }
 
 #[test]
@@ -115,23 +155,15 @@ fn each_example_reads_through_its_type_and_its_schema() {
         ("MoveMade", holds::<v1::MoveMade>("MoveMade")),
         ("MoveAnswered", holds::<v1::MoveAnswered>("MoveAnswered")),
     ];
-    // Every event file of the version is among them.
-    let mut files: Vec<String> = std::fs::read_dir(version_one())
-        .expect("version 1's folder")
-        .map(|entry| {
-            entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .filter_map(|name| name.strip_suffix(".schema.json").map(str::to_string))
-        .filter(|name| name != "shared")
-        .collect();
-    files.sort();
+    // Every event file of version 1 is among them.
     let mut names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
     names.sort();
-    assert_eq!(files, names);
+    assert_eq!(event_files(1), names);
+
+    // And every event file of version 2.
+    let held = [("StageEnded", holds_in::<v2::StageEnded>(2, "StageEnded"))];
+    let names: Vec<String> = held.iter().map(|(name, _)| name.to_string()).collect();
+    assert_eq!(event_files(2), names);
 }
 
 #[test]
@@ -268,6 +300,82 @@ fn stage_ended_holds_the_runs_end() {
     let mut placed = example.clone();
     placed["place"] = json!("0af7651916cd43dd8448eb211c80319c");
     assert!(!fails("StageEnded", &placed).is_empty(), "{placed}");
+}
+
+#[test]
+fn version_two_holds_a_failed_runs_end() {
+    // Version 2 holds one event, `StageEnded`, beside its shared file.
+    let mut files: Vec<String> = std::fs::read_dir(version_folder(2))
+        .expect("version 2's folder")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    files.sort();
+    assert_eq!(files, ["StageEnded.schema.json", "shared.schema.json"]);
+
+    let schema = read_in(2, "StageEnded.schema.json");
+    assert_eq!(schema["x-permission"], json!("boomdrive.host.report"));
+    assert_eq!(schema["additionalProperties"], json!(false));
+    let mut fields: Vec<&str> = schema["required"]
+        .as_array()
+        .expect("the fields it requires")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    fields.sort_unstable();
+    assert_eq!(required("StageEnded"), fields, "version 1's five fields");
+
+    // Its examples pass it, a failed one among them.
+    let examples = schema["examples"].as_array().cloned().unwrap_or_default();
+    for example in &examples {
+        assert_eq!(
+            fails_in(2, "StageEnded", example),
+            Vec::<String>::new(),
+            "{example}"
+        );
+    }
+    let failed = examples
+        .iter()
+        .find(|example| example["outcome"] == json!("failed"))
+        .expect("an example whose outcome is failed")
+        .clone();
+
+    // It takes each of version 1's outcomes and `failed`, and refuses
+    // `stuck` and a field no version names.
+    for outcome in [
+        "delivered",
+        "ended-short",
+        "finished",
+        "lost",
+        "never-begun",
+        "failed",
+    ] {
+        let mut ended = failed.clone();
+        ended["outcome"] = json!(outcome);
+        assert_eq!(
+            fails_in(2, "StageEnded", &ended),
+            Vec::<String>::new(),
+            "{ended}"
+        );
+    }
+    let mut stuck = failed.clone();
+    stuck["outcome"] = json!("stuck");
+    assert!(!fails_in(2, "StageEnded", &stuck).is_empty(), "{stuck}");
+    let mut placed = failed.clone();
+    placed["place"] = json!("0af7651916cd43dd8448eb211c80319c");
+    assert!(!fails_in(2, "StageEnded", &placed).is_empty(), "{placed}");
+
+    // Version 1 refuses `failed`.
+    let refused = fails("StageEnded", &failed);
+    assert!(
+        refused.iter().any(|failure| failure.contains("/outcome")),
+        "{refused:?}"
+    );
 }
 
 /// Each example of the event `name`'s schema passes it, each holds its

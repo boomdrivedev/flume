@@ -946,6 +946,12 @@ pub trait Host: Send + Sync {
     /// place (2, 76).
     fn command(&self) -> String;
 
+    /// flume's own executable by its absolute path, which a command
+    /// stage's run script runs as flume's launcher and to tell flume its
+    /// exit (223;
+    /// flume-runs-every-program-its-terminal-can-start-under-a-profile).
+    fn launcher(&self) -> String;
+
     /// Whether a command of flume's named in held state still lives (76).
     fn alive(&self, command: &str) -> bool;
 

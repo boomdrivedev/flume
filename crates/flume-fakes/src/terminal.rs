@@ -45,7 +45,10 @@ use std::time::Duration;
 /// own, unread among them, and the next input refused; and logs each
 /// relay as `relay <agent>`, each read as `relay read`, each text as
 /// `relay text` and each keys as `relay keys <key> <key>…`, never what
-/// was typed (106, 221, 222).
+/// was typed (106, 221, 222). It takes a command stage's run as it
+/// takes an open, logged `run` in place of `open`, keeping the run's
+/// command for `ran`, reading and closing it by the states a test scripts
+/// for its identity, as for an agent (223).
 pub struct FakeTerminal {
     host: Arc<FakeHost>,
     state: Mutex<TerminalState>,
@@ -206,6 +209,9 @@ fn where_words(at: &OpenIn) -> String {
 }
 
 struct Running {
+    /// Whether it is a command stage's run, which `run` started, and no
+    /// agent (223).
+    ran: bool,
     state: AgentState,
     schedule: Vec<(Seconds, AgentState)>,
     carried: bool,
@@ -221,6 +227,7 @@ struct Running {
 impl Running {
     fn new(state: AgentState, command: AgentCommand) -> Running {
         Running {
+            ran: false,
             state,
             schedule: vec![],
             carried: false,
@@ -593,6 +600,16 @@ impl FakeTerminal {
         })
     }
 
+    /// The command a run was started with, under its identity; none for an
+    /// agent `open` started, and for an identity nothing ran under (223).
+    pub fn ran(&self, run: &Identity) -> Option<AgentCommand> {
+        lock(&self.state)
+            .agents
+            .get(&run.to_string())
+            .filter(|running| running.ran)
+            .map(|running| running.command.clone())
+    }
+
     /// Where the agent was asked to open (107).
     pub fn opened_at(&self, agent: &Identity) -> Option<OpenIn> {
         lock(&self.state)
@@ -726,9 +743,14 @@ impl Relay for FakeRelay<'_> {
     }
 }
 
-impl Terminal for FakeTerminal {
-    fn open(
+impl FakeTerminal {
+    /// An agent's open, or with `ran` a command stage's run, logged by
+    /// its verb: a run comes up working, as a program that runs does,
+    /// and shows no question before it starts (223).
+    #[allow(clippy::too_many_arguments)]
+    fn start(
         &self,
+        ran: bool,
         place: &PlaceRef,
         folder: &str,
         command: &AgentCommand,
@@ -740,7 +762,9 @@ impl Terminal for FakeTerminal {
         for act in acts {
             act();
         }
-        self.log.push(format!("open {identity} {}", place.location));
+        let verb = if ran { "run" } else { "open" };
+        self.log
+            .push(format!("{verb} {identity} {}", place.location));
         self.log.push(format!("at {identity} {}", where_words(at)));
         let key = identity.to_string();
         if self.read(&key) != AgentState::Stopped {
@@ -774,10 +798,21 @@ impl Terminal for FakeTerminal {
             });
             state.workspaces.insert(made);
         }
-        let carried = !state.sends;
+        let carried = !state.sends && !ran;
         let (comes_up, answer) = match state.opens_as.clone() {
             OpensAs::Running => (
-                state.comes_up,
+                if ran {
+                    AgentState::Working
+                } else {
+                    state.comes_up
+                },
+                Opened::Opened {
+                    carried,
+                    printed: None,
+                },
+            ),
+            OpensAs::Held(_) if ran => (
+                AgentState::Working,
                 Opened::Opened {
                     carried,
                     printed: None,
@@ -787,6 +822,7 @@ impl Terminal for FakeTerminal {
             OpensAs::NotComeUp(screen) => return Opened::NotComeUp { screen },
         };
         let mut running = Running::new(comes_up, command.clone());
+        running.ran = ran;
         running.carried = carried;
         running.at = at.clone();
         running.folder = Some(folder.to_string());
@@ -798,6 +834,35 @@ impl Terminal for FakeTerminal {
         }
         state.agents.insert(key, running);
         answer
+    }
+}
+
+impl Terminal for FakeTerminal {
+    fn open(
+        &self,
+        place: &PlaceRef,
+        folder: &str,
+        command: &AgentCommand,
+        identity: &Identity,
+        at: &OpenIn,
+        session: Option<&str>,
+    ) -> Opened {
+        self.start(false, place, folder, command, identity, at, session)
+    }
+
+    /// A run taken as an open is, logged `run` in place of `open` and its
+    /// command kept for `ran`; refused while a run or an agent is live
+    /// under its identity (223).
+    fn run(
+        &self,
+        place: &PlaceRef,
+        folder: &str,
+        command: &AgentCommand,
+        identity: &Identity,
+        at: &OpenIn,
+        session: Option<&str>,
+    ) -> Opened {
+        self.start(true, place, folder, command, identity, at, session)
     }
 
     fn send(&self, agent: &Identity, text: &str) -> Sent {

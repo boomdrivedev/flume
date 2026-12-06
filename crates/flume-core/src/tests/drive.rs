@@ -407,6 +407,50 @@ fn a_run_id_is_a_uuid_version_7() {
     assert_eq!(drive.commit(&events), Ok(3));
 }
 
+#[test]
+fn a_failed_end_is_committed_as_version_two() {
+    // A command stage's run that failed ends `failed`, which version 2
+    // alone holds: its end is `v2.StageEnded`, end 1 of its run, and a
+    // delivered end's is `v1.StageEnded` (224; drive-stores' "A failed
+    // run").
+    let mut document = held();
+    document.trace = Some(a_trace(ONE));
+    let run_id = run_id_of("secret-1", 1_764_494_400);
+    let failed = stage_ended_of(&document, &run_id, 1, StageState::Failed, 1_764_494_500)
+        .expect("a failed end ends a run");
+    match &failed {
+        Event::V2StageEnded(ended) => {
+            assert_eq!(
+                (ended.run_id.as_str(), ended.end),
+                (run_id.as_str(), 1),
+                "end 1 of its run"
+            );
+            assert_eq!(
+                serde_json::to_value(&ended.outcome).unwrap(),
+                serde_json::json!("failed")
+            );
+        }
+        other => panic!("a failed end made {other:?}"),
+    }
+    let delivered = stage_ended_of(&document, &run_id, 1, StageState::Delivered, 1_764_494_500)
+        .expect("a delivered end ends a run");
+    assert_eq!(delivered.name(), "v1.StageEnded");
+
+    // The fake drive store holds each to its version's schema, and takes
+    // the run's start and its failed end.
+    let drive = flume_fakes::FakeDriveStore::default();
+    let mut events = vec![launched_of(&document).expect("a launch")];
+    events.extend(started_of(
+        &document,
+        "main.move#1/1",
+        1,
+        &run_id,
+        1_764_494_400,
+    ));
+    events.push(failed);
+    assert_eq!(drive.commit(&events), Ok(3));
+}
+
 const SINCE: Seconds = 1_764_494_400;
 
 /// The place of telemetry's units under the trace `ONE`, live, waiting on

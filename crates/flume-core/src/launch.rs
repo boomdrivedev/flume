@@ -757,6 +757,23 @@ impl Engine {
                 ));
             }
         }
+        // A command that asks for the launch's parameters is never run
+        // with a blank in their place (223;
+        // a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+        if let (Some(charts), Some(statechart), None) = (&chart, &kind.statechart, &launch.params) {
+            let asks = command_paths(&charts.chart).into_iter().find(|path| {
+                statechart
+                    .stages
+                    .get(path)
+                    .and_then(|stage| stage.command.as_ref())
+                    .is_some_and(|command| command.words().any(|word| word.contains(PARAMS_PART)))
+            });
+            if let Some(path) = asks {
+                return Err(format!(
+                    "the command stage {path} asks for the launch's parameters, {PARAMS_PART}, and the launch gives none (223)"
+                ));
+            }
+        }
         if let Some(charts) = &chart {
             let paths = stage_paths(&charts.chart);
             if let Some(stage) = launch.hold.iter().find(|stage| !paths.contains(stage)) {
@@ -782,7 +799,7 @@ impl Engine {
                     .map_err(unstarted)?;
                 Some(ChartHeld {
                     state: ObjectHeld::of(&state),
-                    template: atoms::STAGE_TEMPLATE.to_string(),
+                    template: atoms::TEMPLATES.to_string(),
                     answers: vec![],
                     stages: BTreeMap::new(),
                     words: None,
@@ -807,6 +824,13 @@ impl Engine {
             .location(repository, &format!("{}--{}", kind.name, launch.name))
             .map_err(|reason| format!("the place's location could not be found: {reason}"))?;
         let id = PlaceId::new(location.clone());
+        // The launch's parameters are kept whole in the place's own folder,
+        // and the place records the file's path alone (223;
+        // a-launch-carries-parameters-that-flume-never-reads).
+        let params = launch
+            .params
+            .as_ref()
+            .map(|_| format!("{}/{PARAMS_FILE}", self.store.folder(&id)));
         if reads {
             let change = change.as_ref().expect("bound");
             match change.read_change(repository, &base_revision, &launch.name) {
@@ -886,6 +910,7 @@ impl Engine {
                 token: Some(crate::deliveries::token(&self.host.secret())),
                 checkouts: checkouts.map(<[CheckoutHeld]>::to_vec).unwrap_or_default(),
                 drive,
+                params: params.clone(),
             },
             phase: Phase::Making {
                 by: self.host.command(),
@@ -946,7 +971,25 @@ impl Engine {
         for (stage, program) in kind.stages.iter().zip(&programs) {
             self.pool_runs(&held.place.stream.name, &stage.name, program.as_deref())?;
         }
-        self.create(&held)?;
+        // The parameters are written once nothing refuses the launch before
+        // its held state's first write, and never over a place that stands;
+        // the folder goes where that write is not taken, as a refusal after
+        // it removes the folder with the place (2, 62, 223).
+        let wrote = match (&launch.params, &params) {
+            (Some(text), Some(path)) if self.store.read(&id).is_none() => {
+                self.store.write_file(&id, path, text).map_err(|reason| {
+                    format!("the launch's parameters could not be kept in the place's own folder: {reason}")
+                })?;
+                true
+            }
+            _ => false,
+        };
+        if let Err(reason) = self.create(&held) {
+            if wrote {
+                self.store.write(&id, None, None);
+            }
+            return Err(reason);
+        }
         if let (true, Some(queue)) = (crate::base::base_place(&kind), &merge_queue) {
             return self.open_base_place(&held, queue.as_ref());
         }
@@ -1408,13 +1451,15 @@ impl Engine {
     /// fix, until how one lands beside the statechart's own place is
     /// designed; a held text the kinds seam cannot read back; by
     /// `weir_engine::names` over its statechart, a template other than
-    /// `stage`, an evidence other than the kind's three, or any effect; and
+    /// `stage` and `command`, an evidence other than the kind's three, or
+    /// any effect; and
     /// for each state that runs the stage template, no stage parameters, no
     /// prompt, no agent listed, no deliverable or one flume cannot read, a
     /// rule other than `every-file` or one with no pattern, `{{file}}` in a
     /// deliverable while its agents are listed, or a count above the agents
-    /// it lists. Gives its statechart read back; a simple kind passes with
-    /// none (4, 177).
+    /// it lists; and for each state that runs the command template, what
+    /// [`chart_command_runs`] refuses. Gives its statechart read back; a
+    /// simple kind passes with none (4, 177, 223).
     pub(crate) fn chart_runs(
         &self,
         kind: &Kind,
@@ -1432,17 +1477,18 @@ impl Engine {
         let charts = self
             .resolver
             .kinds()
-            .read_statechart(statechart, atoms::STAGE_TEMPLATE)
+            .read_statechart(statechart, atoms::TEMPLATES)
             .map_err(|reason| format!("{named} could not be read back: {reason}"))?;
         let names = weir_engine::names(&charts.chart);
         if let Some(machine) = names
             .machines
             .iter()
-            .find(|machine| *machine != atoms::TEMPLATE)
+            .find(|machine| *machine != atoms::TEMPLATE && *machine != atoms::COMMAND)
         {
             return Err(format!(
-                "{named} runs the template `{machine}`, which flume does not bind: flume binds `{}` alone (4, 175)",
-                atoms::TEMPLATE
+                "{named} runs the template `{machine}`, which flume does not bind: flume binds `{}` and `{}` (4, 175, 223)",
+                atoms::TEMPLATE,
+                atoms::COMMAND
             ));
         }
         if let Some(ev) = names
@@ -1460,24 +1506,38 @@ impl Engine {
                 "{named} performs the effect `{effect}`, an atom flume does not bind: a kind names no effect (4, 178)"
             ));
         }
+        let commands = command_paths(&charts.chart);
         for path in stage_paths(&charts.chart) {
             let at = format!("{named}'s stage {path}");
+            let machine = if commands.contains(&path) {
+                atoms::COMMAND
+            } else {
+                atoms::TEMPLATE
+            };
             let Some(stage) = statechart.stages.get(&path) else {
                 return Err(format!(
-                    "{at} runs `{}` and gives no stage parameters (4, 175)",
-                    atoms::TEMPLATE
+                    "{at} runs `{machine}` and gives no stage parameters (4, 175)"
                 ));
             };
-            chart_stage_runs(stage, &at)?;
+            if machine == atoms::TEMPLATE {
+                chart_stage_runs(stage, &at)?;
+            } else {
+                chart_command_runs(stage, &at)?;
+            }
         }
         Ok(Some(charts))
     }
 }
 
-/// The path of every state of `chart` that runs the stage template,
-/// through its states' own regions, in path order (175).
-pub(crate) fn stage_paths(chart: &weir_engine::Statechart) -> Vec<String> {
-    fn walk(regions: &BTreeMap<String, weir_engine::Region>, above: &str, paths: &mut Vec<String>) {
+/// The path of every state of `chart` that runs one of `machines`,
+/// through its states' own regions, in path order.
+fn paths_running(chart: &weir_engine::Statechart, machines: &[&str]) -> Vec<String> {
+    fn walk(
+        regions: &BTreeMap<String, weir_engine::Region>,
+        above: &str,
+        machines: &[&str],
+        paths: &mut Vec<String>,
+    ) {
         for (name, region) in regions {
             let region_path = if above.is_empty() {
                 name.clone()
@@ -1486,17 +1546,123 @@ pub(crate) fn stage_paths(chart: &weir_engine::Statechart) -> Vec<String> {
             };
             for (state_name, state) in &region.states {
                 let path = format!("{region_path}.{state_name}");
-                if state.machine.as_deref() == Some(atoms::TEMPLATE) {
+                if state
+                    .machine
+                    .as_deref()
+                    .is_some_and(|machine| machines.contains(&machine))
+                {
                     paths.push(path.clone());
                 }
-                walk(&state.regions, &path, paths);
+                walk(&state.regions, &path, machines, paths);
             }
         }
     }
     let mut paths = vec![];
-    walk(&chart.regions, "", &mut paths);
+    walk(&chart.regions, "", machines, &mut paths);
     paths.sort();
     paths
+}
+
+/// The path of every state of `chart` that runs the stage template or the
+/// command template, through its states' own regions, in path order (175,
+/// 223).
+pub(crate) fn stage_paths(chart: &weir_engine::Statechart) -> Vec<String> {
+    paths_running(chart, &[atoms::TEMPLATE, atoms::COMMAND])
+}
+
+/// The path of every state of `chart` that runs the command template, a
+/// command stage, in path order (223).
+pub(crate) fn command_paths(chart: &weir_engine::Statechart) -> Vec<String> {
+    paths_running(chart, &[atoms::COMMAND])
+}
+
+/// The part a command takes: the path of the place's parameters (223).
+pub(crate) const PARAMS_PART: &str = "{{params}}";
+
+/// The file of the place's own folder that keeps its launch's parameters
+/// whole (223; a-launch-carries-parameters-that-flume-never-reads).
+pub const PARAMS_FILE: &str = "params";
+
+/// Each part `{{<name>}}` a word names, as written, in order.
+pub(crate) fn parts_of(word: &str) -> Vec<String> {
+    let mut parts = vec![];
+    let mut rest = word;
+    while let Some(open) = rest.find("{{") {
+        let Some(close) = rest[open..].find("}}") else {
+            break;
+        };
+        parts.push(rest[open..open + close + 2].to_string());
+        rest = &rest[open + close + 2..];
+    }
+    parts
+}
+
+/// Refuses a command stage flume cannot run, naming it as `at` (4, 223,
+/// C.2;
+/// flume-refuses-a-launch-that-asks-for-more-than-it-runs): one that names
+/// no command or an empty one; whose program is named by an absolute
+/// path or a path through `..`, since a program lies beside its
+/// declaration or is found by its name; one a word of which names a part
+/// other than `{{params}}`; and one that gives a parameter of the stage
+/// template, `agents`, `join`, `deliverables`, `prompt` or `on_fail`,
+/// which a command stage does not take. A program file that is not where
+/// its declaration's folder puts it is refused by the kinds profile's
+/// read (223).
+fn chart_command_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
+    let no_command = || {
+        format!(
+            "{at} runs `{}` and names no `command`, the program it runs and its arguments (4, 223)",
+            atoms::COMMAND
+        )
+    };
+    let command = stage.command.as_ref().ok_or_else(no_command)?;
+    let program = command.program.word();
+    if program.is_empty() {
+        return Err(no_command());
+    }
+    // A repository's program is its path from the repository's root, and
+    // a host's the absolute path the kinds profile found beside its
+    // declaration: neither goes through `..`, and a repository's is never
+    // absolute.
+    let written = std::path::Path::new(program);
+    let through = written
+        .components()
+        .any(|part| matches!(part, std::path::Component::ParentDir));
+    let outside = match &command.program {
+        CommandProgram::Repository(_) => written.is_absolute() || through,
+        CommandProgram::Host(_) => through,
+        CommandProgram::Named(_) => false,
+    };
+    if outside {
+        return Err(format!(
+            "{at} runs the program {program}, which lies outside its declaration's folder: a command's program is a file beside its declaration, or a program found by its name (4, 223)"
+        ));
+    }
+    if let Some(part) = command
+        .words()
+        .flat_map(parts_of)
+        .find(|part| part != PARAMS_PART)
+    {
+        return Err(format!(
+            "{at} names {part} in its command, a part a command does not take: a command takes {PARAMS_PART} alone (4, 223)"
+        ));
+    }
+    let given = [
+        (
+            "agents",
+            !matches!(&stage.agents, ChartAgents::Entries(entries) if entries.is_empty()),
+        ),
+        ("join", stage.join != Join::All),
+        ("deliverables", !stage.deliverables.is_empty()),
+        ("prompt", stage.prompt.is_some()),
+        ("on_fail", stage.on_fail.is_some()),
+    ];
+    if let Some((parameter, _)) = given.iter().find(|(_, given)| *given) {
+        return Err(format!(
+            "{at} gives `{parameter}`, a parameter of the stage template, which a command stage does not take: it runs its command in place of an agent (4, 223)"
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses a stage the stage template runs that flume cannot run, naming

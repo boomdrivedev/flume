@@ -199,6 +199,12 @@ impl Joined {
         self.store.write_file(place, path, text)
     }
 
+    /// A file of the place's own folder as it stands, none where it is
+    /// absent or outside the folder (223).
+    pub fn read_file(&self, place: &PlaceId, path: &str) -> Option<String> {
+        self.store.read_file(place, path)
+    }
+
     pub fn read_host(&self, key: &HostKey) -> Option<HostVersioned> {
         self.store.read_host(key)
     }

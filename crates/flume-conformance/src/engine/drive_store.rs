@@ -245,7 +245,91 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["56", "62", "43"],
             run: a_fix_through_its_life,
         },
+        Scenario {
+            name: "drive store: status and the store agree on a command stage's run that fails, and on its retried run that delivers",
+            cites: &["56", "102", "224"],
+            run: a_command_stage_fails_then_delivers,
+        },
     ]
+}
+
+fn a_command_stage_fails_then_delivers(_: &()) -> Outcome {
+    use super::command_stages::{
+        command_stage, exits, launcher_says, the_move, update_launch, update_of, MOVE, PARAMS,
+        UPDATE,
+    };
+    let world = World::new();
+    world.queue.plan_submits(vec![Plan::Hold]);
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![update_of(
+            UPDATE,
+            command_stage(
+                CommandProgram::Repository(MOVE.into()),
+                &["--level", "{{params}}"],
+                Some(0),
+            ),
+        )],
+    );
+    launched(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
+    let id = World::id("update", "a");
+    launcher_says(&world, "a", 1, 1, true);
+    exits(&world, "a", 1, 1, 2);
+    world.settle(&id);
+    ensure_eq!(
+        the_move(&world, "a", 1)?.state,
+        StageState::Failed,
+        "the move's first run"
+    );
+    kept_and_agreeing(&world, "once the move's run failed")?;
+    let ends = |world: &World| -> Result<Vec<(i64, Vec<String>)>, String> {
+        let place = one_place(&world.drive)?;
+        let stage = place
+            .stage("main.move#1/1")
+            .ok_or("the store holds no move")?;
+        Ok(stage
+            .runs
+            .iter()
+            .map(|run| {
+                let ends = run.ends.iter().map(|end| end.outcome.clone()).collect();
+                (run.run, ends)
+            })
+            .collect())
+    };
+    ensure_eq!(
+        ends(&world)?,
+        vec![(1, vec!["failed".to_string()])],
+        "the store's runs of the move once it failed"
+    );
+    let retried = world.engine.retry(
+        &id,
+        flume_core::Retry::Stage("main.move".into()),
+        None,
+        false,
+    );
+    ensure!(
+        retried.refusal().is_none(),
+        "the retry was refused: {retried:?}"
+    );
+    launcher_says(&world, "a", 1, 2, true);
+    world.commit("update/a", &["pins.lock"]);
+    exits(&world, "a", 1, 2, 0);
+    world.settle(&id);
+    ensure_eq!(
+        the_move(&world, "a", 1)?.state,
+        StageState::Delivered,
+        "the move's retried run"
+    );
+    kept_and_agreeing(&world, "once the retried run delivered")?;
+    ensure_eq!(
+        ends(&world)?,
+        vec![
+            (1, vec!["failed".to_string()]),
+            (2, vec!["delivered".to_string()]),
+        ],
+        "the store's runs of the move once its retried run delivered"
+    );
+    Ok(())
 }
 
 /// The core brings each of the world's stores into line, as flume host's

@@ -143,6 +143,7 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.build".into(),
                     ChartStage {
+                        command: None,
                         agents: ChartAgents::Entries(vec![settings(), Settings::default()]),
                         join: Join::Count(2),
                         deliverables: vec![Deliverable::Commits],
@@ -154,6 +155,7 @@ fn statechart_kind() -> Kind {
                 (
                     "stages.test".into(),
                     ChartStage {
+                        command: None,
                         agents: ChartAgents::Rule {
                             rule: "every-file".into(),
                             pattern: Some("personas/*.md".into()),
@@ -272,6 +274,7 @@ fn prompt() -> Prompt {
 fn held() -> HeldState {
     HeldState {
         place: PlaceRecord {
+            params: None,
             id: PlaceId::new("/r/places/bump--one"),
             repository: "/r".into(),
             address: Some("acme/acme".into()),
@@ -335,6 +338,7 @@ fn held() -> HeldState {
             refused_part: Some("words".into()),
             refused_setting: Some("the program nothing-here, from host-kind".into()),
             end: Some(StageEnd {
+                ran: None,
                 left_in_pane: false,
                 head: Some(Revision::new("c3")),
                 report: Some("/s/conclusion.md".into()),
@@ -380,6 +384,7 @@ fn held() -> HeldState {
                 made_from: 1,
             }),
             start: Some(StartHeld {
+                command: false,
                 n: 2,
                 started_at: 5,
                 start_head: Revision::new("c2"),
@@ -787,6 +792,7 @@ fn a_places_drive() {
 #[test]
 fn a_launch() {
     round_trips(Launch {
+        params: None,
         repository: "/r".into(),
         kind: "bump".into(),
         name: "one".into(),
@@ -848,6 +854,7 @@ fn a_statechart_places_held_state() {
         let mut held_stage = held().stages[0].clone();
         held_stage.name = format!("stages.test#1/{n}");
         held_stage.session = Some(ChartSession {
+            command: vec![],
             stage: "stages.test".into(),
             entry: 1,
             n,
@@ -938,6 +945,143 @@ fn a_statechart_places_held_state() {
 }
 
 #[test]
+fn a_held_state_with_a_command_stage() {
+    // A statechart kind whose state `main.move` runs a command, a program
+    // of each of the three kinds among its words.
+    let mut kind = statechart_kind();
+    let command = |program: CommandProgram| ChartStage {
+        agents: ChartAgents::Entries(vec![]),
+        join: Join::All,
+        deliverables: vec![],
+        prompt: None,
+        on_fail: None,
+        send_back_limit: Some(1),
+        command: Some(StageCommand {
+            program,
+            arguments: vec!["--level".into(), "{{params}}".into()],
+        }),
+    };
+    if let Some(chart) = kind.statechart.as_mut() {
+        chart.stages.insert(
+            "main.move".into(),
+            command(CommandProgram::Repository(".config/bin/move".into())),
+        );
+        chart.stages.insert(
+            "main.package".into(),
+            command(CommandProgram::Host("/p/update/bin/move".into())),
+        );
+        chart.stages.insert(
+            "main.tool".into(),
+            command(CommandProgram::Named("move".into())),
+        );
+    }
+    round_trips(kind.clone());
+    let words: Vec<&str> = kind.statechart.as_ref().unwrap().stages["main.move"]
+        .command
+        .as_ref()
+        .unwrap()
+        .words()
+        .collect();
+    assert_eq!(words, [".config/bin/move", "--level", "{{params}}"]);
+
+    // A place with parameters, a command's start, its failed end, and the
+    // place waiting on its caller for the failed command stage.
+    let mut place = held();
+    place.place.kind = kind;
+    place.place.params = Some("/r/places/update--one/.flume/params".into());
+    let mut run = held().stages[0].clone();
+    run.name = "main.move#1/1".into();
+    run.state = StageState::Failed;
+    run.session = Some(ChartSession {
+        stage: "main.move".into(),
+        entry: 1,
+        n: 1,
+        file: None,
+        declared: Stage {
+            deliverables: vec![Deliverable::Commits],
+            agents: vec![],
+            ..stage()
+        },
+        command: vec![
+            "/r/places/update--one/.config/bin/move".into(),
+            "--level".into(),
+            "/r/places/update--one/.flume/params".into(),
+        ],
+    });
+    if let Some(start) = run.start.as_mut() {
+        start.command = true;
+        start.account = None;
+    }
+    run.end = Some(StageEnd {
+        words: Some("main.move#1/1 exited with 2".into()),
+        ran: Some(Ran {
+            exit: Some(2),
+            output: "/r/places/update--one/.flume/ran/a/output.log".into(),
+        }),
+        ..StageEnd::default()
+    });
+    place.stages = vec![run];
+    place.waiting = Some(Waiting {
+        on: WaitingOn {
+            act: Act::Retry,
+            stage: Some("main.move".into()),
+            why: Waits::Failed,
+            since: Some(150),
+            words: Some("main.move#1/1 exited with 2".into()),
+            open_until: None,
+            closed: None,
+        },
+        stalled: false,
+    });
+    round_trips(place.clone());
+    round_trips(Launch {
+        params: Some("{\"level\": \"patch\"}\n".into()),
+        ..Launch::default()
+    });
+    assert_eq!(StageState::Failed.word(), "failed");
+    assert!(StageState::Failed.ends_a_run());
+    assert_eq!(StageState::of_outcome("failed"), Some(StageState::Failed));
+    let json = serde_json::to_value(StageState::Failed).unwrap();
+    assert_eq!(json, serde_json::json!("failed"));
+    let json = serde_json::to_value(Ran {
+        exit: None,
+        output: "/o".into(),
+    })
+    .unwrap();
+    assert!(json.get("exit").is_none(), "{json}");
+
+    // A held state written before reads with no command, no parameters and
+    // no run, and writes none of them.
+    let json = serde_json::to_value(held()).expect("held state as JSON");
+    assert!(json["place"].get("params").is_none(), "{json}");
+    assert!(
+        json["stages"][0]["start"].get("command").is_none(),
+        "{json}"
+    );
+    assert!(json["stages"][0]["end"].get("ran").is_none(), "{json}");
+    let read: HeldState = serde_json::from_value(json).expect("a state written before");
+    assert_eq!(read.place.params, None);
+    let start = read.stages[0].start.as_ref().expect("a start");
+    assert!(!start.command);
+    assert_eq!(
+        read.stages[0].end.as_ref().and_then(|end| end.ran.clone()),
+        None
+    );
+    let json = serde_json::to_value(statechart_kind()).expect("a kind as JSON");
+    let stages = &json["statechart"]["stages"];
+    assert!(stages["stages.build"].get("command").is_none(), "{json}");
+    let read: Kind = serde_json::from_value(json).expect("a kind written before");
+    assert!(read
+        .statechart
+        .unwrap()
+        .stages
+        .values()
+        .all(|stage| stage.command.is_none()));
+    let json = serde_json::to_value(Launch::default()).expect("a launch as JSON");
+    assert!(json.get("params").is_none(), "{json}");
+}
+
+#[test]
 fn an_intent_by_its_name_or_its_repository_and_base() {
     let named = IntentKey::Launch {
         name: "the-surfaces".into(),
@@ -999,6 +1143,7 @@ fn holds_the_waiting_move_and_the_stall_bound() {
         Waits::Unsubmitted,
         Waits::ForgeRefused,
         Waits::Decision,
+        Waits::Failed,
     ] {
         round_trips(why);
     }

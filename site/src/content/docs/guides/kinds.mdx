@@ -551,23 +551,130 @@ reading `{ response = "retry" }` moves the region on. An answer is
 taken once: a second one given before the first is applied is refused,
 naming the first, who gave it and when.
 
+### Command stages
+
+A state whose `machine` is `command` is a command stage: it runs one
+command your kind declares in place of an agent. The update ladder's
+move is such a command. The kind runs the move first, and reaches an
+agent only where the move fails:
+
+```toml
+# .config/flume.toml
+[kinds.update]
+title = "An update's move"
+lands = true
+
+[kinds.update.regions.main]
+initial = "move"
+
+[kinds.update.regions.main.states.move]
+machine = "command"
+params = { command = ["bin/move", "--level", "{{params}}"], max_send_backs = 1 }
+transitions = [
+  { when = { final = "passed" }, to = "passed" },
+  { when = { final = "failed" }, to = "fix" },
+]
+
+[kinds.update.regions.main.states.fix]
+machine = "stage"
+params = { agents = [{}], deliverables = ["commits"], prompt = "prompts/fix.md" }
+transitions = [{ when = { final = "passed" }, to = "passed" }]
+
+[kinds.update.regions.main.states.passed]
+final = true
+```
+
+Its `params` give the command template what it runs:
+
+| Parameter | Meaning | Left out |
+|---|---|---|
+| `command` | the program and then its arguments, as a list of words | refused |
+| `max_send_backs` | how many of its failures the kind takes on | 3 |
+
+A program word that holds `/` names a file relative to the
+declaration's own folder, as a prompt's path does: `bin/move` above is
+the repository's `.config/bin/move`, at the base's revision, and a
+launch's file or a package finds it beside its own declaration. A word
+with no `/` names a program your login environment finds by its name.
+A command stage gives no `agents`, `join`, `deliverables`, `prompt` or
+`on_fail`.
+
+#### Its parameters
+
+A launch carries parameters with `flume launch --params-file <file>`,
+which reads the file whole. flume keeps the file in the place's own
+folder as `params`, and reads, rewrites and runs no word of it.
+`{{params}}` in a command's word is that file's path, and the one part
+a command takes. A launch whose command names `{{params}}` and gives no
+parameters is refused, naming the stage. A kind with no command stage
+is launched with parameters or without.
+
+#### Its run
+
+The command stage's one session is its command's run. The run is no
+agent: it takes no room on the host and no account, it has no prompt,
+and it starts once the kind reaches the stage, however many agents run.
+It runs under an identity and a secret of its own, and its start is
+committed to flume's store as any start is.
+
+The stream's terminal runs it as a program of a pane or a block, in the
+place, so you can watch it. Its script runs flume's launcher, `flume
+ack launched`, with the command's words. The launcher compares the
+start with its environment, as an agent's started ack does, and then
+becomes the command with `FLUME_AGENT` and `FLUME_SECRET` unset, so no
+process of flume's runs it. The command's output goes to the pane and
+to `ran/<identity>/output.log` in the place's own folder, whole. Once
+the command ends, `flume ack exited` records its exit in
+`ran/<identity>/exit.json` and asks flume host to settle the place.
+
+#### Its end
+
+A run is **delivered** once it exited 0 and the place's branch holds a
+commit made since it started. It is **failed** where it exited
+otherwise, exited 0 and committed nothing, began otherwise than its
+start recorded, or stopped with no exit recorded. A terminal that reads
+nothing of the run, as the printed command, fails nothing. A failure is
+an end, delivered to the place's recipients as any end is. Its words
+say how the command exited and where its output lies, and never what
+the output holds. Status gives the run's state, its exit and its
+output's path.
+
+The stage ends `passed` once its run delivered, and `failed` once it
+failed, where its state has a transition reading `{ final = "failed" }`
+and its failures taken are fewer than its `max_send_backs`. The next
+stage of agents then starts with the failure as its `{{words}}`.
+Otherwise the stage keeps working, and the place waits on you for the
+failed command stage, stalled after five minutes as for any wait.
+
+`flume retry <place> --stage main.move`, by the stage's path or its
+session's name, runs the command again from the place's head under the session's
+next start, ending a run that works first. A retry with words is
+refused, since a command takes no prompt. `flume stop` ends a run with
+no `--force`: the stage then neither ends nor moves on, and waits for a
+retry or a drop.
+
 ### What a statechart kind may name
 
-flume binds one template, `stage`, one rule, `every-file`, and three
-evidences a transition may read: `region.entered`, when its region
-entered the state it holds; `place.submission`, the outcome of the
-place's newest submission; and `place.submissions`, how many times
-flume submitted it. A kind performs no effect of its own: the stage
-template starts its sessions.
+flume binds two templates, `stage` and `command`, one rule,
+`every-file`, and three evidences a transition may read:
+`region.entered`, when its region entered the state it holds;
+`place.submission`, the outcome of the place's newest submission; and
+`place.submissions`, how many times flume submitted it. A kind
+performs no effect of its own: each template starts its sessions.
 
 A launch of a statechart kind is refused, naming what it found and
 making nothing, where it names:
 
-- a template other than `stage`, or a rule other than `every-file`;
+- a template other than `stage` and `command`, or a rule other than
+  `every-file`;
 - an evidence other than those three, or any effect;
 - a stage with no `prompt`, no deliverable, or one flume cannot read;
 - `{{file}}` in a deliverable of a stage whose agents are a list;
 - a `count:<n>` join above the agents a stage lists;
+- a command stage with no `command`, a program by an absolute path or a
+  path through `..`, a program not where its declaration's folder puts
+  it, a part other than `{{params}}`, or a parameter of the stage
+  template;
 - a `landing_fix`. How a statechart kind's landing fix lands beside its
   own place is designed in a change of its own, and until then the
   field refuses the launch.
@@ -575,8 +682,9 @@ making nothing, where it names:
 A launch's `--hold` names a statechart kind's stage by its path, and a
 path the kind does not hold refuses the launch. Otherwise a launch of a
 statechart kind is taken as any other: it makes the place, keeps the
-kind and the stage template as it read them, and records each region
-at its initial state.
+kind and the text of both templates as it read them, and records each
+region at its initial state. A place launched before flume bound
+`command` keeps the stage template's text alone, and runs as before.
 
 ## Kinds from a source on the host
 

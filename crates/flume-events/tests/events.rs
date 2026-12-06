@@ -5,11 +5,21 @@ use flume_events::Event;
 use serde_json::Value;
 use std::path::PathBuf;
 
-/// Each example of each event of version 1, with the event's name.
+/// Each example of each event of every version, with the event's name.
 fn examples() -> Vec<(String, Value)> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema/v1");
     let mut found = vec![];
-    for entry in std::fs::read_dir(&dir).expect("version 1's folder") {
+    for version in [1, 2] {
+        found.extend(examples_of(version));
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+}
+
+/// Each example of each event of version `version`, with the event's name.
+fn examples_of(version: u32) -> Vec<(String, Value)> {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("schema/v{version}"));
+    let mut found = vec![];
+    for entry in std::fs::read_dir(&dir).expect("a version's folder") {
         let name = entry
             .expect("an entry")
             .file_name()
@@ -24,10 +34,9 @@ fn examples() -> Vec<(String, Value)> {
         let schema: Value =
             serde_json::from_slice(&std::fs::read(dir.join(&name)).expect("the file")).unwrap();
         for example in schema["examples"].as_array().cloned().unwrap_or_default() {
-            found.push((format!("v1.{event}"), example));
+            found.push((format!("v{version}.{event}"), example));
         }
     }
-    found.sort_by(|a, b| a.0.cmp(&b.0));
     found
 }
 
@@ -39,11 +48,15 @@ fn each_event_reads_back_from_its_name_and_its_json() {
     let mut every: Vec<&str> = Event::NAMES.to_vec();
     every.sort_unstable();
     assert_eq!(names, every, "an example of every event");
+    assert!(names.contains(&"v2.StageEnded"), "{names:?}");
     for (name, json) in examples {
         let event = Event::read(&name, json.clone()).unwrap_or_else(|why| panic!("{why}"));
         assert_eq!(event.name(), name);
         assert_eq!(event.json(), json, "{name}");
-        assert_eq!(event.version(), 1);
+        let version: u32 = name[1..name.find('.').expect("v<N>.<Name>")]
+            .parse()
+            .expect("a version's number");
+        assert_eq!(event.version(), version, "{name}");
         let again = Event::read(event.name(), event.json()).expect("read again");
         assert_eq!(again, event, "{name}");
         let input = event.input();
@@ -53,8 +66,12 @@ fn each_event_reads_back_from_its_name_and_its_json() {
         let whole: Event = serde_json::from_value(written).expect("read whole");
         assert_eq!(whole, event);
     }
-    let refused = Event::read("v1.PlaceMoved", serde_json::json!({})).unwrap_err();
-    assert!(refused.contains("v1.PlaceMoved"), "{refused}");
+    // A name no version holds is refused, named: an event version 1 never
+    // held, and one of version 1 that version 2 does not hold.
+    for name in ["v1.PlaceMoved", "v2.PlaceLaunched"] {
+        let refused = Event::read(name, serde_json::json!({})).unwrap_err();
+        assert!(refused.contains(name), "{refused}");
+    }
 }
 
 #[test]

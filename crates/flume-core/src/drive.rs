@@ -523,9 +523,11 @@ pub fn started_of(
 }
 
 /// `StageEnded` of the end `end` of the run `run_id`, its outcome the
-/// stage's state `state`, read at `at`, its lease none; none for a state
-/// with no trace, or a state that ends no run
-/// (a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
+/// stage's state `state`, read at `at`, its lease none: `v2.StageEnded`
+/// for a command stage's run that failed, which version 2 alone holds,
+/// and `v1.StageEnded` for every other; none for a state with no trace,
+/// or a state that ends no run (224;
+/// a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
 pub fn stage_ended_of(
     held: &HeldState,
     run_id: &str,

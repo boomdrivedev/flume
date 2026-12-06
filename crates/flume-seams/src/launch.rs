@@ -61,4 +61,10 @@ pub struct Launch {
     /// (a-places-drive-is-the-one-its-launch-names).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive: Option<String>,
+    /// The launch's parameters, a caller's text, which flume keeps whole
+    /// in the place's own folder and reads no word of; none where the
+    /// caller gives none
+    /// (a-launch-carries-parameters-that-flume-never-reads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<String>,
 }
