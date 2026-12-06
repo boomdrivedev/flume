@@ -2543,7 +2543,7 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
     let kinds = moving_kinds(
         &host,
         &format!(
-            "#!/bin/sh\nenv > '{seen}/env'\nps -o comm= -p \"$PPID\" > '{seen}/parent'\necho the move ran\nexit 3\n",
+            "#!/bin/sh\nenv > '{seen}/env'\necho \"$$ $PPID\" > '{seen}/ids.part' && mv '{seen}/ids.part' '{seen}/ids'\nwaited=0\nwhile [ ! -e '{seen}/read' ] && [ \"$waited\" -lt 200 ]; do sleep 0.1; waited=$((waited + 1)); done\necho the move ran\nexit 3\n",
             seen = seen.display()
         ),
     );
@@ -2573,10 +2573,37 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
 
     // The start matched: the program runs as the launcher's own process,
     // its parent the run script's shell, with no FLUME_AGENT and no
-    // FLUME_SECRET, and exits 3.
+    // FLUME_SECRET, and exits 3. The program writes its process id and its
+    // parent's and waits, so the test reads its parent's file from the
+    // process table while it lives, as flume reads a process, and runs no
+    // `ps`, which a sandbox that refuses a setuid program refuses.
     let place = launch("a");
     let line = printed_line(&host, &place, "main.move#1/1");
-    run_as_a_person(&host, &repository.dir, &line);
+    let mut person = host.command(Path::new("/bin/sh"), &repository.dir, &[]);
+    person
+        .arg("-c")
+        .arg(&line)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut running = person.spawn().expect("the printed line runs");
+    let ids = seen.join("ids");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !ids.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the program wrote no process id"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let ids = std::fs::read_to_string(&ids).expect("the program's process ids");
+    let parent: u32 = ids
+        .split_whitespace()
+        .nth(1)
+        .and_then(|id| id.parse().ok())
+        .unwrap_or_else(|| panic!("the program's parent's id: {ids}"));
+    let parent_runs = flume::host::process::executable(parent);
+    std::fs::write(seen.join("read"), "").expect("the program let go");
+    running.wait().expect("the printed line ended");
     let ran_in = run_folder_of(&host, &repository, &place, "main.move#1/1", 1);
     let word: Value = serde_json::from_str(
         &std::fs::read_to_string(ran_in.join("launched.json")).expect("the launcher's word"),
@@ -2589,10 +2616,13 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
             .any(|line| line.starts_with("FLUME_AGENT=") || line.starts_with("FLUME_SECRET=")),
         "the program saw its start's identity or secret: {env}"
     );
-    let parent = std::fs::read_to_string(seen.join("parent")).expect("the program's parent");
+    let parent_runs = parent_runs.expect("the file the program's parent runs");
     assert!(
-        parent.trim().ends_with("sh"),
-        "the program's parent is no shell of its script: {parent}"
+        parent_runs
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().ends_with("sh")),
+        "the program's parent is no shell of its script: {}",
+        parent_runs.display()
     );
     assert_eq!(
         std::fs::read_to_string(ran_in.join("code")).expect("the code kept"),
