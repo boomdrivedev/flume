@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-kinds-stage-runs-one-command",
+  "log": "sluice/log@1",
+  "base": "645d5229dcc842da7917c5e53ee7e0006de1e6d3",
+  "verified": true,
+  "covered_by": {
+    "at": "645d5229dcc842da7917c5e53ee7e0006de1e6d3",
+    "result": "passed",
+    "ran": 14,
+    "replayed": 21
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "645d5229dcc842da7917c5e53ee7e0006de1e6d3",
+  "kept": "2026-12-06T00:38:39Z"
+}

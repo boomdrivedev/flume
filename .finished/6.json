@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 6,
+  "branch": "bolt/a-kinds-stage-runs-one-command",
+  "head": "87775d4f015ccbf25a0943a615f91a3d603f25b7",
+  "from": {
+    "agent": "change/a-statechart-kind-runs-a-command-stage",
+    "worktree": "change/a-statechart-kind-runs-a-command-stage",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-statechart-kind-runs-a-command-stage",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-06T00:35:38Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "b6478e2e4f7a70c777c7e7982823dd6b37dbd534",
+    "on": "d389c44ce3dc1e88b1eade21ddd3f9a04abc3066",
+    "submissions": [
+      6
+    ]
+  },
+  "result": "passed",
+  "landed_as": "645d5229dcc842da7917c5e53ee7e0006de1e6d3",
+  "drive": "local",
+  "under_test_ms": 117000
+}

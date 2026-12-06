@@ -1,0 +1,4 @@
+{"format": "weir-delivery/1", "key": "6:landed", "readers": ["change/a-statechart-kind-runs-a-command-stage"], "message": "[sluice] #6 landed on bolt/a-kinds-stage-runs-one-command as 645d522.", "recorded_at": "2026-12-06T00:37:58Z", "expires_at": "2026-12-13T00:37:58Z"}
+{"format": "weir-handover/1", "key": "6:landed", "reader": "change/a-statechart-kind-runs-a-command-stage", "by": "inbox", "at": "2026-12-06T00:38:32Z"}
+{"format": "weir-confirmation/1", "key": "6:landed", "reader": "change/a-statechart-kind-runs-a-command-stage", "at": "2026-12-06T00:38:39Z"}
+{"format": "weir-known/1", "reader": "change/a-statechart-kind-runs-a-command-stage", "known_at": "2026-12-06T00:38:39Z"}
