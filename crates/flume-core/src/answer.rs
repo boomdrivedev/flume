@@ -82,11 +82,16 @@ pub enum Answer {
         #[serde(default)]
         messages: Vec<CollectedMessage>,
     },
-    /// Each delivery key a recipient confirmed, with when, and whether it
-    /// had confirmed it before (43; weir 102).
+    /// Each delivery key a recipient confirmed, with whether it moved the
+    /// recipient's position and when, and the position after the call
+    /// with when it moved there; none where the recipient holds none (43;
+    /// weir 102;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     Confirmed {
         recipient: String,
         confirmed: Vec<KeyConfirmed>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<Position>,
     },
     /// A wake of a role's address: its run launched, or the run that
     /// stands for it, live or waiting, and nothing made (132).
@@ -311,13 +316,15 @@ pub struct LockedKind {
     pub hash: String,
 }
 
-/// A delivery key confirmed: when the recipient confirmed it, and whether
-/// it had before this call, the time then being its first (43; weir 102).
+/// A delivery key confirmed: whether this call moved the recipient's
+/// position to it, and when; where it lay at or before the position, when
+/// the position moved there, nothing written (43; weir 102;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyConfirmed {
     pub key: String,
     pub at: Seconds,
-    pub before: bool,
+    pub moved: bool,
 }
 
 /// What a wake of a role's address came to (132): its run launched by

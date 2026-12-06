@@ -422,7 +422,7 @@ fn a_message_collected(_: &()) -> Outcome {
         "an unknown key confirmed: {none:?}"
     );
     match world.engine.confirm(PLANNER, std::slice::from_ref(&key)) {
-        Answer::Confirmed { confirmed, .. } if confirmed.len() == 1 && !confirmed[0].before => {}
+        Answer::Confirmed { confirmed, .. } if confirmed.len() == 1 && confirmed[0].moved => {}
         other => return Err(format!("the confirm answered {other:?}")),
     }
     ensure!(

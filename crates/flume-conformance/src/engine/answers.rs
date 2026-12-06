@@ -1195,8 +1195,13 @@ pub fn full() -> Vec<(&'static str, Answer)> {
                 confirmed: vec![KeyConfirmed {
                     key: "fix--one/0a1b2c3d/submission/2/landed".into(),
                     at: 140,
-                    before: false,
+                    moved: true,
                 }],
+                position: Some(Position {
+                    number: 4,
+                    key: "fix--one/0a1b2c3d/submission/2/landed".into(),
+                    at: 140,
+                }),
             },
         ),
         (
@@ -2847,7 +2852,11 @@ pub const FIELDS: &[(&str, &[&str])] = &[
             "confirmed.confirmed",
             "confirmed.confirmed[].key",
             "confirmed.confirmed[].at",
-            "confirmed.confirmed[].before",
+            "confirmed.confirmed[].moved",
+            "confirmed.position",
+            "confirmed.position.at",
+            "confirmed.position.key",
+            "confirmed.position.number",
         ],
     ),
     (

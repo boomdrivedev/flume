@@ -169,13 +169,26 @@ pub fn person(answer: &Answer) -> String {
         Answer::Confirmed {
             recipient,
             confirmed,
+            position,
         } => {
             for key in confirmed {
-                lines.push(if key.before {
-                    format!("{} confirmed by {recipient} before, at {}", key.key, key.at)
+                lines.push(if key.moved {
+                    format!(
+                        "{} confirmed by {recipient} at {}, moving its position",
+                        key.key, key.at
+                    )
                 } else {
-                    format!("{} confirmed by {recipient} at {}", key.key, key.at)
+                    format!(
+                        "{} at or before {recipient}'s position; nothing written",
+                        key.key
+                    )
                 });
+            }
+            if let Some(position) = position {
+                lines.push(format!(
+                    "{recipient}'s position: {}, {}, since {}",
+                    position.number, position.key, position.at
+                ));
             }
         }
         Answer::Woken {

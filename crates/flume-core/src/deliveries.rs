@@ -820,15 +820,20 @@ impl Engine {
     }
 
     /// Confirms each of `keys` as `recipient`, through weir's `confirm`, in
-    /// one write: each key with when it was confirmed and whether it had
-    /// been before, its first time then; or, at the first key weir refuses,
-    /// that refusal naming the key and its field, the keys before it
-    /// confirmed and none after it (43; weir 102, 106, 110; core.25).
+    /// one write, each moving the recipient's position forward to the
+    /// key's number: each key with whether it moved the position, and
+    /// when, a key at or before the position writing nothing and giving
+    /// when the position moved there; and the position after the call; or,
+    /// at the first key weir refuses, that refusal naming the key and its
+    /// field, the keys before it confirmed and none after it (43; weir
+    /// 102, 106, 110; core.25;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     pub fn confirm(&self, recipient: &str, keys: &[String]) -> Answer {
         let now = self.host.now();
         let at = time(now);
         let mut confirmed: Vec<KeyConfirmed> = vec![];
         let mut refused: Option<String> = None;
+        let mut position: Option<Position> = None;
         let written = self.add_deliveries(|records| {
             confirmed.clear();
             refused = None;
@@ -842,13 +847,13 @@ impl Engine {
                         confirmed.push(KeyConfirmed {
                             key: key.clone(),
                             at: now,
-                            before: false,
+                            moved: true,
                         });
                     }
-                    Ok(Confirmed::AlreadyConfirmed(position)) => confirmed.push(KeyConfirmed {
+                    Ok(Confirmed::AlreadyConfirmed(standing)) => confirmed.push(KeyConfirmed {
                         key: key.clone(),
-                        at: seconds(position.at.as_str()).unwrap_or_default(),
-                        before: true,
+                        at: seconds(standing.at.as_str()).unwrap_or_default(),
+                        moved: false,
                     }),
                     Err(refusal) => {
                         refused = Some(format!(
@@ -858,6 +863,7 @@ impl Engine {
                     }
                 }
             }
+            position = position_of(&all, recipient);
             added
         });
         if let Err(why) = written {
@@ -876,6 +882,7 @@ impl Engine {
             None => Answer::Confirmed {
                 recipient: recipient.into(),
                 confirmed,
+                position,
             },
         }
     }
@@ -926,6 +933,23 @@ impl Engine {
         }
         answers
     }
+}
+
+/// `reader`'s position as `records` hold it, through weir's `pending`:
+/// the delivery its furthest confirm named, and when the position moved
+/// there; none where it never confirmed
+/// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+fn position_of(records: &[Record], reader: &str) -> Option<Position> {
+    let pending = weir_delivery::pending(records, &time(0)).ok()?;
+    pending
+        .positions
+        .into_iter()
+        .find(|position| position.reader.as_str() == reader)
+        .map(|position| Position {
+            number: position.number.get(),
+            key: position.key.to_string(),
+            at: seconds(position.at.as_str()).unwrap_or_default(),
+        })
 }
 
 /// Whether `records` hold a notice's hand-over of the delivery under `key`
@@ -1371,6 +1395,96 @@ mod tests {
             numbered(&*store, &host),
             vec![(held.place.delivery_key(&held.ends[0].of).unwrap(), 4)]
         );
+    }
+
+    #[test]
+    fn a_position_moves_forward_only() {
+        // The deliveries delta's "A position moves forward only": `ops`
+        // confirms the delivery numbered 5, then the one numbered 3, both
+        // naming it; its position stands at 5 after each, and the second
+        // writes nothing and answers that the position stands at 5
+        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        let (engine, store, _, host) = engine();
+        let at = time(host.now());
+        let mut records = vec![];
+        for n in 1..=5 {
+            records = recorded(&records, &format!("fix--one/0a1b2c3d/{n}"), &["ops"], &at);
+        }
+        rewrite(&*store, |_| Some(records.clone())).unwrap();
+        let fifth = Position {
+            number: 5,
+            key: "fix--one/0a1b2c3d/5".into(),
+            at: host.now(),
+        };
+        let first = engine.confirm("ops", &["fix--one/0a1b2c3d/5".into()]);
+        assert_eq!(
+            first,
+            Answer::Confirmed {
+                recipient: "ops".into(),
+                confirmed: vec![KeyConfirmed {
+                    key: "fix--one/0a1b2c3d/5".into(),
+                    at: host.now(),
+                    moved: true,
+                }],
+                position: Some(fifth.clone()),
+            }
+        );
+        let version = store.host_version(&HostKey::Deliveries);
+        let second = engine.confirm("ops", &["fix--one/0a1b2c3d/3".into()]);
+        assert_eq!(
+            second,
+            Answer::Confirmed {
+                recipient: "ops".into(),
+                confirmed: vec![KeyConfirmed {
+                    key: "fix--one/0a1b2c3d/3".into(),
+                    at: host.now(),
+                    moved: false,
+                }],
+                position: Some(fifth.clone()),
+            }
+        );
+        assert_eq!(
+            store.host_version(&HostKey::Deliveries),
+            version,
+            "the second wrote"
+        );
+        let owes = owing(&read(&*store).unwrap().1, host.now(), &[]);
+        assert_eq!(owes.position("ops"), Some(&fifth));
+    }
+
+    #[test]
+    fn a_hand_over_moves_no_position() {
+        // The deliveries delta's "A hand-over moves nothing": an end
+        // numbered 2 handed to `ops` by notice, then by its inbox, then by
+        // a wait, none confirming it; `ops`'s position stays none, and the
+        // end stays owed to `ops`
+        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        let (engine, store, _, host) = engine();
+        engine
+            .record_message("east/planner", None, "first")
+            .unwrap();
+        let mut held = document("/r/places/fix--one", Phase::Live);
+        held.ends = vec![code()];
+        engine.record_deliveries(std::slice::from_ref(&held));
+        let key = held.place.delivery_key(&held.ends[0].of).unwrap();
+        for by in [DeliveredBy::Notice, DeliveredBy::Inbox, DeliveredBy::Wait] {
+            let handed = engine.hand_over(std::slice::from_ref(&key), "ops", by, host.now(), false);
+            assert_eq!(handed, vec![Ok(true)], "{by:?}");
+        }
+        let owes = owing(&read(&*store).unwrap().1, host.now(), &[]);
+        let delivery = &owes.deliveries[&key];
+        assert_eq!(delivery.number, 2);
+        assert_eq!(owes.position("ops"), None, "ops's position");
+        assert_eq!(
+            delivery
+                .owed
+                .iter()
+                .map(|owed| owed.recipient.as_str())
+                .collect::<Vec<_>>(),
+            vec!["ops"]
+        );
+        assert_eq!(delivery.handovers.len(), 3);
+        assert!(delivery.confirmed.is_empty());
     }
 
     #[test]

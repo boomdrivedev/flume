@@ -3149,15 +3149,27 @@ fn deliveries_version(world: &World) -> Option<u64> {
         .map(|read| read.version)
 }
 
-/// The end-delivery spec's "Confirmed twice" (43; weir 102).
+/// The end-delivery spec's "Confirmed twice" (43; weir 102;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 fn confirmed_twice(_: &()) -> Outcome {
     let world = World::new();
     let id = handed_to_ops(&world)?;
     let key = world
         .delivery_key("fix--one", "stage/code/1/delivered")
         .ok_or("no delivery of code")?;
+    let number = world
+        .owing()
+        .deliveries
+        .get(&key)
+        .map(|delivery| delivery.number)
+        .ok_or("no number of code's delivery")?;
     world.host.advance(60);
     let first_at = world.host.now();
+    let position = Some(Position {
+        number,
+        key: key.clone(),
+        at: first_at,
+    });
     let first = world.engine().confirm("ops", std::slice::from_ref(&key));
     ensure_eq!(
         first,
@@ -3166,17 +3178,24 @@ fn confirmed_twice(_: &()) -> Outcome {
             confirmed: vec![flume_core::KeyConfirmed {
                 key: key.clone(),
                 at: first_at,
-                before: false,
+                moved: true,
             }],
+            position: position.clone(),
         },
-        "the first confirmation"
+        "the first confirmation, ops's position at the end's number"
     );
     ensure_eq!(first.exit(), 0, "the first's exit");
+    let end = end_keyed(&world, &id, "stage/code/1/delivered")?;
     ensure!(
-        end_keyed(&world, &id, "stage/code/1/delivered")?
-            .pending_for
-            .is_empty(),
+        end.pending_for.is_empty(),
         "code pending once ops confirmed it"
+    );
+    ensure!(
+        end.confirmed
+            .iter()
+            .any(|confirmed| confirmed.recipient == "ops" && confirmed.at == first_at),
+        "code delivered to ops: {:?}",
+        end.confirmed
     );
     let version = deliveries_version(&world);
     world.host.advance(60);
@@ -3188,10 +3207,11 @@ fn confirmed_twice(_: &()) -> Outcome {
             confirmed: vec![flume_core::KeyConfirmed {
                 key,
                 at: first_at,
-                before: true,
+                moved: false,
             }],
+            position,
         },
-        "the second confirmation"
+        "the second confirmation, the position unmoved"
     );
     ensure_eq!(
         deliveries_version(&world),
@@ -3474,7 +3494,7 @@ fn a_delivery_not_yet_recorded(_: &()) -> Outcome {
     );
     let answer = world.engine().confirm("ops", std::slice::from_ref(&key));
     ensure!(
-        matches!(&answer, Answer::Confirmed { recipient, confirmed }
+        matches!(&answer, Answer::Confirmed { recipient, confirmed, .. }
             if recipient == "ops" && confirmed.len() == 1 && confirmed[0].key == key),
         "ops's confirmation of the key status named: {answer:?}"
     );

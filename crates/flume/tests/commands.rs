@@ -1658,7 +1658,7 @@ fn a_key_confirmed_through_the_binary() {
     assert_eq!(confirmed.len(), keys.len(), "{first}");
     for (key, answer) in keys.iter().zip(confirmed) {
         assert_eq!(answer["key"], key.as_str(), "{first}");
-        assert_eq!(answer["before"], false, "{first}");
+        assert_eq!(answer["moved"], true, "{first}");
         assert!(answer["at"].as_u64().is_some(), "{first}");
     }
     let second = confirm();
@@ -1666,7 +1666,7 @@ fn a_key_confirmed_through_the_binary() {
         .iter()
         .zip(second["confirmed"]["confirmed"].as_array().expect("keys"))
     {
-        assert_eq!(again["before"], true, "{second}");
+        assert_eq!(again["moved"], false, "{second}");
         assert_eq!(again["at"], first["at"], "{second}");
     }
     let next = inbox();
