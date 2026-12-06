@@ -1,49 +1,53 @@
-//! `flume host`, the host's resident (record 0082; core.13): the one
-//! process of flume's that runs between its commands, started by the
-//! host's service manager. It keeps watch over the host: each of its
-//! settles is a watch's settle of the places where something is pending,
-//! which writes the host's watch, so flume runs attended while it runs
-//! (119, 208, 225; core.62). It learns of a change in a merge queue from
-//! the one subscription it holds to the merge queue's own resident, which
-//! follows the repositories of the places a change there can move, and
-//! settles on each change it hears; where it heard none for a minute, its
-//! bound, it settles once as a backstop. It serves status, and a
-//! subscription to status, on its own socket ([`crate::served`]), read
-//! again after each settle, at each event in flume's state folder and at
-//! each commit its store takes
+//! `flume host`, the host's resident. It is the one process of flume's
+//! that runs between commands, and the host's service manager starts it
+//! (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
+//!
+//! flume host keeps watch over the host. Each settle it runs is a watch's
+//! settle of the places where something is pending. That settle writes the
+//! host's watch, so flume runs unattended while flume host runs
+//! (a-settle-reads-only-the-places-where-something-is-pending).
+//! flume host holds one subscription to the merge queue's own resident.
+//! The subscription follows the repositories of the places that a change
+//! in the merge queue can move. flume host settles at each change it
+//! hears. When it hears no change for a minute, it settles once as a
+//! backstop (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
+//! flume host serves status, and a subscription to status, on its own
+//! socket ([`crate::served`]). It reads status again after each settle, at
+//! each event in flume's state folder and at each commit that a store takes
 //! (flume-host-serves-status-and-its-subscription-on-its-socket).
 //!
-//! It leads flume's store of each drive it serves, `flume_<drive>`:
-//! `local`, each drive that an attachment of the host names, and each
-//! drive that a held place's document names
+//! flume host leads flume's store of each drive it serves, `flume_<drive>`.
+//! The drives are `local`, each drive that an attachment of the host
+//! names, and each drive that a held place's document names
 //! (each-tool-keeps-its-own-store-for-each-drive,
 //! flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
-//! It takes its lock, opens each store, and only then binds its socket, so
-//! no ask reaches it before its stores are open. The store of `local` that
-//! does not open refuses its start, and the host's service manager starts
-//! it again; the store of another drive that does not open stays closed
-//! with its words, holds back no other, and is opened again at each run
-//! (flume-host-opens-its-store-before-it-binds-its-socket). An ask that
-//! names a drive attached after its start opens that drive's store. At
-//! each run, and at each ask that names a drive, it reads the attachments
-//! again, and shuts each store it opened with another `host.toml` or
-//! another backend than they give now and opens it again with theirs, so
-//! a drive's sync stops once no `host.toml` names the drive and starts
-//! once one does, with no restart
-//! (a-store-syncs-with-its-object-while-host-toml-names-its-drive). It
-//! brings each store into line with the held state at once, after each
-//! settle, at each event in flume's state folder and at each `read` ask,
-//! one run at a time
+//! flume host takes its lock, opens each store, and only then binds its
+//! socket. So no ask reaches flume host before its stores are open. When
+//! the store of `local` does not open, flume host does not start, and the
+//! host's service manager starts it again. When the store of another drive
+//! does not open, that store stays closed with its words. It holds back no
+//! other store, and flume host opens it again at each run
+//! (flume-host-opens-its-store-before-it-binds-its-socket).
+//! An ask that names a drive attached after the start opens the store of
+//! that drive. At each run, and at each ask that names a drive, flume host
+//! reads the attachments again. It shuts each store that it opened with
+//! another `host.toml` or another backend than the attachments give now.
+//! Then it opens that store again with theirs. So the sync of a drive
+//! stops once no `host.toml` names the drive, and starts once one does,
+//! with no restart (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+//! flume host brings each store into line with the held state. It does so
+//! at once, after each settle, at each event in flume's state folder and at
+//! each `read` ask. It makes one run at a time
 //! (flume-host-brings-flumes-store-into-line-with-the-held-state).
 //!
-//! Its runtime and its tasks are weir-resident's: one [`Tasks`], every
-//! task of flume host on it, and each call of its core on the bounded
-//! blocking pool through [`Tasks::core`]
+//! The runtime and the tasks are weir-resident's. flume host has one
+//! [`Tasks`], and every task of flume host runs on it. Each call of the
+//! core runs on the bounded blocking pool through [`Tasks::core`]
 //! (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
-//! The core stays synchronous behind this tokio edge: a settle is built
+//! The core stays synchronous behind this tokio edge. A settle is built
 //! and run on the blocking pool, and the edge decides when to ask again.
-//! The edge names no merge queue (core.1): what it subscribes to is the
-//! profile's, through [`Subscribes`].
+//! The edge names no merge queue. The profile decides what the edge
+//! subscribes to, through [`Subscribes`] (code-outside-a-profile-names-no-tool).
 
 use crate::commands::Build;
 use flume_core::Answer;
@@ -57,24 +61,25 @@ use tokio::time::{sleep, sleep_until, Instant};
 use tokio_util::sync::CancellationToken;
 use weir_resident::tasks::Tasks;
 
-/// The most threads of flume host's blocking pool, which its core's calls
-/// run on: tokio's own bound.
+/// The most threads in flume host's blocking pool, where the calls of the
+/// core run. The number is tokio's own bound.
 pub const BLOCKING: usize = 512;
 
-/// How long the resident waits after a change it heard before it
-/// settles, so the changes that come with it make one settle: a merge
-/// queue writes its records several times as it decides a submission.
+/// How long the resident waits after it hears a change, before it
+/// settles. The changes that come with the first one make one settle. A
+/// merge queue writes its records several times while it decides a
+/// submission.
 pub const GATHER: Duration = Duration::from_secs(2);
 
-/// Runs `call`, a call of the core, through [`Tasks::core`]: its answer,
-/// or the words of its panic. A panic in the core ends that call alone.
-/// The task that asked it says the words where it says a refusal, and
-/// goes on: the watch settles again at its next change, the lead runs
-/// again, and a client is answered a refusal. Each call builds the core
-/// afresh from the held state, so a panic leaves nothing in flume host
-/// that a later call reads, and flume host serves on rather than ending
-/// every client's subscription, as the merge queue's resident says its
-/// worker's panic.
+/// Runs `call`, a call of the core, through [`Tasks::core`]. It answers
+/// the answer of `call`, or the words of its panic.
+/// A panic in the core ends that call alone. The task that asked says the
+/// words where it says a refusal, and goes on. The watch settles again at
+/// its next change, the lead runs again, and a client gets a refusal.
+/// Each call builds the core again from the held state. So a panic leaves
+/// nothing in flume host that a later call reads. flume host goes on
+/// serving and does not end the subscription of every client. The merge
+/// queue's resident says a panic of its worker in the same way.
 pub async fn core<T: Send + 'static>(
     tasks: &Tasks,
     call: impl FnOnce() -> T + Send + 'static,
@@ -93,22 +98,23 @@ pub async fn core<T: Send + 'static>(
         .await
 }
 
-/// A watch's settle as the resident asks it: the places where something
-/// is pending settled as a watch's settle settles them, then the
-/// repositories a change in their merge queue can move a place of.
+/// A watch's settle, as the resident asks it. It settles the places where
+/// something is pending, as a watch's settle does. Then it gives the
+/// repositories where a change in the merge queue can move a place.
 pub trait Settles: Send + Sync {
-    /// One watch's settle, and the repositories to follow after it; the
-    /// words that kept it from being asked otherwise.
+    /// Runs one watch's settle, and answers the repositories to follow
+    /// after it. Otherwise it answers the words that kept the settle from
+    /// being asked.
     fn settle(&self) -> impl Future<Output = Result<BTreeSet<String>, String>> + Send;
 }
 
-/// The one subscription the resident holds to a merge queue's resident
-/// (one-subscription-per-plugin; residents-ask-each-other-by-socket).
+/// The one subscription that the resident holds to a merge queue's
+/// resident (one-subscription-per-plugin, residents-ask-each-other-by-socket).
 pub trait Subscribes: Send + Sync + 'static {
-    /// Holds one subscription until it ends or `stop` is cancelled,
-    /// following the repositories `follow` holds, the newest set each time
-    /// it changes, and notifying `heard` at each change heard in one of
-    /// them; the words saying why it ended.
+    /// Holds one subscription until it ends or `stop` is cancelled. It
+    /// follows the repositories that `follow` holds, and takes the newest
+    /// set each time the set changes. It notifies `heard` at each change it
+    /// hears in one of them. It answers the words that say why it ended.
     fn hold(
         &self,
         follow: watch::Receiver<BTreeSet<String>>,
@@ -117,26 +123,28 @@ pub trait Subscribes: Send + Sync + 'static {
     ) -> impl Future<Output = String> + Send;
 }
 
-/// Where the resident says what it did, a line at a time.
+/// Where the resident says what it did, one line at a time.
 pub type Say = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// The words of each line that `lines` writes whole, after `flume host:`:
-/// the lines of every task of flume host but its sockets to the cloud,
-/// whose lines start with their time
+/// Puts `flume host: ` before the words of each line, and `lines` writes
+/// the line whole. Every task of flume host says its lines here, except
+/// its sockets to the cloud. Their lines start with their time
 /// (each-line-of-flume-host-about-the-cloud-starts-with-its-utc-time).
 pub fn subject(lines: Say) -> Say {
     Arc::new(move |words| lines(&format!("flume host: {words}")))
 }
 
-/// Runs the resident until the token of `tasks` is cancelled: a settle
-/// at once, then one each time `queue`'s subscription hears a change, the
-/// changes heard within [`GATHER`] of the first and while a settle runs
-/// making one settle (one-read-in-flight), and one `every` after the last
-/// settle where none was heard. The subscription follows the repositories
-/// the newest settle gave, runs on a scope of `tasks`, and is held again
-/// `every` after it ended. It ends once its subscription's task has
-/// (workers-end-with-their-owner). `changed` moves after each settle, so
-/// the subscriptions to status read it again.
+/// Runs the resident until the token of `tasks` is cancelled.
+/// The resident settles at once. Then it settles each time the
+/// subscription of `queue` hears a change. The changes heard within
+/// [`GATHER`] of the first, and the changes heard while a settle runs,
+/// make one settle (one-read-in-flight). Where it hears no change, it
+/// settles `every` after the last settle.
+/// The subscription follows the repositories that the newest settle gave.
+/// It runs on a scope of `tasks`, and the resident holds it again `every`
+/// after it ended. The resident ends once the task of the subscription has
+/// ended (workers-end-with-their-owner). `changed` moves after each
+/// settle, so the subscriptions to status read status again.
 pub async fn run<S: Settles, Q: Subscribes>(
     settles: &S,
     queue: Q,
@@ -198,11 +206,12 @@ pub async fn run<S: Settles, Q: Subscribes>(
     subscription.stop().await;
 }
 
-/// The settles of the host's own core: each builds the core afresh, so
-/// it reads the host's configuration as it stands, and runs a watch's
-/// settle with `bound` on tokio's blocking pool, then reads the
-/// repositories to follow (208, 225; core.45), each through
-/// [`Tasks::core`].
+/// The settles of the host's own core. Each settle builds the core again,
+/// so it reads the host's configuration as it stands now
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+/// It runs a watch's settle with `bound` on tokio's blocking pool, then
+/// reads the repositories to follow. Each call goes through
+/// [`Tasks::core`] (a-settle-reads-only-the-places-where-something-is-pending).
 pub struct Watch {
     build: Build,
     bound: Seconds,
@@ -245,77 +254,87 @@ impl Settles for Watch {
 
 /// What flume host's socket asks of the lead of its stores.
 pub enum LeadAsk {
-    /// A `read` ask: each store brought into line, then their document,
-    /// `{"stores": [{"store", "drive", "places"}, ...], "closed": [{"store",
-    /// "drive", "why"}, ...]}`, as its JSON, or the words saying why it
-    /// gives none.
+    /// A `read` ask. The lead brings each store into line, then answers the
+    /// stores' document as JSON: `{"stores": [{"store", "drive", "places"},
+    /// ...], "closed": [{"store", "drive", "why"}, ...]}`. Otherwise it
+    /// answers the words that say why it gives none.
     Read(oneshot::Sender<Result<String, String>>),
-    /// The store of the drive opened where it is not, as an ask that names
-    /// it calls for; or the words saying why it is not.
+    /// An ask that names a drive. The lead opens the store of the drive
+    /// where it is not open, or answers the words that say why it does not.
     Open(String, oneshot::Sender<Result<(), String>>),
 }
 
 /// How flume host leads flume's stores of the drives it serves.
 pub trait Keeps: Send + Sync + 'static {
-    /// Opens the store of each drive flume host serves where it is not
-    /// open, and opens each open store again whose sync the attachments
-    /// as they stand no longer give it: the words of each store that did
-    /// not open, naming its drive and why, none where each is open. A
-    /// store that does not open holds back no other.
+    /// Opens the store of each drive that flume host serves, where the
+    /// store is not open. It also opens again each open store whose sync
+    /// the attachments, as they stand now, no longer give. It answers the
+    /// words of each store that did not open, with its drive and why, and
+    /// none where each store is open. A store that does not open holds
+    /// back no other.
     fn open(&self) -> impl Future<Output = Vec<String>> + Send;
-    /// Opens the store of the drive `drive` where it is not open, where
-    /// flume host serves the drive as its attachments stand now, and opens
-    /// it again where they no longer give it its sync; the words saying
-    /// why not, naming the drive.
+    /// Opens the store of the drive `drive` where it is not open, if flume
+    /// host serves the drive as the attachments stand now. It opens the
+    /// store again where the attachments no longer give it its sync. It
+    /// answers the words that say why not, with the drive.
     fn open_drive(&self, drive: &str) -> impl Future<Output = Result<(), String>> + Send;
-    /// One run of the members' moves each open store holds with no answer,
-    /// each done and answered, the wait on them taken where it is not
-    /// held: or the words of each refusal, an answer a store refused, a
-    /// place it could not bring into line, and a wait on the moves that
-    /// could not be taken among them.
+    /// Runs once over the members' moves with no answer in each open
+    /// store. It does and answers each move, and takes the wait on the
+    /// moves where it does not hold one. Otherwise it answers the words of
+    /// each refusal. A refusal is a refused answer, a place that the run
+    /// could not bring into line, or a wait that it could not take.
     fn moves(&self) -> impl Future<Output = Result<(), Vec<String>>> + Send;
-    /// One run bringing each open store into line with the held state: how
-    /// many commits it made, or the words of each refusal, one for each
-    /// place a store refused and one where the run could not be made.
+    /// Runs once to bring each open store into line with the held state.
+    /// It answers how many commits it made. Otherwise it answers the words
+    /// of each refusal: one for each place that a store refused, and one
+    /// where the run could not be made.
     fn keep(&self) -> impl Future<Output = Result<usize, Vec<String>>> + Send;
-    /// The stores' document, as a `read` ask's answer gives it: each open
-    /// store with its places, and each store that is not open with why.
+    /// The stores' document, as the answer to a `read` ask gives it. It
+    /// holds each open store with its places, and each store that is not
+    /// open with why.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
-    /// Returns once a commit changed the moves with no answer of an open
-    /// store since the last run, at the minute, or once a wait on them
-    /// ended, so the next run takes it again; never while no wait is held
+    /// Returns at the first of these:
+    /// - A commit in an open store changed its moves with no answer since
+    ///   the last run.
+    /// - The minute passed.
+    /// - The wait on those moves ended. The next run then takes the wait
+    ///   again.
+    ///
+    /// It never returns while no wait is held
     /// (a-wait-follows-one-things-rows-and-wakes-on-its-commits-and-each-minute).
     fn moved(&self, stop: &CancellationToken) -> impl Future<Output = ()> + Send;
-    /// Closes the stores, where they are open.
+    /// Closes the stores that are open.
     fn close(&self) -> impl Future<Output = ()> + Send;
 }
 
-/// What a run of [`lead`] does: the members' moves, then the stores
-/// brought into line; or, for a `read` ask, the stores brought into line
-/// alone, so a read never acts.
+/// What a run of [`lead`] does. An acting run does the members' moves,
+/// then brings the stores into line. A reading run, for a `read` ask, only
+/// brings the stores into line, so a read never acts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Run {
     Acting,
     Reading,
 }
 
-/// Leads flume's stores until `stop` is cancelled: a run at once, then one
-/// at each move of `changed`, which moves after each settle, at each
-/// commit a store takes and at each event in flume's state folder, and one
-/// at each wake of the wait on a store's moves with no answer, which a
-/// move its sync brings wakes; each does the members' moves. A `read` ask
-/// of the stores' document, `flume store`'s, is answered once a run of its
-/// own brings the stores into line, which does no member's move, and only
-/// after the run that a change heard before it calls for; it waits on no
-/// change heard after it, so changes that keep coming hold it back by one
-/// run at most. A `read` of one place or of every place runs none. An ask
-/// that names a drive whose store is not open opens it, where flume host
-/// serves the drive. One run
-/// is in flight at a time, and every move heard while one runs makes one
-/// more run after it. A store that cannot be opened is said in one line
-/// while it stands, holds back no other, and is opened again at the next
-/// run; each refused commit is one line of its own, and the next run tries
-/// again
+/// Leads flume's stores until `stop` is cancelled.
+/// The lead runs at once. Then it runs at each move of `changed`. That
+/// value moves after each settle, at each commit that a store takes and at
+/// each event in flume's state folder. It also runs at each wake of the wait on
+/// the moves with no answer in a store. A move that the sync of the store
+/// brings wakes that wait. Each of these runs does the members' moves.
+/// A `read` ask of the stores' document comes from `flume store`. The lead
+/// answers it after a run of its own brings the stores into line, and that
+/// run does no member's move. That run comes only after the run that a
+/// change heard before the ask calls for. The ask waits on no change heard
+/// after it. So changes that keep coming hold it back by one run at most.
+/// A `read` of one place or of every place runs none.
+/// An ask that names a drive whose store is not open opens that store, if
+/// flume host serves the drive.
+/// One run is in flight at a time. Every move heard while one runs makes
+/// one more run after it. A store that cannot be opened is said in one
+/// line while its words stand. It holds back no other store, and the next
+/// run opens it again. Each refused commit is one line of its own, and the
+/// next run tries again
 /// (flume-host-brings-flumes-store-into-line-with-the-held-state,
 /// flume-host-does-a-members-move-once-while-its-question-takes-it,
 /// flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
@@ -335,16 +354,16 @@ pub async fn lead<K: Keeps>(
             changed.borrow_and_update();
             keep_once(keeps, &mut unopened, &say, Run::Acting).await;
         }
-        // An ask waiting is taken before a change, so that changes which
-        // keep coming never hold it back.
+        // The lead takes a waiting ask before a change. So changes that
+        // keep coming never hold the ask back.
         tokio::select! {
             biased;
             _ = stop.cancelled() => break,
             asked = asks.recv(), if asking => match asked {
                 None => asking = false,
                 Some(LeadAsk::Read(answer)) => {
-                    // The run that a change heard before the ask calls
-                    // for, then the ask's own.
+                    // First the run that a change heard before the ask
+                    // calls for, then the ask's own run.
                     if changed.has_changed().unwrap_or(false) {
                         changed.borrow_and_update();
                         keep_once(keeps, &mut unopened, &say, Run::Acting).await;
@@ -368,13 +387,13 @@ pub async fn lead<K: Keeps>(
     keeps.close().await;
 }
 
-/// One run of [`lead`]: each store opened where it is not, and opened again
-/// where its attachment changed ([`Keeps::open`]), its members'
-/// moves with no answer done where the run acts, then each open store
-/// brought into line, each failure said once in one line, an answer a store
-/// refused among them, which the next run answers again. A store that does
-/// not open is said once while its words stand, and holds back none that
-/// is open.
+/// One run of [`lead`]. It opens each store that is not open, and opens
+/// again each store whose attachment changed ([`Keeps::open`]). Where the
+/// run acts, it does the members' moves with no answer. Then it brings
+/// each open store into line. It says each failure in one line. An answer
+/// that a store refused is one such failure, and the next run answers it
+/// again. A store that does not open is said once while its words stand,
+/// and it holds back no open store.
 async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut BTreeSet<String>, say: &Say, run: Run) {
     let closed: BTreeSet<String> = keeps.open().await.into_iter().collect();
     for why in closed.difference(unopened) {
@@ -397,19 +416,19 @@ async fn keep_once<K: Keeps>(keeps: &K, unopened: &mut BTreeSet<String>, say: &S
     }
 }
 
-/// flume host's slots of its open stores, one for each drive it serves:
-/// the store its lead opened, which every core flume host builds reads and
-/// commits through, or why it is not open (reads-go-through-the-resident).
-/// Each commit a store takes moves `changed`, so a status asked after it
-/// is read again.
+/// flume host's slots of its open stores, one for each drive it serves.
+/// A slot holds the store that the lead opened, or why it is not open.
+/// Every core that flume host builds reads and commits through these
+/// stores (reads-go-through-the-resident). Each commit that a store takes
+/// moves `changed`, so a status asked after it is read again.
 pub struct Opened {
     slots: std::sync::Mutex<Slots>,
     changed: watch::Sender<u64>,
 }
 
-/// Each open store by its drive, why each drive whose store did not open
-/// is not open, and why none is, before flume host opens them and once it
-/// stops.
+/// Each open store by its drive, and why each drive whose store did not
+/// open is not open. `shut` says why no store is open: before flume host
+/// opens them, and once it stops.
 struct Slots {
     open: BTreeMap<String, Arc<dyn DriveStore>>,
     unopened: BTreeMap<String, String>,
@@ -423,8 +442,8 @@ impl Default for Opened {
 }
 
 impl Opened {
-    /// The slots, empty until the lead opens its stores, each commit a
-    /// store takes moving `changed`.
+    /// The slots, empty until the lead opens its stores. Each commit that a
+    /// store takes moves `changed`.
     pub fn moving(changed: watch::Sender<u64>) -> Opened {
         Opened {
             slots: std::sync::Mutex::new(Slots {
@@ -436,7 +455,8 @@ impl Opened {
         }
     }
 
-    /// The store of `drive`, open, or why it is not.
+    /// Fills the slot of `drive` with its open store, or with why it is not
+    /// open.
     pub fn fill(&self, drive: &str, store: Result<Arc<dyn DriveStore>, String>) {
         let mut slots = self.held();
         slots.shut = None;
@@ -474,8 +494,8 @@ impl Opened {
             .collect()
     }
 
-    /// Forgets why the store of each drive not among `served` did not
-    /// open, once flume host no longer serves the drive.
+    /// Forgets why a store did not open, for each drive not in `served`.
+    /// flume host no longer serves that drive.
     fn forget_unserved(&self, served: &[String]) {
         self.held()
             .unopened
@@ -491,8 +511,8 @@ impl Opened {
             .collect()
     }
 
-    /// Every store shut, as flume host's stop shuts them, each read and
-    /// commit then refused with `why`.
+    /// Shuts every store, as flume host does when it stops. The slots then
+    /// refuse each read and each commit with `why`.
     fn shut(&self, why: &str) {
         let mut slots = self.held();
         slots.open.clear();
@@ -506,8 +526,8 @@ impl Opened {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// `build`'s cores, each taking the slots' stores as they stand when
-    /// it reads them.
+    /// The cores of `build`. Each core takes the stores of the slots as
+    /// they stand when it reads them.
     pub fn cores(self: &Arc<Opened>, build: Build) -> Build {
         let opened = self.clone();
         Arc::new(move || {
@@ -517,8 +537,8 @@ impl Opened {
 }
 
 impl DriveStores for Opened {
-    /// The open store of `drive`, or [`Shut`] naming the drive and why it
-    /// is not open.
+    /// The open store of `drive`. Otherwise a [`Shut`] store that names the
+    /// drive and why it is not open.
     fn store(&self, drive: &str) -> Arc<dyn DriveStore> {
         let slots = self.held();
         if let Some(store) = slots.open.get(drive) {
@@ -538,7 +558,7 @@ impl DriveStores for Opened {
     }
 }
 
-/// flume host's open store, each commit it takes moving `changed`.
+/// flume host's open store. Each commit that it takes moves `changed`.
 struct Moving {
     drive: Arc<dyn DriveStore>,
     changed: watch::Sender<u64>,
@@ -571,8 +591,8 @@ impl DriveStore for Moving {
     }
 }
 
-/// flume's store of a drive while flume host has it not open: each read
-/// and each commit refused, naming the drive and why.
+/// flume's store of a drive while flume host does not have it open. It
+/// refuses each read and each commit, and names the drive and why.
 pub struct Shut {
     id: String,
     drive: String,
@@ -580,7 +600,7 @@ pub struct Shut {
 }
 
 impl Shut {
-    /// The store of `drive`, not open for `why`.
+    /// The store of `drive`, which is not open because of `why`.
     pub fn new(drive: &str, why: &str) -> Shut {
         Shut {
             id: flume_core::drive::store_id_of(drive),
@@ -619,42 +639,45 @@ impl DriveStore for Shut {
     }
 }
 
-/// flume host's lead of flume's stores, one for each drive it serves:
-/// `local`, each drive that an attachment of the host names, and each
-/// drive that a held place's document names, which this process alone
-/// opens through weir-resident, each with the `host.toml`
-/// that attaches its drive, its end on the resident's tracker under a
-/// child of the resident's token, held in flume host's slots while it is
-/// open, and each brought into line by the core built afresh for each run
-/// through [`Tasks::core`], which takes the slots' stores
-/// (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate,
-/// a-tool-opens-its-store-for-a-drive-through-weir-resident,
-/// flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
+/// flume host's lead of flume's stores, one for each drive it serves.
+/// The drives are `local`, each drive that an attachment of the host
+/// names, and each drive that a held place's document names
+/// (flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
+/// This process alone opens the stores, through weir-resident. It opens
+/// each store with the `host.toml` that attaches its drive
+/// (a-tool-opens-its-store-for-a-drive-through-weir-resident).
+/// Each store ends on the resident's tracker, under a child of the
+/// resident's token. flume host's slots hold each store while it is open
+/// (a-resident-tracks-its-tasks-with-tokio-util-and-uses-no-actor-crate).
+/// For each run, the lead builds the core again through [`Tasks::core`].
+/// That core takes the stores of the slots and brings each one into line.
 pub struct DriveLead {
     build: Build,
     state: std::path::PathBuf,
     tasks: Tasks,
     opened: Arc<Opened>,
-    /// The host's attachments, which name the drives it serves beside
-    /// `local` and its held places' drives, attach each one's store and
-    /// name the host's id for it; none for a lead whose host is not
-    /// attached.
+    /// The host's attachments, none for a lead whose host is not attached.
+    /// They name the drives that flume host serves beside `local` and the
+    /// drives of its held places. They attach the store of each drive, and
+    /// name the host's id for it.
     accounts: Option<crate::host::attach::Accounts>,
     opening: tokio::sync::Mutex<()>,
-    /// Each store the lead opened, by its drive.
+    /// Each store that the lead opened, by its drive.
     drives: tokio::sync::Mutex<BTreeMap<String, Led>>,
-    /// The wait on each open store's moves with no answer, which the
-    /// profile gives, by its drive, and why the last try to take each
-    /// failed.
+    /// The wait on the moves with no answer in each open store, by its
+    /// drive, as the profile gives it. `unwatched` holds why the last try
+    /// to take each wait failed.
     moves: tokio::sync::Mutex<BTreeMap<String, crate::profiles::MovesWait>>,
     unwatched: tokio::sync::Mutex<BTreeMap<String, String>>,
-    /// Each move of a place a store does not hold that the last run of the
-    /// moves read, by its id, so its line is said once while it stands.
+    /// Each move, by its id, that the last run of the moves read for a
+    /// place that its store does not hold. The lead says the line of such a
+    /// move once while the move stands.
     strays: tokio::sync::Mutex<BTreeSet<String>>,
 }
 
-/// A store the lead opened, as the drive store's profile gives it, and the
-/// `host.toml` it was opened with, none where no file attached it.
+/// A store that the lead opened, as the profile of the drive store gives
+/// it. `host_toml` is the file that the lead opened it with, none where no
+/// file attached it.
 #[derive(Clone)]
 struct Led {
     store: Arc<crate::profiles::OpenDrive>,
@@ -662,9 +685,9 @@ struct Led {
 }
 
 impl DriveLead {
-    /// The lead, which opens its stores on `tasks`, their end once their
-    /// token is cancelled, into the slots `opened`; `build`'s cores take
-    /// the slots' stores.
+    /// The lead. It opens its stores on `tasks` into the slots `opened`,
+    /// and the stores end once the token of `tasks` is cancelled. The cores
+    /// of `build` take the stores of the slots.
     pub fn new(
         build: Build,
         state: std::path::PathBuf,
@@ -685,20 +708,21 @@ impl DriveLead {
         }
     }
 
-    /// The lead, serving each drive that a `host.toml` of `accounts`
-    /// names beside `local`, each store attached through the first file
-    /// that names its drive, and each move's answer naming the host's id
-    /// for its store's drive.
+    /// The lead that serves each drive that a `host.toml` of `accounts`
+    /// names, beside `local`. It attaches each store through the first file
+    /// that names its drive. The answer to each move names the host's id
+    /// for the drive of its store.
     pub fn with_accounts(mut self, accounts: crate::host::attach::Accounts) -> DriveLead {
         self.accounts = Some(accounts);
         self
     }
 
-    /// Each drive flume host serves, as its attachments and its held
-    /// places stand now, in order of its id: `local`, each drive that a
-    /// `host.toml` names, and each drive that a held place's document
-    /// names, which the core built afresh reads. Where the core cannot be
-    /// built, the held places give none, and the run's keep says why.
+    /// Each drive that flume host serves, as its attachments and its held
+    /// places stand now, in order of its id. The drives are `local`, each
+    /// drive that a `host.toml` names, and each drive that a held place's
+    /// document names. A core built again reads the held places. Where the
+    /// core cannot be built, the held places give no drive, and the keep of
+    /// the run says why.
     pub async fn served(&self) -> Vec<String> {
         let mut drives = BTreeSet::from([flume_core::drive::LOCAL_DRIVE.to_string()]);
         if let Some(accounts) = &self.accounts {
@@ -713,8 +737,8 @@ impl DriveLead {
         drives.into_iter().collect()
     }
 
-    /// A wait on the moves with no answer of the store of `drive` the lead
-    /// opened, as the profile gives it; or why there is none.
+    /// A wait on the moves with no answer in the store of `drive` that the
+    /// lead opened, as the profile gives it. Otherwise why there is none.
     pub async fn follow_moves(&self, drive: &str) -> Result<crate::profiles::MovesWait, String> {
         self.drives
             .lock()
@@ -730,8 +754,8 @@ impl DriveLead {
             .follow_moves()
     }
 
-    /// The backend of the store of `drive` the lead opened, where it is
-    /// open.
+    /// The backend of the store of `drive` that the lead opened, where the
+    /// store is open.
     #[cfg(test)]
     async fn backend(&self, drive: &str) -> Option<weir_resident::sync::Backend> {
         self.drives
@@ -741,14 +765,15 @@ impl DriveLead {
             .map(|led| led.store.backend().clone())
     }
 
-    /// The store of `drive` brought into line with the attachments as they
-    /// stand now: opened where it is not, and where the lead opened it with
-    /// another `host.toml` or another backend than the files give it now,
-    /// shut and opened again with theirs, so its sync stops once no
-    /// `host.toml` names the drive and starts once one does, with no
-    /// restart of flume host. A store that the lead did not open is left as
-    /// it is. The words saying why it is not open, which its slot then
-    /// holds (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
+    /// Brings the store of `drive` into line with the attachments as they
+    /// stand now. It opens the store where it is not open. Where the lead
+    /// opened it with another `host.toml` or backend than the files give
+    /// now, it shuts the store and opens it again with theirs. So the
+    /// sync stops once no `host.toml` names the drive, and starts once one
+    /// does, with no restart of flume host. It leaves a store that the lead
+    /// did not open as it is. Otherwise it answers the words that say why
+    /// the store is not open, and the slot then holds them
+    /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive,
     /// a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it).
     async fn follow(&self, drive: &str) -> Result<(), String> {
         let attaching = match &self.accounts {
@@ -771,9 +796,10 @@ impl DriveLead {
         self.open_one(drive, attaching).await
     }
 
-    /// Shuts the store `led` of `drive`, its slot holding why until it
-    /// opens again; or the words naming its folder whose lock was still
-    /// held, which its slot then holds, the next run opening it again.
+    /// Shuts the store `led` of `drive`. The slot holds why until the store
+    /// opens again. Otherwise it answers the words that name the folder of
+    /// the store whose lock was still held. The slot then holds those
+    /// words, and the next run opens the store again.
     async fn shut_one(&self, drive: &str, led: &Led) -> Result<(), String> {
         self.drives.lock().await.remove(drive);
         self.moves.lock().await.remove(drive);
@@ -786,9 +812,10 @@ impl DriveLead {
         })
     }
 
-    /// Opens the store of `drive`, with what `attaching` gives, the
-    /// `host.toml` that attaches it or none, into its slot; or the words
-    /// saying why it did not open, which its slot then holds.
+    /// Opens the store of `drive` into its slot, with what `attaching`
+    /// gives: the `host.toml` that attaches it, or none. Otherwise it
+    /// answers the words that say why it did not open, and the slot then
+    /// holds them.
     async fn open_one(
         &self,
         drive: &str,
@@ -828,8 +855,9 @@ impl DriveLead {
 }
 
 impl Keeps for DriveLead {
-    /// Each store flume host serves, and each it opened before, brought
-    /// into line with the attachments as they stand ([`DriveLead::follow`]).
+    /// Brings each store that flume host serves, and each store it opened
+    /// before, into line with the attachments as they stand now
+    /// ([`DriveLead::follow`]).
     async fn open(&self) -> Vec<String> {
         let _one = self.opening.lock().await;
         let served = self.served().await;
@@ -867,17 +895,17 @@ impl Keeps for DriveLead {
             .into_iter()
             .map(|(drive, _)| drive)
             .collect();
-        // No store open does no move: why none opened is said once by the
-        // run that tried.
+        // With no store open, the run does no move. The run that tried to
+        // open the stores says once why none opened.
         if open.is_empty() {
             return Ok(());
         }
         let mut refused = vec![];
         let mut strays = vec![];
         for drive in open {
-            // The wait on the store's moves, taken again where it is not
-            // held; its failure said once, and the moves done at each other
-            // run meanwhile.
+            // Take the wait on the moves of the store again where it is not
+            // held, and say its failure once. Meanwhile each other run does
+            // the moves.
             let mut held = self.moves.lock().await;
             if !held.contains_key(&drive) {
                 let mut unwatched = self.unwatched.lock().await;
@@ -897,8 +925,8 @@ impl Keeps for DriveLead {
                     }
                 }
             }
-            // The moves marked seen before they are read, so that a move
-            // committed during the run wakes the next.
+            // Mark the moves seen before the run reads them. Then a move
+            // committed during the run wakes the next run.
             if let Some(wait) = held.get_mut(&drive) {
                 wait.seen();
             }
@@ -923,8 +951,9 @@ impl Keeps for DriveLead {
                 Err(why) => refused.push(why),
             }
         }
-        // A move of a place a store does not hold is said once while it
-        // stands, as a wait's failure is.
+        // Where a store does not hold the place of a move, say the move
+        // once while it stands. A wait's failure is said once in the same
+        // way.
         let mut said = self.strays.lock().await;
         let standing: BTreeSet<String> = strays.iter().map(|(id, _)| id.clone()).collect();
         refused.extend(
@@ -948,8 +977,8 @@ impl Keeps for DriveLead {
             .into_iter()
             .map(|(drive, _)| drive)
             .collect();
-        // No store open keeps none: why none opened is said once by the
-        // run that tried.
+        // With no store open, the run keeps nothing. The run that tried to
+        // open the stores says once why none opened.
         if drives.is_empty() {
             return Ok(0);
         }
@@ -1011,8 +1040,8 @@ impl Keeps for DriveLead {
         }
     }
 
-    /// Lets each store go: its end shuts it, its session drained, and the
-    /// resident's tracker waits on that end.
+    /// Lets each store go. The end of each store shuts it and drains its
+    /// session, and the resident's tracker waits on that end.
     async fn close(&self) {
         self.opened.shut("flume host has stopped");
         self.moves.lock().await.clear();
@@ -1020,12 +1049,13 @@ impl Keeps for DriveLead {
     }
 }
 
-/// The file a resident holds its lock on, in flume's state folder, so a
-/// host runs one `flume host` at once (one-resident-per-tool).
+/// The file in flume's state folder that the resident holds its lock on.
+/// So a host runs one `flume host` at a time (one-resident-per-tool).
 pub const LOCK: &str = "host.lock";
 
-/// Takes the host's resident's lock in `state`, held while the file it
-/// gives is open; the words naming why not where another holds it.
+/// Takes the lock of the host's resident in `state`. The lock holds while
+/// the file it answers is open. Where another process holds the lock, it
+/// answers the words that say why not.
 pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
     use std::os::fd::AsRawFd as _;
     std::fs::create_dir_all(state)
@@ -1047,31 +1077,38 @@ pub fn lock(state: &std::path::Path) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
-/// flume host's start, then its serving on `tasks` until their token is
-/// cancelled. flume's store of each drive it serves, in the state folder
-/// `state`, each drive that a `host.toml` of `accounts` names among them,
-/// is opened into the slots that each core flume host builds takes, and
-/// only then is its socket bound at `socket`, so no ask reaches flume host
-/// before its stores are open. Then the lead of the stores, the socket's
-/// server, the watch, with `every` as its bound, and the task that reads
-/// the host's capacity and holds a socket to the cloud of each account the
-/// host is attached to ([`crate::host::socket::carry`]), each run as a
-/// task of `tasks`
+/// Starts flume host, then serves on `tasks` until their token is
+/// cancelled.
+/// It opens flume's store of each drive it serves, in the state folder
+/// `state`. The drives include each drive that a `host.toml` of `accounts`
+/// names. It opens each store into the slots that each core of flume host
+/// takes. Only then does it bind the socket at `socket`. So no ask reaches
+/// flume host before its stores are open.
+/// Then it runs each of these as a task of `tasks`
 /// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once,
-/// a-host-has-no-runner). The repositories a client gave each drive are
-/// read from `repositories.json` in `state` at its start, a file that does
-/// not read said in one line, and the one holder of them is handed to the
-/// socket's server, which takes the asks that change them, and to each
-/// socket to the cloud, which sends them
+/// a-host-has-no-runner):
+/// - the lead of the stores,
+/// - the server of the socket,
+/// - the watch, with `every` as its bound,
+/// - the task that reads the host's capacity. That task holds a socket to
+///   the cloud of each account the host is attached to
+///   ([`crate::host::socket::carry`]).
+///
+/// At the start it reads the repositories that a client gave each drive,
+/// from `repositories.json` in `state`. Where the file does not read, it
+/// says so in one line. It hands the one holder of the repositories to the
+/// server of the socket, which takes the asks that change them. It also
+/// hands the holder to each socket to the cloud, which sends them
 /// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive,
 /// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
-/// `lines` writes each line whole: each task's
-/// words follow `flume host:` ([`subject`]), and each line about the cloud
-/// starts with its time. The words that kept it from serving: the store
-/// of `local` that does not open refuses flume host's start, and the
-/// host's service manager starts it again. The store of another drive
-/// that does not open stays closed with its words, which the lead's first
-/// run says, and holds back no other
+/// `lines` writes each line whole. The words of each task follow
+/// `flume host:` ([`subject`]), and each line about the cloud starts with
+/// its time.
+/// Otherwise it answers the words that kept it from serving. When the
+/// store of `local` does not open, flume host does not start, and the
+/// host's service manager starts it again. When the store of another drive
+/// does not open, that store stays closed with its words. The first run of
+/// the lead says them, and the store holds back no other
 /// (flume-host-opens-its-store-before-it-binds-its-socket).
 #[allow(clippy::too_many_arguments)]
 pub async fn serves<Q: Subscribes>(
@@ -1085,9 +1122,9 @@ pub async fn serves<Q: Subscribes>(
     lines: Say,
 ) -> Result<(), String> {
     let say = subject(lines.clone());
-    // flume host's slots of its open stores, which each core it builds
-    // takes (reads-go-through-the-resident), each commit they take moving
-    // `changed`.
+    // flume host's slots of its open stores. Each core that flume host
+    // builds takes them (reads-go-through-the-resident). Each commit that
+    // a store takes moves `changed`.
     let (changed, following) = watch::channel(0u64);
     let opened = Arc::new(Opened::moving(changed.clone()));
     let keeps = DriveLead::new(
@@ -1105,12 +1142,13 @@ pub async fn serves<Q: Subscribes>(
                 "flume's store of the drive local did not open, so flume host does not serve: {why}"
             )
         })?;
-    // Each other store that does not open stays closed in its slot with its
-    // words, which the lead's first run says as it opens it again.
+    // Each other store that does not open stays closed in its slot with
+    // its words. The first run of the lead says them as it opens the store
+    // again.
     keeps.open().await;
-    // The repositories a client gave each drive, as flume host kept them
-    // before it stopped, given to the socket's server, which takes the
-    // asks that change them, and to each socket to the cloud.
+    // The repositories that a client gave each drive, as flume host kept
+    // them before it stopped. The server of the socket gets them and takes
+    // the asks that change them. Each socket to the cloud gets them too.
     let (holder, unread) = crate::host::repositories::Repositories::over(state);
     let repositories = Arc::new(holder);
     if let Some(words) = unread {
@@ -1162,9 +1200,9 @@ pub async fn serves<Q: Subscribes>(
         });
     }
     {
-        // The host's capacity, read at once and at each move of `changed`,
-        // carried on a socket to the cloud of each account the host is
-        // attached to; none where it is attached to none.
+        // Read the host's capacity at once and at each move of `changed`.
+        // Carry it on a socket to the cloud of each account that the host
+        // is attached to. With no attachment, there is no socket.
         let cores = opened.cores(build.clone());
         let changes = changed.subscribe();
         let carrying = tasks.clone();
@@ -1192,18 +1230,18 @@ pub async fn serves<Q: Subscribes>(
 }
 
 /// `flume host`: the host's resident over its own core and the merge
-/// queue's subscription, holding its lock, then serving as [`serves`]
-/// starts it until a SIGTERM or a SIGINT, on weir-resident's runtime,
-/// every task on one [`Tasks`] and the core's calls on its blocking pool,
-/// bounded by [`BLOCKING`]
-/// (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock);
-/// the words that kept it from running otherwise.
+/// queue's subscription. It takes its lock, then serves as [`serves`]
+/// starts it, until a SIGTERM or a SIGINT. It runs on weir-resident's
+/// runtime. Every task runs on one [`Tasks`], and the calls of the core
+/// run on its blocking pool, bounded by [`BLOCKING`]
+/// (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock).
+/// Otherwise it answers the words that kept it from running.
 pub fn host<Q: Subscribes>(build: Build, queue: Q, every: Seconds) -> Result<(), String> {
     let state = crate::host::config::flume_state()?;
     let _lock = lock(&state)?;
     let socket = crate::served::socket()?;
-    // The host's attachments, each store's sync signed by the host's key,
-    // which the credential store gives only when a sync asks a token.
+    // The host's attachments. The host's key signs the sync of each store.
+    // The credential store gives the key only when a sync asks for a token.
     let accounts = crate::host::attach::Accounts::of_host()?;
     let runtime = weir_resident::tasks::runtime(BLOCKING)
         .map_err(|error| format!("building flume host's runtime: {error}"))?;
@@ -1240,7 +1278,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// Settles that count themselves and give `followed`.
+    /// Settles that count themselves and answer `followed`.
     struct Counted {
         at: Mutex<Vec<Instant>>,
         followed: Mutex<BTreeSet<String>>,
@@ -1266,8 +1304,8 @@ mod tests {
         }
     }
 
-    /// A subscription the test drives: each hold records what it follows
-    /// and hands the test its `heard`, and ends at the test's word.
+    /// A subscription that the test drives. Each hold records what it
+    /// follows, hands its `heard` to the test, and ends at the test's word.
     #[derive(Clone, Default)]
     struct Driven {
         holds: Arc<Mutex<usize>>,
@@ -1313,8 +1351,8 @@ mod tests {
 
     const MINUTE: Duration = Duration::from_secs(60);
 
-    /// The resident run in the background over `settles` and `queue`, and
-    /// the token that stops it.
+    /// Runs the resident in the background over `settles` and `queue`. It
+    /// answers the token that stops it, and the handle of the task.
     fn started(
         settles: Arc<Counted>,
         queue: Driven,
@@ -1328,10 +1366,10 @@ mod tests {
         (stop, handle)
     }
 
-    /// A store that counts its runs, opens only once `opens` lets it, says
-    /// each run's commit refused while `refuses` does, and moves `stirs`,
-    /// where it holds one, at the end of each run, as a change heard while
-    /// it ran.
+    /// A store that counts its runs and opens only once `opens` lets it.
+    /// While `refuses` holds, it says that the commits of each run were
+    /// refused. At the end of each run it moves `stirs`, where it holds
+    /// one, as a change heard while the run ran.
     #[derive(Default)]
     struct Kept {
         runs: Mutex<usize>,
@@ -1358,7 +1396,8 @@ mod tests {
             }
         }
 
-        /// No store is open while it does not open, so a run does no move.
+        /// While the store does not open, no store is open, so a run does no
+        /// move.
         async fn moves(&self) -> Result<(), Vec<String>> {
             if !*self.opens.lock().unwrap() {
                 return Ok(());
@@ -1367,13 +1406,14 @@ mod tests {
             Ok(())
         }
 
-        /// No store is open while it does not open, so a run keeps none.
+        /// While the store does not open, no store is open, so a run keeps
+        /// nothing.
         async fn keep(&self) -> Result<usize, Vec<String>> {
             if !*self.opens.lock().unwrap() {
                 return Ok(0);
             }
             *self.runs.lock().unwrap() += 1;
-            // A run takes a moment, so a settle can be heard meanwhile.
+            // A run takes a moment, so the lead can hear a settle meanwhile.
             sleep(Duration::from_secs(5)).await;
             if let Some(stirs) = self.stirs.lock().unwrap().as_ref() {
                 stirs.send_modify(|moves| *moves += 1);
@@ -1441,8 +1481,8 @@ mod tests {
             })
         };
         sleep(Duration::from_secs(1)).await;
-        // The run at its start began; the settle at once was heard while
-        // it ran, which makes one run more once it is done.
+        // The run at the start began. The lead heard the first settle while
+        // that run ran, so one more run follows once it is done.
         assert_eq!((settles.count(), kept.runs()), (1, 1), "at once");
         sleep(Duration::from_secs(10)).await;
         assert_eq!(kept.runs(), 2, "one run after the settle heard meanwhile");
@@ -1452,8 +1492,8 @@ mod tests {
             (2, 3),
             "after the backstop's settle"
         );
-        // A read ask runs once more, then answers; its run does no
-        // member's move.
+        // A read ask runs the lead once more, then gets its answer. Its run
+        // does no member's move.
         let acts = *kept.acts.lock().unwrap();
         assert_eq!(acts, 3, "each run of the lead's own does the moves");
         let (answer, answered) = oneshot::channel();
@@ -1462,8 +1502,8 @@ mod tests {
         assert_eq!(kept.runs(), 4, "the run a read ask makes");
         assert!(document.contains(r#""runs":4"#), "{document}");
         assert_eq!(*kept.acts.lock().unwrap(), acts, "the moves a read did");
-        // Each refused commit is one line of its own, tried again at the
-        // next.
+        // Each refused commit is one line of its own, and the next run tries
+        // it again.
         *kept.refuses.lock().unwrap() = true;
         sleep(MINUTE).await;
         assert_eq!(kept.runs(), 5);
@@ -1481,7 +1521,7 @@ mod tests {
                 && refused[1].contains("place two"),
             "{refused:?}"
         );
-        // A store that cannot be opened is said once, and runs nothing.
+        // The lead says once that a store cannot be opened, and runs nothing.
         *kept.opens.lock().unwrap() = false;
         *kept.refuses.lock().unwrap() = false;
         sleep(MINUTE * 2).await;
@@ -1494,8 +1534,8 @@ mod tests {
             .filter(|line| line.contains("not open"))
             .count();
         assert_eq!(unopened, 1, "the store not opened, said once");
-        // A read still answers the document, which names the store that
-        // is not open and why.
+        // A read still gets the document. The document names the store that
+        // is not open, and why.
         let (answer, answered) = oneshot::channel();
         asks.send(LeadAsk::Read(answer)).unwrap();
         let document = answered.await.unwrap().unwrap();
@@ -1508,9 +1548,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_read_waits_on_no_change_heard_after_it() {
         // Each run of the lead hears a change while it runs, as writes to
-        // the held state that keep coming make: a read ask is answered
-        // after the run that the change heard before it calls for and its
-        // own, and waits on no change heard after it.
+        // the held state that keep coming make. A read ask gets its answer
+        // after two runs: the run that the change heard before the ask calls
+        // for, and its own. The ask waits on no change heard after it.
         let kept = Arc::new(Kept::default());
         *kept.opens.lock().unwrap() = true;
         let stop = CancellationToken::new();
@@ -1532,8 +1572,8 @@ mod tests {
             .expect("a read answered while changes keep coming")
             .unwrap()
             .unwrap();
-        // The run at the start, the run its change calls for, and the
-        // read's own.
+        // Three runs: the run at the start, the run that its change calls
+        // for, and the read's own.
         assert!(document.contains(r#""runs":3"#), "{document}");
         stop.cancel();
         leading.await.unwrap();
@@ -1588,8 +1628,8 @@ mod tests {
         assert_eq!(panicked, 2, "{said:?}");
     }
 
-    /// A store whose every call panics, as a store's call on the core's
-    /// pool may.
+    /// A store whose every call panics. A call of a store on the core's
+    /// pool may panic in the same way.
     struct Panics;
 
     impl DriveStore for Panics {
@@ -1615,7 +1655,7 @@ mod tests {
     }
 
     /// The host's attachments in the scratch folder `accounts` under
-    /// `state`, a key store in memory signing their syncs.
+    /// `state`. A key store in memory signs their syncs.
     fn accounts_in(state: &std::path::Path) -> crate::host::attach::Accounts {
         crate::host::attach::Accounts {
             folder: state.join("accounts"),
@@ -1630,8 +1670,9 @@ mod tests {
         accounts_in(state)
     }
 
-    /// A core over the fakes, its store `store` and its drive `drive`, as
-    /// `profiles::core` builds one with the socket's drive.
+    /// A core over the fakes, with the store `store` and the drive store
+    /// `drive`. `profiles::core` builds a core in the same way, with the
+    /// socket's drive.
     fn fake_core(
         store: Arc<flume_fakes::FakeStore>,
         drive: Arc<flume_fakes::FakeDriveStore>,
@@ -1658,8 +1699,8 @@ mod tests {
     fn flume_hosts_cores_take_its_open_store() {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
-            // A place whose launch the open store holds, and the drive a
-            // command's core is built with, which holds nothing.
+            // A place whose launch the open store holds. The drive store that
+            // a command's core is built with holds nothing.
             let id = flume_seams::PlaceId::new("/r/places/fix--one");
             let mut held = flume_conformance::scenario::sample_held(&id, "/r");
             held.trace = Some(flume_seams::TraceHeld {
@@ -1668,9 +1709,9 @@ mod tests {
                 from: 1_764_494_100,
                 ended: None,
             });
-            // Its code stage stopped short in its first run, needing an
-            // answer: the store holds the run and its end, as the start and
-            // the write that read the end committed them.
+            // The code stage of the place stopped short in its first run,
+            // and needs an answer. The store holds the run and its end, as
+            // the start and the write that read the end committed them.
             held.stages[0].state = flume_seams::StageState::EndedShort;
             held.stages[0].starts = 1;
             held.ends.push(flume_seams::EndHeld {
@@ -1719,9 +1760,9 @@ mod tests {
             assert!(!reads(cores.clone(), id.clone()).await, "read while shut");
             opened.fill(flume_core::drive::LOCAL_DRIVE, Ok(open.clone()));
             assert!(reads(cores.clone(), id.clone()).await, "read once open");
-            // The lead's core brings the slot's store into line with the
-            // place's question alone, and commits nothing to the core's own
-            // drive.
+            // The core of the lead brings the store in the slot into line
+            // with the place's question alone. It commits nothing to the
+            // core's own drive store.
             let lead = DriveLead::new(
                 build,
                 std::path::PathBuf::new(),
@@ -1824,7 +1865,7 @@ mod tests {
         });
     }
 
-    /// A place launched as the store gives it.
+    /// A launched place, as the store gives it.
     fn launched(id: &str) -> flume_seams::PlaceFacts {
         flume_seams::PlaceFacts::launched(
             id,
@@ -1844,9 +1885,9 @@ mod tests {
     fn a_commit_asked_at_once_after_flume_host_serves() {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
-            // flume host's start, as `host` makes it, in the kit's state
-            // folder: once it serves, its store is open, so a commit asked
-            // at once on its socket is taken, with no wait and no retry.
+            // Start flume host as `host` does, in the kit's state folder.
+            // Once it serves, its store is open. So the store takes a commit
+            // asked at once on its socket, with no wait and no retry.
             let socket = kit.state().join("host.sock");
             let tasks = kit.tasks().scope();
             serves(
@@ -1883,8 +1924,8 @@ mod tests {
     fn a_store_that_does_not_open_refuses_flume_hosts_start() {
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
-            // Another process holds the store's folder, opened through
-            // weir-resident as flume host opens it: flume host does not
+            // The test holds the folder of the store, opened through
+            // weir-resident as flume host opens it. flume host does not
             // start, its words name the folder, and it binds no socket.
             let _held = crate::profiles::drive_store(
                 kit.state(),
@@ -1919,9 +1960,9 @@ mod tests {
         });
     }
 
-    /// Each store that is not open refuses each read and commit, its
-    /// words naming its drive and why; an open store of one drive opens
-    /// no other's.
+    /// Each store that is not open refuses each read and each commit. Its
+    /// words name its drive and why. An open store of one drive opens no
+    /// store of another drive.
     #[test]
     fn a_shut_store_refuses_each_read_and_commit() {
         let opened = Opened::default();
@@ -1956,8 +1997,9 @@ mod tests {
         refused("drv-a", "flume host has stopped");
     }
 
-    /// A fix of the conformance suite's world, its code stage begun and its
-    /// agent lost, settled: the world, the place and its id in the store.
+    /// A fix in the world of the conformance suite, settled after its code
+    /// stage began and its agent was lost. It answers the world, the place
+    /// and the place's id in the store.
     fn a_lost_fix() -> (
         Arc<flume_conformance::engine::world::World>,
         flume_seams::PlaceId,
@@ -1999,7 +2041,7 @@ mod tests {
         }
     }
 
-    /// The id of the lost wait's question of the store's place.
+    /// The id of the question that the lost wait asks, on the store's place.
     fn lost_question(place: &flume_seams::PlaceFacts) -> Option<String> {
         place
             .questions
@@ -2021,8 +2063,8 @@ mod tests {
                 opened.clone(),
             );
             assert_eq!(keeps.open().await, Vec::<String>::new(), "the store opens");
-            // The open store holds the place's launch and its run, as its
-            // acts committed them.
+            // The open store holds the place's launch and its run, as the
+            // acts of the place committed them.
             let drive = opened.store(flume_core::drive::LOCAL_DRIVE);
             let events = world.drive.events();
             let seeding = drive.clone();
@@ -2039,7 +2081,7 @@ mod tests {
             keep_once(&keeps, &mut BTreeSet::new(), &say, Run::Acting).await;
             let question = lost_question(&read(drive.clone(), place.clone()).await)
                 .expect("the lead asked the lost wait's question");
-            // The lead waits; no change moves and no read is asked.
+            // The lead waits. No change moves, and no read is asked.
             let mut answered = keeps
                 .follow_moves(flume_core::drive::LOCAL_DRIVE)
                 .await
@@ -2053,9 +2095,10 @@ mod tests {
                 let stop = stop.clone();
                 tokio::spawn(async move { lead(&*keeps, changes, asked, stop, say).await })
             };
-            // The lead's run at its start ends before the move is made: a
-            // read's answer comes only after it, and a read does no move.
-            // So only the wait on the moves can answer the move.
+            // The first run of the lead ends before the member makes the
+            // move. A read gets its answer only after that run, and a read
+            // does no move. So only the wait on the moves can answer the
+            // move.
             let (reply, read_back) = oneshot::channel();
             asks.send(LeadAsk::Read(reply))
                 .expect("the lead takes a read");
@@ -2063,8 +2106,8 @@ mod tests {
                 .await
                 .expect("the lead answers the read")
                 .expect("the store's document");
-            // A member's drop, committed to the open store as its sync
-            // would bring it, with no settle asked.
+            // Commit a member's drop to the open store, as the sync of the
+            // store would bring it, with no settle asked.
             let held = read(drive.clone(), place.clone()).await;
             let made = a_move(&place, &question, "drop");
             let event = held.made_event(&made);
@@ -2074,8 +2117,8 @@ mod tests {
                 .core(move || committing.commit(&[event]))
                 .await
                 .expect("the store takes the move");
-            // The move's answer wakes the wait once the lead commits it,
-            // before the wait's minute.
+            // The answer to the move wakes the wait once the lead commits
+            // it, before the minute of the wait passes.
             answered
                 .until(&stop, |unanswered| {
                     (!unanswered.contains(&made.id)).then_some(())
@@ -2098,9 +2141,9 @@ mod tests {
         });
     }
 
-    /// Attaches the host's accounts in `accounts` to `drives`, through one
-    /// account's `host.toml` at an origin where nothing answers, so no
-    /// store's sync leaves the host.
+    /// Attaches the host's accounts in `accounts` to `drives`, through the
+    /// `host.toml` of one account. Nothing answers at its origin, so no
+    /// sync of a store leaves the host.
     fn attach_drives(accounts: &crate::host::attach::Accounts, drives: &[&str]) {
         crate::host::attach::tests::write_account_at(
             &accounts.folder,
@@ -2110,9 +2153,10 @@ mod tests {
         );
     }
 
-    /// drive-stores' "The stores at the start": flume host's lead, over an
-    /// attachment that names `drv-a` and a held place of `drv-b`, which no
-    /// attachment names, opens the store of each beside `local`'s.
+    /// At its start, the lead opens the store of each drive that flume host
+    /// serves. An attachment names `drv-a`, and a held place names `drv-b`,
+    /// which no attachment names. flume host's lead opens the store of each,
+    /// and the store of `local`.
     #[test]
     fn flume_host_opens_the_store_of_each_drive_it_serves() {
         use flume_conformance::engine::world::{launch, World};
@@ -2168,11 +2212,12 @@ mod tests {
         });
     }
 
-    /// drive-stores' "A store that does not open holds back no other": the
-    /// lead over a held place of `drv-a` while the one `host.toml` does not
-    /// read opens `local`'s store, holds `drv-a`'s closed with its words,
-    /// gives both in its document, and opens `drv-a`'s at the run after the
-    /// file goes.
+    /// A store that does not open holds back no other store. The lead runs
+    /// over a held place of `drv-a` while the one `host.toml` does not read.
+    /// It opens the store of `local`, and holds the store of `drv-a` closed
+    /// with its words. Its
+    /// document gives both. At the run after the file goes, it opens the
+    /// store of `drv-a`.
     #[test]
     fn a_drives_store_that_does_not_open_holds_back_no_other() {
         use flume_conformance::engine::world::{launch, World};
@@ -2235,12 +2280,13 @@ mod tests {
         });
     }
 
-    /// drive-stores' "An attach while flume host runs" and "A drive no
-    /// attachment names": the lead, started with no attachment, is asked to
-    /// open the store of `drv-a` once a `host.toml` names it, as an ask that
-    /// names the drive asks, and opens it; the store takes a place's launch
-    /// and gives it back. A drive that no attachment and no held place
-    /// names is refused, and no store is made for it.
+    /// An attach while flume host runs opens the new drive's store, and a
+    /// drive that nothing names gets no store. The lead starts with no
+    /// attachment. Once a `host.toml` names `drv-a`, an ask that names the
+    /// drive asks the lead to open its store, and the lead opens it. The
+    /// store takes a place's launch and gives it back. The lead refuses a
+    /// drive that no attachment and no held place names, and makes no
+    /// store for it.
     #[test]
     fn a_drive_attached_after_the_start_opens_at_the_ask_that_names_it() {
         use weir_resident::kit::{self, Setup};
@@ -2313,13 +2359,13 @@ mod tests {
         });
     }
 
-    /// drive-stores' "A host.toml moved aside, then written again": the
-    /// lead syncs `drv-a`'s store with the cloud while the one `host.toml`
-    /// names the drive. Once the file is moved aside, its next run opens
-    /// the store again with no backend, holding its events; once the file
-    /// is back, its next run syncs the store again; and an ask that names
-    /// the drive follows the file as a run does. One lead throughout, with
-    /// no restart.
+    /// A `host.toml` moved aside, then written again, turns the store's sync
+    /// off and on. The lead syncs the store of `drv-a` with the cloud while
+    /// the one `host.toml` names the drive. Once the file is
+    /// moved aside, the next run opens the store again with no backend,
+    /// and the store keeps its events. Once the file is back, the next run
+    /// syncs the store again. An ask that names the drive follows the file
+    /// as a run does. One lead runs throughout, with no restart.
     #[test]
     fn a_drives_sync_follows_its_host_toml_with_no_restart() {
         use weir_resident::kit::{self, Setup};
@@ -2352,7 +2398,7 @@ mod tests {
                 .await;
             assert_eq!(committed, Ok(1));
 
-            // The file is moved aside: the next run stops the drive's sync.
+            // Move the file aside. The next run stops the sync of the drive.
             std::fs::rename(&file, &aside).expect("the file moves aside");
             assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
             assert_eq!(keeps.backend("drv-a").await, Some(Backend::None));
@@ -2364,7 +2410,7 @@ mod tests {
             let read = kit.tasks().core(move || store.place(&reading)).await;
             assert_eq!(read, Ok(Some(place.clone())), "the store keeps its events");
 
-            // The file is back: the next run syncs the drive again.
+            // Put the file back. The next run syncs the drive again.
             std::fs::rename(&aside, &file).expect("the file comes back");
             assert_eq!(keeps.open().await, Vec::<String>::new(), "the stores open");
             assert_eq!(keeps.backend("drv-a").await, Some(cloud.clone()));
@@ -2391,17 +2437,18 @@ mod tests {
         });
     }
 
-    /// question-moves' "A move another drive's store brings": the lead over
-    /// the stores of `local` and of one attached drive, the second holding
-    /// a place whose code stage was read lost, is woken by a member's drop
-    /// committed to that store with no settle asked, and answers it there,
-    /// naming the host's id for that drive.
+    /// A member's move that another drive's store brings wakes the lead,
+    /// which answers it in that store. The lead runs over the stores of
+    /// `local` and of one attached drive. The second store holds a place
+    /// whose code stage was read lost. A member's drop, committed to that store with no settle
+    /// asked, wakes the lead. The lead answers the drop in that store, and
+    /// names the host's id for that drive.
     #[test]
     fn a_move_in_an_attached_drives_store_wakes_the_lead() {
         use flume_conformance::engine::world::{launch, World};
         use weir_resident::kit::{self, Setup};
         kit::run(Setup::default(), |kit| async move {
-            // A fix of the world's of the attached drive, its agent lost.
+            // A fix in the world, on the attached drive, whose agent is lost.
             let world = Arc::new(World::new());
             world.host.set_attached_drives(&["drv-a"]);
             let fakes = world.drives.open("drv-a");
@@ -2422,8 +2469,8 @@ mod tests {
                 .and_then(|held| held.trace)
                 .expect("its trace")
                 .trace;
-            // flume host's lead over the stores of local and of drv-a,
-            // which the host's attachment names.
+            // flume host's lead over the stores of local and of drv-a. The
+            // host's attachment names drv-a.
             let accounts = accounts_in(kit.state());
             attach_drives(&accounts, &["drv-a"]);
             let opened = Arc::new(Opened::default());
@@ -2513,9 +2560,9 @@ mod tests {
         });
     }
 
-    /// A drive store that gives, among its moves with no answer, a move of
-    /// a place it holds no launch of, as a store whose fold lost the place
-    /// would.
+    /// A drive store whose moves with no answer include a move of a place
+    /// that it holds no launch of. A store whose fold lost the place would
+    /// give the same.
     struct Strays {
         drive: Arc<dyn DriveStore>,
         stray: flume_seams::MoveFacts,
@@ -2594,8 +2641,8 @@ mod tests {
                 kit.tasks().clone(),
                 opened,
             );
-            // The lead's run asks the lost wait's question, and a member
-            // retries it.
+            // A run of the lead asks the question of the lost wait, and a
+            // member retries it.
             assert!(lead.keep().await.is_ok());
             let held = world.drive.place(&place).unwrap().expect("the place");
             let question = lost_question(&held).expect("the lost wait's question");
@@ -2622,7 +2669,8 @@ mod tests {
                     .and_then(|place| place.moves.first().and_then(|made| made.answer.clone()))
             };
             // The first run does the retry, and the store refuses its
-            // answer: said in a line, and kept in the held state.
+            // answer. The lead says the refusal in a line, and the held state
+            // keeps the answer.
             world
                 .drive
                 .refuse_holding("v1.MoveAnswered", Some("the disk is full"));
@@ -2636,16 +2684,16 @@ mod tests {
             );
             assert_eq!(answer(&world), None);
             assert_eq!(runs(&world), Some(2), "the code stage's runs");
-            // The next run, once the store takes it, commits the answer
+            // Once the store takes the answer, the next run commits it as
             // done, and starts nothing again.
             world.drive.refuse_holding("v1.MoveAnswered", None);
             keep_once(&lead, &mut BTreeSet::new(), &say, Run::Acting).await;
             let answer = answer(&world).expect("the move's answer");
             assert_eq!((answer.done, answer.words), (true, None));
             assert_eq!(runs(&world), Some(2), "the code stage's runs, once more");
-            // The lead opened no store of the profile's here, so it holds
-            // no wait on the moves: said once, at the first run, and the
-            // moves done at each run all the same.
+            // Here the lead opened no store through the profile, so it holds
+            // no wait on the moves. It says so once, at the first run, and
+            // does the moves at each run all the same.
             let unwatched = said
                 .lock()
                 .unwrap()
@@ -2684,11 +2732,11 @@ mod tests {
                 })
                 .count()
         };
-        // The lead's first run does the moves and then brings the store
-        // into line, each on a core that panics, each said. Each read ask
-        // runs the lead once more, bringing the store into line alone,
-        // whose core panics and is said, then answers with the store's
-        // panic as a refusal.
+        // The first run of the lead does the moves, then brings the store
+        // into line. Each runs on a core that panics, and the lead says each
+        // panic. Each read ask runs the lead once more, and that run only
+        // brings the store into line. Its core panics, and the lead says so.
+        // Then the ask gets the store's panic as a refusal.
         for runs in [3, 4] {
             let (answer, answered) = oneshot::channel();
             asks.send(LeadAsk::Read(answer)).unwrap();
@@ -2764,9 +2812,9 @@ mod tests {
         sleep(MINUTE).await;
         *settles.followed.lock().unwrap() = BTreeSet::new();
         sleep(MINUTE).await;
-        // Whether the subscription first saw the set before the first
-        // settle gave one is the scheduler's: it is read from the first
-        // set given on.
+        // The scheduler decides whether the subscription saw the empty set
+        // before the first settle gave one. So the test reads from the
+        // first set that a settle gave.
         let follows: Vec<BTreeSet<String>> = queue
             .follows
             .lock()
