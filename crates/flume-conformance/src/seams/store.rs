@@ -423,7 +423,7 @@ fn deliveries_round_trip<H: StoreHarness>(harness: &H) -> Outcome {
     let store = harness.another();
     no_deliveries(&*store)?;
     let mut records = a_delivery()?;
-    match weir_delivery::hand(
+    match weir_delivery::deliver(
         &records,
         DELIVERED,
         "ops",
@@ -433,8 +433,8 @@ fn deliveries_round_trip<H: StoreHarness>(harness: &H) -> Outcome {
     )
     .map_err(|refused| refused.to_string())?
     {
-        weir_delivery::Handed::Add(added) => records.extend(added),
-        weir_delivery::Handed::Confirmed(_) => {
+        weir_delivery::Delivered::Add(added) => records.extend(added),
+        weir_delivery::Delivered::AlreadyConfirmed(_) => {
             return Err("handed to a reader that confirmed".into())
         }
     }
@@ -477,7 +477,7 @@ fn two_confirmations_at_once<H: StoreHarness>(harness: &H) -> Outcome {
         records, DELIVERED, "ops", at,
     ) {
         Ok(weir_delivery::Confirmed::Add(added)) => added,
-        Ok(weir_delivery::Confirmed::Already(_)) | Err(_) => Vec::new(),
+        Ok(weir_delivery::Confirmed::AlreadyConfirmed(_)) | Err(_) => Vec::new(),
     };
     let mut asked = 0;
     let mut inner: Option<Result<Vec<weir_delivery::Record>, String>> = None;

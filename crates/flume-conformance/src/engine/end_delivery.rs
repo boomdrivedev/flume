@@ -2751,11 +2751,11 @@ fn delivery_under(world: &World, key: &str) -> Option<weir_delivery::Delivery> {
         })
 }
 
-/// The readers weir's `owed` gives the delivery under `key` owed to, now
-/// by the fake host's clock (weir 105, 111).
+/// The readers weir's `pending` gives the delivery under `key` owed to,
+/// now by the fake host's clock (weir 105, 111).
 fn owed_to(world: &World, key: &str) -> Result<Vec<String>, String> {
     let now = flume_core::deliveries::time(world.host.now());
-    let owed = weir_delivery::owed(&world.deliveries(), &now).map_err(|why| why.to_string())?;
+    let owed = weir_delivery::pending(&world.deliveries(), &now).map_err(|why| why.to_string())?;
     Ok(owed
         .readers
         .iter()

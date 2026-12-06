@@ -33,7 +33,7 @@ use crate::start::Starts;
 use crate::{Answer, Engine, Step};
 use flume_seams::*;
 use std::collections::BTreeSet;
-use weir_delivery::Handed;
+use weir_delivery::Delivered;
 
 /// One delivery of a recipient's batch: its key, its message as recorded,
 /// and the way its hand-over is recorded by, `notice` for an end's and
@@ -262,7 +262,7 @@ impl Engine {
                             DeliveredBy::Notice
                         };
                         let at = time(start.prompt.received_at.unwrap_or(claim.at));
-                        match weir_delivery::hand(
+                        match weir_delivery::deliver(
                             &all,
                             &claim.key,
                             &claim.recipient,
@@ -270,8 +270,8 @@ impl Engine {
                             &at,
                             false,
                         ) {
-                            Ok(Handed::Add(added)) => all.extend(added),
-                            Ok(Handed::Confirmed(_)) => {}
+                            Ok(Delivered::Add(added)) => all.extend(added),
+                            Ok(Delivered::AlreadyConfirmed(_)) => {}
                             Err(refusal) => refused.push(format!("{}: {refusal}", claim.key)),
                         }
                     }
@@ -531,9 +531,16 @@ impl Engine {
             refused.clear();
             let mut all = records.to_vec();
             for item in items {
-                match weir_delivery::hand(&all, &item.key, recipient, item.by.way(), &when, false) {
-                    Ok(Handed::Add(added)) => all.extend(added),
-                    Ok(Handed::Confirmed(_)) => {}
+                match weir_delivery::deliver(
+                    &all,
+                    &item.key,
+                    recipient,
+                    item.by.way(),
+                    &when,
+                    false,
+                ) {
+                    Ok(Delivered::Add(added)) => all.extend(added),
+                    Ok(Delivered::AlreadyConfirmed(_)) => {}
                     Err(refusal) => refused.push(format!("{}: {refusal}", item.key)),
                 }
             }
@@ -596,7 +603,7 @@ impl Engine {
                 } else {
                     DeliveredBy::Notice
                 };
-                match weir_delivery::hand(
+                match weir_delivery::deliver(
                     &all,
                     &claim.key,
                     &claim.recipient,
@@ -604,8 +611,8 @@ impl Engine {
                     &time(claim.at),
                     false,
                 ) {
-                    Ok(Handed::Add(added)) => all.extend(added),
-                    Ok(Handed::Confirmed(_)) => {}
+                    Ok(Delivered::Add(added)) => all.extend(added),
+                    Ok(Delivered::AlreadyConfirmed(_)) => {}
                     Err(refusal) => refused.push(format!("{}: {refusal}", claim.key)),
                 }
             }
@@ -740,8 +747,8 @@ impl Engine {
             }
             let mut all = records.to_vec();
             for item in &items {
-                if let Ok(Handed::Add(added)) =
-                    weir_delivery::hand(&all, &item.key, recipient, item.by.way(), &when, false)
+                if let Ok(Delivered::Add(added)) =
+                    weir_delivery::deliver(&all, &item.key, recipient, item.by.way(), &when, false)
                 {
                     all.extend(added);
                     taken.push(item.clone());

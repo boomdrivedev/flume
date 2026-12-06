@@ -20,7 +20,7 @@ use flume_seams::{
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use weir_delivery::{Confirmed, Handed, Record, Recorded};
+use weir_delivery::{Confirmed, Delivered, Record, Recorded};
 
 /// How many times a write of the host's deliveries reads again on a
 /// moved version before it says so (75).
@@ -276,9 +276,10 @@ pub fn owing(records: &[Record], now: Seconds) -> Owing {
             Record::Known(name) => {
                 known.insert(name.reader.to_string());
             }
+            Record::Earlier(_) => {}
         }
     }
-    if let Ok(owed) = weir_delivery::owed(records, &time(now)) {
+    if let Ok(owed) = weir_delivery::pending(records, &time(now)) {
         for reader in owed.readers {
             for owed in reader.deliveries {
                 if let Some(delivery) = deliveries.get_mut(owed.delivery.key().as_str()) {
@@ -442,7 +443,7 @@ impl Engine {
                 for old in &wanted.old {
                     // A recipient the delivery does not name, or one that
                     // confirmed it, adds nothing (weir 103).
-                    if let Ok(Handed::Add(records)) = weir_delivery::hand(
+                    if let Ok(Delivered::Add(records)) = weir_delivery::deliver(
                         &all,
                         &wanted.key,
                         &old.recipient,
@@ -661,7 +662,7 @@ impl Engine {
         let mut let_go: Vec<String> = vec![];
         let written = self.rewrite_deliveries(|records| {
             let_go.clear();
-            let done: Vec<String> = weir_delivery::owed(records, &now)
+            let done: Vec<String> = weir_delivery::pending(records, &now)
                 .ok()?
                 .done
                 .iter()
@@ -684,19 +685,8 @@ impl Engine {
                     }
                 }
             }
-            let kept = |key: &weir_delivery::Key| !done.iter().any(|done| done == key.as_str());
-            Some(
-                records
-                    .iter()
-                    .filter(|record| match record {
-                        Record::Delivery(delivery) => kept(delivery.key()),
-                        Record::Handover(handover) => kept(&handover.key),
-                        Record::Confirmation(confirmation) => kept(&confirmation.key),
-                        Record::Known(_) => true,
-                    })
-                    .cloned()
-                    .collect(),
-            )
+            let keys: Vec<&str> = done.iter().map(String::as_str).collect();
+            weir_delivery::prune(records, &keys).ok()
         });
         match written {
             Ok(_) => {
@@ -788,9 +778,9 @@ impl Engine {
                             before: false,
                         });
                     }
-                    Ok(Confirmed::Already(first)) => confirmed.push(KeyConfirmed {
+                    Ok(Confirmed::AlreadyConfirmed(position)) => confirmed.push(KeyConfirmed {
                         key: key.clone(),
-                        at: seconds(first.as_str()).unwrap_or_default(),
+                        at: seconds(position.at.as_str()).unwrap_or_default(),
                         before: true,
                     }),
                     Err(refusal) => {
@@ -852,13 +842,13 @@ impl Engine {
                     answers.push(Ok(false));
                     continue;
                 }
-                match weir_delivery::hand(&all, key, recipient, by.way(), &at, confirms) {
-                    Ok(Handed::Add(records)) => {
+                match weir_delivery::deliver(&all, key, recipient, by.way(), &at, confirms) {
+                    Ok(Delivered::Add(records)) => {
                         all.extend(records.iter().cloned());
                         added.extend(records);
                         answers.push(Ok(true));
                     }
-                    Ok(Handed::Confirmed(_)) => answers.push(Ok(false)),
+                    Ok(Delivered::AlreadyConfirmed(_)) => answers.push(Ok(false)),
                     Err(refusal) => answers.push(Err(format!("{key}: {refusal}"))),
                 }
             }

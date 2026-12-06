@@ -6333,8 +6333,10 @@ fn a_take_its_fixes_and_its_end_round_trip() {
 }
 
 /// One record of each of weir's four formats, as weir's calls give them:
-/// a delivery to `operator` and `planner`, and `operator`'s hand-over
-/// confirmed on receipt, with its name made known (weir 100, 103, 106).
+/// a delivery to `operator` and `planner`, the first of the host's feed,
+/// and `operator`'s hand-over confirmed on receipt, its position moved to
+/// the delivery's number and its name made known (weir 100, 103, 106;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 fn delivery_records() -> Vec<DeliveryRecord> {
     let key = "fix--a-thing/0a1b2c3d/stage/code/1/delivered";
     let weir_delivery::Recorded::Add(mut records) = weir_delivery::record(
@@ -6348,7 +6350,7 @@ fn delivery_records() -> Vec<DeliveryRecord> {
     .expect("recorded") else {
         panic!("a first record adds the delivery")
     };
-    let weir_delivery::Handed::Add(handed) = weir_delivery::hand(
+    let weir_delivery::Delivered::Add(delivered) = weir_delivery::deliver(
         &records,
         key,
         "operator",
@@ -6356,19 +6358,21 @@ fn delivery_records() -> Vec<DeliveryRecord> {
         "2026-11-08T15:03:00Z",
         true,
     )
-    .expect("handed") else {
+    .expect("delivered") else {
         panic!("a first hand-over adds its records")
     };
-    records.extend(handed);
+    records.extend(delivered);
     records.into_iter().map(DeliveryRecord).collect()
 }
 
 #[test]
 fn a_deliveries_document_round_trips() {
-    // The seam-contracts spec's round trips for the host's deliveries: its
-    // key, and a document holding one record of each of weir's four
-    // formats, read back as written, in order, each spelled as weir's
-    // `json::write` spells it (43, C.7; weir C.8; core.4).
+    // The deliveries spec's "A delivery, a hand-over and a confirmation
+    // round-trip": its key, and a document holding a delivery, a
+    // hand-over, a confirm and a known name, read back as written, in
+    // order, each naming its format, the delivery with its number, each
+    // spelled as weir's `json::write` spells it (43, C.7; weir C.8;
+    // core.4).
     round_trips(HostKey::Deliveries);
     assert_eq!(
         serde_json::to_value(HostKey::Deliveries).unwrap(),
@@ -6404,6 +6408,16 @@ fn a_deliveries_document_round_trips() {
         panic!("the host's deliveries read back as another document")
     };
     assert_eq!(read.records, records, "in order, as written");
+    let read_formats: Vec<&str> = read
+        .records
+        .iter()
+        .map(|record| record.0.format())
+        .collect();
+    assert_eq!(read_formats, formats, "each naming its format");
+    let weir_delivery::Record::Delivery(delivery) = &read.records[0].0 else {
+        panic!("the first record read back as another")
+    };
+    assert_eq!(delivery.number().get(), 1, "the delivery with its number");
 }
 
 #[test]
