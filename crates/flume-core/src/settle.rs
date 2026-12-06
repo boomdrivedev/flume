@@ -246,15 +246,15 @@ impl Engine {
 
     /// What a settle of every place, and a settle of the places where
     /// something is pending, does once for the host, after each place's
-    /// own steps: each message its reader confirmed let go of, its
-    /// known name kept; each role's address a message is pending for,
+    /// own steps: each message its reader's position passed let go of,
+    /// its position and known name kept; each role's address a message is pending for,
     /// handed to it by nothing, woken where its source gives it a run and
     /// none stands; and the batch of every recipient a delivery is pending
     /// for handed at its wait, so a message to a standing agent or a
     /// session no place's settle reaches is handed (43, 132, 214; weir
     /// 107).
     fn settle_host(&self) {
-        self.let_go_where(crate::message::is_message_key, "its reader confirmed it");
+        self.let_go_of_messages();
         self.wake_for_messages();
         self.hand_batches(None);
     }

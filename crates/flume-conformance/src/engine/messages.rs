@@ -62,6 +62,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: confirmed_then_let_go_of,
         },
         Scenario {
+            name: "message: a message at east/planner handed to the address and not confirmed, the address then confirming an end recorded after it, is let go of at the next settle, the log naming it with east/planner",
+            cites: &["43"],
+            run: passed_by_a_later_confirm,
+        },
+        Scenario {
             name: "message: a message at east/planner past its expiry and never confirmed stays pending once the host is settled, owed to east/planner expired, and status gives it expired under east/planner",
             cites: &["43", "53"],
             run: expired_and_kept,
@@ -476,7 +481,62 @@ fn confirmed_then_let_go_of(_: &()) -> Outcome {
     ensure!(
         world.host.logged.calls().iter().any(|line| line
             == &format!(
-                "let go of the delivery {key}, passed by the position of east/planner: its reader confirmed it"
+                "let go of the delivery {key}, passed by the position of east/planner: its reader's position passed it"
+            )),
+        "the log: {:?}",
+        world.host.logged.calls()
+    );
+    Ok(())
+}
+
+/// The deliveries delta's "Passed by a later confirm": a message at
+/// `east/planner` handed to the address and not confirmed, and the address
+/// confirming an end recorded after it; the next settle lets go of the
+/// message, its log naming `east/planner` (43;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+fn passed_by_a_later_confirm(_: &()) -> Outcome {
+    let world = World::new();
+    planner_stands(&world);
+    let (key, ..) = messaged(&world.engine.message_address(
+        PLANNER,
+        "the nightly job failed",
+        None,
+        &from(Some("ops")),
+    ))?;
+    world.engine.inbox(PLANNER, None, false);
+    world.queue.plan_submits(vec![flume_fakes::Plan::Hold]);
+    let one = fix_for(&world, "one", &[PLANNER])?;
+    deliver_fix(&world, &one);
+    world.settle(&one);
+    let end = world
+        .delivery_key("fix--one", "stage/code/1/delivered")
+        .ok_or("no delivery of the end")?;
+    let owing = world.owing();
+    let number = |key: &str| owing.deliveries.get(key).map(|delivery| delivery.number);
+    ensure!(
+        number(&key) < number(&end),
+        "the end recorded after the message: {:?} and {:?}",
+        number(&key),
+        number(&end)
+    );
+    ensure!(
+        world.owing().deliveries.contains_key(&key),
+        "the message let go of before the confirm"
+    );
+    world
+        .engine
+        .confirm(PLANNER, std::slice::from_ref(&end))
+        .refusal()
+        .map_or(Ok(()), |refusal| Err(format!("{refusal:?}")))?;
+    world.engine.settle(None);
+    ensure!(
+        !world.owing().deliveries.contains_key(&key),
+        "the message passed by the later confirm kept"
+    );
+    ensure!(
+        world.host.logged.calls().iter().any(|line| line
+            == &format!(
+                "let go of the delivery {key}, passed by the position of east/planner: its reader's position passed it"
             )),
         "the log: {:?}",
         world.host.logged.calls()

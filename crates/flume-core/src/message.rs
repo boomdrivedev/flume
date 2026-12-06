@@ -192,6 +192,17 @@ impl Engine {
         }
     }
 
+    /// Lets go of each message whose one reader's position stands at or
+    /// past its number, by a confirm of it or of a later delivery, with its
+    /// hand-overs, the reader's position and known name kept; a message
+    /// past the position, expired or not, or for a reader with storage of
+    /// its own, is kept. flume's log names each one let go of as it names
+    /// an end's (43; weir 107, I9;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    pub(crate) fn let_go_of_messages(&self) {
+        self.let_go_where(is_message_key, "its reader's position passed it");
+    }
+
     /// The settle's wake for messages: each role's address a message is
     /// pending for, handed to it by nothing, is woken where its source
     /// gives it a run and none is live or waiting for room, as an end's
