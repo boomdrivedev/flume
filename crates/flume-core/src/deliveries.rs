@@ -718,41 +718,42 @@ impl Engine {
         })
     }
 
-    /// Lets go of every record of each delivery that is done and whose key
-    /// `of` names: the delivery with its hand-overs and its confirmations,
-    /// every reader having confirmed it, its `weir-known/1` records staying;
-    /// a delivery not done is never let go of (62; weir 106, 107, I9).
-    /// flume's log names each delivery let go of, the readers that
-    /// confirmed it, and `why`.
+    /// Lets go, through weir's `prune`, of each delivery whose key `of`
+    /// names and that every reader it names has its position at or past,
+    /// none of them a reader the host names with storage of its own: the
+    /// delivery with its hand-overs, each reader's position and the
+    /// `weir-known/1` records staying, so the feed never gives its number
+    /// again; a delivery owed to any reader, or naming a reader with
+    /// storage, is never let go of (62; weir 106, 107, I9;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    /// a-reader-keeps-its-own-position). flume's log names each delivery
+    /// let go of, the readers whose positions passed it, and `why`.
     pub(crate) fn let_go_where(&self, mut of: impl FnMut(&str) -> bool, why: &str) {
-        let now = time(self.host.now());
+        let seconds = self.host.now();
+        let now = time(seconds);
         let mut let_go: Vec<String> = vec![];
         let written = self.rewrite_deliveries(|records| {
             let_go.clear();
-            let done: Vec<String> = weir_delivery::pending(records, &now)
+            let owes = self.owing_over(records, seconds);
+            let done: Vec<&EndDelivery> = weir_delivery::pending(records, &now)
                 .ok()?
                 .done
                 .iter()
-                .map(ToString::to_string)
-                .filter(|key| of(key))
+                .filter(|key| of(key.as_str()))
+                .filter_map(|key| owes.deliveries.get(key.as_str()))
+                .filter(|delivery| delivery.own.is_empty())
                 .collect();
             if done.is_empty() {
                 return None;
             }
-            for record in records {
-                if let Record::Delivery(delivery) = record {
-                    let key = delivery.key().as_str();
-                    if done.iter().any(|done| done == key) {
-                        let readers: Vec<String> =
-                            delivery.readers().iter().map(ToString::to_string).collect();
-                        let_go.push(format!(
-                            "let go of the delivery {key}, confirmed by {}: {why}",
-                            and_list(&readers)
-                        ));
-                    }
-                }
+            for delivery in &done {
+                let_go.push(format!(
+                    "let go of the delivery {}, passed by the position of {}: {why}",
+                    delivery.key,
+                    and_list(&delivery.readers)
+                ));
             }
-            let keys: Vec<&str> = done.iter().map(String::as_str).collect();
+            let keys: Vec<&str> = done.iter().map(|delivery| delivery.key.as_str()).collect();
             weir_delivery::prune(records, &keys).ok()
         });
         match written {
@@ -1176,7 +1177,7 @@ mod tests {
         assert_eq!(
             let_go_lines(&host),
             vec![format!(
-                "let go of the delivery {KEY}, confirmed by ops: no document of its place stands"
+                "let go of the delivery {KEY}, passed by the position of ops: no document of its place stands"
             )]
         );
     }
@@ -1219,7 +1220,7 @@ mod tests {
         assert_eq!(
             let_go_lines(&host),
             vec![format!(
-                "let go of the delivery {KEY}, confirmed by ops: no document of its place stands"
+                "let go of the delivery {KEY}, passed by the position of ops: no document of its place stands"
             )]
         );
     }

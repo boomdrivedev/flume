@@ -414,9 +414,14 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_delivery_not_yet_recorded,
         },
         Scenario {
-            name: "end delivery: a fix for ops and boomdrive lands, both confirm its code end and ops its landing; its tidied document keeps both deliveries through every settle and every command that settles the host, status naming each key, code's confirmed by both and the landing pending for boomdrive, and only once boomdrive confirms the landing does a settle remove the document and let go of both (43, 62; weir 107, I9)",
+            name: "end delivery: a fix for ops and boomdrive lands, both confirm its code end and ops its landing; its tidied document stays owed to boomdrive and keeps both deliveries through every settle and every command that settles the host, status naming each key, code's delivered to both and the landing owed to boomdrive, no second notice going to ops, and only once boomdrive's position passes the landing does a settle remove the document and let go of both (43, 62; weir 107, I9)",
             cites: &["43", "62"],
             run: a_tidied_place_keeps_its_deliveries,
+        },
+        Scenario {
+            name: "end delivery: the host naming runner a reader with storage of its own, a fix for ops and runner lands and ops confirms its landing; once settled and tidied the place's documents are removed, both deliveries stay in the host's deliveries, and a read by runner after 0 gives both",
+            cites: &["43", "62"],
+            run: a_delivery_that_names_a_reader_with_storage,
         },
         Scenario {
             name: "end delivery: flume's log names each delivery as a settle records it, its place, its readers and its expiry, once however often the place is settled, and each as it is let go of, the readers that confirmed it and why (43, 62; weir 101, 107)",
@@ -3853,6 +3858,38 @@ fn an_end_whose_place_is_gone(_: &()) -> Outcome {
     Ok(())
 }
 
+/// The deliveries delta's "A delivery that names a reader with storage"
+/// (43, 62; a-reader-keeps-its-own-position).
+fn a_delivery_that_names_a_reader_with_storage(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_readers_with_storage(&["runner"]);
+    let id = landed_with(&world, "one", &["ops", "runner"])?;
+    world.confirm("ops", "fix--one", &["submission/1/landed"])?;
+    world.engine().settle(None);
+    world.engine().tidy(None);
+    ensure!(
+        world.held(&id).is_none() && tidied(&world).is_empty(),
+        "a document of the place stands"
+    );
+    let keys: Vec<String> = ["stage/code/1/delivered", "submission/1/landed"]
+        .iter()
+        .map(|end| world.delivery_key("fix--one", end))
+        .collect::<Option<_>>()
+        .ok_or("a delivery let go of")?;
+    ensure!(
+        logged(&world, "let go of the delivery").is_empty(),
+        "the log: {:?}",
+        logged(&world, "let go of the delivery")
+    );
+    let (read, _) = read_after(&world.engine().read_after("runner", 0))?;
+    ensure_eq!(
+        read.into_iter().map(|(_, key)| key).collect::<Vec<_>>(),
+        keys,
+        "what runner reads after 0"
+    );
+    Ok(())
+}
+
 /// The end-delivery spec's "A key of another recipient's" (43; weir 102).
 fn a_key_of_another_recipients(_: &()) -> Outcome {
     let world = World::new();
@@ -4278,7 +4315,7 @@ fn the_log_names_each_delivery(_: &()) -> Outcome {
         logged(&world, "let go of the delivery"),
         keys.iter()
             .map(|key| format!(
-                "let go of the delivery {key}, confirmed by ops: the document {kept_id} was removed"
+                "let go of the delivery {key}, passed by the position of ops: the document {kept_id} was removed"
             ))
             .collect::<Vec<_>>(),
         "the log once the document went"

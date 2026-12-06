@@ -476,7 +476,7 @@ fn confirmed_then_let_go_of(_: &()) -> Outcome {
     ensure!(
         world.host.logged.calls().iter().any(|line| line
             == &format!(
-                "let go of the delivery {key}, confirmed by east/planner: its reader confirmed it"
+                "let go of the delivery {key}, passed by the position of east/planner: its reader confirmed it"
             )),
         "the log: {:?}",
         world.host.logged.calls()
