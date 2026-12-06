@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 8,
+  "branch": "bolt/a-change-place-checks-its-specs-before-it-delivers",
+  "head": "74239e86e1a43007fe227277c320ae634aa2272c",
+  "from": {
+    "agent": "change/a-change-place-checks-its-specs-as-they-would-archive-before-it-delivers",
+    "worktree": "change/a-change-place-checks-its-specs-as-they-would-archive-before-it-delivers",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--a-change-place-checks-its-specs-as-they-would-archive-before-it-delivers",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-06T02:07:05Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "19a53efeae450735cfbf2a0fa6c043769ebc78fc",
+    "on": "0f38da79731f23b263f32aef5a3f7f9019cafccf",
+    "submissions": [
+      8
+    ]
+  },
+  "result": "passed",
+  "landed_as": "2e83db49dcb329ade2b9451a2e191ef6a1268744",
+  "drive": "local",
+  "under_test_ms": 29000
+}

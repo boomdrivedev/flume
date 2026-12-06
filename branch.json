@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/a-change-place-checks-its-specs-before-it-delivers",
+  "log": "sluice/log@1",
+  "base": "2e83db49dcb329ade2b9451a2e191ef6a1268744",
+  "verified": true,
+  "covered_by": {
+    "at": "2e83db49dcb329ade2b9451a2e191ef6a1268744",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 21
+  },
+  "window": 4,
+  "next_place": 2,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "2e83db49dcb329ade2b9451a2e191ef6a1268744",
+  "kept": "2026-12-06T02:08:22Z"
+}
