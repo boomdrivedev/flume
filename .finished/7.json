@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 7,
+  "branch": "bolt/flumes-readers-keep-their-own-positions",
+  "head": "54e70a90ac06dfd40926fc3c587da181c2db372e",
+  "from": {
+    "agent": "change/flumes-deliveries-are-each-readers-own-position",
+    "worktree": "change/flumes-deliveries-are-each-readers-own-position",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flumes-deliveries-are-each-readers-own-position",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-06T01:31:58Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "0fd160ab73ff801a3cda6fdb3646f164b4c0332a",
+    "on": "58342ff1ccb7e70ea7028346cac4da4b9ee5a9f7",
+    "submissions": [
+      7
+    ]
+  },
+  "result": "passed",
+  "landed_as": "620ffe8bd09a59eb9dc711efb81f4e8b296fea09",
+  "drive": "local",
+  "under_test_ms": 110000
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flumes-readers-keep-their-own-positions",
+  "log": "sluice/log@1",
+  "base": "620ffe8bd09a59eb9dc711efb81f4e8b296fea09",
+  "verified": true,
+  "covered_by": {
+    "at": "620ffe8bd09a59eb9dc711efb81f4e8b296fea09",
+    "result": "passed",
+    "ran": 16,
+    "replayed": 21
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "620ffe8bd09a59eb9dc711efb81f4e8b296fea09",
+  "kept": "2026-12-06T01:34:56Z"
+}

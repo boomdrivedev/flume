@@ -1,0 +1,4 @@
+{"format": "weir-delivery/1", "key": "7:landed", "readers": ["change/flumes-deliveries-are-each-readers-own-position"], "message": "[sluice] #7 landed on bolt/flumes-readers-keep-their-own-positions as 620ffe8.", "recorded_at": "2026-12-06T01:34:13Z", "expires_at": "2026-12-13T01:34:13Z"}
+{"format": "weir-handover/1", "key": "7:landed", "reader": "change/flumes-deliveries-are-each-readers-own-position", "by": "inbox", "at": "2026-12-06T01:34:49Z"}
+{"format": "weir-confirmation/1", "key": "7:landed", "reader": "change/flumes-deliveries-are-each-readers-own-position", "at": "2026-12-06T01:34:56Z"}
+{"format": "weir-known/1", "reader": "change/flumes-deliveries-are-each-readers-own-position", "known_at": "2026-12-06T01:34:56Z"}
