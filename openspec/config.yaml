@@ -67,6 +67,7 @@ rules:
     - "A task that adds a tool pins its version in devenv.nix or .prototools, never a range, and runs it from there in every task (tools-at-their-pinned-versions)."
     - "A task that adds a file type has treefmt.nix claim it with a formatter or name it in an exclude, with its reason, in the same task (each-tracked-file-has-a-formatter)."
     - "No task runs the repository's whole checks, `sluice exec <base>` or a layer of them, and no task checks a task group or the projects the change touches: a group is a heading, for reading, and the change's verify runs the repository's whole checks once, before sluice runs its gate at the merge (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify)."
+    - "A task that edits a spec names `moon run root:changes` as its check."
 
 operations:
   apply:
