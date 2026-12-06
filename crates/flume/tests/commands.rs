@@ -1701,10 +1701,12 @@ fn after_is_refused_beside_a_place_or_confirm() {
 
 #[test]
 fn a_key_confirmed_through_the_binary() {
-    // 43; weir 102: the command-line spec's "A key confirmed through the
-    // binary": the drop's end's delivery key the inbox gives, confirmed
-    // twice as `boomdrive`, is confirmed with when, then confirmed before
-    // with the first time, and the next inbox gives nothing.
+    // 43; weir 102: the command-line delta's "A key confirmed through the
+    // binary": the keys the inbox gives, confirmed twice as `boomdrive`,
+    // each moving its position with when, then each at the position,
+    // writing nothing, with the position and when it moved there, and the
+    // next inbox gives nothing
+    // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     let host = Host::new("confirm-key");
     let repository = repository("confirm-key", None);
     let dir = &repository.dir;
@@ -1772,14 +1774,37 @@ fn a_key_confirmed_through_the_binary() {
         assert_eq!(answer["moved"], true, "{first}");
         assert!(answer["at"].as_u64().is_some(), "{first}");
     }
+    let position = &first["confirmed"]["position"];
+    assert_eq!(
+        position["key"],
+        keys.last().expect("a key").as_str(),
+        "boomdrive's position at the last key: {first}"
+    );
+    assert!(position["number"].as_u64().is_some(), "{first}");
+    assert_eq!(
+        position["at"],
+        confirmed.last().expect("a key")["at"],
+        "when the position moved: {first}"
+    );
+    let deliveries = || std::fs::read_to_string(host.state().join("deliveries.json")).ok();
+    let written = deliveries();
     let second = confirm();
     for (first, again) in confirmed
         .iter()
         .zip(second["confirmed"]["confirmed"].as_array().expect("keys"))
     {
         assert_eq!(again["moved"], false, "{second}");
-        assert_eq!(again["at"], first["at"], "{second}");
+        assert_eq!(again["key"], first["key"], "{second}");
     }
+    assert_eq!(
+        second["confirmed"]["position"], *position,
+        "the position and when it moved there: {second}"
+    );
+    assert_eq!(
+        deliveries(),
+        written,
+        "the deliveries written by the second"
+    );
     let next = inbox();
     assert_eq!(next["inbox"]["ends"], json!([]), "{next}");
 }
