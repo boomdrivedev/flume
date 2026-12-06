@@ -190,12 +190,15 @@ impl Start {
 /// How this process began otherwise than the start's record says its
 /// agent runs: each variable the record names that `variable` finds
 /// unset, each whose digest keyed by `secret` differs, by name alone,
-/// whether the program the record names, found on `path` as the command
-/// finds it and run in a nix wrapper's place, is another than `ran`, the
-/// program this process's parent runs, and whether `session`, the session
-/// it runs, is another than the one the record names it resumes. The
-/// program is compared only where both are read, and the session only
-/// where the record names one (161, 179; core.10, core.30).
+/// whether `ran`, the program this process's parent runs, is none of the
+/// files that count as the program the record names, found on `path` as
+/// the command finds it: the file, the program its nix wrapper runs in its
+/// place, which the start runs, and each file that one's nix wrappers run
+/// in its place, every level ([`wrapper::counted`]); and whether
+/// `session`, the session it runs, is another than the one the record
+/// names it resumes. The program is compared only where both are read,
+/// and the session only where the record names one (161, 179; core.10,
+/// core.30).
 pub fn compare(
     recorded: &StartRecord,
     secret: &Secret,
@@ -214,11 +217,10 @@ pub fn compare(
             Some(_) => {}
         }
     }
-    let named = program_path(&recorded.program, path)
-        .map(|file| wrapper::unwrapped(&file).map_or(file, |wrapped| wrapped.program));
-    let canonical = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
-    if let (Some(named), Some(ran)) = (named, ran) {
-        unsettled.program = canonical(&named) != canonical(ran);
+    let counted = program_path(&recorded.program, path).map(|file| wrapper::counted(&file));
+    if let (Some(counted), Some(ran)) = (counted, ran) {
+        let ran = ran.canonicalize().unwrap_or_else(|_| ran.to_path_buf());
+        unsettled.program = !counted.contains(&ran);
     }
     unsettled.session = recorded
         .session
@@ -654,4 +656,139 @@ fn stop(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
         );
     }
     String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::process::{children, executable, parent};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_program_a_wrapper_runs_in_its_place_is_the_hooks_parents_on_linux() {
+        // 161, as a Linux host runs nixpkgs' claude-code: its `bin/claude`
+        // is a makeWrapper script that leads `PATH` with bubblewrap's and
+        // socat's folders, which no reading of a wrapper's variables takes,
+        // so the start runs the script as PATH finds it, and the terminal's
+        // folder first on PATH links `claude` to it. The script execs the
+        // native `bin/.claude-wrapped` beside it, and the hook runs as the
+        // direct child of that process: that is the program, the
+        // terminal's file and the record's alike. A `claude` of another
+        // folder first on PATH, a plain script that runs the program from
+        // another folder, and a process that runs another file are still
+        // another program (32; record 0018).
+        let scratch =
+            std::env::temp_dir().join(format!("flume-hook-program-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        for dir in ["terminal/bin", "package/bin", "account/bin", "other"] {
+            std::fs::create_dir_all(scratch.join(dir)).expect("a folder");
+        }
+        let path = std::env::var("PATH").unwrap_or_default();
+        let bash = program_path("bash", &path)
+            .and_then(|bash| bash.canonicalize().ok())
+            .unwrap_or_else(|| PathBuf::from("/bin/bash"));
+        let (package, native) = (
+            scratch.join("package/bin/claude"),
+            scratch.join("package/bin/.claude-wrapped"),
+        );
+        std::fs::copy(&bash, &native).expect("the native program");
+        let script = |at: &Path, words: String| {
+            std::fs::write(at, words).expect("a script");
+            std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755))
+                .expect("made executable");
+        };
+        script(
+            &package,
+            format!(
+                "#! {} -e\nexport DISABLE_AUTOUPDATER='1'\n\
+                 export DISABLE_NON_ESSENTIAL_MODEL_CALLS=${{DISABLE_NON_ESSENTIAL_MODEL_CALLS-'1'}}\n\
+                 export DISABLE_INSTALLATION_CHECKS='1'\n\
+                 PATH=${{PATH:+':'$PATH':'}}\n\
+                 PATH=${{PATH/':''/nix/store/x-bubblewrap/bin:/nix/store/x-socat/bin'':'/':'}}\n\
+                 PATH='/nix/store/x-bubblewrap/bin:/nix/store/x-socat/bin'$PATH\n\
+                 PATH=${{PATH#':'}}\nPATH=${{PATH%':'}}\nexport PATH\n\
+                 exec -a \"claude\" \"{}\"  \"$@\" \n",
+                bash.display(),
+                native.display()
+            ),
+        );
+        let packaged = format!("{}:{path}", scratch.join("package/bin").display());
+        assert_eq!(
+            wrapper::located("claude", &packaged).and_then(|file| wrapper::unwrapped(&file)),
+            None,
+            "the start reads no variables of the Linux wrapper"
+        );
+        let link = scratch.join("terminal/bin/claude");
+        std::os::unix::fs::symlink(&package, &link).expect("the terminal's link");
+        let hooks = format!("{}:{packaged}", scratch.join("terminal/bin").display());
+
+        let mut agent = Command::new(&link);
+        agent
+            .arg0("claude")
+            .args(["-c", "sleep 600 & wait"])
+            .stdin(Stdio::null())
+            .process_group(0);
+        let mut agent = agent.spawn().expect("the agent");
+        let pid = agent.id();
+        let native = native.canonicalize().expect("the native program");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let hook = loop {
+            let hook = children(pid).into_iter().next();
+            let file = executable(pid).and_then(|file| file.canonicalize().ok());
+            match hook {
+                Some(hook) if file.as_ref() == Some(&native) => break Some(hook),
+                _ if Instant::now() > deadline => break None,
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        // What the hook reads as its parent's program.
+        let ran = hook
+            .as_ref()
+            .and_then(|hook| parent(hook.pid))
+            .and_then(executable);
+        let group = libc::pid_t::try_from(pid).expect("a process id");
+        // SAFETY: kill sends a signal to the group this test started and
+        // touches no memory.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+        let _ = agent.wait();
+
+        let recorded = StartRecord {
+            program: "claude".into(),
+            ..StartRecord::default()
+        };
+        let secret = Secret("a secret".into());
+        let compared = |ran: &Path, path: &str| {
+            compare(&recorded, &secret, |_| None, Some(ran), path, "a session")
+        };
+        let found = ran.map(|ran| (ran.canonicalize().ok(), compared(&ran, &hooks)));
+        std::fs::write(scratch.join("other/claude"), "#!/bin/sh\nexit 0\n")
+            .expect("another program");
+        let first_another = compared(
+            &native,
+            &format!("{}:{hooks}", scratch.join("other").display()),
+        );
+        script(
+            &scratch.join("account/bin/claude"),
+            format!(
+                "#!/bin/sh\nset -e\nexport ACCOUNT=one\nexec {} --settings x \"$@\"\n",
+                package.display()
+            ),
+        );
+        let a_plain_script = compared(
+            &native,
+            &format!("{}:{packaged}", scratch.join("account/bin").display()),
+        );
+        let runs_another = compared(&bash, &hooks);
+        let _ = std::fs::remove_dir_all(&scratch);
+
+        let (file, unsettled) = found.expect("the hook's parent's program");
+        assert_eq!(file, Some(native), "the hook's parent runs .claude-wrapped");
+        assert_eq!(unsettled, Unsettled::default());
+        assert!(first_another.program, "a claude of another folder first");
+        assert!(a_plain_script.program, "a plain script of another folder");
+        assert!(runs_another.program, "a process that runs another file");
+    }
 }
