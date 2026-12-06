@@ -1035,10 +1035,11 @@ impl EndHeld {
     }
 
     /// The recipients the end stands pending for, of the place `place`:
-    /// each reader of its delivery that has not confirmed it, as `owing`
-    /// read it; or, where no delivery of it is recorded yet, each of its
-    /// recipients the old form delivered nothing to, as its record would
-    /// read (43, 130; weir 102, 105).
+    /// each reader of its delivery with no storage of its own whose
+    /// position does not reach its number, as `owing` read it; or, where no
+    /// delivery of it is recorded yet, each of its recipients the old form
+    /// delivered nothing to, as its record would read (43, 130; weir 102,
+    /// 105; a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     pub fn pending(&self, place: &PlaceRecord, owing: &Owing) -> Vec<String> {
         match self.delivery(place, owing) {
             Some(delivery) => delivery

@@ -4135,8 +4135,9 @@ fn whom_each_end_is_pending_for() {
     // The seam-contracts spec's "Whom each end is pending for": code's end
     // and the landing stand pending for every recipient, the drop for the
     // recipients that are no role's address alone, and the drop is the one
-    // end no notice carries; once the inbox delivers it to `boomdrive` it
-    // stands pending for no one (43, 132; record 0060).
+    // end no notice carries; once `boomdrive` confirms the drop, numbered
+    // after the others, its position passes every end of the place (43,
+    // 132; record 0060).
     let end = |of| EndHeld {
         of,
         read_at: 100,
@@ -4192,24 +4193,89 @@ fn whom_each_end_is_pending_for() {
         by: DeliveredBy::Inbox,
     });
     assert!(dropped.pending(&place, &none).is_empty());
-    // Its delivery recorded, each end stands pending for each reader that
-    // has not confirmed it, as the host's deliveries hold them (weir 102).
+    // The seam-contracts delta's "The drop confirmed": its deliveries
+    // recorded in the host's feed, code's, the landing's and the drop's in
+    // that order, and `boomdrive` confirming the drop's, numbered after
+    // the others, each end stands pending for each reader whose position
+    // does not reach it, as weir's `pending` reads the positions (weir
+    // 102;
+    // a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     let mut place = place.clone();
     place.token = Some("0a1b2c3d".into());
-    let key = place.delivery_key(&state.ends[2].of).unwrap();
-    let confirmed = Owing {
-        deliveries: BTreeMap::from([(
+    let keys: Vec<String> = state
+        .ends
+        .iter()
+        .map(|end| place.delivery_key(&end.of).unwrap())
+        .collect();
+    let at = "2026-11-08T15:02:00Z";
+    let mut records: Vec<weir_delivery::Record> = vec![];
+    for (key, end) in keys.iter().zip(&state.ends) {
+        let readers = end.recipients(&place.recipients);
+        let readers: Vec<&str> = readers.iter().map(String::as_str).collect();
+        let weir_delivery::Recorded::Add(added) =
+            weir_delivery::record(&records, key, "an end", &readers, at, 604_800).unwrap()
+        else {
+            panic!("{key} held")
+        };
+        records.extend(added);
+    }
+    let weir_delivery::Confirmed::Add(added) =
+        weir_delivery::confirm(&records, &keys[2], "boomdrive", at).unwrap()
+    else {
+        panic!("the drop confirmed before")
+    };
+    records.extend(added);
+    let pending = weir_delivery::pending(&records, at).unwrap();
+    let mut confirmed = Owing::default();
+    for (number, (key, end)) in keys.iter().zip(&state.ends).enumerate() {
+        let owed = pending
+            .readers
+            .iter()
+            .filter(|reader| {
+                reader
+                    .deliveries
+                    .iter()
+                    .any(|owed| owed.delivery.key().as_str() == key)
+            })
+            .map(|reader| OwedTo {
+                recipient: reader.reader.to_string(),
+                expired: false,
+                known: reader.known,
+            })
+            .collect();
+        confirmed.deliveries.insert(
             key.clone(),
             EndDelivery {
-                key,
-                readers: vec!["boomdrive".into()],
+                key: key.clone(),
+                number: number as u64 + 1,
+                readers: end.recipients(&place.recipients),
+                owed,
                 ..EndDelivery::default()
             },
-        )]),
-        ..Owing::default()
-    };
+        );
+    }
+    assert_eq!(
+        confirmed.deliveries[&keys[2]].number, 3,
+        "the drop's number"
+    );
     assert!(state.ends[2].pending(&place, &confirmed).is_empty());
-    assert_eq!(state.ends[0].pending(&place, &confirmed), both);
+    for end in &state.ends {
+        assert!(!end.pending_to(&place, &confirmed, "boomdrive"));
+    }
+    assert_eq!(
+        state.ends[0].pending(&place, &confirmed),
+        vec!["east/planner".to_string()]
+    );
+    assert_eq!(
+        state.ends[1].pending(&place, &confirmed),
+        vec!["east/planner".to_string()]
+    );
+    let mut recorded = state.clone();
+    recorded.place = place.clone();
+    assert_eq!(
+        recorded.pending_for(&confirmed),
+        vec!["east/planner".to_string()]
+    );
     // A drop of a place whose recipients are all roles' addresses stands
     // pending for no one (43, 62).
     let mut roles_alone = state.place.clone();
