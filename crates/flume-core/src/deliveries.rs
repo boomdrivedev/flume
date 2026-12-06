@@ -661,7 +661,7 @@ impl Engine {
     /// The readers the host names with storage of their own
     /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
     pub(crate) fn readers_with_storage(&self) -> Vec<String> {
-        vec![]
+        self.host.readers_with_storage()
     }
 
     /// [`rewrite_whole`] over the host's deliveries as this engine holds
