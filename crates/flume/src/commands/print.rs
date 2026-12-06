@@ -96,6 +96,7 @@ pub fn person(answer: &Answer) -> String {
             recipient,
             end,
             delivered,
+            left_owed,
         } => lines.push(match end {
             None => format!("still waiting on {place} as {recipient}"),
             Some(end) => {
@@ -105,6 +106,11 @@ pub fn person(answer: &Answer) -> String {
                     .any(|confirmed| confirmed.recipient == *recipient);
                 let how = match (*delivered, confirmed) {
                     (true, true) => "handed over and confirmed by this wait".to_string(),
+                    (true, false) if !left_owed.is_empty() => format!(
+                        "handed over by this wait and left owed, since a delivery owed to \
+                         {recipient} before it was not given; pending until {recipient} confirms it{}",
+                        confirm_words(end, recipient)
+                    ),
                     (true, false) => format!(
                         "handed over by this wait; pending until {recipient} confirms it{}",
                         confirm_words(end, recipient)
@@ -122,6 +128,7 @@ pub fn person(answer: &Answer) -> String {
             ends,
             waiting,
             messages,
+            left_owed,
         } => {
             if ends.is_empty() && messages.is_empty() {
                 lines.push(format!("nothing pending for {recipient}"));
@@ -162,20 +169,59 @@ pub fn person(answer: &Answer) -> String {
                     lines.push(format!("  {line}"));
                 }
             }
+            if !left_owed.is_empty() {
+                lines.push(format!(
+                    "left owed to {recipient}, each past a delivery owed to it that this inbox \
+                     did not give: {}",
+                    left_owed.join(", ")
+                ));
+            }
             for place in waiting {
                 lines.extend(waiting_place_lines(recipient, place));
             }
         }
+        Answer::ReadAfter {
+            recipient,
+            after,
+            deliveries,
+            last,
+        } => {
+            if deliveries.is_empty() {
+                lines.push(format!("nothing for {recipient} past {after}"));
+            }
+            for delivery in deliveries {
+                lines.push(format!("{} [{}]", delivery.number, delivery.key));
+                for line in delivery.message.lines() {
+                    lines.push(format!("  {line}"));
+                }
+            }
+            lines.push(format!(
+                "the feed's last number: {last}; save it as {recipient}'s position"
+            ));
+        }
         Answer::Confirmed {
             recipient,
             confirmed,
+            position,
         } => {
             for key in confirmed {
-                lines.push(if key.before {
-                    format!("{} confirmed by {recipient} before, at {}", key.key, key.at)
+                lines.push(if key.moved {
+                    format!(
+                        "{} confirmed by {recipient} at {}, moving its position",
+                        key.key, key.at
+                    )
                 } else {
-                    format!("{} confirmed by {recipient} at {}", key.key, key.at)
+                    format!(
+                        "{} at or before {recipient}'s position; nothing written",
+                        key.key
+                    )
                 });
+            }
+            if let Some(position) = position {
+                lines.push(format!(
+                    "{recipient}'s position: {}, {}, since {}",
+                    position.number, position.key, position.at
+                ));
             }
         }
         Answer::Woken {
@@ -530,6 +576,9 @@ fn place_lines(place: &PlaceStatus) -> Vec<String> {
             flume_core::what_ended(&end.end.of)
         );
         line.push_str(&stall_words(&end.end.of));
+        if let Some(number) = end.number {
+            line.push_str(&format!("; number {number}"));
+        }
         if let Some(answer) = &end.end.answer {
             line.push_str(&format!("; {}", answered_words(answer)));
         }
@@ -2048,8 +2097,10 @@ fn address_messages_lines(address: &flume_core::AddressStatus) -> Vec<String> {
 }
 
 /// Under an end, each of its recipients: pending, and expired since when
-/// where its span passed, or confirmed and when; a name never confirmed
-/// under said so (43, 56; weir 104, 106).
+/// where its span passed; delivered by its position and when the position
+/// passed it; or keeping its own position; a name never confirmed under
+/// said so (43, 56; weir 104, 106;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 fn recipient_lines(end: &flume_core::EndStatus) -> Vec<String> {
     let mut lines = vec![];
     for owed in &end.owed {
@@ -2063,9 +2114,12 @@ fn recipient_lines(end: &flume_core::EndStatus) -> Vec<String> {
     }
     for confirmed in &end.confirmed {
         lines.push(format!(
-            "    {}: confirmed at {}",
+            "    {}: delivered by its position at {}",
             confirmed.recipient, confirmed.at
         ));
+    }
+    for own in &end.own {
+        lines.push(format!("    {own}: keeps its own position"));
     }
     lines
 }
@@ -3574,9 +3628,10 @@ mod tests {
 
     #[test]
     fn an_ends_recipients_pending_expired_and_confirmed() {
-        // 43, 56; weir 104, 106: under an end, each recipient pending,
-        // expired since when and never confirmed under, or confirmed and
-        // when.
+        // 43, 56; weir 104, 106: under an end, its number, and each
+        // recipient pending, expired since when and never confirmed under,
+        // delivered by its position and when, or keeping its own position
+        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
         let end = EndStatus {
             owed: vec![
                 flume_seams::OwedTo {
@@ -3594,8 +3649,10 @@ mod tests {
                 recipient: "boomdrive".into(),
                 at: 131,
             }],
+            own: vec!["runner".into()],
             delivery: Some("fix--one/0a1b2c3d/submission/1/landed".into()),
             expires_at: Some(604_930),
+            number: Some(5),
             pending_for: vec!["bomdrive".into(), "ops".into()],
             ..end_status(
                 &EndHeld {
@@ -3613,7 +3670,7 @@ mod tests {
                     claim: None,
                     noticing: vec![],
                 },
-                &["bomdrive", "ops", "boomdrive"],
+                &["bomdrive", "ops", "boomdrive", "runner"],
             )
         };
         let lines = place_lines(&PlaceStatus {
@@ -3624,12 +3681,14 @@ mod tests {
             .iter()
             .position(|line| line.starts_with("  ended submission/1/landed: "))
             .expect("the landing's line");
+        assert!(lines[at].contains("; number 5"), "{lines:#?}");
         assert_eq!(
-            lines[at + 1..at + 4],
+            lines[at + 1..at + 5],
             [
                 "    bomdrive: pending, expired since 604930, never confirmed".to_string(),
                 "    ops: pending".to_string(),
-                "    boomdrive: confirmed at 131".to_string(),
+                "    boomdrive: delivered by its position at 131".to_string(),
+                "    runner: keeps its own position".to_string(),
             ],
             "{lines:#?}"
         );
@@ -3701,6 +3760,7 @@ mod tests {
             }],
             waiting: vec![],
             messages: vec![],
+            left_owed: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -3713,6 +3773,7 @@ mod tests {
             recipient: "east/ops".into(),
             end: Some(end),
             delivered: true,
+            left_owed: vec![],
         };
         assert_eq!(
             person(&wait),
@@ -3737,7 +3798,9 @@ mod tests {
             confirmed: vec![],
             delivery: None,
             expires_at: None,
+            number: None,
             owed: vec![],
+            own: vec![],
         }
     }
 
@@ -4936,6 +4999,8 @@ mod tests {
             delivery: None,
             expires_at: None,
             owed: vec![],
+            own: vec![],
+            number: None,
         };
         let place = PlaceStatus {
             agent: Some(AgentStatus {
@@ -4973,6 +5038,7 @@ mod tests {
             }],
             waiting: vec![],
             messages: vec![],
+            left_owed: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -5198,6 +5264,7 @@ mod tests {
             }],
             waiting: vec![],
             messages: vec![],
+            left_owed: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -5245,6 +5312,7 @@ mod tests {
                 }),
             }],
             messages: vec![],
+            left_owed: vec![],
         };
         assert_eq!(
             person(&inbox),
@@ -5702,6 +5770,8 @@ mod tests {
             delivery: None,
             expires_at: None,
             owed: vec![],
+            own: vec![],
+            number: None,
         };
         let place = PlaceStatus {
             ends: vec![stall.clone()],
@@ -5765,6 +5835,8 @@ mod tests {
             delivery: None,
             expires_at: None,
             owed: vec![],
+            own: vec![],
+            number: None,
         };
         let place = PlaceStatus {
             ends: vec![answered.clone()],

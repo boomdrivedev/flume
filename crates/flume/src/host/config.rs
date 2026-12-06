@@ -10,7 +10,10 @@
 //! end pending for a recipient is expired, `<n>`, `<n>s`, `<n>m` or
 //! `<n>h` as `keep_open` is, at least a second (43, C.7); a file or a
 //! word left out is no bound, the printed command, a terminal view, the
-//! printed window and a week. Its `[telemetry]`, the managed layer's
+//! printed window and a week. Its `[host] readers_with_storage`, the
+//! managed layer's alone, names each recipient that keeps its own
+//! position in a store of its own, none where it is left out
+//! (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration). Its `[telemetry]`, the managed layer's
 //! alone, says whether flume sends telemetry and to which collector on
 //! the host's loopback, in the words C.7 gives it (216, C.7). Its
 //! `[kinds.<kind>.agents]` and `[repos."<repository>".kinds.<kind>.agents]`
@@ -182,6 +185,11 @@ pub struct HostConfig {
     /// `[host] ends_expire`; flume's own week where it gives none (43,
     /// C.7; weir 104).
     pub ends_expire: Seconds,
+    /// Each recipient that keeps its own position in a store of its own,
+    /// `[host] readers_with_storage`, the managed layer's alone; none
+    /// where it gives none (C.7; core.45;
+    /// a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+    pub readers_with_storage: Vec<String>,
     /// The managed layer's `[telemetry]`, none where it gives none, and
     /// then flume sends nothing (216, C.7).
     pub telemetry: Option<TelemetryTable>,
@@ -256,6 +264,7 @@ impl Default for HostConfig {
             view: None,
             terminal_app: None,
             ends_expire: ENDS_EXPIRE,
+            readers_with_storage: vec![],
             telemetry: None,
             kinds: BTreeMap::new(),
             repos: BTreeMap::new(),
@@ -505,6 +514,7 @@ impl HostConfig {
                 .map_err(|_| "[host] terminal_app is not a name".to_string())?;
             config.pool = text_of(host, "pool", "host")?;
             config.ends_expire = ends_expire_of(host)?;
+            config.readers_with_storage = readers_with_storage_of(host)?;
         }
         if let Some(telemetry) = table.get("telemetry") {
             config.telemetry = Some(telemetry_of(telemetry)?);
@@ -1659,6 +1669,28 @@ fn ends_expire_of(host: &Table) -> Result<Seconds, String> {
     }
 }
 
+/// `[host] readers_with_storage`, each recipient that keeps its own
+/// position in a store of its own: a list of non-empty names; none where
+/// the table gives none; any other form refused naming the key (C.7;
+/// a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+fn readers_with_storage_of(host: &Table) -> Result<Vec<String>, String> {
+    let refused = |why: &str| format!("host.readers_with_storage: {why}");
+    match host.get("readers_with_storage") {
+        None => Ok(vec![]),
+        Some(Value::Array(names)) => names
+            .iter()
+            .map(|name| match name {
+                Value::String(name) if !name.trim().is_empty() => Ok(name.clone()),
+                Value::String(_) => Err(refused("names a reader by no name")),
+                _ => Err(refused("holds a value that is not a reader's name")),
+            })
+            .collect(),
+        Some(_) => Err(refused(
+            "is not a list: it is a list of readers' names, as [\"runner\"]",
+        )),
+    }
+}
+
 /// The keys `[telemetry]` reads (216, C.7).
 const TELEMETRY_KEYS: [&str; 7] = [
     "send",
@@ -2082,6 +2114,65 @@ mod tests {
             }
         );
         assert_eq!(config.ends_expire, ENDS_EXPIRE);
+    }
+
+    #[test]
+    fn readers_with_storage_stated() {
+        // The store-profile delta's "Readers stated": the managed layer's
+        // list read, and status giving it from the managed layer
+        // (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+        let config =
+            HostConfig::layers("[host]\nreaders_with_storage = [\"runner\"]\n", None).unwrap();
+        assert_eq!(config.readers_with_storage, vec!["runner".to_string()]);
+        assert_eq!(
+            value_at(&config, "host.readers_with_storage"),
+            Some(("[\"runner\"]".into(), ConfigLayer::Managed))
+        );
+    }
+
+    #[test]
+    fn readers_with_storage_not_stated() {
+        // The store-profile delta's "No readers stated": no reader with
+        // storage of its own.
+        let config = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
+        assert!(config.readers_with_storage.is_empty());
+        assert!(HostConfig::default().readers_with_storage.is_empty());
+        assert_eq!(value_at(&config, "host.readers_with_storage"), None);
+    }
+
+    #[test]
+    fn readers_with_storage_refused() {
+        // The store-profile delta's "A list refused": a name not in a
+        // list, and a name that is empty, each refuse the configuration
+        // naming `host.readers_with_storage` (C.7).
+        for written in ["\"runner\"", "[\"\"]", "[3]"] {
+            let refused = HostConfig::parse(&format!("[host]\nreaders_with_storage = {written}\n"))
+                .unwrap_err();
+            assert!(
+                refused.contains("host.readers_with_storage"),
+                "{written}: {refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn readers_with_storage_in_the_local_layer() {
+        // The store-profile delta's "Readers in the local layer": the
+        // local layer is not taken, status naming the key, and the host
+        // names no reader with storage of its own (C.7; core.45).
+        let config = HostConfig::layers(
+            "[host]\nagents = 3\n",
+            Some("[host]\nreaders_with_storage = [\"runner\"]\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            config.configuration.local,
+            LocalLayer::NotTaken {
+                keys: vec!["host.readers_with_storage".into()],
+                fault: None,
+            }
+        );
+        assert!(config.readers_with_storage.is_empty());
     }
 
     #[test]

@@ -397,7 +397,7 @@ const PLANNER: &str = "east/planner";
 /// The deliveries the host's deliveries hold keyed as a message's.
 fn message_keys(world: &World) -> Vec<String> {
     let (_, records) = flume_core::deliveries::read(&*world.store).expect("the host's deliveries");
-    flume_core::deliveries::owing(&records, world.host.now())
+    flume_core::deliveries::owing(&records, world.host.now(), &[])
         .deliveries
         .into_keys()
         .filter(|key| key.starts_with("message/"))
@@ -672,7 +672,12 @@ fn each_commands_help_says_its_words() {
     // the key an answer names, launch --recipient's a role's address of
     // any stream, a name no pane holds collecting its ends and the
     // answerer behind the place's stream, inbox's the place it may be
-    // given, confirm's the keys and `--recipient`, wait's `--confirm`,
+    // given, `--confirm` and `--after`, that an end it gives stays owed
+    // until its recipient confirms it or a later delivery and that
+    // `--after` reads past a reader's own position recording nothing,
+    // confirm's the keys and `--recipient`, wait's `--confirm`, each of
+    // confirm's and wait's that a hand-over delivers nothing and a confirm
+    // delivers each delivery up to the key's,
     // list's that status gives a place's every fact, wake's that an
     // address is a role a source declares for a stream the host declares,
     // take's that the base place takes its base in through the merge
@@ -705,14 +710,18 @@ fn each_commands_help_says_its_words() {
         ("launch", "until it collects them by `flume inbox` or `flume wait` as that name"),
         ("inbox", "[PLACE]"),
         ("inbox", "--confirm"),
+        ("inbox", "--after <NUMBER>"),
         ("inbox", "an inbox naming a place collects that place's ends alone"),
-        ("inbox", "an end the inbox gives stays pending"),
+        ("inbox", "an end the inbox gives stays owed until its recipient confirms it or a later delivery"),
+        ("inbox", "`--after` reads past a reader's own position, recording nothing"),
         ("inbox", "a tidied document's `<place>@<at>` naming that one alone"),
         ("confirm", "<KEY>..."),
         ("confirm", "--recipient <RECIPIENT>"),
         ("confirm", "a hand-over delivers nothing until its recipient confirms it"),
+        ("confirm", "A confirm delivers each delivery up to the key's"),
         ("wait", "--confirm"),
         ("wait", "A hand-over delivers nothing until its recipient confirms it"),
+        ("wait", "a confirm delivers each delivery up to the key's"),
         ("list", "A line for each place on the host and each stream it declares"),
         ("list", "reading only what flume keeps"),
         ("list", "a place that landed or was dropped left out unless `--all` is given"),

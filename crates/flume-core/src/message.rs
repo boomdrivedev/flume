@@ -63,19 +63,11 @@ pub fn sent(message: &str) -> (Option<String>, String) {
 }
 
 impl Engine {
-    /// Collects every message pending for `recipient`, in the order the
-    /// host's deliveries recorded them, each handed to it `by` a way in
-    /// one write, and confirmed on receipt where `confirms`; one the
-    /// recipient confirmed before, or whose hand-over weir refused, is
-    /// left out (43, 214; weir 102, 103).
-    pub(crate) fn collect_messages(
-        &self,
-        recipient: &str,
-        by: DeliveredBy,
-        confirms: bool,
-    ) -> Vec<CollectedMessage> {
-        let owing = self.owing();
-        let pending: Vec<(EndDelivery, bool)> = owing
+    /// Every message owed to `recipient` as `owing` reads the host's
+    /// deliveries, in the order of their numbers, each with whether it is
+    /// expired for it (43, 214; weir 105).
+    pub(crate) fn messages_owed(owing: &Owing, recipient: &str) -> Vec<(EndDelivery, bool)> {
+        owing
             .in_order()
             .filter(|delivery| is_message_key(&delivery.key))
             .filter_map(|delivery| {
@@ -85,40 +77,34 @@ impl Engine {
                     .find(|owed| owed.recipient == recipient)?;
                 Some((delivery.clone(), owed.expired))
             })
-            .collect();
-        if pending.is_empty() {
-            return vec![];
+            .collect()
+    }
+
+    /// The message `delivery` as an inbox collected it for `recipient`,
+    /// confirmed where `owing`, read after the inbox's write, has the
+    /// recipient's position at or past it (43, 214; weir 102).
+    pub(crate) fn collected_message(
+        delivery: EndDelivery,
+        expired: bool,
+        recipient: &str,
+        owing: &Owing,
+    ) -> CollectedMessage {
+        let confirmed = owing.deliveries.get(&delivery.key).is_some_and(|after| {
+            after
+                .confirmed
+                .iter()
+                .any(|confirmed| confirmed.recipient == recipient)
+        });
+        let (from, words) = sent(&delivery.message);
+        CollectedMessage {
+            key: delivery.key,
+            address: recipient.into(),
+            from,
+            at: delivery.recorded_at,
+            words,
+            confirmed,
+            expired,
         }
-        let keys: Vec<String> = pending
-            .iter()
-            .map(|(delivery, _)| delivery.key.clone())
-            .collect();
-        let handed = self.hand_over(&keys, recipient, by, self.host.now(), confirms);
-        let mut collected = vec![];
-        for ((delivery, expired), handed) in pending.into_iter().zip(handed) {
-            match handed {
-                Ok(true) => {}
-                Ok(false) => continue,
-                Err(why) => {
-                    self.log(&format!(
-                        "the message {} was not handed to {recipient} by the inbox: {why}",
-                        delivery.key
-                    ));
-                    continue;
-                }
-            }
-            let (from, words) = sent(&delivery.message);
-            collected.push(CollectedMessage {
-                key: delivery.key,
-                address: recipient.into(),
-                from,
-                at: delivery.recorded_at,
-                words,
-                confirmed: confirms,
-                expired,
-            });
-        }
-        collected
     }
 
     /// Messages the role's address `address` `words`, from the recipient
@@ -206,6 +192,17 @@ impl Engine {
         }
     }
 
+    /// Lets go of each message whose one reader's position stands at or
+    /// past its number, by a confirm of it or of a later delivery, with its
+    /// hand-overs, the reader's position and known name kept; a message
+    /// past the position, expired or not, or for a reader with storage of
+    /// its own, is kept. flume's log names each one let go of as it names
+    /// an end's (43; weir 107, I9;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    pub(crate) fn let_go_of_messages(&self) {
+        self.let_go_where(is_message_key, "its reader's position passed it");
+    }
+
     /// The settle's wake for messages: each role's address a message is
     /// pending for, handed to it by nothing, is woken where its source
     /// gives it a run and none is live or waiting for room, as an end's
@@ -245,11 +242,13 @@ impl Engine {
     }
 
     /// Records, through weir's `record`, the message `words` to `address`
-    /// from `from`: under a key of its own token, its one reader the
-    /// address, expiring the host's span after now; its key, or why it
-    /// was not recorded. flume's log names the delivery recorded, its
-    /// reader and its expiry (43, 214, C.7; weir 100, 101, 104).
-    fn record_message(
+    /// from `from`: under a key of its own token, numbered next in the
+    /// host's feed, its one reader the address, expiring the host's span
+    /// after now; its key, or why it was not recorded. flume's log names
+    /// the delivery recorded, its number, its reader and its expiry (43,
+    /// 214, C.7; weir 100, 101, 104;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    pub(crate) fn record_message(
         &self,
         address: &str,
         from: Option<&str>,
@@ -261,6 +260,7 @@ impl Engine {
         let mut key = String::new();
         let mut refused: Option<String> = None;
         let mut expires = String::new();
+        let mut number = 0;
         let written = self.add_deliveries(|records| {
             refused = None;
             // A token another message holds is drawn again, so two
@@ -276,12 +276,13 @@ impl Engine {
             }
             match weir_delivery::record(records, &key, &message, &[address], &at, span) {
                 Ok(Recorded::Add(added)) => {
-                    expires = added
+                    (number, expires) = added
                         .iter()
                         .find_map(|record| match record {
-                            Record::Delivery(delivery) => {
-                                Some(delivery.expires_at().as_str().to_string())
-                            }
+                            Record::Delivery(delivery) => Some((
+                                delivery.number().get(),
+                                delivery.expires_at().as_str().to_string(),
+                            )),
                             _ => None,
                         })
                         .unwrap_or_default();
@@ -303,7 +304,8 @@ impl Engine {
             return Err(why);
         }
         self.log(&format!(
-            "recorded the delivery {key}, a message owed to {address}, expiring at {expires}"
+            "recorded the delivery {key}, numbered {number}, a message owed to {address}, \
+             expiring at {expires}"
         ));
         Ok(key)
     }

@@ -1589,11 +1589,258 @@ fn open_under_the_printed_command() {
 }
 
 #[test]
+fn a_readers_place_collected_through_the_binary() {
+    // 7, 43, 52: the command-line delta's "A reader's place collected": a
+    // fix launched for `boomdrive` and `ops`, dropped; an inbox naming it
+    // as `boomdrive` gives its ends, `over/dropped` among them, each handed
+    // to `boomdrive` by the inbox and owed to it; a second, with
+    // `--confirm`, gives them again and moves `boomdrive`'s position to the
+    // last one's number; a third gives nothing
+    // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    let host = Host::new("reader-place");
+    let repository = repository("reader-place", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--kinds",
+            &kinds,
+            "--recipient",
+            "boomdrive",
+            "--recipient",
+            "ops",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let status = answered(
+        &host.stand_in(dir, &["status", "fix--one", "--json"], &[]),
+        0,
+    );
+    assert_eq!(
+        status["status"]["places"][0]["recipients"],
+        json!(["boomdrive", "ops"]),
+        "{status}"
+    );
+    let place = host.place_of(&repository, "fix--one");
+    host.end_agent(&place, "code", 1);
+    let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
+    assert_eq!(dropped.code, 0, "{}", dropped.text);
+    let inbox = |confirm: bool| {
+        let mut args = vec!["inbox", "fix--one", "--recipient", "boomdrive", "--json"];
+        if confirm {
+            args.push("--confirm");
+        }
+        answered(&host.stand_in(dir, &args, &[]), 0)
+    };
+    let first = inbox(false);
+    let ends = first["inbox"]["ends"].as_array().expect("ends").clone();
+    assert!(
+        ends.iter().any(|end| end["end"]["over"] == "dropped"),
+        "no over/dropped: {first}"
+    );
+    for end in &ends {
+        assert!(
+            end["end"]["deliveries"]
+                .as_array()
+                .is_some_and(|handed| handed
+                    .iter()
+                    .any(|handed| handed["recipient"] == "boomdrive" && handed["by"] == "inbox")),
+            "an end not handed to boomdrive by the inbox: {first}"
+        );
+        assert!(
+            end["end"]["pending_for"]
+                .as_array()
+                .is_some_and(|pending| pending.contains(&json!("boomdrive"))),
+            "an end not owed to boomdrive: {first}"
+        );
+    }
+    let second = inbox(true);
+    let again = second["inbox"]["ends"].as_array().expect("ends");
+    assert_eq!(
+        again
+            .iter()
+            .map(|end| end["end"]["delivery"].clone())
+            .collect::<Vec<_>>(),
+        ends.iter()
+            .map(|end| end["end"]["delivery"].clone())
+            .collect::<Vec<_>>(),
+        "the second gives them again: {second}"
+    );
+    assert!(
+        second["inbox"]["left_owed"].is_null(),
+        "left owed: {second}"
+    );
+    let last = again
+        .iter()
+        .filter_map(|end| end["end"]["number"].as_u64())
+        .max()
+        .unwrap_or_else(|| panic!("no number: {second}"));
+    for end in again {
+        assert_eq!(end["confirmed"], true, "{second}");
+        assert!(
+            end["end"]["confirmed"]
+                .as_array()
+                .is_some_and(|confirmed| confirmed
+                    .iter()
+                    .any(|confirmed| confirmed["recipient"] == "boomdrive")),
+            "an end boomdrive's position did not pass: {second}"
+        );
+    }
+    // A key at the position, confirmed again, writes nothing and answers
+    // where the position stands.
+    let read = answered(
+        &host.stand_in(
+            dir,
+            &["confirm", "--recipient", "boomdrive", "--json"]
+                .iter()
+                .copied()
+                .chain(
+                    again
+                        .iter()
+                        .filter_map(|end| end["end"]["delivery"].as_str())
+                        .take(1),
+                )
+                .collect::<Vec<_>>(),
+            &[],
+        ),
+        0,
+    );
+    assert_eq!(
+        read["confirmed"]["position"]["number"].as_u64(),
+        Some(last),
+        "boomdrive's position at the last one's number: {read}"
+    );
+    let third = inbox(false);
+    assert_eq!(third["inbox"]["ends"], json!([]), "{third}");
+}
+
+#[test]
+fn a_read_after_a_position_through_the_binary() {
+    // The command-line delta's "A read after a position through the
+    // binary": the managed layer naming `runner` a reader with storage of
+    // its own, a fix launched for `runner` dropped, and `flume inbox
+    // --recipient runner --after 0 --json` run twice, each giving the end
+    // `over/dropped` with its number and the feed's last number and
+    // exiting 0, and the host's deliveries holding no hand-over to `runner`
+    // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    // a-reader-keeps-its-own-position).
+    let host = Host::new("read-after");
+    host.configure("[host]\nreaders_with_storage = [\"runner\"]\n");
+    let repository = repository("read-after", None);
+    let dir = &repository.dir;
+    let kinds = kinds_file(&host, false);
+    let launched = host.stand_in(
+        dir,
+        &[
+            "launch",
+            "--kind",
+            "fix",
+            "--name",
+            "one",
+            "--kinds",
+            &kinds,
+            "--recipient",
+            "runner",
+            "--json",
+        ],
+        &[],
+    );
+    assert_eq!(launched.code, 0, "{}", launched.text);
+    let place = host.place_of(&repository, "fix--one");
+    host.end_agent(&place, "code", 1);
+    let dropped = host.stand_in(dir, &["drop", "fix--one", "--json"], &[]);
+    assert_eq!(dropped.code, 0, "{}", dropped.text);
+    let read = || {
+        answered(
+            &host.stand_in(
+                dir,
+                &["inbox", "--recipient", "runner", "--after", "0", "--json"],
+                &[],
+            ),
+            0,
+        )
+    };
+    let first = read();
+    let deliveries = first["read_after"]["deliveries"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no deliveries: {first}"));
+    let dropped_end = deliveries
+        .iter()
+        .find(|delivery| {
+            delivery["key"]
+                .as_str()
+                .is_some_and(|key| key.starts_with("fix--one/") && key.ends_with("/over/dropped"))
+        })
+        .unwrap_or_else(|| panic!("no over/dropped: {first}"));
+    let number = dropped_end["number"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no number: {first}"));
+    let last = first["read_after"]["last"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no last number: {first}"));
+    assert!(number >= 1 && number <= last, "{first}");
+    assert_eq!(first["read_after"]["recipient"], "runner", "{first}");
+    let second = read();
+    assert_eq!(second, first, "the second read");
+    let deliveries: Value = serde_json::from_str(
+        &std::fs::read_to_string(host.state().join("deliveries.json"))
+            .expect("the host's deliveries"),
+    )
+    .expect("the host's deliveries' JSON");
+    fn handed_to_runner(value: &Value) -> bool {
+        match value {
+            Value::Object(object) => {
+                (object.get("format") == Some(&json!("weir-handover/1"))
+                    && object.get("reader") == Some(&json!("runner")))
+                    || object.values().any(handed_to_runner)
+            }
+            Value::Array(values) => values.iter().any(handed_to_runner),
+            _ => false,
+        }
+    }
+    assert!(
+        !handed_to_runner(&deliveries),
+        "a hand-over to runner: {deliveries}"
+    );
+}
+
+#[test]
+fn after_is_refused_beside_a_place_or_confirm() {
+    // The command-line delta's "--after refused beside a place or
+    // --confirm": each refused naming `--after`, exiting non-zero.
+    let host = Host::new("after-refused");
+    let repository = repository("after-refused", None);
+    let dir = &repository.dir;
+    for args in [
+        &["inbox", "fix--one", "--after", "0", "--json"][..],
+        &["inbox", "--after", "0", "--confirm", "--json"][..],
+    ] {
+        let ran = host.stand_in(dir, args, &[]);
+        assert_ne!(ran.code, 0, "{args:?}: {}", ran.text);
+        assert!(ran.text.contains("--after"), "{args:?}: {}", ran.text);
+    }
+    assert!(
+        !host.state().join("deliveries.json").exists(),
+        "the host's deliveries written by a refusal"
+    );
+}
+
+#[test]
 fn a_key_confirmed_through_the_binary() {
-    // 43; weir 102: the command-line spec's "A key confirmed through the
-    // binary": the drop's end's delivery key the inbox gives, confirmed
-    // twice as `boomdrive`, is confirmed with when, then confirmed before
-    // with the first time, and the next inbox gives nothing.
+    // 43; weir 102: the command-line delta's "A key confirmed through the
+    // binary": the keys the inbox gives, confirmed twice as `boomdrive`,
+    // each moving its position with when, then each at the position,
+    // writing nothing, with the position and when it moved there, and the
+    // next inbox gives nothing
+    // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     let host = Host::new("confirm-key");
     let repository = repository("confirm-key", None);
     let dir = &repository.dir;
@@ -1658,17 +1905,42 @@ fn a_key_confirmed_through_the_binary() {
     assert_eq!(confirmed.len(), keys.len(), "{first}");
     for (key, answer) in keys.iter().zip(confirmed) {
         assert_eq!(answer["key"], key.as_str(), "{first}");
+        assert_eq!(answer["moved"], true, "{first}");
         assert_eq!(answer["before"], false, "{first}");
         assert!(answer["at"].as_u64().is_some(), "{first}");
     }
+    let position = &first["confirmed"]["position"];
+    assert_eq!(
+        position["key"],
+        keys.last().expect("a key").as_str(),
+        "boomdrive's position at the last key: {first}"
+    );
+    assert!(position["number"].as_u64().is_some(), "{first}");
+    assert_eq!(
+        position["at"],
+        confirmed.last().expect("a key")["at"],
+        "when the position moved: {first}"
+    );
+    let deliveries = || std::fs::read_to_string(host.state().join("deliveries.json")).ok();
+    let written = deliveries();
     let second = confirm();
     for (first, again) in confirmed
         .iter()
         .zip(second["confirmed"]["confirmed"].as_array().expect("keys"))
     {
+        assert_eq!(again["moved"], false, "{second}");
         assert_eq!(again["before"], true, "{second}");
-        assert_eq!(again["at"], first["at"], "{second}");
+        assert_eq!(again["key"], first["key"], "{second}");
     }
+    assert_eq!(
+        second["confirmed"]["position"], *position,
+        "the position and when it moved there: {second}"
+    );
+    assert_eq!(
+        deliveries(),
+        written,
+        "the deliveries written by the second"
+    );
     let next = inbox();
     assert_eq!(next["inbox"]["ends"], json!([]), "{next}");
 }

@@ -113,7 +113,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_moves_waited_on,
         },
         Scenario {
-            name: "status: a place stalled on a retry of construct gives the move, since when, stalled, and its end handed to one recipient by notice and confirmed by it, and pending for another and for the answerer behind its stream",
+            name: "status: a place stalled on a retry of construct gives the move, since when, stalled, and its end's number, its hand-over to one recipient by notice with when and its delivery to it by its position with when, and owed to another, a name never confirmed under, and to the answerer behind its stream",
             cites: &["56", "130", "43", "193"],
             run: a_stalled_place_with_a_pending_end,
         },
@@ -1572,6 +1572,8 @@ fn a_stalled_place_with_a_pending_end(_: &()) -> Outcome {
     world.host.advance(STALL_AFTER);
     let stalled_at = world.host.now();
     world.settle(&id);
+    world.host.advance(30);
+    let confirmed_at = world.host.now();
     world.confirm("ops", "change--plan", &[&format!("stall/{asked}")])?;
     let status = world.status(&id)?;
     let waiting = status.waiting_on.ok_or("the place waits on nobody")?;
@@ -1608,6 +1610,33 @@ fn a_stalled_place_with_a_pending_end(_: &()) -> Outcome {
             "default/operator".to_string()
         ],
         "pending for"
+    );
+    let key = stall.delivery.clone().ok_or("no delivery of the stall")?;
+    ensure_eq!(
+        stall.number,
+        world
+            .owing()
+            .deliveries
+            .get(&key)
+            .map(|delivery| delivery.number),
+        "the stall's number"
+    );
+    ensure!(stall.number.is_some(), "no number of the stall");
+    ensure_eq!(
+        stall.confirmed,
+        vec![ConfirmedBy {
+            recipient: "ops".into(),
+            at: confirmed_at,
+        }],
+        "the stall delivered to ops by its position, with when"
+    );
+    ensure!(
+        stall
+            .owed
+            .iter()
+            .any(|owed| owed.recipient == "madswan/planner" && !owed.known),
+        "the stall owed to madswan/planner, a name never confirmed under: {:?}",
+        stall.owed
     );
     Ok(())
 }
@@ -3180,6 +3209,8 @@ fn the_fields_kept(_: &()) -> Outcome {
         "status.places[].ends[].owed[].expired",
         "status.places[].ends[].confirmed",
         "status.places[].ends[].confirmed[].at",
+        "status.places[].ends[].number",
+        "status.places[].ends[].own",
         "status.places[].ends[].deliveries",
         "status.places[].ends[].pending_for",
         "status.host.expired",

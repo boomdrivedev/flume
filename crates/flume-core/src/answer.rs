@@ -65,6 +65,12 @@ pub enum Answer {
         end: Option<EndStatus>,
         /// This wait handed the end over; false for a read.
         delivered: bool,
+        /// Where the wait confirms on receipt, the end's delivery key
+        /// where it handed the end over and left it owed, since a delivery
+        /// owed to the recipient before it was not given; none otherwise
+        /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left_owed: Vec<String>,
     },
     /// Every end pending for the recipient, of every place on the host,
     /// tidied places kept for their ends among them, each handed to it by
@@ -81,12 +87,36 @@ pub enum Answer {
         /// place (43, 214).
         #[serde(default)]
         messages: Vec<CollectedMessage>,
+        /// Where the inbox confirms on receipt, the key of each delivery
+        /// it gave and left owed, in the order of their numbers: each past
+        /// a delivery owed to the recipient that it did not give; none
+        /// otherwise
+        /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left_owed: Vec<String>,
     },
-    /// Each delivery key a recipient confirmed, with when, and whether it
-    /// had confirmed it before (43; weir 102).
+    /// A read past a reader's own position, `flume inbox --after`: every
+    /// delivery naming the reader whose number lies past `after`, in
+    /// order, and the feed's last number for the reader to save; it
+    /// records nothing
+    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    /// a-reader-keeps-its-own-position).
+    ReadAfter {
+        recipient: String,
+        after: u64,
+        deliveries: Vec<DeliveryRead>,
+        last: u64,
+    },
+    /// Each delivery key a recipient confirmed, with whether it moved the
+    /// recipient's position and when, and the position after the call
+    /// with when it moved there; none where the recipient holds none (43;
+    /// weir 102;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     Confirmed {
         recipient: String,
         confirmed: Vec<KeyConfirmed>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<Position>,
     },
     /// A wake of a role's address: its run launched, or the run that
     /// stands for it, live or waiting, and nothing made (132).
@@ -311,12 +341,17 @@ pub struct LockedKind {
     pub hash: String,
 }
 
-/// A delivery key confirmed: when the recipient confirmed it, and whether
-/// it had before this call, the time then being its first (43; weir 102).
+/// A delivery key confirmed: whether this call moved the recipient's
+/// position to it, and when; where it lay at or before the position, when
+/// the position moved there, nothing written, and `before` saying so, as
+/// the answer gave it before positions, since an answer only ever gains
+/// fields (43, 60, 61; weir 102;
+/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyConfirmed {
     pub key: String,
     pub at: Seconds,
+    pub moved: bool,
     pub before: bool,
 }
 
@@ -857,14 +892,26 @@ pub struct EndStatus {
     /// recorded; none where none is recorded (43; weir 104).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<Seconds>,
+    /// Its delivery's number in the host's feed, given when it was
+    /// recorded; none where none is recorded
+    /// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u64>,
     /// Each recipient that has not confirmed it, whether it is expired
     /// for it, and whether anything was ever confirmed under its name (43,
     /// 56; weir 104 to 106).
     #[serde(default)]
     pub owed: Vec<OwedTo>,
-    /// Each recipient's confirmation of it, and when (43; weir 102).
+    /// Each recipient whose position passed it, and when the confirm
+    /// that first moved the position there was made (43; weir 102;
+    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     #[serde(default)]
     pub confirmed: Vec<ConfirmedBy>,
+    /// Each recipient the host names a reader with storage of its own,
+    /// which keeps its own position: never owed, never expired
+    /// (a-reader-keeps-its-own-position).
+    #[serde(default)]
+    pub own: Vec<String>,
 }
 
 impl EndStatus {
@@ -878,11 +925,12 @@ impl EndStatus {
         // An end whose delivery is not recorded yet reads as its record
         // would: owed to each recipient the old form delivered nothing to,
         // each old delivery confirmed at its time (43, 61).
-        let (owed, confirmed, expires_at) = match end.delivery(place, owing) {
+        let (owed, confirmed, expires_at, own) = match end.delivery(place, owing) {
             Some(delivery) => (
                 delivery.owed.clone(),
                 delivery.confirmed.clone(),
                 Some(delivery.expires_at),
+                delivery.own.clone(),
             ),
             None => {
                 let mut confirmed: Vec<ConfirmedBy> = vec![];
@@ -906,7 +954,12 @@ impl EndStatus {
                         expired: false,
                     })
                     .collect();
-                (owed, confirmed, None)
+                let own = end
+                    .recipients(&place.recipients)
+                    .into_iter()
+                    .filter(|recipient| owing.keeps_its_own(recipient))
+                    .collect();
+                (owed, confirmed, None, own)
             }
         };
         // Only a key the host's deliveries hold is named, so a recipient
@@ -923,8 +976,10 @@ impl EndStatus {
                 .collect(),
             delivery,
             expires_at,
+            number: end.delivery(place, owing).map(|delivery| delivery.number),
             owed,
             confirmed,
+            own,
             open_until: match &end.of {
                 EndOf::Stage {
                     state: StageState::EndedShort,
@@ -954,6 +1009,29 @@ pub struct Collected {
     /// since it was read (43; weir 104).
     #[serde(default)]
     pub expired: bool,
+}
+
+/// A delivery a read past a position gave: its number in the host's
+/// feed, its key and its message as recorded, and, for an end while a
+/// document of its place stands, the end whole with its place
+/// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryRead {
+    pub number: u64,
+    pub key: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<EndRead>,
+}
+
+/// An end a read past a position gave whole: the place it is of, by its
+/// location and its kind and name, and the end as status gives it (43).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndRead {
+    pub place: PlaceId,
+    pub kind: String,
+    pub name: String,
+    pub end: EndStatus,
 }
 
 /// A message the inbox collected: its delivery's key, the address it
