@@ -83,7 +83,11 @@ the gate's checks, `:#check-fast` the fast layer, `:#check-tools` the tools laye
 site's build, `prose` Vale over the pages and the README for their
 writers, which no check runs (`no-task-reads-markdown`), `lint` the workspace's clippy, `disk` what `target/` has grown to, and `moon run
 <crate>:test` one crate's tests (`events`, `host-socket`, `seams`, `core`, `fakes`,
-`conformance`, `flume`). The site's own notes are `site/README.md`.
+`conformance`, `flume`). A project's `test` always runs its whole suite
+and takes no argument after `--`; some of a crate's tests run by its
+`test-files`, which is never cached, as
+`moon run flume:test-files -- --test host <test>`. The site's own notes
+are `site/README.md`.
 
 ## Claude Code
 
