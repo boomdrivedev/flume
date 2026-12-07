@@ -5,7 +5,7 @@ use flume_seams::{
     Reserved, Seconds, Secret, Settings, Spent, Unsettled, UsageWindow, Windows, NO_OWN,
     READS_NO_SESSION,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 /// The agent seam: each agent's own record by identity. An agent says
@@ -52,7 +52,10 @@ use std::sync::{Arc, Mutex};
 /// the model its settings give as `--model <name>`, each model asked of
 /// it is logged, and its program's kind is `agent`. Scripted to start
 /// through flume's launcher, it degrades started, which then answers
-/// unknown.
+/// unknown; scripted to read any of received, asking, own work, ended and
+/// last words from its terminal, it degrades each, which then answers the
+/// seam's lesser way, unknown or none for last words, its read logged as
+/// any other.
 pub struct FakeAgent {
     terminal: Arc<FakeTerminal>,
     /// The other terminals its agents may open in, a stream's.
@@ -112,6 +115,9 @@ struct AgentModel {
     /// The profile does not build started, so the core starts its program
     /// through flume's launcher, as scripted.
     launches: bool,
+    /// The parts of the five the core reads from the terminal, which the
+    /// profile does not build, as scripted.
+    from_terminal: BTreeSet<Part>,
 }
 
 #[derive(Clone)]
@@ -424,6 +430,35 @@ impl FakeAgent {
 
     pub fn no_guard(&self) {
         lock(&self.state).no_guard = true;
+    }
+
+    /// The five parts a profile may leave the core to read from its
+    /// terminal.
+    pub const FROM_TERMINAL: [Part; 5] = [
+        Part::Received,
+        Part::Asking,
+        Part::OwnWork,
+        Part::Ended,
+        Part::LastWords,
+    ];
+
+    /// The program's profile builds none of `parts` among received,
+    /// asking, own work, ended and last words, so the core reads each from
+    /// its terminal: its parts name none of them, and each answers the
+    /// seam's lesser way where it is asked. Any other part given is left
+    /// as it was.
+    pub fn reads_from_its_terminal(&self, parts: &[Part]) {
+        lock(&self.state).from_terminal.extend(
+            parts
+                .iter()
+                .copied()
+                .filter(|part| FakeAgent::FROM_TERMINAL.contains(part)),
+        );
+    }
+
+    /// Whether the profile leaves `part` to be read from the terminal.
+    fn leaves_to_terminal(&self, part: Part) -> bool {
+        lock(&self.state).from_terminal.contains(&part)
     }
 
     /// The profile does not build started: the core runs its program
@@ -755,6 +790,9 @@ impl Agent for FakeAgent {
         let Some(model) = self.read_in("received", folder, agent) else {
             return Received::Unknown;
         };
+        if self.leaves_to_terminal(Part::Received) {
+            return Received::Unknown;
+        }
         let Some((command, carried)) = self.on(agent).opened(agent) else {
             return Received::Unknown;
         };
@@ -787,16 +825,19 @@ impl Agent for FakeAgent {
 
     fn asking(&self, folder: &str, agent: &Identity) -> Reading {
         self.read_in("asking", folder, agent)
+            .filter(|_| !self.leaves_to_terminal(Part::Asking))
             .map_or(Reading::Unknown, |record| record.asking)
     }
 
     fn own_work(&self, folder: &str, agent: &Identity) -> Reading {
         self.read_in("own_work", folder, agent)
+            .filter(|_| !self.leaves_to_terminal(Part::OwnWork))
             .map_or(Reading::Unknown, |record| record.own_work)
     }
 
     fn ended(&self, folder: &str, agent: &Identity) -> Reading {
         self.read_in("ended", folder, agent)
+            .filter(|_| !self.leaves_to_terminal(Part::Ended))
             .map_or(Reading::Unknown, |record| {
                 if self.ends_unfound(agent) {
                     Reading::Yes
@@ -808,6 +849,7 @@ impl Agent for FakeAgent {
 
     fn last_words(&self, folder: &str, agent: &Identity) -> Option<String> {
         self.read_in("last_words", folder, agent)
+            .filter(|_| !self.leaves_to_terminal(Part::LastWords))
             .and_then(|record| record.last_words)
     }
 
@@ -845,11 +887,17 @@ impl Agent for FakeAgent {
         let state = lock(&self.state);
         let built: Vec<Part> = [
             (Part::Started, !state.launches),
-            (Part::Received, true),
-            (Part::Asking, true),
-            (Part::OwnWork, true),
-            (Part::Ended, true),
-            (Part::LastWords, true),
+            (
+                Part::Received,
+                !state.from_terminal.contains(&Part::Received),
+            ),
+            (Part::Asking, !state.from_terminal.contains(&Part::Asking)),
+            (Part::OwnWork, !state.from_terminal.contains(&Part::OwnWork)),
+            (Part::Ended, !state.from_terminal.contains(&Part::Ended)),
+            (
+                Part::LastWords,
+                !state.from_terminal.contains(&Part::LastWords),
+            ),
             (Part::Spent, true),
             (Part::Windows, !state.no_windows),
             (Part::SendBack, !state.no_send_back),

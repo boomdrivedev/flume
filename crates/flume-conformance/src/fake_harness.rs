@@ -480,6 +480,33 @@ impl FakeAgentHarness {
         harness
     }
 
+    /// The fake scripted to start through flume's launcher, which degrades
+    /// started.
+    pub fn starting_through_the_launcher() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness.agent.start_through_the_launcher();
+        harness
+    }
+
+    /// The fake scripted to read received, asking, own work, ended and last
+    /// words from its terminal, each degraded.
+    pub fn reading_from_its_terminal() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness
+            .agent
+            .reads_from_its_terminal(&FakeAgent::FROM_TERMINAL);
+        harness
+    }
+
+    /// The fake scripted to read asking alone from its terminal.
+    pub fn reading_asking_from_its_terminal() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness
+            .agent
+            .reads_from_its_terminal(&[flume_seams::Part::Asking]);
+        harness
+    }
+
     /// The fake scripted to take no model, refusing every name in the
     /// seam's default words.
     pub fn taking_no_model() -> Self {

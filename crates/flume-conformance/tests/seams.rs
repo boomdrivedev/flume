@@ -58,6 +58,21 @@ fn the_fake_agent_passes_the_agent_scenarios() {
         &agent::scenarios(),
         FakeAgentHarness::taking_no_model,
     );
+    pass_all(
+        "agent",
+        &agent::scenarios(),
+        FakeAgentHarness::starting_through_the_launcher,
+    );
+    pass_all(
+        "agent",
+        &agent::scenarios(),
+        FakeAgentHarness::reading_from_its_terminal,
+    );
+    pass_all(
+        "agent",
+        &agent::scenarios(),
+        FakeAgentHarness::reading_asking_from_its_terminal,
+    );
 }
 
 #[test]
