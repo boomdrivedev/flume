@@ -11,7 +11,8 @@
     },
     "lease": {
       "type": "integer",
-      "minimum": 1
+      "minimum": 1,
+      "maximum": 9007199254740991
     },
     "place": {
       "$ref": "shared.schema.json#/$defs/place_id"
