@@ -4,9 +4,11 @@
 # A branch's policy requires checks by tag (.config/sluice.toml):
 #   check-static  each project's format, lint and typecheck tasks, which
 #                 run no test and build nothing, the flake's evaluation
-#                 against no store among them: the one tag every branch
-#                 of every boomdrive kit requires, for the projects a
-#                 candidate affects (the user, 2026-12-03)
+#                 against no store among them, and events' schema-generated,
+#                 which runs no test and builds only the program that runs
+#                 weir's check of the generated Rust: the one tag every
+#                 branch of every boomdrive kit requires, for the projects
+#                 a candidate affects (the user, 2026-12-03)
 # Each check is tagged with its layer too, which agents and people run by
 # hand and no branch requires:
 #   check-fast    the site's build; each crate's format,

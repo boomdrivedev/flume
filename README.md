@@ -119,7 +119,9 @@ gives them.
 
 moon runs the checks (`.moon/workspace.yml`). sluice's gate on every
 branch requires `check-static` alone: each project's format, lint and
-typecheck, which run no test and build nothing. Each check is tagged
+typecheck, which run no test and build nothing, and `events:schema-generated`,
+which runs no test and builds only the program that runs weir's check of
+the generated Rust. Each check is tagged
 with its layer too, run by hand: `check-fast` (every crate's format,
 lint and tests, the plugin's, the site's build, and the root's checks
 over the whole tree), `check-tools` (the sluice and herdr profiles

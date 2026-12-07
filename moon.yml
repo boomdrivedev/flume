@@ -138,8 +138,8 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   # Every task of every project carries exactly one layer tag, or a comment
   # saying why the gate cannot run it; check-static stands on each format,
-  # lint and typecheck task and no other; and every branch of
-  # .config/sluice.toml requires "#check-static" alone (check-layers.sh).
+  # lint, typecheck and schema-generated task and no other; and every branch
+  # of .config/sluice.toml requires "#check-static" alone (check-layers.sh).
   layers:
     command: 'sh check-layers.sh'
     inputs: ['/.moon/workspace.yml', '/**/moon.yml', '/.config/sluice.toml', '/check-layers.sh']
