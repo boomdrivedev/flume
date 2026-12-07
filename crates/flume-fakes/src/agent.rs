@@ -118,6 +118,9 @@ struct AgentModel {
     /// The parts of the five the core reads from the terminal, which the
     /// profile does not build, as scripted.
     from_terminal: BTreeSet<Part>,
+    /// The way to stop short the profile gives in place of its fixed
+    /// words, as scripted.
+    stop_short: Option<String>,
 }
 
 #[derive(Clone)]
@@ -548,6 +551,13 @@ impl FakeAgent {
     /// default words, as a profile that names no way to give one.
     pub fn take_no_model(&self) {
         lock(&self.state).no_model = true;
+    }
+
+    /// The profile gives `words` as its way to stop short in place of its
+    /// fixed words, the same for every start, so two fake programs give
+    /// two ways.
+    pub fn stop_short_as(&self, words: &str) {
+        lock(&self.state).stop_short = Some(words.to_string());
     }
 
     /// The program reads the variable `name` of its environment over the
@@ -1110,10 +1120,13 @@ impl Agent for FakeAgent {
     }
 
     /// Both ways to stop short, a found being work a stage before this
-    /// one must do again, the same for every start
+    /// one must do again, the same for every start, or the words scripted
+    /// in their place
     /// (each-prompt-gives-its-agent-the-one-way-to-stop-short).
     fn stop_short(&self, _agent: &Identity) -> String {
-        "to stop short needing an answer, run `flume needs \"<what you need>\"`; having found work a stage before this one must do again, run `flume needs --found \"<the work you found>\"`".into()
+        lock(&self.state).stop_short.clone().unwrap_or_else(|| {
+            "to stop short needing an answer, run `flume needs \"<what you need>\"`; having found work a stage before this one must do again, run `flume needs --found \"<the work you found>\"`".into()
+        })
     }
 
     fn stop_short_to(&self) -> String {

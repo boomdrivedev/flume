@@ -3862,3 +3862,37 @@ fn the_fake_terminal_scripts_a_watched_sends_turn() {
     );
     assert!(terminal.log.of("send").is_empty(), "a send logged");
 }
+
+/// The seam-fakes spec's scenario "Two fake programs' ways".
+#[test]
+fn two_fake_programs_give_two_ways_to_stop_short() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = Arc::new(FakeTerminal::new(host));
+    let resolver = FakeResolver::new(Arc::new(FakeKinds::default()));
+    let agent = Arc::new(FakeAgent::new(terminal.clone()));
+    let other = Arc::new(FakeAgent::new(terminal));
+    other.stop_short_as("to stop short, run `other-needs`");
+    resolver.bind_agent("agent", agent.clone());
+    resolver.bind_agent("other", other.clone());
+    let fixed = FakeAgent::new(Arc::new(FakeTerminal::new(Arc::new(FakeHost::default()))))
+        .stop_short(&identity("code", 1));
+    for start in [1, 2] {
+        let who = identity("code", start);
+        assert_eq!(
+            resolver
+                .agent("agent")
+                .expect("agent bound")
+                .stop_short(&who),
+            fixed,
+            "agent's way at start {start}"
+        );
+        assert_eq!(
+            resolver
+                .agent("other")
+                .expect("other bound")
+                .stop_short(&who),
+            "to stop short, run `other-needs`",
+            "other's way at start {start}"
+        );
+    }
+}
