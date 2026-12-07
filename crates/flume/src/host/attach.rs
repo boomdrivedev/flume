@@ -1197,7 +1197,7 @@ pub(crate) mod tests {
     fn checked_no_credential_store() {
         let host = host("no-store");
         let cloud = fake(ACCT_1);
-        let store = credential_store_for("linux");
+        let store = credential_store_for("freebsd");
         let answer = attach(
             CLOUD,
             CODE,
@@ -1207,7 +1207,7 @@ pub(crate) mod tests {
             &cloud,
             store.as_deref().map_err(Clone::clone),
         );
-        assert!(refusal(&answer).contains("linux"), "{answer:?}");
+        assert!(refusal(&answer).contains("freebsd"), "{answer:?}");
         assert!(cloud.calls.borrow().is_empty());
     }
 
