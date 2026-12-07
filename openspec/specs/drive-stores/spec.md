@@ -267,30 +267,6 @@ Where the store refuses a start's `StageStarted`, flume SHALL write no start and
 - **WHEN** over the fakes, while the fake drive store refuses each commit of `StageStarted`, a fix launches, a fix's failed submission starts its fix round, an end wakes a standing role, and a statechart kind launches its one session, and then a settle of each place runs once the store takes commits again
 - **THEN** after each refusal the stage waits to start, current, with nothing opened; after the settle its agent has opened and the store holds its run, and the fix round's agent holds the merge queue's words
 
-### Requirement: A run's end is committed before the write that records it
-
-Where a write records an end of a run whose outcome is one of the five, or `failed`, flume SHALL first commit `StageEnded`, naming the run's id as the store holds it, and the end's number, one past the ends of the run that the held state records; a `failed` end SHALL be committed as `v2.StageEnded` and every other as `v1.StageEnded`. Where the store refuses, or holds no run of that stage and number, flume SHALL write nothing, and the next settle SHALL read the end again. A stuck end SHALL commit nothing (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
-
-#### Scenario: An end
-
-- **WHEN** a fix's code stage delivers over the fakes
-- **THEN** the fake drive store's log holds the commit of `StageEnded` `delivered`, end 1 of the code stage's run 1, before the fake store's write that records the end
-
-#### Scenario: A run that stops short twice
-
-- **WHEN** a stage stops short needing an answer, is answered, and stops short again, over the fakes
-- **THEN** the store holds the stage's run with two ends, each `ended-short`, numbered 1 and 2
-
-#### Scenario: An end the store refuses
-
-- **WHEN** a fix's code stage delivers over the fakes while the fake drive store refuses every commit, and then a settle runs once it takes commits again
-- **THEN** after the first settle the held state records no end of the stage, and after the second the store holds the end and the held state records it
-
-#### Scenario: A failed run
-
-- **WHEN** update@1's move exits 2 over the fakes
-- **THEN** the fake drive store's log holds the commit of `v2.StageEnded` `failed`, end 1 of `main.move#1/1`'s run 1, before the fake store's write that records the end, and the store's facts and status both give the run's end `failed`
-
 ### Requirement: A repeated run or end commits nothing
 
 A `StageStarted` whose place, stage and run the store holds SHALL commit nothing, whatever its `run_id`. A `StageEnded` whose `run_id` and `end` the store holds SHALL commit nothing, whatever its outcome. So two processes that read one end at once commit it once (`every-act-of-flume-is-safe-to-repeat`, `each-leased-event-names-its-lease-and-each-act-runs-once`).
@@ -457,3 +433,31 @@ At each run of its lead, and at each ask that names a drive, flume host SHALL re
 
 - **WHEN** the unit test `a_drives_sync_follows_its_host_toml_with_no_restart` leads flume host's stores in weir-resident's kit with one `host.toml` that names a drive, commits a place's `PlaceLaunched` in the drive's store, moves the file aside and runs the lead, puts the file back and runs the lead, runs the lead again, then moves the file aside and asks the lead to open the drive's store, as an ask that names the drive asks it
 - **THEN** the store syncs with the cloud at the file's origin at the start, has no backend after the first move, syncs at that origin again once the file is back, and has no backend after the ask, all under one lead; a read of the place gives it after each opening, and the run with nothing changed leaves the same store open
+
+### Requirement: A run's end is committed as StageEnded before the write that records it
+
+Where a write records an end of a run whose outcome is one of the five, or `failed`, flume SHALL first commit `StageEnded`, naming the run's id as the store holds it, and the end's number, one past the ends of the run that the held state records; a `failed` end SHALL be committed as `v2.StageEnded` and every other as `v1.StageEnded`. A stuck end SHALL commit nothing (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: An end
+
+- **WHEN** a fix's code stage delivers over the fakes
+- **THEN** the fake drive store's log holds the commit of `StageEnded` `delivered`, end 1 of the code stage's run 1, before the fake store's write that records the end
+
+#### Scenario: A run that stops short twice
+
+- **WHEN** a stage stops short needing an answer, is answered, and stops short again, over the fakes
+- **THEN** the store holds the stage's run with two ends, each `ended-short`, numbered 1 and 2
+
+#### Scenario: A failed run
+
+- **WHEN** update@1's move exits 2 over the fakes
+- **THEN** the fake drive store's log holds the commit of `v2.StageEnded` `failed`, end 1 of `main.move#1/1`'s run 1, before the fake store's write that records the end, and the store's facts and status both give the run's end `failed`
+
+### Requirement: A run's end the store does not take is not written and is read again
+
+Where the store refuses the commit of a run's end, or holds no run of that stage and number, flume SHALL write nothing, and the next settle SHALL read the end again (`flume-confirms-an-outcome-only-once-it-acted-on-it`).
+
+#### Scenario: An end the store refuses
+
+- **WHEN** a fix's code stage delivers over the fakes while the fake drive store refuses every commit, and then a settle runs once it takes commits again
+- **THEN** after the first settle the held state records no end of the stage, and after the second the store holds the end and the held state records it
