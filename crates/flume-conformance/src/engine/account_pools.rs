@@ -339,6 +339,16 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: the_last_programs_account_is_spent,
         },
         Scenario {
+            name: "account pools: once quiet, a review naming no program whose agent on other-1 stopped at its usage limit is ended and starts afresh on agent-1, its program agent from account, status giving its move from other-1 to agent-1 as spent and its conversation as stayed, since agent-1 runs another program, no carry asked of a profile",
+            cites: &["146", "179", "173"],
+            run: a_spent_agents_stage_moves_to_another_program,
+        },
+        Scenario {
+            name: "account pools: a lost talk naming no program whose start ran on other-1 starts on other-1 from its conversation at its retry, its program other from account, though fill-first's first account is now agent-1, no move recorded and the affinity as it was",
+            cites: &["145", "179", "173"],
+            run: a_lost_conversations_retry,
+        },
+        Scenario {
             name: "account pools: a stage naming no program whose mode names agent alone waits for room while agent-1, its pool's only account of agent, is spent, nothing starting on usable other-1, status giving the pool with agent-1's reset as the soonest an account is back",
             cites: &["145", "173"],
             run: the_only_account_that_can_run_it_is_spent,
@@ -3784,6 +3794,175 @@ fn the_last_programs_account_is_spent(_: &()) -> Outcome {
             vec![]
         ),
         "the affinity"
+    );
+    Ok(())
+}
+
+/// An account like [`of_other`], at its [`home`].
+fn of_other_at_home(name: &str) -> Account {
+    Account {
+        program: "other".into(),
+        ..account_at_home(name)
+    }
+}
+
+/// The account-pools spec's scenario "A spent agent's stage moves to
+/// another program".
+fn a_spent_agents_stage_moves_to_another_program(_: &()) -> Outcome {
+    let world = World::new();
+    let other = a_pool_of_two_programs(
+        &world,
+        vec![of_other_at_home("other-1"), account_at_home("agent-1")],
+        Settings::default(),
+    );
+    let id = of_the_surfaces(&world, "review", "a", None)?;
+    ensure_eq!(
+        (
+            chosen(&world, &id, "review"),
+            program_of(&world, &id, "review")?
+        ),
+        (by("other-1", AccountFrom::Strategy), from_account("other")),
+        "the review's first start"
+    );
+    let spent_agent = World::identity("review", "a", "review", 1);
+    other.set_spent(
+        &spent_agent,
+        Spent::Yes {
+            until: Some(world.host.now() + 3600),
+            words: "a usage limit this test writes".into(),
+        },
+    );
+    other.set_last_words(&spent_agent, "a usage limit this test writes");
+    let at = world.host.now();
+    world.settle(&id);
+    ensure_eq!(
+        world.terminal.log.of("close"),
+        vec![format!("close {spent_agent}")],
+        "the agents ended"
+    );
+    let start = world
+        .held(&id)
+        .ok_or("no held state")?
+        .stages
+        .into_iter()
+        .find(|held| held.name == "review")
+        .and_then(|held| held.start)
+        .ok_or("review has no start")?;
+    ensure_eq!(start.n, 2, "the review's start");
+    ensure_eq!(
+        (
+            chosen(&world, &id, "review"),
+            program_of(&world, &id, "review")?
+        ),
+        (by("agent-1", AccountFrom::Strategy), from_account("agent")),
+        "the fresh start"
+    );
+    let stayed = Some(Conversation {
+        from: 1,
+        cause: CarryCause::Spent,
+        carried: false,
+        why: Some(
+            "the account chosen, agent-1, runs agent, another program than its conversation's other"
+                .into(),
+        ),
+    });
+    ensure_eq!(
+        (start.conversation.clone(), start.start_record.session),
+        (stayed.clone(), None),
+        "the fresh start's conversation and the session it resumes"
+    );
+    ensure_eq!(
+        (other.log.count("carry"), world.agent.log.count("carry")),
+        (0, 0),
+        "the carries asked of a profile"
+    );
+    let status = world.status(&id)?;
+    let stage_move = status
+        .moves
+        .iter()
+        .find(|moved| {
+            moved.moved.on
+                == MoveOn::Stage {
+                    stage: "review".into(),
+                }
+        })
+        .ok_or("status gives no move of review")?;
+    ensure_eq!(
+        (
+            stage_move.moved.from.as_str(),
+            stage_move.moved.to.as_str(),
+            stage_move.moved.why,
+            stage_move.moved.at,
+            stage_move.moved.carried
+        ),
+        ("other-1", "agent-1", MoveWhy::Spent, at, Some(false)),
+        "review's move"
+    );
+    ensure_eq!(
+        status
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.conversation.clone()),
+        stayed,
+        "the conversation status gives, and why it stayed"
+    );
+    Ok(())
+}
+
+/// The account-pools spec's scenario "A lost conversation's retry".
+fn a_lost_conversations_retry(_: &()) -> Outcome {
+    let world = World::new();
+    let other = a_pool_of_two_programs(
+        &world,
+        vec![of_other_at_home("other-1"), account_at_home("agent-1")],
+        Settings::default(),
+    );
+    other.set_session(&talk(1), "s-1");
+    other.carry_to(
+        &home("other-1"),
+        Carry::Yes {
+            session: "s-1".into(),
+        },
+    );
+    // research's talk names no program.
+    let id = talking(&world)?;
+    ensure_eq!(
+        (talk_account(&world, &id), program_of(&world, &id, "talk")?),
+        (by("other-1", AccountFrom::Strategy), from_account("other")),
+        "talk's first start"
+    );
+    // The strategy now takes agent-1 first, so the retry's account is the
+    // conversation's.
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![account_at_home("agent-1"), of_other_at_home("other-1")],
+    );
+    let intent = intent_of(&world, &id)?;
+    let kept_before = kept_with_last(&world, &intent)?;
+    lost_with_host(&world, &id)?;
+    retry_talk(&world, &id, None, false)?;
+    ensure_eq!(
+        (
+            talk_account(&world, &id),
+            program_of(&world, &id, "talk")?,
+            talk_resumes(&world, &id)
+        ),
+        (
+            by("other-1", AccountFrom::Conversation),
+            from_account("other"),
+            Some("s-1".into())
+        ),
+        "talk's account after the retry, its program and the session it resumes"
+    );
+    ensure_eq!(
+        (
+            world.held(&id).ok_or("no held state")?.moves,
+            kept_with_last(&world, &intent)?
+        ),
+        (vec![], kept_before),
+        "the place's moves and the intent's affinity"
     );
     Ok(())
 }
