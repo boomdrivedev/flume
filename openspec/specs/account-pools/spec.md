@@ -12,11 +12,11 @@ usable, and a spent account set aside until its reset.
 
 Accounts SHALL exist only in pools. A stage's pool SHALL be its
 stream's, else the host's own; a stage with neither SHALL run under no
-account, in the login environment alone. A pool SHALL name its accounts
+account, with no account's variable beyond the login environment. A pool SHALL name its accounts
 in order, a strategy, `fill-first`, `least-busy` or `most-left`, and a
 threshold, 90 where it states none, and an account a name, a program,
 an `env`, an optional bound and an optional reading (29, 144, 184, 185,
-C.7).
+C.7; `an-agents-settings-give-it-its-places-drive`).
 
 #### Scenario: The stream's pool before the host's
 
@@ -26,7 +26,12 @@ C.7).
 #### Scenario: No pool anywhere
 
 - **WHEN** the host names no pool
-- **THEN** every agent starts under no account, its environment the login environment alone and no variable named in its settings (29, 144)
+- **THEN** every agent starts under no account, its environment the login environment with no account's variable, and no account's variable named in its settings (29, 144)
+
+#### Scenario: No pool, and a drive variable
+
+- **WHEN** the host names no pool and gives `[agents] drive_variables = ["TOOL_DRIVE"]`
+- **THEN** every agent starts under no account, its environment the login environment with `TOOL_DRIVE` its place's drive and no account's variable
 
 ### Requirement: An account is chosen under the room lock
 
