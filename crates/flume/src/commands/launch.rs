@@ -15,7 +15,7 @@
 //! rest, a value shaped as a credential among it
 //! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
 
-use flume_seams::{read_span, ModeSetting, Settings};
+use flume_seams::{read_span, ModeSetting, PerProgram, Settings};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -72,8 +72,8 @@ pub fn agent(
     let text = Some(value.to_string());
     match field {
         "program" => settings.program = text,
-        "model" => settings.model = text,
-        "effort" => settings.effort = text,
+        "model" => settings.model = text.map(PerProgram::One),
+        "effort" => settings.effort = text.map(PerProgram::One),
         "instructions" => settings.instructions = text,
         "beside" => settings.beside = text,
         "session" => settings.session = text,
@@ -280,9 +280,18 @@ mod tests {
             "instructions=be brief",
         ])
         .unwrap();
-        assert_eq!(every.model.as_deref(), Some("opus"));
+        assert_eq!(
+            every.model.as_ref().and_then(flume_seams::PerProgram::one),
+            Some("opus")
+        );
         assert_eq!(every.instructions.as_deref(), Some("be brief"));
-        assert_eq!(stages["verify"].model.as_deref(), Some("sonnet"));
+        assert_eq!(
+            stages["verify"]
+                .model
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("sonnet")
+        );
         assert_eq!(stages["code"].instructions.as_deref(), Some("a=b"));
     }
 
@@ -292,8 +301,17 @@ mod tests {
         // its program's own word kept as written
         // (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
         let (every, stages) = given(&["effort=high", "verify.effort=max"]).unwrap();
-        assert_eq!(every.effort.as_deref(), Some("high"));
-        assert_eq!(stages["verify"].effort.as_deref(), Some("max"));
+        assert_eq!(
+            every.effort.as_ref().and_then(flume_seams::PerProgram::one),
+            Some("high")
+        );
+        assert_eq!(
+            stages["verify"]
+                .effort
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("max")
+        );
         assert_eq!(stages["verify"].model, None);
     }
 

@@ -41,9 +41,12 @@ fn effort_status(start: &StartHeld, variable: Option<&'static str>) -> Option<Ef
         })
         .map(str::to_string);
     Some(EffortStatus {
-        word: word.clone(),
+        word: word.written(),
         layer: given.layer,
-        passed: word.clone(),
+        passed: word
+            .entry(program_name(&start.program))
+            .unwrap_or_default()
+            .to_string(),
         read_back: false,
         outranked_by,
     })

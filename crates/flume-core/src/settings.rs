@@ -33,7 +33,7 @@ use crate::own::{fold, Table};
 use crate::{Engine, HIBERNATE_AFTER, KEEP_OPEN};
 use flume_seams::{
     Account, Agent, Deliverable, Given, Kind, KindSettings, Layer, Mode, ModeEntry, OwnFile,
-    PlaceRecord, ProgramSettings, Settings, Stage,
+    PerProgram, PlaceRecord, ProgramSettings, Settings, Stage,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -251,9 +251,13 @@ fn effort_taken(resolved: &Resolved, agent: &dyn Agent, stage: &str) -> Result<(
     };
     let layer = resolved.layer_of("effort");
     let program = program_name(resolved.settings.program.as_deref().unwrap_or_default());
-    agent.effort(effort).map_err(|words| {
+    let Some(word) = effort.entry(program) else {
+        return Ok(());
+    };
+    agent.effort(word).map_err(|words| {
         format!(
-            "the stage `{stage}`'s effort `{effort}`, from the layer `{layer}`, cannot run on `{program}`: {words}"
+            "the stage `{stage}`'s effort `{}`, from the layer `{layer}`, cannot run on `{program}`: {words}",
+            effort.written()
         )
     })
 }
@@ -412,8 +416,8 @@ impl Engine {
                 .fold(Settings::default(), |under, table| under.under(table));
             let whole = [
                 ("program", &given.program),
-                ("model", &given.model),
-                ("effort", &given.effort),
+                ("model", &given.model.as_ref().map(PerProgram::written)),
+                ("effort", &given.effort.as_ref().map(PerProgram::written)),
                 ("instructions", &given.instructions),
                 ("keep_open", &given.keep_open),
                 ("hibernate_after", &given.hibernate_after),

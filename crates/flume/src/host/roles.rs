@@ -47,7 +47,7 @@
 use super::config::{home, quoted};
 use flume_seams::{
     checkout_folder, is_address, role_of, stream_of, CarriedRole, HostRoles, HostSource,
-    HostSourceRead, RoleAgents, RoleEntry, RoleRefused, RoleRun, RolesUnread, Settings,
+    HostSourceRead, PerProgram, RoleAgents, RoleEntry, RoleRefused, RoleRun, RolesUnread, Settings,
     StandingAgent, Stream,
 };
 use std::collections::BTreeMap;
@@ -480,8 +480,8 @@ fn settings_of(
         .unwrap_or_default();
     Ok(Settings {
         program: entry.name("program")?,
-        model: entry.text("model")?,
-        effort: entry.text("effort")?,
+        model: entry.text("model")?.map(PerProgram::One),
+        effort: entry.text("effort")?.map(PerProgram::One),
         instructions: entry.text("instructions")?,
         beside: entry.name("beside")?,
         session: entry.name("session")?,

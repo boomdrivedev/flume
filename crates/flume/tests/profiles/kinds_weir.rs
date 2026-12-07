@@ -86,7 +86,7 @@ fn written(kinds: &[Kind]) -> (String, Vec<(String, String)>) {
                     let mut fields = vec![];
                     for (name, value) in [
                         ("program", &agent.program),
-                        ("model", &agent.model),
+                        ("model", &agent.model.as_ref().map(PerProgram::written)),
                         ("instructions", &agent.instructions),
                         ("beside", &agent.beside),
                     ] {
@@ -651,7 +651,10 @@ makes = ["preview"]
     );
     assert_eq!(kind.stages[0].agents[0].program.as_deref(), Some("agent"));
     assert_eq!(
-        kind.stages[0].agents[0].effort.as_deref(),
+        kind.stages[0].agents[0]
+            .effort
+            .as_ref()
+            .and_then(flume_seams::PerProgram::one),
         Some("high"),
         "the stage's effort, read as written (197)"
     );

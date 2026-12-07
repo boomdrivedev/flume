@@ -103,8 +103,8 @@ use crate::own::{self, Reader};
 use flume_seams::{
     Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, CommandProgram,
     Deliverable, HeldFrom, Join, Kind, KindIdentity, KindNamed, KindSettings, KindStatechart,
-    Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged, Revision, Settings, SourceRead,
-    Stage, StageCommand,
+    Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged, PerProgram, Revision, Settings,
+    SourceRead, Stage, StageCommand,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -1404,8 +1404,8 @@ fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>
         }
     };
     let program = text("program");
-    let model = text("model");
-    let effort = text("effort");
+    let model = text("model").map(PerProgram::One);
+    let effort = text("effort").map(PerProgram::One);
     let instructions = text("instructions");
     let pane = text("beside");
     let mode = agent.get("mode").and_then(|mode| {
@@ -1641,8 +1641,21 @@ effort = "high"
         else {
             panic!("the declaration did not read");
         };
-        assert_eq!(agents.effort.as_deref(), Some("medium"));
-        assert_eq!(settings["fix"].every_stage.effort.as_deref(), Some("high"));
+        assert_eq!(
+            agents
+                .effort
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("medium")
+        );
+        assert_eq!(
+            settings["fix"]
+                .every_stage
+                .effort
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("high")
+        );
     }
 
     #[test]
@@ -1669,8 +1682,21 @@ agents = [{ effort = "xhigh" }]
             panic!("the declaration did not read");
         };
         let bump = &kinds[0];
-        assert_eq!(bump.agents.every_stage.effort.as_deref(), Some("high"));
-        assert_eq!(bump.stages[0].agents[0].effort.as_deref(), Some("xhigh"));
+        assert_eq!(
+            bump.agents
+                .every_stage
+                .effort
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("high")
+        );
+        assert_eq!(
+            bump.stages[0].agents[0]
+                .effort
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("xhigh")
+        );
     }
 
     #[test]
@@ -1937,7 +1963,14 @@ agents = [{ effort = 3 }]
             vec!["fix"],
             "fix's table, settings for a kind declared elsewhere"
         );
-        assert_eq!(settings["fix"].every_stage.model.as_deref(), Some("opus"));
+        assert_eq!(
+            settings["fix"]
+                .every_stage
+                .model
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("opus")
+        );
         repository.write(
             DECLARATION,
             &format!("{declared}\n[kinds.idle]\nlands = false\nstages = []\n"),
@@ -1986,14 +2019,24 @@ model = "sonnet"
             panic!("the declaration did not read");
         };
         assert!(kinds.is_empty());
-        assert_eq!(agents.model.as_deref(), Some("opus"));
+        assert_eq!(
+            agents.model.as_ref().and_then(flume_seams::PerProgram::one),
+            Some("opus")
+        );
         assert_eq!(agents.mode, Some(ModeSetting::Flume(Mode::Edits)));
         assert_eq!(agents.instructions.as_deref(), Some("Mind the tagline."));
         assert_eq!(
             agents.programs["claude"].settings["attribution"],
             serde_json::json!({ "commit": "Assisted-by: Claude Code", "pr": "" })
         );
-        assert_eq!(settings["fix"].every_stage.model.as_deref(), Some("sonnet"));
+        assert_eq!(
+            settings["fix"]
+                .every_stage
+                .model
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("sonnet")
+        );
         assert!(settings["fix"].every_stage.programs.is_empty(), "apart");
         let launched = read(
             &format!("{declaration}\n[agents.stages.code]\nmodel = \"x\"\n"),
@@ -2115,7 +2158,14 @@ agents = [{ session = "z", instructions = "keep it short" }]
         let change = &settings["change"];
         assert_eq!(change.every_stage.session, None, "change's every stage");
         assert_eq!(change.for_stage("verify").session, None, "change's verify");
-        assert_eq!(change.every_stage.model.as_deref(), Some("opus"));
+        assert_eq!(
+            change
+                .every_stage
+                .model
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("opus")
+        );
         assert_eq!(
             change.for_stage("verify").instructions.as_deref(),
             Some("Read every task.")
@@ -2124,9 +2174,20 @@ agents = [{ session = "z", instructions = "keep it short" }]
         assert_eq!(bump.agents.every_stage.session, None, "bump's every stage");
         assert_eq!(bump.agents.for_stage("code").session, None, "bump's code");
         assert_eq!(bump.stages[0].agents[0].session, None, "code's own agent");
-        assert_eq!(bump.agents.every_stage.model.as_deref(), Some("sonnet"));
         assert_eq!(
-            bump.agents.for_stage("code").model.as_deref(),
+            bump.agents
+                .every_stage
+                .model
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("sonnet")
+        );
+        assert_eq!(
+            bump.agents
+                .for_stage("code")
+                .model
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
             Some("haiku")
         );
         assert_eq!(
@@ -2182,7 +2243,14 @@ agents = [{ instructions = "keep it short" }]
             "settings apart from the kinds"
         );
         let change = &settings["change"];
-        assert_eq!(change.every_stage.model.as_deref(), Some("opus"));
+        assert_eq!(
+            change
+                .every_stage
+                .model
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
+            Some("opus")
+        );
         assert_eq!(
             change.for_stage("verify").instructions.as_deref(),
             Some("Read every task.")
@@ -2190,7 +2258,11 @@ agents = [{ instructions = "keep it short" }]
         let bump = &kinds[0];
         assert_eq!(bump.agents.every_stage.program.as_deref(), Some("agent"));
         assert_eq!(
-            bump.agents.for_stage("code").model.as_deref(),
+            bump.agents
+                .for_stage("code")
+                .model
+                .as_ref()
+                .and_then(flume_seams::PerProgram::one),
             Some("haiku")
         );
         assert_eq!(
@@ -2245,7 +2317,7 @@ agents = [{ instructions = "keep it short" }]
                 assert_eq!(
                     entries
                         .iter()
-                        .map(|agent| agent.model.as_deref())
+                        .map(|agent| agent.model.as_ref().and_then(flume_seams::PerProgram::one))
                         .collect::<Vec<_>>(),
                     vec![Some("opus")]
                 );
