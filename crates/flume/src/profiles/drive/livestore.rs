@@ -11,6 +11,10 @@
 //! its client id and its end
 //! (a-tool-opens-its-store-for-a-drive-through-weir-resident).
 //!
+//! The store's sync is weir-resident's health of the open store, read at
+//! the ask with no call to the network, part by part
+//! (a-stores-sync-health-is-read-from-livestore-and-a-watch-on-its-backend).
+//!
 //! The seam's calls are synchronous. Each call runs on a thread of the
 //! runtime's blocking pool, as the core runs. A read runs on the LiveStore
 //! store that the open store holds. A commit waits on weir-resident's
@@ -25,9 +29,9 @@
 //! (every-act-of-flume-is-safe-to-repeat).
 
 use flume_seams::{
-    AnswerFacts, DriveStore, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
+    AnswerFacts, CloudSync, DriveStore, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
     MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts,
-    StageFacts,
+    StageFacts, StoreSync, SyncFailure,
 };
 use livestore::live_queries::Decoder;
 use livestore::{query_db, DbQueryDef, QueryInput, Store};
@@ -37,6 +41,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
+use weir_resident::health::SyncHealth;
 use weir_resident::store::OpenStore;
 use weir_resident::wait::Watch;
 
@@ -224,6 +229,32 @@ impl DriveStore for LiveStoreDrive {
             .block_on(self.open.commit(inputs))
             .map_err(|error| error.to_string())?;
         Ok(taken.len() as u64)
+    }
+
+    /// weir-resident's health of the open store, part by part. weir answers
+    /// it at any time, at the store's shut and after it too, so the profile
+    /// never refuses it.
+    fn sync(&self) -> Result<StoreSync, String> {
+        Ok(sync_of(self.open.health()))
+    }
+}
+
+/// The store's sync from weir-resident's `health`: none for a store with no
+/// backend, and otherwise each part of the cloud's sync, the last error's
+/// time read as seconds by the host's clock, which the seam writes as
+/// RFC 3339's in UTC.
+fn sync_of(health: SyncHealth) -> StoreSync {
+    match health {
+        SyncHealth::NoBackend => StoreSync::NoBackend,
+        SyncHealth::Cloud(cloud) => StoreSync::Cloud(CloudSync {
+            connected: cloud.connected,
+            waiting: cloud.waiting as u64,
+            last_error: cloud.last_error.map(|failure| SyncFailure {
+                words: failure.words,
+                at: flume_seams::seconds_of(failure.at),
+            }),
+            token_refusal: cloud.token_refusal,
+        }),
     }
 }
 
@@ -900,4 +931,45 @@ fn places(store: &Store, id: Option<&str>) -> Result<Vec<PlaceFacts>, String> {
         });
     }
     Ok(places)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use weir_resident::health;
+
+    /// Each part of weir-resident's health, built as weir's plain data, read
+    /// as the profile reads it.
+    #[test]
+    fn the_sync_is_weirs_health_part_by_part() {
+        assert_eq!(sync_of(SyncHealth::NoBackend), StoreSync::NoBackend);
+        let at = time::OffsetDateTime::from_unix_timestamp(1_796_637_600)
+            .expect("2026-12-07T10:00:00Z")
+            .to_offset(time::UtcOffset::from_hms(-8, 0, 0).expect("an offset"));
+        let sync = sync_of(SyncHealth::Cloud(health::CloudSync {
+            connected: true,
+            waiting: 2,
+            last_error: Some(health::SyncFailure {
+                words: "the cloud refused the push".into(),
+                at,
+            }),
+            token_refusal: Some("the store is not the host's".into()),
+        }));
+        let StoreSync::Cloud(cloud) = &sync else {
+            panic!("the sync is not the cloud's: {sync:?}");
+        };
+        assert!(cloud.connected, "{sync:?}");
+        assert_eq!(cloud.waiting, 2, "{sync:?}");
+        let failure = cloud.last_error.as_ref().expect("a last error");
+        assert_eq!(failure.words, "the cloud refused the push");
+        assert_eq!(
+            flume_seams::rfc3339_of(failure.at),
+            "2026-12-07T10:00:00Z",
+            "{sync:?}"
+        );
+        assert_eq!(
+            cloud.token_refusal.as_deref(),
+            Some("the store is not the host's")
+        );
+    }
 }

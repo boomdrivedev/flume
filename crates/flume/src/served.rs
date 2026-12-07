@@ -307,6 +307,8 @@ pub fn socket_of(state: &Path) -> Result<PathBuf, String> {
 /// ask reads one place. Neither ask runs the lead. A `commit` ask commits
 /// events. Each ask names the drive
 /// (reads-go-through-the-resident, each-command-of-flume-asks-flume-host).
+/// A store's sync is read through flume host's `read` ask, in the stores'
+/// document, and no store of this seam gives it.
 pub struct SocketDrive {
     socket: Result<PathBuf, String>,
     id: String,
@@ -398,6 +400,15 @@ impl DriveStore for SocketDrive {
             .get("committed")
             .and_then(Value::as_u64)
             .ok_or_else(|| format!("flume host gave no count of the events it took: {answer}"))
+    }
+
+    /// No command builds its core to read a store's sync: flume host's
+    /// `read` ask gives each open store's sync in the stores' document.
+    fn sync(&self) -> Result<flume_seams::StoreSync, String> {
+        Err(format!(
+            "flume's store {} gives its sync through flume host's read ask, as `flume store` prints it",
+            self.id
+        ))
     }
 }
 

@@ -589,10 +589,15 @@ impl DriveStore for Moving {
         }
         Ok(taken)
     }
+
+    fn sync(&self) -> Result<flume_seams::StoreSync, String> {
+        self.drive.sync()
+    }
 }
 
 /// flume's store of a drive while flume host does not have it open. It
-/// refuses each read and each commit, and names the drive and why.
+/// refuses each read, its sync's among them, and each commit, and names the
+/// drive and why.
 pub struct Shut {
     id: String,
     drive: String,
@@ -635,6 +640,10 @@ impl DriveStore for Shut {
     }
 
     fn commit(&self, _: &[flume_seams::Event]) -> Result<u64, String> {
+        self.refused()
+    }
+
+    fn sync(&self) -> Result<flume_seams::StoreSync, String> {
         self.refused()
     }
 }
@@ -1652,6 +1661,10 @@ mod tests {
         fn commit(&self, _: &[flume_seams::Event]) -> Result<u64, String> {
             panic!("a store that panics")
         }
+
+        fn sync(&self) -> Result<flume_seams::StoreSync, String> {
+            panic!("a store that panics")
+        }
     }
 
     /// The host's attachments in the scratch folder `accounts` under
@@ -2589,6 +2602,10 @@ mod tests {
 
         fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
             self.drive.commit(events)
+        }
+
+        fn sync(&self) -> Result<flume_seams::StoreSync, String> {
+            self.drive.sync()
         }
     }
 

@@ -5,6 +5,10 @@
 
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
+use crate::Seconds;
+
 pub use flume_events::{
     unanswered_of, AnswerFacts, EndedFacts, Event, HoldFacts, LaunchFacts, LeaseFacts,
     MoveAnswerFacts, MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts,
@@ -41,6 +45,14 @@ pub trait DriveStore: Send + Sync {
     /// answers why. The answer names the place whose launch, end or run the
     /// store refuses, or the run whose end it refuses.
     fn commit(&self, events: &[Event]) -> Result<u64, String>;
+
+    /// The store's sync, read at the ask with no call to the network: none
+    /// where the store has no backend, or the cloud's, with whether its
+    /// socket is open, how many of its events wait to go, its last error
+    /// and the cloud's refusal of its token. It answers why when the store
+    /// cannot give its sync. Each store answers on its own, so a store that
+    /// wraps another forwards it.
+    fn sync(&self) -> Result<StoreSync, String>;
 }
 
 /// The stores of the drives that the host serves, beside the drive store
@@ -57,4 +69,108 @@ pub trait DriveStores: Send + Sync {
     /// Each drive whose store is open, in order of id. It answers why when
     /// the drives cannot be read.
     fn drives(&self) -> Result<Vec<String>, String>;
+}
+
+/// A drive store's sync, read at the ask with no call to the network: none,
+/// where the store has no backend and nothing of it leaves the host, or the
+/// cloud's (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
+/// Its JSON is `{"backend": "none"}`, or `{"backend": "cloud"}` with each
+/// part of [`CloudSync`] beside it. No part of a token is in it
+/// (no-record-of-weirs-holds-a-secret).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "backend", rename_all = "snake_case")]
+pub enum StoreSync {
+    /// The store has no backend, and nothing of it leaves the host.
+    #[serde(rename = "none")]
+    NoBackend,
+    /// The store syncs with its object in the cloud.
+    Cloud(CloudSync),
+}
+
+/// The sync of a store whose backend is the cloud. `last_error` and
+/// `token_refusal` are written as null where there is none, so each part is
+/// in every cloud sync.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudSync {
+    /// Whether the sync's socket to the cloud is open. False once the
+    /// store's shut has begun.
+    pub connected: bool,
+    /// How many of the store's events wait on the host for the cloud to
+    /// confirm them.
+    pub waiting: u64,
+    /// The sync's last failure, of a token ask, a connection, a push or a
+    /// pull. A later failure replaces it, and nothing else clears it while
+    /// the store is open, so one older than a sync that connects and holds
+    /// nothing back is past.
+    pub last_error: Option<SyncFailure>,
+    /// The cloud's refusal of the sync's token, in its words, which stops
+    /// the sync's asks for a token for a while
+    /// (a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour).
+    pub token_refusal: Option<String>,
+}
+
+/// One failure of a store's sync: its words, and when it happened by the
+/// host's clock, written as RFC 3339's in UTC, `Z`, the seconds whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncFailure {
+    pub words: String,
+    #[serde(with = "crate::host::rfc3339")]
+    pub at: Seconds,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Each form of a store's sync, written to its JSON and read back.
+    #[test]
+    fn a_stores_sync_reads_in_its_json_form() {
+        let at = crate::rfc3339_read("2026-12-07T10:00:00Z").expect("a time");
+        let forms = [
+            (StoreSync::NoBackend, json!({"backend": "none"})),
+            (
+                StoreSync::Cloud(CloudSync {
+                    connected: false,
+                    waiting: 2,
+                    last_error: Some(SyncFailure {
+                        words: "the cloud refused the push".into(),
+                        at,
+                    }),
+                    token_refusal: Some("the store is not the host's".into()),
+                }),
+                json!({
+                    "backend": "cloud",
+                    "connected": false,
+                    "waiting": 2,
+                    "last_error": {
+                        "words": "the cloud refused the push",
+                        "at": "2026-12-07T10:00:00Z",
+                    },
+                    "token_refusal": "the store is not the host's",
+                }),
+            ),
+            (
+                StoreSync::Cloud(CloudSync {
+                    connected: true,
+                    waiting: 0,
+                    last_error: None,
+                    token_refusal: None,
+                }),
+                json!({
+                    "backend": "cloud",
+                    "connected": true,
+                    "waiting": 0,
+                    "last_error": null,
+                    "token_refusal": null,
+                }),
+            ),
+        ];
+        for (sync, form) in forms {
+            let written = serde_json::to_value(&sync).expect("written");
+            assert_eq!(written, form, "{sync:?}");
+            let back: StoreSync = serde_json::from_value(form).expect("read back");
+            assert_eq!(back, sync);
+        }
+    }
 }
