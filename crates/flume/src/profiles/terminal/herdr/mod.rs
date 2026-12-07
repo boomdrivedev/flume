@@ -135,6 +135,17 @@
 //! of its repeat what was typed
 //! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 //!
+//! starts starts every kind herdr 0.9.5 reads on its own with no call to
+//! herdr; for a kind of [`INTEGRATED`], whose state herdr reads only
+//! through its integration, it runs `herdr integration status` within
+//! the profile's bound under the host user's login environment with the
+//! given one over it, so herdr reads the home the pane will hold, and
+//! reads the kind's line, `<kind>: <state> (<path>)`: `not installed`
+//! refused naming `herdr integration install <kind>`, a status that does
+//! not answer within the bound or names no line for the kind refused
+//! naming what herdr gave, and any other state started
+//! (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
+//!
 //! Every herdr call runs under a bound, ten seconds where the call states
 //! none, and one that does not answer within it is unknown or a refusal
 //! naming the bound; each runs with the caller's `HERDR_*` stripped and the
@@ -263,6 +274,38 @@ pub const KINDS: [&str; 24] = [
     "muse",
 ];
 
+/// The kinds whose state herdr 0.9.5 reads only through its integration,
+/// which a pane of theirs needs installed under the home it runs in.
+pub const INTEGRATED: [&str; 2] = ["omp", "mastracode"];
+
+/// What `herdr integration status` gives a kind whose integration is not
+/// installed.
+const NOT_INSTALLED: &str = "not installed";
+
+/// Whether `herdr integration status`'s answer `status` starts `kind`:
+/// refused naming the install where its line reads `not installed`, and
+/// naming what herdr gave where it holds no line for the kind; started in
+/// any other state.
+pub fn integration_read(status: &str, kind: &str) -> Result<(), String> {
+    let prefix = format!("{kind}:");
+    let Some(line) = status
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with(&prefix))
+    else {
+        return Err(format!(
+            "herdr integration status names no integration for `{kind}`: {}",
+            status.trim()
+        ));
+    };
+    if line[prefix.len()..].trim_start().starts_with(NOT_INSTALLED) {
+        return Err(format!(
+            "herdr reports the integration for `{kind}` not installed, which it reads `{kind}` through: run `herdr integration install {kind}`"
+        ));
+    }
+    Ok(())
+}
+
 /// The herdr session flume opens its places' panes in, where the settings
 /// name no pane and the core names no session of its own.
 pub const SESSION: &str = "flume";
@@ -322,7 +365,9 @@ pub enum Call {
 
 /// One call of herdr's: the program, its arguments, the server's socket
 /// where one is named, the home its sessions are read under where the
-/// profile names one, and the bound it answers within.
+/// profile names one, the bound it answers within, and the whole
+/// environment it runs under where the call names one, the caller's
+/// otherwise.
 #[derive(Clone, Copy, Debug)]
 pub struct HerdrCall<'a> {
     pub program: &'a Path,
@@ -330,6 +375,7 @@ pub struct HerdrCall<'a> {
     pub socket: Option<&'a Path>,
     pub session_home: Option<&'a Path>,
     pub bound: Duration,
+    pub env: Option<&'a BTreeMap<String, String>>,
 }
 
 /// How the profile runs a call of herdr's: as a process of its program
@@ -633,6 +679,25 @@ impl Herdr {
             socket,
             session_home: self.session_home.as_deref(),
             bound,
+            env: None,
+        })
+    }
+
+    /// herdr run with `args` on no server, under `env` alone, every
+    /// `HERDR_*` of it stripped, ended once `bound` has passed.
+    fn run_under(
+        &self,
+        env: &BTreeMap<String, String>,
+        args: &[&str],
+        bound: Duration,
+    ) -> Result<(bool, String, String), String> {
+        self.runs.run(&HerdrCall {
+            program: &self.program,
+            args,
+            socket: None,
+            session_home: self.session_home.as_deref(),
+            bound,
+            env: Some(env),
         })
     }
 
@@ -2822,6 +2887,27 @@ impl Terminal for Herdr {
             Found::Unknown(reason) => Err(reason),
         }
     }
+
+    /// Every kind herdr reads on its own, with no call; a kind of
+    /// [`INTEGRATED`] only while `herdr integration status`, run within the
+    /// profile's bound under the login environment with `env` over it,
+    /// reports its integration in a state other than not installed.
+    fn starts(&self, kind: &str, env: &BTreeMap<String, String>) -> Result<(), String> {
+        if !INTEGRATED.contains(&kind) {
+            return Ok(());
+        }
+        let mut under = self.login().clone();
+        under.extend(env.clone());
+        let (success, stdout, stderr) =
+            self.run_under(&under, &["integration", "status"], self.bound)?;
+        if !success {
+            return Err(format!(
+                "herdr integration status failed: {}",
+                stderr.trim()
+            ));
+        }
+        integration_read(&stdout, kind)
+    }
 }
 
 impl Herdr {
@@ -2891,6 +2977,11 @@ impl Runs for Process {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(env) = call.env {
+            command
+                .env_clear()
+                .envs(env.iter().filter(|(name, _)| !name.starts_with("HERDR_")));
+        }
         for (name, _) in std::env::vars_os() {
             if name.to_string_lossy().starts_with("HERDR_") {
                 command.env_remove(name);
@@ -2966,6 +3057,45 @@ mod tests {
         ] {
             assert!(caller_of(id, socket).is_none(), "{id:?} {socket:?}");
         }
+    }
+
+    /// The terminal-profiles spec's scenario "herdr's status lines read".
+    #[test]
+    fn herdrs_integration_lines_are_read() {
+        let path = "/home/u/.omp/agent/extensions/herdr-omp-agent-state.ts";
+        let refused = integration_read(&format!("omp: not installed ({path})\n"), "omp")
+            .expect_err("not installed");
+        assert!(
+            refused.contains("herdr integration install omp"),
+            "{refused}"
+        );
+        for state in ["current (v10)", "outdated (v8 < v10)"] {
+            let status = format!("pi: current (v3) (/p)\nomp: {state} ({path})\n");
+            assert_eq!(integration_read(&status, "omp"), Ok(()), "{state}");
+        }
+        let only = "mastracode: not installed (/home/u/.mastracode/x.ts)\n";
+        let refused = integration_read(only, "omp").expect_err("no line for omp");
+        assert!(
+            refused.contains("`omp`") && refused.contains(only.trim()),
+            "{refused}"
+        );
+    }
+
+    /// The terminal-profiles spec's scenario "A kind herdr reads on its
+    /// own": no herdr is asked, so none need run.
+    #[test]
+    fn herdr_starts_a_kind_it_reads_on_its_own_unasked() {
+        let (herdr, _) = over_records("integration-own");
+        let herdr = herdr
+            .with_program("/nonexistent/no-herdr-here")
+            .with_login(&[("PATH".into(), "/nonexistent".into())]);
+        for kind in ["amp", "claude"] {
+            assert_eq!(herdr.starts(kind, &BTreeMap::new()), Ok(()), "{kind}");
+        }
+        let refused = herdr
+            .starts("omp", &BTreeMap::new())
+            .expect_err("omp asked of a herdr that cannot run");
+        assert!(refused.contains("herdr"), "{refused}");
     }
 
     /// The profile over records in a scratch directory of its own.
