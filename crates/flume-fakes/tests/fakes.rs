@@ -3780,3 +3780,36 @@ fn the_fake_terminal_scripts_a_kind_it_cannot_start() {
         "a value logged"
     );
 }
+
+/// The seam-fakes spec's scenario "A process read, then another".
+#[test]
+fn the_fake_terminal_scripts_the_process_it_reads() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host);
+    let who = identity("code", 1);
+    terminal.process_of(&who, ProgramProcess::Runs { pid: 41 });
+    assert_eq!(
+        terminal.program_process(&who),
+        ProgramProcess::Runs { pid: 41 }
+    );
+    terminal.process_of(&who, ProgramProcess::Runs { pid: 42 });
+    assert_eq!(
+        terminal.program_process(&who),
+        ProgramProcess::Runs { pid: 42 }
+    );
+    let other = identity("verify", 1);
+    assert_eq!(
+        terminal.program_process(&other),
+        ProgramProcess::Unknown {
+            why: NO_PROCESS.into()
+        }
+    );
+    assert_eq!(
+        terminal.log.of("process"),
+        vec![
+            format!("process {who}"),
+            format!("process {who}"),
+            format!("process {other}"),
+        ]
+    );
+}

@@ -1,8 +1,9 @@
 use crate::{lock, FakeHost, Log};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Host, Identity, KeyName,
-    NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Seconds, Sent, SessionRuns, Shown,
-    ShownAt, Terminal, TerminalTidy, ToSession, Typed, View, ViewCommand,
+    NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Seconds, Sent,
+    SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View, ViewCommand,
+    NO_PROCESS,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -53,7 +54,10 @@ use std::time::Duration;
 /// closing it by the states a test scripts for its identity, as for an
 /// agent. It starts every kind until a test scripts one refused, with
 /// words, and lifts it, logging each asking as `starts <kind>` followed
-/// by the environment's variables by name alone, never a value
+/// by the environment's variables by name alone, never a value. It reads,
+/// for each agent a test scripts, the process its program runs in, that
+/// nothing runs it or unknown with words, and unknown with [`NO_PROCESS`]
+/// for every other, logging each asking as `process <identity>`
 /// (a-fake-is-proved-by-its-seams-suite-alone).
 pub struct FakeTerminal {
     host: Arc<FakeHost>,
@@ -124,6 +128,9 @@ struct TerminalState {
     typed_refused: Option<String>,
     /// Each kind the terminal cannot start, with its words, as scripted.
     kinds_refused: BTreeMap<String, String>,
+    /// The process each agent's program runs in, by its identity, as
+    /// scripted.
+    processes: BTreeMap<String, ProgramProcess>,
 }
 
 /// A named agent in a part, its own named `own`, by its name and the
@@ -284,6 +291,7 @@ impl FakeTerminal {
                 relay_refused: None,
                 relay_reads: VecDeque::new(),
                 kinds_refused: BTreeMap::new(),
+                processes: BTreeMap::new(),
                 typed_refused: None,
             }),
             before_open: Mutex::default(),
@@ -664,6 +672,14 @@ impl FakeTerminal {
         lock(&self.state).kinds_refused.remove(kind);
     }
 
+    /// The terminal reads `agent`'s program as `process` from now on, as
+    /// `program_process` answers it.
+    pub fn process_of(&self, agent: &Identity, process: ProgramProcess) {
+        lock(&self.state)
+            .processes
+            .insert(agent.to_string(), process);
+    }
+
     /// The next input a relay is given is refused with `reason`, nothing
     /// typed.
     pub fn refuse_next_typed(&self, reason: &str) {
@@ -872,6 +888,19 @@ impl Terminal for FakeTerminal {
             Some(words) => Err(words.clone()),
             None => Ok(()),
         }
+    }
+
+    /// As scripted, unknown with [`NO_PROCESS`] where nothing is, each
+    /// asking logged `process <identity>`.
+    fn program_process(&self, agent: &Identity) -> ProgramProcess {
+        self.log.push(format!("process {agent}"));
+        lock(&self.state)
+            .processes
+            .get(&agent.to_string())
+            .cloned()
+            .unwrap_or_else(|| ProgramProcess::Unknown {
+                why: NO_PROCESS.into(),
+            })
     }
 
     fn open(
