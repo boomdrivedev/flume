@@ -23,6 +23,7 @@ fn settings() -> Settings {
         programs: BTreeMap::new(),
         keep_open: None,
         hibernate_after: None,
+        drive_variables: None,
     }
 }
 
@@ -4004,6 +4005,45 @@ fn settings_under_others_take_keep_open_whole() {
         Some("1h")
     );
     round_trips(under);
+}
+
+/// Settings giving the variables flume sets to the place's drive read
+/// back unchanged, settings written before read as giving none, and a
+/// nearer layer's list, an empty one among them, is taken whole over a
+/// farther one's (an-agents-settings-give-it-its-places-drive).
+#[test]
+fn settings_take_drive_variables_whole() {
+    let tool = Settings {
+        drive_variables: Some(vec!["TOOL_DRIVE".into()]),
+        ..settings()
+    };
+    round_trips(tool.clone());
+    assert_eq!(
+        serde_json::to_value(&tool).unwrap()["drive_variables"],
+        serde_json::json!(["TOOL_DRIVE"])
+    );
+    let before = serde_json::to_value(settings()).unwrap();
+    assert!(before.get("drive_variables").is_none());
+    let before: Settings = serde_json::from_value(before).unwrap();
+    assert_eq!(before.drive_variables, None);
+    let none = Settings {
+        drive_variables: Some(vec![]),
+        ..Settings::default()
+    };
+    assert_eq!(tool.under(&none).drive_variables, Some(vec![]));
+    let other = Settings {
+        drive_variables: Some(vec!["OTHER_DRIVE".into(), "TOOL_DRIVE".into()]),
+        ..Settings::default()
+    };
+    assert_eq!(
+        tool.under(&other).drive_variables,
+        Some(vec!["OTHER_DRIVE".into(), "TOOL_DRIVE".into()])
+    );
+    assert_eq!(
+        tool.under(&Settings::default()).drive_variables,
+        Some(vec!["TOOL_DRIVE".into()])
+    );
+    round_trips(none);
 }
 
 #[test]

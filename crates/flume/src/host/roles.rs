@@ -496,6 +496,7 @@ fn settings_of(
         keep_open: super::config::keep_open_of(table, at)?,
         programs,
         hibernate_after: None,
+        drive_variables: None,
     })
 }
 

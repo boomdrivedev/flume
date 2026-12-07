@@ -1463,6 +1463,10 @@ fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>
         // conversation may idle before it hibernates, each refused above.
         keep_open: None,
         hibernate_after: None,
+        // Nor the variables flume sets to the place's drive, which only
+        // the host's agents tables give
+        // (an-agents-settings-give-it-its-places-drive).
+        drive_variables: None,
     }
 }
 
