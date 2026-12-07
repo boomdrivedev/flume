@@ -1,7 +1,8 @@
 //! The drive store's profile through LiveStore's Rust client
 //! (each-tool-keeps-its-own-store-for-each-drive): the drive store seam's
 //! scenarios against it, a store's folder with no backend, an attached
-//! drive's store synced at its `host.toml`'s origin, a store opened
+//! drive's store synced at its `host.toml`'s origin as its host and
+//! refusing a move that another made, a store opened
 //! again, a second leader refused, the store ended by its token, its
 //! tables held to the fold of the same events, one place read by its id,
 //! a launch, an end of a run and an answer of a move committed again, and
@@ -200,43 +201,60 @@ impl weir_attach::KeyStore for NoKeys {
     }
 }
 
+/// The host that a scratch `host.toml` attaches its drive as, an id of
+/// the cloud's form.
+const HOST: &str = "hst-21fe31dfa154a261626bf854046fd227";
+
+/// A scratch `host.toml` of the account `acct-1` in the accounts folder of
+/// `state`, which attaches the drive `drive` as [`HOST`] at an origin where
+/// nothing answers. It gives the file's origin, and what the file attaches
+/// the drive's store by, read as flume host reads it with a key store that
+/// holds no key.
+fn attached_by_a_scratch_host_toml(
+    state: &Path,
+    drive: &str,
+) -> (weir_attach::Origin, weir_resident::sync::Attached) {
+    let accounts = state.join("accounts");
+    let file = flume::host::attach::account_file(&accounts, "acct-1").expect("a file");
+    std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
+    let origin = weir_attach::Origin::of_address("http://127.0.0.1:9").expect("an origin");
+    weir_attach::write_attachment(
+        &file,
+        &weir_attach::Attachment {
+            host_id: HOST.into(),
+            account_id: "acct-1".into(),
+            cloud_origin: origin.clone(),
+            drives: vec![weir_attach::Drive {
+                id: drive.into(),
+                name: None,
+            }],
+            tools: Default::default(),
+        },
+    )
+    .expect("host.toml");
+    let attached = flume::host::attach::Accounts {
+        folder: accounts,
+        keys: Arc::new(NoKeys),
+        labels: flume::host::attach::labels().expect("the calls' labels"),
+    }
+    .attached(drive)
+    .expect("the file reads")
+    .expect("the file names the drive");
+    assert_eq!(attached.host_toml, file);
+    (origin, attached)
+}
+
 /// An attached drive's store: the store of a drive that a scratch
 /// `host.toml` names at an origin where nothing answers, opened with that
 /// file and a key store that holds no key, syncs with the cloud at the
-/// file's origin, and its commit returns with no network
+/// file's origin as the file's host, and its commit returns with no
+/// network
 /// (a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it).
 #[test]
 fn an_attached_drives_store_syncs_at_its_files_origin() {
     const DRIVE: &str = "drv-a";
     kit::run(Setup::default(), |kit| async move {
-        let accounts = kit.state().join("accounts");
-        let file = flume::host::attach::account_file(&accounts, "acct-1").expect("a file");
-        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
-        let origin = weir_attach::Origin::of_address("http://127.0.0.1:9").expect("an origin");
-        let host = "hst-21fe31dfa154a261626bf854046fd227";
-        weir_attach::write_attachment(
-            &file,
-            &weir_attach::Attachment {
-                host_id: host.into(),
-                account_id: "acct-1".into(),
-                cloud_origin: origin.clone(),
-                drives: vec![weir_attach::Drive {
-                    id: DRIVE.into(),
-                    name: None,
-                }],
-                tools: Default::default(),
-            },
-        )
-        .expect("host.toml");
-        let attached = flume::host::attach::Accounts {
-            folder: accounts,
-            keys: Arc::new(NoKeys),
-            labels: flume::host::attach::labels().expect("the calls' labels"),
-        }
-        .attached(DRIVE)
-        .expect("the file reads")
-        .expect("the file names the drive");
-        assert_eq!(attached.host_toml, file);
+        let (origin, attached) = attached_by_a_scratch_host_toml(kit.state(), DRIVE);
         let tasks = Tasks::new();
         let drive = Arc::new(
             drive_store(kit.state(), DRIVE, Some(attached), &tasks)
@@ -247,7 +265,7 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
             drive.backend(),
             &Backend::Cloud {
                 origin,
-                host: host.into(),
+                host: HOST.into(),
             }
         );
         assert_eq!(drive.id(), "flume_drv-a");
@@ -270,6 +288,75 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
             memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
             "the event log holds no PlaceLaunched"
         );
+    });
+}
+
+/// drive-store-profile's "A move made by another on an attached drive":
+/// the store opens as the cloud speaks it, so the commit of a `v1.MoveMade`
+/// whose `by` names a member, not the host that `host.toml` attaches, is
+/// refused naming the event and the field, and the store holds no move
+/// (a-refused-push-waits-on-its-copy-and-is-shown,
+/// an-event-that-names-its-maker-is-pushed-by-its-maker).
+#[test]
+fn a_move_made_by_another_is_refused_at_the_commit() {
+    const DRIVE: &str = "drv-a";
+    kit::run(Setup::default(), |kit| async move {
+        let (origin, attached) = attached_by_a_scratch_host_toml(kit.state(), DRIVE);
+        let tasks = Tasks::new();
+        let drive = Arc::new(
+            drive_store(kit.state(), DRIVE, Some(attached), &tasks)
+                .await
+                .expect("the store opens"),
+        );
+        assert_eq!(
+            drive.backend(),
+            &Backend::Cloud {
+                origin,
+                host: HOST.into(),
+            }
+        );
+        let place = a_place(PLACE);
+        let question = QuestionFacts {
+            key: "code#1".into(),
+            id: "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91".into(),
+            stage: Some("code".into()),
+            words: Some("Which base does this fix land on?".into()),
+            addressee: None,
+            asked_at: "2026-11-30T09:20:00Z".into(),
+            moves: vec!["retry".into()],
+            hold: None,
+            answer: None,
+        };
+        let made = MoveFacts {
+            id: "019ad3b0-1a00-7b11-8c22-3d44e55f6071".into(),
+            place: PLACE.into(),
+            question: question.id.clone(),
+            r#move: "retry".into(),
+            words: None,
+            by: "member-7f3a".into(),
+            made_at: "2026-11-30T09:30:00Z".into(),
+            answer: None,
+        };
+        let committing = drive.clone();
+        let (asked, refused, unanswered) = kit
+            .tasks()
+            .core(move || {
+                (
+                    committing.commit(&[place.launched_event(), place.asked_event(&question)]),
+                    committing.commit(&[place.made_event(&made)]),
+                    committing.unanswered(),
+                )
+            })
+            .await;
+        assert_eq!(asked, Ok(2));
+        let refused = refused.expect_err("the move is refused");
+        assert!(
+            refused.contains("v1.MoveMade") && refused.contains("`by`"),
+            "{refused}"
+        );
+        assert_eq!(unanswered, Ok(vec![]), "the store holds a move");
+        drop(drive);
+        tasks.stop().await;
     });
 }
 
@@ -729,6 +816,10 @@ fn a_repeated_answer_of_a_move_commits_nothing() {
     });
 }
 
+/// A move committed wakes the wait on the moves at once. The store of
+/// `local` has no backend, so it checks no maker and takes a move that a
+/// member made, as drive-store-profile's "A store with no backend checks
+/// no maker" says.
 #[test]
 fn a_move_committed_wakes_the_wait_on_the_moves() {
     kit::run(Setup::default(), |kit| async move {
