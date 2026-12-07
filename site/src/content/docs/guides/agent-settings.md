@@ -15,7 +15,7 @@ with the layer it came from, and the account with what chose it.
 
 | Setting | What it is |
 |---|---|
-| `program` | the agent program: `claude`, or a path to Claude Code |
+| `program` | the agent program: any program herdr starts, by its name or a path to it, such as `claude`, `codex` or `amp` ([programs herdr starts](/flume/guides/places-and-herdr/#programs-herdr-starts)) |
 | `model` | the model, in its program's own name, or a table of programs ([the model](#the-model)) |
 | `effort` | how hard the model works on each turn, in its program's own word, or a table of programs ([the effort](#the-effort)) |
 | `instructions` | text appended to the agent's system prompt, written to a file of the start's own and passed as `--append-system-prompt-file`, so it may hold newlines |

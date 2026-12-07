@@ -239,6 +239,37 @@ call states none, with the calling session's `HERDR_*` variables
 stripped and the recorded server's socket passed. A call that does not
 answer in time reads as unknown, never as an answer.
 
+### Programs herdr starts
+
+flume runs every program herdr starts, each by herdr's kind for it:
+`pi`, `claude`, `codex`, `gemini`, `cursor`, `devin`, `agy`, `cline`,
+`omp`, `mastracode`, `opencode`, `copilot`, `kimi`, `kiro`, `droid`,
+`amp`, `grok`, `hermes`, `kilo`, `qodercli`, `qwen`, `letta`, `maki` and
+`muse`. A stage names its program by that name, or by a path whose file
+name is that name, and a program none of these names refuses the
+launch, naming the program, the stage and the layer. Claude Code runs
+under its own profile ([the Claude Code plugin](/flume/guides/claude-code/)).
+Every other program runs under flume's common profile, over an entry of
+its name and herdr's kind for it, and its agent opens in its own pane as
+Claude Code's does.
+
+An entry gives a way to pass a model, an effort or a mode only once
+that way is checked against a release of the program the repository
+pins, and the repository pins Claude Code alone. So the common profile
+takes no model, effort, mode or instructions for any program yet. A
+stage that gives one for such a program refuses the launch, or the stage
+at a later start, naming the program:
+
+```text
+the stage `code`'s model `opus`, from the layer `launch`, cannot run on `amp`: the entry for `amp` names no way to give it a model
+```
+
+A stage that gives it none of them is taken: flume starts it in the
+place under herdr's kind for it, with its account's environment and
+flume's own variables, and passes it nothing else. `flume status` names
+each part of what flume reads of an agent that the common profile does
+not build, `degraded` in its JSON form, with how flume reads it.
+
 ### An agent kept open
 
 An agent that stops short needing an answer stays in its pane, kept
