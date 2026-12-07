@@ -718,6 +718,19 @@ impl Agent for Claude {
         effort::take(word)
     }
 
+    /// Every name, since the pinned release's model names are open: its
+    /// aliases such as `opus` and its full names alike, passed by
+    /// `--model` as written
+    /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
+    fn model(&self, _name: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// [`KIND`], by which herdr names Claude Code.
+    fn kind(&self) -> Option<&str> {
+        Some(KIND)
+    }
+
     /// `CLAUDE_CODE_EFFORT_LEVEL`, which 2.1.322 reads over `--effort`
     /// ([`effort::VARIABLE`]).
     fn effort_variable(&self) -> Option<&'static str> {

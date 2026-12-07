@@ -546,6 +546,12 @@ impl AgentHarness for Harness {
 
     /// 2.1.322's five `--effort` words, and `CLAUDE_CODE_EFFORT_LEVEL`
     /// read over them.
+    /// Claude Code takes every name, its release's model names being
+    /// open.
+    fn models(&self) -> bool {
+        true
+    }
+
     fn efforts(&self) -> Efforts {
         Efforts {
             words: ["low", "medium", "high", "xhigh", "max"]
@@ -607,6 +613,55 @@ impl AgentHarness for Harness {
 #[test]
 fn the_profile_passes_the_agent_scenarios() {
     pass_all("agent", &agent::scenarios(), Harness::new);
+}
+
+/// The agent-profile spec's scenario "A table's entry passed by
+/// --model": the profile takes every name, and its command passes the
+/// entry it is handed by `--model`, and no other model.
+#[test]
+fn the_command_passes_a_models_entry() {
+    let harness = Harness::new();
+    for name in ["opus", "claude-opus-4-5[1m]"] {
+        assert_eq!(harness.seam.model(name), Ok(()), "the model {name}");
+    }
+    assert_eq!(harness.seam.kind(), Some("claude"));
+    let table = PerProgram::from_programs(BTreeMap::from([
+        ("claude".to_string(), "opus".to_string()),
+        ("codex".to_string(), "gpt-5.5".to_string()),
+    ]))
+    .expect("a table naming programs");
+    let entry = table.entry("claude").expect("Claude Code's entry");
+    let settings = Settings {
+        model: Some(entry.into()),
+        ..Settings::default()
+    };
+    let env = BTreeMap::from([("PATH".into(), "/nowhere".into())]);
+    let command = harness.seam.command(
+        &harness.folder(),
+        &settings,
+        None,
+        &BTreeMap::new(),
+        None,
+        &env,
+        &harness.place(),
+        &identity("code"),
+        &Secret("s3cret".into()),
+        "fix the parser",
+    );
+    assert_eq!(command.program, NAME);
+    let models: Vec<&String> = command
+        .args
+        .iter()
+        .zip(command.args.iter().skip(1))
+        .filter(|(flag, _)| *flag == "--model")
+        .map(|(_, model)| model)
+        .collect();
+    assert_eq!(models, vec!["opus"], "{:?}", command.args);
+    assert!(
+        !command.args.iter().any(|arg| arg.contains("gpt-5.5")),
+        "{:?}",
+        command.args
+    );
 }
 
 /// The agent-profile spec's scenario "Claude Code's parts".

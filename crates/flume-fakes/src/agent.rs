@@ -1,8 +1,9 @@
 use crate::{lock, FakeTerminal, Log};
 use flume_seams::{
-    no_effort, Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, LiveProcess, Mode,
-    ModeBegan, ModeEntry, Part, Parts, PerProgram, PlaceRef, Reading, Received, Reserved, Seconds,
-    Secret, Settings, Spent, Unsettled, UsageWindow, Windows, NO_OWN, READS_NO_SESSION,
+    no_effort, no_model, Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live,
+    LiveProcess, Mode, ModeBegan, ModeEntry, Part, Parts, PerProgram, PlaceRef, Reading, Received,
+    Reserved, Seconds, Secret, Settings, Spent, Unsettled, UsageWindow, Windows, NO_OWN,
+    READS_NO_SESSION,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -46,7 +47,10 @@ use std::sync::{Arc, Mutex};
 /// a script degrades them, spent always, and deliver, the mode, carry and
 /// own settings once scripted; the seam reads whether it offers
 /// send-back, on-quiet and deliver, reports windows and reads its mode
-/// back from them.
+/// back from them. It takes every model until scripted to take none, then
+/// refusing every name in the seam's default words; its command passes
+/// the model its settings give as `--model <name>`, each model asked of
+/// it is logged, and its program's kind is `agent`.
 pub struct FakeAgent {
     terminal: Arc<FakeTerminal>,
     /// The other terminals its agents may open in, a stream's.
@@ -100,6 +104,9 @@ struct AgentModel {
     no_windows: bool,
     /// The profile passes no instructions, as scripted.
     no_instructions: bool,
+    /// The program takes no model, as a profile that names no way to give
+    /// one, as scripted.
+    no_model: bool,
 }
 
 #[derive(Clone)]
@@ -490,6 +497,12 @@ impl FakeAgent {
         lock(&self.state).efforts = words.iter().map(|word| word.to_string()).collect();
     }
 
+    /// The program takes no model, refusing every name in the seam's
+    /// default words, as a profile that names no way to give one.
+    pub fn take_no_model(&self) {
+        lock(&self.state).no_model = true;
+    }
+
     /// The program reads the variable `name` of its environment over the
     /// effort its command passes.
     pub fn read_effort_over(&self, name: &'static str) {
@@ -698,7 +711,7 @@ impl Agent for FakeAgent {
                 next: "down".into(),
                 confirm: "enter".into(),
             }),
-            kind: Some("agent".into()),
+            kind: self.kind().map(str::to_string),
             files,
         }
     }
@@ -970,6 +983,22 @@ impl Agent for FakeAgent {
                 }
             )),
         }
+    }
+
+    /// Every name taken, or every name refused in the seam's default words
+    /// once scripted to take none, each asking logged.
+    fn model(&self, name: &str) -> Result<(), String> {
+        self.log.push(format!("model {name}"));
+        if lock(&self.state).no_model {
+            Err(no_model(name))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// `agent`, by which the fake terminal names it.
+    fn kind(&self) -> Option<&str> {
+        Some("agent")
     }
 
     /// Each word scripted taken, any other refused naming it and the

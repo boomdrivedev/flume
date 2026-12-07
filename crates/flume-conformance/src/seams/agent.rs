@@ -91,6 +91,11 @@ pub trait AgentHarness {
     /// the seam's defaults.
     fn efforts(&self) -> Efforts;
 
+    /// Whether the profile takes a name as its program's model, as its
+    /// program's release has it or the harness scripted it; false where
+    /// it keeps the seam's default, refusing every name.
+    fn models(&self) -> bool;
+
     /// The agent's program reports `windows` for its account, taken at
     /// `taken_at` by the host's clock, kept as flume's own part of the
     /// program keeps them.
@@ -337,11 +342,79 @@ pub fn scenarios<H: AgentHarness>() -> Vec<Scenario<H>> {
             run: the_command_passes_the_effort::<H>,
         },
         Scenario {
+            name: "agent: model takes a name or refuses it in the seam's words, and the command passes the model it is given and names the profile's kind",
+            cites: &["88", "172"],
+            run: model_takes_a_name_or_refuses_it::<H>,
+        },
+        Scenario {
             name: "agent: a profile's answers agree with its parts: each part named once, built or degraded; send-back, on-quiet, deliver, windows and the mode's read-back offered exactly where built; and each part not built answering the lesser way",
             cites: &["174", "93"],
             run: answers_agree_with_the_parts::<H>,
         },
     ]
+}
+
+/// The seam-contracts spec's scenario "The fake's models over the seam's
+/// scenarios": a profile that takes models takes `large` and its command
+/// passes it, none where it is given none; one that names no way refuses
+/// every name in the seam's default words, so the core never gives its
+/// command one. Either names its kind as its command does.
+fn model_takes_a_name_or_refuses_it<H: AgentHarness>(harness: &H) -> Outcome {
+    let who = identity("code");
+    let command = |model: Option<&str>| {
+        harness.seam().command(
+            &harness.folder(),
+            &Settings {
+                model: model.map(Into::into),
+                ..Settings::default()
+            },
+            None,
+            &BTreeMap::new(),
+            None,
+            &BTreeMap::new(),
+            &harness.place(),
+            &who,
+            &Secret("secret".into()),
+            "begin",
+        )
+    };
+    // A name passed as written, alone or as an option's value.
+    let passes = |command: &AgentCommand, name: &str| {
+        command
+            .args
+            .iter()
+            .any(|arg| arg == name || arg.ends_with(&format!("={name}")))
+    };
+    ensure_eq!(
+        harness.seam().kind().map(str::to_string),
+        command(None).kind,
+        "the kind the profile names beside its command's"
+    );
+    let name = "large";
+    if harness.models() {
+        ensure_eq!(
+            harness.seam().model(name),
+            Ok::<(), String>(()),
+            format!("the model {name}")
+        );
+        ensure!(
+            passes(&command(Some(name)), name),
+            "the command passes no {name}"
+        );
+        ensure!(
+            !passes(&command(None), name),
+            "a command given no model passes {name}"
+        );
+        return Ok(());
+    }
+    for name in [name, "another-model"] {
+        ensure_eq!(
+            harness.seam().model(name),
+            Err::<(), String>(no_model(name)),
+            format!("the model {name}, of a profile that names no way to give one")
+        );
+    }
+    Ok(())
 }
 
 /// The seam-contracts spec's scenario "A profile's answers agree with its
