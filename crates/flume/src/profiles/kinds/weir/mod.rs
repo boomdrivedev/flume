@@ -1390,10 +1390,12 @@ fn map_agents(
 /// it, naming the field, since an agent's environment is its account's
 /// alone, and so does a `keep_open`, since how long an agent is kept open
 /// for an answer trades the host's room and its accounts' and is the
-/// host's or the launch's to give, and a program named by a location, a
-/// `/` in it, since a location is the host's
-/// (a-kind-names-nothing-a-host-owns); every other key is the runner's,
-/// and ignored.
+/// host's or the launch's to give, a `drive_variables`, since the
+/// variables set to the place's drive name the host's tools and are the
+/// host's to give (an-agents-settings-give-it-its-places-drive), and a
+/// program named by a location, a `/` in it, since a location is the
+/// host's (a-kind-names-nothing-a-host-owns); every other key is the
+/// runner's, and ignored.
 fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>) -> Settings {
     let mut text = |name: &str| match agent.get(name) {
         None => None,
@@ -1441,6 +1443,13 @@ fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>
     if agent.contains_key("hibernate_after") {
         problems.push(format!(
             "{at}.hibernate_after: how long a conversation may idle before it hibernates is the host's or the launch's to give, and no declaration gives one"
+        ));
+    }
+    // The variables set to the place's drive name tools of the host
+    // (an-agents-settings-give-it-its-places-drive).
+    if agent.contains_key("drive_variables") {
+        problems.push(format!(
+            "{at}.drive_variables: the variables set to the place's drive are the host's to give, in its configuration's agents tables, and no declaration gives them"
         ));
     }
     if let Some(program) = program.as_deref().filter(|program| program.contains('/')) {

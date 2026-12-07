@@ -611,6 +611,113 @@ fn a_packages_keep_open_refuses_its_read_naming_the_stages_field() {
     );
 }
 
+/// The words a declaration's `drive_variables` is refused in
+/// (an-agents-settings-give-it-its-places-drive).
+const DRIVE_VARIABLES_REFUSED: &str =
+    "the variables set to the place's drive are the host's to give";
+
+/// The refusal of a launch of `kind` in a scratch repository declaring
+/// `declaration`, with nothing made.
+fn launch_refused(name: &str, declaration: &str, kind: &str) -> String {
+    let repository = Repository::new(name);
+    repository.write(DECLARATION, declaration);
+    repository.write(".config/prompts/bump-code.md", "{{brief}}");
+    let head = repository.commit("drive variables in a declaration");
+    let world = World::new();
+    base_at(&world, &repository.name(), &head);
+    let mut given = launch(kind, "one", Some("x"));
+    given.repository = repository.name();
+    let reason =
+        refused(&engine(&world, Arc::new(Weir)).launch(&given)).expect("the launch refused");
+    assert_eq!(world.place.log.count("make"), 0, "places made");
+    assert!(world.store.places().is_empty(), "held state was left");
+    reason
+}
+
+/// The kinds-profile spec's "A repository's drive variables": a
+/// repository's settings for a kind it does not declare, and for every
+/// kind, that give `drive_variables` fail its read, naming the field and
+/// that the host gives it, so a launch of a fix is refused whole.
+#[test]
+fn a_repositorys_drive_variables_refuse_the_launch_naming_the_field() {
+    for (name, declaration, field) in [
+        (
+            "drive-variables-kind",
+            "[kinds.fix.agents]\ndrive_variables = [\"TOOL_DRIVE\"]\n",
+            "kinds.fix.agents.drive_variables",
+        ),
+        (
+            "drive-variables-every-kind",
+            "[agents]\ndrive_variables = [\"TOOL_DRIVE\"]\n",
+            "agents.drive_variables",
+        ),
+    ] {
+        let reason = launch_refused(name, declaration, "fix");
+        assert!(
+            reason.contains(&format!("{field}: {DRIVE_VARIABLES_REFUSED}")),
+            "{name}: {reason}"
+        );
+    }
+}
+
+/// The kinds-profile spec's "A kind's drive variables": a kind's stage
+/// whose `agents` entry gives `drive_variables`, in a package and in a
+/// repository's declaration, fails its read naming the stage's field, and
+/// a launch of that kind is refused whole; a kind's agents table for
+/// every stage is refused the same way.
+#[test]
+fn a_kinds_drive_variables_refuse_the_launch_naming_the_field() {
+    let scratch = Scratch::new("packaged-drive-variables");
+    let kinds_dir = scratch.path("kinds/acme");
+    write_package(
+        &kinds_dir,
+        "lint@1",
+        &reviewing("lint", 1, "").replace(
+            "agents = [{}]",
+            "agents = [{ drive_variables = [\"TOOL_DRIVE\"] }]",
+        ),
+        &[("prompts/code.md", "{{brief}}")],
+    );
+    let field = "kinds.lint.stages[0].agents[0].drive_variables";
+    let reason = package_refused(&kinds_dir, "lint", 1);
+    assert!(
+        reason.contains("acme/lint@1")
+            && reason.contains(&format!("{field}: {DRIVE_VARIABLES_REFUSED}")),
+        "{reason}"
+    );
+    for (name, declaration, field) in [
+        (
+            "drive-variables-stage",
+            r#"[[kinds.bump.stages]]
+name = "code"
+prompt = "prompts/bump-code.md"
+deliverables = ["commits"]
+agents = [{ drive_variables = ["TOOL_DRIVE"] }]
+"#,
+            "kinds.bump.stages[0].agents[0].drive_variables",
+        ),
+        (
+            "drive-variables-every-stage",
+            r#"[kinds.bump.agents]
+drive_variables = ["TOOL_DRIVE"]
+
+[[kinds.bump.stages]]
+name = "code"
+prompt = "prompts/bump-code.md"
+deliverables = ["commits"]
+agents = [{}]
+"#,
+            "kinds.bump.agents.drive_variables",
+        ),
+    ] {
+        let reason = launch_refused(name, declaration, "bump");
+        assert!(
+            reason.contains(&format!("{field}: {DRIVE_VARIABLES_REFUSED}")),
+            "{name}: {reason}"
+        );
+    }
+}
+
 #[test]
 fn an_elaboration_section_is_ignored() {
     let scratch = Scratch::new("elaboration");
