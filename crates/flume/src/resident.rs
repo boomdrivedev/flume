@@ -2379,6 +2379,7 @@ mod tests {
             let cloud = Backend::Cloud {
                 origin: weir_attach::Origin::of_address("http://127.0.0.1:9")
                     .expect("the cloud's origin"),
+                host: crate::host::attach::tests::HOST_ID.into(),
             };
             let opened = Arc::new(Opened::default());
             let keeps = DriveLead::new(

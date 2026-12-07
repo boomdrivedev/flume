@@ -237,8 +237,7 @@ pub fn drives_of(text: &str) -> Result<Vec<weir_attach::Drive>, String> {
             v2::Drives::NAME
         ));
     }
-    flume_host_socket::check(name, &object["args"])
-        .map_err(|refused| format!("its {name} fails its schema: {refused}"))?;
+    flume_host_socket::check(name, &object["args"]).map_err(|refused| refused.to_string())?;
     let drives: v2::Drives = serde_json::from_value(object["args"].clone())
         .map_err(|error| format!("its {name} does not read: {error}"))?;
     Ok(drives

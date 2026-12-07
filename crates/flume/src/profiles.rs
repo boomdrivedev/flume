@@ -717,9 +717,11 @@ pub const DRIVE_STORES: &str = weir_resident::store::STORES;
 /// The store is LiveStore's, the one profile of the drive store seam.
 /// `attached` is the `host.toml` that attaches the drive, with the source
 /// of its sync tokens, or none. The store's task runs on the tracker of
-/// `tasks` and ends under a child of their token. Where the store cannot be
-/// opened, the call gives why and names the folder. weir-resident gives
-/// the store its backend from `attached`, and the profile chooses none
+/// `tasks` and ends under a child of their token. The store opens as the
+/// cloud speaks it, so its commit refuses an event that the cloud would
+/// refuse (a-refused-push-waits-on-its-copy-and-is-shown). Where the store
+/// cannot be opened, the call gives why and names the folder. weir-resident
+/// gives the store its backend from `attached`, and the profile chooses none
 /// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed,
 /// a-tool-opens-its-store-for-a-drive-through-weir-resident,
 /// a-store-syncs-with-its-object-while-host-toml-names-its-drive).
@@ -734,6 +736,7 @@ pub async fn drive_store(
         flume_core::drive::STORE,
         drive,
         drive::livestore::schema(),
+        drive::livestore::SPOKEN,
     );
     opening.attached = attached;
     let open = weir_resident::store::open(opening, tasks.tracker(), tasks.token().child_token())

@@ -1,11 +1,11 @@
-//! Each example of each event of flume's store's schema passes its JSON
-//! Schema and reads through the event's generated Rust type back as the
-//! same JSON; and the schema refuses what no event may carry
+//! Each example of each event of flume's store's schema passes the
+//! generated check of its version and reads through the event's generated
+//! Rust type back as the same JSON; and the check refuses what no event may
+//! carry, naming each place and keyword
 //! (a-tools-store-carries-only-the-fields-its-schema-names,
 //! a-tools-store-holds-no-repository-content).
 
-use flume_events::{v1, v2};
-use jsonschema::{Retrieve, Uri, Validator};
+use flume_events::{v1, v2, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -27,44 +27,29 @@ fn read(file: &str) -> Value {
     read_in(1, file)
 }
 
-/// Gives a version's `shared.schema.json` for the references to it.
-struct Shared(Value);
-
-impl Retrieve for Shared {
-    fn retrieve(
-        &self,
-        uri: &Uri<String>,
-    ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
-        if uri.path().as_str().ends_with("/shared.schema.json") {
-            Ok(self.0.clone())
-        } else {
-            Err(format!("{uri} is no file of the version").into())
-        }
+/// Each place and keyword at which `instance` fails the file of the event
+/// `event` of version `version`, through the generated check, which every
+/// check of an event in flume is
+/// (each-stores-events-have-one-schema-and-one-generator).
+fn fails_in(version: u32, event: &str, instance: &Value) -> Vec<Failure> {
+    match flume_events::check(&format!("v{version}.{event}"), instance) {
+        Ok(()) => vec![],
+        Err(Refused::Failed { failures, .. }) => failures,
+        Err(refused) => panic!("{refused}"),
     }
 }
 
-/// The validator of an event's JSON Schema in version `version`, its
-/// formats checked.
-fn validator_in(version: u32, event: &str) -> Validator {
-    jsonschema::options()
-        .with_draft(jsonschema::Draft::Draft202012)
-        .should_validate_formats(true)
-        .with_retriever(Shared(read_in(version, "shared.schema.json")))
-        .build(&read_in(version, &format!("{event}.schema.json")))
-        .unwrap_or_else(|error| panic!("v{version}.{event}'s schema: {error}"))
+/// A failure at `at` of the keyword `keyword`.
+fn failure(at: &str, keyword: &str) -> Failure {
+    Failure {
+        at: at.into(),
+        keyword: keyword.into(),
+    }
 }
 
-/// Each way `instance` fails the event's JSON Schema in version
-/// `version`, by where.
-fn fails_in(version: u32, event: &str, instance: &Value) -> Vec<String> {
-    validator_in(version, event)
-        .iter_errors(instance)
-        .map(|error| format!("{} at {}", error, error.instance_path()))
-        .collect()
-}
-
-/// Each way `instance` fails the event's JSON Schema in version 1.
-fn fails(event: &str, instance: &Value) -> Vec<String> {
+/// Each place and keyword at which `instance` fails the event's file in
+/// version 1.
+fn fails(event: &str, instance: &Value) -> Vec<Failure> {
     fails_in(1, event, instance)
 }
 
@@ -85,7 +70,7 @@ fn holds_in<T: Serialize + DeserializeOwned>(version: u32, name: &str) -> usize 
     for example in &examples {
         assert_eq!(
             fails_in(version, name, example),
-            Vec::<String>::new(),
+            Vec::<Failure>::new(),
             "v{version}.{name}: {example}"
         );
         let read: T = serde_json::from_value(example.clone())
@@ -166,6 +151,57 @@ fn each_example_reads_through_its_type_and_its_schema() {
     assert_eq!(event_files(2), names);
 }
 
+/// drive-store-schema's "Each example passes the check, and a value past
+/// its file is refused": every example of every event passes the generated
+/// check, a launch whose repository is a path is refused naming the place
+/// and the keyword and not the path, and a name of no event is refused,
+/// named (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+#[test]
+fn the_check_holds_each_limit_and_format() {
+    let mut checked = 0;
+    for name in flume_events::NAMES {
+        let (version, event) = name
+            .strip_prefix('v')
+            .and_then(|rest| rest.split_once('.'))
+            .unwrap_or_else(|| panic!("{name} is no v<N>.<Name>"));
+        let version: u32 = version.parse().expect("a version's number");
+        let examples = read_in(version, &format!("{event}.schema.json"))["examples"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(!examples.is_empty(), "{name} gives no example");
+        for example in &examples {
+            assert_eq!(flume_events::check(name, example), Ok(()), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > flume_events::NAMES.len(), "{checked} examples");
+
+    let mut launched = read("PlaceLaunched.schema.json")["examples"][0].clone();
+    launched["repository"] = json!("/Users/a/atlas");
+    let refused = flume_events::check("v1.PlaceLaunched", &launched)
+        .expect_err("a repository that is a path");
+    assert_eq!(
+        refused,
+        Refused::Failed {
+            name: "v1.PlaceLaunched".into(),
+            failures: vec![failure("/repository", "pattern")],
+        }
+    );
+    for words in [refused.to_string(), format!("{refused:?}")] {
+        assert!(!words.contains("/Users/a/atlas"), "{words}");
+    }
+
+    let refused = flume_events::check("v1.PlaceMoved", &json!({})).expect_err("no event");
+    assert_eq!(
+        refused,
+        Refused::Unknown {
+            name: "v1.PlaceMoved".into()
+        }
+    );
+    assert!(refused.to_string().contains("v1.PlaceMoved"), "{refused}");
+}
+
 #[test]
 fn the_schema_refuses_what_no_event_may_carry() {
     // A live control is one act of five: `restart` is none of them.
@@ -181,11 +217,11 @@ fn the_schema_refuses_what_no_event_may_carry() {
     launched["repository"] = json!("/Users/a/atlas");
     let failed = fails("PlaceLaunched", &launched);
     assert!(
-        failed.iter().any(|failure| failure.contains("/repository")),
+        failed.contains(&failure("/repository", "pattern")),
         "{failed:?}"
     );
     launched["repository"] = json!("madswan/atlas");
-    assert_eq!(fails("PlaceLaunched", &launched), Vec::<String>::new());
+    assert_eq!(fails("PlaceLaunched", &launched), Vec::<Failure>::new());
 
     // A field the schema does not name is refused, by the schema and the
     // type alike.
@@ -243,7 +279,11 @@ fn place_ended_holds_the_works_end() {
     for outcome in ["landed", "dropped", "done", "refused"] {
         let mut ended = example.clone();
         ended["outcome"] = json!(outcome);
-        assert_eq!(fails("PlaceEnded", &ended), Vec::<String>::new(), "{ended}");
+        assert_eq!(
+            fails("PlaceEnded", &ended),
+            Vec::<Failure>::new(),
+            "{ended}"
+        );
     }
     let mut gone = example.clone();
     gone["outcome"] = json!("gone");
@@ -265,16 +305,13 @@ fn stage_started_holds_the_runs_start() {
     version_four["run_id"] = json!("3f2b8c1e-9d4a-4e7b-8c2d-1a2b3c4d5e6f");
     let failed = fails("StageStarted", &version_four);
     assert!(
-        failed.iter().any(|failure| failure.contains("/run_id")),
+        failed.contains(&failure("/run_id", "pattern")),
         "{failed:?}"
     );
     let mut none = example.clone();
     none["run"] = json!(0);
     let failed = fails("StageStarted", &none);
-    assert!(
-        failed.iter().any(|failure| failure.contains("/run")),
-        "{failed:?}"
-    );
+    assert!(failed.contains(&failure("/run", "minimum")), "{failed:?}");
 }
 
 #[test]
@@ -292,7 +329,11 @@ fn stage_ended_holds_the_runs_end() {
     ] {
         let mut ended = example.clone();
         ended["outcome"] = json!(outcome);
-        assert_eq!(fails("StageEnded", &ended), Vec::<String>::new(), "{ended}");
+        assert_eq!(
+            fails("StageEnded", &ended),
+            Vec::<Failure>::new(),
+            "{ended}"
+        );
     }
     let mut stuck = example.clone();
     stuck["outcome"] = json!("stuck");
@@ -335,7 +376,7 @@ fn version_two_holds_a_failed_runs_end() {
     for example in &examples {
         assert_eq!(
             fails_in(2, "StageEnded", example),
-            Vec::<String>::new(),
+            Vec::<Failure>::new(),
             "{example}"
         );
     }
@@ -359,7 +400,7 @@ fn version_two_holds_a_failed_runs_end() {
         ended["outcome"] = json!(outcome);
         assert_eq!(
             fails_in(2, "StageEnded", &ended),
-            Vec::<String>::new(),
+            Vec::<Failure>::new(),
             "{ended}"
         );
     }
@@ -373,7 +414,7 @@ fn version_two_holds_a_failed_runs_end() {
     // Version 1 refuses `failed`.
     let refused = fails("StageEnded", &failed);
     assert!(
-        refused.iter().any(|failure| failure.contains("/outcome")),
+        refused.contains(&failure("/outcome", "enum")),
         "{refused:?}"
     );
 }
@@ -386,7 +427,7 @@ fn each_example_passes(name: &str) -> Vec<Value> {
         .cloned()
         .unwrap_or_default();
     for example in &examples {
-        assert_eq!(fails(name, example), Vec::<String>::new(), "{example}");
+        assert_eq!(fails(name, example), Vec::<Failure>::new(), "{example}");
     }
     examples
 }
@@ -421,7 +462,7 @@ fn question_asked_holds_its_id_its_time_and_its_moves() {
     none["moves"] = json!([]);
     assert_eq!(
         fails("QuestionAsked", &none),
-        Vec::<String>::new(),
+        Vec::<Failure>::new(),
         "{none}"
     );
 }
@@ -604,7 +645,7 @@ fn each_integer_is_at_most_the_greatest_javascript_holds() {
     greatest["lease"] = json!(GREATEST);
     assert_eq!(
         fails("LeaseTaken", &greatest),
-        Vec::<String>::new(),
+        Vec::<Failure>::new(),
         "{greatest}"
     );
 
@@ -644,12 +685,10 @@ fn each_integer_is_at_most_the_greatest_javascript_holds() {
         (2, "StageEnded", with(&leased(2), "/end"), "/end"),
     ] {
         let failed = fails_in(version, event, &instance);
-        assert!(
-            !failed.is_empty()
-                && failed
-                    .iter()
-                    .all(|failure| failure.ends_with(&format!(" at {at}"))),
-            "v{version}.{event} past the greatest at {at}: {failed:?}"
+        assert_eq!(
+            failed,
+            [failure(at, "maximum")],
+            "v{version}.{event} past the greatest at {at}"
         );
     }
 }

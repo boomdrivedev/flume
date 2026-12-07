@@ -13,8 +13,10 @@ serde_json.workspace = true
 # `Event`, under its name `v<N>.<Name>`
 # (each-stores-events-have-one-schema-and-one-generator).
 livestore-schema.workspace = true
-# Holds each event to its version's JSON Schema before a store takes it.
-jsonschema.workspace = true
+# weir's one check of a value against its version, which the generated
+# `check`, `Event::read` and `Event::input` call
+# (weir-instance-holds-the-one-check-of-a-value-against-its-version).
+weir-instance.workspace = true
 
 [dev-dependencies]
 # weir's check, which holds the committed Rust to what weir's generator

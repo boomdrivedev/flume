@@ -12,13 +12,25 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{v1, v2};
+pub use generated::{check, v1, v2, Event, NAMES, VERSIONS};
+pub use weir_instance::{Failure, Refused};
+
+/// The versions of flume's store that the cloud speaks, as the cloud's pin
+/// of the store on its main marks them, each one of [`VERSIONS`]. A
+/// version that the tree holds is listed here only once the pin marks it,
+/// so flume commits no event that the cloud would refuse
+/// (a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it,
+/// flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds).
+pub const SPOKEN: &[u32] = &[1, 2];
+
+/// Each event that names its maker, `v<N>.<Name>`, with the field that
+/// names it, as the cloud names them for flume's store
+/// (an-event-that-names-its-maker-is-pushed-by-its-maker).
+pub const MAKERS: &[(&str, &str)] = &[("v1.MoveMade", "by")];
 
 mod event;
 mod places;
-pub mod schema;
 
-pub use event::Event;
 pub use places::{
     unanswered_of, AnswerFacts, EndedFacts, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
     MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts, StageFacts,
