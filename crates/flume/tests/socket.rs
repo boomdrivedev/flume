@@ -2214,6 +2214,43 @@ async fn a_drives_registered_repositories_are_kept_in_its_host_toml() {
     host.stop().await;
 }
 
+/// registered-repositories' "Read by weir's attachment crate": the table
+/// that flume host writes is a tool's own key to weir's attachment crate,
+/// which reads the file with no refusal and its drives as before, so each
+/// tool of the host reads it (each-key-of-host-toml-names-what-it-holds,
+/// flume-host-keeps-each-drives-registered-repositories-in-host-toml).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_registered_repositories_read_through_weirs_attachment_crate() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("registered-read");
+    let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
+    let path = host.attach_with("acct-1", &cloud.origin(), &both, toml::Table::new());
+    cloud.greet(vec![registered_frame("drv-a", &["madswan/atlas"])]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until("the repositories kept", Duration::from_secs(5), || {
+        (!registered_in(&path).is_empty()).then_some(())
+    })
+    .await;
+    let attachment = read_attachment(&path)
+        .unwrap_or_else(|refused| panic!("weir refuses host.toml: {refused}"))
+        .expect("host.toml");
+    assert_eq!(attachment.drives, drives_named(&both), "the drives");
+    let registered = toml::Table::from_iter([(
+        "drv-a".to_string(),
+        toml::Value::Array(vec![toml::Value::from("madswan/atlas")]),
+    )]);
+    assert_eq!(
+        attachment.tools,
+        toml::Table::from_iter([(
+            "registered_repositories".to_string(),
+            toml::Value::Table(registered)
+        )]),
+        "the tools' own keys"
+    );
+    host.stop().await;
+}
+
 impl ScratchHost {
     /// A client gives the host `drives`, each with its repositories, as the
     /// `repositories` ask gives them.
