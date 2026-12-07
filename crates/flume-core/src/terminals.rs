@@ -141,6 +141,17 @@ impl AgentOn<'_> {
             },
         }
     }
+
+    /// The process the terminal reads running the agent's program, unknown
+    /// where no profile answers for its terminal.
+    pub fn program_process(&self) -> ProgramProcess {
+        match &self.terminal {
+            Ok(terminal) => terminal.program_process(self.identity),
+            Err(reason) => ProgramProcess::Unknown {
+                why: reason.clone(),
+            },
+        }
+    }
 }
 
 impl Engine {

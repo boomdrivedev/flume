@@ -103,14 +103,14 @@ impl Engine {
             // which it then did not take: it is ended once quiet and its
             // stage started afresh
             // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
-            let unsettled = self.began_otherwise(agent.as_ref(), id, identity);
+            let unsettled = self.began_otherwise(agent.as_ref(), id, &start);
             if let Some(unsettled) = &unsettled {
                 if self.read_unsettled(id, index, &start, unsettled.clone()) {
                     return true;
                 }
             }
             if stage.state == StageState::Starting || unsettled.is_some() {
-                if unsettled.is_none() && agent.started(&folder, identity) == Reading::Yes {
+                if unsettled.is_none() && self.started(agent.as_ref(), id, &start) == Reading::Yes {
                     // Another settle may have ended the start since it was
                     // read: the word is taken only while it still starts.
                     self.with_start(id, identity, |start, state| {
@@ -343,7 +343,7 @@ impl Engine {
         };
         let folder = self.store.folder(id);
         let identity = &start.identity;
-        if self.began_otherwise(agent.as_ref(), id, identity).is_some() {
+        if self.began_otherwise(agent.as_ref(), id, &start).is_some() {
             return false;
         }
         let received = match agent.received(&folder, identity, &start.prompt.text) {
@@ -352,7 +352,7 @@ impl Engine {
         };
         if received.is_none()
             && !(start.prompt.sendings.is_empty()
-                && agent.started(&folder, identity) == Reading::Yes)
+                && self.started(agent.as_ref(), id, &start) == Reading::Yes)
         {
             return false;
         }

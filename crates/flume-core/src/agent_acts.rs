@@ -269,7 +269,7 @@ impl Engine {
         let agent = self.agent(&start.program)?;
         let folder = self.store.folder(&place.id);
         if self
-            .began_otherwise(agent.as_ref(), &place.id, &start.identity)
+            .began_otherwise(agent.as_ref(), &place.id, start)
             .is_some()
         {
             return None;

@@ -127,21 +127,70 @@ impl Engine {
             .and_then(|text| serde_json::from_str(&text).ok())
     }
 
+    /// Whether `start`'s agent said it started: its profile's answer where
+    /// the profile builds started. Otherwise read from flume's launcher: no
+    /// where no word stands or it names a difference; else yes where the
+    /// terminal reads the program running in the process the word names
+    /// and the agent waiting, no where it reads it running in no process,
+    /// in another or not yet waiting, and unknown where it cannot read the
+    /// process (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    pub(crate) fn started(&self, agent: &dyn Agent, id: &PlaceId, start: &StartHeld) -> Reading {
+        let folder = self.store.folder(id);
+        if agent.parts().builds(Part::Started) {
+            return agent.started(&folder, &start.identity);
+        }
+        let Some(word) = self.launched_word(id, &start.identity) else {
+            return Reading::No;
+        };
+        if !word.matched {
+            return Reading::No;
+        }
+        let Some(pid) = word.pid else {
+            return Reading::Unknown;
+        };
+        match self.agent_on(start).program_process() {
+            ProgramProcess::Unknown { .. } => Reading::Unknown,
+            ProgramProcess::Runs { pid: runs } if runs == pid => {
+                if self.state_of(Some(agent), &folder, start) == AgentState::Waiting {
+                    Reading::Yes
+                } else {
+                    Reading::No
+                }
+            }
+            ProgramProcess::Runs { .. } | ProgramProcess::Nothing => Reading::No,
+        }
+    }
+
     /// How `start`'s agent began otherwise than its start recorded: its
     /// profile's answer where the profile builds started; otherwise the
     /// launcher's word's differences, each variable by name alone and
-    /// whether the program differed, none before a word or where it
-    /// matched (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    /// whether the program differed; else, with the word's process read,
+    /// the terminal reading the program running in another process than
+    /// the one the launcher became, as a person runs it again by hand in
+    /// its pane; none before a word, or where it matched and the terminal
+    /// reads the program in the word's process, in none, or cannot say
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     pub(crate) fn began_otherwise(
         &self,
         agent: &dyn Agent,
         id: &PlaceId,
-        start: &Identity,
+        start: &StartHeld,
     ) -> Option<Unsettled> {
         if agent.parts().builds(Part::Started) {
-            return agent.started_without(&self.store.folder(id), start);
+            return agent.started_without(&self.store.folder(id), &start.identity);
         }
-        crate::command::unsettled_of(&self.launched_word(id, start)?)
+        let word = self.launched_word(id, &start.identity)?;
+        if let Some(unsettled) = crate::command::unsettled_of(&word) {
+            return Some(unsettled);
+        }
+        let pid = word.pid?;
+        match self.agent_on(start).program_process() {
+            ProgramProcess::Runs { pid: runs } if runs != pid => Some(Unsettled {
+                process: true,
+                ..Unsettled::default()
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -323,7 +372,7 @@ impl Engine {
         match agent {
             Some(agent) => AgentReading {
                 state,
-                started: agent.started(&folder, &start.identity),
+                started: self.started(agent.as_ref(), place, start),
                 asking: agent.asking(&folder, &start.identity),
                 own_work: agent.own_work(&folder, &start.identity),
                 own_record,
