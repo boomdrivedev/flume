@@ -1,12 +1,14 @@
-//! `flume relay <place>` (221, 222): a place's live agent's terminal
-//! relayed for a caller that carries a person's screen and keys, in JSON
-//! lines both ways whatever `--json` says. Out, each line the core gives,
-//! `{"screen": …}`, `{"unread": …}` or `{"untyped": …}`, and last the
-//! core's answer as `--json` gives it; in, one input a line, `{"text": …}`
-//! or `{"keys": [ … ]}` by flume's key names, read on a thread of the
-//! command's own and ended with it (120; core.13). The input's close, or
-//! an output no longer read, is the caller's close. The command computes
-//! nothing of the relay itself: the core relays (core.14).
+//! `flume relay <place>`: a place's live agent's terminal relayed for a
+//! caller that carries a person's screen and keys, in JSON lines both ways
+//! whatever `--json` says
+//! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing). Out, each
+//! line the core gives, `{"screen": …}`, `{"unread": …}` or
+//! `{"untyped": …}`, and last the core's answer as `--json` gives it; in,
+//! one input a line, `{"text": …}` or `{"keys": [ … ]}` by flume's key
+//! names, read on a thread of the command's own and ended with it. The
+//! input's close, or an output no longer read, is the caller's close. The
+//! command computes nothing of the relay itself: the core relays
+//! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 
 use super::place;
 use flume_core::{Answer, Engine, RelayLine, RelayLink, RelayNext};
@@ -18,7 +20,7 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 /// What a line of input that is no input of either form is given back
-/// as (222).
+/// as.
 const NO_INPUT: &str =
     "a line of input is one JSON object, {\"text\": \"<text>\"} or {\"keys\": [\"<key>\", …]}";
 
@@ -26,7 +28,7 @@ const NO_INPUT: &str =
 /// input closes, the output is no longer read or the agent's terminal
 /// goes; the answer written last, the exit it gives returned. A refusal,
 /// of the place's name, the core's building or the relay, is the only
-/// line (4, 61, 221).
+/// line.
 pub fn serve(
     named: &str,
     input: impl Read + Send + 'static,
@@ -49,7 +51,7 @@ pub fn serve(
 
 /// The command's side of a relay: the input's lines as they come, read
 /// on a thread of the command's own, and the core's lines written to
-/// the output as they are given (221).
+/// the output as they are given.
 struct CommandLink<W: Write> {
     lines: Receiver<String>,
     output: W,
@@ -114,7 +116,7 @@ impl<W: Write> RelayLink for CommandLink<W> {
 
 /// A line of input read as the person's input, or why it is none: no
 /// object of either form, or a key flume does not name, naming it and
-/// flume's names (222).
+/// flume's names.
 fn typed(line: &str) -> Result<Typed, String> {
     let read: Value = serde_json::from_str(line).map_err(|_| NO_INPUT.to_string())?;
     let Some(object) = read.as_object().filter(|object| object.len() == 1) else {

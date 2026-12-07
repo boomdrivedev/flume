@@ -1,4 +1,4 @@
-//! The window profile through Ghostty (C.8; design 10), checked against
+//! The window profile through Ghostty, checked against
 //! Ghostty 1.4.0. On macOS, Ghostty's command line starts no window, so
 //! `open -na Ghostty.app` asks the display for a new one, `--env` giving
 //! its process each variable the command needs, and `--args --title=<title>
@@ -8,8 +8,8 @@
 //! Elsewhere `ghostty --title=<title> -e <program> <arguments>` is
 //! started in a process group of its own, its input, output and errors
 //! closed, under the host user's login environment with the command's
-//! over it, and not waited on, the window being the person's (120, 188,
-//! 189; core.13).
+//! over it, and not waited on, the window being the person's
+//! (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
 
 use crate::host::process::{program_path, run_bounded, Bounded};
 use crate::host::{self, System};
@@ -18,11 +18,10 @@ use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-/// The profile's name in the host's configuration, `terminal_app` (105,
-/// 188).
+/// The profile's name in the host's configuration, `terminal_app`.
 pub const NAME: &str = "ghostty";
 
-/// How long `open` is waited on (189).
+/// How long `open` is waited on.
 pub const BOUND: Duration = Duration::from_secs(10);
 
 /// The window Ghostty opens for a system.

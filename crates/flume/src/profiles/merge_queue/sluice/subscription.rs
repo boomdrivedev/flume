@@ -1,7 +1,8 @@
-//! The subscription `flume host` holds to `sluice host` (record 0082;
-//! one-subscription-per-plugin; residents-ask-each-other-by-socket):
-//! one connection to sluice host's socket, never a sluice command, which
-//! follows the repository of each place a change in sluice can move.
+//! The subscription `flume host` holds to `sluice host`
+//! (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription;
+//! residents-ask-each-other-by-socket): one connection to sluice host's
+//! socket, never a sluice command, which follows the repository of each
+//! place a change in sluice can move.
 //!
 //! The socket is where sluice host keeps it: in the user's own directory,
 //! `/tmp` resolved and `sluice-<uid>`, or `$SLUICE_USER_SCRATCH` where
@@ -9,8 +10,9 @@
 //! SHA-1 of sluice's state folder, `$XDG_STATE_HOME/sluice` or
 //! `~/.local/state/sluice`, resolved. Nothing answering there is no sluice
 //! host: the subscription ends saying so, and flume starts none, which is
-//! the host's service manager's to start (clients-never-fetch-or-start-a-
-//! tool; the-service-manager-starts-each-resident).
+//! the host's service manager's to start
+//! (clients-never-fetch-or-start-a-tool;
+//! the-service-manager-starts-each-resident).
 //!
 //! On the connection flume says `{"hello":"flume/<version>"}`, reads
 //! sluice host's answer, asks `{"ask":"subscribe"}`, and sends

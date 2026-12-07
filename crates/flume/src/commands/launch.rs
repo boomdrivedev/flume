@@ -1,25 +1,26 @@
-//! What a launch's words give the core (2 to 8, 32, 70, 107, 130, 162,
-//! 195, 197, 198; design 5a, 16a): each `--agent [<stage>.]<field>=<value>` one
-//! setting of every stage's agent or one stage's,
-//! `[<stage>.]mode.<program>=<value>` one entry of its mode's table of
-//! programs, `[<stage>.]keep_open=<time>` how long the agent is kept open
-//! for an answer, one time for every program, `[<stage>.]programs.<program>.settings.<key>=<value>` one of a
+//! What a launch's words give the core
+//! (a-launch-carries-its-callers-settings-holds-recipients-and-mark): each
+//! `--agent [<stage>.]<field>=<value>` one setting of every stage's agent
+//! or one stage's, `[<stage>.]mode.<program>=<value>` one entry of its
+//! mode's table of programs, `[<stage>.]keep_open=<time>` how long the
+//! agent is kept open for an answer, one time for every program,
+//! `[<stage>.]programs.<program>.settings.<key>=<value>` one of a
 //! program's own settings and `[<stage>.]programs.<program>.file=<path>`
 //! its settings file, read now, and each `--hold <stage>=<words>` a stage
 //! on hold with its words. Nothing is resolved or refused here but words
 //! that name no setting, a mode none of flume's four, a mode given both
 //! as a word and as a table, a `keep_open` that is no time or is given
 //! for a program, one of a program's own settings or its file given twice
-//! for one stage, and a file flume cannot read: the core
-//! refuses the rest, a value shaped as a credential among it (4, 169,
-//! 195).
+//! for one stage, and a file flume cannot read: the core refuses the
+//! rest, a value shaped as a credential among it
+//! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
 
 use flume_seams::{read_span, ModeSetting, Settings};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The fields `--agent` sets (32, 107, 162, 195, 197, 198, 212).
+/// The fields `--agent` sets.
 const FIELDS: [&str; 10] = [
     "program",
     "model",
@@ -38,14 +39,15 @@ const SETTINGS: &str =
     "the settings are program, model, effort, instructions, beside, session and mode, or mode.<program> for one program's entry of a mode, keep_open, how long an agent is kept open for an answer as <n>, <n>s, <n>m or <n>h, hibernate_after, how long a conversation whose kind hibernates it may idle before it hibernates, in the same forms, and programs, programs.<program>.settings.<key> for one of a program's own settings and programs.<program>.file for its settings file";
 
 /// Sets the one setting `given` names, `[<stage>.]<field>=<value>`, in
-/// `every_stage` or in its stage's entry of `stages` (7, 32); a mode's
-/// entries for programs build one table, which a mode given as a word
-/// refuses, and the word it (169); `keep_open` is a time [`read_span`]
-/// takes, kept as written, and one time for every program, so a
-/// `keep_open.<program>` is refused (198), and `hibernate_after` likewise
-/// (212); a program's own settings build one
-/// entry, its file read now, relative to `directory`, the command's
-/// working directory (21, 195).
+/// `every_stage` or in its stage's entry of `stages`. A mode's entries for
+/// programs build one table, which a mode given as a word refuses, and the
+/// word it (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
+/// `keep_open` is a time [`read_span`] takes, kept as written, and one time
+/// for every program, so a `keep_open.<program>` is refused
+/// (an-agent-that-needs-an-answer-is-kept-open-for-a-time), and
+/// `hibernate_after` likewise. A program's own settings build one entry,
+/// its file read now, relative to `directory`, the command's working
+/// directory.
 pub fn agent(
     given: &str,
     directory: &Path,
@@ -151,7 +153,7 @@ pub fn agent(
 /// top-level key whose `value` is read as JSON where it parses as JSON and
 /// as the text written otherwise, or its settings file, made absolute
 /// against `directory` and read now by flume's one reader of them; one
-/// given twice for `whose` refused naming it (7, 21, 195).
+/// given twice for `whose` refused naming it.
 fn own(
     given: &str,
     field: &str,
@@ -209,7 +211,8 @@ fn own(
 }
 
 /// The refusal of `given` where `settings` already hold a mode in the
-/// other form, naming both: a mode is one word or one table (169).
+/// other form, naming both: a mode is one word or one table
+/// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 fn both(given: &str, prefix: &str, stage: Option<&str>, settings: &Settings) -> String {
     let mut words: Vec<String> = match &settings.mode {
         Some(ModeSetting::Flume(mode)) => vec![format!("--agent {prefix}mode={mode}")],
@@ -232,7 +235,8 @@ fn both(given: &str, prefix: &str, stage: Option<&str>, settings: &Settings) -> 
 }
 
 /// A stage on hold, `<stage>=<words>` or `<stage>` alone, with its words
-/// where it gives some (7, 130).
+/// where it gives some
+/// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
 pub fn hold(given: &str) -> Result<(String, Option<String>), String> {
     let (stage, words) = match given.split_once('=') {
         Some((stage, words)) => (stage, Some(words.to_string())),
@@ -284,8 +288,9 @@ mod tests {
 
     #[test]
     fn an_effort_for_every_stage_and_for_one() {
-        // 7, 32, 197: `effort=high` for every stage and `verify.effort=max`
-        // for one, each its program's own word kept as written.
+        // `effort=high` for every stage and `verify.effort=max` for one, each
+        // its program's own word kept as written
+        // (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
         let (every, stages) = given(&["effort=high", "verify.effort=max"]).unwrap();
         assert_eq!(every.effort.as_deref(), Some("high"));
         assert_eq!(stages["verify"].effort.as_deref(), Some("max"));
@@ -294,8 +299,8 @@ mod tests {
 
     #[test]
     fn a_refusal_names_the_effort_among_the_settings() {
-        // 7, 32: words naming no setting are refused naming the words, and
-        // the settings `--agent` gives, `effort` among them.
+        // Words naming no setting are refused naming the words, and the
+        // settings `--agent` gives, `effort` among them.
         let refused = given(&["colour=blue"]).unwrap_err();
         assert!(refused.contains("colour"), "{refused}");
         assert!(
@@ -328,9 +333,8 @@ mod tests {
 
     #[test]
     fn a_stages_keep_open() {
-        // 7, 32, 198: the command-line spec's "A stage's time", kept as
-        // written, and every stage's beside it; the launch's JSON form
-        // takes it as `Settings` serializes it.
+        // A stage's `keep_open` is kept as written, and every stage's beside
+        // it; the launch's JSON form takes it as `Settings` serializes it.
         let (every, stages) = given(&["code.keep_open=15m", "keep_open=0"]).unwrap();
         assert_eq!(stages["code"].keep_open.as_deref(), Some("15m"));
         assert_eq!(every.keep_open.as_deref(), Some("0"));
@@ -348,8 +352,8 @@ mod tests {
 
     #[test]
     fn a_keep_open_in_another_form_is_refused() {
-        // 7: the command-line spec's "A time in another form", named with
-        // the forms it takes, a stage's as every stage's.
+        // A `keep_open` that is no time is refused, named with the forms it
+        // takes, a stage's as every stage's.
         for words in ["keep_open=soon", "code.keep_open=1d", "keep_open="] {
             let refused = given(&[words]).unwrap_err();
             assert!(
@@ -363,8 +367,8 @@ mod tests {
 
     #[test]
     fn a_programs_keep_open_is_refused() {
-        // 7, 198: the command-line spec's "A program's time": one time for
-        // every program, never a program's.
+        // `keep_open` is one time for every program, never a program's
+        // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
         for words in ["keep_open.agent=1h", "code.keep_open.agent=1h"] {
             let refused = given(&[words]).unwrap_err();
             assert!(
@@ -377,9 +381,9 @@ mod tests {
 
     #[test]
     fn a_launchs_hibernate_after_for_a_stage() {
-        // 7, 32, 212: the command-line spec's "A stage's time", kept as
-        // written, and every stage's beside it; the launch's JSON form
-        // takes it as `Settings` serializes it.
+        // A stage's `hibernate_after` is kept as written, and every stage's
+        // beside it; the launch's JSON form takes it as `Settings`
+        // serializes it.
         let (every, stages) = given(&["talk.hibernate_after=20m", "hibernate_after=0"]).unwrap();
         assert_eq!(stages["talk"].hibernate_after.as_deref(), Some("20m"));
         assert_eq!(every.hibernate_after.as_deref(), Some("0"));
@@ -398,9 +402,8 @@ mod tests {
 
     #[test]
     fn a_launchs_hibernate_after_in_another_form_is_refused() {
-        // 7, 212: the command-line spec's "A time in another form", named
-        // with the field and the forms it takes, a stage's as every
-        // stage's.
+        // A `hibernate_after` that is no time is refused, named with the
+        // field and the forms it takes, a stage's as every stage's.
         for words in [
             "hibernate_after=later",
             "talk.hibernate_after=1d",
@@ -418,7 +421,8 @@ mod tests {
 
     #[test]
     fn a_launchs_hibernate_after_for_a_program_is_refused() {
-        // 7, 212: one time for every program, never a program's.
+        // `hibernate_after` is one time for every program, never a
+        // program's.
         for words in ["hibernate_after.agent=1h", "talk.hibernate_after.agent=1h"] {
             let refused = given(&[words]).unwrap_err();
             assert!(
@@ -434,7 +438,7 @@ mod tests {
 
     #[test]
     fn every_refusal_naming_the_fields_names_keep_open() {
-        // 7: `keep_open` among the fields each refusal names.
+        // `keep_open` is among the fields each refusal names.
         for words in [
             "colour=red",
             "model",
@@ -448,7 +452,7 @@ mod tests {
 
     #[test]
     fn a_session_for_every_stage_and_one_for_a_stage() {
-        // 7, 32, 107: `session` as `beside` is, at the launch's layer.
+        // `session` is read as `beside` is, at the launch's layer.
         let (every, stages) = given(&["session=review", "verify.session=late"]).unwrap();
         assert_eq!(every.session.as_deref(), Some("review"));
         assert_eq!(stages["verify"].session.as_deref(), Some("late"));
@@ -457,8 +461,8 @@ mod tests {
 
     #[test]
     fn a_mode_and_a_table_at_the_launch() {
-        // 7, 32, 162: one of the four for every stage, and one stage's
-        // table built from its entries.
+        // One of the four modes for every stage, and one stage's table
+        // built from its entries.
         let (every, stages) = given(&[
             "mode=edits",
             "code.mode.agent=careful",
@@ -481,8 +485,8 @@ mod tests {
 
     #[test]
     fn a_word_and_a_table_for_one_stage_are_refused_naming_both() {
-        // 169: a mode is one word or one table, for a stage or for every
-        // stage, in either order.
+        // A mode is one word or one table, for a stage or for every stage,
+        // in either order.
         for (words, whose) in [
             (["code.mode=edits", "code.mode.agent=careful"], "code's"),
             (["code.mode.agent=careful", "code.mode=edits"], "code's"),
@@ -501,7 +505,7 @@ mod tests {
 
     #[test]
     fn a_programs_own_value_given_bare_is_refused_naming_it() {
-        // 169: a value none of the four goes under its program's name.
+        // A value none of the four goes under its program's name.
         for (words, under) in [
             ("mode=careful", "--agent mode.<program>=careful"),
             ("code.mode=careful", "--agent code.mode.<program>=careful"),
@@ -518,9 +522,9 @@ mod tests {
 
     #[test]
     fn own_settings_at_the_launch() {
-        // 7, 32, 195: one key for every stage and one for a stage, each
-        // read as JSON where it parses and as the text written otherwise,
-        // several building one entry.
+        // One key for every stage and one for a stage, each read as JSON
+        // where it parses and as the text written otherwise, several
+        // building one entry.
         let (every, stages) = given(&[
             r#"programs.agent.settings.statusLine={"type":"command","command":"line"}"#,
             "programs.agent.settings.count=3",
@@ -553,9 +557,9 @@ mod tests {
 
     #[test]
     fn a_key_given_twice_is_refused_naming_it() {
-        // 7: one key, or a file, given twice for one stage, or twice for
-        // every stage; once for every stage and once for a stage is not
-        // twice.
+        // One key, or a file, given twice for one stage, or twice for every
+        // stage, is refused naming it; once for every stage and once for a
+        // stage is not twice.
         for (words, named, whose) in [
             (
                 [
@@ -606,9 +610,9 @@ mod tests {
 
     #[test]
     fn a_file_at_the_launch() {
-        // 7, 21, 195: named relative to the working directory or
-        // absolutely, read now, and kept by its absolute path with its
-        // keys as read; one flume cannot read refused naming it.
+        // A file named relative to the working directory or absolutely is
+        // read now, and kept by its absolute path with its keys as read; one
+        // flume cannot read is refused naming it.
         let scratch = Scratch::new("file");
         let file = scratch.write("agent.json", r#"{ "tui": "fullscreen" }"#);
         scratch.write("other.toml", "tui = \"default\"\n");
@@ -652,7 +656,7 @@ mod tests {
 
     #[test]
     fn words_naming_no_own_setting_are_refused_naming_programs() {
-        // 195, C.2: programs is named among the settings.
+        // `programs` is named among the settings.
         for (words, named) in [
             ("programs=x", "no setting is named programs;"),
             ("programs.agent=x", "names no program"),

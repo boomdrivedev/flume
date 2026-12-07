@@ -1,93 +1,102 @@
-//! The kinds profile (C.2; design 7): every declaration, a repository's
+//! The kinds profile: every declaration, a repository's
 //! `.config/flume.toml` at a revision, a launch's file and flume's own
 //! built in, read through `weir-kinds`, with no reader of flume's own
-//! (core.4). The format's fields are mapped onto the seam's types, every
-//! section the format does not name is ignored (23), and a declaration
-//! weir refuses is answered as could not be read, naming every field that
-//! fails (84). A kind that lands and declares `stages = []` is mapped to a
-//! kind with no stages, which weir refuses on a kind that does not land
-//! (18, 202; weir 51, 57). Such a kind's `landing_fix`, the identity with
-//! its version of the kind its fixes run as, and its `max_landing_fixes`
-//! are mapped onto the seam's kind of its fixes and its bound, the
-//! identity spelled as weir's crate spells it, which the core resolves at
-//! its place's launch as a launch's name (23, 154, 203; weir 52, 57; weir
-//! record 0005). A kind's `agents` table, and a `[kinds.<kind>]` table that
-//! gives settings to a kind declared elsewhere, are weir's too: each is
-//! mapped onto the seam's settings for every stage and for each stage it
-//! names, the latter returned apart from the kinds (32, C.2; weir 52,
-//! 57, C.4); which declaration they join, and whether the stages they
-//! name exist, are the core's to say. Every agents table's `programs`,
-//! each program's own settings, is read by flume's one reader of them, a
-//! file it names read as a prompt is (195). A prompt is a path relative
-//! to its declaration's file, read beside it: at the same revision for a
-//! repository's, on disk for a launch's, and from the binary for flume's
-//! own, whose versions are each a declaration of its own with its prompts
-//! beside it, change@1 to change@5, chore@1 and chore@2, and fix@1 and
-//! fix@2 side by side (157; records 0064, 0077).
+//! (flume-defines-no-field-of-the-kind-format). The format's fields are
+//! mapped onto the seam's types, every section the format does not name is
+//! ignored (flume-reads-only-the-places-and-stages-of-a-simple-kind), and a
+//! declaration weir refuses is answered as could not be read, naming every
+//! field that fails. A kind that lands and declares `stages = []` is mapped
+//! to a kind with no stages, which weir refuses on a kind that does not
+//! land
+//! (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more).
+//! Such a kind's `landing_fix`, the identity with its version of the kind
+//! its fixes run as, and its `max_landing_fixes` are mapped onto the seam's
+//! kind of its fixes and its bound, the identity spelled as weir's crate
+//! spells it, which the core resolves at its place's launch as a launch's
+//! name
+//! (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats). A
+//! kind's `agents` table, and a `[kinds.<kind>]` table that gives settings
+//! to a kind declared elsewhere, are weir's too: each is mapped onto the
+//! seam's settings for every stage and for each stage it names, the latter
+//! returned apart from the kinds
+//! (a-kinds-agents-tables-are-returned-as-written); which declaration they
+//! join, and whether the stages they name exist, are the core's to say.
+//! Every agents table's `programs`, each program's own settings, is read by
+//! flume's one reader of them, a file it names read as a prompt is
+//! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+//! A prompt is a path relative to its declaration's file, read beside it:
+//! at the same revision for a repository's, on disk for a launch's, and
+//! from the binary for flume's own, whose versions are each a declaration
+//! of its own with its prompts beside it, change@1 to change@5, chore@1 and
+//! chore@2, and fix@1 and fix@2 side by side.
 //!
-//! A statechart kind, a table holding `regions`, is read by weir-kinds
-//! into its statechart and mapped onto the seam's kind with its
-//! statechart: its title, its table spelled again as a declaration of it
-//! alone, and each state's stage parameters by the state's path, a
-//! state's `prompt` in its `params` read beside the declaration as a
-//! simple stage's prompt is. `command` beside `prompt` is the other key of
-//! `params` that weir does not name and the profile reads: a command
-//! stage's program and its arguments as a list of words, its program
-//! found beside the declaration as a prompt's path is, as the
+//! A statechart kind, a table holding `regions`, is read by weir-kinds into
+//! its statechart
+//! (a-statechart-kind-is-read-by-read-kinds-and-checked-whole) and mapped
+//! onto the seam's kind with its statechart: its title, its table spelled
+//! again as a declaration of it alone, and each state's stage parameters by
+//! the state's path, a state's `prompt` in its `params` read beside the
+//! declaration as a simple stage's prompt is. `command` beside `prompt` is
+//! the other key of `params` that weir does not name and the profile reads:
+//! a command stage's program and its arguments as a list of words, its
+//! program found beside the declaration as a prompt's path is, as the
 //! repository's path in a repository's declaration and as the host's
-//! absolute path beside a launch's file or in a package, and a word with
-//! no `/` a program found by its name; every other key of `params` is the
-//! template's, and ignored (21, 23, 84, 175, 223, C.2; weir 94). A held
-//! statechart kind's text and the text of the templates flume binds are
-//! read back by weir-kinds into the engine's types at each settle, each
-//! statechart kind of the templates' text a template by its name (85,
-//! 176).
+//! absolute path beside a launch's file or in a package, and a word with no
+//! `/` a program found by its name; every other key of `params` is the
+//! template's, and ignored. A held statechart kind's text and the text of
+//! the templates flume binds are read back by weir-kinds into the engine's
+//! types at each settle, each statechart kind of the templates' text a
+//! template by its name.
 //!
 //! flume's own kinds are packages, each read through weir-kinds' package
 //! reader at its identity, `flume/<name>@<version>`, with its content's
-//! hash over its declaration's and prompts' paths and bytes (156, 157).
-//! A kind as a launch or a role names it is read by weir-kinds' reader of
-//! a kind's name, which spells it back, and the identity of a kind of the
-//! repository's or a launch's, which lies in no package, is read by
-//! weir-kinds' reader of an identity, as is a package's (154; weir C.4).
-//! The repository's declaration is [`DECLARATION`] and its lock [`LOCK`],
-//! each given the core by its path within the tree (20, 155).
+//! hash over its declaration's and prompts' paths and bytes
+//! (a-packages-content-hash-is-one-function). A kind as a launch or a role
+//! names it is read by weir-kinds' reader of a kind's name, which spells it
+//! back, and the identity of a kind of the repository's or a launch's,
+//! which lies in no package, is read by weir-kinds' reader of an identity,
+//! as is a package's (a-kinds-identity-is-its-source-name-and-version). The
+//! repository's declaration is [`DECLARATION`] and its lock [`LOCK`], each
+//! given the core by its path within the tree.
 //!
-//! A host's source is read through weir-kinds alone (155 to 160, 192; weir
-//! 88 to 93, C.4; core.4):
+//! A host's source is read through weir-kinds alone
+//! (the-kind-format-is-weirs-and-read-through-weir-kinds-alone):
 //!
 //! - **Its listing**, read-source: every entry of its `kinds_dir`, through
 //!   a link or not, that is a directory holding a `kind.toml` and whose
 //!   name weir's reader reads, joined to the source's name by `/`, as a
 //!   whole identity, in weir's order of identities; every entry of any
-//!   other shape is ignored (159).
+//!   other shape is ignored.
 //! - **A package**, read-package: `<kinds_dir>/<name>@<version>/`, read by
 //!   weir-kinds' reader of a package's folder at that identity, with its
 //!   content's hash, each prompt read beside its `kind.toml`; a package
 //!   weir refuses, or whose agents give an `env` or a program by a
 //!   location, is answered as could not be read, naming the package and
-//!   every field (157, 158).
+//!   every field
+//!   (a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself).
 //! - **The repository's lock**, [`LOCK`] at a revision as git gives it, and
 //!   **a lock on disk**, each read by weir-kinds' lock reader; no file is
-//!   no lock (20, 155).
+//!   no lock.
 //! - **A lock written**, spelled by weir-kinds' lock writer, written beside
 //!   the lock and renamed over it, so a write that fails leaves the lock
-//!   as it was and no reader sees half of one (155).
+//!   as it was and no reader sees half of one.
 //!
 //! [`source_fault`] says which names a host's source may not take: none
-//! weir's reader refuses, and none of flume's own source, the
-//! repository's or a launch's (154, 191; weir C.4).
+//! weir's reader refuses, and none of flume's own source, the repository's
+//! or a launch's.
 //!
-//! The repository's binding is the declaration's `[profiles]` table at
-//! the default branch: the remote's, after one fetch, where the
-//! repository has a remote, and the local default branch otherwise (20,
-//! 105, C.2). No other tool's file is read to choose a profile (core.3).
-//! Beside `[profiles]`, the repository's `[agents]` is flume's own table
-//! of its declaration and no part of any kind: its settings for every
-//! kind it runs, read from the sections weir returns unnamed with the
-//! kinds at their revision, as a kind's agents table is but naming no
-//! stage, stream, environment or pane (21, 32, 195, C.2). A launch's
-//! declaration and flume's own are not read for it.
+//! The repository's binding is the declaration's `[profiles]` table at the
+//! default branch: the remote's, after one fetch, where the repository has
+//! a remote, and the local default branch otherwise
+//! (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
+//! No other tool's file is read to choose a profile
+//! (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed). Beside
+//! `[profiles]`, the repository's `[agents]` is flume's own table of its
+//! declaration and no part of any kind: its settings for every kind it
+//! runs, read from the sections weir returns unnamed with the kinds at
+//! their revision, as a kind's agents table is but naming no stage, stream,
+//! environment or pane. A launch's declaration and flume's own are not read
+//! for it.
 
 use crate::git::{tree_path, Git, REMOTE};
 use crate::own::{self, Reader};
@@ -106,25 +115,25 @@ use weir_kinds::{End, Refusal};
 /// Where a repository declares its kinds and its binding, in its tree.
 pub const DECLARATION: &str = ".config/flume.toml";
 
-/// Where a repository's lock lies, in its tree and in a working copy
-/// (155, C.2).
+/// Where a repository's lock lies, in its tree and in a working copy.
 pub const LOCK: &str = ".config/flume.lock";
 
 /// The source of flume's own kinds: flume's name, as weir's identity
-/// names a tool's own source (154; weir C.4).
+/// names a tool's own source (a-kinds-identity-is-its-source-name-and-version).
 pub const OWN_SOURCE: &str = "flume";
 
 /// One version of one of flume's own kinds, built into the binary: the
 /// identity it is held at, as weir's reader is given it, its declaration
 /// and each prompt it names by its path within the version's own
-/// directory (22, 156, 157, C.2; design 7).
+/// directory.
 struct Own {
     identity: &'static str,
     declaration: &'static str,
     prompts: &'static [(&'static str, &'static str)],
 }
 
-/// Where a package declares its kind, at its root (157; weir C.4).
+/// Where a package declares its kind, at its root
+/// (a-package-declares-one-kind-and-holds-no-symbolic-link).
 const KIND_TOML: &str = "kind.toml";
 
 /// flume's own kinds, one declaration per version, each in a directory of
@@ -133,9 +142,9 @@ const KIND_TOML: &str = "kind.toml";
 /// chore@1 and chore@2, then fix@1 and fix@2, each name's versions in
 /// ascending order so its last is its newest. change@4, change@5, chore@2
 /// and fix@2 give each stage's agent `full` and say in each prompt that
-/// stopping short is its one way to ask, and change@5 works each change
-/// through OpenSpec's own commands (22, 154, 157, 162, C.2, C.3; records
-/// 0022, 0054, 0064, 0077).
+/// stopping short is its one way to ask
+/// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), and
+/// change@5 works each change through OpenSpec's own commands.
 const OWN: &[Own] = &[
     Own {
         identity: "flume/change@1",
@@ -306,8 +315,7 @@ impl Kinds for Weir {
     /// weir-kinds' package reader over its declaration and prompts by
     /// their paths within its version's directory, at the identity it is
     /// held at, with its content's hash over those paths and bytes; four
-    /// versions of `change` and two each of `chore` and `fix` among them
-    /// (22, 156, 157).
+    /// versions of `change` and two each of `chore` and `fix` among them.
     fn flumes_own(&self) -> Vec<Packaged> {
         OWN.iter()
             .map(|own| {
@@ -330,8 +338,8 @@ impl Kinds for Weir {
 
     /// `.config/flume.toml`'s `[profiles]` at the default branch as the
     /// repository holds it, fetching nothing: `origin/<branch>` as the
-    /// last fetch left it, else the repository's own branch (20, 105;
-    /// core.15).
+    /// last fetch left it, else the repository's own branch
+    /// (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
     fn read_binding_held(&self, repository: &str) -> BindingHeld {
         match binding_held(repository) {
             Ok(held) => held,
@@ -341,7 +349,7 @@ impl Kinds for Weir {
 
     /// The held text and the stage template's, each read by weir-kinds to
     /// exactly one statechart kind, the template keyed by its name; refused
-    /// naming which could not be read and why (21, 85, 176).
+    /// naming which could not be read and why.
     fn read_statechart(&self, kind: &KindStatechart, template: &str) -> Result<Charts, String> {
         let chart = one_statechart(&kind.text)
             .map_err(|why| format!("the held statechart kind \"{}\" {why}", kind.title))?;
@@ -532,7 +540,7 @@ impl Kinds for Weir {
 
 /// Why `name` cannot be the name of a source the host declares: one weir's
 /// reader refuses as a name, or the source of flume's own kinds, the
-/// repository's or a launch's; none where it can be (154, 191; weir C.4).
+/// repository's or a launch's; none where it can be.
 pub fn source_fault(name: &str) -> Option<String> {
     if let Err(refusal) = weir_kinds::check_name(name) {
         return Some(format!("its name {refusal}"));
@@ -550,7 +558,7 @@ pub fn source_fault(name: &str) -> Option<String> {
 
 /// The identity a package of the source `source` is held at, its
 /// directory named `entry`, `<name>@<version>`, as weir's reader reads the
-/// two joined (159; weir C.4).
+/// two joined (a-kinds-identity-is-its-source-name-and-version).
 fn held_at(source: &str, entry: &str) -> Result<weir_kinds::Identity, String> {
     format!("{source}/{entry}")
         .parse()
@@ -558,7 +566,7 @@ fn held_at(source: &str, entry: &str) -> Result<weir_kinds::Identity, String> {
 }
 
 /// A lock's text, `named` as its reader names it, read by weir's lock
-/// reader (155; weir 91, 93).
+/// reader (a-lock-of-kinds-records-each-identity-once-with-its-hash).
 fn lock_read(text: &str, named: &str) -> LockRead {
     let lock = match weir_kinds::read_lock(text) {
         Ok(lock) => lock,
@@ -588,7 +596,7 @@ fn lock_read(text: &str, named: &str) -> LockRead {
 
 /// `text` written whole at `file`: written beside it, under a name of its
 /// own that begins with `.`, and renamed over it, its directory made where
-/// it is missing; the file as it was where any step fails (155).
+/// it is missing; the file as it was where any step fails.
 fn write_beside(file: &Path, text: &str) -> Result<(), String> {
     let name = file
         .file_name()
@@ -610,7 +618,7 @@ fn write_beside(file: &Path, text: &str) -> Result<(), String> {
     written
 }
 
-/// One version of flume's own kinds read as a package (156, 157).
+/// One version of flume's own kinds read as a package.
 fn own_package(own: &Own) -> Result<Packaged, String> {
     let held: weir_kinds::Identity = own
         .identity
@@ -642,7 +650,8 @@ fn own_package(own: &Own) -> Result<Packaged, String> {
 /// A file of the package at `dir` by its path within it, with the path
 /// read: a path that leaves the package, by `..`, an absolute path or a
 /// link, is refused, so a prompt or a program's settings file reads
-/// nothing outside it (157, 195; core.34, core.50).
+/// nothing outside it
+/// (a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself).
 fn in_package(dir: &Path, path: &str) -> Result<(String, String), String> {
     let outside = || format!("{path} lies outside the package");
     if Path::new(path).is_absolute() {
@@ -662,7 +671,7 @@ fn in_package(dir: &Path, path: &str) -> Result<(String, String), String> {
 }
 
 /// An identity as weir's reader gave it, mapped onto the seam's with its
-/// parts and weir's spelling (154; weir 88, C.4).
+/// parts and weir's spelling.
 fn map_identity(identity: &weir_kinds::Identity, problems: &mut Vec<String>) -> KindIdentity {
     let version = u32::try_from(identity.version()).unwrap_or_else(|_| {
         problems.push(format!("{identity}: its version is more than flume counts"));
@@ -676,10 +685,10 @@ fn map_identity(identity: &weir_kinds::Identity, problems: &mut Vec<String>) -> 
     }
 }
 
-/// The revision of the repository's default branch (20, C.2): the
-/// remote's after one fetch of it where the repository has the remote,
-/// and the local branch's otherwise; why there is none where git names
-/// no default branch.
+/// The revision of the repository's default branch: the remote's after
+/// one fetch of it where the repository has the remote, and the local
+/// branch's otherwise; why there is none where git names no default
+/// branch.
 pub fn default_revision(repository: &str) -> Result<Revision, String> {
     let git = Git::at(repository);
     let branch = git
@@ -727,7 +736,7 @@ fn binding_held(repository: &str) -> Result<BindingHeld, String> {
 
 /// The `[profiles]` table of the repository's declaration at `revision`:
 /// each seam it names, none where it names none or there is no
-/// declaration (105, C.2, core.3).
+/// declaration (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 pub fn binding_at(repository: &str, revision: &Revision) -> BindingRead {
     let git = Git::at(repository);
     let text = match git.file(&revision.0, DECLARATION) {
@@ -783,7 +792,7 @@ fn profiles(text: &str) -> Result<Binding, String> {
 
 /// Whose declaration is read: a repository's, which alone gives
 /// `[agents]` for every kind, or a launch's; flume's own and a host's
-/// source's are packages, read by weir's package reader (21, 32, 157).
+/// source's are packages, read by weir's package reader.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Whose {
     Repository,
@@ -793,7 +802,7 @@ enum Whose {
 /// A repository's kinds from its declaration's `text`, each file the
 /// declaration names read by `file` from its path in the repository's tree
 /// at the revision `at` names; a path outside the tree, or one the
-/// revision lacks, fails the read naming it (84, 157).
+/// revision lacks, fails the read naming it.
 fn read_in_tree(
     text: &str,
     file: &dyn Fn(&str) -> Result<Option<String>, String>,
@@ -814,7 +823,7 @@ fn read_in_tree(
 /// Every kind a declaration's text holds, its prompts and its agents
 /// tables' settings files read by `beside` from their paths, the settings
 /// it gives kinds it does not declare, and, for a repository's, its
-/// settings for every kind; or every field that fails it (84, 32, 157).
+/// settings for every kind; or every field that fails it.
 fn read(text: &str, whose: Whose, beside: Reader) -> KindsRead {
     let declaration = match weir_kinds::read_kinds(text) {
         Ok(declaration) => declaration,
@@ -870,7 +879,7 @@ fn read(text: &str, whose: Whose, beside: Reader) -> KindsRead {
 /// the declaration's `sections`: read as a kind's agents table is, with a
 /// `stages`, a `streams`, an `env` or a `beside` failing it naming the
 /// field, since a stage's name is its kind's, a stream and an environment
-/// the host's and a pane the launch's (21, 32, 107, 144, 195, C.2).
+/// the host's and a pane the launch's (a-kind-names-nothing-a-host-owns).
 fn every_kind(sections: &Table, beside: Reader, problems: &mut Vec<String>) -> Settings {
     let Some(agents) = sections.get("agents") else {
         return Settings::default();
@@ -934,17 +943,17 @@ fn map_package_kind(
 
 /// The seam's kind of a kind weir-kinds read, every problem it finds
 /// pushed onto `problems`. Its label is none: a simple kind's label waits
-/// on weir's statement naming the field and weir-kinds reading it, since
-/// weir 52 and C.4 name none and weir 94 gives a statechart kind's
+/// on weir's format naming the field and weir-kinds reading it, since
+/// weir names none for a simple kind and gives a statechart kind's
 /// `label` another meaning, and flume reads no field of the format
 /// itself; until then only the host's configuration gives a place a
-/// label (180; record 0033; core.4). Its kind of fixes is the kind's
-/// `landing_fix` as weir-kinds reads it, an identity with its version
-/// spelled by weir's `Display`, and its bound is the kind's
+/// label (flume-defines-no-field-of-the-kind-format). Its kind of fixes is
+/// the kind's `landing_fix` as weir-kinds reads it, an identity with its
+/// version spelled by weir's `Display`, and its bound is the kind's
 /// `max_landing_fixes`, a count past what flume counts a problem naming
 /// the field; nothing else feeds either, so a kind's `fix` and
-/// `max_fixes`, which weir returns as sections, are ignored (23; weir 52,
-/// 57; weir record 0005; core.4).
+/// `max_fixes`, which weir returns as sections, are ignored
+/// (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats).
 fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>) -> Kind {
     let at = format!("kinds.{}", kind.name);
     let version = u32::try_from(kind.version).unwrap_or_else(|_| {
@@ -987,8 +996,8 @@ fn map_kind(kind: &weir_kinds::Kind, beside: Reader, problems: &mut Vec<String>)
 /// state's own `params`, read beside the declaration as a simple stage's
 /// prompt is, `<at>.params.prompt` named where it cannot be read. Every
 /// other key of `params` is the template's, and ignored; its stages are
-/// none, and it starts ready with no settings of its own (19, 21, 23, 84,
-/// 175, C.2; core.4).
+/// none, and it starts ready with no settings of its own
+/// (flume-defines-no-field-of-the-kind-format).
 fn map_statechart(
     kind: &weir_kinds::StatechartKind,
     tables: &Table,
@@ -1053,7 +1062,7 @@ fn map_statechart(
 
 /// Every statechart kind of `text`, the templates flume binds, by its
 /// name; refused where the text cannot be read, holds a kind that is no
-/// statechart kind, or holds none (175, 223).
+/// statechart kind, or holds none.
 fn every_statechart(
     text: &str,
 ) -> Result<BTreeMap<String, weir_kinds::weir_engine::Statechart>, String> {
@@ -1073,7 +1082,7 @@ fn every_statechart(
 
 /// The one statechart kind `text` declares, read by weir-kinds; or why it
 /// gives none: refused by weir, or declaring other than one statechart
-/// kind (21, 85).
+/// kind.
 fn one_statechart(text: &str) -> Result<weir_kinds::weir_engine::Statechart, String> {
     let declaration = weir_kinds::read_kinds(text)
         .map_err(|refusal| format!("could not be read: {}", refused(&refusal)))?;
@@ -1122,7 +1131,7 @@ fn state_of<'a>(
 /// A state's stage parameters at `at`, its `prompt` and its `command` read
 /// from the state's own `params` by `beside`, a command's program found
 /// in the repository's tree where `tree` says the declaration is a
-/// repository's (23, 175, 223, C.2).
+/// repository's.
 fn map_chart_stage(
     params: &weir_kinds::Params,
     state: Option<&weir_kinds::weir_engine::State>,
@@ -1217,10 +1226,11 @@ fn map_chart_stage(
 /// repository's root, where `tree` says so, and otherwise beside a
 /// launch's file or in a package, given by its absolute path on the host;
 /// one that is absolute or goes through `..` lies outside the
-/// declaration's folder, and is a problem. A word with no `/` is a program the host
-/// user's login environment finds by its name. The arguments are kept as
-/// written, their parts unfilled. A command that is no list of words, or
-/// whose program file is absent, is a problem naming `at` (223; core.4).
+/// declaration's folder, and is a problem. A word with no `/` is a program
+/// the host user's login environment finds by its name. The arguments are
+/// kept as written, their parts unfilled. A command that is no list of
+/// words, or whose program file is absent, is a problem naming `at`
+/// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 fn map_command(
     command: &Value,
     at: &str,
@@ -1312,17 +1322,17 @@ fn map_stage(
         send_back_to: stage.on_fail.clone(),
         send_back_limit,
         makes: stage.makes.clone(),
-        // weir has refused a repeat on a stage that does not deliver tasks
-        // (weir 57); a way of repeating weir names and flume does not run
-        // fails here to compile, never to read as not repeating.
+        // weir has refused a repeat on a stage that does not deliver tasks;
+        // a way of repeating weir names and flume does not run fails here
+        // to compile, never to read as not repeating.
         repeats: match stage.repeat {
             None => false,
             Some(weir_kinds::Repeat::PerTaskGroup) => true,
         },
         // weir gives `hibernate` as written, `None` where it is left out,
-        // since the format gives no default (weir 53, 58); flume reads a
-        // stage that leaves it out as not hibernating (212), and never
-        // reads its sections for it (core.4).
+        // since the format gives no default; flume reads a stage that
+        // leaves it out as not hibernating, and never reads its sections
+        // for it (flume-defines-no-field-of-the-kind-format).
         hibernates: stage.hibernate.unwrap_or(false),
     }
 }
@@ -1347,7 +1357,7 @@ fn map_deliverable(deliverable: &weir_kinds::Deliverable) -> Deliverable {
 }
 
 /// A kind's `agents` table: the settings for every stage, and for each
-/// stage its `stages` table names (32; weir 52, C.4).
+/// stage its `stages` table names (a-kinds-agents-tables-are-returned-as-written).
 fn map_agents(
     agents: &weir_kinds::KindAgents,
     at: &str,
@@ -1368,22 +1378,21 @@ fn map_agents(
 }
 
 /// An agent's settings, its table as written: `program`, `model`,
-/// `effort`, `instructions`, `beside`, `mode` and `programs` (32, 107,
-/// 162, 195, 197), the effort its program's own word, kept as written
-/// for the agent's profile to take or refuse, any other value, a table
-/// of programs among it, failing it naming the field (197, C.2), the
-/// mode one of flume's four or a table of programs, read as the
-/// host's configuration reads it, any other failing it naming the field
-/// (169, C.2), and `programs` each program's own settings, read by
-/// flume's one reader of them, a file an entry names read by `beside` as
-/// a prompt is, so never outside the repository or the package, any part
-/// not as it reads them failing it naming the field (157, 195, C.2;
-/// core.34); an `env` fails it, naming the field, since an agent's
-/// environment is its account's alone (144, C.2), and so does a
-/// `keep_open`, since how long an agent is kept open for an answer trades
-/// the host's room and its accounts' and is the host's or the launch's to
-/// give (158, 198, C.2), and a program named by a location, a `/` in it,
-/// since a location is the host's (158); every other key is the runner's,
+/// `effort`, `instructions`, `beside`, `mode` and `programs`, the effort
+/// its program's own word, kept as written for the agent's profile to
+/// take or refuse, any other value, a table of programs among it, failing
+/// it naming the field, the mode one of flume's four or a table of
+/// programs, read as the host's configuration reads it, any other failing
+/// it naming the field, and `programs` each program's own settings, read
+/// by flume's one reader of them, a file an entry names read by `beside`
+/// as a prompt is, so never outside the repository or the package, any
+/// part not as it reads them failing it naming the field; an `env` fails
+/// it, naming the field, since an agent's environment is its account's
+/// alone, and so does a `keep_open`, since how long an agent is kept open
+/// for an answer trades the host's room and its accounts' and is the
+/// host's or the launch's to give, and a program named by a location, a
+/// `/` in it, since a location is the host's
+/// (a-kind-names-nothing-a-host-owns); every other key is the runner's,
 /// and ignored.
 fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>) -> Settings {
     let mut text = |name: &str| match agent.get(name) {
@@ -1439,12 +1448,12 @@ fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>
         instructions,
         beside: pane,
         mode,
-        // A kind names nothing a host owns, a session among it (158).
+        // A kind names nothing a host owns, a session among it
+        // (a-kind-names-nothing-a-host-owns).
         session: None,
         programs,
         // Nor how long an agent is kept open for an answer, nor how long a
-        // conversation may idle before it hibernates, each refused above
-        // (158, 198, 212).
+        // conversation may idle before it hibernates, each refused above.
         keep_open: None,
         hibernate_after: None,
     }
@@ -1501,17 +1510,17 @@ mod tests {
         }
     }
 
-    /// The words a declaration's `keep_open` is refused in (design 1).
+    /// The words a declaration's `keep_open` is refused in.
     const KEEP_OPEN_REFUSED: &str =
         "how long an agent is kept open for an answer is the host's or the launch's to give";
 
-    /// The words a declaration's `hibernate_after` is refused in (212).
+    /// The words a declaration's `hibernate_after` is refused in.
     const HIBERNATE_AFTER_REFUSED: &str =
     "how long a conversation may idle before it hibernates is the host's or the launch's to give";
 
-    /// weir C.4's persona, its test stage's rule flume's `every-file`, with a
-    /// prompt beside each stage's parameters under `prompts/` (175, S76; weir
-    /// C.4).
+    /// weir's example persona kind, its test stage's rule flume's
+    /// `every-file`, with a prompt beside each stage's parameters under
+    /// `prompts/`.
     const PERSONA: &str = r#"[kinds.persona]
 version = 1
 title = "Persona test"
@@ -1591,9 +1600,9 @@ final = true
 
     #[test]
     fn a_repositorys_agents_table_naming_a_stage_or_an_environment_refuses_the_launch() {
-        // 4, 32, C.2: `stages`, `streams`, `env` and `beside` in a
-        // repository's `[agents]` each fail the read naming the field, and
-        // the launch is refused with nothing made.
+        // `stages`, `streams`, `env` and `beside` in a repository's
+        // `[agents]` each fail the read naming the field, and the launch is
+        // refused with nothing made.
         for (given, field) in [
             ("stages = { code = { model = \"opus\" } }", "agents.stages"),
             (
@@ -1613,8 +1622,8 @@ final = true
 
     #[test]
     fn an_effort_for_every_kind_of_a_repository() {
-        // 32, 197, C.2: the repository's `[agents]` gives an effort for every
-        // kind, apart from its table for fix, which gives its own.
+        // The repository's `[agents]` gives an effort for every kind, apart
+        // from its table for fix, which gives its own.
         let repository = Tree::new("every-kind-effort");
         repository.write(
             DECLARATION,
@@ -1638,9 +1647,9 @@ effort = "high"
 
     #[test]
     fn an_effort_for_every_stage_and_one_for_a_stage() {
-        // 23, 197, C.2: a kind's agents table gives an effort for every
-        // stage, and a stage's agents another, each its program's own word
-        // kept as written.
+        // A kind's agents table gives an effort for every stage, and a
+        // stage's agents another, each its program's own word kept as
+        // written.
         let repository = Tree::new("declared-effort");
         repository.write(
             DECLARATION,
@@ -1666,12 +1675,11 @@ agents = [{ effort = "xhigh" }]
 
     #[test]
     fn a_repositorys_keep_open_refuses_the_launch_naming_the_field() {
-        // 4, 158, 198, C.2: the kinds-profile spec's "A repository's
-        // keep_open": `keep_open` in a repository's table for a kind it does
-        // not declare fails the read naming the field and that the host or the
-        // launch gives it, and a launch of a fix is refused with nothing made;
-        // so does one in its table for every kind, and in a kind's own and a
-        // stage's of a kind it declares.
+        // `keep_open` in a repository's table for a kind it does not
+        // declare fails the read naming the field and that the host or the
+        // launch gives it, and a launch of a fix is refused with nothing
+        // made; so does one in its table for every kind, and in a kind's
+        // own and a stage's of a kind it declares.
         for (given, _, field) in [
             (
                 "[kinds.fix.agents]\nkeep_open = \"2h\"\n",
@@ -1701,8 +1709,8 @@ agents = [{ effort = "xhigh" }]
 
     #[test]
     fn a_mode_for_every_stage_and_a_table_for_one() {
-        // 23, 162, C.2: a kind's agents table gives one of flume's four for
-        // every stage, and a stage's a table of programs, kept as written.
+        // A kind's agents table gives one of flume's four for every stage,
+        // and a stage's a table of programs, kept as written.
         let repository = Tree::new("declared-mode");
         repository.write(
             DECLARATION,
@@ -1737,9 +1745,9 @@ agents = [{ mode = { claude = "auto" } }]
 
     #[test]
     fn an_entry_flume_cannot_take_refuses_the_launch_naming_the_field() {
-        // 4, 195, C.2: an entry that is no table, and a program's own key
-        // beside its file rather than under `settings`, each fail the read
-        // naming the field, and the launch is refused with nothing made.
+        // An entry that is no table, and a program's own key beside its
+        // file rather than under `settings`, each fail the read naming the
+        // field, and the launch is refused with nothing made.
         let repository = Tree::new("own-entry");
         repository.write(
             DECLARATION,
@@ -1770,11 +1778,10 @@ agents = [{ programs = { claude = { tui = "fullscreen" } } }]
 
     #[test]
     fn an_effort_that_is_no_word_refuses_the_launch_naming_the_field() {
-        // 4, 197, C.2: a number and a table of programs each fail the read,
-        // naming the table's `effort`, in a repository's table for every kind,
-        // in its table for a kind it does not declare, in a stage's of a
-        // kind's own and in its agents; the launch is refused with nothing
-        // made.
+        // A number and a table of programs each fail the read, naming the
+        // table's `effort`, in a repository's table for every kind, in its
+        // table for a kind it does not declare, in a stage's of a kind's
+        // own and in its agents; the launch is refused with nothing made.
         let repository = Tree::new("declared-bad-effort");
         repository.write(
             DECLARATION,
@@ -1812,11 +1819,9 @@ agents = [{ effort = 3 }]
 
     #[test]
     fn hibernate_through_weir_a_conversation_read() {
-        // 23, 212, C.2; weir 53, 58; core.4: the kinds-profile spec's "A
-        // hibernating conversation read": a declaration whose conversation
-        // stage gives `hibernate = true` is read, through weir's `Stage`, with
-        // that stage hibernating, and the stage that writes `false` and the
-        // one that leaves it out not.
+        // A declaration whose conversation stage gives `hibernate = true`
+        // is read, through weir's `Stage`, with that stage hibernating, and
+        // the stage that writes `false` and the one that leaves it out not.
         let repository = Tree::new("declared-hibernate");
         repository.write(
             DECLARATION,
@@ -1854,12 +1859,12 @@ agents = [{ effort = 3 }]
 
     #[test]
     fn a_repositorys_hibernate_after_refuses_the_launch_naming_the_field() {
-        // 4, 158, 212, C.2: the kinds-profile spec's "A repository's hibernate
-        // time": `hibernate_after` in a declared kind's own agents table fails
-        // the read naming the field and that the host or the launch gives it,
-        // and a launch of that kind is refused with nothing made; so does one
-        // in a stage's table of a kind it declares, in a repository's table
-        // for a kind it does not declare, and in its table for every kind.
+        // `hibernate_after` in a declared kind's own agents table fails the
+        // read naming the field and that the host or the launch gives it,
+        // and a launch of that kind is refused with nothing made; so does
+        // one in a stage's table of a kind it declares, in a repository's
+        // table for a kind it does not declare, and in its table for every
+        // kind.
         let research = "[[kinds.research.stages]]\nname = \"talk\"\n\
          prompt = \"prompts/talk.md\"\nconversation = true\n";
         for (given, _, field) in [
@@ -1900,12 +1905,13 @@ agents = [{ effort = 3 }]
 
     #[test]
     fn a_kind_that_lands_with_no_stages_beside_one_that_does_not_and_settings() {
-        // The kinds-profile spec's "Three tables over a scratch repository":
-        // weir's crate reads `stages = []` on a kind that lands as a kind with
-        // no stages, refuses it on one that does not, naming its stages, and
-        // reads a table that leaves `stages` out and holds `agents` alone as
+        // Three tables over a scratch repository: weir's crate reads
+        // `stages = []` on a kind that lands as a kind with no stages,
+        // refuses it on one that does not, naming its stages, and reads a
+        // table that leaves `stages` out and holds `agents` alone as
         // settings for a kind declared elsewhere, flume's own fix; a refusal
-        // refuses the declaration whole (18, 23, 57, 202; weir 51, 57; core.4).
+        // refuses the declaration whole
+        // (a-kind-declaration-is-checked-whole-and-refused-naming-the-field).
         let repository = Tree::new("no-stages");
         let declared = "[kinds.train]\nbranch = \"train\"\nlands = true\nstages = []\n\n\
                     [kinds.fix.agents]\nmodel = \"opus\"\n";
@@ -1951,10 +1957,9 @@ agents = [{ effort = 3 }]
 
     #[test]
     fn a_repositorys_agents_for_every_kind() {
-        // S102, 21, 32, 195, C.2: the repository's `[agents]`, beside
-        // `[profiles]` and no part of any kind, gives its settings for every
-        // kind, apart from its settings for one kind; a launch's declaration
-        // is not read for it.
+        // The repository's `[agents]`, beside `[profiles]` and no part of
+        // any kind, gives its settings for every kind, apart from its
+        // settings for one kind; a launch's declaration is not read for it.
         let repository = Tree::new("every-kind");
         let declaration = r#"[profiles]
 place = "git-worktree"
@@ -2007,10 +2012,10 @@ model = "sonnet"
 
     #[test]
     fn own_settings_for_every_stage_and_for_one() {
-        // 23, 157, 195, C.2: a kind's agents table, a stage's agents and a
-        // repository's table for a kind it does not declare each give
-        // `programs`, kept as JSON values, a stage's file read beside the
-        // declaration at the revision, not as the working tree holds it.
+        // A kind's agents table, a stage's agents and a repository's table
+        // for a kind it does not declare each give `programs`, kept as JSON
+        // values, a stage's file read beside the declaration at the
+        // revision, not as the working tree holds it.
         let repository = Tree::new("own-settings");
         repository.write(
             DECLARATION,
@@ -2068,11 +2073,11 @@ agents = [{ programs = { claude = { file = "claude-bump.json" } } }]
 
     #[test]
     fn a_session_in_an_agents_table_gives_no_setting() {
-        // 32, 158, C.2: a kind names nothing a host owns, a session among
-        // it: `session` in an agents table, for every stage and for one, in
-        // a repository's table for a kind it does not declare, in a kind's
-        // own and in a stage's agents, reads as no setting, and the settings
-        // beside it are read.
+        // A kind names nothing a host owns, a session among it: `session`
+        // in an agents table, for every stage and for one, in a
+        // repository's table for a kind it does not declare, in a kind's
+        // own and in a stage's agents, reads as no setting, and the
+        // settings beside it are read.
         let repository = Tree::new("declared-session");
         repository.write(
             DECLARATION,
@@ -2197,11 +2202,10 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn a_statechart_kind_is_read_through_weirs_crate() {
-        // The kinds-profile spec's "Persona read" and "A simple kind and a
-        // statechart kind side by side": weir's crate reads persona beside a
-        // simple kind, each in its format, its statechart's text the kind's
-        // table alone, and refuses a table holding both `stages` and
-        // `regions`, naming the field (84, 85, 175, 177; weir 95; core.4).
+        // weir's crate reads persona beside a simple kind, each in its
+        // format, its statechart's text the kind's table alone, and refuses
+        // a table holding both `stages` and `regions`, naming the field
+        // (flume-reads-and-runs-both-kind-formats-side-by-side).
         let repository = declaring_persona("persona");
         let KindsRead::Read { kinds, .. } = repository.read() else {
             panic!("persona did not read");
@@ -2317,11 +2321,11 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn a_kind_with_no_stages_names_its_landing_fix_and_its_bound() {
-        // The kinds-profile spec's "A landing fix and its bound": weir's
-        // crate reads a kind's `landing_fix` and `max_landing_fixes`, and
-        // the profile maps them onto the kind of its fixes, spelled as weir
-        // spells the identity, and its bound; a kind that gives neither
-        // names neither (23; weir 52; weir record 0005; core.4).
+        // weir's crate reads a kind's `landing_fix` and
+        // `max_landing_fixes`, and the profile maps them onto the kind of
+        // its fixes, spelled as weir spells the identity, and its bound; a
+        // kind that gives neither names neither
+        // (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats).
         let declared = format!(
             "{}\n[kinds.yard]\nbranch = \"yard\"\nlands = true\nstages = []\n",
             trained("landing_fix = \"repo/mend@1\"\nmax_landing_fixes = 2")
@@ -2343,10 +2347,9 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn a_landing_fix_weir_refuses_is_named_in_weirs_words() {
-        // The kinds-profile spec's "A landing fix weir refuses": a bare
-        // name, a name with no version, and either field on a kind with
-        // stages are answered as could not be read in weir's words, naming
-        // the field (57; weir record 0005).
+        // A bare name, a name with no version, and either field on a kind
+        // with stages are answered as could not be read in weir's words,
+        // naming the field.
         for named in ["mend", "repo/mend"] {
             let reason =
                 declaring_trained(&trained(&format!("landing_fix = \"{named}\""))).could_not_read();
@@ -2373,9 +2376,8 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn a_landing_fix_bound_past_what_flume_counts_is_refused() {
-        // The kinds-profile spec's "A bound past what flume counts": weir
-        // reads the count, and the profile refuses the declaration naming
-        // the field (4, 84).
+        // weir reads the count, and the profile refuses a bound past what
+        // flume counts, naming the field.
         let reason = declaring_trained(&trained(
             "landing_fix = \"repo/mend@1\"\nmax_landing_fixes = 4294967296",
         ))
@@ -2388,9 +2390,8 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn fix_and_max_fixes_are_sections_naming_no_landing_fix() {
-        // The kinds-profile spec's "The fields' old spellings": weir returns
-        // `fix` and `max_fixes` as sections, and flume reads no fix and no
-        // bound from them (23; weir record 0005; core.4).
+        // weir returns the fields' old spellings, `fix` and `max_fixes`, as
+        // sections, and flume reads no fix and no bound from them.
         assert_eq!(
             landing_fixes(&declaring_trained(&trained(
                 "fix = \"repo/mend@1\"\nmax_fixes = 2"
@@ -2403,10 +2404,10 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn a_mode_that_is_neither_refuses_the_read_naming_the_field() {
-        // 4, 169, C.2: a program's own value given bare, a list and a table
-        // naming no program each fail the read, naming the table's `mode`,
-        // in a repository's table for a kind it does not declare, in a
-        // stage's of a kind's own and in its agents table.
+        // A program's own value given bare, a list and a table naming no
+        // program each fail the read, naming the table's `mode`, in a
+        // repository's table for a kind it does not declare, in a stage's
+        // of a kind's own and in its agents table.
         let repository = Tree::new("declared-bad-mode");
         repository.write(
             DECLARATION,
@@ -2432,10 +2433,10 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn an_environment_in_any_declaration_refuses_the_read_naming_the_field() {
-        // C.2, 158: an agent's environment is its account's alone (144), so
-        // an `env` in a repository's agents table for a kind it does not
-        // declare, in a kind's own, or in a launch's declaration fails the
-        // read, naming the field.
+        // An agent's environment is its account's alone, so an `env` in a
+        // repository's agents table for a kind it does not declare, in a
+        // kind's own, or in a launch's declaration fails the read, naming
+        // the field (a-kind-names-nothing-a-host-owns).
         let repository = Tree::new("declared-env");
         repository.write(
             DECLARATION,
@@ -2471,8 +2472,8 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn a_prompt_the_revision_lacks_is_named() {
-        // 84, 157: a stage's prompt the declaration's revision lacks fails
-        // the read, naming the field and the prompt's path in the tree.
+        // A stage's prompt the declaration's revision lacks fails the read,
+        // naming the field and the prompt's path in the tree.
         let repository = Tree::new("no-prompt");
         repository.write(
             DECLARATION,
@@ -2503,7 +2504,7 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn a_binding_names_each_seams_profile_as_written() {
-        // C.2: `[profiles]` names each seam's profile as written, a profile
+        // `[profiles]` names each seam's profile as written, a profile
         // flume does not hold among them, which the core refuses at the
         // launch naming those there are; a declaration with no `[profiles]`
         // binds none; and flume's own repository binds git-worktree,
@@ -2532,9 +2533,9 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn a_settings_file_outside_the_repository_or_not_at_the_revision_fails_the_read() {
-        // 4, 157; core.34: a file by `..` past the repository's root, and
-        // one the revision does not hold though the working tree does, each
-        // fail the read naming the field and the file.
+        // A file by `..` past the repository's root, and one the revision
+        // does not hold though the working tree does, each fail the read
+        // naming the field and the file.
         let repository = Tree::new("own-file");
         repository.write(
             DECLARATION,
@@ -2557,11 +2558,10 @@ agents = [{ instructions = "keep it short" }]
 
     #[test]
     fn a_statechart_stages_prompt_the_revision_lacks_is_named() {
-        // The kinds-profile spec's "A prompt the revision lacks": a stage's
-        // `prompt` is read beside the declaration at the revision as a
-        // simple stage's is, and named by its path where it cannot be read;
-        // a key of `params` weir does not name is the template's, and
-        // ignored (20, 23, C.2).
+        // A stage's `prompt` is read beside the declaration at the revision
+        // as a simple stage's is, and named by its path where it cannot be
+        // read; a key of `params` weir does not name is the template's, and
+        // ignored.
         let repository = Tree::new("persona-no-prompt");
         repository.write(
             DECLARATION,

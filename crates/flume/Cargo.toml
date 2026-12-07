@@ -93,8 +93,8 @@ tools = []
 # layer (flume:live), run by hand with a test account's sign-in.
 live = ["tools"]
 
-# The stand-in for Claude Code the walkthroughs run as `claude` (design
-# 18), built only for the check-tools layer.
+# The stand-in for Claude Code that the walkthroughs run as `claude`. It is
+# built only for the check-tools layer.
 [[bin]]
 name = "flume-stand-in"
 path = "tests/profiles/stand-in/claude.rs"

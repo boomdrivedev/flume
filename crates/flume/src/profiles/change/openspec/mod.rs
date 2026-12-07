@@ -1,12 +1,12 @@
-//! The change profile (C.3; design 8): a change read at a revision.
+//! The change profile: a change read at a revision.
 //! Whether a standing change's planning is complete is OpenSpec's own
 //! reading of it, whatever its schema, through the pinned `openspec
 //! status --change <name> --json`, run in a checkout of the revision's
 //! `openspec/` made for the read and removed after it; whether it
 //! exists, its tasks and whether it is archived are read from its files
 //! with git alone. Reading writes nothing to the place or the repository
-//! (59, 86, 87). A change lies at `openspec/changes/<name>` in the place
-//! (127).
+//! (the-change-seam-reads-a-change-at-a-revision-and-writes-nothing). A
+//! change lies at `openspec/changes/<name>` in the place.
 
 use crate::git::Git;
 use flume_seams::{Change, ChangeFacts, ChangeRead, Revision, Task, TaskGroup};
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// The profile's name in a repository's binding, `change` (105).
+/// The profile's name in a repository's binding, `change`.
 pub const NAME: &str = "openspec";
 
 const CHANGES: &str = "openspec/changes";
@@ -53,10 +53,10 @@ fn read(repository: &str, revision: &Revision, name: &str) -> Result<ChangeFacts
     };
     // A standing change's planning complete is OpenSpec's own reading,
     // whatever its schema, and not planned where OpenSpec reads no such
-    // change (59, C.3). An archived change that no longer stands was
-    // planned before it was archived, and OpenSpec reads only a change
-    // that stands; a change neither standing nor archived is not planned,
-    // with no `openspec` run.
+    // change (a-changes-planning-is-complete-as-openspec-reads-it). An
+    // archived change that no longer stands was planned before it was
+    // archived, and OpenSpec reads only a change that stands; a change
+    // neither standing nor archived is not planned, with no `openspec` run.
     let planning_complete = if exists {
         status(&git, revision, name)?.unwrap_or(false)
     } else {
@@ -94,7 +94,7 @@ fn archived(git: &Git, revision: &Revision, name: &str) -> Result<Option<String>
 /// The `- [ ]` and `- [x]` lines of a tasks file, in order, each in
 /// its task group: a `## <n>. <title>` heading starts a group holding the
 /// tasks under it, the tasks above every heading are a group with no
-/// number or title, and any other heading starts no group (86, C.3).
+/// number or title, and any other heading starts no group.
 pub fn tasks(text: &str) -> (Vec<Task>, Vec<TaskGroup>) {
     let mut tasks = vec![];
     let mut groups = vec![];
@@ -212,7 +212,7 @@ impl Checkout {
 
 /// Whether OpenSpec reads the change's planning complete at the
 /// revision, through the pinned `openspec status`; `None` where it reads
-/// no such change (59).
+/// no such change.
 pub fn status(git: &Git, revision: &Revision, name: &str) -> Result<Option<bool>, String> {
     let checkout = Checkout::of(git, revision)?;
     let output = Command::new("openspec")

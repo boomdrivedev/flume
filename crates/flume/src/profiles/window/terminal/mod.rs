@@ -1,4 +1,4 @@
-//! The window profile through Terminal.app (C.8; design 11), checked
+//! The window profile through Terminal.app, checked
 //! against Terminal 2.15 on macOS 27. `osascript` runs a script, each line
 //! an `-e` of its own, telling Terminal to `do script` its first argument,
 //! the command's line, in a new window, and to show its second, the
@@ -7,7 +7,7 @@
 //! so it takes the place of Terminal's shell, `/usr/bin/env` giving it the
 //! variables it needs. `osascript` is waited on within the bound, its exit
 //! 0 opened and any other refused in its words. Terminal.app runs on
-//! macOS alone, and elsewhere every show is refused (188, 189; core.13).
+//! macOS alone, and elsewhere every show is refused.
 
 use crate::host::process::{run_bounded, Bounded};
 use crate::host::System;
@@ -16,11 +16,10 @@ use flume_seams::{ViewCommand, Window, WindowShown};
 use std::process::Command;
 use std::time::Duration;
 
-/// The profile's name in the host's configuration, `terminal_app` (105,
-/// 188).
+/// The profile's name in the host's configuration, `terminal_app`.
 pub const NAME: &str = "terminal";
 
-/// How long `osascript` is waited on (189).
+/// How long `osascript` is waited on.
 pub const BOUND: Duration = Duration::from_secs(10);
 
 /// The script `osascript` runs, one line to each `-e`, its first argument
@@ -83,7 +82,7 @@ impl TerminalApp {
 /// The line Terminal's window runs for `command`: `exec`, then
 /// `/usr/bin/env` and each variable it needs where it needs any, then its
 /// program and arguments, each word quoted for a POSIX shell where it
-/// holds anything a shell reads (188).
+/// holds anything a shell reads.
 pub fn line(command: &ViewCommand) -> String {
     let mut words = vec!["exec".to_string()];
     if !command.environment.is_empty() {

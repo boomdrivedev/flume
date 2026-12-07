@@ -1,5 +1,5 @@
 //! The credentials Claude Code 2.1.322 keeps from every process it
-//! starts (161): its hooks run in the environment its child-environment
+//! starts: its hooks run in the environment its child-environment
 //! builder gives, which drops each of its own list of credential
 //! variables wherever one of them is set, and the memory service's token
 //! with its address, whatever else the environment holds. A start's

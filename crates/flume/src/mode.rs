@@ -1,8 +1,9 @@
 //! An agents table's `mode`, read alike from a declaration of kinds and
-//! from the host's configuration, each TOML (162, 169, C.2, C.7; design
-//! 2): a word, one of flume's four, or a table of programs whose entries
-//! are strings, each kept as written, since only the agent's profile can
-//! say whether a value of its program's own is one it names (169).
+//! from the host's configuration, each TOML: a word, one of flume's four,
+//! or a table of programs whose entries are strings, each kept as
+//! written, since only the agent's profile can say whether a value of its
+//! program's own is one it names
+//! (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 
 use flume_seams::ModeSetting;
 use std::collections::BTreeMap;

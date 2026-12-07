@@ -1,15 +1,17 @@
-//! git, as the profiles read a repository (section 9): a repository named
-//! by its directory, which is either a repository git finds there or the
+//! git, as the profiles read a repository: a repository named by its
+//! directory, which is either a repository git finds there or the
 //! directory holding a bare repository and its worktrees
-//! (`project/project.git`, `project/main`; design 9). git is no tool a
-//! profile chooses, so this module names none (core.1). Every call asks
-//! nothing of a person: git never prompts.
+//! (`project/project.git`, `project/main`). Every repository is a git
+//! repository, so git is no tool that a profile chooses, and naming it
+//! here names no tool (code-outside-a-profile-names-no-tool). Every call
+//! asks nothing of a person: git never prompts.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// The remote a repository's default branch, and a base no merge queue
-/// lands, are read from where it has one (9, 20, C.1).
+/// lands, are read from where it has one
+/// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
 pub const REMOTE: &str = "origin";
 
 /// A repository git is run in.
@@ -195,8 +197,8 @@ impl Git {
 
     /// `branch` fetched from `remote` to its tracking ref, `git fetch
     /// <remote> +refs/heads/<branch>:refs/remotes/<remote>/<branch>`, the
-    /// one fetch of a branch every reader of a remote makes (9, 20, C.1,
-    /// C.2, C.6): the tracking ref, or why the fetch failed.
+    /// one fetch of a branch every reader of a remote makes: the tracking
+    /// ref, or why the fetch failed.
     pub fn fetch_branch(&self, remote: &str, branch: &str) -> Result<String, String> {
         let tracking = format!("refs/remotes/{remote}/{branch}");
         self.bytes(&[
@@ -239,13 +241,12 @@ impl Git {
             .collect())
     }
 
-    /// The repository's default branch (20, C.2): where it has the
-    /// remote, the remote's, the branch `refs/remotes/origin/HEAD` names,
-    /// set from the remote's own `HEAD` where the repository lacks it or
-    /// it names no commit; where it has none, the branch its own `HEAD`
-    /// names. A branch that names no commit is never the default, so a
-    /// bare repository's `HEAD` left on a branch never made decides
-    /// nothing.
+    /// The repository's default branch: where it has the remote, the
+    /// remote's, the branch `refs/remotes/origin/HEAD` names, set from the
+    /// remote's own `HEAD` where the repository lacks it or it names no
+    /// commit; where it has none, the branch its own `HEAD` names. A
+    /// branch that names no commit is never the default, so a bare
+    /// repository's `HEAD` left on a branch never made decides nothing.
     pub fn default_branch(&self) -> Result<String, String> {
         if !self.remotes()?.iter().any(|remote| remote == REMOTE) {
             let branch = self

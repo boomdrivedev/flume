@@ -1,141 +1,145 @@
-//! The terminal profile over herdr (C.5; design 12; records 0016, 0018),
-//! every command, state name, error code and field it reads checked
-//! against the herdr the tree pins, 0.9.5 (core.29).
+//! The terminal profile over herdr, every command, state name, error code
+//! and field it reads checked against the herdr the tree pins, 0.9.5.
 //!
-//! open makes a pane in the place with the agent's environment set on
-//! it, the host user's login environment under it, and a shell of the
-//! start's own that sets the pane's `PATH` itself, whatever shell herdr
-//! runs it under, and reads no startup file, so nothing the host's shell
-//! files do reorders that `PATH`: a split beside the pane the settings name, by its label or id on
-//! flume's server or as `herdr:<pane>@<socket>`; otherwise, in the herdr
-//! session the core names, or flume's own where it names the terminal's
-//! own, the session's server found by `herdr session list` and started
-//! headless where none runs, a name the pinned herdr refuses refusing the
-//! open in herdr's words, the place's tab `<kind>--<name>` in that
-//! session's workspace of the place's repository and base, labelled
+//! open makes a pane in the place with the agent's environment set on it,
+//! the host user's login environment under it, and a shell of the start's
+//! own that sets the pane's `PATH` itself, whatever shell herdr runs it
+//! under, and reads no startup file, so nothing the host's shell files do
+//! reorders that `PATH`: a split beside the pane the settings name, by its
+//! label or id on flume's server or as `herdr:<pane>@<socket>`; otherwise,
+//! in the herdr session the core names, or flume's own where it names the
+//! terminal's own, the session's server found by `herdr session list` and
+//! started headless where none runs, a name the pinned herdr refuses
+//! refusing the open in herdr's words, the place's tab `<kind>--<name>` in
+//! that session's workspace of the place's repository and base, labelled
 //! `<repository> <base>`, each made when first needed and recorded by id
-//! and server, a record written before records were kept by server read
-//! as the record of the server it names (107, 138; record 0031). The pane's
-//! `PATH` is led by a folder of the start's own linking the program's
-//! kind to the program the settings name, since herdr's agent start
-//! types the kind's name into the pane's shell; once the pane's screen
-//! shows the shell's first output, its prompt, agent start runs it with
-//! the command's arguments whole, under the agent's herdr name, and
-//! nothing is typed (94, 107). Until the shell's line editor takes the
-//! pane's terminal, herdr refuses a line past the terminal's canonical
-//! limit, `agent_start_input_failed`: that is the shell not yet at its
-//! prompt, and agent start is asked again within the start's bound, a
-//! start still so answered at the bound not come up with the screen,
-//! never refused. Whatever agent start answers, the
-//! folder-trust question is read off the pane's screen and answered yes
-//! with the keys the command names, the focus moved to the yes choice and
-//! confirmed only there, read again until it is gone; a start held at
-//! any other question is held with the screen, and one herdr never sees
-//! ready, with no trust question on its screen, is not come up with the
-//! screen (34, 35). The
-//! program in the pane's foreground must be the one the settings name,
-//! or the start is closed and refused naming what ran (32). A pane is
-//! held by its id and its server's socket, and found again by the
-//! agent's herdr name where its id no longer answers, its new id
-//! recorded before anything is sent (30, 98).
+//! and server, a record written before records were kept by server read as
+//! the record of the server it names
+//! (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
+//! The pane's `PATH` is led by a folder of the start's own linking the
+//! program's kind to the program the settings name, since herdr's agent
+//! start types the kind's name into the pane's shell; once the pane's
+//! screen shows the shell's first output, its prompt, agent start runs it
+//! with the command's arguments whole, under the agent's herdr name, and
+//! nothing is typed. Until the shell's line editor takes the pane's
+//! terminal, herdr refuses a line past the terminal's canonical limit,
+//! `agent_start_input_failed`: that is the shell not yet at its prompt, and
+//! agent start is asked again within the start's bound, a start still so
+//! answered at the bound not come up with the screen, never refused.
+//! Whatever agent start answers, the folder-trust question is read off the
+//! pane's screen and answered yes with the keys the command names, the
+//! focus moved to the yes choice and confirmed only there, read again until
+//! it is gone; a start held at any other question is held with the screen,
+//! and one herdr never sees ready, with no trust question on its screen, is
+//! not come up with the screen
+//! (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place). The
+//! program in the pane's foreground must be the one the settings name, or
+//! the start is closed and refused naming what ran
+//! (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
+//! A pane is held by its id and its server's socket, and found again by the
+//! agent's herdr name where its id no longer answers, its new id recorded
+//! before anything is sent
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 //!
-//! run makes a command stage's run's pane as open makes an agent's, in
-//! the place, with the run's environment and the pane shell that sets
-//! flume's `PATH`, and once the pane's screen shows the shell's prompt
-//! runs the run's line there by `herdr pane run`, its program and its
-//! script each single-quoted whole, so the shell reads none of a word.
-//! It never calls `agent start` and checks no kind; the pane is recorded
-//! under the run's identity as an agent's is, so state, screen, close and
-//! tidy reach it alike. A run reads stopped once its pane is gone or its
-//! shell is foreground again, and working while anything else is (223).
+//! run makes a command stage's run's pane as open makes an agent's, in the
+//! place, with the run's environment and the pane shell that sets flume's
+//! `PATH`, and once the pane's screen shows the shell's prompt runs the
+//! run's line there by `herdr pane run`, its program and its script each
+//! single-quoted whole, so the shell reads none of a word. It never calls
+//! `agent start` and checks no kind; the pane is recorded under the run's
+//! identity as an agent's is, so state, screen, close and tidy reach it
+//! alike. A run reads stopped once its pane is gone or its shell is
+//! foreground again, and working while anything else is
+//! (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 //!
 //! send clears what the agent holds typed with one ctrl+c, then hands the
-//! text to herdr's agent prompt (95). state reads herdr's working as
-//! working, idle and done as waiting, blocked as asking, which the core
-//! takes as asking only with the agent's mark (90), and herdr's unknown
-//! as unknown; stopped only when the pane is gone, herdr lists it with a
-//! `restore_error`, or herdr lists no agent in it and its foreground is
-//! the shell (96). screen is the pane's visible lines (136); close ends
-//! the pane and reads that it is gone (97). tidy closes a gone place's
-//! tab in every session it made one in, and its base's workspace in each
-//! once no tab of a live place and no pane flume did not open is in it,
-//! keeping and naming either where a pane flume did not open stands
-//! (137, 138). show titles the agent's pane with its stage and state,
-//! gives it the short form of its place's line as the token `flume`, the
-//! row herdr's sidebar shows, and gives each of the base's workspaces, in
-//! every session, its count as the token `flume` (139); it says where it
-//! shows them, the place's tab and its base's workspace on its live
-//! agent's server, its agent's pane, and each of the base's workspaces,
-//! each as `herdr:<id>@<socket>` from its records, for status (C.5).
-//! attach gives a window `<herdr> session attach <name>`, the session's
-//! server found or started headless first, `<herdr>` the full path of the
-//! herdr the profile's calls run, and `XDG_CONFIG_HOME` where they run
-//! under one; it refuses the app's view, herdr 0.9.5 having no app of its
-//! own, and its own part on a server held by its socket alone, since
-//! herdr attaches a client by a session's name (107, 187). runs reads one
-//! `herdr session list --json`, bounded at a second, and finds the part
-//! by its name, the own session `flume`, or an own server held by its
-//! socket alone by the session listed at that socket, and starts no
-//! server, where attach starts one (201). The profile settles nothing,
+//! text to herdr's agent prompt. state reads herdr's working as working,
+//! idle and done as waiting, blocked as asking, which the core takes as
+//! asking only with the agent's mark, and herdr's unknown as unknown;
+//! stopped only when the pane is gone, herdr lists it with a
+//! `restore_error`, or herdr lists no agent in it and its foreground is the
+//! shell. screen is the pane's visible lines; close ends the pane and reads
+//! that it is gone. tidy closes a gone place's tab in every session it made
+//! one in, and its base's workspace in each once no tab of a live place and
+//! no pane flume did not open is in it, keeping and naming either where a
+//! pane flume did not open stands
+//! (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
+//! show titles the agent's pane with its stage and state, gives it the
+//! short form of its place's line as the token `flume`, the row herdr's
+//! sidebar shows, and gives each of the base's workspaces, in every
+//! session, its count as the token `flume`; it says where it shows them,
+//! the place's tab and its base's workspace on its live agent's server, its
+//! agent's pane, and each of the base's workspaces, each as
+//! `herdr:<id>@<socket>` from its records, for status. attach gives a
+//! window `<herdr> session attach <name>`, the session's server found or
+//! started headless first, `<herdr>` the full path of the herdr the
+//! profile's calls run, and `XDG_CONFIG_HOME` where they run under one; it
+//! refuses the app's view, herdr 0.9.5 having no app of its own, and its
+//! own part on a server held by its socket alone, since herdr attaches a
+//! client by a session's name
+//! (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
+//! runs reads one `herdr session list --json`, bounded at a second, and
+//! finds the part by its name, the own session `flume`, or an own server
+//! held by its socket alone by the session listed at that socket, and
+//! starts no server, where attach starts one. The profile settles nothing,
 //! keeps no watch and decides nothing of whether flume runs attended
-//! (119, 122, 208). flume's herdr plugin keeps no watch and no process
-//! of its own: at herdr's startup of a server it writes what herdr's
-//! configuration lacks for it into that server's `setup.json`, with the
-//! server's socket, and exits. setup is those words of each server whose
-//! socket is still present, in order and once each, read from the files
-//! alone, reading no lease and calling no herdr command (122, C.5;
-//! core.29). The session a
-//! command runs in is `herdr:<pane>@<socket>`, its pane on its server
-//! (7).
+//! (no-terminal-settles-a-place). flume's herdr plugin keeps no watch and
+//! no process of its own: at herdr's startup of a server it writes what
+//! herdr's configuration lacks for it into that server's `setup.json`, with
+//! the server's socket, and exits. setup is those words of each server
+//! whose socket is still present, in order and once each, read from the
+//! files alone, reading no lease and calling no herdr command. The session
+//! a command runs in is `herdr:<pane>@<socket>`, its pane on its server.
 //!
-//! A recipient's session is reached by its name (43, 132; records 0016,
-//! 0018): `herdr:<pane>@<socket>` by that pane on that server, its id
-//! alone, since a plain recipient's pane carries no name of flume's; and
-//! a name an open gave an agent, a role run's address, by the pane its
-//! live start holds, found again by that start's herdr name where the id
-//! no longer answers, its new id recorded before anything is sent. A
-//! notice goes by herdr's agent prompt into a session working or
-//! waiting, the held input cleared first in one that waits, and is
-//! refused, nothing typed, for a session asking or unread; a working
-//! session is not interrupted to clear it, its program queuing the
-//! notice as its next turn.
+//! A recipient's session is reached by its name
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares):
+//! `herdr:<pane>@<socket>` by that pane on that server, its id alone, since
+//! a plain recipient's pane carries no name of flume's; and a name an open
+//! gave an agent, a role run's address, by the pane its live start holds,
+//! found again by that start's herdr name where the id no longer answers,
+//! its new id recorded before anything is sent. A notice goes by herdr's
+//! agent prompt into a session working or waiting, the held input cleared
+//! first in one that waits, and is refused, nothing typed, for a session
+//! asking or unread; a working session is not interrupted to clear it, its
+//! program queuing the notice as its next turn.
 //!
-//! A standing agent is found by its name in its session at each ask
-//! (132, C.5's standing row): agents_in reads one `herdr session list
-//! --json` and finds the part's socket by its `name` listed `running`,
-//! the own session `flume`, or an own server held by its socket alone at
-//! that socket; a part not listed running holds no agent, and no server
-//! is started. Then `agent list` on that socket gives each agent herdr
-//! lists with a string `name`, by its `pane_id` and `agent_status`, the
-//! status read as state reads it, at `herdr:<pane_id>@<socket>`, which
-//! send_to and session_state then reach by the pane's id. An agent herdr
-//! lists with no name is not given, and two of one name, which herdr
-//! never lists on one server, would both be. A listing or a list refused
-//! or unanswered is not read, in herdr's words; nothing is kept.
+//! A standing agent is found by its name in its session at each ask:
+//! agents_in reads one `herdr session list --json` and finds the part's
+//! socket by its `name` listed `running`, the own session `flume`, or an
+//! own server held by its socket alone at that socket; a part not listed
+//! running holds no agent, and no server is started. Then `agent list` on
+//! that socket gives each agent herdr lists with a string `name`, by its
+//! `pane_id` and `agent_status`, the status read as state reads it, at
+//! `herdr:<pane_id>@<socket>`, which send_to and session_state then reach
+//! by the pane's id. An agent herdr lists with no name is not given, and
+//! two of one name, which herdr never lists on one server, would both be. A
+//! listing or a list refused or unanswered is not read, in herdr's words;
+//! nothing is kept.
 //!
 //! relay finds the agent's pane as every operation does, refused where
 //! herdr holds none of the agent or answers unknown, in herdr's words; its
 //! handle states 250 milliseconds, reads what a person's view of the pane
 //! shows by `pane read <pane> --source visible --format ansi`, and types a
-//! person's input as typed, text by `pane send-text <pane> <text>` and
-//! keys by `pane send-keys <pane> <key>…`, each key herdr 0.9.5 types
-//! spelled as flume spells it, clearing nothing and reading no receipt;
-//! herdr 0.9.5 names no `delete`, `insert`, `home`, `end`, `pageup` or
-//! `pagedown`, so each of those, bare or led, is refused, named as a key
-//! herdr 0.9.5 cannot type, nothing sent for it, and the keys around it
-//! are typed, one call for each run of them. A
-//! call herdr answers `pane_not_found` finds the pane again by the agent's
-//! herdr name and reads or types there, herdr refusing before it writes a
-//! byte; a pane not found again, or `server_not_running`, reads gone. Each
-//! relay call is bounded at one second, a read past it unread and an input
-//! past it refused, naming the bound; the relay makes, keeps and closes
-//! nothing in herdr, and no words of its repeat what was typed (107, 221,
-//! 222, C.5's relay row).
+//! person's input as typed, text by `pane send-text <pane> <text>` and keys
+//! by `pane send-keys <pane> <key>…`, each key herdr 0.9.5 types spelled as
+//! flume spells it, clearing nothing and reading no receipt; herdr 0.9.5
+//! names no `delete`, `insert`, `home`, `end`, `pageup` or `pagedown`, so
+//! each of those, bare or led, is refused, named as a key herdr 0.9.5
+//! cannot type, nothing sent for it, and the keys around it are typed, one
+//! call for each run of them. A call herdr answers `pane_not_found` finds
+//! the pane again by the agent's herdr name and reads or types there, herdr
+//! refusing before it writes a byte; a pane not found again, or
+//! `server_not_running`, reads gone. Each relay call is bounded at one
+//! second, a read past it unread and an input past it refused, naming the
+//! bound; the relay makes, keeps and closes nothing in herdr, and no words
+//! of its repeat what was typed
+//! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 //!
 //! Every herdr call runs under a bound, ten seconds where the call states
 //! none, and one that does not answer within it is unknown or a refusal
-//! naming the bound; each runs with the caller's `HERDR_*` stripped and
-//! the recorded server's socket passed (98, core.29).
+//! naming the bound; each runs with the caller's `HERDR_*` stripped and the
+//! recorded server's socket passed
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 
 use super::common::{
     asks, base_label, digest, focused, quoted, read_json, runs_program, write_json, Running,
@@ -156,30 +160,27 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-/// The profile's name in the host's configuration, `[host] terminal`
-/// (105).
+/// The profile's name in the host's configuration, `[host] terminal`.
 pub const NAME: &str = "herdr";
 
-/// The bound on a herdr call that states none (98).
+/// The bound on a herdr call that states none.
 pub const BOUND: Duration = Duration::from_secs(10);
 
 /// The bound on runs' one session listing, which herdr answers in
-/// milliseconds (201, C.5).
+/// milliseconds.
 pub const RUNS_BOUND: Duration = Duration::from_secs(1);
 
 /// The bound within which a relay gives a change of what the pane shows
-/// again, the least time between two of its reads (222, C.5's relay
-/// row).
+/// again, the least time between two of its reads.
 pub const RELAY_EVERY: Duration = Duration::from_millis(250);
 
 /// The bound on each call of a relay, which herdr answers in
-/// milliseconds: a read that waits holds the person's screen (98, 222;
-/// core.29).
+/// milliseconds: a read that waits holds the person's screen.
 pub const RELAY_BOUND: Duration = Duration::from_secs(1);
 
 /// How long a start waits for the pane's shell to come to its prompt and
 /// the program to be ready: room for a shell and SessionStart hooks slow
-/// under load (record 0018).
+/// under load.
 pub const START_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// herdr's shortest bound on an agent start: its settle delay, three
@@ -268,7 +269,7 @@ pub const SESSION: &str = "flume";
 
 /// The variable the pinned herdr, 0.9.5, reads its named sessions' home
 /// from, `$XDG_CONFIG_HOME/herdr/sessions/<name>`, `~/.config` where it is
-/// unset; a test's profile sets it to a scratch home (core.29).
+/// unset; a test's profile sets it to a scratch home.
 pub const SESSION_HOME: &str = "XDG_CONFIG_HOME";
 
 /// How often a reading of herdr is taken again while a server starts.
@@ -293,7 +294,7 @@ pub struct Pane {
 }
 
 impl Pane {
-    /// The pane as flume names a session, `herdr:<pane>@<socket>` (7).
+    /// The pane as flume names a session, `herdr:<pane>@<socket>`.
     pub fn session(&self) -> String {
         format!("herdr:{}@{}", self.id, self.socket.display())
     }
@@ -341,7 +342,7 @@ pub trait Runs: Send + Sync + std::fmt::Debug {
 
 /// herdr run as a process of its program, every `HERDR_*` of the
 /// caller's stripped and the socket passed where one is named, ended once
-/// its bound has passed (core.29).
+/// its bound has passed.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Process;
 
@@ -374,7 +375,7 @@ struct Record {
 
 impl Record {
     /// The workspace or tab as flume names it to a plugin,
-    /// `herdr:<id>@<socket>` (C.5).
+    /// `herdr:<id>@<socket>`.
     fn named(&self) -> String {
         format!("herdr:{}@{}", self.id, self.socket.display())
     }
@@ -393,11 +394,10 @@ struct Kept {
     name: String,
     place: Option<String>,
     /// The folder-trust question the open was given, which a settle
-    /// answers where the program asks it after the open (34).
+    /// answers where the program asks it after the open.
     trust: Option<FolderTrust>,
     /// Whether the pane runs a command stage's run, which herdr lists as
-    /// no agent: it reads working while its shell is not foreground
-    /// (223).
+    /// no agent: it reads working while its shell is not foreground.
     ran: bool,
 }
 
@@ -453,7 +453,7 @@ impl Herdr {
     /// user's: every herdr call, and every session's server the profile
     /// starts, run with `home` as [`SESSION_HOME`], which the pinned herdr
     /// reads its sessions from; for tests, which reach no session of the
-    /// host's (core.29).
+    /// host's.
     pub fn with_session_home(mut self, home: impl Into<PathBuf>) -> Herdr {
         self.session_home = Some(home.into());
         self
@@ -469,7 +469,7 @@ impl Herdr {
 
     /// The state directory of each herdr server whose startup of flume's
     /// herdr plugin wrote its `setup.json` naming a socket still present,
-    /// in the order of their names, with what it holds (122, C.5).
+    /// in the order of their names, with what it holds.
     fn running_servers(&self) -> Vec<(PathBuf, Value)> {
         let Some(plugin) = &self.plugin else {
             return vec![];
@@ -502,7 +502,7 @@ impl Herdr {
         }
     }
 
-    /// The host user's login environment, read once (29).
+    /// The host user's login environment, read once.
     fn login(&self) -> &BTreeMap<String, String> {
         self.login.get_or_init(crate::host::login_environment)
     }
@@ -818,7 +818,7 @@ impl Herdr {
     /// The agent's pane: by its recorded id while herdr lists it there,
     /// else found again by the agent's herdr name, taken only once herdr
     /// lists the pane under that name, its new id recorded before
-    /// anything is sent (30, 98; record 0018).
+    /// anything is sent.
     fn found(&self, identity: &Identity) -> Found {
         let Some(mut kept) = self.kept(identity) else {
             return Found::Gone;
@@ -875,8 +875,7 @@ impl Herdr {
 
     /// The pane a session name reaches: `herdr:<pane>@<socket>` by its id
     /// alone while herdr lists it there, and a name an open gave an agent
-    /// by the pane its live start holds, found again by its herdr name
-    /// (43, 132; record 0018).
+    /// by the pane its live start holds, found again by its herdr name.
     fn reach(&self, session: &str) -> Found {
         if let Some(pane) = Pane::named(session) {
             return match self.ask(&pane.socket, &["pane", "get", &pane.id]) {
@@ -905,7 +904,7 @@ impl Herdr {
 
     /// The state of a command stage's run in `pane`: stopped once the
     /// pane is gone or its shell is foreground again, working while
-    /// anything else is, and unknown where herdr does not say (96, 223).
+    /// anything else is, and unknown where herdr does not say.
     fn run_state(&self, pane: &Pane) -> AgentState {
         let processes = match self.ask(&pane.socket, &["pane", "process-info", "--pane", &pane.id])
         {
@@ -929,7 +928,7 @@ impl Herdr {
         }
     }
 
-    /// The state of the agent in `pane`, as herdr reads it (96).
+    /// The state of the agent in `pane`, as herdr reads it.
     fn pane_state(&self, pane: &Pane) -> AgentState {
         let info = match self.ask(&pane.socket, &["pane", "get", &pane.id]) {
             Call::Answered(info) => info,
@@ -970,7 +969,7 @@ impl Herdr {
     /// The herdr the profile's calls run, by its full path: its program
     /// where that is absolute, else the first executable of its name on
     /// the `PATH` this command runs under, as a call finds it; none where
-    /// there is none (187).
+    /// there is none.
     fn program_found(&self) -> Option<PathBuf> {
         if self.program.is_absolute() {
             return Some(self.program.clone());
@@ -995,8 +994,7 @@ impl Herdr {
     }
 
     /// The socket of `server`: a session's, as `herdr session list`
-    /// lists it running, its server started headless where none runs
-    /// (107, C.5).
+    /// lists it running, its server started headless where none runs.
     fn socket_of(&self, server: &Server) -> Result<PathBuf, String> {
         match server {
             Server::Socket(socket) => Ok(socket.clone()),
@@ -1030,7 +1028,7 @@ impl Herdr {
     /// command, and gives its socket once it answers; a server that ends
     /// before herdr lists it running refuses in herdr's words, as a name
     /// the pinned herdr refuses does, its errors kept under the records'
-    /// `servers` (core.29).
+    /// `servers`.
     fn start_session(&self, name: &str) -> Result<PathBuf, String> {
         let errors = self
             .records
@@ -1128,7 +1126,8 @@ impl Herdr {
     /// led by `start`'s `bin`, linking the kind to the program, and
     /// `SHELL` the start's `shell`, which herdr runs as the pane's shell,
     /// which sets that `PATH` itself, whatever shell herdr runs it under,
-    /// and reads no startup file, so nothing reorders it (29, 32, C.5).
+    /// and reads no startup file, so nothing reorders it
+    /// (the-pane-shell-sets-flumes-path-itself-whatever-shell-runs-it).
     fn made(
         &self,
         place: &PlaceRef,
@@ -1170,7 +1169,8 @@ impl Herdr {
     /// environment: a split beside the pane named, or, on the server of
     /// the session `at` names or of flume's own, in the place's tab of the
     /// workspace of its repository and base, each made and recorded with
-    /// its server when first needed (94, 107; records 0018, 0031).
+    /// its server when first needed
+    /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
     fn new_pane(
         &self,
         place: &PlaceRef,
@@ -1299,7 +1299,7 @@ impl Herdr {
     /// for its screen to show the shell's first output, which, the shell
     /// reading no startup file, is its prompt or what the shell says as
     /// it starts; herdr's answer, `timeout` where the screen shows
-    /// nothing by then (record 0018).
+    /// nothing by then.
     fn prompt(&self, pane: &Pane, deadline: Instant) -> Call {
         let wait = deadline.saturating_duration_since(Instant::now());
         let timeout = wait.as_millis().to_string();
@@ -1359,7 +1359,8 @@ impl Herdr {
     /// question is gone. Nothing is ever confirmed on another choice, so
     /// "No, exit" is never answered. Where the question is not on the
     /// screen once it holds still, or by [`TRUST_SETTLE`] where herdr said
-    /// the program is `blocked`, it was not asked (34; record 0018).
+    /// the program is `blocked`, it was not asked
+    /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     fn trust(&self, pane: &Pane, trust: &FolderTrust, blocked: bool) -> Trusted {
         let deadline = Instant::now() + TRUST_WAIT;
         let mut screen = self.settled(pane, trust, blocked);
@@ -1420,10 +1421,11 @@ impl Herdr {
 
     /// Whether the program in the pane's foreground is `program`, by its
     /// path or, for a program a script starts, the script's path among its
-    /// arguments; or what ran in its place (32; record 0018). While herdr
-    /// shows nothing in the foreground, as when a loaded host's shell has
-    /// not yet run the line herdr answered for, the pane is read again
-    /// until `deadline`, the start's own bound.
+    /// arguments; or what ran in its place
+    /// (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
+    /// While herdr shows nothing in the foreground, as when a loaded host's
+    /// shell has not yet run the line herdr answered for, the pane is read
+    /// again until `deadline`, the start's own bound.
     fn runs(&self, pane: &Pane, program: &Path, deadline: Instant) -> Result<(), String> {
         loop {
             match self.runs_now(pane, program) {
@@ -1524,7 +1526,8 @@ impl Herdr {
     /// The base's workspace `record` names closed once it holds no tab of
     /// a live place and no pane flume did not open: what was closed, none
     /// where it stands for a live place or is gone, or what was kept and
-    /// what holds it (137, 138).
+    /// what holds it
+    /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     fn tidy_workspace(
         &self,
         place: &PlaceRef,
@@ -1617,7 +1620,7 @@ pub fn caller() -> Option<Pane> {
 }
 
 /// The pane `HERDR_PANE_ID` names on the server `HERDR_SOCKET_PATH`, both
-/// set; none otherwise (7, C.5).
+/// set; none otherwise.
 fn caller_of(id: Option<&str>, socket: Option<&str>) -> Option<Pane> {
     let (id, socket) = (id?, socket?);
     (!id.is_empty() && !socket.is_empty()).then(|| Pane {
@@ -1628,7 +1631,7 @@ fn caller_of(id: Option<&str>, socket: Option<&str>) -> Option<Pane> {
 
 /// The state directory herdr gives flume's herdr plugin, beside flume's
 /// own state directory `flume_state`: `$XDG_STATE_HOME/herdr/plugins/
-/// agentplot.flume` where flume's is `$XDG_STATE_HOME/flume` (design 10).
+/// agentplot.flume` where flume's is `$XDG_STATE_HOME/flume`.
 pub fn plugin_state(flume_state: &Path) -> Option<PathBuf> {
     flume_state
         .parent()
@@ -1642,7 +1645,8 @@ pub const PLUGIN: &str = "agentplot.flume";
 /// characters herdr's rule `[a-z][a-z0-9_-]{0,31}` allows, its start's
 /// number followed by `r<resume>` for a resume, ending in a digest of the
 /// whole identity, its resume among it, so it is unique on the server and
-/// a resume's differs from its start's (213, C.5; record 0018; core.10).
+/// a resume's differs from its start's
+/// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
 pub fn herdr_name(identity: &Identity) -> String {
     let words: String = format!(
         "f-{}-{}-{}",
@@ -1665,8 +1669,7 @@ pub fn herdr_name(identity: &Identity) -> String {
 }
 
 /// The start's number in an agent's name, `<start>` for a start and
-/// `<start>r<resume>` for a resume of it, within the names' characters
-/// (213).
+/// `<start>r<resume>` for a resume of it, within the names' characters.
 fn start_word(identity: &Identity) -> String {
     match identity.resume {
         0 => identity.start.to_string(),
@@ -1676,7 +1679,7 @@ fn start_word(identity: &Identity) -> String {
 
 /// The line a run's pane's shell is given by `pane run`: the command's
 /// program and its arguments, each single-quoted whole, a `'` in it
-/// written `'\''`, so the shell reads none of a word (223).
+/// written `'\''`, so the shell reads none of a word.
 pub fn run_line(command: &AgentCommand) -> String {
     std::iter::once(&command.program)
         .chain(&command.args)
@@ -1697,13 +1700,15 @@ const UNSET: [&str; 6] = ["PATH", "SHELL", "PWD", "OLDPWD", "SHLVL", "_"];
 /// `PATH` again; then zsh started as sh, bash with `--noprofile
 /// --norc`, any other `/bin/sh`, each reading no startup file of the
 /// host's, `ENV` and `BASH_ENV` unset, and `SHELL` the user's own again
-/// for what runs in it (29, 32, C.5). zsh reads its global zshenv,
-/// `/etc/zshenv` where it was built so, before any option it is given
-/// takes effect, `-f` among them, and a host's global zshenv may set
-/// `PATH` again, as NixOS's does; zsh started as sh reads none of its
-/// own startup files, and reads as `ENV` only `start`'s `shell.env`,
-/// which turns it back to zsh's own emulation and unsets `ENV`. So the
-/// `PATH` flume set is the pane's, whatever shell herdr wraps it in.
+/// for what runs in it
+/// (the-pane-shell-sets-flumes-path-itself-whatever-shell-runs-it). zsh
+/// reads its global zshenv, `/etc/zshenv` where it was built so, before
+/// any option it is given takes effect, `-f` among them, and a host's
+/// global zshenv may set `PATH` again, as NixOS's does; zsh started as sh
+/// reads none of its own startup files, and reads as `ENV` only `start`'s
+/// `shell.env`, which turns it back to zsh's own emulation and unsets
+/// `ENV` (a-zsh-pane-shell-starts-as-sh-so-no-global-zshenv-sets-its-path).
+/// So the `PATH` flume set is the pane's, whatever shell herdr wraps it in.
 pub fn write_pane_shell(start: &Path, login: &str, path: &str) -> Result<PathBuf, String> {
     let shell = start.join("shell");
     let name = Path::new(login)
@@ -1753,9 +1758,10 @@ fn field(value: &Value, name: &str) -> String {
 }
 
 /// `args` as words a refusal may carry: each `--env NAME=value` given as
-/// `NAME=<set>`, since a value may be a secret (32, 56), and the text a
-/// relay types by `pane send-text` as `<typed>`, so no words of flume's
-/// repeat what a person typed (221).
+/// `NAME=<set>`, since a value may be a secret, and the text a relay
+/// types by `pane send-text` as `<typed>`, so no words of flume's repeat
+/// what a person typed
+/// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 fn unvalued(args: &[&str]) -> String {
     let mut words = Vec::with_capacity(args.len());
     let mut env = false;
@@ -1777,8 +1783,7 @@ fn unvalued(args: &[&str]) -> String {
 /// A key as herdr 0.9.5's `pane send-keys` takes it, which spells every
 /// key it types as flume spells it: its `ctrl+`, `alt+` and `shift+` as
 /// flume leads it, then its own name; or, for a key herdr 0.9.5 names
-/// none of, bare or led, why it cannot be typed, naming it (222, C.5's
-/// relay row; core.29).
+/// none of, bare or led, why it cannot be typed, naming it.
 pub fn herdr_key(key: &Key) -> Result<String, String> {
     if CANNOT_TYPE.contains(&key.name) {
         return Err(format!("{key} is a key herdr 0.9.5 cannot type"));
@@ -1787,8 +1792,7 @@ pub fn herdr_key(key: &Key) -> Result<String, String> {
 }
 
 /// flume's key names herdr 0.9.5's `pane send-keys` names none of, bare
-/// or led, as C.5's relay row lists them and the tools layer reads them
-/// from the pinned herdr (222; core.29).
+/// or led, which the tools layer reads from the pinned herdr.
 pub const CANNOT_TYPE: [KeyName; 6] = [
     KeyName::Delete,
     KeyName::Insert,
@@ -1800,8 +1804,8 @@ pub const CANNOT_TYPE: [KeyName; 6] = [
 
 /// The relay of one agent's pane: its pane as found at the ask, found
 /// again by the agent's herdr name where it moved, each call under the
-/// profile's environment and socket and bounded at one second (222, C.5's
-/// relay row; core.29).
+/// profile's environment and socket and bounded at one second
+/// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 struct HerdrRelay {
     herdr: Herdr,
     identity: Identity,
@@ -1811,7 +1815,7 @@ struct HerdrRelay {
 impl HerdrRelay {
     /// The pane found again by the agent's herdr name, where a call
     /// answered that its id holds none: there, gone, or unread in
-    /// herdr's words (98; record 0018).
+    /// herdr's words.
     fn found_again(&mut self) -> Found {
         let found = self.herdr.found(&self.identity);
         if let Found::At(pane) = &found {
@@ -1836,7 +1840,7 @@ impl Relay for HerdrRelay {
     }
 
     /// `pane read <pane> --source visible --format ansi`; gone where the
-    /// server does not run or the pane is not found again (136, 222).
+    /// server does not run or the pane is not found again.
     fn screen(&mut self) -> RelayScreen {
         let read = ["--source", "visible", "--format", "ansi"];
         for again in [false, true] {
@@ -1872,8 +1876,7 @@ impl Relay for HerdrRelay {
     /// Text by `pane send-text <pane> <text>`; keys by `pane send-keys
     /// <pane> <key>…`, a key herdr 0.9.5 cannot type refused, named,
     /// nothing sent for it, and each run of keys around it typed in order,
-    /// one call each, the input then refused naming each key not typed
-    /// (95, 107, 222, C.5's relay row).
+    /// one call each, the input then refused naming each key not typed.
     fn typed(&mut self, input: &Typed) -> Result<(), String> {
         let keys = match input {
             Typed::Text(text) => return self.on_pane_again(&["pane", "send-text"], &[text]),
@@ -1913,8 +1916,7 @@ impl Relay for HerdrRelay {
 impl HerdrRelay {
     /// `verb` with the pane's id and `rest`, found again once and asked
     /// there where herdr finds no pane by its id, which it answers before
-    /// it writes a byte; a refusal in herdr's words (95, 222; record
-    /// 0018).
+    /// it writes a byte; a refusal in herdr's words.
     fn on_pane_again(&mut self, verb: &[&str], rest: &[&str]) -> Result<(), String> {
         for again in [false, true] {
             match self.on_pane(verb, rest) {
@@ -1952,7 +1954,7 @@ enum Trusted {
 /// The pane id under `key` of a herdr result.
 /// An agent's state as herdr's `agent_status` gives it: working as
 /// working, idle and done as waiting, blocked as asking, and anything
-/// else, herdr's unknown among it, as unknown (90, 96).
+/// else, herdr's unknown among it, as unknown.
 fn status_state(status: Option<&str>) -> AgentState {
     match status {
         Some("working") => AgentState::Working,
@@ -2067,8 +2069,7 @@ impl Terminal for Herdr {
         // herdr types the start into the pane's shell, which must be at
         // its prompt: until its line editor takes the terminal, a line
         // past the terminal's canonical limit is refused, and under load a
-        // new pane's shell comes to its prompt after herdr is first asked
-        // (record 0018).
+        // new pane's shell comes to its prompt after herdr is first asked.
         let deadline = Instant::now() + self.start_timeout;
         match self.prompt(&pane, deadline) {
             Call::Answered(_) => {}
@@ -2126,7 +2127,7 @@ impl Terminal for Herdr {
         // herdr's answer is one signal and the screen another: the trust
         // question is read off the screen and answered whatever herdr
         // answered, since herdr may read the dialog ready, blocked or
-        // neither, and may answer before it is drawn (34; record 0018).
+        // neither, and may answer before it is drawn.
         let trust = command
             .folder_trust
             .as_ref()
@@ -2175,7 +2176,7 @@ impl Terminal for Herdr {
             // a moment before its command's own deadline, so a command
             // that polls in between answers that the name no longer owns
             // the terminal where it means the start timed out: both are
-            // read off the screen alike (34; record 0018).
+            // read off the screen alike.
             Call::Refused { code, .. } if code == "timeout" || code == "agent_name_not_found" => {
                 let answered = trust.map(|trust| self.trust(&pane, trust, false));
                 match answered {
@@ -2189,7 +2190,7 @@ impl Terminal for Herdr {
                 }
             }
             // The terminal took no line within the start's bound: the
-            // shell never came to its prompt, and nothing was typed (35).
+            // shell never came to its prompt, and nothing was typed.
             Call::Refused { code, words } if code == NOT_YET_TAKEN => {
                 return Opened::NotComeUp {
                     screen: format!("{}\nherdr refused ({code}): {words}", self.visible(&pane)),
@@ -2237,7 +2238,8 @@ impl Terminal for Herdr {
     /// `PATH`; once the shell shows its prompt, its line run there by
     /// `pane run`, each word quoted so the shell reads none of it. No
     /// agent is started and no kind is checked; the pane is recorded under
-    /// the run's identity, as an agent's is (223).
+    /// the run's identity, as an agent's is
+    /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     fn run(
         &self,
         place: &PlaceRef,
@@ -2358,7 +2360,8 @@ impl Terminal for Herdr {
     }
 
     /// herdr types into a running agent's pane by `agent prompt`, so an
-    /// agent is kept open for an answer under it (53, 95, 198, C.5).
+    /// agent is kept open for an answer under it
+    /// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
     fn sends(&self) -> bool {
         true
     }
@@ -2382,7 +2385,8 @@ impl Terminal for Herdr {
         };
         // Only a pane that waits is typed into, its held input cleared
         // first; one at work is refused with nothing typed, so a notice or
-        // a message never lands in a turn under way (54, 214; core.11).
+        // a message never lands in a turn under way
+        // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
         match self.pane_state(&pane) {
             AgentState::Waiting => {}
             AgentState::Working => {
@@ -2439,7 +2443,7 @@ impl Terminal for Herdr {
 
     /// The folder-trust question the open was given, answered from the
     /// pane's screen as open answers it, where the screen shows it now
-    /// (34; record 0018).
+    /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     fn answer_trust(&self, agent: &Identity) -> bool {
         let Some(trust) = self.kept(agent).and_then(|kept| kept.trust) else {
             return false;
@@ -2487,7 +2491,8 @@ impl Terminal for Herdr {
     /// The place's tab closed on every server a record names, then the
     /// base's workspace on each of those servers, or on every server where
     /// the place had no tab, each once it holds no tab of a live place and
-    /// no pane flume did not open (137, 138; record 0031).
+    /// no pane flume did not open
+    /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     fn tidy(&self, place: &PlaceRef) -> TerminalTidy {
         let mut tidy = TerminalTidy::default();
         let opened = self.opened_panes();
@@ -2611,8 +2616,7 @@ impl Terminal for Herdr {
     /// The place's tab on the live agent's server, else its newest; the
     /// agent's pane; the base's workspace on that tab's server, or its
     /// newest where the place has no tab; and each of the base's
-    /// workspaces, on every server; each from the records alone (107,
-    /// 139, C.5).
+    /// workspaces, on every server; each from the records alone.
     fn shown_at(&self, place: &PlaceRef, agent: Option<&Identity>) -> ShownAt {
         let pane = agent.and_then(|agent| self.pane(agent));
         let tabs = self.tab_records(place);
@@ -2658,8 +2662,8 @@ impl Terminal for Herdr {
     /// sessions' home they run under where they run under one; the
     /// profile's own session where none is named, refused where its own
     /// server is held by its socket alone. herdr 0.9.5 has no app of its
-    /// own, so the app's view is refused before anything is run (107,
-    /// 187, C.5; core.29).
+    /// own, so the app's view is refused before anything is run
+    /// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
     fn attach(&self, session: Option<&str>, view: View) -> Attached {
         let refused = |reason: String| Attached::Refused { reason };
         if view == View::App {
@@ -2715,8 +2719,7 @@ impl Terminal for Herdr {
     /// where it lists it otherwise or not at all; an own server held by its
     /// socket alone by the session listed at that socket, unread where none
     /// is. A listing not read within the bound, refused or not parsed is
-    /// unread in herdr's words for every part. Nothing is started (200,
-    /// 201, C.5; core.13, core.29).
+    /// unread in herdr's words for every part. Nothing is started.
     fn runs(&self, sessions: &[Option<&str>]) -> Vec<SessionRuns> {
         let unread = |reason: String| {
             sessions
@@ -2736,18 +2739,17 @@ impl Terminal for Herdr {
             .collect()
     }
 
-    /// The agents the part `session` holds that carry a name, as C.5's
-    /// standing row reads them: the part's socket found by one `herdr
-    /// session list --json` under the profile's bound, by its `name`
-    /// listed `running`, the profile's own session where none is named, or
-    /// an own server held by its socket alone at that socket; a part not
-    /// listed running, or whose server has stopped since, holds none, and
-    /// nothing is started. Then `agent list` on that socket, each agent
-    /// with a string `name` by its `pane_id` and `agent_status`, the status
-    /// read as state reads it, at `herdr:<pane_id>@<socket>`. A listing or
-    /// a list refused, unanswered within the bound or not parsed is not
-    /// read, in herdr's words. Every call runs with the caller's `HERDR_*`
-    /// stripped, and nothing is kept (132, C.5; core.13, core.15, core.29).
+    /// The agents the part `session` holds that carry a name: the part's
+    /// socket found by one `herdr session list --json` under the profile's
+    /// bound, by its `name` listed `running`, the profile's own session
+    /// where none is named, or an own server held by its socket alone at
+    /// that socket; a part not listed running, or whose server has stopped
+    /// since, holds none, and nothing is started. Then `agent list` on that
+    /// socket, each agent with a string `name` by its `pane_id` and
+    /// `agent_status`, the status read as state reads it, at
+    /// `herdr:<pane_id>@<socket>`. A listing or a list refused, unanswered
+    /// within the bound or not parsed is not read, in herdr's words. Every
+    /// call runs with the caller's `HERDR_*` stripped, and nothing is kept.
     fn agents_in(&self, session: Option<&str>) -> AgentsIn {
         let unread = |reason: String| AgentsIn::Unread { reason };
         let listed_at = |name: &str| -> Result<Option<PathBuf>, String> {
@@ -2806,8 +2808,8 @@ impl Terminal for Herdr {
 
     /// A relay of the agent's pane, found as every operation finds it,
     /// refused where herdr holds none of the agent or answers unknown, in
-    /// herdr's words; its handle's calls bounded at one second (221, 222,
-    /// C.5's relay row; core.29).
+    /// herdr's words; its handle's calls bounded at one second
+    /// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
     fn relay(&self, agent: &Identity) -> Result<Box<dyn Relay + '_>, String> {
         let herdr = self.clone().with_bound(RELAY_BOUND);
         match herdr.found(agent) {
@@ -2825,8 +2827,7 @@ impl Terminal for Herdr {
 impl Herdr {
     /// The sessions one `herdr session list --json` lists, under `bound`
     /// and with the caller's `HERDR_*` stripped; a listing refused,
-    /// unanswered within the bound or not parsed in herdr's words (C.5;
-    /// core.29).
+    /// unanswered within the bound or not parsed in herdr's words.
     fn sessions_listed(&self, bound: Duration) -> Result<Vec<Value>, String> {
         let listing = match self.run(None, &["session", "list", "--json"], bound)? {
             (true, listing, _) => listing,
@@ -2844,7 +2845,7 @@ impl Herdr {
     }
 
     /// Whether the part `session`, the profile's own where none, runs, as
-    /// the listing `sessions` gives it (201, C.5).
+    /// the listing `sessions` gives it.
     fn listed_runs(&self, sessions: &[Value], session: Option<&str>) -> SessionRuns {
         let by_name = |name: &str| {
             let found = sessions
@@ -2948,7 +2949,7 @@ mod tests {
 
     #[test]
     fn the_callers_pane_is_named_by_herdrs_environment() {
-        // 7, 43, C.5: a command run in a herdr pane takes its session as
+        // A command run in a herdr pane takes its session as
         // `herdr:<pane>@<socket>`, both variables set and neither empty;
         // a session flume did not start collects as that name.
         let pane = caller_of(Some("w1-p2"), Some("/tmp/herdr.sock")).expect("the pane");
@@ -2978,7 +2979,7 @@ mod tests {
         )
     }
 
-    /// terminal-profiles' "A line the shell reads none of" (223).
+    /// A run's line quotes each word, so the shell reads none of it.
     #[test]
     fn a_runs_line_quotes_each_word() {
         let words = [
@@ -3137,8 +3138,7 @@ mod tests {
 
     #[test]
     fn relay_reads_the_pane_as_ansi_and_types_by_send_text_and_send_keys() {
-        // The terminal-profiles scenario "Reads and types over a stand-in
-        // herdr" (222, C.5's relay row).
+        // The relay reads and types over a stand-in herdr.
         let (herdr, answers, scratch) = over_answers("reads", |call| match &call.args[..2] {
             ["pane", "get"] => pane_got(call),
             ["pane", "read"] => Ok((
@@ -3182,8 +3182,8 @@ mod tests {
 
     #[test]
     fn relay_finds_a_moved_pane_again_and_reads_a_gone_one_gone() {
-        // The terminal-profiles scenarios "A pane moved, then gone" and "A
-        // server not running" (222; record 0018).
+        // A pane moved is found again, then a pane gone and a server not
+        // running each read gone.
         use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
         let not_found =
             || printed(json!({ "error": { "code": "pane_not_found", "message": "no such pane" } }));
@@ -3240,8 +3240,8 @@ mod tests {
 
     #[test]
     fn a_relay_read_that_does_not_answer_is_unread_naming_one_second() {
-        // 98, core.29: a read past one second unread, an input past it
-        // refused, each naming the bound.
+        // A read past one second is unread, and an input past it refused,
+        // each naming the bound.
         // herdr answers no read or input within the profile's bound, as
         // Process words a call it ended at its bound.
         let (herdr, _, scratch) = over_answers("slow", |call| match &call.args[..2] {
@@ -3271,8 +3271,8 @@ mod tests {
 
     #[test]
     fn relay_refuses_a_key_herdr_cannot_type_and_types_the_keys_after_it() {
-        // The terminal-profiles scenario "A key herdr cannot type among
-        // keys it can" (222, C.5's relay row at blueprints cb114fd).
+        // A key herdr cannot type among keys it can is refused, and the
+        // keys after it are typed.
         let (herdr, answers, scratch) = over_answers("cannot", |call| match &call.args[..2] {
             ["pane", "get"] => pane_got(call),
             _ => printed(json!({ "result": {} })),
@@ -3343,8 +3343,8 @@ mod tests {
 
     #[test]
     fn a_resumes_herdr_name_differs_from_its_starts() {
-        // 213, C.5; core.10: a resume's name carries its resume after its
-        // start's number and its own digest, within herdr's rule.
+        // A resume's name carries its resume after its start's number and
+        // its own digest, within herdr's rule.
         let start = identity();
         let resumed = Identity {
             resume: 2,
@@ -3376,9 +3376,9 @@ mod tests {
 
     #[test]
     fn where_the_clues_show_is_read_from_the_records_alone() {
-        // 139, C.5, design 10: the place's tab, its agent's pane and its
-        // base's workspace, each as `herdr:<id>@<socket>` from what open
-        // recorded, asking herdr nothing (the socket answers no server).
+        // The place's tab, its agent's pane and its base's workspace, each
+        // as `herdr:<id>@<socket>` from what open recorded, asking herdr
+        // nothing (the socket answers no server).
         let (herdr, records) = over_records("shown");
         let place = place();
         let socket = Path::new("/run/h.sock");
@@ -3426,8 +3426,8 @@ mod tests {
 
     #[test]
     fn a_place_in_two_sessions_shows_on_its_live_agents_server_and_its_base_on_each() {
-        // 107, 139, design 2: the tab and the base's workspace on the live
-        // agent's server, and each of the base's workspaces in bases.
+        // The tab and the base's workspace on the live agent's server, and
+        // each of the base's workspaces in bases.
         let (herdr, records) = over_records("two");
         let place = place();
         for (socket, workspace, tab) in [
@@ -3470,9 +3470,8 @@ mod tests {
 
     #[test]
     fn records_written_before_are_read_as_their_servers() {
-        // 138, design 2: a workspace and a tab recorded at the keys used
-        // before records were kept by server are the records of the
-        // server they name.
+        // A workspace and a tab recorded at the keys used before records
+        // were kept by server are the records of the server they name.
         let (herdr, records) = over_records("before");
         let place = place();
         write_json(
@@ -3555,9 +3554,8 @@ mod tests {
 
     #[test]
     fn herdr_hands_a_running_agent_words() {
-        // The seam-contracts spec's herdr scenario: the profile says it
-        // types into a running agent, asking herdr nothing to say so (53,
-        // 95, 198, C.5).
+        // The profile says it types into a running agent, asking herdr
+        // nothing to say so.
         let (herdr, _, ran) = over_plugin("sends");
         assert!(herdr.sends());
         assert!(
@@ -3572,12 +3570,11 @@ mod tests {
 
     #[test]
     fn setup_is_a_running_servers_words_alone() {
-        // The terminal-profiles spec's "A running server and a gone one"
-        // (122, C.5): one server's setup.json names its present socket and
-        // the popup's missing key; another's names a socket now gone and
-        // the missing rows. The profile gives the first's words alone and
-        // runs no herdr command, an earlier release's fresh lease beside
-        // the gone one read as nothing.
+        // A running server and a gone one: one server's setup.json names
+        // its present socket and the popup's missing key; another's names a
+        // socket now gone and the missing rows. The profile gives the
+        // first's words alone and runs no herdr command, an earlier
+        // release's fresh lease beside the gone one read as nothing.
         let (herdr, plugin, ran) = over_plugin("running-gone");
         server(&plugin, "1111", true, &[KEY]);
         server(&plugin, "2222", false, &[ROWS]);
@@ -3599,9 +3596,9 @@ mod tests {
 
     #[test]
     fn setup_gives_each_servers_words_in_order_and_once() {
-        // 122, C.5: two servers read one configuration file, and a third
-        // another; each of their words is given once, in the order of
-        // their servers.
+        // Two servers read one configuration file, and a third another;
+        // each of their words is given once, in the order of their
+        // servers.
         let (herdr, plugin, ran) = over_plugin("in-order");
         server(&plugin, "1111", true, &[KEY, ROWS]);
         server(&plugin, "2222", true, &[KEY, ROWS]);
@@ -3627,9 +3624,9 @@ mod tests {
 
     #[test]
     fn setup_is_none_for_nothing_lacking_or_nothing_written() {
-        // 122, C.5: no plugin's state, a running server's setup.json
-        // naming nothing lacking, one with no setup.json, and an earlier
-        // release's array, which names no socket, each give none.
+        // No plugin's state, a running server's setup.json naming nothing
+        // lacking, one with no setup.json, and an earlier release's array,
+        // which names no socket, each give none.
         let (herdr, plugin, ran) = over_plugin("none");
         assert_eq!(herdr.setup(), Vec::<String>::new());
         server(&plugin, "1111", true, &[]);
@@ -3677,10 +3674,10 @@ mod tests {
 
     #[test]
     fn herdrs_readings_as_the_profile_reads_them() {
-        // 37, 90, 134, S42, C.5: the pinned herdr's own answers, recorded
-        // from it when this test was a tools test of terminal_herdr.rs, its
-        // profile's calls run through a recorder of Process's answers, and
-        // recorded again when the pinned herdr moves: a prompt sent once herdr reads the agent
+        // The pinned herdr's own answers, recorded from it when this test
+        // was a tools test of terminal_herdr.rs, its profile's calls run
+        // through a recorder of Process's answers, and recorded again when
+        // the pinned herdr moves: a prompt sent once herdr reads the agent
         // waiting; then `working` read working, `done`, a finished turn
         // nobody looked at, waiting, `blocked` asking and `unknown` herdr's
         // unknown; and once the agent's program ended, its pane listing no

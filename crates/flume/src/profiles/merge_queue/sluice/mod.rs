@@ -1,144 +1,142 @@
-//! The merge-queue profile over sluice (C.6; design 13), every command
-//! and field it reads checked against the sluice the tree pins, 0.115.1.
+//! The merge-queue profile over sluice, every command and field it reads
+//! checked against the sluice the tree pins, 0.115.1.
 //!
-//! submit is `sluice submit <base> --drive <drive> --no-wait --json` in
-//! the place, `<drive>` the place's drive, `local` among them, so sluice
-//! keeps the submission in its store of that drive
-//! (a-submissions-drive-is-the-one-its-caller-names), with
-//! every multiplexer's session stripped from its environment, so sluice
-//! records the place's worktree as the submitter, pushes into no pane and
-//! answers at once; never `--check` to a submit, never `wt submit` (111,
-//! 113, 117, core.6). Before each submit, a place's from its worktree and
-//! a base place's by name, the profile reads the sluice it runs by `sluice
-//! --version`, in the directory the submit runs in: where that names a
-//! release before [`LEAST_RELEASE`], the first that takes a submission's
-//! drive, whose own host process moves its queues as every release from
-//! 0.97.0 does, or names no release, as a build of sluice's main says
-//! 0.0.0, it runs no `sluice submit` and answers the submit refused, its
-//! words naming what sluice said and the release flume needs (111, 112,
-//! 203, C.6's submit and version rows; sluice 135; record 0080). Where sluice finds the submission decided as it takes it in,
-//! as on a base that takes pull requests, it answers with the entry's
-//! record, exiting as the outcome does, so the outcome is read from that
-//! answer as the inbox reads one, never as a refusal, with the key of the
-//! answer's `delivery` where it is owed, for confirm once flume has acted
-//! on it (101, 112, 133; sluice 51; sluice record 0102). On such a
-//! base sluice pushes
-//! the place's branch and opens or updates its pull request, and where
-//! intake has not taken it in answers `{pull_request, branch, state}`
-//! with no entry: the request is held, open and undecided, and an intake
-//! on whichever host takes the base's requests in takes it in later; a
-//! request answered `closed` was closed without landing (124, C.6). An
-//! entry intake took in names its place `pull/<n>` as its `from.worktree`
-//! and the branch the request was opened from as its `from.head`, and
-//! sluice delivers its outcome to the request, so read-submission reads
-//! it, and the inbox only where it is still pending for the place (133).
-//! inbox is sluice host's `inbox` read on its socket, as `sluice inbox
-//! --json` in the place asks it, starting no sluice command while sluice
-//! host answers (flume-reads-sluices-records-on-sluice-hosts-socket), and
-//! `sluice inbox --json` in the place where it gives no answer, which
-//! starts sluice host on a bare install (S109); it hands over each
-//! outcome owed to it again until it is confirmed, never `--confirm`,
-//! which would confirm it before flume acted on it, or confirm one the
-//! profile then drops (C.6's inbox row at boomdrivedev/blueprints
-//! `8b73d11` as `fc4323b` amends it; core.58): each record with its
-//! entry's `id` and the key of its `delivery` where it is owed, landed
-//! with its commit, failed or in
-//! conflict with sluice's `notice` as its words, a conflict's files from
-//! the record's `conflict.paths` and its base revision from its
-//! `tested.on`, never parsed from the notice; a record with no notice
-//! says its state, and a conflict's files and the entries its
-//! `conflict.with` names; one found in conflict before any test names the
-//! base's current revision (112, 133); and a `refused` record, a landing
-//! the forge refused that sluice holds, held with its `notice` whole as
-//! its words, or what a record with none says (112, 133; sluice 152). An
-//! outcome in a state the profile does not read, or whose outcome it
-//! cannot read, is left owed, unconfirmed, and passed over by its branch
-//! with words naming it, rather than dropped unsaid (133; core.58). Where
-//! sluice could not read a branch's records it answers the others'
-//! outcomes with that branch in its `unread`, exiting as a failure: the
-//! inbox passes that branch over with its words, whose outcomes sluice
-//! leaves pending (133). confirm is `sluice confirm <key> --json` in the
-//! place, run once flume has acted on the outcome; exit 0, confirmed now
-//! or before, and exit 1, nothing owed under the key, are each
-//! confirmed, since sluice hands nothing over under it again, and any
-//! other exit sluice unread in its words, the outcome left owed for the
-//! next inbox (101, 133; sluice 51). read-submission asks sluice host's
-//! socket, never a sluice command, for the repository's `overview` and
-//! for `status <base> --all` of each branch the overview names, once for
-//! every branch of the repository asked at once, so a status of every
-//! place asks them once for each repository (58, C.6); the records of a
-//! base are kept in the process with the `version` the overview gave
-//! them, and asked again only once it moved, so flume host asks sluice
-//! host only for records that moved ([`ask`];
-//! flume-reads-sluices-records-on-sluice-hosts-socket); for each branch
-//! asked, the newest entry submitted from it, by a
-//! worktree on it or from a pull request opened from it, a conflict's
-//! base revision its `tested.on` where it holds one; a branch whose
-//! status sluice refuses, as it refuses one whose policy it no longer
-//! reads, is passed over with sluice's words, and every other branch is
-//! read still (99, 101). A `refused` record, a landing the forge refused
-//! that sluice holds, reads as held with the record's `refused.words`;
-//! one that carries no `refused`, as sluice `44e33d4` prints every record
-//! but a waiting submit's report, is held still, with [`HELD_UNSAID`] as
-//! its words, never read as not understood, never passed over and never
-//! read through `sluice wait` or a submit that waits (C.6's
-//! read-submission row at `8b73d11` as `04e5a1a` amends it; core.6,
-//! core.13, core.58). A submit's answer is never `refused`, its landing
-//! coming after the rounds a submit with `--no-wait` does not wait on;
-//! were one so, it is answered submitted, open and undecided. step is
-//! nothing, as C.6's step row says: it
-//! runs no sluice command and answers that the base's queue moves on its
-//! own, whichever way runs it, sluice's host process, a daemon on this
-//! host or another, or a forge's jobs, since sluice keeps one contract
-//! with flume for every way; a submit starts sluice's host process as it
-//! takes the entry in, and the inbox starts it again where work waits
-//! and none runs, so the profile runs no `sluice step`, `run`,
-//! `daemon` or `wait` (124, 125, C.6; sluice 135; sluice record 0093 as
-//! amended). The base lives at `<remote>/<base>` after one fetch where
-//! `.config/sluice.toml` lands it on a remote, and at the local base
-//! otherwise (9, 126, C.1). A place is made ready by sluice's equipping
-//! of it, `sluice equip <base> --at <revision> --json` run in the place,
-//! the revision the place's launch read, so a retry equips it as its
-//! launch did: sluice reads `[tests]` of the base's policy at that
-//! revision and runs in the place what it runs before its own runs, the
-//! toolchain, then its runner's install of what the place pins, its check
-//! of its own version and its setup, and answers each step with its
-//! outcome and words, which [`equipped`] reads as the readiness's steps
-//! (11, 12, 20, 79, C.1, C.6). The profile reads no `[tests]` key and no
-//! `.prototools` for a place: the readiness, `sluice release` as the
-//! teardown and the remote the policy lands the base on are declared for
-//! the resolver to hand the place profile (core.3). A base place's
-//! branch is opened by `sluice branch create <branch> --from <base>
+//! submit is `sluice submit <base> --drive <drive> --no-wait --json` in the
+//! place, `<drive>` the place's drive, `local` among them, so sluice keeps
+//! the submission in its store of that drive
+//! (a-submissions-drive-is-the-one-its-caller-names), with every
+//! multiplexer's session stripped from its environment, so sluice records
+//! the place's worktree as the submitter, pushes into no pane and answers
+//! at once; never `--check` to a submit, never `wt submit`
+//! (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict).
+//! Before each submit, a place's from its worktree and a base place's by
+//! name, the profile reads the sluice it runs by `sluice --version`, in the
+//! directory the submit runs in. When that names a release before
+//! [`LEAST_RELEASE`], the first that takes a submission's drive, whose own
+//! host process moves its queues as every release from 0.97.0 does, or
+//! names no release, as a build of sluice's main says 0.0.0, it runs no
+//! `sluice submit` and answers the submit refused, its words naming what
+//! sluice said and the release flume needs
+//! (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
+//! When sluice finds the submission decided as it takes it in, as on a base
+//! that takes pull requests, it answers with the entry's record, exiting as
+//! the outcome does, so the outcome is read from that answer as the inbox
+//! reads one, never as a refusal, with the key of the answer's `delivery`
+//! where it is owed, for confirm once flume has acted on it
+//! (flume-confirms-an-outcome-only-once-it-acted-on-it). On such a base
+//! sluice pushes the place's branch and opens or updates its pull request,
+//! and where intake has not taken it in answers `{pull_request, branch,
+//! state}` with no entry: the request is held, open and undecided, and an
+//! intake on whichever host takes the base's requests in takes it in later
+//! (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it);
+//! a request answered `closed` was closed without landing. An entry intake
+//! took in names its place `pull/<n>` as its `from.worktree` and the branch
+//! the request was opened from as its `from.head`, and sluice delivers its
+//! outcome to the request, so read-submission reads it, and the inbox only
+//! where it is still pending for the place. inbox is sluice host's `inbox`
+//! read on its socket, as `sluice inbox --json` in the place asks it,
+//! starting no sluice command while sluice host answers
+//! (flume-reads-sluices-records-on-sluice-hosts-socket), and `sluice inbox
+//! --json` in the place where it gives no answer, which starts sluice host
+//! on a bare install (the-service-manager-starts-each-resident). It hands
+//! over each outcome owed to it again until it is confirmed, never
+//! `--confirm`, which would confirm it before flume acted on it, or confirm
+//! one the profile then drops
+//! (flume-confirms-an-outcome-only-once-it-acted-on-it): each record with
+//! its entry's `id` and the key of its `delivery` where it is owed, landed
+//! with its commit, failed or in conflict with sluice's `notice` as its
+//! words, a conflict's files from the record's `conflict.paths` and its
+//! base revision from its `tested.on`, never parsed from the notice; a
+//! record with no notice says its state, and a conflict's files and the
+//! entries its `conflict.with` names; one found in conflict before any test
+//! names the base's current revision; and a `refused` record, a landing the
+//! forge refused that sluice holds, held with its `notice` whole as its
+//! words, or what a record with none says
+//! (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands). An
+//! outcome in a state the profile does not read, or whose outcome it cannot
+//! read, is left owed, unconfirmed, and passed over by its branch with
+//! words naming it, rather than dropped unsaid. When sluice could not read
+//! a branch's records it answers the others' outcomes with that branch in
+//! its `unread`, exiting as a failure: the inbox passes that branch over
+//! with its words, whose outcomes sluice leaves pending. confirm is `sluice
+//! confirm <key> --json` in the place, run once flume has acted on the
+//! outcome; exit 0, confirmed now or before, and exit 1, nothing owed under
+//! the key, are each confirmed, since sluice hands nothing over under it
+//! again, and any other exit sluice unread in its words, the outcome left
+//! owed for the next inbox. read-submission asks sluice host's socket,
+//! never a sluice command, for the repository's `overview` and for `status
+//! <base> --all` of each branch the overview names, once for every branch
+//! of the repository asked at once, so a status of every place asks them
+//! once for each repository; the records of a base are kept in the process
+//! with the `version` the overview gave them, and asked again only once it
+//! moved, so flume host asks sluice host only for records that moved
+//! ([`ask`]; flume-reads-sluices-records-on-sluice-hosts-socket); for each
+//! branch asked, the newest entry submitted from it, by a worktree on it or
+//! from a pull request opened from it, a conflict's base revision its
+//! `tested.on` where it holds one; a branch whose status sluice refuses, as
+//! it refuses one whose policy it no longer reads, is passed over with
+//! sluice's words, and every other branch is read still. A `refused`
+//! record, a landing the forge refused that sluice holds, reads as held
+//! with the record's `refused.words`; one that carries no `refused`, as
+//! sluice `44e33d4` prints every record but a waiting submit's report, is
+//! held still, with [`HELD_UNSAID`] as its words, never read as not
+//! understood, never passed over and never read through `sluice wait` or a
+//! submit that waits
+//! (the-merge-queue-seam-submits-and-reads-and-holds-no-wait). A submit's
+//! answer is never `refused`, its landing coming after the rounds a submit
+//! with `--no-wait` does not wait on; were one so, it is answered
+//! submitted, open and undecided. step is nothing: it runs no sluice
+//! command and answers that the base's queue moves on its own, whichever
+//! way runs it, sluice's host process, a daemon on this host or another, or
+//! a forge's jobs, since sluice keeps one contract with flume for every
+//! way; a submit starts sluice's host process as it takes the entry in, and
+//! the inbox starts it again where work waits and none runs, so the profile
+//! runs no `sluice step`, `run`, `daemon` or `wait`. The base lives at
+//! `<remote>/<base>` after one fetch where `.config/sluice.toml` lands it
+//! on a remote, and at the local base otherwise
+//! (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin). A
+//! place is made ready by sluice's equipping of it, `sluice equip <base>
+//! --at <revision> --json` run in the place, the revision the place's
+//! launch read, so a retry equips it as its launch did: sluice reads
+//! `[tests]` of the base's policy at that revision and runs in the place
+//! what it runs before its own runs, the toolchain, then its runner's
+//! install of what the place pins, its check of its own version and its
+//! setup, and answers each step with its outcome and words, which
+//! [`equipped`] reads as the readiness's steps
+//! (a-place-is-made-ready-only-by-its-merge-queues-equipping). The profile
+//! reads no `[tests]` key and no `.prototools` for a place: the readiness,
+//! `sluice release` as the teardown and the remote the policy lands the
+//! base on are declared for the resolver to hand the place profile. A base
+//! place's branch is opened by `sluice branch create <branch> --from <base>
 //! --json` and closed by `sluice branch delete <branch> --into <base>
-//! --json`, each run in the repository as read-submission is:
-//! open answers the revision sluice made the branch at, and any other
-//! exit a refusal in sluice's words; close answers removed on exit 0, gone
-//! on exit 1 naming the branch itself, and kept in sluice's words
-//! otherwise, an `into` sluice cannot find among it, since the branch
-//! stands then (205, 206; sluice 104, 105). A base place's branch is
-//! submitted by name, `sluice submit <base> --head <branch> --drive
-//! <drive> --no-wait --json` run in the repository, answered as any
-//! submit; sluice records
-//! the branch as the entry's `from.head`, so read-submission reads its
-//! outcome, and no inbox runs for it (99, 133, 203; sluice 124). A base
-//! place's branch is forecast by the same command with `--check` in
-//! place of `--no-wait` and with no drive, run in the repository, which
-//! forms the candidate sluice forms for a head not yet submitted, behind
-//! every entry already submitted, and submits nothing; [`forecast_of`]
-//! reads its
-//! answer (203, 210, C.6; sluice 64, 65). A base place takes its base in
-//! by `sluice submit <branch> --head <base> --drive <drive> --no-wait
-//! --json` run in the repository, its version read first as every submit
-//! reads it, answered as any submit, the base its submission's branch and
-//! the base place's branch its target: sluice forms the candidate of the
-//! base on the branch, runs the branch's checks and lands it or says why
-//! not, by its host process. read-taken reads sluice's records of
-//! `<branch>` alone, through sluice host's `status` of that one base and
-//! the records kept with its version, the newest entry whose `from.head`
-//! is `<base>`, a conflict at the entry's `head`, the base's revision
-//! taken ([`as_taken`]), and runs no `sluice inbox` for it; a branch the
-//! overview names no queue for holds no take (99, 112, 117, 124, 212;
-//! sluice 124).
+//! --json`, each run in the repository as read-submission is: open answers
+//! the revision sluice made the branch at, and any other exit a refusal in
+//! sluice's words; close answers removed on exit 0, gone on exit 1 naming
+//! the branch itself, and kept in sluice's words otherwise, an `into`
+//! sluice cannot find among it, since the branch stands then
+//! (a-base-places-branch-is-the-merge-queues-to-make-and-close). A base
+//! place's branch is submitted by name, `sluice submit <base> --head
+//! <branch> --drive <drive> --no-wait --json` run in the repository,
+//! answered as any submit; sluice records the branch as the entry's
+//! `from.head`, so read-submission reads its outcome, and no inbox runs for
+//! it (a-submission-by-name-is-the-branchs-own-work). A base place's branch
+//! is forecast by the same command with `--check` in place of `--no-wait`
+//! and with no drive, run in the repository, which forms the candidate
+//! sluice forms for a head not yet submitted, behind every entry already
+//! submitted, and submits nothing; [`forecast_of`] reads its answer
+//! (a-forecast-forms-what-a-submit-would-and-changes-nothing). A base place
+//! takes its base in by `sluice submit <branch> --head <base> --drive
+//! <drive> --no-wait --json` run in the repository, its version read first
+//! as every submit reads it, answered as any submit, the base its
+//! submission's branch and the base place's branch its target: sluice forms
+//! the candidate of the base on the branch, runs the branch's checks and
+//! lands it or says why not, by its host process. read-taken reads sluice's
+//! records of `<branch>` alone, through sluice host's `status` of that one
+//! base and the records kept with its version, the newest entry whose
+//! `from.head` is `<base>`, a conflict at the entry's `head`, the base's
+//! revision taken ([`as_taken`]), and runs no `sluice inbox` for it; a
+//! branch the overview names no queue for holds no take
+//! (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
 
 pub mod ask;
 pub mod subscription;
@@ -154,7 +152,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// The profile's name in a repository's binding, `merge_queue` (105).
+/// The profile's name in a repository's binding, `merge_queue`.
 pub const NAME: &str = "sluice";
 
 /// Where a repository's sluice policy lives in its tree.
@@ -162,7 +160,7 @@ pub const POLICY: &str = ".config/sluice.toml";
 
 /// The words of a `refused` record that carries none of the forge's, as
 /// sluice `44e33d4` prints every record but a waiting submit's report
-/// (99, C.6 at `04e5a1a`; core.58).
+/// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
 pub const HELD_UNSAID: &str =
     "the forge refused its landing; sluice's record gives none of its words";
 
@@ -170,15 +168,15 @@ pub const HELD_UNSAID: &str =
 /// `--drive`, which also merges work by itself, as every release from
 /// 0.97.0 does with its own host process: flume hands no work to an
 /// earlier one, so this one least release stands for both
-/// (a-submissions-drive-is-the-one-its-caller-names; sluice 135; sluice
-/// record 0093; record 0080).
+/// (a-submissions-drive-is-the-one-its-caller-names;
+/// flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
 pub const LEAST_RELEASE: (u64, u64, u64) = (0, 114, 0);
 
 /// The release a `sluice --version` that exited 0 names on `line`, its
 /// first line, as sluice wrote it and read part by part: the line, trimmed,
 /// is exactly `sluice` and a version of three parts joined by `.`, each of
 /// ASCII digits alone; anything else, and 0.0.0, which a build of sluice's
-/// main says, names none (C.6; sluice record 0111).
+/// main says, names none.
 fn release(line: &str) -> Option<(&str, (u64, u64, u64))> {
     let mut words = line.split_whitespace();
     let (Some("sluice"), Some(version), None) = (words.next(), words.next(), words.next()) else {
@@ -201,7 +199,7 @@ fn release(line: &str) -> Option<(&str, (u64, u64, u64))> {
 
 /// The variables a multiplexer's session is named by: a submission made
 /// with one would be recorded as that session's and its outcome pushed
-/// into its pane (C.6, core.6).
+/// into its pane.
 fn a_session(name: &str) -> bool {
     name.starts_with("HERDR_")
         || name.starts_with("REX_")
@@ -231,7 +229,7 @@ pub trait SluiceRuns: Send + Sync + std::fmt::Debug {
 
 /// sluice run as a process of its program in the call's folder, asking
 /// for no credential, with the call's variables over the command's own
-/// environment and no terminal session's (C.6).
+/// environment and no terminal session's.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Process;
 
@@ -330,8 +328,8 @@ impl Sluice {
     /// Whether the sluice run in `dir` takes a submission's drive and
     /// merges work by itself: where `sluice --version` names a release
     /// from [`LEAST_RELEASE`] on, and otherwise the words a submit is
-    /// refused with, what sluice said and the release flume needs (C.6;
-    /// sluice 135; record 0080).
+    /// refused with, what sluice said and the release flume needs
+    /// (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
     fn merges_by_itself(&self, dir: &Path) -> Result<(), String> {
         let said = match self.exited(dir, &["--version"]) {
             Ok((Some(0), stdout, _)) => {
@@ -364,7 +362,7 @@ impl Sluice {
     /// its words, or in conflict with the files contested, its words and
     /// the base's revision it was tested on, or where it was found in
     /// conflict before any test, the base's current revision where it
-    /// lives, else its tracking copy's (112, 133).
+    /// lives, else its tracking copy's.
     fn outcome(&self, record: &Value, place: &PlaceRef) -> Result<SubmissionOutcome, String> {
         match state(record)? {
             SubmissionState::Landed { commit } => Ok(SubmissionOutcome::Landed { commit }),
@@ -453,7 +451,7 @@ impl Sluice {
 /// answer's `head` and `onto`, and the words sluice's text form, under
 /// which the two lines a conflicting submission's words carry name the
 /// files contested and the base's revision, so a fix reads either alike
-/// (112, 210, C.6; sluice 64, 65).
+/// (a-conflict-names-what-is-contested-and-every-entry-it-is-contested-with).
 fn forecast_of(
     code: Option<i32>,
     stdout: &str,
@@ -526,7 +524,7 @@ fn forecast_of(
 /// found in conflict at is the entry's `head`, the base's revision sluice
 /// took, since a take's candidate is formed on the branch it is taken
 /// into, whose revision a `tested.on` would name, and sluice records none
-/// for a conflict found as it took the entry in (112, 212).
+/// for a conflict found as it took the entry in.
 fn as_taken(record: Value) -> Value {
     let mut record = record;
     if let Some(head) = record.get("head").cloned() {
@@ -595,7 +593,8 @@ fn text(value: &Value, key: &str) -> Option<String> {
 /// The key of a decided record's `delivery` while its reader has not
 /// confirmed it, `owed` or `expired`; none where sluice keeps no delivery
 /// for it, as for a submission by name, or it is done, as a pull
-/// request's post confirms it (sluice 51; sluice record 0102).
+/// request's post confirms it
+/// (an-outcome-is-owed-to-the-entrys-work-until-its-reader-confirms).
 fn owed(record: &Value) -> Option<String> {
     let delivery = record.get("delivery")?;
     match text(delivery, "state").as_deref() {
@@ -627,7 +626,7 @@ fn request(record: &Value) -> Option<String> {
 
 /// Whether a record was submitted from `branch`: by a worktree on it, or
 /// by intake from a pull request opened from it, which sluice records as
-/// `from.head` (99).
+/// `from.head`.
 fn submitted_from(record: &Value, branch: &str) -> bool {
     let from = record.get("from");
     let by = |key| from.and_then(|from| text(from, key));
@@ -795,7 +794,8 @@ fn policy(repository: &str, base: &str) -> Result<Option<toml::Table>, String> {
     Ok(None)
 }
 
-/// Where the policy lands a base (126, C.6).
+/// Where the policy lands a base
+/// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Lands {
     /// On the remote the base's table names.
@@ -836,9 +836,10 @@ pub fn base_remote(repository: &str, base: &str) -> Result<Option<String>, Strin
 pub const EQUIP: &str = "sluice equip";
 
 /// What sluice says of a place, for the resolver to hand the place
-/// profile, which no profile calls (core.2): its readiness, sluice's
-/// equipping of it, whose answer [`equipped`] reads; `sluice release`, its
-/// teardown; and the remote the base lands on (C.1, C.6, core.3).
+/// profile, which no profile calls
+/// (a-profile-implements-its-seams-interface-and-nothing-of-the-core): its
+/// readiness, sluice's equipping of it, whose answer [`equipped`] reads;
+/// `sluice release`, its teardown; and the remote the base lands on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ForPlace {
     /// The readiness, as a shell line: `sluice equip <base> --at
@@ -851,9 +852,9 @@ pub struct ForPlace {
 }
 
 /// What sluice says of a place on `base` in `repository`, its readiness
-/// asked at `revision`, the revision its launch read, where one is given
-/// (12, 20). Only where the base lives is read of the policy here: what
-/// equips the place is sluice's to read, at that revision.
+/// asked at `revision`, the revision its launch read, where one is given.
+/// Only where the base lives is read of the policy here: what equips the
+/// place is sluice's to read, at that revision.
 pub fn for_place(
     repository: &str,
     base: &str,
@@ -874,7 +875,7 @@ pub fn for_place(
 /// form or a sluice that could not run, they are one failed step,
 /// [`EQUIP`], with sluice's message, else its errors, else what it
 /// printed; where it failed with every step it answered passed, that step
-/// follows them (12, 79, C.6).
+/// follows them.
 pub fn equipped(passed: bool, printed: &str, errors: &str) -> Vec<ReadyStep> {
     let answer = serde_json::from_str::<Value>(printed.trim()).ok();
     let steps = answer
@@ -924,7 +925,7 @@ impl Sluice {
     /// refused where the sluice there is too old to merge it by itself or
     /// refuses it, a request held, the entry it took in, or the entry with
     /// the outcome sluice decided as it took it in; a take's entry read as
-    /// [`as_taken`] reads it (112, 117, 124, 133, 212; record 0080).
+    /// [`as_taken`] reads it.
     fn submitted(
         &self,
         place: &PlaceRef,
@@ -935,7 +936,8 @@ impl Sluice {
         taken: bool,
     ) -> Submitted {
         // No work is handed to a sluice too old to merge it by itself, its
-        // version read where the submit would run (C.6; record 0080).
+        // version read where the submit would run
+        // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
         if let Err(reason) = self.merges_by_itself(dir) {
             return Submitted::Refused { reason };
         }
@@ -962,7 +964,7 @@ impl Sluice {
         // On a base that takes pull requests, sluice answers the request
         // it opened or updated and no entry where intake has not taken it
         // in, which a later intake does; and a request closed without
-        // landing, exiting as a failure does (124, C.6).
+        // landing, exiting as a failure does.
         let Some(id) = id(&entry) else {
             return match (request(&entry), success) {
                 (Some(request), true) => Submitted::Requested { request },
@@ -1002,7 +1004,7 @@ impl Sluice {
         // sluice hands a decided answer over by the submit and keeps it
         // owed until its reader confirms it, which flume does by its key
         // once it has acted on it; until then an inbox may hand it over
-        // too (112, 133; sluice 51; sluice record 0102).
+        // too (flume-confirms-an-outcome-only-once-it-acted-on-it).
         match self.outcome(&entry, place) {
             Ok(outcome) => Submitted::Decided {
                 submission,
@@ -1018,7 +1020,7 @@ impl MergeQueue for Sluice {
     fn submit(&self, place: &PlaceRef, head: &SubmitHead) -> Submitted {
         // A base place's branch is submitted by name from the repository,
         // which holds no worktree of it, and every other place from its
-        // worktree (203; sluice 124).
+        // worktree (a-submission-by-name-is-the-branchs-own-work).
         // Each submission names the place's drive, `local` among them, so
         // sluice keeps it in its store of that drive
         // (a-submissions-drive-is-the-one-its-caller-names).
@@ -1055,8 +1057,7 @@ impl MergeQueue for Sluice {
     fn take(&self, place: &PlaceRef, _revision: &Revision) -> Submitted {
         // The base by name into the base place's branch, from the
         // repository, which holds no worktree of either; sluice takes the
-        // base's head as it stands, which flume read as the revision
-        // (117, 212; sluice 124).
+        // base's head as it stands, which flume read as the revision.
         let git = Git::at(&place.repository);
         let args = [
             "submit",
@@ -1118,16 +1119,15 @@ impl MergeQueue for Sluice {
         // Each outcome owed is handed over again until flume confirms it
         // once it has acted on it, so one a settle could not act on comes
         // to the next; never `--confirm`, which would confirm on receipt
-        // one the profile then drops (124, 133; sluice 51; sluice record
-        // 0102; core.58). It is asked of sluice host on its socket, as
-        // `sluice inbox --json` in the place asks it, starting no sluice
-        // command while sluice host answers
-        // (flume-reads-sluices-records-on-sluice-hosts-socket;
-        // residents-ask-each-other-by-socket). Where it gives no answer,
+        // one the profile then drops
+        // (flume-confirms-an-outcome-only-once-it-acted-on-it). It is asked
+        // of sluice host on its socket, as `sluice inbox --json` in the
+        // place asks it, starting no sluice command while sluice host
+        // answers (flume-reads-sluices-records-on-sluice-hosts-socket;
+        // residents-ask-each-other-by-socket). When it gives no answer,
         // `sluice inbox --json` runs in the place, which starts sluice host
         // on a bare install, as sluice's commands do, and refuses where a
-        // service manager owns it (S109; sluice 135;
-        // the-service-manager-starts-each-resident).
+        // service manager owns it (the-service-manager-starts-each-resident).
         let args = ["inbox", "--json"];
         let agent = self.var("SLUICE_AGENT");
         let ask = ask::inbox(&place.location, agent.as_deref().and_then(|a| a.to_str()));
@@ -1157,8 +1157,8 @@ impl MergeQueue for Sluice {
         for record in &records {
             let reading = match text(record, "state").as_deref() {
                 Some("landed" | "failed" | "conflict") => self.outcome(record, place),
-                // 152: a landing the forge refused, held, with the notice
-                // whole as its words (C.6's inbox row at `fc4323b`).
+                // A landing the forge refused, held, with the notice whole
+                // as its words.
                 Some("refused") => Ok(SubmissionOutcome::Held {
                     words: said(record),
                 }),
@@ -1178,8 +1178,7 @@ impl MergeQueue for Sluice {
             match handed {
                 Ok(handed) => outcomes.push(handed),
                 // Left owed, unconfirmed, and passed over by its branch, so
-                // status names it and a later inbox hands it over again
-                // (133; core.58).
+                // status names it and a later inbox hands it over again.
                 Err(reason) => passed_over.push(PassedOver {
                     branch: text(record, "branch").unwrap_or_default(),
                     words: match id(record) {
@@ -1270,8 +1269,7 @@ impl MergeQueue for Sluice {
 
     /// Nothing: sluice's queue moves on its own once submitted, whichever
     /// way runs it, and the settles' reads start sluice's host process
-    /// where work waits and none runs, so no sluice command is run (124,
-    /// 125, C.6; sluice 135).
+    /// where work waits and none runs, so no sluice command is run.
     fn step(&self, _repository: &str, _base: &str) -> Stepped {
         Stepped::MovesOnItsOwn
     }
@@ -1279,7 +1277,7 @@ impl MergeQueue for Sluice {
     /// The base on the remote its table names after one fetch, or the
     /// local base where its table names none; a base the policy names no
     /// table for is one sluice lands not, which the core reads at origin
-    /// (9, 126, C.1, C.6).
+    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision {
         let git = Git::at(repository);
         let at = match lands(repository, base) {
@@ -1301,7 +1299,7 @@ impl MergeQueue for Sluice {
 
     /// Whether the policy, as the repository holds `base` and each
     /// remote's copy of it, names a table for `base`: read with no fetch
-    /// and nothing run, so it moves nothing (126; core.15).
+    /// and nothing run, so it moves nothing.
     fn lands_on(&self, repository: &str, base: &str) -> LandsOn {
         match policy(repository, base) {
             Ok(None) => LandsOn::Not {
@@ -1319,7 +1317,8 @@ impl MergeQueue for Sluice {
     /// repository: the revision sluice made the branch at, on the remote
     /// the policy names or locally; any other answer, a policy that names
     /// no table for the branch, a branch present or a base sluice cannot
-    /// find among it, a refusal in sluice's words (205; sluice 104).
+    /// find among it, a refusal in sluice's words
+    /// (sluice-makes-a-branch-only-from-a-branch-it-lands-on).
     fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened {
         let args = ["branch", "create", branch, "--from", base, "--json"];
         let (code, stdout, stderr) = match self.exited(Git::at(repository).path(), &args) {
@@ -1345,7 +1344,8 @@ impl MergeQueue for Sluice {
     /// finds no such branch; kept in sluice's words otherwise, a
     /// submission still queued on it, work of it `into` lacks, a step
     /// holding it or an `into` sluice cannot find among it, and a sluice
-    /// that could not run, since the branch stands then (206; sluice 105).
+    /// that could not run, since the branch stands then
+    /// (sluice-removes-a-branch-only-once-its-work-landed-elsewhere).
     fn close(&self, repository: &str, branch: &str, into: &str) -> BranchClosed {
         let args = ["branch", "delete", branch, "--into", into, "--json"];
         let (code, stdout, stderr) = match self.exited(Git::at(repository).path(), &args) {
@@ -1379,7 +1379,7 @@ fn branch_words(command: &str, stdout: &str, stderr: &str) -> String {
 /// Whether `sluice branch delete` said it finds no `branch`: it exits 1
 /// both for the branch gone and for an `into` it cannot find, and says
 /// `no branch <name>` naming which, so only its words naming the branch
-/// itself read gone (sluice 105).
+/// itself read gone.
 fn gone(branch: &str, stdout: &str, stderr: &str) -> bool {
     refusal(stdout, stderr) == format!("no branch {branch}")
 }
@@ -1439,7 +1439,7 @@ mod tests {
 
     #[test]
     fn a_step_runs_no_sluice_and_says_the_queue_moves_on_its_own() {
-        // 125, C.6: step is nothing, and no call of sluice's is made.
+        // step is nothing, and no call of sluice's is made.
         let (seam, ran) = stand_in("sluice 0.115.1", 0);
         assert_eq!(seam.step("/r", "main"), Stepped::MovesOnItsOwn);
         assert!(ran_lines(&ran).is_empty(), "a sluice command was run");
@@ -1489,9 +1489,10 @@ mod tests {
 
     #[test]
     fn a_sluice_before_its_host_process_is_handed_no_work() {
-        // C.6; sluice 135; record 0080: a sluice before 0.97.0 has no host
-        // process to move its queues, and takes no drive, so neither a
-        // place's submit nor a base place's by name is handed to it.
+        // A sluice before 0.97.0 has no host process to move its queues,
+        // and takes no drive, so neither a place's submit nor a base
+        // place's by name is handed to it
+        // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
         let scratch = scratch("too-old");
         let (seam, ran) = stand_in("sluice 0.95.1", 0);
         let place = a_place(&scratch);
@@ -1518,8 +1519,8 @@ mod tests {
 
     #[test]
     fn a_sluice_that_names_no_release_is_handed_no_work() {
-        // C.6; sluice record 0111: a build of sluice's main says 0.0.0, and
-        // a pre-release, a version alone or nothing names no release.
+        // A build of sluice's main says 0.0.0, and a pre-release, a
+        // version alone or nothing names no release.
         let scratch = scratch("no-release");
         let says = [
             ("sluice 0.0.0", 0, "sluice 0.0.0"),
@@ -1575,8 +1576,8 @@ mod tests {
 
     #[test]
     fn a_sluice_with_its_host_process_is_handed_the_work() {
-        // 111, C.6: a release is compared part by part as numbers, so
-        // 0.115.1 and 1.0.0 are each later than 0.114.0.
+        // A release is compared part by part as numbers, so 0.115.1 and
+        // 1.0.0 are each later than 0.114.0.
         let scratch = scratch("handed");
         for (n, line) in ["sluice 0.114.0", "sluice 0.115.1", "sluice 1.0.0"]
             .into_iter()
@@ -1704,9 +1705,8 @@ mod tests {
 
     #[test]
     fn a_conflicts_words() {
-        // The merge-queue-profile spec's "A conflict's words": a conflict
-        // with the base itself, its words naming README.md and c0ffee in
-        // the lines a conflicting submission's words carry (112, 210).
+        // A conflict with the base itself: its words name README.md and
+        // c0ffee in the lines a conflicting submission's words carry.
         let answer = serde_json::json!({
             "conflict": {"paths": ["README.md"], "with": []},
             "head": "aaa111", "onto": "c0ffee", "ahead": [],
@@ -1828,10 +1828,10 @@ mod tests {
 
     #[test]
     fn the_inbox_is_asked_of_sluice_host_on_its_socket_and_starts_no_sluice() {
-        // 133; flume-reads-sluices-records-on-sluice-hosts-socket: a
-        // stand-in sluice host on a socket of the test's own answers the
-        // inbox, and the seam's `sluice` is no program at all, so a command
-        // started for the inbox would leave it unread.
+        // flume-reads-sluices-records-on-sluice-hosts-socket: a stand-in
+        // sluice host on a socket of the test's own answers the inbox, and
+        // the seam's `sluice` is no program at all, so a command started
+        // for the inbox would leave it unread.
         use std::io::{BufRead, BufReader, Write};
         let dir = std::env::temp_dir().join(format!("fsl-inbox-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1908,11 +1908,11 @@ mod tests {
 
     #[test]
     fn the_inbox_runs_sluice_inbox_where_no_sluice_host_answers() {
-        // S109; sluice 135; the-service-manager-starts-each-resident:
-        // with no sluice host on its socket, the inbox is `sluice inbox
-        // --json` in the place, which starts one on a bare install. The
-        // seam's `sluice` is no program at all, so the words are of the
-        // command that could not run, not of the socket.
+        // the-service-manager-starts-each-resident: with no sluice host on
+        // its socket, the inbox is `sluice inbox --json` in the place,
+        // which starts one on a bare install. The seam's `sluice` is no
+        // program at all, so the words are of the command that could not
+        // run, not of the socket.
         let dir = std::env::temp_dir().join(format!("fsl-no-host-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let state = dir.join("state");

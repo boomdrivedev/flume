@@ -1,13 +1,14 @@
-//! Claude Code's effort (88, 197, C.4; design 5 to 7 of record 0044's
-//! change): the five words 2.1.322's `--effort` takes, each passed as
-//! written after `--model`, and any other refused naming it, `claude` and
-//! the five, `med` and `ultracode` among them, which the release reads as
-//! other words, and every word it does not know, which it ignores with a
-//! warning and starts at its default. The release reads
-//! [`VARIABLE`] over `--effort`, a level an account's `env` may give,
-//! which status names by the variable alone. Every fragment of the
-//! release this rests on is in [`fragments`], which a test of the
-//! check-tools layer finds byte for byte in the release the tree pins.
+//! Claude Code's effort
+//! (a-model-and-an-effort-are-the-programs-own-words-passed-as-written):
+//! the five words 2.1.322's `--effort` takes, each passed as written after
+//! `--model`, and any other refused naming it, `claude` and the five, `med`
+//! and `ultracode` among them, which the release reads as other words, and
+//! every word it does not know, which it ignores with a warning and starts
+//! at its default. The release reads [`VARIABLE`] over `--effort`, a level
+//! an account's `env` may give, which status names by the variable alone.
+//! Every fragment of the release this rests on is in [`fragments`], which a
+//! test of the check-tools layer finds byte for byte in the release the
+//! tree pins.
 
 /// The option that passes the effort.
 pub const FLAG: &str = "--effort";
@@ -21,7 +22,7 @@ pub const WORDS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 pub const VARIABLE: &str = "CLAUDE_CODE_EFFORT_LEVEL";
 
 /// `word` taken where it is one of [`WORDS`]; any other refused naming
-/// it, `claude` and the five (197, C.4).
+/// it, `claude` and the five.
 pub fn take(word: &str) -> Result<(), String> {
     if WORDS.contains(&word) {
         return Ok(());

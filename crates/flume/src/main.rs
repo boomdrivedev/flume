@@ -1,7 +1,8 @@
-//! flume's binary (design 16): each command builds the core over the
-//! profiles built in, asks it one act and prints its answer for a person
-//! or as JSON with `--json`, the one form every surface gives (61); the
-//! commands are under `src/commands/`.
+//! flume's binary: each command builds the core over the profiles built
+//! in, asks it one act and prints its answer for a person or as JSON with
+//! `--json`, the one form every surface gives
+//! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+//! The commands are under `src/commands/`.
 
 use flume::{commands, profiles};
 use std::process::ExitCode;

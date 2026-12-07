@@ -3,9 +3,9 @@
 //! place. A terminal that starts an agent program by its kind sees the
 //! wrapped program's own name, `.claude`, which no terminal takes for the
 //! kind, and the program the settings name is not the one that runs
-//! (record 0018; C.5). So the profile runs the wrapped program itself,
-//! with the variables the wrapper sets, and the terminal runs it under
-//! the kind's name.
+//! (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
+//! So the profile runs the wrapped program itself, with the variables the
+//! wrapper sets, and the terminal runs it under the kind's name.
 //!
 //! Both of nixpkgs' wrappers are read: makeCWrapper's binary, which
 //! carries the command that generated it, `makeCWrapper '<program>' \`
@@ -67,7 +67,7 @@ pub fn located(program: &str, path: &str) -> Option<PathBuf> {
 /// `PATH` with its sandbox's tools and is run as found, since this reads
 /// no variables of it, counts its `.claude-wrapped` as the program. A
 /// plain script that runs a program from another folder counts only
-/// itself (32, 161; record 0018).
+/// itself (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
 pub fn counted(file: &Path) -> Vec<PathBuf> {
     let canonical = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
     let runs = unwrapped(file).map_or_else(|| file.to_path_buf(), |wrapped| wrapped.program);
