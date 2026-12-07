@@ -67,6 +67,21 @@ pub trait Store: Send + Sync {
     /// written. It goes with the folder.
     fn write_file(&self, place: &crate::PlaceId, path: &str, text: &str) -> Result<(), String>;
 
+    /// The file at `path`, an absolute path under the place's own folder,
+    /// written holding `text` whole only where no file stands there,
+    /// readable by the host's user alone: none once written, and the text
+    /// that stands where a file does, writing nothing; or why it could not
+    /// be written, a path outside the folder among it
+    /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it,
+    /// every-act-of-flume-is-safe-to-repeat). Two writers of one path never
+    /// both write. It goes with the folder.
+    fn create_file(
+        &self,
+        place: &crate::PlaceId,
+        path: &str,
+        text: &str,
+    ) -> Result<Option<String>, String>;
+
     /// The text of the file at `path`, an absolute path under the place's
     /// own folder, as it stands; none where the file is absent, cannot be
     /// read as text, or the path lies outside the folder. It reads what a
