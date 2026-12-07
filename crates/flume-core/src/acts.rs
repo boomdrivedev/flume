@@ -7,6 +7,7 @@
 //! ends no agent whose stage it started or began under, so it never ends
 //! a working session.
 
+use crate::accounts::{Choice, Programs};
 use crate::base::base_place;
 use crate::held::refresh_waiting;
 use crate::hibernate::{hibernated_waiting, hibernating};
@@ -43,7 +44,11 @@ pub struct Answering {
 
 impl Engine {
     /// The exact prompt the stage would be sent at its next start,
-    /// rendered with nothing started, sent, settled or written.
+    /// rendered with nothing started, sent, settled or written. A stage
+    /// whose layers name no program, on a pool, is filled with the profile
+    /// of the program of the account a start would choose over one reading
+    /// of the queue, else of the first account in the pool's order whose
+    /// program can run it.
     pub fn prompt(&self, place: &PlaceId, stage: &str) -> Answer {
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
@@ -55,9 +60,12 @@ impl Engine {
         let identity = self.next_identity(&held, index);
         let declared = held.declared(index);
         let agent = self
-            .resolve(&held.place, declared)
-            .and_then(|resolved| self.agent_for(&resolved, stage))
-            .ok();
+            .resolve(&held.place, declared, None)
+            .ok()
+            .and_then(|resolved| {
+                self.agent_on_pool(&held.place, declared, &resolved)
+                    .or_else(|| self.agent_for(&resolved, stage).ok())
+            });
         let head = self
             .history
             .head(&held.place.repository, &held.place.branch)
@@ -86,6 +94,54 @@ impl Engine {
                 part.name()
             )),
         }
+    }
+
+    /// The agent profile a start of `stage` in `place`, whose settings
+    /// `resolved` name no program above flume's default, would fill its
+    /// prompt with on its stream's pool: the program of the account
+    /// `choose_account` chooses over one reading of the queue, else the
+    /// first program in the pool's order that can run it; none where a
+    /// layer names its program, it has no pool, or no program of its pool
+    /// can run it. It writes nothing
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
+    fn agent_on_pool(
+        &self,
+        place: &PlaceRecord,
+        stage: &Stage,
+        resolved: &crate::settings::Resolved,
+    ) -> Option<std::sync::Arc<dyn Agent>> {
+        if resolved.names_program() {
+            return None;
+        }
+        let queue = self.queue();
+        let pool = queue
+            .pool_of(&place.stream.name)
+            .and_then(|pool| queue.pools.get(pool))?;
+        let runs = self.runs_on(
+            place,
+            stage,
+            pool.accounts
+                .iter()
+                .map(|room| room.account.program.as_str()),
+        );
+        let affinity = self.affinity_unwritten(&place.intent);
+        let (chosen, _) = self.choose_account(
+            place,
+            &stage.name,
+            &Programs::of_pool(&runs),
+            affinity.as_ref(),
+            None,
+            &queue,
+            self.host.now(),
+        );
+        let chosen = match &chosen {
+            Choice::Chose { account, .. } => Some(account.program.as_str()),
+            _ => None,
+        };
+        runs.into_iter()
+            .filter(|(program, _)| chosen.is_none_or(|chosen| chosen == program))
+            .find_map(|(_, resolution)| resolution.ok())
+            .map(|resolution| resolution.agent)
     }
 
     /// Ends the place's live agent, one that is not quiet only when
@@ -1095,7 +1151,7 @@ impl Engine {
         }
         loop {
             let state = self.state_of(Some(agent.as_ref()), &folder, start);
-            let asking = agent.asking(&folder, identity);
+            let asking = self.read_asking(agent.as_ref(), &folder, start);
             if state == AgentState::Asking || asking == Reading::Yes {
                 return Err(format!(
                     "the agent {identity} is asking a person; nothing was typed"
@@ -1108,7 +1164,7 @@ impl Engine {
             }
             if state == AgentState::Waiting
                 && asking == Reading::No
-                && agent.started(&folder, identity) == Reading::Yes
+                && self.started(agent.as_ref(), place, start) == Reading::Yes
             {
                 break;
             }
@@ -1119,13 +1175,50 @@ impl Engine {
             }
             self.host.sleep(POLL);
         }
+        // A profile that does not build received has the words sent by the
+        // send that watches the turn they began, read received on the
+        // terminal's word that it saw it, or where a reading within the 60
+        // seconds reads the agent working or asking
+        // (a-message-reaches-a-waiting-agent-or-nothing-at-all).
+        let watched = !agent.parts().builds(Part::Received);
         for _ in 0..2 {
-            if let Sent::Refused { reason } = self.agent_on(start).send(words) {
+            // A sending starts the agent's waiting afresh.
+            self.with_start(place, identity, |start, _| start.waiting_read = None);
+            let sent_at = self.host.now();
+            let answer = if watched {
+                match self
+                    .agent_on(start)
+                    .send_watching(words, std::time::Duration::from_secs(RECEIVED_WITHIN))
+                {
+                    SentWatching::Began => {
+                        return Ok(Handed {
+                            sent_at,
+                            received_at: self.host.now(),
+                        })
+                    }
+                    SentWatching::NotSeen { .. } => Sent::Sent,
+                    SentWatching::Refused { reason } => Sent::Refused { reason },
+                }
+            } else {
+                self.agent_on(start).send(words)
+            };
+            if let Sent::Refused { reason } = answer {
                 return Err(format!("the terminal did not send the words: {reason}"));
             }
-            let sent_at = self.host.now();
+            let sent_at = if watched { sent_at } else { self.host.now() };
             loop {
-                if let Received::Received { .. } = agent.received(&folder, identity, words) {
+                let received = if watched {
+                    matches!(
+                        self.state_of(Some(agent.as_ref()), &folder, start),
+                        AgentState::Working | AgentState::Asking
+                    )
+                } else {
+                    matches!(
+                        agent.received(&folder, identity, words),
+                        Received::Received { .. }
+                    )
+                };
+                if received {
                     return Ok(Handed {
                         sent_at,
                         received_at: self.host.now(),
@@ -1198,7 +1291,7 @@ impl Engine {
         let identity = &start.identity;
         let folder = self.store.folder(place);
         let state = self.state_of(Some(agent), &folder, start);
-        if state == AgentState::Asking || agent.asking(&folder, identity) == Reading::Yes {
+        if state == AgentState::Asking || self.read_asking(agent, &folder, start) == Reading::Yes {
             return Err(format!(
                 "the agent {identity} is asking a person; nothing was typed"
             ));

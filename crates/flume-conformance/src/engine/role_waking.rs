@@ -1316,7 +1316,12 @@ fn the_runs_intent_and_settings(_: &()) -> Outcome {
     );
     let agent = status.agent.ok_or("no agent")?;
     ensure_eq!(
-        agent.settings.settings.model.as_deref(),
+        agent
+            .settings
+            .settings
+            .model
+            .as_ref()
+            .and_then(PerProgram::one),
         Some("opus"),
         "the agent's model"
     );

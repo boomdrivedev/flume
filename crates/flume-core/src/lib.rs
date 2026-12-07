@@ -123,6 +123,11 @@ const _: () = assert!(
 /// received (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
 pub const RECEIVED_WITHIN: Seconds = 60;
 
+/// How long apart the first and last settles that read an agent waiting
+/// lie before its own work is read none, where its profile does not build
+/// own work (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+pub const OWN_WORK_AFTER: Seconds = 60;
+
 /// How long a message waits for its agent where its caller gives no bound
 /// (a-message-reaches-a-waiting-agent-or-nothing-at-all).
 pub const MESSAGE_BOUND: Seconds = 10 * 60;

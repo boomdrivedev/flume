@@ -95,6 +95,13 @@ pub struct AgentCommand {
     /// command needs none, and in a command written before.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, String>,
+    /// The words that run the program through flume's launcher, its
+    /// program by its absolute path and then its arguments, after which a
+    /// terminal puts the program and its arguments; none where the core
+    /// starts the program itself, and in a command written before
+    /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launcher: Vec<String>,
 }
 
 /// A key of its program's settings that another of flume's settings or
@@ -116,6 +123,13 @@ pub const NO_OWN: &str = "its agent profile passes no settings of its program's 
 /// its program an effort.
 pub fn no_effort(word: &str) -> String {
     format!("its agent profile names no way to give an effort, `{word}` among them")
+}
+
+/// What a profile that keeps the agent seam's default says of the model
+/// `name` asked of it, which it refuses, since it names no way to give
+/// its program a model.
+pub fn no_model(name: &str) -> String {
+    format!("its agent profile names no way to give a model, `{name}` among them")
 }
 
 /// A yes or no the agent's own record may not give
@@ -208,8 +222,11 @@ pub const READS_NO_SESSION: &str = "its agent profile reads no running session";
 /// both by name alone, whether it runs another program, whether it came
 /// up in another conversation than the one its start resumes, and the
 /// mode it began in when it is not the one its start asked, none in a
-/// word written before
-/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+/// word written before, and whether its program runs in another process
+/// than the one its start's launcher became, false in a word written
+/// before
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word,
+/// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unsettled {
     #[serde(default)]
@@ -222,6 +239,8 @@ pub struct Unsettled {
     pub session: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<ModeBegan>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub process: bool,
 }
 
 /// The mode a start asked, as its profile passed it, and the one the
@@ -234,7 +253,8 @@ pub struct ModeBegan {
 
 impl Unsettled {
     /// How the agent began otherwise, naming each variable and never a
-    /// value, no session, and both modes when it began in another.
+    /// value, no session, both modes when it began in another, and no
+    /// process's id where it runs in another.
     pub fn words(&self) -> String {
         let mut words = vec![];
         if !self.missing.is_empty() {
@@ -255,6 +275,9 @@ impl Unsettled {
                 None => format!("in a mode its word did not name, where its start asked `{asked}`"),
             });
         }
+        if self.process {
+            words.push("in another process than the one its start's launcher became".to_string());
+        }
         if words.is_empty() {
             return "otherwise than its start recorded".to_string();
         }
@@ -268,6 +291,170 @@ impl Unsettled {
 pub enum Offered {
     Offered,
     NotOffered,
+}
+
+/// A part of the agent seam a profile may build for its program from the
+/// program's own record, or degrade, flume then reading it a lesser way,
+/// each written as its word and any other word refused naming it
+/// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+/// Started, received, asking, own work, ended and last words, where the
+/// profile does not build them, the core reads from flume's launcher and
+/// the agent's terminal, asking the profile nothing of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    Started,
+    Received,
+    Asking,
+    OwnWork,
+    Ended,
+    LastWords,
+    Spent,
+    Windows,
+    SendBack,
+    Guard,
+    OnQuiet,
+    Deliver,
+    Mode,
+    Instructions,
+    Carry,
+    OwnSettings,
+}
+
+impl Part {
+    /// The sixteen, in their order.
+    pub const ALL: [Part; 16] = [
+        Part::Started,
+        Part::Received,
+        Part::Asking,
+        Part::OwnWork,
+        Part::Ended,
+        Part::LastWords,
+        Part::Spent,
+        Part::Windows,
+        Part::SendBack,
+        Part::Guard,
+        Part::OnQuiet,
+        Part::Deliver,
+        Part::Mode,
+        Part::Instructions,
+        Part::Carry,
+        Part::OwnSettings,
+    ];
+
+    /// The part's name as status writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Part::Started => "started",
+            Part::Received => "received",
+            Part::Asking => "asking",
+            Part::OwnWork => "own work",
+            Part::Ended => "ended",
+            Part::LastWords => "last words",
+            Part::Spent => "spent",
+            Part::Windows => "windows",
+            Part::SendBack => "send-back",
+            Part::Guard => "guard",
+            Part::OnQuiet => "on-quiet",
+            Part::Deliver => "deliver",
+            Part::Mode => "mode",
+            Part::Instructions => "instructions",
+            Part::Carry => "carry",
+            Part::OwnSettings => "own settings",
+        }
+    }
+
+    /// How flume reads the part where its profile does not build it, the
+    /// same for every profile, naming no program and no terminal
+    /// (code-outside-a-profile-names-no-tool).
+    pub fn read(self) -> &'static str {
+        match self {
+            Part::Started => {
+                "read from flume's launcher, started once the terminal reads the program running in the process its word names, waiting"
+            }
+            Part::Received => {
+                "read from the terminal, received once it sees the turn the sending began, the agent working or asking, within 60 seconds"
+            }
+            Part::Asking => {
+                "read from the terminal, asking while it reads the agent waiting on a question"
+            }
+            Part::OwnWork => {
+                "read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then"
+            }
+            Part::Ended => "read from the terminal, ended once it reads the agent stopped",
+            Part::LastWords => "read from the terminal, what it shows of the agent",
+            Part::Spent => "unknown, so the account it runs under is never recorded spent",
+            Part::Windows => "unknown, so the account it runs under has no reading",
+            Part::SendBack => "not offered, so it may go quiet with its deliverable missing",
+            Part::Guard => {
+                "not offered, so nothing refuses its submitting, merging or pushing its place's branch"
+            }
+            Part::OnQuiet => {
+                "not offered, so the host's watch, or a command where none keeps watch, settles its place"
+            }
+            Part::Deliver => "not offered, so words reach it by the terminal's send while it waits",
+            Part::Mode => "recorded and not compared with the mode it began in",
+            Part::Instructions => {
+                "not passed, so instructions given for its program are refused"
+            }
+            Part::Carry => {
+                "not offered, so a stage whose agent stopped at its account's usage limit starts afresh"
+            }
+            Part::OwnSettings => {
+                "none reserved and none taken, so own settings given for its program are refused"
+            }
+        }
+    }
+}
+
+/// The parts a profile builds for its program; every other part is
+/// degraded.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Parts(std::collections::BTreeSet<Part>);
+
+impl Parts {
+    /// No part built, every part degraded: the seam's default.
+    pub fn none() -> Parts {
+        Parts::default()
+    }
+
+    /// Every part built.
+    pub fn all() -> Parts {
+        Parts::of(&Part::ALL)
+    }
+
+    /// The parts `built`, each named once or more.
+    pub fn of(built: &[Part]) -> Parts {
+        Parts(built.iter().copied().collect())
+    }
+
+    /// The same parts with `part` degraded.
+    pub fn without(mut self, part: Part) -> Parts {
+        self.0.remove(&part);
+        self
+    }
+
+    /// Whether the profile builds `part`.
+    pub fn builds(&self, part: Part) -> bool {
+        self.0.contains(&part)
+    }
+
+    /// The parts the profile does not build, in their order.
+    pub fn degraded(&self) -> Vec<Part> {
+        Part::ALL
+            .into_iter()
+            .filter(|part| !self.builds(*part))
+            .collect()
+    }
+
+    /// Whether the profile offers `part`, which it does where it builds it.
+    pub fn offered(&self, part: Part) -> Offered {
+        if self.builds(part) {
+            Offered::Offered
+        } else {
+            Offered::NotOffered
+        }
+    }
 }
 
 /// guard: each act the agent would have taken that submits, merges or
@@ -309,6 +496,8 @@ pub struct StopShort {
 /// an answer the record does not give is unknown, never guessed from the
 /// terminal
 /// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
+/// A part the profile does not build is read by the core as
+/// [`Part::read`] says, and the profile is asked nothing of it.
 pub trait Agent: Send + Sync {
     /// How to start the agent with its settings and `env`, its account's
     /// variables read against the login environment, in the place under
@@ -317,7 +506,10 @@ pub trait Agent: Send + Sync {
     /// `folder` is the place's own folder, under which each file the
     /// command lists lies. `mode` is the value [`Agent::mode`] mapped,
     /// passed as its program's setting, and nothing is passed when it is
-    /// none. `settings.effort` is a word [`Agent::effort`] took, passed as
+    /// none. `settings.model` is the agent's entry, a name [`Agent::model`]
+    /// took, given whole, passed as its profile gives its program a model,
+    /// and nothing is passed when it is none. `settings.effort` is the
+    /// agent's entry, a word [`Agent::effort`] took, given whole, passed as
     /// its profile gives its program an effort, and nothing is passed when
     /// it is none. `own` is its program's own settings as the layers
     /// resolved them, its program's alone and taken by [`Agent::own`],
@@ -366,6 +558,18 @@ pub trait Agent: Send + Sync {
     /// or cannot be read.
     fn last_words(&self, folder: &str, agent: &Identity) -> Option<String>;
 
+    /// The parts of the seam the profile builds for its program from the
+    /// program's own record, every other degraded and read as
+    /// [`Part::read`] says; none by default, so a profile that declares
+    /// nothing shows every part degraded and none is read as built
+    /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+    /// Whether it offers send-back, on-quiet and deliver, reports windows
+    /// and reads its mode back is read from them, and each answer of a
+    /// part it does not build is the lesser one where it is asked.
+    fn parts(&self) -> Parts {
+        Parts::none()
+    }
+
     /// Whether the agent's own record shows its account reached a usage
     /// limit, and the reset it names, read in the place's own `folder`.
     /// Unknown by default, for a program whose record says nothing of
@@ -387,9 +591,9 @@ pub trait Agent: Send + Sync {
     }
 
     /// Whether the profile builds the windows' part, so its accounts can
-    /// have a reading; not by default.
+    /// have a reading, read from its [`Agent::parts`].
     fn reports_windows(&self) -> Offered {
-        Offered::NotOffered
+        self.parts().offered(Part::Windows)
     }
 
     /// Whether its program can carry the conversation of `earlier`, the
@@ -455,6 +659,23 @@ pub trait Agent: Send + Sync {
         ))
     }
 
+    /// Whether the agent's program takes `name` as its model, which its
+    /// command passes as written; words naming the program where its
+    /// profile names no way to give one
+    /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
+    /// Every name is refused by default, in [`no_model`]'s words, since a
+    /// profile that names no way to give a model refuses one.
+    fn model(&self, name: &str) -> Result<(), String> {
+        Err(no_model(name))
+    }
+
+    /// The terminal's kind for the agent's program, by which a terminal
+    /// that starts a known agent program names it and is asked whether it
+    /// starts it; none by default, so nothing is asked.
+    fn kind(&self) -> Option<&str> {
+        None
+    }
+
     /// Whether the agent's program takes `word` as its effort, which its
     /// command passes as written; words naming the effort, the program
     /// and the words it takes when it does not
@@ -485,18 +706,20 @@ pub trait Agent: Send + Sync {
 
     /// Whether the program's word at its start, its word that it started
     /// or at its start's first prompt, names the mode it began in, so its
-    /// start is compared with the mode it asked; not by default.
+    /// start is compared with the mode it asked, read from its
+    /// [`Agent::parts`].
     fn mode_read_back(&self) -> Offered {
-        Offered::NotOffered
+        self.parts().offered(Part::Mode)
     }
 
     /// Whether the program takes words as one prompt the next time its
     /// agent waits by its own channel, leaving its input as a person left
     /// it: its deliver part, which the core's take answers
     /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
-    /// Not by default, so a profile that says nothing of it offers none.
+    /// Read from its [`Agent::parts`], so a profile that says nothing of
+    /// it offers none.
     fn deliver(&self) -> Offered {
-        Offered::NotOffered
+        self.parts().offered(Part::Deliver)
     }
 
     /// Each key of its program's settings that another of flume's
@@ -554,8 +777,11 @@ pub trait Agent: Send + Sync {
 
     /// Whether the program lets flume keep an agent about to go quiet at
     /// work, with words naming its deliverable
-    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
-    fn send_back(&self) -> Offered;
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said),
+    /// read from its [`Agent::parts`].
+    fn send_back(&self) -> Offered {
+        self.parts().offered(Part::SendBack)
+    }
 
     /// Each act the agent would have taken that submits, merges or pushes
     /// its place's branch, refused and reported
@@ -563,6 +789,9 @@ pub trait Agent: Send + Sync {
     fn guard(&self, folder: &str, agent: &Identity) -> Guarded;
 
     /// Whether the program tells flume at once each time the agent goes
-    /// quiet, so that flume settles its place.
-    fn on_quiet(&self) -> Offered;
+    /// quiet, so that flume settles its place, read from its
+    /// [`Agent::parts`].
+    fn on_quiet(&self) -> Offered {
+        self.parts().offered(Part::OnQuiet)
+    }
 }

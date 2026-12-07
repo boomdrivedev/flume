@@ -78,8 +78,13 @@ fn environment_text(command: &AgentCommand) -> String {
 
 /// The line a person runs: into the place, then a POSIX shell that reads
 /// the command's environment from `env` over theirs and runs the program
-/// with its arguments and the prompt. No value of the environment is in
-/// it, only the file's path; the person's own shell is left as it was.
+/// with its arguments and the prompt, the command's launcher words before
+/// the program, by its name as the settings give it, where it carries
+/// them, so a person who runs it starts the program through flume's
+/// launcher as a terminal would
+/// (flume-runs-every-program-its-terminal-can-start-under-a-profile). No
+/// value of the environment is in it, only the file's path; the person's
+/// own shell is left as it was.
 pub fn line(place: &PlaceRef, command: &AgentCommand, env: &Path) -> String {
     let mut words: Vec<String> = vec!["cd".into(), shell::quote(&place.location), "&&".into()];
     if !command.env.is_empty() {
@@ -91,7 +96,11 @@ pub fn line(place: &PlaceRef, command: &AgentCommand, env: &Path) -> String {
         ]));
     }
     words.push(shell::words(
-        std::iter::once(command.program.as_str())
+        command
+            .launcher
+            .iter()
+            .map(String::as_str)
+            .chain(std::iter::once(command.program.as_str()))
             .chain(command.args.iter().map(String::as_str))
             .chain(command.prompt_args.iter().map(String::as_str)),
     ));

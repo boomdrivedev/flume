@@ -394,6 +394,29 @@ impl Store for FakeStore {
         Ok(())
     }
 
+    /// Refuses a path outside the place's folder, gives the text of a file
+    /// that stands, and otherwise keeps the text whole, readable by the
+    /// host's user alone, each asking logged `create_file`.
+    fn create_file(
+        &self,
+        place: &PlaceId,
+        path: &str,
+        text: &str,
+    ) -> Result<Option<String>, String> {
+        self.log.push(format!("create_file {place} {path}"));
+        let under = format!("{}/", self.folder(place));
+        if !path.starts_with(&under) || path.split('/').any(|part| part == "..") {
+            return Err(format!("{path} lies outside the place's folder"));
+        }
+        let mut state = lock(&self.state);
+        let files = state.files.entry(place.clone()).or_default();
+        if let Some((standing, _)) = files.get(path) {
+            return Ok(Some(standing.clone()));
+        }
+        files.insert(path.to_string(), (text.to_string(), 0o600));
+        Ok(None)
+    }
+
     /// Gives the text of each file written or put under the place's
     /// folder, and none for any other path.
     fn read_file(&self, place: &PlaceId, path: &str) -> Option<String> {

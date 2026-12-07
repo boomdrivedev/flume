@@ -75,8 +75,19 @@ version than the flume reading it, status says so in the agent's notes.
 The program is `claude` unless the agent's settings name another path
 to Claude Code. Where that path is a nix wrapper, flume runs the program
 it wraps, with the variables the wrapper sets, so herdr recognises the
-agent as Claude Code. Any other program refuses the launch, since
-Claude Code is the one agent program flume runs.
+agent as Claude Code. Every other program herdr starts runs under
+flume's common profile, with no plugin
+([programs herdr starts](/flume/guides/places-and-herdr/#programs-herdr-starts)).
+
+Claude Code's profile builds every part of what flume reads of an
+agent, each from Claude Code's own record or the plugin's hooks: that
+it started and received its prompt, its asking, own work, end and last
+words, whether its account reached a usage limit, its usage windows,
+the Stop hook's send-back and on-quiet, the guard, the deliver part, the
+mode it began in, its instructions, the carry of its conversation to
+another account, and its own settings. So status names no part of a
+Claude Code agent degraded, and its JSON holds no `degraded`
+([state](/flume/reference/state/)).
 
 flume checks the plugin's hooks against the Claude Code release its
 repository pins, 2.1.322: the input each hook event hands them and how

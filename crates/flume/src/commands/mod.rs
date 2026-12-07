@@ -1268,14 +1268,43 @@ fn build_for(
     Ok(act(&build()?, &place, forced.force))
 }
 
-/// flume's launcher: the start `FLUME_AGENT` and `FLUME_SECRET` name
-/// compared with this process's environment through the core, once flume
-/// host is reached, the program the command names among it; where the
-/// start matched, this process becomes the command, `FLUME_AGENT` and
-/// `FLUME_SECRET` unset, so no process of flume's runs it and it cannot
-/// speak as its start (a-commands-run-script-keeps-its-output-and-tells-its-exit).
-/// Otherwise nothing runs, and the launcher exits [`LAUNCH_REFUSED`] with
-/// its words.
+/// The program `program` names, found as a command finds it: a path as
+/// given, made canonical; a name, the first file of that name on `path`'s
+/// folders whose canonical path is not `own`'s, the launcher's own
+/// binary, so a link of the program's name to the launcher itself is
+/// passed over; none where none is found
+/// (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
+pub fn found_past(program: &str, path: &str, own: &Path) -> Option<PathBuf> {
+    let canonical = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+    if program.contains('/') {
+        let file = Path::new(program);
+        return file.is_file().then(|| canonical(file));
+    }
+    let own = canonical(own);
+    path.split(':')
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| Path::new(dir).join(program))
+        .filter(|candidate| candidate.is_file())
+        .map(|candidate| canonical(&candidate))
+        .find(|candidate| *candidate != own)
+}
+
+/// flume's launcher: the start `FLUME_AGENT` and `FLUME_SECRET` name, a
+/// command's run or an agent's, compared with this process's environment
+/// through the core, once flume host is reached, and the program the
+/// command names, found past the launcher itself on `PATH`, beside the
+/// one the start's record names, found the same way; its word, naming
+/// this process, written once. Where the start matched, this process
+/// becomes the program, its arguments whole: for a command, `FLUME_AGENT`
+/// and `FLUME_SECRET` unset, so no process of flume's runs it and it
+/// cannot speak as its start
+/// (a-commands-run-script-keeps-its-output-and-tells-its-exit); for an
+/// agent, both kept, so it stops short through flume
+/// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
+/// Otherwise nothing runs, an agent's place is settled through flume host,
+/// since no `ack exited` follows, and the launcher exits
+/// [`LAUNCH_REFUSED`] with its words
+/// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>) -> Outcome {
     let refused = |reason: String| Outcome {
         text: format!("refused: {reason}"),
@@ -1284,39 +1313,54 @@ fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>
     };
     let (Ok(identity), Ok(secret)) = (std::env::var(AGENT), std::env::var(SECRET)) else {
         return refused(format!(
-            "flume ack launched runs only in a command's run flume started, and {AGENT} or {SECRET} is not set"
+            "flume ack launched runs only in a start flume made, and {AGENT} or {SECRET} is not set"
         ));
     };
-    let Some(program) = command.first() else {
+    let Some((program, args)) = command.split_first() else {
         return refused("flume ack launched names no program".into());
     };
+    let own = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .unwrap_or_else(|_| PathBuf::from("flume"));
+    let path = std::env::var("PATH").unwrap_or_default();
+    let find = |name: &str| {
+        found_past(name, &path, &own).map(|found| found.to_string_lossy().into_owned())
+    };
+    let becomes = find(program).unwrap_or_else(|| program.clone());
     let env: BTreeMap<String, String> = std::env::vars().collect();
-    let word = match build().and_then(|core| core.launched(&identity, &secret, &env, program)) {
-        Ok(word) => word,
+    let launched = build().and_then(|core| {
+        core.launched(
+            &identity,
+            &secret,
+            &env,
+            &becomes,
+            &find,
+            std::process::id(),
+        )
+    });
+    let launch = match launched {
+        Ok(launch) => launch,
         Err(reason) => return refused(reason),
     };
-    if !word.matched {
-        let mut how: Vec<String> = word
-            .differed
-            .iter()
-            .map(|name| format!("{name} differed"))
-            .collect();
-        if word.program {
-            how.push(format!(
-                "the program {program} is not the one its start recorded"
-            ));
+    if let Some(unsettled) = flume_core::command::unsettled_of(&launch.word) {
+        let mut reason = format!("{identity} began {}, so nothing was run", unsettled.words());
+        if launch.agent {
+            if let Err(why) = crate::served::settle(&crate::served::Settling {
+                place: launch.place.0.clone(),
+                on_quiet: false,
+            }) {
+                reason.push_str(&format!("; its place was not settled: {why}"));
+            }
         }
-        return refused(format!(
-            "{identity} began otherwise than its start recorded: {}, so nothing was run",
-            how.join(", ")
-        ));
+        return refused(reason);
     }
     use std::os::unix::process::CommandExt;
-    let error = std::process::Command::new(program)
-        .args(&command[1..])
-        .env_remove(AGENT)
-        .env_remove(SECRET)
-        .exec();
+    let mut run = std::process::Command::new(&becomes);
+    run.args(args);
+    if !launch.agent {
+        run.env_remove(AGENT).env_remove(SECRET);
+    }
+    let error = run.exec();
     Outcome {
         text: format!("refused: {program} could not be run: {error}"),
         usage: false,
@@ -1472,6 +1516,50 @@ pub fn quiet(core: &Engine, place: &PlaceId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The agent-launcher spec's scenario "A program found past the
+    /// launcher itself": a link of `amp` to the launcher's own binary first
+    /// on `PATH` is passed over for the next `amp`, and the launcher alone
+    /// on `PATH` finds none; a path is taken as given.
+    #[test]
+    fn the_launcher_finds_the_program_past_itself() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = std::env::temp_dir().join(format!(
+            "flume-found-past-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_nanos())
+        ));
+        let (start, bin) = (dir.join("start"), dir.join("bin"));
+        std::fs::create_dir_all(&start).expect("the start's folder");
+        std::fs::create_dir_all(&bin).expect("a folder of programs");
+        let executable = |file: &Path| {
+            std::fs::write(file, "#!/bin/sh\n").expect("a program");
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))
+                .expect("its mode");
+        };
+        let launcher = dir.join("flume");
+        executable(&launcher);
+        symlink(&launcher, start.join("amp")).expect("the kind's link to the launcher");
+        executable(&bin.join("amp"));
+        let path = format!("{}:{}", start.display(), bin.display());
+        let found = found_past("amp", &path, &launcher).expect("amp found");
+        assert_eq!(found, bin.join("amp").canonicalize().unwrap());
+        assert_ne!(
+            found,
+            launcher.canonicalize().unwrap(),
+            "the launcher itself"
+        );
+        assert_eq!(
+            found_past("amp", &start.display().to_string(), &launcher),
+            None,
+            "the launcher alone on PATH"
+        );
+        let given = bin.join("amp").display().to_string();
+        assert_eq!(found_past(&given, "", &launcher), Some(found));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// command-line's "A drive named on the command line": the launch the
     /// core is given names the drive `--drive` gives, and none with no

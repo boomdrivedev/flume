@@ -281,6 +281,10 @@ impl Engine {
         // A statechart place's statechart ticks at most once a settle.
         let mut ticked = false;
         self.hand_batches(Some(id));
+        // Where a live start's profile does not build own work, when this
+        // settle read its agent waiting, before any step reads its own
+        // work.
+        self.read_waiting(id);
         for _ in 0..STEPS {
             if !self.step(id, &mut tidied, &mut ticked) {
                 break;

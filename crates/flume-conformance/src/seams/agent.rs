@@ -2,7 +2,10 @@
 //! record says of it, its guard, stop check and quiet, its account's usage
 //! limit and windows, its mode, its own settings and effort, whether its
 //! conversation runs, and the carry of a stopped start's conversation
-//! (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
+//! (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown),
+//! and the parts a profile builds, each answered the lesser way where it
+//! builds none
+//! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -88,6 +91,11 @@ pub trait AgentHarness {
     /// the seam's defaults.
     fn efforts(&self) -> Efforts;
 
+    /// Whether the profile takes a name as its program's model, as its
+    /// program's release has it or the harness scripted it; false where
+    /// it keeps the seam's default, refusing every name.
+    fn models(&self) -> bool;
+
     /// The agent's program reports `windows` for its account, taken at
     /// `taken_at` by the host's clock, kept as flume's own part of the
     /// program keeps them.
@@ -164,6 +172,13 @@ fn identity(stage: &str) -> Identity {
     }
 }
 
+/// Whether the harness's profile builds `part`: a scenario of a part
+/// reads it from the profile only where it does, the parts scenario
+/// holding a part it does not build to its lesser answer.
+fn builds<H: AgentHarness>(harness: &H, part: Part) -> bool {
+    harness.seam().parts().builds(part)
+}
+
 fn started<H: AgentHarness>(harness: &H, stage: &str) -> Identity {
     let who = identity(stage);
     let command = harness.seam().command(
@@ -217,8 +232,8 @@ pub fn scenarios<H: AgentHarness>() -> Vec<Scenario<H>> {
             run: the_guard_reports::<H>,
         },
         Scenario {
-            name: "agent: send-back, on-quiet and the mode read back say whether the program offers them",
-            cites: &["115", "121", "110", "161"],
+            name: "agent: send-back, on-quiet and the mode read back say whether the program offers them, as its parts say",
+            cites: &["115", "121", "110", "161", "174"],
             run: what_the_program_offers::<H>,
         },
         Scenario {
@@ -326,7 +341,165 @@ pub fn scenarios<H: AgentHarness>() -> Vec<Scenario<H>> {
             cites: &["197", "88"],
             run: the_command_passes_the_effort::<H>,
         },
+        Scenario {
+            name: "agent: model takes a name or refuses it in the seam's words, and the command passes the model it is given and names the profile's kind",
+            cites: &["88", "172"],
+            run: model_takes_a_name_or_refuses_it::<H>,
+        },
+        Scenario {
+            name: "agent: a profile's answers agree with its parts: each part named once, built or degraded; send-back, on-quiet, deliver, windows and the mode's read-back offered exactly where built; and each part not built answering the lesser way",
+            cites: &["174", "93"],
+            run: answers_agree_with_the_parts::<H>,
+        },
     ]
+}
+
+/// The seam-contracts spec's scenario "The fake's models over the seam's
+/// scenarios": a profile that takes models takes `large` and its command
+/// passes it, none where it is given none; one that names no way refuses
+/// every name in the seam's default words, so the core never gives its
+/// command one. Either names its kind as its command does.
+fn model_takes_a_name_or_refuses_it<H: AgentHarness>(harness: &H) -> Outcome {
+    let who = identity("code");
+    let command = |model: Option<&str>| {
+        harness.seam().command(
+            &harness.folder(),
+            &Settings {
+                model: model.map(Into::into),
+                ..Settings::default()
+            },
+            None,
+            &BTreeMap::new(),
+            None,
+            &BTreeMap::new(),
+            &harness.place(),
+            &who,
+            &Secret("secret".into()),
+            "begin",
+        )
+    };
+    // A name passed as written, alone or as an option's value.
+    let passes = |command: &AgentCommand, name: &str| {
+        command
+            .args
+            .iter()
+            .any(|arg| arg == name || arg.ends_with(&format!("={name}")))
+    };
+    ensure_eq!(
+        harness.seam().kind().map(str::to_string),
+        command(None).kind,
+        "the kind the profile names beside its command's"
+    );
+    let name = "large";
+    if harness.models() {
+        ensure_eq!(
+            harness.seam().model(name),
+            Ok::<(), String>(()),
+            format!("the model {name}")
+        );
+        ensure!(
+            passes(&command(Some(name)), name),
+            "the command passes no {name}"
+        );
+        ensure!(
+            !passes(&command(None), name),
+            "a command given no model passes {name}"
+        );
+        return Ok(());
+    }
+    for name in [name, "another-model"] {
+        ensure_eq!(
+            harness.seam().model(name),
+            Err::<(), String>(no_model(name)),
+            format!("the model {name}, of a profile that names no way to give one")
+        );
+    }
+    Ok(())
+}
+
+/// The seam-contracts spec's scenario "A profile's answers agree with its
+/// parts": a part not built is answered the lesser way, started, received,
+/// asking, own work, ended, spent and windows unknown, last words none,
+/// guard and carry not offered, own settings given refused and no key
+/// reserved, after the harness scripted what a profile that builds the
+/// part would answer by.
+fn answers_agree_with_the_parts<H: AgentHarness>(harness: &H) -> Outcome {
+    let seam = harness.seam();
+    let who = started(harness, "code");
+    harness.deliver(&who, "the prompt");
+    harness.ask(&who);
+    harness.start_own_work(&who);
+    harness.say_last(&who, "I could not sign in");
+    harness.end_session(&who);
+    harness.hit_usage_limit(&who);
+    harness.carry_accounts(&who);
+    harness.report_windows(&who, AT_1402, &reported(4_200));
+    harness.try_push(&who);
+    let parts = seam.parts();
+    let degraded = parts.degraded();
+    for part in Part::ALL {
+        let named = usize::from(parts.builds(part)) + usize::from(degraded.contains(&part));
+        ensure_eq!(
+            named,
+            1,
+            format!("how often the parts name {}", part.name())
+        );
+    }
+    for (part, answer) in [
+        (Part::SendBack, seam.send_back()),
+        (Part::OnQuiet, seam.on_quiet()),
+        (Part::Deliver, seam.deliver()),
+        (Part::Windows, seam.reports_windows()),
+        (Part::Mode, seam.mode_read_back()),
+    ] {
+        ensure_eq!(
+            answer,
+            parts.offered(part),
+            format!("whether the profile offers {}", part.name())
+        );
+    }
+    let folder = harness.folder();
+    for part in degraded {
+        let what = format!("{}, degraded", part.name());
+        match part {
+            Part::Started => ensure_eq!(seam.started(&folder, &who), Reading::Unknown, what),
+            Part::Received => ensure_eq!(
+                seam.received(&folder, &who, "the prompt"),
+                Received::Unknown,
+                what
+            ),
+            Part::Asking => ensure_eq!(seam.asking(&folder, &who), Reading::Unknown, what),
+            Part::OwnWork => ensure_eq!(seam.own_work(&folder, &who), Reading::Unknown, what),
+            Part::Ended => ensure_eq!(seam.ended(&folder, &who), Reading::Unknown, what),
+            Part::LastWords => ensure_eq!(seam.last_words(&folder, &who), None, what),
+            Part::Spent => ensure_eq!(seam.spent(&folder, &who), Spent::Unknown, what),
+            Part::Windows => ensure_eq!(seam.windows(&folder, &who), Windows::Unknown, what),
+            Part::Guard => ensure_eq!(seam.guard(&folder, &who), Guarded::NotOffered, what),
+            Part::Carry => {
+                for env in [
+                    BTreeMap::new(),
+                    BTreeMap::from([(
+                        "AGENT_HOME".to_string(),
+                        "/scratch/agent-work-2".to_string(),
+                    )]),
+                ] {
+                    ensure_eq!(seam.carry(&folder, &who, &env), Carry::NotOffered, what);
+                }
+            }
+            Part::OwnSettings => {
+                ensure!(
+                    seam.own(&a_line()).is_err(),
+                    "{what}: own settings given were taken"
+                );
+                ensure_eq!(seam.reserved(), Vec::<Reserved>::new(), what);
+            }
+            // Offered or not as the parts say, by the answers above; the
+            // instructions are refused by the core, which asks the profile
+            // nothing of them.
+            Part::SendBack | Part::OnQuiet | Part::Deliver | Part::Mode | Part::Instructions => {}
+        }
+    }
+    Ok(())
 }
 
 fn effort_takes_its_programs_words<H: AgentHarness>(harness: &H) -> Outcome {
@@ -378,7 +551,7 @@ fn the_command_passes_the_effort<H: AgentHarness>(harness: &H) -> Outcome {
         harness.seam().command(
             &harness.folder(),
             &Settings {
-                effort: effort.map(str::to_string),
+                effort: effort.map(Into::into),
                 ..Settings::default()
             },
             None,
@@ -829,16 +1002,20 @@ fn begun_without_and_no_turn<H: AgentHarness>(harness: &H) -> Outcome {
         harness.seam().started_without(&folder, &who).is_some(),
         "the agent read begun with its settings"
     );
-    ensure_eq!(
-        harness.seam().own_work(&folder, &who),
-        Reading::No,
-        "own work of an agent that has had no turn"
-    );
-    ensure_eq!(
-        harness.seam().asking(&folder, &who),
-        Reading::No,
-        "asking, of an agent that has had no turn"
-    );
+    if builds(harness, Part::OwnWork) {
+        ensure_eq!(
+            harness.seam().own_work(&folder, &who),
+            Reading::No,
+            "own work of an agent that has had no turn"
+        );
+    }
+    if builds(harness, Part::Asking) {
+        ensure_eq!(
+            harness.seam().asking(&folder, &who),
+            Reading::No,
+            "asking, of an agent that has had no turn"
+        );
+    }
     Ok(())
 }
 
@@ -1009,6 +1186,9 @@ fn windows_not_offered<H: AgentHarness>(harness: &H) -> Outcome {
 }
 
 fn started_reads_the_agents_word<H: AgentHarness>(harness: &H) -> Outcome {
+    if !builds(harness, Part::Started) {
+        return Ok(());
+    }
     let folder = harness.folder();
     ensure!(
         harness.seam().started(&folder, &identity("verify")) != Reading::Yes,
@@ -1031,6 +1211,9 @@ fn started_reads_the_agents_word<H: AgentHarness>(harness: &H) -> Outcome {
 }
 
 fn last_words_from_the_record<H: AgentHarness>(harness: &H) -> Outcome {
+    if !builds(harness, Part::LastWords) {
+        return Ok(());
+    }
     let who = started(harness, "code");
     let folder = harness.folder();
     harness.say_last(&who, "I could not sign in");
@@ -1096,6 +1279,9 @@ fn command_carries_identity_and_secret<H: AgentHarness>(harness: &H) -> Outcome 
 }
 
 fn received_reads_the_record<H: AgentHarness>(harness: &H) -> Outcome {
+    if !builds(harness, Part::Received) {
+        return Ok(());
+    }
     let who = started(harness, "code");
     let folder = harness.folder();
     ensure!(
@@ -1119,20 +1305,32 @@ fn received_reads_the_record<H: AgentHarness>(harness: &H) -> Outcome {
 fn asking_and_own_work<H: AgentHarness>(harness: &H) -> Outcome {
     let who = started(harness, "code");
     let folder = harness.folder();
-    ensure_eq!(harness.seam().asking(&folder, &who), Reading::No, "asking");
-    ensure_eq!(
-        harness.seam().own_work(&folder, &who),
-        Reading::No,
-        "own work"
+    let (asking, own_work) = (
+        builds(harness, Part::Asking),
+        builds(harness, Part::OwnWork),
     );
+    if asking {
+        ensure_eq!(harness.seam().asking(&folder, &who), Reading::No, "asking");
+    }
+    if own_work {
+        ensure_eq!(
+            harness.seam().own_work(&folder, &who),
+            Reading::No,
+            "own work"
+        );
+    }
     harness.ask(&who);
     harness.start_own_work(&who);
-    ensure_eq!(harness.seam().asking(&folder, &who), Reading::Yes, "asking");
-    ensure_eq!(
-        harness.seam().own_work(&folder, &who),
-        Reading::Yes,
-        "own work"
-    );
+    if asking {
+        ensure_eq!(harness.seam().asking(&folder, &who), Reading::Yes, "asking");
+    }
+    if own_work {
+        ensure_eq!(
+            harness.seam().own_work(&folder, &who),
+            Reading::Yes,
+            "own work"
+        );
+    }
     Ok(())
 }
 
@@ -1179,17 +1377,18 @@ fn the_guard_reports<H: AgentHarness>(harness: &H) -> Outcome {
 }
 
 fn what_the_program_offers<H: AgentHarness>(harness: &H) -> Outcome {
-    let offered = [
-        harness.seam().send_back(),
-        harness.seam().on_quiet(),
-        harness.seam().mode_read_back(),
-    ];
-    ensure!(
-        offered
-            .iter()
-            .all(|answer| matches!(answer, Offered::Offered | Offered::NotOffered)),
-        "an answer neither offered nor not"
-    );
+    let parts = harness.seam().parts();
+    for (part, answer) in [
+        (Part::SendBack, harness.seam().send_back()),
+        (Part::OnQuiet, harness.seam().on_quiet()),
+        (Part::Mode, harness.seam().mode_read_back()),
+    ] {
+        ensure_eq!(
+            answer,
+            parts.offered(part),
+            format!("whether the program offers {}", part.name())
+        );
+    }
     Ok(())
 }
 
@@ -1198,13 +1397,15 @@ fn the_folder_handed_to_the_readings<H: AgentHarness>(harness: &H) -> Outcome {
     let folder = harness.folder();
     let elsewhere = format!("{folder}-of-another-place");
     harness.deliver(&who, "the prompt");
-    ensure!(
-        matches!(
-            harness.seam().received(&folder, &who, "the prompt"),
-            Received::Received { .. }
-        ),
-        "the prompt delivered read as not received in the place's folder"
-    );
+    if builds(harness, Part::Received) {
+        ensure!(
+            matches!(
+                harness.seam().received(&folder, &who, "the prompt"),
+                Received::Received { .. }
+            ),
+            "the prompt delivered read as not received in the place's folder"
+        );
+    }
     ensure_eq!(
         harness.seam().received(&elsewhere, &who, "the prompt"),
         Received::Unknown,
@@ -1229,6 +1430,9 @@ fn the_folder_handed_to_the_readings<H: AgentHarness>(harness: &H) -> Outcome {
 }
 
 fn ended_reads_the_session<H: AgentHarness>(harness: &H) -> Outcome {
+    if !builds(harness, Part::Ended) {
+        return Ok(());
+    }
     let who = started(harness, "code");
     let folder = harness.folder();
     ensure_eq!(

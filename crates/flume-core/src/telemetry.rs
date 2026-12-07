@@ -852,6 +852,7 @@ pub(crate) mod tests {
             counts: None,
             span: None,
             asking_since: None,
+            waiting_read: None,
         }
     }
 

@@ -8,7 +8,7 @@
 //! calls it, and no profile calls another for it
 //! (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
 
-use crate::host::process::{executable, wrapped};
+use crate::host::process::{executable, parent, wrapped};
 use flume_seams::{FolderTrust, PlaceRef};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -47,8 +47,19 @@ pub struct Running {
 /// read in its folder; otherwise what each ran, in words a refusal
 /// carries (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
 pub fn runs_program(processes: &[Running], program: &Path) -> Result<(), Vec<String>> {
+    program_process(processes, program).map(|_| ())
+}
+
+/// The process of `processes` that runs `program`, by its id, read as
+/// [`runs_program`] reads it; otherwise what each ran. Where several run
+/// it, it is the one whose parent runs none of them, so a process the
+/// program forks, a script's subshell among them, is read as the
+/// program's own and never in its place; the first that runs it where the
+/// host's process table names no such parent.
+pub fn program_process(processes: &[Running], program: &Path) -> Result<u32, Vec<String>> {
     let mut wanted = vec![program.canonicalize().unwrap_or_else(|_| program.into())];
     wanted.extend(wrapped(program));
+    let mut runs = vec![];
     let mut ran = vec![];
     for process in processes {
         let executable = executable(process.pid);
@@ -68,7 +79,8 @@ pub fn runs_program(processes: &[Running], program: &Path) -> Result<(), Vec<Str
             .filter_map(|path| path.canonicalize().ok())
             .any(|path| wanted.contains(&path))
         {
-            return Ok(());
+            runs.push(process.pid);
+            continue;
         }
         let cmdline = process
             .cmdline
@@ -81,7 +93,11 @@ pub fn runs_program(processes: &[Running], program: &Path) -> Result<(), Vec<Str
             (None, None) => format!("the process {}", process.pid),
         });
     }
-    Err(ran)
+    runs.iter()
+        .find(|pid| parent(**pid).is_none_or(|parent| !runs.contains(&parent)))
+        .or(runs.first())
+        .copied()
+        .ok_or(ran)
 }
 
 /// The label of the part that holds the places of a repository on one
@@ -199,6 +215,34 @@ mod tests {
         assert!(ran[0].contains("sleep 600"), "{ran:?}");
         assert_eq!(found, Ok(()));
         assert_eq!(runs_program(&[], &this), Err(vec![]));
+    }
+
+    #[test]
+    fn a_process_the_program_forks_is_its_own_and_not_in_its_place() {
+        // design 10: this test's process runs its own binary, and so does
+        // a child it starts, listed first; the program's process is this
+        // test's, whose parent runs neither.
+        let this = std::env::current_exe().expect("this test's binary");
+        let mut child = Command::new("sleep")
+            .arg("600")
+            .stdin(Stdio::null())
+            .spawn()
+            .expect("sleep");
+        let forked = Running {
+            pid: child.id(),
+            args: vec![this.to_string_lossy().into_owned()],
+            ..Running::default()
+        };
+        let mine = Running {
+            pid: std::process::id(),
+            ..Running::default()
+        };
+        let read = program_process(&[forked.clone(), mine], &this);
+        let alone = program_process(std::slice::from_ref(&forked), &this);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(read, Ok(std::process::id()));
+        assert_eq!(alone, Ok(forked.pid));
     }
 
     #[test]

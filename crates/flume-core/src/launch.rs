@@ -44,7 +44,7 @@
 
 use crate::own::Table;
 use crate::reading::reads_change;
-use crate::settings::no_stage_lacking;
+use crate::settings::{cannot_run, kind_started, no_stage_lacking, refused};
 use crate::standing::{Standing, StandingHere};
 use crate::{atoms, Answer, Bound, Engine, Step};
 use flume_seams::*;
@@ -985,14 +985,54 @@ impl Engine {
             done_moves: vec![],
             take: TakeHeld::default(),
         };
+        // Each stage's agent resolved, and the stream's terminal asked
+        // whether it starts the agent's program's kind, under no account's
+        // environment, before anything is made
+        // (flume-refuses-a-launch-that-asks-for-more-than-it-runs). A stream
+        // whose multiplexer no profile carries is refused at its first
+        // start, as before.
+        let terminal = self
+            .stream_terminal(&held.place.stream.name)
+            .ok()
+            .map(|(terminal, _)| terminal);
+        // A stage whose layers name no program, on a pool its stream or the
+        // host declares, is read for each program of that pool's accounts
+        // and refused where none can run it; its terminal is asked at its
+        // start, under its account's environment.
+        let declared = self
+            .host
+            .pool_for(&held.place.stream.name)
+            .and_then(|named| self.host.pool(&named.name).map(|pool| (named.name, pool)));
         let programs = kind
             .stages
             .iter()
             .map(|stage| {
-                self.resolution(&held.place, stage)
-                    .map(|resolution| resolution.resolved.settings.program)
+                let resolved = self.resolve(&held.place, stage, None)?;
+                if let Some((pool_name, pool)) =
+                    declared.as_ref().filter(|_| !resolved.names_program())
+                {
+                    let runs = self.runs_on(
+                        &held.place,
+                        stage,
+                        pool.accounts.iter().map(|account| account.program.as_str()),
+                    );
+                    if runs.iter().all(|(_, resolution)| resolution.is_err()) {
+                        return Err(cannot_run(&stage.name, pool_name, &refused(&runs)));
+                    }
+                    return Ok(None);
+                }
+                let resolution = self.checked(resolved, stage)?;
+                if let Some(terminal) = &terminal {
+                    kind_started(
+                        terminal.as_ref(),
+                        &resolution,
+                        &stage.name,
+                        &BTreeMap::new(),
+                    )?;
+                }
+                Ok(resolution.resolved.settings.program)
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, String>>()?;
         for (stage, program) in kind.stages.iter().zip(&programs) {
             self.pool_runs(&held.place.stream.name, &stage.name, program.as_deref())?;
         }

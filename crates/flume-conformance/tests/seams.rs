@@ -4,6 +4,7 @@
 use flume_conformance::fake_harness::*;
 use flume_conformance::scenario::pass_all;
 use flume_conformance::seams::*;
+use flume_seams::Part;
 
 #[test]
 fn the_fake_place_passes_the_place_scenarios() {
@@ -20,29 +21,74 @@ fn the_fake_change_passes_the_change_scenarios() {
     pass_all("change", &change::scenarios(), FakeChangeHarness::default);
 }
 
+/// A harness of the fake agent by its name, and the parts it degrades.
+type Scripted = (&'static str, fn() -> FakeAgentHarness, &'static [Part]);
+
+/// The seam-fakes spec's scenario "The fake scripted as each harness
+/// scripts it": under its default harness the fake builds every part, and
+/// each other harness degrades its own parts alone, the agent seam's
+/// scenarios passing under each.
 #[test]
 fn the_fake_agent_passes_the_agent_scenarios() {
-    pass_all("agent", &agent::scenarios(), FakeAgentHarness::default);
-    pass_all(
-        "agent",
-        &agent::scenarios(),
-        FakeAgentHarness::carrying_none,
-    );
-    pass_all(
-        "agent",
-        &agent::scenarios(),
-        FakeAgentHarness::taking_no_own,
-    );
-    pass_all(
-        "agent",
-        &agent::scenarios(),
-        FakeAgentHarness::taking_no_effort,
-    );
-    pass_all(
-        "agent",
-        &agent::scenarios(),
-        FakeAgentHarness::reporting_no_windows,
-    );
+    let harnesses: [Scripted; 11] = [
+        ("default", FakeAgentHarness::default, &[]),
+        (
+            "carrying_none",
+            FakeAgentHarness::carrying_none,
+            &[Part::Carry],
+        ),
+        (
+            "taking_no_own",
+            FakeAgentHarness::taking_no_own,
+            &[Part::OwnSettings],
+        ),
+        ("taking_no_effort", FakeAgentHarness::taking_no_effort, &[]),
+        (
+            "reporting_no_windows",
+            FakeAgentHarness::reporting_no_windows,
+            &[Part::Windows],
+        ),
+        (
+            "offering_no_hooks",
+            FakeAgentHarness::offering_no_hooks,
+            &[Part::SendBack, Part::Guard, Part::OnQuiet],
+        ),
+        (
+            "passing_no_instructions",
+            FakeAgentHarness::passing_no_instructions,
+            &[Part::Instructions],
+        ),
+        ("taking_no_model", FakeAgentHarness::taking_no_model, &[]),
+        (
+            "starting_through_the_launcher",
+            FakeAgentHarness::starting_through_the_launcher,
+            &[Part::Started],
+        ),
+        (
+            "reading_from_its_terminal",
+            FakeAgentHarness::reading_from_its_terminal,
+            &[
+                Part::Received,
+                Part::Asking,
+                Part::OwnWork,
+                Part::Ended,
+                Part::LastWords,
+            ],
+        ),
+        (
+            "reading_asking_from_its_terminal",
+            FakeAgentHarness::reading_asking_from_its_terminal,
+            &[Part::Asking],
+        ),
+    ];
+    for (name, harness, degraded) in harnesses {
+        assert_eq!(
+            harness().degraded_once_scripted(),
+            degraded,
+            "{name}'s degraded parts"
+        );
+        pass_all("agent", &agent::scenarios(), harness);
+    }
 }
 
 #[test]

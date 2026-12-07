@@ -1,9 +1,15 @@
 //! Reading a stage's deliverable at one head of the place's branch
 //! (a-deliverable-counts-only-when-made-since-its-stage-started), an
 //! agent's state from the terminal and the agent seam, and what an end
-//! that read no deliverable carries.
+//! that read no deliverable carries. A part of the agent seam its profile
+//! does not build, of started, received, asking, own work, ended and last
+//! words, is read from flume's launcher and the terminal its start
+//! recorded, and the profile is asked nothing of it; one its profile
+//! builds is read from the profile alone, never from the terminal
+//! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
-use crate::{Bound, Engine};
+use crate::start::Starts;
+use crate::{Bound, Engine, Step, OWN_WORK_AFTER};
 use flume_seams::*;
 
 /// The facts of a place read at one head.
@@ -107,6 +113,97 @@ pub(crate) fn reads_change(kind: &Kind) -> bool {
                 .values()
                 .any(|stage| stage.deliverables.iter().any(of_change))
         })
+}
+
+impl Engine {
+    /// The launcher's word of `start` in the place `id`, read from its run
+    /// folder; none before a word or where it cannot be read.
+    pub(crate) fn launched_word(
+        &self,
+        id: &PlaceId,
+        start: &Identity,
+    ) -> Option<crate::command::LaunchedWord> {
+        let path = format!(
+            "{}/{}",
+            crate::command::run_folder(&self.store.folder(id), start),
+            crate::command::LAUNCHED
+        );
+        self.store
+            .read_file(id, &path)
+            .and_then(|text| serde_json::from_str(&text).ok())
+    }
+
+    /// Whether `start`'s agent said it started: its profile's answer where
+    /// the profile builds started. Otherwise read from flume's launcher: no
+    /// where no word stands or it names a difference; else yes where the
+    /// terminal reads the program running in the process the word names
+    /// and, until the start's prompt is first sent, the agent waiting; no
+    /// where it reads it running in no process, in another, or not yet
+    /// waiting before its first prompt; and unknown where it cannot read
+    /// the process (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    /// Once its prompt is sent the agent works, and working is no sign of
+    /// another agent, so a settle never reads it foreign for that.
+    pub(crate) fn started(&self, agent: &dyn Agent, id: &PlaceId, start: &StartHeld) -> Reading {
+        let folder = self.store.folder(id);
+        if agent.parts().builds(Part::Started) {
+            return agent.started(&folder, &start.identity);
+        }
+        let Some(word) = self.launched_word(id, &start.identity) else {
+            return Reading::No;
+        };
+        if !word.matched {
+            return Reading::No;
+        }
+        let Some(pid) = word.pid else {
+            return Reading::Unknown;
+        };
+        match self.agent_on(start).program_process() {
+            ProgramProcess::Unknown { .. } => Reading::Unknown,
+            ProgramProcess::Runs { pid: runs } if runs == pid => {
+                let prompted = !start.prompt.sendings.is_empty()
+                    || start.prompt.carried
+                    || start.prompt.received_at.is_some();
+                if prompted || self.state_of(Some(agent), &folder, start) == AgentState::Waiting {
+                    Reading::Yes
+                } else {
+                    Reading::No
+                }
+            }
+            ProgramProcess::Runs { .. } | ProgramProcess::Nothing => Reading::No,
+        }
+    }
+
+    /// How `start`'s agent began otherwise than its start recorded: its
+    /// profile's answer where the profile builds started; otherwise the
+    /// launcher's word's differences, each variable by name alone and
+    /// whether the program differed; else, with the word's process read,
+    /// the terminal reading the program running in another process than
+    /// the one the launcher became, as a person runs it again by hand in
+    /// its pane; none before a word, or where it matched and the terminal
+    /// reads the program in the word's process, in none, or cannot say
+    /// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+    pub(crate) fn began_otherwise(
+        &self,
+        agent: &dyn Agent,
+        id: &PlaceId,
+        start: &StartHeld,
+    ) -> Option<Unsettled> {
+        if agent.parts().builds(Part::Started) {
+            return agent.started_without(&self.store.folder(id), &start.identity);
+        }
+        let word = self.launched_word(id, &start.identity)?;
+        if let Some(unsettled) = crate::command::unsettled_of(&word) {
+            return Some(unsettled);
+        }
+        let pid = word.pid?;
+        match self.agent_on(start).program_process() {
+            ProgramProcess::Runs { pid: runs } if runs != pid => Some(Unsettled {
+                process: true,
+                ..Unsettled::default()
+            }),
+            _ => None,
+        }
+    }
 }
 
 impl Engine {
@@ -287,9 +384,13 @@ impl Engine {
         match agent {
             Some(agent) => AgentReading {
                 state,
-                started: agent.started(&folder, &start.identity),
-                asking: agent.asking(&folder, &start.identity),
-                own_work: agent.own_work(&folder, &start.identity),
+                started: self.started(agent.as_ref(), place, start),
+                asking: if agent.parts().builds(Part::Asking) {
+                    agent.asking(&folder, &start.identity)
+                } else {
+                    asking_of(state)
+                },
+                own_work: self.read_own_work(agent.as_ref(), &folder, start, state),
                 own_record,
             },
             None => AgentReading {
@@ -303,10 +404,13 @@ impl Engine {
     }
 
     /// The agent's state: the reading of the terminal its start opened it
-    /// in, but asking only where the agent profile's mark says it asks,
-    /// and unknown otherwise, never waiting, so nothing is typed into a
-    /// dialog flume cannot name; and stopped where the terminal cannot
-    /// read the agent and its own record says its session ended.
+    /// in, but asking only where the agent profile's mark says it asks, or
+    /// where its profile does not build asking, so the terminal's reading
+    /// is its asking, and unknown otherwise, never waiting, so nothing is
+    /// typed into a dialog flume cannot name; and stopped where the
+    /// terminal cannot read the agent and its own record says its session
+    /// ended, read only where its profile builds ended, so an agent whose
+    /// profile does not is read stopped by its terminal alone.
     pub(crate) fn state_of(
         &self,
         agent: Option<&dyn Agent>,
@@ -315,15 +419,151 @@ impl Engine {
     ) -> AgentState {
         let identity = &start.identity;
         match (self.agent_on(start).state(), agent) {
-            (AgentState::Asking, Some(agent)) if agent.asking(folder, identity) == Reading::Yes => {
+            (AgentState::Asking, Some(agent))
+                if !agent.parts().builds(Part::Asking)
+                    || agent.asking(folder, identity) == Reading::Yes =>
+            {
                 AgentState::Asking
             }
             (AgentState::Asking, _) => AgentState::Unknown,
-            (AgentState::Unknown, Some(agent)) if agent.ended(folder, identity) == Reading::Yes => {
+            (AgentState::Unknown, Some(agent))
+                if agent.parts().builds(Part::Ended)
+                    && agent.ended(folder, identity) == Reading::Yes =>
+            {
                 AgentState::Stopped
             }
             (state, _) => state,
         }
+    }
+
+    /// Whether the agent of `start` waits on a question it put to a
+    /// person: its profile's answer from its own record where it builds
+    /// asking; otherwise the terminal's reading, asking as yes, working,
+    /// waiting and stopped as no and unknown as unknown, the profile asked
+    /// nothing. Every reading of an agent's asking is this one, so a
+    /// settle, a message and the stop check read it alike.
+    pub(crate) fn read_asking(
+        &self,
+        agent: &dyn Agent,
+        folder: &str,
+        start: &StartHeld,
+    ) -> Reading {
+        if agent.parts().builds(Part::Asking) {
+            return agent.asking(folder, &start.identity);
+        }
+        asking_of(self.agent_on(start).state())
+    }
+
+    /// Whether own work the agent of `start` started still runs: its
+    /// profile's answer from its own record where it builds own work;
+    /// otherwise from `state`, the agent's state as the core read it, and
+    /// the settles' readings of it waiting its start holds: none where it
+    /// is read stopped, or waiting with the last settle's reading a minute
+    /// or more after the first; running where it is read working, asking,
+    /// or waiting short of that; unknown where its state is unknown, the
+    /// profile asked nothing
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). Every
+    /// reading of an agent's own work is this one, so a settle, status and
+    /// the stop check read it alike, and only a settle writes what it
+    /// reads.
+    pub(crate) fn read_own_work(
+        &self,
+        agent: &dyn Agent,
+        folder: &str,
+        start: &StartHeld,
+        state: AgentState,
+    ) -> Reading {
+        if agent.parts().builds(Part::OwnWork) {
+            return agent.own_work(folder, &start.identity);
+        }
+        match state {
+            AgentState::Stopped => Reading::No,
+            AgentState::Waiting => match start.waiting_read {
+                Some(WaitingRead { since, at }) if at.saturating_sub(since) >= OWN_WORK_AFTER => {
+                    Reading::No
+                }
+                _ => Reading::Yes,
+            },
+            AgentState::Working | AgentState::Asking => Reading::Yes,
+            AgentState::Unknown => Reading::Unknown,
+        }
+    }
+
+    /// A settle's reading of each live start of the place whose agent's
+    /// profile does not build own work: where its agent is read waiting,
+    /// when a settle first read it so, kept, or now where none did, and now
+    /// as the last; any other reading clears it; nothing is written where
+    /// nothing changed, and a start whose profile builds own work is not
+    /// read. Run by a settle alone, so status, the list and a wait write
+    /// nothing of it
+    /// (status-reads-each-fact-where-it-lives-and-changes-nothing).
+    pub(crate) fn read_waiting(&self, id: &PlaceId) {
+        let Some(read) = self.store.read(id) else {
+            return;
+        };
+        let folder = self.store.folder(id);
+        let readings: Vec<(Identity, bool)> = read
+            .state
+            .live_starts()
+            .filter_map(|(_, start)| {
+                let agent = self.agent(&start.program)?;
+                if agent.parts().builds(Part::OwnWork) {
+                    return None;
+                }
+                let waiting =
+                    self.state_of(Some(agent.as_ref()), &folder, start) == AgentState::Waiting;
+                Some((start.identity.clone(), waiting))
+            })
+            .collect();
+        if readings.is_empty() {
+            return;
+        }
+        let now = self.host.now();
+        self.update(id, |held| {
+            let mut changed = false;
+            for (identity, waiting) in &readings {
+                let Some(index) = held.index_of(identity) else {
+                    continue;
+                };
+                let Some(start) = held.stages[index].start.as_mut().filter(|start| start.live)
+                else {
+                    continue;
+                };
+                let read = waiting.then(|| WaitingRead {
+                    since: start.waiting_read.map_or(now, |kept| kept.since),
+                    at: now,
+                });
+                if read != start.waiting_read {
+                    start.waiting_read = read;
+                    changed = true;
+                }
+            }
+            if changed {
+                Step::Write(())
+            } else {
+                Step::Keep(())
+            }
+        });
+    }
+
+    /// The agent's last words: its profile's answer from its own record
+    /// where it builds last words; otherwise what the terminal shows of
+    /// the agent, trimmed as a dialog's words are, none where it shows
+    /// nothing, the profile asked nothing. Every reading of an agent's last
+    /// words is this one, so an end and status read them alike.
+    pub(crate) fn read_last_words(
+        &self,
+        agent: &dyn Agent,
+        folder: &str,
+        start: &StartHeld,
+    ) -> Option<String> {
+        if agent.parts().builds(Part::LastWords) {
+            return agent.last_words(folder, &start.identity);
+        }
+        self.agent_on(start)
+            .screen()
+            .map(|screen| shown(&screen))
+            .filter(|words| !words.is_empty())
     }
 
     /// What a stuck, lost or never-begun end carries: the agent's last
@@ -349,7 +589,7 @@ impl Engine {
             head: Some(head),
             last_words: self
                 .agent(&start.program)
-                .and_then(|agent| agent.last_words(&folder, &start.identity)),
+                .and_then(|agent| self.read_last_words(agent.as_ref(), &folder, start)),
             screen: never_begun.then(|| self.agent_on(start).screen()).flatten(),
             made: self.stage_made(held, start),
             group: start.group.clone().map(Box::new),
@@ -387,6 +627,12 @@ fn own_record(agent: Option<&dyn Agent>, folder: &str, start: &StartHeld) -> Rea
     let Some(agent) = agent else {
         return Reading::Unknown;
     };
+    // A profile that does not build received keeps no record of its
+    // agent's, so the start's is read its own, and the profile is asked
+    // nothing.
+    if !agent.parts().builds(Part::Received) {
+        return Reading::Yes;
+    }
     match agent.received(folder, &start.identity, &start.prompt.text) {
         Received::Received { record } | Received::NotReceived { record } if &record == kept => {
             Reading::Yes
@@ -394,4 +640,27 @@ fn own_record(agent: Option<&dyn Agent>, folder: &str, start: &StartHeld) -> Rea
         Received::Received { .. } | Received::NotReceived { .. } => Reading::No,
         Received::Unknown => Reading::Unknown,
     }
+}
+
+/// Whether an agent the terminal reads in `state` asks a person, for a
+/// profile that does not build asking.
+fn asking_of(state: AgentState) -> Reading {
+    match state {
+        AgentState::Asking => Reading::Yes,
+        AgentState::Working | AgentState::Waiting | AgentState::Stopped => Reading::No,
+        AgentState::Unknown => Reading::Unknown,
+    }
+}
+
+/// What a terminal shows, each line's trailing blanks and the blank lines
+/// around it taken off, so a dialog's words and an agent's last words read
+/// as it draws them.
+pub(crate) fn shown(screen: &str) -> String {
+    screen
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim_matches('\n')
+        .to_string()
 }

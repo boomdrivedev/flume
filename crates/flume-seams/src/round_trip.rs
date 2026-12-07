@@ -505,6 +505,7 @@ fn held() -> HeldState {
                 }),
                 span: None,
                 asking_since: None,
+                waiting_read: None,
             }),
             since: Some(120),
             session: None,
@@ -634,6 +635,7 @@ fn unsettled() -> Unsettled {
             asked: "careful".into(),
             began: Some("ask-each".into()),
         }),
+        process: false,
     }
 }
 
@@ -1686,6 +1688,99 @@ fn a_held_state_with_an_effort() {
         before,
         "no effort written where none is held"
     );
+}
+
+/// The seam-contracts spec's scenarios "A held state with a model's
+/// table and an effort's" and "A table that names no program".
+#[test]
+fn a_held_state_with_a_models_table_and_an_efforts() {
+    let table = |entries: &[(&str, &str)]| {
+        PerProgram::from_programs(
+            entries
+                .iter()
+                .map(|(program, value)| (program.to_string(), value.to_string()))
+                .collect(),
+        )
+        .expect("a table naming a program")
+    };
+    let model = table(&[("agent", "large"), ("other", "small")]);
+    let mut state = held();
+    state.place.every_stage.model = Some(model.clone());
+    state.place.every_stage.effort = Some(table(&[("agent", "high")]));
+    state.place.kind.agents.every_stage.model = Some("medium".into());
+    round_trips(state.clone());
+    let json = serde_json::to_value(&state).expect("held state as JSON");
+    assert_eq!(
+        json["place"]["every_stage"]["model"],
+        serde_json::json!({"agent": "large", "other": "small"})
+    );
+    assert_eq!(
+        json["place"]["every_stage"]["effort"],
+        serde_json::json!({"agent": "high"})
+    );
+    assert_eq!(
+        json["place"]["kind"]["agents"]["every_stage"]["model"],
+        "medium"
+    );
+    let read: HeldState = serde_json::from_value(json).expect("read back");
+    assert_eq!(read, state);
+    assert_eq!(model.entry("agent"), Some("large"));
+    assert_eq!(model.entry("nonesuch"), None, "no entry for the program");
+    assert_eq!(
+        model.written(),
+        r#"{ agent = "large", other = "small" }"#,
+        "each program in order"
+    );
+    assert_eq!(model.one(), None, "a table is no value given whole");
+    assert!(model.is_table());
+
+    // A state written with one model reads it as one value, every
+    // program's, and writes it back as it was.
+    let medium: PerProgram = serde_json::from_str(r#""medium""#).expect("one value");
+    assert_eq!(medium, PerProgram::One("medium".into()));
+    assert_eq!(medium.entry("agent"), Some("medium"));
+    assert_eq!(medium.entry("nonesuch"), Some("medium"));
+    assert_eq!(medium.written(), "medium");
+    assert_eq!(medium.one(), Some("medium"));
+    assert_eq!(PerProgram::from(String::from("medium")), medium);
+    assert_eq!(serde_json::to_value(&medium).unwrap(), "medium");
+    let settings: Settings = serde_json::from_str(
+        r#"{"program":null,"model":"medium","instructions":null,"beside":null}"#,
+    )
+    .expect("settings written before");
+    assert_eq!(settings.model, Some("medium".into()));
+    assert_eq!(settings.effort, None);
+
+    // A table that names no program is refused where it is read.
+    let refused = serde_json::from_str::<PerProgram>("{}").expect_err("an empty table");
+    assert!(
+        refused
+            .to_string()
+            .contains("the table of programs names no program"),
+        "{refused}"
+    );
+    assert!(
+        serde_json::from_str::<Settings>(r#"{"model":{}}"#).is_err(),
+        "settings with a model's table naming no program"
+    );
+    assert_eq!(
+        PerProgram::from_programs(BTreeMap::new()),
+        Err("the table of programs names no program".to_string())
+    );
+
+    // Each is taken whole by the layer above, never merged.
+    let over = Settings {
+        model: Some(table(&[("other", "tiny")])),
+        ..Settings::default()
+    };
+    let under = Settings {
+        model: Some(model.clone()),
+        effort: Some("low".into()),
+        ..Settings::default()
+    };
+    let taken = under.under(&over);
+    assert_eq!(taken.model, Some(table(&[("other", "tiny")])));
+    assert_eq!(taken.effort, Some("low".into()));
 }
 
 #[test]
@@ -2888,17 +2983,223 @@ impl Agent for Bare {
         String::new()
     }
 
-    fn send_back(&self) -> Offered {
-        Offered::NotOffered
-    }
-
     fn guard(&self, _folder: &str, _agent: &Identity) -> Guarded {
         Guarded::NotOffered
     }
+}
 
-    fn on_quiet(&self) -> Offered {
-        Offered::NotOffered
+/// The seam-contracts spec's scenarios "Each part written and read" and
+/// "A part's name and its lesser reading".
+#[test]
+fn each_part_reads_back_from_its_word() {
+    let words = [
+        "started",
+        "received",
+        "asking",
+        "own_work",
+        "ended",
+        "last_words",
+        "spent",
+        "windows",
+        "send_back",
+        "guard",
+        "on_quiet",
+        "deliver",
+        "mode",
+        "instructions",
+        "carry",
+        "own_settings",
+    ];
+    assert_eq!(Part::ALL.len(), words.len());
+    for (part, word) in Part::ALL.into_iter().zip(words) {
+        assert_eq!(serde_json::to_value(part).unwrap(), serde_json::json!(word));
+        assert_eq!(
+            serde_json::from_value::<Part>(serde_json::json!(word)).unwrap(),
+            part
+        );
+        round_trips(part);
     }
+    let words = serde_json::from_value::<Part>(serde_json::json!("colour"))
+        .expect_err("`colour` was read as a part")
+        .to_string();
+    assert!(words.contains("`colour`"), "{words}");
+
+    assert_eq!(Part::SendBack.name(), "send-back");
+    assert_eq!(Part::OwnWork.name(), "own work");
+    assert_eq!(Part::OwnSettings.name(), "own settings");
+    assert_eq!(
+        Part::Carry.read(),
+        "not offered, so a stage whose agent stopped at its account's usage limit starts afresh"
+    );
+    assert!(
+        Part::OwnWork.read().starts_with(
+            "read from the terminal, none once two settles a minute or more apart read the agent waiting"
+        ),
+        "{}",
+        Part::OwnWork.read()
+    );
+    assert!(
+        Part::Started.read().starts_with(
+            "read from flume's launcher, started once the terminal reads the program running in the process its word names"
+        ),
+        "{}",
+        Part::Started.read()
+    );
+    let names: Vec<&str> = Part::ALL.into_iter().map(Part::name).collect();
+    assert_eq!(
+        names,
+        [
+            "started",
+            "received",
+            "asking",
+            "own work",
+            "ended",
+            "last words",
+            "spent",
+            "windows",
+            "send-back",
+            "guard",
+            "on-quiet",
+            "deliver",
+            "mode",
+            "instructions",
+            "carry",
+            "own settings"
+        ]
+    );
+}
+
+/// The seam-contracts spec's scenario "A profile that builds no part".
+#[test]
+fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
+    assert_eq!(Bare.parts(), Parts::none());
+    assert_eq!(Bare.parts().degraded(), Part::ALL.to_vec());
+    let reads: Vec<&str> = Bare
+        .parts()
+        .degraded()
+        .into_iter()
+        .map(Part::read)
+        .collect();
+    assert_eq!(
+        reads,
+        [
+            "read from flume's launcher, started once the terminal reads the program running in the process its word names, waiting",
+            "read from the terminal, received once it sees the turn the sending began, the agent working or asking, within 60 seconds",
+            "read from the terminal, asking while it reads the agent waiting on a question",
+            "read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then",
+            "read from the terminal, ended once it reads the agent stopped",
+            "read from the terminal, what it shows of the agent",
+            "unknown, so the account it runs under is never recorded spent",
+            "unknown, so the account it runs under has no reading",
+            "not offered, so it may go quiet with its deliverable missing",
+            "not offered, so nothing refuses its submitting, merging or pushing its place's branch",
+            "not offered, so the host's watch, or a command where none keeps watch, settles its place",
+            "not offered, so words reach it by the terminal's send while it waits",
+            "recorded and not compared with the mode it began in",
+            "not passed, so instructions given for its program are refused",
+            "not offered, so a stage whose agent stopped at its account's usage limit starts afresh",
+            "none reserved and none taken, so own settings given for its program are refused",
+        ]
+    );
+    assert_eq!(Bare.send_back(), Offered::NotOffered);
+    assert_eq!(Bare.on_quiet(), Offered::NotOffered);
+    assert_eq!(Bare.deliver(), Offered::NotOffered);
+    assert_eq!(Bare.reports_windows(), Offered::NotOffered);
+    assert_eq!(Bare.mode_read_back(), Offered::NotOffered);
+    // No part's lesser reading names a terminal, the names spelled in
+    // pieces so this file names none of them.
+    for part in Part::ALL {
+        for name in [
+            ["her", "dr"].concat(),
+            ["R", "ex"].concat(),
+            ["tm", "ux"].concat(),
+        ] {
+            assert!(!part.read().contains(&name), "{}", part.read());
+        }
+    }
+
+    // A profile naming some parts builds those alone, each named once
+    // however often it is given, and offers what it builds.
+    let parts = Parts::of(&[Part::OnQuiet, Part::SendBack, Part::SendBack]);
+    assert!(parts.builds(Part::SendBack) && parts.builds(Part::OnQuiet));
+    assert_eq!(parts.offered(Part::SendBack), Offered::Offered);
+    assert_eq!(parts.offered(Part::Deliver), Offered::NotOffered);
+    assert_eq!(parts.degraded().len(), 14);
+    assert!(!parts.degraded().contains(&Part::SendBack));
+    assert_eq!(Parts::all().degraded(), vec![]);
+    assert_eq!(
+        Parts::all().without(Part::Carry).degraded(),
+        vec![Part::Carry]
+    );
+}
+
+/// The seam-contracts spec's scenario "A profile that keeps the seam's
+/// defaults" of "The agent seam takes a model or refuses it, and names
+/// its program's kind".
+#[test]
+fn a_profile_that_keeps_the_seams_defaults_takes_no_model() {
+    let words = Bare
+        .model("large")
+        .expect_err("a profile that names no way to give a model took large");
+    assert!(words.contains("`large`"), "{words}");
+    assert_eq!(words, no_model("large"));
+    assert_eq!(Bare.kind(), None);
+}
+
+/// The seam-contracts spec's scenario "A command with the launcher's
+/// words and one without".
+#[test]
+fn a_command_carries_the_launchers_words() {
+    let launched = AgentCommand {
+        program: "amp".into(),
+        kind: Some("amp".into()),
+        launcher: ["/opt/flume/bin/flume", "ack", "launched", "--"]
+            .map(String::from)
+            .to_vec(),
+        ..AgentCommand::default()
+    };
+    round_trips(launched.clone());
+    let json = serde_json::to_value(&launched).expect("a command as JSON");
+    assert_eq!(
+        json["launcher"],
+        serde_json::json!(["/opt/flume/bin/flume", "ack", "launched", "--"])
+    );
+    let bare = AgentCommand {
+        program: "amp".into(),
+        ..AgentCommand::default()
+    };
+    round_trips(bare.clone());
+    let mut before = serde_json::to_value(&bare).expect("a command as JSON");
+    assert!(before.get("launcher").is_none(), "{before}");
+    before
+        .as_object_mut()
+        .expect("a command")
+        .remove("launcher");
+    let read: AgentCommand = serde_json::from_value(before).expect("a command written before");
+    assert!(read.launcher.is_empty());
+}
+
+/// The seam-contracts spec's scenarios "Begun in another process" and "A
+/// word written before".
+#[test]
+fn a_start_begun_in_another_process_says_so() {
+    let unsettled = Unsettled {
+        process: true,
+        ..Unsettled::default()
+    };
+    round_trips(unsettled.clone());
+    assert_eq!(
+        unsettled.words(),
+        "in another process than the one its start's launcher became"
+    );
+    let before: Unsettled =
+        serde_json::from_str(r#"{"missing":["AGENT_HOME"],"different":[],"program":false}"#)
+            .expect("a word written before");
+    assert!(!before.process);
+    assert!(serde_json::to_value(&before)
+        .expect("written again")
+        .get("process")
+        .is_none());
 }
 
 #[test]
@@ -4572,7 +4873,27 @@ fn two_programs() -> Affinity {
         gone: Some(50_000),
         pool: None,
         account: None,
+        last: None,
     }
+}
+
+/// The seam-contracts spec's scenario "An affinity with its last
+/// program".
+#[test]
+fn an_affinity_keeps_its_last_program() {
+    let affinity = Affinity {
+        last: Some("other".into()),
+        ..two_programs()
+    };
+    round_trips(affinity.clone());
+    let json = serde_json::to_value(&affinity).unwrap();
+    assert_eq!(json["last"], serde_json::json!("other"));
+    let mut before = serde_json::to_value(two_programs()).unwrap();
+    assert!(before.get("last").is_none(), "{before}");
+    before.as_object_mut().unwrap().remove("last");
+    let read: Affinity = serde_json::from_value(before.clone()).expect("written before");
+    assert_eq!(read.last, None);
+    assert_eq!(serde_json::to_value(&read).unwrap(), before);
 }
 
 #[test]
@@ -5846,6 +6167,7 @@ fn the_agent_seams_answers() {
             "/state/fix--one/agent/own.json".into(),
             r#"{"line":"a"}"#.into(),
         )]),
+        launcher: vec![],
     });
     let before: AgentCommand =
         serde_json::from_str(r#"{"program":"agent","args":[],"env":{},"prompt_args":[]}"#).unwrap();
@@ -6956,6 +7278,39 @@ fn a_held_state_with_its_trace_and_waits() {
             serde_json::json!(party.word())
         );
     }
+}
+
+/// The seam-contracts spec's scenarios "A start read waiting" and "A start
+/// written before".
+#[test]
+fn a_start_read_waiting_reads_back() {
+    let mut held = held();
+    let start = held.stages[0].start.as_mut().expect("a start");
+    start.waiting_read = Some(WaitingRead {
+        since: 100,
+        at: 160,
+    });
+    round_trips(held.clone());
+    let json = serde_json::to_value(&held).expect("as JSON");
+    assert_eq!(
+        json["stages"][0]["start"]["waiting_read"],
+        serde_json::json!({"since": 100, "at": 160})
+    );
+    let before = serde_json::to_value(self::held()).expect("held state as JSON");
+    assert!(
+        before["stages"][0]["start"].get("waiting_read").is_none(),
+        "waiting_read written"
+    );
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(
+        read.stages[0].start.as_ref().expect("a start").waiting_read,
+        None
+    );
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "no waiting_read written where none is held"
+    );
 }
 
 #[test]

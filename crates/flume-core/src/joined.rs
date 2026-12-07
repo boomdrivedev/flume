@@ -201,6 +201,17 @@ impl Joined {
         self.store.write_file(place, path, text)
     }
 
+    /// A file of the place's own folder written once: none once written,
+    /// and the text that stands where a file does, writing nothing.
+    pub fn create_file(
+        &self,
+        place: &PlaceId,
+        path: &str,
+        text: &str,
+    ) -> Result<Option<String>, String> {
+        self.store.create_file(place, path, text)
+    }
+
     /// A file of the place's own folder as it stands, none where it is
     /// absent or outside the folder.
     pub fn read_file(&self, place: &PlaceId, path: &str) -> Option<String> {
