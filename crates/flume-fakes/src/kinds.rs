@@ -14,7 +14,7 @@ use std::sync::Mutex;
 /// each source's directory with its packages by name and version, the
 /// repository's lock at a revision or at every revision, each lock on
 /// disk, which a lock written replaces, and the label a kind of a name
-/// declares wherever it is read (180).
+/// declares wherever it is read.
 #[derive(Default)]
 pub struct FakeKinds {
     state: Mutex<KindsState>,
@@ -40,12 +40,13 @@ struct KindsState {
     settings: BTreeMap<(String, Option<Revision>), BTreeMap<String, KindSettings>>,
     /// The settings a repository gives every kind run in it, its
     /// `[agents]`, by repository and the revision they are set apart at
-    /// or none for every other (195).
+    /// or none for every other.
     every_kind: BTreeMap<(String, Option<Revision>), Settings>,
     own: Vec<Packaged>,
     bindings: BTreeMap<String, BindingRead>,
     /// Each repository's binding as it holds its default branch, where a
-    /// test sets one apart from its binding (20, 105).
+    /// test sets one apart from its binding
+    /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
     held_bindings: BTreeMap<String, BindingHeld>,
     /// The texts read-named refuses, with why.
     unnamed: BTreeMap<String, String>,
@@ -155,7 +156,7 @@ impl FakeKinds {
     }
 
     /// The settings `repository` gives every kind run in it, at every
-    /// revision not set apart (32, 195).
+    /// revision not set apart.
     pub fn set_every_kind(&self, repository: &str, settings: Settings) {
         lock(&self.state)
             .every_kind
@@ -170,7 +171,7 @@ impl FakeKinds {
     }
 
     /// The label every kind named `kind` declares, wherever it is read,
-    /// or the one each was set with where none is given (180).
+    /// or the one each was set with where none is given.
     pub fn set_label(&self, kind: &str, label: Option<&str>) {
         let mut state = lock(&self.state);
         match label {
@@ -202,7 +203,8 @@ impl FakeKinds {
     /// `repository`'s binding as it holds its default branch: read at
     /// `revision` of `branch`, with or without a declaration; or, with
     /// none set, its binding as set, read at `main`'s `held` revision
-    /// locally with a declaration where it names any seam (20, 105).
+    /// locally with a declaration where it names any seam
+    /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
     pub fn set_binding_held(&self, repository: &str, held: BindingHeld) {
         lock(&self.state)
             .held_bindings
@@ -417,7 +419,7 @@ impl Kinds for FakeKinds {
 
     /// The held text and the template's, each read through weir-kinds to
     /// exactly one statechart kind, as the weir profile reads them;
-    /// unlogged, since every settle of a statechart place reads it (176).
+    /// unlogged, since every settle of a statechart place reads it.
     fn read_statechart(&self, kind: &KindStatechart, template: &str) -> Result<Charts, String> {
         self.log.push(format!("read_statechart {}", kind.title));
         let chart = one_statechart(&kind.text)
@@ -579,13 +581,14 @@ pub fn packaged(source: &str, kind: Kind, hash: Option<&str>) -> Packaged {
 }
 
 /// The directory of the package `<name>@<version>` in `kinds_dir`, as the
-/// fake reads it (159).
+/// fake reads it.
 pub fn package_dir(kinds_dir: &str, name: &str, version: u32) -> String {
     format!("{kinds_dir}/{name}@{version}")
 }
 
 /// Where the fake reads a repository's declaration and its lock in its
-/// tree (20, 155).
+/// tree
+/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
 pub const DECLARATION: &str = ".config/flume.toml";
 pub const LOCK: &str = ".config/flume.lock";
 
@@ -608,7 +611,8 @@ fn read(kinds: Vec<Kind>) -> KindsRead {
 
 /// Every statechart kind of `text`, the templates flume binds, by its
 /// name; refused where the text cannot be read, holds a kind that is no
-/// statechart kind, or holds none (175, 223).
+/// statechart kind, or holds none
+/// (a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds).
 fn every_statechart(
     text: &str,
 ) -> Result<BTreeMap<String, weir_kinds::weir_engine::Statechart>, String> {
@@ -627,7 +631,7 @@ fn every_statechart(
 }
 
 /// The one statechart kind `text` declares, read through weir-kinds; or why
-/// it gives none (21, 85).
+/// it gives none.
 fn one_statechart(text: &str) -> Result<weir_kinds::weir_engine::Statechart, String> {
     let declaration = weir_kinds::read_kinds(text).map_err(|refusal| {
         let problems: Vec<String> = refusal.problems.iter().map(ToString::to_string).collect();

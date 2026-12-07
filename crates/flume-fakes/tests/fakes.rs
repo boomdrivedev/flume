@@ -260,8 +260,9 @@ fn the_agents_record_is_read_in_its_folder_alone() {
     );
 }
 
-/// The seam-fakes spec's scenarios "A scripted report" and "A profile
-/// scripted to report none" (171, 174, 211).
+/// The windows a test scripts for a start read back, the later of two
+/// reports standing and none read in another folder; a profile scripted
+/// to report none builds no windows.
 #[test]
 fn the_agents_windows_are_scripted() {
     let host = Arc::new(FakeHost::default());
@@ -318,7 +319,7 @@ fn the_agents_modes_are_scripted() {
     // Unscripted, the fake maps no mode and reads none back, as the
     // seam's defaults do; scripted, it maps the four and its own values,
     // its command passing the value mapped and its log naming each
-    // mapping (161, 169).
+    // mapping.
     let host = Arc::new(FakeHost::default());
     let terminal = Arc::new(FakeTerminal::new(host));
     let agent = FakeAgent::new(terminal.clone());
@@ -447,7 +448,7 @@ fn the_agent_names_its_mode_at_its_first_prompt() {
     // Scripted to name its mode only at its start's first prompt: its word
     // that it started is taken whatever mode it began in, and once a prompt
     // reached it, it names the mode and does not receive the prompt; begun
-    // in the mode asked, it receives it (161).
+    // in the mode asked, it receives it.
     let host = Arc::new(FakeHost::default());
     let terminal = Arc::new(FakeTerminal::new(host));
     let agent = FakeAgent::new(terminal.clone());
@@ -519,8 +520,7 @@ fn the_agents_carry_is_scripted_by_each_accounts_home() {
     // Unscripted, the fake carries nothing, as the seam's default; scripted,
     // it answers yes with the session to one account and no with the words
     // to another, no naming the variable to an account none is scripted
-    // for and for a start kept in another folder, and logs each answer
-    // (128, 179).
+    // for and for a start kept in another folder, and logs each answer.
     let host = Arc::new(FakeHost::default());
     let terminal = Arc::new(FakeTerminal::new(host));
     let agent = FakeAgent::new(terminal);
@@ -587,7 +587,7 @@ fn the_agents_carry_is_scripted_by_each_accounts_home() {
 #[test]
 fn the_agents_command_resumes_the_session_it_is_given() {
     // The command passes `--resume <session>` where it is given one, and
-    // its log names it (88, 179).
+    // its log names it.
     let host = Arc::new(FakeHost::default());
     let agent = FakeAgent::new(Arc::new(FakeTerminal::new(host)));
     let command = |who: &Identity, resume: Option<&str>| {
@@ -627,7 +627,7 @@ fn the_agents_word_names_the_session_it_resumes() {
     // A start that resumes a session says it started in that session
     // unless scripted otherwise; in another, it says it started nothing
     // and began in another conversation; a start that resumes none
-    // compares none (161, 179).
+    // compares none.
     let host = Arc::new(FakeHost::default());
     let terminal = Arc::new(FakeTerminal::new(host));
     let agent = FakeAgent::new(terminal.clone());
@@ -674,10 +674,9 @@ fn the_agents_word_names_the_session_it_resumes() {
     assert_eq!(agent.started(folder, &fresh), Reading::Yes);
 }
 
-/// The seam-fakes spec's scenario "A bare agent brought back", as the
-/// fakes give it: the terminal holds the start's agent again, waiting,
-/// its word that it started reads no, the log names the bringing back,
-/// and the terminal reads it as the test scripts (77, 106).
+/// A bare agent brought back: the terminal holds the start's agent again,
+/// waiting, its word that it started reads no, the log names the bringing
+/// back, and the terminal reads it as the test scripts.
 #[test]
 fn a_bare_agent_brought_back() {
     let host = Arc::new(FakeHost::default());
@@ -715,11 +714,10 @@ fn a_bare_agent_brought_back() {
     }
 }
 
-/// The seam-fakes spec's scenario "A scripted live session that ends":
-/// live answers the processes scripted for the session a start's word
-/// names, the words scripted where it cannot be read, and none where
-/// nothing is scripted or the session ended, each reading and each
-/// scripting logged (207).
+/// A scripted live session that ends: live answers the processes
+/// scripted for the session a start's word names, the words scripted
+/// where it cannot be read, and none where nothing is scripted or the
+/// session ended, each reading and each scripting logged.
 #[test]
 fn a_scripted_live_session_that_ends() {
     let host = Arc::new(FakeHost::default());
@@ -798,8 +796,7 @@ fn a_scripted_live_session_that_ends() {
 fn a_carried_start_scripted_to_end_before_its_word() {
     // Scripted so, a start that resumes a session ends before its word
     // that it started: it reads not started and ended, and the terminal
-    // reads it stopped; a start that resumes none is not touched (146,
-    // S79).
+    // reads it stopped; a start that resumes none is not touched.
     let host = Arc::new(FakeHost::default());
     let terminal = Arc::new(FakeTerminal::new(host));
     let agent = FakeAgent::new(terminal.clone());
@@ -842,7 +839,7 @@ fn the_agents_efforts_are_scripted() {
     // it and both, names the variable scripted, its log names each effort
     // asked, as at a launch and a start, and its command passes the
     // effort its settings give as `--effort <word>`, and none where they
-    // give none (88, 106, 197).
+    // give none.
     let host = Arc::new(FakeHost::default());
     let agent = FakeAgent::new(Arc::new(FakeTerminal::new(host)));
     assert_eq!(agent.effort("high"), Err(no_effort("high")));
@@ -909,7 +906,7 @@ fn the_agents_home_is_scripted() {
     // Unscripted, the fake names no variable as an account's
     // configuration home; scripted to name `FAKE_HOME`, it names it, so
     // the engine's scenarios read a home through the seam as a profile
-    // gives it (56, 106, C.4).
+    // gives it.
     let host = Arc::new(FakeHost::default());
     let agent = FakeAgent::new(Arc::new(FakeTerminal::new(host)));
     assert_eq!(agent.home_variable(), None);
@@ -926,7 +923,7 @@ fn the_agents_own_settings_are_scripted() {
     // by its path, takes them, and its command lists them as one JSON
     // object in a file under the place's own folder named by `--own
     // <file>`; every command given own settings logs their keys, and one
-    // given none lists nothing (195, 196).
+    // given none lists nothing.
     let host = Arc::new(FakeHost::default());
     let agent = FakeAgent::new(Arc::new(FakeTerminal::new(host)));
     let given = BTreeMap::from([
@@ -1240,9 +1237,8 @@ fn a_conflict_at_submit_is_answered_and_owed_until_confirmed() {
 
 #[test]
 fn a_base_places_open_and_close_are_scripted() {
-    // The seam-fakes spec's "Scripted open and close": open and close
-    // answer as a test scripts them, and the log names each ask (205,
-    // 206).
+    // Open and close answer as a test scripts them, and the log names
+    // each ask.
     let git = FakeGit::new();
     git.init("/r", "main");
     let queue = FakeMergeQueue::new(git.clone());
@@ -1277,10 +1273,9 @@ fn a_base_places_open_and_close_are_scripted() {
 
 #[test]
 fn the_fake_merge_queue_scripts_a_forecast() {
-    // The seam-fakes spec's "Scripted, then cleared": clear at the base's
-    // revision where nothing is scripted, a scripted answer standing at
-    // every ask until scripted again, each ask logged, and no submission
-    // added (106, 210).
+    // A forecast is clear at the base's revision where nothing is
+    // scripted, a scripted answer standing at every ask until scripted
+    // again, each ask logged, and no submission added.
     let git = FakeGit::new();
     let base = git.init("/r", "main");
     let queue = FakeMergeQueue::new(git.clone());
@@ -1322,11 +1317,10 @@ fn the_fake_merge_queue_scripts_a_forecast() {
 
 #[test]
 fn the_fake_merge_queue_scripts_a_take() {
-    // The seam-fakes spec's "Scripted takes": a take refused as scripted,
-    // one held under test until the test lands it, the branch then
-    // holding the base's new revision, read-taken giving the take and
-    // read-submission of the branch none, and the log naming two takes
-    // (212).
+    // Scripted takes: a take refused as scripted, one held under test
+    // until the test lands it, the branch then holding the base's new
+    // revision, read-taken giving the take and read-submission of the
+    // branch none, and the log naming two takes.
     let git = FakeGit::new();
     git.init("/r", "main");
     let queue = FakeMergeQueue::new(git.clone());
@@ -1447,10 +1441,9 @@ fn found_taken(queue: &FakeMergeQueue, branch: &str, base: &str) -> Submission {
 
 #[test]
 fn a_submission_by_name_is_decided_in_the_record() {
-    // The seam-fakes spec's "A submission by name decided in the
-    // record": a branch the fake opened is one it lands on, a submission
-    // of it by name is logged so and decided in its record alone, and
-    // the inbox gives nothing for any place (133, 203).
+    // A branch the fake opened is one it lands on, a submission of it by
+    // name is logged so and decided in its record alone, and the inbox
+    // gives nothing for any place.
     let git = FakeGit::new();
     let base = git.init("/r", "main");
     let queue = FakeMergeQueue::new(git.clone());
@@ -1648,14 +1641,13 @@ fn the_kinds_and_change_are_set() {
 
 #[test]
 fn the_store_keeps_the_hosts_watch_and_the_clock_lets_it_lapse() {
-    // The seam-fakes spec's "A watch the clock lets lapse": the fake
-    // store holds the host's watch as any host document, by
-    // compare-and-set, the command running its settle and when that
-    // settle ended among it, so a watch written at the fake clock's time
-    // is kept while its settle runs, lapses once the clock passes twice
-    // its bound after it ended, and is kept again by the next one
-    // written; the fake terminal answers nothing of a watch (106, 119,
-    // 122, 208).
+    // A watch the clock lets lapse: the fake store holds the host's watch
+    // as any host document, by compare-and-set, the command running its
+    // settle and when that settle ended among it, so a watch written at
+    // the fake clock's time is kept while its settle runs, lapses once the
+    // clock passes twice its bound after it ended, and is kept again by
+    // the next one written; the fake terminal answers nothing of a watch
+    // (no-terminal-settles-a-place).
     let host = Arc::new(FakeHost::default());
     let store = FakeStore::default();
     assert!(store.read_host(&HostKey::Watch).is_none());
@@ -1903,9 +1895,9 @@ fn the_terminal_holds_recipients_sessions_by_name() {
     assert_eq!(terminal.notices("ops"), vec!["two", "four"]);
 }
 
-/// The seam-fakes spec's "An entry set and taken away": a standing agent
-/// a source declares for `madswan/planner` is among the host's standing
-/// entries until a test takes it away, and each read logged (132, 193).
+/// A standing agent a source declares for `madswan/planner` is among the
+/// host's standing entries until a test takes it away, and each read
+/// logged.
 #[test]
 fn an_entry_set_and_taken_away() {
     let host = FakeHost::default();
@@ -1935,8 +1927,7 @@ fn an_entry_set_and_taken_away() {
 /// standing agent and a carried address, each in place of the entry
 /// before it and taken away by its own kind alone; an entry that declares
 /// nothing, with why; a roles file not read; and each stream's answerer
-/// and the answering roles, read from them as the test sets them (132,
-/// 191, 193, C.7).
+/// and the answering roles, read from them as the test sets them.
 #[test]
 fn the_roles_its_sources_declare() {
     let host = FakeHost::default();
@@ -2025,11 +2016,11 @@ fn the_roles_its_sources_declare() {
     assert_eq!(host.log.of("answerer"), ["answerer east", "answerer west"]);
 }
 
-/// The seam-fakes spec's "An agent added, removed and refused":
-/// `w-planner` added waiting in `w` is listed there by its name under its
-/// key, which a send and a state reach and whose notices are kept; gone
-/// once removed; and `w` refused answers not read in the test's words,
-/// each asking logged and nothing opened (132, C.5).
+/// An agent added, removed and refused: `w-planner` added waiting in `w`
+/// is listed there by its name under its key, which a send and a state
+/// reach and whose notices are kept; gone once removed; and `w` refused
+/// answers not read in the test's words, each asking logged and nothing
+/// opened.
 #[test]
 fn an_agent_added_removed_and_refused() {
     let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
@@ -2108,9 +2099,8 @@ fn an_agent_added_removed_and_refused() {
     assert_eq!(terminal.log.count("open"), 0, "nothing started");
 }
 
-/// The seam-fakes spec's "Two of one name": `w-planner` added twice in
-/// `w` is listed twice, each under its own key, which the core reads
-/// as no one agent (132; core.28).
+/// Two of one name: `w-planner` added twice in `w` is listed twice, each
+/// under its own key, which the core reads as no one agent.
 #[test]
 fn two_of_one_name() {
     let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
@@ -2153,11 +2143,11 @@ fn attach_command(part: &str) -> Attached {
     }
 }
 
-/// The seam-fakes spec's scripted attach: the app's view scripted to
-/// refuse, a window's command for `work` and then the refusal, each
-/// asking logged with its view; and a command of the fake's own for its
-/// own session, shown for its app once the script is gone, and either
-/// view scripted apart from the other (187).
+/// A scripted attach: the app's view scripted to refuse, a window's
+/// command for `work` and then the refusal, each asking logged with its
+/// view; and a command of the fake's own for its own session, shown for
+/// its app once the script is gone, and either view scripted apart from
+/// the other.
 #[test]
 fn a_scripted_attach() {
     let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
@@ -2195,10 +2185,9 @@ fn a_scripted_attach() {
     );
 }
 
-/// The seam-fakes spec's scripted runs: the fake terminal scripted to
-/// read `work` running answers it so, and `office`, never scripted, not
-/// running, each asking logged and nothing opened; its own part not
-/// running as `own` (106, 201).
+/// A scripted runs: the fake terminal scripted to read `work` running
+/// answers it so, and `office`, never scripted, not running, each asking
+/// logged and nothing opened; its own part not running as `own`.
 #[test]
 fn a_scripted_runs() {
     let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
@@ -2232,9 +2221,9 @@ fn a_scripted_runs() {
     );
 }
 
-/// The seam-fakes spec's several parts in one runs: `work`, `office` and
-/// its own part asked in one call answer as each does alone, in that
-/// order, and the call is logged once (106, 201).
+/// Several parts in one runs: `work`, `office` and its own part asked in
+/// one call answer as each does alone, in that order, and the call is
+/// logged once.
 #[test]
 fn several_parts_in_one_runs() {
     let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
@@ -2259,13 +2248,12 @@ fn several_parts_in_one_runs() {
     assert_eq!(terminal.log.calls(), vec!["runs work office own"]);
 }
 
-/// The seam-fakes spec's scripted window, the fakes' part of it: the
-/// window scripted to print `attach work` answers that line for the
-/// terminal's command under the title the host declares for `work`, its
-/// log naming one show under that title and no window opened; then it
-/// opens one and refuses as scripted. The scenario through the core's
-/// open is conformance's `open: the fake window scripted to print attach
-/// work …` (188).
+/// A scripted window, the fakes' part of it: the window scripted to print
+/// `attach work` answers that line for the terminal's command under the
+/// title the host declares for `work`, its log naming one show under that
+/// title and no window opened; then it opens one and refuses as scripted.
+/// The scenario through the core's open is conformance's `open: the fake
+/// window scripted to print attach work …`.
 #[test]
 fn a_scripted_window() {
     let host = Arc::new(FakeHost::default());
@@ -2299,10 +2287,10 @@ fn a_scripted_window() {
     assert_eq!(window.log.count("show"), 3);
 }
 
-/// The seam-fakes spec's scripted title, the fakes' part of it: the fake
-/// host's `work` titled as scripted and every other stream with none.
-/// The scenario through status is conformance's `streams: the fake
-/// host's work scripted with the title Work Agents …` (143).
+/// A scripted title, the fakes' part of it: the fake host's `work` titled
+/// as scripted and every other stream with none. The scenario through
+/// status is conformance's `streams: the fake host's work scripted with
+/// the title Work Agents …`.
 #[test]
 fn a_scripted_title() {
     let host = FakeHost::default();
@@ -2323,11 +2311,11 @@ fn a_scripted_title() {
     assert_eq!(streams[DEFAULT_STREAM].title, None);
 }
 
-/// The seam-fakes spec's scripted display: the host's own view `app` and
-/// `trial`'s multiplexer `other`, `trial` giving `other` from `stream`,
-/// every stream the view `app` from `host`, and every other key the
-/// fakes' own from `neither`, each asking logged; then a stream's key
-/// over the host's, and the host's over the fakes' own (143, 190).
+/// A scripted display: the host's own view `app` and `trial`'s
+/// multiplexer `other`, `trial` giving `other` from `stream`, every
+/// stream the view `app` from `host`, and every other key the fakes' own
+/// from `neither`, each asking logged; then a stream's key over the
+/// host's, and the host's over the fakes' own.
 #[test]
 fn a_scripted_display() {
     let host = FakeHost::default();
@@ -2393,7 +2381,7 @@ fn a_scripted_display() {
 
 /// The fake resolver's terminals and windows by name: none until a test
 /// names one, each the very fake it was given, with a log of its own,
-/// and a name it holds none for none (105, 188, 190).
+/// and a name it holds none for none.
 #[test]
 fn the_resolver_holds_terminals_and_windows_by_name() {
     let resolver = FakeResolver::new(Arc::new(FakeKinds::default()));
@@ -2428,10 +2416,9 @@ fn the_resolver_holds_terminals_and_windows_by_name() {
     assert!(resolver.window("kitty").is_none());
 }
 
-/// The history-and-host spec's host's streams and pools: a stream's pool
-/// and the host's, each with where it came from, and the streams
-/// declared, `default` among them, as the configuration stands when
-/// asked (143, 144, C.7).
+/// The host's streams and pools: a stream's pool and the host's, each
+/// with where it came from, and the streams declared, `default` among
+/// them, as the configuration stands when asked.
 #[test]
 fn a_streams_pool_and_the_hosts() {
     let host = FakeHost::default();
@@ -2488,7 +2475,7 @@ fn a_streams_pool_and_the_hosts() {
 }
 
 /// The stream the host names for a repository and kind, else the
-/// repository, else the kind, with where it came from (143).
+/// repository, else the kind, with where it came from.
 #[test]
 fn a_stream_named_for_a_place() {
     let host = FakeHost::default();
@@ -2869,10 +2856,9 @@ fn kind_named(name: &str) -> Kind {
     }
 }
 
-/// The seam-contracts spec's scenario of where an agent opens: the fake
-/// terminal asked to open one agent beside the pane `operator`, one in
-/// the session `work` and one in its own logs each where it was asked,
-/// and answers each the same (94, 107).
+/// Where an agent opens: the fake terminal asked to open one agent beside
+/// the pane `operator`, one in the session `work` and one in its own logs
+/// each where it was asked, and answers each the same.
 #[test]
 fn the_terminal_logs_where_each_agent_opens() {
     let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
@@ -2930,7 +2916,7 @@ fn the_terminal_logs_where_each_agent_opens() {
 /// tab and workspace of the live agent's session and each of the base's
 /// workspaces in `bases`; a tidy closes the place's tab in each session,
 /// and each workspace it leaves empty, keeping one a person's pane holds
-/// (107, 137, 138, 139).
+/// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
 #[test]
 fn a_workspace_per_session_and_base() {
     let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
@@ -3001,9 +2987,9 @@ fn a_workspace_per_session_and_base() {
     );
 }
 
-/// The seam-fakes spec's scripted session: the fake host gives `work`
-/// the session `office`, and a fix's agent of `work` opened in the
-/// session its stream names is logged opened in `office` (107).
+/// A scripted session: the fake host gives `work` the session `office`,
+/// and a fix's agent of `work` opened in the session its stream names is
+/// logged opened in `office`.
 #[test]
 fn a_scripted_session() {
     let host = Arc::new(FakeHost::default());
@@ -3038,7 +3024,7 @@ fn a_scripted_session() {
 
 /// The fake host's sessions for a stream's kinds and their stages, each
 /// table's other keys kept, as the test scripts them and as they stand
-/// when asked (199).
+/// when asked.
 #[test]
 fn a_streams_sessions_for_its_kinds_and_stages_are_scripted() {
     let host = FakeHost::default();
@@ -3080,9 +3066,9 @@ fn a_streams_sessions_for_its_kinds_and_stages_are_scripted() {
     );
 }
 
-/// The seam-fakes spec's scripted label: the fake kinds give `deploy` the
-/// label `operation` wherever it is read, and with the fake host giving
-/// none, a deploy place's label is `operation` from `kind` (180).
+/// A scripted label: the fake kinds give `deploy` the label `operation`
+/// wherever it is read, and with the fake host giving none, a deploy
+/// place's label is `operation` from `kind`.
 #[test]
 fn a_scripted_label() {
     let git = FakeGit::new();
@@ -3127,8 +3113,7 @@ fn a_scripted_label() {
 /// The fake host's labels for a repository and kind, else for a kind,
 /// each with where it came from; its streams' shares; and its
 /// configuration's values with their layers, its local layer's state and
-/// the keys passed over, each as scripted when asked (143, 180, 181,
-/// C.7).
+/// the keys passed over, each as scripted when asked.
 #[test]
 fn the_hosts_labels_shares_and_layers_are_scripted() {
     let host = FakeHost::default();
@@ -3205,9 +3190,9 @@ fn the_hosts_labels_shares_and_layers_are_scripted() {
 
 #[test]
 fn shows_clues_in_the_log() {
-    // The seam-fakes spec's "Show's clues in the log": the fake terminal
-    // logs the place, its stage and state, its line's short form and its
-    // base's count, and keeps the clues as given (139).
+    // Show's clues in the log: the fake terminal logs the place, its stage
+    // and state, its line's short form and its base's count, and keeps the
+    // clues as given.
     let terminal = FakeTerminal::new(Arc::new(FakeHost::default()));
     let clues = Clues {
         stage: "code 1/2".into(),
@@ -3236,9 +3221,8 @@ fn shows_clues_in_the_log() {
 
 #[test]
 fn a_fake_terminal_that_hands_no_words() {
-    // The seam-fakes spec's first scenario: scripted to hand no words to a
-    // running agent, it says it cannot, and a send to it is refused with
-    // nothing typed (53, 198).
+    // Scripted to hand no words to a running agent, it says it cannot, and
+    // a send to it is refused with nothing typed.
     let host = Arc::new(FakeHost::default());
     let terminal = FakeTerminal::new(host);
     assert!(terminal.sends(), "a fake terminal sends unless scripted");
@@ -3271,9 +3255,9 @@ fn a_fake_terminal_that_hands_no_words() {
 
 #[test]
 fn a_fake_agents_session_ended_after_its_stop_short() {
-    // The seam-fakes spec's second scenario: scripted to end its session
-    // after a stop-short, the agent reads stopped and its session ended
-    // from then on; one not so scripted reads as it did (96, 134).
+    // Scripted to end its session after a stop-short, the agent reads
+    // stopped and its session ended from then on; one not so scripted
+    // reads as it did.
     let host = Arc::new(FakeHost::default());
     let terminal = Arc::new(FakeTerminal::new(host.clone()));
     let agent = FakeAgent::new(terminal.clone());
@@ -3313,7 +3297,7 @@ fn a_fake_agents_session_ended_after_its_stop_short() {
 fn the_fake_telemetry_keeps_every_signal_in_order() {
     // It sends nothing until a test sets what it sends, and keeps every
     // signal it is handed, in order, whatever it sends; the fake host
-    // scripts `[telemetry]`, and the fake agent a conversation (216, 217).
+    // scripts `[telemetry]`, and the fake agent a conversation.
     let telemetry = FakeTelemetry::default();
     assert_eq!(telemetry.sends(), Sends::default());
     let record = |event: &str| Signal::Record {
@@ -3388,7 +3372,7 @@ fn the_fake_telemetry_keeps_every_signal_in_order() {
 }
 
 /// A statechart kind's held text, one region of a stage running the
-/// template `stage` (175).
+/// template `stage`.
 const CHART_TEXT: &str = r#"[kinds.review]
 title = "Review"
 lands = true
@@ -3405,7 +3389,7 @@ transitions = [{ when = { final = "passed" }, to = "done" }]
 final = true
 "#;
 
-/// A template `stage` of one region, final once it ends (175).
+/// A template `stage` of one region, final once it ends.
 const TEMPLATE_TEXT: &str = r#"[kinds.stage]
 title = "A stage"
 
@@ -3421,10 +3405,9 @@ final = true
 
 #[test]
 fn the_fake_kinds_reads_a_held_statechart() {
-    // The seam-fakes spec's "A scripted statechart kind read back": a
-    // statechart kind scripted as the seam's kind with its text reads back
-    // through weir's crate as the kinds profile reads it, with the
-    // template `stage`; a text that is none refused (106, 176).
+    // A statechart kind scripted as the seam's kind with its text reads
+    // back through weir's crate as the kinds profile reads it, with the
+    // template `stage`; a text that is none refused.
     let kinds = FakeKinds::default();
     let statechart = KindStatechart {
         title: "Review".into(),
@@ -3652,9 +3635,8 @@ fn the_fake_host_scripts_its_attached_drives() {
 
 #[test]
 fn the_fake_store_reads_back_a_file_put_under_a_folder() {
-    // The seam-fakes spec's "A file put by a scenario": a file put under a
-    // place's folder, as a run's script would write it, reads back whole,
-    // and a path nothing was put at reads none (223).
+    // A file put under a place's folder, as a run's script would write
+    // it, reads back whole, and a path nothing was put at reads none.
     let store = FakeStore::default();
     let place = PlaceId::new("/r/places/update--one");
     let folder = store.folder(&place);
@@ -3679,10 +3661,9 @@ fn the_fake_store_reads_back_a_file_put_under_a_folder() {
 
 #[test]
 fn the_fake_terminal_keeps_a_run_and_scripts_its_state() {
-    // The seam-fakes spec's "A run kept and scripted": a run is taken as
-    // an open is, logged `run` with no `open`, its command kept whole; a
-    // second run under its identity is refused while it is live; its
-    // state reads as scripted, and it closes (223).
+    // A run is taken as an open is, logged `run` with no `open`, its
+    // command kept whole; a second run under its identity is refused while
+    // it is live; its state reads as scripted, and it closes.
     let host = Arc::new(FakeHost::default());
     let terminal = FakeTerminal::new(host.clone());
     let place = place_ref();

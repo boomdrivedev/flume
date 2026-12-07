@@ -11,29 +11,31 @@ use std::time::Duration;
 /// The terminal seam: the agents it runs by identity, each one's state
 /// as set or as scheduled by the fake clock, what each shows and holds
 /// typed, what was sent to each, and whether it sends and closes; it
-/// settles nothing and keeps no watch (122). A send clears what the agent holds typed before it types.
+/// settles nothing and keeps no watch (no-terminal-settles-a-place). A
+/// send clears what the agent holds typed before it types.
 /// Each open is logged with where it was asked to open, beside a pane,
 /// in a session or in the terminal's own. An open not beside a pane
 /// makes a tab for its place in a workspace for its repository and base,
 /// in the session it names or the terminal's own; a tidy closes the
 /// place's tab in every session, and each workspace once no tab of a
-/// live place and no person's pane is in it (107, 137, 138).
+/// live place and no person's pane is in it
+/// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
 /// What show was given is kept, and a show may be made to fail. It
 /// holds recipients' sessions by name, each with a state a test sets,
 /// and keeps every text sent to each in order; an agent opened under a
-/// session name is that session while it is live (43, 95, 132). Attach
+/// session name is that session while it is live. Attach
 /// answers a terminal view with a command of its own, `fake-terminal
 /// attach <session>` or `attach own`, with no environment, and the app's
-/// view shown, or either as scripted, and logs each asking with its view
-/// (187). Runs answers each part as scripted, and otherwise that it does
-/// not run, its own named `own` as attach names it, logging each asking
-/// as one `runs <part> <part>…` and starting nothing (201). It holds
+/// view shown, or either as scripted, and logs each asking with its view.
+/// Runs answers each part as scripted, and otherwise that it does not
+/// run, its own named `own` as attach names it, logging each asking as
+/// one `runs <part> <part>…` and starting nothing. It holds
 /// named agents in parts, each a recipient's session under a key of its
 /// own, `fake:<n>@<part>`, which its sends, its state and its notices
 /// reach, two of one name in a part among them, which the core reads
 /// as no one agent; agents in gives a part's in the order added, or the
 /// words a test refused the part with, logging each asking as
-/// `agents_in <part>` and starting nothing (132, C.5). It relays an open
+/// `agents_in <part>` and starting nothing. It relays an open
 /// agent every 250 milliseconds, while it sends: its screen what
 /// `set_screen` gives followed, on a line of its own, by what the agent
 /// holds typed; text added to what it holds typed with nothing cleared;
@@ -45,10 +47,11 @@ use std::time::Duration;
 /// own, unread among them, and the next input refused; and logs each
 /// relay as `relay <agent>`, each read as `relay read`, each text as
 /// `relay text` and each keys as `relay keys <key> <key>…`, never what
-/// was typed (106, 221, 222). It takes a command stage's run as it
-/// takes an open, logged `run` in place of `open`, keeping the run's
-/// command for `ran`, reading and closing it by the states a test scripts
-/// for its identity, as for an agent (223).
+/// was typed (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
+/// It takes a command stage's run as it takes an open, logged `run` in
+/// place of `open`, keeping the run's command for `ran`, reading and
+/// closing it by the states a test scripts for its identity, as for an
+/// agent.
 pub struct FakeTerminal {
     host: Arc<FakeHost>,
     state: Mutex<TerminalState>,
@@ -210,7 +213,7 @@ fn where_words(at: &OpenIn) -> String {
 
 struct Running {
     /// Whether it is a command stage's run, which `run` started, and no
-    /// agent (223).
+    /// agent.
     ran: bool,
     state: AgentState,
     schedule: Vec<(Seconds, AgentState)>,
@@ -327,14 +330,14 @@ impl FakeTerminal {
 
     /// The next send to a session runs `during`, as what happens while
     /// it is in flight, and is then refused with `reason`, nothing typed,
-    /// as a terminal whose call fails before it types (43, 75).
+    /// as a terminal whose call fails before it types.
     pub fn refuse_next_send(&self, reason: &str, during: impl FnOnce() + Send + 'static) {
         lock(&self.state).send_refused = Some((Box::new(during), reason.into()));
     }
 
     /// Every send to the session `name` refused with `reason`, nothing
     /// typed, where a reason is given, and taken again as it would be
-    /// where none is (43, 214).
+    /// where none is.
     pub fn refuse_sends_to(&self, name: &str, reason: Option<&str>) {
         let mut state = lock(&self.state);
         match reason {
@@ -344,14 +347,14 @@ impl FakeTerminal {
     }
 
     /// The next send to a session runs `during`, as what happens while it
-    /// is in flight, and then goes on as it would (43, 75).
+    /// is in flight, and then goes on as it would.
     pub fn during_next_send(&self, during: impl FnOnce() + Send + 'static) {
         lock(&self.state).during_send = Some(Box::new(during));
     }
 
     /// The terminal cannot send to a running agent: it says it sends
     /// nothing, every send is refused, and every open runs a command
-    /// carrying its prompt (53, 198, C.5).
+    /// carrying its prompt.
     pub fn cannot_send(&self) {
         lock(&self.state).sends = false;
     }
@@ -445,8 +448,7 @@ impl FakeTerminal {
     /// An agent named `name` in the part `session`, the terminal's own
     /// where none, reading `state`: a recipient's session held under a
     /// key of its own, which is answered, and listed in its part by its
-    /// name. A second of one name in a part is added beside the first
-    /// (132, C.5).
+    /// name. A second of one name in a part is added beside the first.
     pub fn add_agent(&self, session: Option<&str>, name: &str, state: AgentState) -> String {
         let mut held = lock(&self.state);
         held.added += 1;
@@ -470,7 +472,7 @@ impl FakeTerminal {
     }
 
     /// The part `session`, the terminal's own where none, cannot be read
-    /// from now: agents in answers not read, in `reason` (132, C.5).
+    /// from now: agents in answers not read, in `reason`.
     pub fn refuse_agents_in(&self, session: Option<&str>, reason: &str) {
         lock(&self.state)
             .agents_unread
@@ -494,8 +496,7 @@ impl FakeTerminal {
     }
 
     /// Every attach for `view` from now answers `answer`, a refusal
-    /// among them, or the fake's own answer for the view where none
-    /// (187).
+    /// among them, or the fake's own answer for the view where none.
     pub fn attaches_as(&self, view: View, answer: Option<Attached>) {
         let mut state = lock(&self.state);
         match view {
@@ -505,7 +506,7 @@ impl FakeTerminal {
     }
 
     /// Every runs of `part`, its own named `own`, from now answers
-    /// `answer` (201).
+    /// `answer`.
     pub fn runs_as(&self, part: &str, answer: SessionRuns) {
         lock(&self.state).runs.insert(part.into(), answer);
     }
@@ -524,7 +525,7 @@ impl FakeTerminal {
     }
 
     /// What the terminal's configuration lacks for flume's plugin, each
-    /// in its words, until set otherwise (122).
+    /// in its words, until set otherwise.
     pub fn set_setup(&self, setup: &[&str]) {
         lock(&self.state).setup = setup.iter().map(|words| words.to_string()).collect();
     }
@@ -550,7 +551,7 @@ impl FakeTerminal {
     }
 
     /// The next send types its text and never submits it, as a prompt
-    /// left typed in the pane (S43).
+    /// left typed in the pane.
     pub fn leaves_next_typed(&self, agent: &Identity) {
         if let Some(running) = lock(&self.state).agents.get_mut(&agent.to_string()) {
             running.leaves_typed = true;
@@ -565,7 +566,7 @@ impl FakeTerminal {
             .map(|running| (running.typed.clone(), running.cleared))
     }
 
-    /// The folder the agent's start was opened with (128).
+    /// The folder the agent's start was opened with.
     pub fn folder(&self, agent: &Identity) -> Option<String> {
         lock(&self.state)
             .agents
@@ -601,7 +602,7 @@ impl FakeTerminal {
     }
 
     /// The command a run was started with, under its identity; none for an
-    /// agent `open` started, and for an identity nothing ran under (223).
+    /// agent `open` started, and for an identity nothing ran under.
     pub fn ran(&self, run: &Identity) -> Option<AgentCommand> {
         lock(&self.state)
             .agents
@@ -610,7 +611,7 @@ impl FakeTerminal {
             .map(|running| running.command.clone())
     }
 
-    /// Where the agent was asked to open (107).
+    /// Where the agent was asked to open.
     pub fn opened_at(&self, agent: &Identity) -> Option<OpenIn> {
         lock(&self.state)
             .agents
@@ -619,13 +620,13 @@ impl FakeTerminal {
     }
 
     /// Every relay from now is refused with `reason`, or, with none,
-    /// answered (222).
+    /// answered.
     pub fn refuse_relay(&self, reason: Option<&str>) {
         lock(&self.state).relay_refused = reason.map(str::to_string);
     }
 
     /// The next reads of a relay give `screens`, in turn, before what the
-    /// agent shows (222).
+    /// agent shows.
     pub fn relay_screens(&self, screens: &[&str]) {
         lock(&self.state)
             .relay_reads
@@ -635,7 +636,7 @@ impl FakeTerminal {
     }
 
     /// The next read of a relay, after those scripted before it, is
-    /// unread with `reason` (222).
+    /// unread with `reason`.
     pub fn relay_unread(&self, reason: &str) {
         lock(&self.state)
             .relay_reads
@@ -645,7 +646,7 @@ impl FakeTerminal {
     }
 
     /// The next input a relay is given is refused with `reason`, nothing
-    /// typed (222).
+    /// typed.
     pub fn refuse_next_typed(&self, reason: &str) {
         lock(&self.state).typed_refused = Some(reason.into());
     }
@@ -666,7 +667,7 @@ impl FakeTerminal {
     }
 }
 
-/// The fake's relay of one agent, by its identity (222).
+/// The fake's relay of one agent, by its identity.
 struct FakeRelay<'a> {
     terminal: &'a FakeTerminal,
     key: String,
@@ -746,7 +747,7 @@ impl Relay for FakeRelay<'_> {
 impl FakeTerminal {
     /// An agent's open, or with `ran` a command stage's run, logged by
     /// its verb: a run comes up working, as a program that runs does,
-    /// and shows no question before it starts (223).
+    /// and shows no question before it starts.
     #[allow(clippy::too_many_arguments)]
     fn start(
         &self,
@@ -852,7 +853,7 @@ impl Terminal for FakeTerminal {
 
     /// A run taken as an open is, logged `run` in place of `open` and its
     /// command kept for `ran`; refused while a run or an agent is live
-    /// under its identity (223).
+    /// under its identity.
     fn run(
         &self,
         place: &PlaceRef,
@@ -894,7 +895,7 @@ impl Terminal for FakeTerminal {
     }
 
     /// Whether it sends, as scripted: true until [`FakeTerminal::cannot_send`],
-    /// asking nothing, so nothing is logged (198).
+    /// asking nothing, so nothing is logged.
     fn sends(&self) -> bool {
         lock(&self.state).sends
     }
@@ -921,7 +922,8 @@ impl Terminal for FakeTerminal {
         let agent = lock(&self.state).agent_sessions.get(session).cloned();
         if let Some(key) = agent.filter(|key| self.read(key) != AgentState::Stopped) {
             // A session at work is typed nothing, so two tasks never
-            // interleave in one turn (54, 214).
+            // interleave in one turn
+            // (a-message-reaches-a-waiting-agent-or-nothing-at-all).
             if self.read(&key) == AgentState::Working {
                 return ToSession::Refused {
                     reason: format!("the session {session} works; nothing was typed"),
@@ -976,7 +978,7 @@ impl Terminal for FakeTerminal {
     /// The part's named agents in the order added, each by its key and
     /// with its session's state, one whose session was removed left out;
     /// or the words the part was refused with; logged, and nothing
-    /// started (132, C.5).
+    /// started.
     fn agents_in(&self, session: Option<&str>) -> AgentsIn {
         let part = part_of(session);
         self.log.push(format!("agents_in {part}"));
@@ -1103,7 +1105,7 @@ impl Terminal for FakeTerminal {
     /// no tab, while it stands; and each workspace of its repository and
     /// base in any session; each by the name the fake gives it, with its
     /// session where that is not the terminal's own; nothing logged,
-    /// since it asks nothing (107, 139).
+    /// since it asks nothing.
     fn shown_at(&self, place: &PlaceRef, agent: Option<&Identity>) -> ShownAt {
         let state = lock(&self.state);
         let running = agent.and_then(|agent| state.agents.get(&agent.to_string()));
@@ -1177,7 +1179,7 @@ impl Terminal for FakeTerminal {
 
     /// Each part as scripted, else not running, its own named `own` as
     /// attach names it; logged once for the call, the parts in the order
-    /// asked, and nothing started (201).
+    /// asked, and nothing started.
     fn runs(&self, sessions: &[Option<&str>]) -> Vec<SessionRuns> {
         let parts: Vec<&str> = sessions
             .iter()
@@ -1199,7 +1201,7 @@ impl Terminal for FakeTerminal {
 
     /// A relay of an open agent, logged as `relay <agent>`; refused as
     /// scripted, where the terminal cannot send, as the printed command
-    /// cannot, or where no agent runs under the identity (222).
+    /// cannot, or where no agent runs under the identity.
     fn relay(&self, agent: &Identity) -> Result<Box<dyn Relay + '_>, String> {
         self.log.push(format!("relay {agent}"));
         let key = agent.to_string();

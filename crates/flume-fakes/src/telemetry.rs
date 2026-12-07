@@ -1,6 +1,7 @@
-//! A fake of the telemetry the core hands its signals to: a test sets
+//! A fake of the telemetry the core hands its signals to. A test sets
 //! which signals it sends, none by default, and reads back every signal
-//! the core handed it, in order, whatever it sends (216, 217).
+//! the core handed it, in order, whatever it sends
+//! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 
 use crate::lock;
 use flume_seams::{Sends, Signal, Telemetry};

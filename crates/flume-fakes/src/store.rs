@@ -46,9 +46,10 @@ struct StoreState {
     /// The lines of each place's `made.jsonl`, which go with its folder.
     made: BTreeMap<PlaceId, Vec<String>>,
     /// The files written into each place's folder, by path, each with its
-    /// text and its mode, which go with the folder (196).
+    /// text and its mode, which go with the folder
+    /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
     files: BTreeMap<PlaceId, BTreeMap<String, (String, u32)>>,
-    /// The host's own documents, by key (153).
+    /// The host's own documents, by key.
     host: BTreeMap<HostKey, HostVersioned>,
     next: u64,
 }
@@ -177,7 +178,8 @@ impl FakeStore {
     }
 
     /// A line written to the place's `made.jsonl`, as a stage's run
-    /// records what it made (129).
+    /// records what it made
+    /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
     pub fn record_made(&self, place: &PlaceId, line: &str) {
         lock(&self.state)
             .made
@@ -187,7 +189,7 @@ impl FakeStore {
     }
 
     /// The text of the file at `path` in a place's folder and its mode,
-    /// as the last write left it; none where none was written (196).
+    /// as the last write left it; none where none was written.
     pub fn file(&self, path: &str) -> Option<(String, u32)> {
         lock(&self.state)
             .files
@@ -197,7 +199,7 @@ impl FakeStore {
 
     /// The file at `path` under the place's folder holding `text`, past
     /// the log and every check, as a command stage's run script would
-    /// write it there for flume to read (223).
+    /// write it there for flume to read.
     pub fn put_file(&self, place: &PlaceId, path: &str, text: &str) {
         lock(&self.state)
             .files
@@ -232,7 +234,7 @@ impl FakeStore {
     /// as its text: each place's held state and the host's documents
     /// written as JSON, each line of what a place made and each file
     /// written into a place's folder, for a scenario that reads what
-    /// was kept (56, 221).
+    /// was kept.
     pub fn every_text(&self) -> Vec<String> {
         let state = lock(&self.state);
         let mut texts: Vec<String> = state
@@ -377,7 +379,7 @@ impl Store for FakeStore {
     }
 
     /// Refuses a path outside the place's folder, and otherwise keeps the
-    /// text whole, readable by the host's user alone (196).
+    /// text whole, readable by the host's user alone.
     fn write_file(&self, place: &PlaceId, path: &str, text: &str) -> Result<(), String> {
         self.log.push(format!("write_file {place} {path}"));
         let under = format!("{}/", self.folder(place));
@@ -393,7 +395,7 @@ impl Store for FakeStore {
     }
 
     /// Gives the text of each file written or put under the place's
-    /// folder, and none for any other path (223).
+    /// folder, and none for any other path.
     fn read_file(&self, place: &PlaceId, path: &str) -> Option<String> {
         self.log.push(format!("read_file {place} {path}"));
         let under = format!("{}/", self.folder(place));
