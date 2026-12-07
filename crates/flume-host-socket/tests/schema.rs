@@ -117,3 +117,16 @@ fn version_two_holds_the_drives_and_the_repositories() {
         "Repositories' required fields"
     );
 }
+
+/// host-socket-schema's "The socket's versions and names": the versions
+/// and the names that flume-host-socket gives are weir's generated ones,
+/// by version and then by name
+/// (each-stores-events-have-one-schema-and-one-generator).
+#[test]
+fn the_sockets_versions_and_names_are_weirs() {
+    assert_eq!(flume_host_socket::VERSIONS, [1, 2]);
+    assert_eq!(
+        flume_host_socket::NAMES,
+        ["v1.Capacity", "v2.Drives", "v2.Repositories"]
+    );
+}

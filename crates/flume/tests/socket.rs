@@ -2062,7 +2062,7 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
         "{unread:?}"
     );
     assert!(
-        unread[2].contains("/drives/0/id fails minLength"),
+        unread[2].contains("`v2.Drives` is not of its schema: /drives/0/id fails `minLength`"),
         "{unread:?}"
     );
     assert!(

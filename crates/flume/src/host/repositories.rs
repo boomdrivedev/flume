@@ -117,10 +117,13 @@ fn refusals(held: &Held) -> Vec<String> {
         let args = json!({ "drive": drive, "repositories": names });
         match check(MESSAGE, &args) {
             Ok(()) => {}
-            Err(Refused::Unknown(name)) => {
+            Err(Refused::Unknown { name }) => {
                 words.push(format!("the socket's schema holds no message {name}"));
             }
-            Err(Refused::Failed(failures)) => {
+            Err(refused @ (Refused::Unbuilt { .. } | Refused::Unread { .. })) => {
+                words.push(format!("a fault of the socket's schema: {refused}"));
+            }
+            Err(Refused::Failed { failures, .. }) => {
                 for failure in failures {
                     let at = failure.at.as_str();
                     let name = at
@@ -138,7 +141,11 @@ fn refusals(held: &Held) -> Vec<String> {
                             "the drive {drive:?} gives {} repositories, and a drive has at most 512",
                             names.len()
                         ),
-                        _ => format!("the drive {drive:?} does not read: {failure}"),
+                        _ => format!(
+                            "the drive {drive:?} does not read: {} fails `{}`",
+                            if at.is_empty() { "its root" } else { at },
+                            failure.keyword
+                        ),
                     });
                 }
             }
