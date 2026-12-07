@@ -46,7 +46,15 @@ fn examples() -> Vec<(String, Vec<Value>)> {
 fn check_holds_a_message_to_its_schema() {
     let messages = examples();
     let names: Vec<&str> = messages.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, ["v1.Capacity", "v2.Drives", "v2.Repositories"]);
+    assert_eq!(
+        names,
+        [
+            "v1.Capacity",
+            "v2.Drives",
+            "v2.Repositories",
+            "v3.DriveRepositories"
+        ]
+    );
     for (name, examples) in &messages {
         assert!(!examples.is_empty(), "{name} gives no example");
         for example in examples {
@@ -74,6 +82,27 @@ fn check_holds_a_message_to_its_schema() {
         "{refused}"
     );
     assert!(!words.contains("atlas"), "{refused}");
+
+    let no_owner = json!({ "drive": "drv-a", "repositories": ["flume"] });
+    let refused =
+        check("v3.DriveRepositories", &no_owner).expect_err("a name of no owner is refused");
+    assert_eq!(
+        refused,
+        Refused::Failed {
+            name: "v3.DriveRepositories".into(),
+            failures: vec![Failure {
+                at: "/repositories/0".into(),
+                keyword: "pattern".into(),
+            }],
+        }
+    );
+    let words = refused.to_string();
+    assert!(
+        words.contains("v3.DriveRepositories")
+            && words.contains("/repositories/0")
+            && words.contains("pattern"),
+        "{refused}"
+    );
 
     let refused = check("v3.Drives", &json!({ "drives": [] })).expect_err("v3 is refused");
     assert_eq!(

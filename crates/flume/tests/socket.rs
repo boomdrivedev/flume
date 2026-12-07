@@ -1629,49 +1629,83 @@ async fn a_written_host_toml_opens_a_stopped_socket_again() {
 }
 
 /// flume host's own write of an account's `host.toml`, as it keeps the
-/// drives of a `v2.Drives` that changes the file, starts no socket again: a
+/// drives of a `v2.Drives` or the registered repositories of a
+/// `v3.DriveRepositories` that changes the file, starts no socket again: a
 /// close with `1008` or with `1000` after it stops the account's socket,
 /// and through settles over 10 minutes no other open of it is tried
 /// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
+/// flume-host-keeps-each-drives-registered-repositories-in-host-toml,
 /// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn flume_hosts_own_write_of_host_toml_opens_no_refused_socket_again() {
     let world = Arc::new(a_host_and_its_streams());
-    let (framed, replaced) = (StandIn::start().await, StandIn::start().await);
+    let (framed, replaced, registering) = (
+        StandIn::start().await,
+        StandIn::start().await,
+        StandIn::start().await,
+    );
     let host = ScratchHost::new("own-write");
     let drives = [("drv-a", Some("atlas"))];
     // Each file's time a minute back, so flume host's write moves it
     // whatever the precision of the file system's times.
     let earlier = std::time::SystemTime::now() - Duration::from_secs(60);
+    let set_back = |path: &Path| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(earlier))
+            .expect("host.toml's time");
+    };
     let files: Vec<PathBuf> = [("acct-frame", &framed), ("acct-replaced", &replaced)]
         .into_iter()
         .map(|(account, cloud)| {
             let path = host.attach(account, &cloud.origin());
-            std::fs::File::options()
-                .write(true)
-                .open(&path)
-                .and_then(|file| file.set_modified(earlier))
-                .expect("host.toml's time");
+            set_back(&path);
             cloud.greet(vec![drives_frame(&drives)]);
             path
         })
         .collect();
+    let registered = host.attach_with(
+        "acct-registered",
+        &registering.origin(),
+        &drives,
+        toml::Table::new(),
+    );
+    set_back(&registered);
+    registering.greet(vec![registered_frame("drv-a", &["madswan/tools"])]);
     let (changed, _carried) = host.carry(&world);
+    let at = |path: &Path| {
+        std::fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .expect("its time")
+    };
     for path in &files {
         until("the drives kept", Duration::from_secs(5), || {
             (drives_in(path) == owned(&drives)).then_some(())
         })
         .await;
-        let at = std::fs::metadata(path)
-            .and_then(|metadata| metadata.modified())
-            .expect("its time");
-        assert!(at > earlier, "flume host's write of {}", path.display());
+        assert!(
+            at(path) > earlier,
+            "flume host's write of {}",
+            path.display()
+        );
     }
+    let tools = registry(&[("drv-a", &["madswan/tools"])]);
+    until("the repositories kept", Duration::from_secs(5), || {
+        (registered_in(&registered) == tools).then_some(())
+    })
+    .await;
+    assert!(
+        at(&registered) > earlier,
+        "flume host's write of {}",
+        registered.display()
+    );
     framed.act(Act::Close(1008, "the frame is refused"));
     replaced.act(Act::Close(
         1000,
         "a newer connection of this host replaced this one",
     ));
+    registering.act(Act::Close(1008, "the frame is refused"));
     for _ in 0..20 {
         pass(Duration::from_secs(30)).await;
         settle(&changed);
@@ -1684,9 +1718,18 @@ async fn flume_hosts_own_write_of_host_toml_opens_no_refused_socket_again() {
         replacing.len() == 1 && replacing[0].contains("a newer connection of the host replaced"),
         "{replacing:?}"
     );
+    let refused = host.said_of("acct-registered");
+    assert!(
+        refused.len() == 1 && refused[0].contains("1008"),
+        "{refused:?}"
+    );
     assert_eq!(
-        (framed.upgrades().len(), replaced.upgrades().len()),
-        (1, 1),
+        (
+            framed.upgrades().len(),
+            replaced.upgrades().len(),
+            registering.upgrades().len()
+        ),
+        (1, 1, 1),
         "opens after a refusal"
     );
     host.stop().await;
@@ -1832,9 +1875,12 @@ impl ScratchHost {
 
 /// The account's drives that the cloud sends are kept in its `host.toml`:
 /// a drive made on the page, a drive renamed and a drive removed, each
-/// written with every other key as it was and no other file written; drives
-/// alike write nothing
+/// written with every other key as it was and no other file written; a
+/// drive removed takes its registered repositories, and so does a drive the
+/// file no longer names; drives alike, whose registered repositories name
+/// no other drive, write nothing
 /// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
+/// flume-host-keeps-only-the-repositories-its-drives-name,
 /// flume-host-attach-writes-only-host-toml).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_accounts_drives_are_kept_in_its_host_toml() {
@@ -1912,14 +1958,26 @@ async fn the_accounts_drives_are_kept_in_its_host_toml() {
         (drives_in(&path) == renamed).then_some(())
     })
     .await;
+    // Each drive given its registered repositories.
+    cloud.act(Act::Send(registered_frame("drv-a", &["madswan/atlas"])));
+    cloud.act(Act::Send(registered_frame("drv-b", &["madswan/web"])));
+    let each = registry(&[("drv-a", &["madswan/atlas"]), ("drv-b", &["madswan/web"])]);
+    until("the repositories kept", Duration::from_secs(5), || {
+        (registered_in(&path) == each).then_some(())
+    })
+    .await;
+    // A drive removed takes its registered repositories.
     cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
     let removed = owned(&[("drv-a", Some("Atlas"))]);
+    let atlas = registry(&[("drv-a", &["madswan/atlas"])]);
     until("the drive removed kept", Duration::from_secs(5), || {
         (drives_in(&path) == removed).then_some(())
     })
     .await;
+    assert_eq!(registered_in(&path), atlas, "boreas's repositories gone");
 
-    // Drives alike write nothing.
+    // Drives alike, whose registered repositories name no other drive,
+    // write nothing.
     let written = files_under(&host.root);
     std::thread::sleep(Duration::from_millis(20));
     cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
@@ -1929,59 +1987,124 @@ async fn the_accounts_drives_are_kept_in_its_host_toml() {
         written.get(&path),
         "host.toml written for drives alike"
     );
+
+    // Registered repositories of a drive the file no longer names, as an
+    // attach again leaves them, go at the next `v2.Drives`, in one write.
+    let mut again = read_attachment(&path).unwrap().unwrap();
+    let left = toml::Table::from_iter([
+        (
+            "drv-a".to_string(),
+            toml::Value::Array(vec!["madswan/atlas".into()]),
+        ),
+        (
+            "drv-b".to_string(),
+            toml::Value::Array(vec!["madswan/web".into()]),
+        ),
+    ]);
+    again
+        .tools
+        .insert("registered_repositories".into(), toml::Value::Table(left));
+    write_attachment(&path, &again).expect("host.toml attached again");
+    let earlier = std::time::SystemTime::now() - Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(earlier))
+        .expect("host.toml's time");
+    cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
+    until("the drive's key gone", Duration::from_secs(5), || {
+        (registered_in(&path) == atlas).then_some(())
+    })
+    .await;
+    assert_eq!(drives_in(&path), removed, "the drives");
+    let once = files_under(&host.root);
+    assert!(once[&path].1 > earlier, "host.toml written");
+    std::thread::sleep(Duration::from_millis(20));
+    cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
+    host.read_all(&cloud).await;
+    assert_eq!(
+        files_under(&host.root).get(&path),
+        once.get(&path),
+        "host.toml written again"
+    );
     assert_eq!(cloud.connections(), 1, "the socket stays open");
     host.stop().await;
 }
 
 /// A `host.toml` that does not begin with the attach's line is a person's:
-/// at each `v2.Drives` it stays as the person wrote it, and one line for
-/// the connection names the file and says that a person wrote it, starting
-/// with its time (flume-host-attach-writes-only-host-toml).
+/// at each `v2.Drives` and each `v3.DriveRepositories` it stays as the
+/// person wrote it, and one line for the connection, whichever message met
+/// it first, names the file and says that a person wrote it, starting with
+/// its time (flume-host-attach-writes-only-host-toml).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_host_toml_a_person_wrote_stays_as_written() {
-    let cloud = StandIn::start().await;
+    let (cloud, other) = (StandIn::start().await, StandIn::start().await);
     let host = ScratchHost::new("person");
-    let path = host.attach_with(
-        "acct-1",
-        &cloud.origin(),
-        &[("drv-a", Some("atlas"))],
-        toml::Table::new(),
-    );
-    // The person's file: the attach's own, but for its first line.
-    let text = std::fs::read_to_string(&path).expect("host.toml");
-    let (first, rest) = text.split_once('\n').expect("the attach's line");
-    assert_eq!(first, weir_attach::ATTACH_LINE);
-    std::fs::write(&path, format!("# Mine.\n{rest}")).expect("the person's host.toml");
+    // Each person's file: the attach's own, but for its first line.
+    let persons = |account: &str, cloud: &StandIn| -> PathBuf {
+        let path = host.attach_with(
+            account,
+            &cloud.origin(),
+            &[("drv-a", Some("atlas"))],
+            toml::Table::new(),
+        );
+        let text = std::fs::read_to_string(&path).expect("host.toml");
+        let (first, rest) = text.split_once('\n').expect("the attach's line");
+        assert_eq!(first, weir_attach::ATTACH_LINE);
+        std::fs::write(&path, format!("# Mine.\n{rest}")).expect("the person's host.toml");
+        path
+    };
+    let path = persons("acct-1", &cloud);
+    let second = persons("acct-2", &other);
     let written = files_under(&host.root);
 
+    // The drives meet the first file first, and a drive's registered
+    // repositories meet the second first.
     let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
-    cloud.greet(vec![drives_frame(&both), drives_frame(&both)]);
+    cloud.greet(vec![
+        drives_frame(&both),
+        drives_frame(&both),
+        registered_frame("drv-a", &["madswan/tools"]),
+    ]);
+    other.greet(vec![
+        registered_frame("drv-a", &["madswan/tools"]),
+        drives_frame(&both),
+        registered_frame("drv-a", &["madswan/web"]),
+    ]);
     let (_capacities, follow) = read_once(running(1));
-    let _held = host.hold("acct-1", follow);
-    until("the socket", Duration::from_secs(5), || {
-        cloud.texts().first().cloned()
-    })
-    .await;
-    host.read_all(&cloud).await;
+    let _held = host.hold("acct-1", follow.clone());
+    let _other = host.hold("acct-2", follow);
+    for stand_in in [&cloud, &other] {
+        until("the socket", Duration::from_secs(5), || {
+            stand_in.texts().first().cloned()
+        })
+        .await;
+        host.read_all(stand_in).await;
+    }
     assert_eq!(files_under(&host.root), written, "a file written");
-    let person: Vec<String> = host
-        .said_of("acct-1")
-        .into_iter()
-        .filter(|line| line.contains("a person wrote it"))
-        .collect();
-    assert_eq!(person.len(), 1, "{:?}", host.said());
-    assert!(
-        person[0].contains(&path.display().to_string()) && starts_with_its_time(&person[0]),
-        "{person:?}"
-    );
+    for (account, path) in [("acct-1", &path), ("acct-2", &second)] {
+        let person: Vec<String> = host
+            .said_of(account)
+            .into_iter()
+            .filter(|line| line.contains("a person wrote it"))
+            .collect();
+        assert_eq!(person.len(), 1, "{account}: {:?}", host.said());
+        assert!(
+            person[0].contains(&path.display().to_string())
+                && person[0].contains("registered repositories")
+                && starts_with_its_time(&person[0]),
+            "{person:?}"
+        );
+    }
     host.stop().await;
 }
 
 /// A frame of the cloud's that flume host does not take, a binary frame, a
-/// message of a version it does not speak and a `v2.Drives` its schema
-/// refuses, is left unread in one line naming the account and the check,
-/// and no more of the frame than its message's name; the socket stays open,
-/// and a `v2.Drives` after them is read
+/// message it does not take, a `v2.Drives` its schema refuses and a
+/// `v3.DriveRepositories` its schema refuses, is left unread in one line
+/// naming the account and the check, and no more of the frame than its
+/// message's name; the socket stays open, and a `v2.Drives` and a
+/// `v3.DriveRepositories` after them are read
 /// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_frame_flume_host_does_not_take_is_left_unread() {
@@ -2028,6 +2151,25 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
         unread[2].contains("`v2.Drives` is not of its schema: /drives/0/id fails `minLength`"),
         "{unread:?}"
     );
+
+    // A drive's repositories that do not read, then ones that do.
+    cloud.act(Act::Send(registered_frame("drv-a", &["flume"])));
+    cloud.act(Act::Send(registered_frame("drv-a", &["madswan/tools"])));
+    let tools = registry(&[("drv-a", &["madswan/tools"])]);
+    until("the repositories read", Duration::from_secs(5), || {
+        (registered_in(&path) == tools).then_some(())
+    })
+    .await;
+    let unread = host.unread();
+    assert_eq!(unread.len(), 4, "{unread:?}");
+    assert!(
+        unread[3].contains("the account acct-1")
+            && starts_with_its_time(&unread[3])
+            && unread[3].contains(
+                "`v3.DriveRepositories` is not of its schema: /repositories/0 fails `pattern`"
+            ),
+        "{unread:?}"
+    );
     assert!(
         host.said()
             .iter()
@@ -2040,6 +2182,326 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
         cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
         "the socket stays open"
     );
+    host.stop().await;
+}
+
+/// A text frame of the cloud's, `v3.DriveRepositories` naming `drive` with
+/// `names`, in their order.
+fn registered_frame(drive: &str, names: &[&str]) -> Message {
+    let frame = serde_json::json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "name": "v3.DriveRepositories",
+        "args": { "drive": drive, "repositories": names },
+    });
+    Message::text(frame.to_string())
+}
+
+/// The registered repositories that the `host.toml` at `path` gives each
+/// drive, by the drive's id, in the order the file gives them, as weir's
+/// attachment crate reads its table.
+fn registered_in(path: &Path) -> BTreeMap<String, Vec<String>> {
+    let attachment = read_attachment(path)
+        .expect("host.toml read")
+        .expect("host.toml");
+    let Some(table) = attachment.tools.get("registered_repositories") else {
+        return BTreeMap::new();
+    };
+    table
+        .as_table()
+        .expect("registered_repositories is a table")
+        .iter()
+        .map(|(drive, names)| {
+            let names = names
+                .as_array()
+                .expect("a drive's names are an array")
+                .iter()
+                .map(|name| name.as_str().expect("a name").to_string())
+                .collect();
+            (drive.clone(), names)
+        })
+        .collect()
+}
+
+/// `drives`, each with its names, as [`registered_in`] gives them.
+fn registry(drives: &[(&str, &[&str])]) -> BTreeMap<String, Vec<String>> {
+    drives
+        .iter()
+        .map(|(drive, names)| {
+            (
+                drive.to_string(),
+                names.iter().map(|name| name.to_string()).collect(),
+            )
+        })
+        .collect()
+}
+
+/// A tool's own key, `a-tool`, as an attach keeps it.
+fn a_tools_key() -> toml::Table {
+    toml::Table::from_iter([(
+        "a-tool".to_string(),
+        toml::Value::Table(toml::Table::from_iter([(
+            "pool".to_string(),
+            toml::Value::from("fast"),
+        )])),
+    )])
+}
+
+/// registered-repositories' "A repository picked on the page", "A
+/// repository leaves a drive", "A drive with no repository" and
+/// "Repositories alike": the registered repositories of a drive that the
+/// account's `host.toml` names are kept in it, each drive's names once and
+/// sorted, every other key as it was and no other file written; names alike
+/// as a set write nothing
+/// (a-connected-host-clones-each-repository-registered-to-its-drives,
+/// flume-host-keeps-each-drives-registered-repositories-in-host-toml).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_drives_registered_repositories_are_kept_in_its_host_toml() {
+    let cloud = StandIn::start().await;
+    let other = StandIn::start().await;
+    let host = ScratchHost::new("registered-kept");
+    let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
+    let path = host.attach_with("acct-1", &cloud.origin(), &both, a_tools_key());
+    let second = host.attach_with(
+        "acct-2",
+        &other.origin(),
+        &[("drv-z", Some("zephyr"))],
+        toml::Table::new(),
+    );
+    let before = read_attachment(&path).unwrap().unwrap();
+    let second_before = std::fs::read(&second).expect("the second host.toml");
+    let mut untouched = files_under(&host.root);
+    untouched.remove(&path);
+
+    // A repository picked on the page, one name given twice.
+    cloud.greet(vec![registered_frame(
+        "drv-a",
+        &["madswan/tools", "madswan/atlas", "madswan/tools"],
+    )]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    let picked = registry(&[("drv-a", &["madswan/atlas", "madswan/tools"])]);
+    until("the repositories kept", Duration::from_secs(5), || {
+        (registered_in(&path) == picked).then_some(())
+    })
+    .await;
+    let after = read_attachment(&path).unwrap().unwrap();
+    let mut tools = after.tools.clone();
+    tools.remove("registered_repositories");
+    assert_eq!(
+        (
+            &after.host_id,
+            &after.account_id,
+            &after.cloud_origin,
+            &after.drives,
+            &tools
+        ),
+        (
+            &before.host_id,
+            &before.account_id,
+            &before.cloud_origin,
+            &before.drives,
+            &before.tools
+        ),
+        "every other key as it was"
+    );
+    let mut now = files_under(&host.root);
+    now.remove(&path);
+    assert_eq!(now, untouched, "no other file written");
+    assert_eq!(
+        std::fs::read(&second).expect("the second host.toml"),
+        second_before,
+        "the second account's file"
+    );
+
+    // Another drive's, and then names alike as a set write nothing.
+    cloud.act(Act::Send(registered_frame("drv-b", &["madswan/web"])));
+    let each = registry(&[
+        ("drv-a", &["madswan/atlas", "madswan/tools"]),
+        ("drv-b", &["madswan/web"]),
+    ]);
+    until("boreas's repositories kept", Duration::from_secs(5), || {
+        (registered_in(&path) == each).then_some(())
+    })
+    .await;
+    let written = files_under(&host.root);
+    std::thread::sleep(Duration::from_millis(20));
+    cloud.act(Act::Send(registered_frame(
+        "drv-a",
+        &["madswan/tools", "madswan/atlas"],
+    )));
+    host.read_all(&cloud).await;
+    assert_eq!(
+        files_under(&host.root).get(&path),
+        written.get(&path),
+        "host.toml written for repositories alike"
+    );
+
+    // A repository leaves a drive.
+    cloud.act(Act::Send(registered_frame("drv-a", &["madswan/atlas"])));
+    let left = registry(&[("drv-a", &["madswan/atlas"]), ("drv-b", &["madswan/web"])]);
+    until("the repository gone", Duration::from_secs(5), || {
+        (registered_in(&path) == left).then_some(())
+    })
+    .await;
+
+    // A drive with no repository.
+    cloud.act(Act::Send(registered_frame("drv-b", &[])));
+    let none = registry(&[("drv-a", &["madswan/atlas"]), ("drv-b", &[])]);
+    until("boreas given none", Duration::from_secs(5), || {
+        (registered_in(&path) == none).then_some(())
+    })
+    .await;
+    assert_eq!(drives_in(&path), owned(&both), "the drives as they were");
+    assert_eq!(cloud.connections(), 1, "the socket stays open");
+    host.stop().await;
+}
+
+/// registered-repositories' "Read by weir's attachment crate": the table
+/// that flume host writes is a tool's own key to weir's attachment crate,
+/// which reads the file with no refusal and its drives as before, so each
+/// tool of the host reads it (each-key-of-host-toml-names-what-it-holds,
+/// flume-host-keeps-each-drives-registered-repositories-in-host-toml).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_registered_repositories_read_through_weirs_attachment_crate() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("registered-read");
+    let both = [("drv-a", Some("atlas")), ("drv-b", Some("boreas"))];
+    let path = host.attach_with("acct-1", &cloud.origin(), &both, toml::Table::new());
+    cloud.greet(vec![registered_frame("drv-a", &["madswan/atlas"])]);
+    let (_capacities, follow) = read_once(running(1));
+    let _held = host.hold("acct-1", follow);
+    until("the repositories kept", Duration::from_secs(5), || {
+        (!registered_in(&path).is_empty()).then_some(())
+    })
+    .await;
+    let attachment = read_attachment(&path)
+        .unwrap_or_else(|refused| panic!("weir refuses host.toml: {refused}"))
+        .expect("host.toml");
+    assert_eq!(attachment.drives, drives_named(&both), "the drives");
+    let registered = toml::Table::from_iter([(
+        "drv-a".to_string(),
+        toml::Value::Array(vec![toml::Value::from("madswan/atlas")]),
+    )]);
+    assert_eq!(
+        attachment.tools,
+        toml::Table::from_iter([(
+            "registered_repositories".to_string(),
+            toml::Value::Table(registered)
+        )]),
+        "the tools' own keys"
+    );
+    host.stop().await;
+}
+
+/// registered-repositories' "A drive the file does not name": the
+/// registered repositories of a drive that the account's `host.toml` does
+/// not name are kept nowhere, said in one line for the drive on the
+/// connection, starting with its time and naming the account and the
+/// drive, and the socket stays open
+/// (flume-host-keeps-only-the-repositories-its-drives-name).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_repositories_of_a_drive_host_toml_does_not_name_are_kept_nowhere() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("registered-unnamed");
+    let path = host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("drv-a", Some("atlas"))],
+        toml::Table::new(),
+    );
+    let written = files_under(&host.root);
+    cloud.greet(vec![
+        registered_frame("drv-x", &["madswan/tools"]),
+        registered_frame("drv-x", &["madswan/tools", "madswan/web"]),
+    ]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_, held) = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert_eq!(files_under(&host.root), written, "a file written");
+    let unnamed: Vec<String> = host
+        .said_of("acct-1")
+        .into_iter()
+        .filter(|line| line.contains("drv-x"))
+        .collect();
+    assert_eq!(unnamed.len(), 1, "{:?}", host.said());
+    assert!(
+        starts_with_its_time(&unnamed[0]) && unnamed[0].contains("does not name"),
+        "{unnamed:?}"
+    );
+    assert_eq!(registered_in(&path), BTreeMap::new());
+    pass(Duration::from_secs(1)).await;
+    assert!(
+        cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
+        "the socket stays open"
+    );
+    host.stop().await;
+}
+
+/// registered-repositories' "A folder that takes no file": a write of the
+/// registered repositories that fails is said in one line for the drive on
+/// the connection, naming the account, the drive and why, and stops
+/// nothing: the socket stays open and carries the next capacity
+/// (no-drive-delays-another-drives-work).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_write_of_the_registered_repositories_that_fails_stops_nothing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("registered-unwritten");
+    let path = host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("drv-a", Some("atlas"))],
+        toml::Table::new(),
+    );
+    let folder = path.parent().expect("the account's folder").to_path_buf();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555))
+        .expect("a folder that takes no file");
+    let written = files_under(&host.root);
+    cloud.greet(vec![
+        registered_frame("drv-a", &["madswan/tools"]),
+        registered_frame("drv-a", &["madswan/tools"]),
+    ]);
+    let (mut capacities, follow) = read_once(running(1));
+    let (_, held) = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let unkept: Vec<String> = host
+        .said_of("acct-1")
+        .into_iter()
+        .filter(|line| line.contains("are not kept"))
+        .collect();
+    assert_eq!(unkept.len(), 1, "{:?}", host.said());
+    assert!(
+        starts_with_its_time(&unkept[0])
+            && unkept[0].contains("drv-a")
+            && unkept[0].contains(&path.display().to_string()),
+        "{unkept:?}"
+    );
+    assert_eq!(files_under(&host.root), written, "a file written");
+
+    // The host's room changes, and the socket carries it.
+    capacities.read(running(2));
+    until("one more capacity", Duration::from_secs(5), || {
+        let capacities = names_of(&cloud.texts_of(0))
+            .into_iter()
+            .filter(|name| name == "v1.Capacity")
+            .count();
+        (capacities == 2).then_some(())
+    })
+    .await;
+    assert!(
+        cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
+        "the socket stays open"
+    );
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755))
+        .expect("the account's folder");
     host.stop().await;
 }
 
