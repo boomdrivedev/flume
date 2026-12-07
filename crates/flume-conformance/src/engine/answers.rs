@@ -340,9 +340,16 @@ fn place_status() -> PlaceStatus {
             effort: Some(EffortStatus {
                 word: "xhigh".into(),
                 layer: Layer::Launch,
+                entry: None,
                 passed: "xhigh".into(),
                 read_back: false,
                 outranked_by: Some("KEY".into()),
+            }),
+            model: Some(ModelStatus {
+                name: "{ agent = \"large\", other = \"small\" }".into(),
+                layer: Layer::Launch,
+                entry: Some("agent".into()),
+                passed: "large".into(),
             }),
             degraded: vec![DegradedPart {
                 part: Part::SendBack,

@@ -1417,9 +1417,12 @@ fn own_lines(own: &OwnStatus) -> Vec<String> {
 /// the account from the intent's affinity for the agent's program, the
 /// strategy, or the account a lost conversation's start ran under, its
 /// conversation's, its mode as written with its layer, the entry it took of
-/// a table and the value passed, where a layer gave one, and its effort
-/// as written with its layer, the value passed and the account's variable
-/// that outranks it, by its name alone, where a layer gave one
+/// a table and the value passed, where a layer gave one, its model as
+/// written with its layer, and for a table the entry it took and the name
+/// passed, where a layer gave one, and its effort as written with its
+/// layer, the entry it took of a table, the value passed and the
+/// account's variable that outranks it, by its name alone, where a layer
+/// gave one
 /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
 fn agent_line(agent: &AgentStatus) -> String {
     let mut line = format!("  agent {} ({})", agent.identity, agent.program);
@@ -1438,6 +1441,16 @@ fn agent_line(agent: &AgentStatus) -> String {
     if agent.past_limit {
         line.push_str(", past its limit");
     }
+    if let Some(model) = &agent.model {
+        line.push_str(&format!(
+            ", on the model {} (from {})",
+            model.name,
+            word(json!(model.layer))
+        ));
+        if let Some(entry) = &model.entry {
+            line.push_str(&format!(", the entry {entry}, passed as {}", model.passed));
+        }
+    }
     if let (Some(mode), Some(given)) = (&agent.mode, agent.settings.from.get("mode")) {
         line.push_str(&format!(
             ", in the mode {} (from {})",
@@ -1454,11 +1467,15 @@ fn agent_line(agent: &AgentStatus) -> String {
     }
     if let Some(effort) = &agent.effort {
         line.push_str(&format!(
-            ", at the effort {} (from {}) passed as {}",
+            ", at the effort {} (from {})",
             effort.word,
             word(json!(effort.layer)),
-            effort.passed
         ));
+        match &effort.entry {
+            Some(entry) => line.push_str(&format!(", the entry {entry}, passed as ")),
+            None => line.push_str(" passed as "),
+        }
+        line.push_str(&effort.passed);
         if !effort.read_back {
             line.push_str(", not read back");
         }
@@ -2397,13 +2414,13 @@ fn tidy_lines(tidy: &Tidied) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flume_core::DegradedPart;
     use flume_core::EndStatus;
     use flume_core::{
         AccountStatus, AddressStatus, AgentSettings, AnswerStatus, ChartStageStatus, EffortStatus,
         Listed, ModeStatus, MoveStatus, OwnFileStatus, OwnStatus, Past, PendingEnd, PlaceLine,
         RegionStatus, RoomWanted, StreamListed, StreamStatus, TitleFrom, TitleHeld, WindowStatus,
     };
+    use flume_core::{DegradedPart, ModelStatus};
     use flume_core::{KindLands, MergeQueueBound, TakeStatus};
     use flume_seams::{
         AccountFrom, AccountHeld, AccountMove, AgentState, AnswerGiven, AnswerHeld, BaseFix,
@@ -2444,6 +2461,7 @@ mod tests {
             terminal: None,
             own: None,
             effort: None,
+            model: None,
             degraded: vec![],
         };
         assert_eq!(
@@ -2899,6 +2917,53 @@ mod tests {
         );
     }
 
+    /// The place-status spec's "A model's table entry" and "An effort's
+    /// table entry" in the person's form: the table as written with its
+    /// layer, the entry taken and the name passed; a model given whole
+    /// with its layer alone.
+    #[test]
+    fn a_models_table_entry_is_printed_with_its_entry() {
+        let mut agent = in_mode(
+            "edits",
+            Layer::Launch,
+            ModeStatus {
+                passed: "edit-files".into(),
+                entry: None,
+                read_back: true,
+            },
+        );
+        agent.settings.from.clear();
+        agent.model = Some(ModelStatus {
+            name: r#"{ agent = "large", other = "small" }"#.into(),
+            layer: Layer::HostKind,
+            entry: Some("agent".into()),
+            passed: "large".into(),
+        });
+        agent.effort = Some(EffortStatus {
+            word: r#"{ agent = "high" }"#.into(),
+            layer: Layer::Kind,
+            entry: Some("agent".into()),
+            passed: "high".into(),
+            read_back: false,
+            outranked_by: None,
+        });
+        assert_eq!(
+            agent_line(&agent),
+            r#"  agent flume:r:fix--one:code:1 (agent): working, on the model { agent = "large", other = "small" } (from host-kind), the entry agent, passed as large, at the effort { agent = "high" } (from kind), the entry agent, passed as high, not read back"#
+        );
+        agent.model = Some(ModelStatus {
+            name: "large".into(),
+            layer: Layer::Launch,
+            entry: None,
+            passed: "large".into(),
+        });
+        agent.effort = None;
+        assert_eq!(
+            agent_line(&agent),
+            "  agent flume:r:fix--one:code:1 (agent): working, on the model large (from launch)"
+        );
+    }
+
     /// The place-status spec's "A profile that offers no hooks" and "A
     /// profile that builds every part" in the person's form: a line for
     /// each degraded part after the agent's notes, and none where none is.
@@ -2971,6 +3036,7 @@ mod tests {
             terminal: None,
             own: None,
             effort: None,
+            model: None,
             degraded: vec![],
         }
     }
@@ -3212,6 +3278,7 @@ mod tests {
             effort: word.map(|word| EffortStatus {
                 word: word.into(),
                 layer,
+                entry: None,
                 passed: word.into(),
                 read_back: false,
                 outranked_by: outranked.then(|| variable.to_string()),

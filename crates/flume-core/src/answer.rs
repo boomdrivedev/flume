@@ -1858,12 +1858,31 @@ pub struct AgentStatus {
     /// account's variable that outranks it; none where no layer gave one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<EffortStatus>,
+    /// Its model as its start passed it, with its layer and the program
+    /// whose table entry it took; none where no layer gave one
+    /// (status-gives-each-fact-of-each-place-with-where-it-came-from).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelStatus>,
     /// Each part of the agent seam its program's profile does not build,
     /// in the parts' order, with how flume reads it; none where its profile
     /// builds every part or no profile binds its program
     /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub degraded: Vec<DegradedPart>,
+}
+
+/// An agent's model at its start: `name`, as its layer wrote it, a table
+/// of programs as written; `layer`, the first of the eight that gave it;
+/// `entry`, the program whose entry of a table it took, none for a name
+/// given whole; and `passed`, the name its command passed, as written
+/// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelStatus {
+    pub name: String,
+    pub layer: Layer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    pub passed: String,
 }
 
 /// A part of the agent seam an agent's profile does not build: the part,
@@ -1874,9 +1893,10 @@ pub struct DegradedPart {
     pub read: String,
 }
 
-/// An agent's effort at its start: `word`, as its layer wrote it, and
-/// `layer`, the first of the eight that gave it; `passed`, the value its
-/// profile passed, which takes its program's words as written;
+/// An agent's effort at its start: `word`, as its layer wrote it, a table
+/// of programs as written, and `layer`, the first of the eight that gave
+/// it; `entry`, the program whose entry of a table it took, none for a
+/// word given whole; `passed`, the value its profile passed, which takes its program's words as written;
 /// `read_back`, whether its program read it back, which no profile does;
 /// and `outranked_by`, the variable its program reads over the effort
 /// where the agent's account's environment names it, by its name and
@@ -1886,6 +1906,8 @@ pub struct DegradedPart {
 pub struct EffortStatus {
     pub word: String,
     pub layer: Layer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
     pub passed: String,
     pub read_back: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

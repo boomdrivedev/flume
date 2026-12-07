@@ -19,12 +19,37 @@ use crate::start::Starts;
 use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, Answer, AnswerStatus, Bound, ChartStageStatus,
     ChartStatus, CheckoutStatus, DegradedPart, EffortStatus, EndStatus, Engine, ExpiredEnd,
-    GroupStatus, ModeStatus, MoveStatus, OwnFileStatus, OwnStatus, PlaceStatus, RegionStatus,
-    SessionAnswer, SessionWait, SourceStatus, StageStatus, SubmissionStatus, WaitingOn, Waits,
+    GroupStatus, ModeStatus, ModelStatus, MoveStatus, OwnFileStatus, OwnStatus, PlaceStatus,
+    RegionStatus, SessionAnswer, SessionWait, SourceStatus, StageStatus, SubmissionStatus,
+    WaitingOn, Waits,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+/// The program whose entry of `setting`'s table `start` took, none for a
+/// value given whole, and the entry itself, as its command passed it;
+/// none where the table names no entry for it, which no start passed.
+fn entry_of(start: &StartHeld, setting: &PerProgram) -> Option<(Option<String>, String)> {
+    let program = program_name(&start.program);
+    let passed = setting.entry(program)?.to_string();
+    Some((setting.is_table().then(|| program.to_string()), passed))
+}
+
+/// The model `start` passed, as its layer wrote it, with its layer and
+/// the program whose table entry it took; none where no layer gave a
+/// model (status-gives-each-fact-of-each-place-with-where-it-came-from).
+fn model_status(start: &StartHeld) -> Option<ModelStatus> {
+    let model = start.settings.model.as_ref()?;
+    let given = start.from.get("model")?;
+    let (entry, passed) = entry_of(start, model)?;
+    Some(ModelStatus {
+        name: model.written(),
+        layer: given.layer,
+        entry,
+        passed,
+    })
+}
 
 /// The effort `start` passed, with its layer, and `variable`, the one its
 /// program reads over it, where its account's environment names it, by
@@ -32,6 +57,7 @@ use std::sync::Arc;
 fn effort_status(start: &StartHeld, variable: Option<&'static str>) -> Option<EffortStatus> {
     let word = start.settings.effort.as_ref()?;
     let given = start.from.get("effort")?;
+    let (entry, passed) = entry_of(start, word)?;
     let outranked_by = variable
         .filter(|name| {
             start
@@ -43,10 +69,8 @@ fn effort_status(start: &StartHeld, variable: Option<&'static str>) -> Option<Ef
     Some(EffortStatus {
         word: word.written(),
         layer: given.layer,
-        passed: word
-            .entry(program_name(&start.program))
-            .unwrap_or_default()
-            .to_string(),
+        entry,
+        passed,
         read_back: false,
         outranked_by,
     })
@@ -357,6 +381,7 @@ impl Engine {
                         .is_some_and(|end| end.left_in_pane),
                     own,
                     effort,
+                    model: model_status(start),
                     degraded,
                 }
             })
