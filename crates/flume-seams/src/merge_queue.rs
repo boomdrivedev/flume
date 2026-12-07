@@ -1,14 +1,15 @@
-//! The merge queue seam's answers (99, 101, 117, 125, 126, 133, 9), the
-//! branches it opens and closes for base places (205, 206), and the takes
-//! of their bases into them (212).
+//! The merge queue seam's answers, the branches it opens and closes for
+//! base places, and the takes of their bases into them.
 
 use crate::Revision;
 use serde::{Deserialize, Serialize};
 
-/// The outcome of a submission as an answer reports it (117, 133).
+/// The outcome of a submission as an answer reports it.
 /// `place_removed` and `branch_removed` are always false under a merge
-/// queue that removes nothing of a place (113); they stay, since an
-/// answer's form only gains fields (61).
+/// queue that removes nothing of a place
+/// (a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself).
+/// They stay, since an answer's form only gains fields
+/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
@@ -21,7 +22,7 @@ pub enum Verdict {
         words: String,
     },
     /// The submission conflicted with its base, naming the files
-    /// contested (112).
+    /// contested.
     Conflict {
         files: Vec<String>,
         words: String,
@@ -32,7 +33,7 @@ pub enum Verdict {
     },
 }
 
-/// A submission's state as the merge queue records it (99).
+/// A submission's state as the merge queue records it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubmissionState {
@@ -45,8 +46,8 @@ pub enum SubmissionState {
         words: String,
     },
     /// It conflicted with its base, naming the files contested, and the
-    /// base's revision it was tested against where the merge queue
-    /// records one (112).
+    /// base's revision it was tested against when the merge queue
+    /// records one.
     Conflict {
         files: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,9 +57,10 @@ pub enum SubmissionState {
     Withdrawn,
     /// The forge refused its landing, which the merge queue holds, with
     /// the forge's words, or words saying the merge queue's record gives
-    /// none: it is neither decided nor one a round moves, and stays the
+    /// none. It is neither decided nor one a round moves, and stays the
     /// place's open submission until it lands, goes back to the queue,
-    /// is withdrawn or is replaced (99, 112, 124; core.58).
+    /// is withdrawn or is replaced
+    /// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
     Held {
         words: String,
     },
@@ -66,7 +68,7 @@ pub enum SubmissionState {
 
 impl SubmissionState {
     /// Whether a round of the base's queue moves it: a held landing is
-    /// still the place's submission, but no round moves it (112, 125).
+    /// still the place's submission, but no round moves it.
     pub fn open(&self) -> bool {
         matches!(self, SubmissionState::Waiting | SubmissionState::UnderTest)
     }
@@ -83,13 +85,14 @@ pub struct Submission {
     /// The request it was taken in from, where the merge queue takes the
     /// base's work as requests, a forge's pull request by its number:
     /// its outcome is delivered to the request, so it is read from the
-    /// merge queue's record as well as the place's inbox (124, 133, C.6).
+    /// merge queue's record as well as the place's inbox.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
 }
 
 /// submit: the submission once the merge queue holds it, with no wait on
-/// its verdict, or why the merge queue would not take it (117).
+/// its verdict, or why the merge queue would not take it
+/// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Submitted {
@@ -100,14 +103,14 @@ pub enum Submitted {
     /// a forge's pull request by its number, and holds no entry for it
     /// yet: an intake takes the request in later, on whichever host takes
     /// the base's requests in, and the submission is open and undecided
-    /// until then (124, C.6).
+    /// until then.
     Requested {
         request: String,
     },
     /// The merge queue decided the submission as it took it in, and its
     /// answer gave the outcome, with the key the place confirms it by
-    /// once it has acted on it, none where the merge queue keeps nothing
-    /// to confirm; until then an inbox may give it too (112, 133).
+    /// once it has acted on it, none when the merge queue keeps nothing
+    /// to confirm. Until then an inbox may give it too.
     Decided {
         submission: Submission,
         outcome: SubmissionOutcome,
@@ -119,8 +122,8 @@ pub enum Submitted {
     },
 }
 
-/// One outcome of a place's submission (133). A withdrawal is never
-/// one: it is read from read-submission (99).
+/// One outcome of a place's submission. A withdrawal is never one: it is
+/// read from read-submission.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubmissionOutcome {
@@ -131,24 +134,24 @@ pub enum SubmissionOutcome {
         words: String,
     },
     /// The files contested, the base's revision the merge queue tested
-    /// against, and its words (112).
+    /// against, and its words.
     Conflict {
         files: Vec<String>,
         base: Revision,
         words: String,
     },
     /// The forge refused the submission's landing, which the merge queue
-    /// holds, with the merge queue's words: no decided outcome, it
-    /// decides nothing and is never taken as a verdict (112, 133;
-    /// core.58).
+    /// holds, with the merge queue's words. It is no decided outcome: it
+    /// decides nothing and is never taken as a verdict
+    /// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
     Held {
         words: String,
     },
 }
 
 /// A branch the merge queue keeps that it could not read, passed over
-/// with its words: what one branch says, or cannot, decides that branch
-/// alone, and reads every other branch still (99, 133).
+/// with its words. What one branch says, or cannot say, decides that
+/// branch alone, and every other branch is still read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PassedOver {
     pub branch: String,
@@ -157,8 +160,9 @@ pub struct PassedOver {
 
 /// An outcome the inbox gives a place: the submission it decides, by the
 /// merge queue's id, the outcome, and the key the place confirms it by
-/// once it has acted on it, none where the merge queue keeps nothing to
-/// confirm and gives it once (133).
+/// once it has acted on it, none when the merge queue keeps nothing to
+/// confirm and gives it once
+/// (flume-confirms-an-outcome-only-once-it-acted-on-it).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Owed {
     pub submission: String,
@@ -170,8 +174,7 @@ pub struct Owed {
 /// inbox: the outcomes pending for a place, each given again at every
 /// inbox until the place confirms it, from every branch the merge queue
 /// could read, and each branch it passed over, whose outcomes stay
-/// pending for a later inbox; or why the merge queue could not be read
-/// (133, 68).
+/// pending for a later inbox; or why the merge queue could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Inbox {
@@ -187,7 +190,7 @@ pub enum Inbox {
 
 /// confirm: the outcome under a key given no more, confirmed now or
 /// before; or why the merge queue could not be read, the outcome left
-/// pending for the next inbox (133).
+/// pending for the next inbox.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Confirmed {
@@ -196,7 +199,7 @@ pub enum Confirmed {
 }
 
 /// step: one round of the base's queue driven, or that the merge queue
-/// moves on its own, or why it could not be read (125).
+/// moves on its own, or why it could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stepped {
@@ -207,7 +210,7 @@ pub enum Stepped {
 
 /// read-submission: the newest submission of a branch, whoever made it,
 /// one taken in from a request opened from the branch among them, or
-/// none, or that the merge queue could not be read (99).
+/// none, or that the merge queue could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubmissionRead {
@@ -218,7 +221,7 @@ pub enum SubmissionRead {
 
 /// read-submission's answer across the branches the merge queue keeps:
 /// what it read of the branch on every one it could read, and each one it
-/// passed over with its words, which decides nothing of the others (99).
+/// passed over with its words, which decides nothing of the others.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadAcross {
     pub read: SubmissionRead,
@@ -238,7 +241,7 @@ impl From<SubmissionRead> for ReadAcross {
 
 /// Where the base's current revision lives, or why it cannot be read, or
 /// that the merge queue lands no such base, which the core then reads at
-/// origin (9, 126, C.1, core.7).
+/// origin (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BaseRevision {
@@ -250,7 +253,8 @@ pub enum BaseRevision {
 /// lands-on: whether the merge queue lands `base` in a repository, read
 /// from what the repository holds with no fetch: it lands it; it does
 /// not, in its words naming what the repository lacks for it; or why the
-/// merge queue could not say (126; core.3, core.15).
+/// merge queue could not say
+/// (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LandsOn {
@@ -261,7 +265,7 @@ pub enum LandsOn {
 
 /// What a submission sends: the place's worktree head, from the place,
 /// or a branch the merge queue lands on, named with its revision, from
-/// the repository, with no worktree as its submitter (117, 203).
+/// the repository, with no worktree as its submitter.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubmitHead {
@@ -271,7 +275,8 @@ pub enum SubmitHead {
 
 /// open: the branch made at its base's current revision as one the
 /// merge queue lands on, and the revision it was made at; or why the
-/// merge queue would not make it, in its words, nothing made (205).
+/// merge queue would not make it, in its words, nothing made
+/// (a-base-places-branch-is-the-merge-queues-to-make-and-close).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BranchOpened {
@@ -281,7 +286,7 @@ pub enum BranchOpened {
 
 /// close: the branch removed into the branch its work landed in; or kept,
 /// in the merge queue's words, a submission open on it or work of it its
-/// base lacks among them; or already gone (204, 206).
+/// base lacks among them; or already gone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BranchClosed {
@@ -293,7 +298,7 @@ pub enum BranchClosed {
 /// forecast: the conflicts a branch's head would meet were it submitted
 /// to its base now, placed after every entry already submitted. A
 /// forecast creates no entry, moves no branch, and is never read as a
-/// verdict (203, 210).
+/// verdict.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Forecast {
@@ -328,35 +333,37 @@ impl Forecast {
     }
 }
 
-/// The merge queue seam (B.6), bound once for each repository. The
-/// guarantee: landed is said only of a submission of that branch that
-/// the merge queue itself landed, never inferred from what the base
-/// holds, and the merge queue removes nothing of a place (101, 113).
+/// The merge queue seam, bound once for each repository. Landed is said
+/// only of a submission of that branch that the merge queue itself
+/// landed, never inferred from what the base holds. The merge queue
+/// removes nothing of a place
+/// (a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself).
 pub trait MergeQueue: Send + Sync {
     /// What `head` names submitted to the place's base, answered once the
     /// merge queue holds it, with no wait on its verdict: the place's
     /// branch at its worktree's head, from the place, or a branch named
-    /// at its revision, from the repository (117, 203).
+    /// at its revision, from the repository
+    /// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
     fn submit(&self, place: &crate::PlaceRef, head: &SubmitHead) -> Submitted;
 
     /// The outcomes of the place's submissions pending for it, each
-    /// given again until the place confirms it (133).
+    /// given again until the place confirms it.
     fn inbox(&self, place: &crate::PlaceRef) -> Inbox;
 
     /// The outcome the inbox or a decided submit gave the place under
     /// `key` confirmed, once the place has acted on it, so no inbox gives
-    /// it again (133).
+    /// it again (flume-confirms-an-outcome-only-once-it-acted-on-it).
     fn confirm(&self, place: &crate::PlaceRef, key: &str) -> Confirmed;
 
     /// The newest submission of each of `branches`, whoever made it, on
     /// the branches the merge queue could read, passing over each it
     /// could not, one answer for each branch in their order: the
     /// repository's records read once for them all, so a status of every
-    /// place asks each repository once (58, 99, C.6).
+    /// place asks each repository once.
     fn read_submissions(&self, repository: &str, branches: &[&str]) -> Vec<ReadAcross>;
 
     /// The newest submission of `branch` alone, as
-    /// [`MergeQueue::read_submissions`] reads it (99).
+    /// [`MergeQueue::read_submissions`] reads it.
     fn read_submission(&self, repository: &str, branch: &str) -> ReadAcross {
         self.read_submissions(repository, &[branch])
             .pop()
@@ -368,31 +375,30 @@ pub trait MergeQueue: Send + Sync {
             })
     }
 
-    /// One round of `base`'s queue, so it moves where nothing else
-    /// drives it (125).
+    /// One round of `base`'s queue, so it moves when nothing else drives
+    /// it.
     fn step(&self, repository: &str, base: &str) -> Stepped;
 
     /// Where `base`'s current revision lives, where work lands on it, or
-    /// that the merge queue lands no such base (9, 126, core.7).
+    /// that the merge queue lands no such base.
     fn base_revision(&self, repository: &str, base: &str) -> BaseRevision;
 
     /// `branch` made at `base`'s current revision as a branch the merge
-    /// queue lands on, or refused in its words (205).
+    /// queue lands on, or refused in its words.
     fn open(&self, repository: &str, branch: &str, base: &str) -> BranchOpened;
 
     /// `branch`, one the merge queue lands on, removed into `into`, the
-    /// branch its work landed in; or kept in its words, or gone (206).
+    /// branch its work landed in; or kept in its words, or gone.
     fn close(&self, repository: &str, branch: &str, into: &str) -> BranchClosed;
 
     /// The conflicts `branch`'s head would meet were it submitted to
-    /// `base` now, placed after every entry already submitted; it creates
-    /// no entry and moves nothing, and is never read as a verdict (203,
-    /// 210).
+    /// `base` now, placed after every entry already submitted. It creates
+    /// no entry and moves nothing, and is never read as a verdict.
     fn forecast(&self, repository: &str, branch: &str, base: &str) -> Forecast;
 
     /// Whether the merge queue lands `base` in `repository`, as the
-    /// repository holds it, fetching nothing and moving nothing (126;
-    /// core.15). A profile that cannot say refuses.
+    /// repository holds it, fetching nothing and moving nothing. A
+    /// profile that cannot say refuses.
     fn lands_on(&self, _repository: &str, base: &str) -> LandsOn {
         LandsOn::CouldNotRead {
             reason: format!("its merge queue profile cannot say whether it lands {base}"),
@@ -402,8 +408,9 @@ pub trait MergeQueue: Send + Sync {
     /// The place's base, named by its branch at `revision`, submitted to
     /// the place's own branch, one the merge queue lands on, from the
     /// repository with no worktree as its submitter, answered as a submit
-    /// is answered, with no wait on its verdict (117, 212; core.2). A
-    /// profile that cannot take a base in refuses, saying so.
+    /// is answered, with no wait on its verdict
+    /// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
+    /// A profile that cannot take a base in refuses, saying so.
     fn take(&self, place: &crate::PlaceRef, _revision: &Revision) -> Submitted {
         Submitted::Refused {
             reason: format!(
@@ -416,8 +423,8 @@ pub trait MergeQueue: Send + Sync {
     /// The newest submission of `base` into `branch`, whoever made it,
     /// with its state and the merge queue's words; none where nothing was
     /// taken in; or that it could not be read. Never a submission of
-    /// `branch` itself (99, 212; core.2). A profile that cannot take a
-    /// base in could not read it, saying so.
+    /// `branch` itself. A profile that cannot take a base in could not
+    /// read it, saying so.
     fn read_taken(&self, _repository: &str, branch: &str, base: &str) -> ReadAcross {
         SubmissionRead::CouldNotRead {
             reason: format!(

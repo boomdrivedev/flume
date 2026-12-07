@@ -1,15 +1,15 @@
 //! What the core hands on of a place's trace, its records, the host's
 //! reading and flume's own warnings, and the one interface it hands them
-//! across (216 to 220; design 6). Nothing here names a crate or a format
-//! of telemetry's, so the core names none (core.1, core.2): the binary
-//! sends what it is handed, and the fakes keep it.
+//! across. Nothing here names a crate or a format of telemetry's, so the
+//! core names none. The binary sends what it is handed, and the fakes
+//! keep it.
 
 use crate::Seconds;
 use std::collections::BTreeMap;
 
 /// The signals a command sends, as the host's `[telemetry]` and
-/// OpenTelemetry's own variables leave them on: none where flume sends
-/// nothing (216).
+/// OpenTelemetry's own variables leave them on: none when flume sends
+/// nothing (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sends {
     pub traces: bool,
@@ -25,8 +25,7 @@ impl Sends {
         logs: true,
     };
 
-    /// Whether any signal goes, so an agent is given its place's facts
-    /// (219).
+    /// Whether any signal goes, so an agent is given its place's facts.
     pub fn any(self) -> bool {
         self.traces || self.metrics || self.logs
     }
@@ -78,15 +77,16 @@ impl std::fmt::Display for Value {
 /// A signal's attributes, by key.
 pub type Attributes = BTreeMap<String, Value>;
 
-/// One signal the core hands on, once the write that records it landed
-/// (217): a span with the times the held state keeps, a record of a
-/// change under the span it concerns, the host's reading at a settle of
-/// every place, or a line of flume's own log (217, 218, 220).
+/// One signal the core hands on, once the write that records it landed:
+/// a span with the times the held state keeps, a record of a change under
+/// the span it concerns, the host's reading at a settle of every place,
+/// or a line of flume's own log
+/// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signal {
     /// A span that ended: the place's, a start's or a wait's, by its
     /// trace's 32 hex digits and its own 16, its parent's none for the
-    /// place's own (217).
+    /// place's own.
     Span {
         trace: String,
         span: String,
@@ -97,7 +97,7 @@ pub enum Signal {
         attributes: Attributes,
     },
     /// A change of a place, under the span it concerns, its body its
-    /// event's name alone (217, 218).
+    /// event's name alone.
     Record {
         trace: String,
         span: String,
@@ -106,14 +106,13 @@ pub enum Signal {
         attributes: Attributes,
     },
     /// The places standing and each stream's agents, read by a settle of
-    /// every place (220).
+    /// every place.
     Host(HostReading),
-    /// A line of flume's own log, in its own words (218).
+    /// A line of flume's own log, in its own words.
     Warning { at: Seconds, words: String },
 }
 
-/// The host's places and streams as a settle of every place read them
-/// (220, 121, 208).
+/// The host's places and streams as a settle of every place read them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostReading {
     pub at: Seconds,
@@ -124,7 +123,7 @@ pub struct HostReading {
 }
 
 /// How many places of a kind stand in one state waiting on one party,
-/// none where they wait on nobody (220).
+/// none when they wait on nobody.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlacesStanding {
     pub kind: String,
@@ -133,8 +132,8 @@ pub struct PlacesStanding {
     pub count: u64,
 }
 
-/// A stream's agents running and the room left in it, none where neither
-/// it nor the host states a bound (70, 220).
+/// A stream's agents running and the room left in it, none when neither
+/// it nor the host states a bound.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StreamAgents {
     pub stream: String,
@@ -143,16 +142,17 @@ pub struct StreamAgents {
 }
 
 /// Where the core hands its signals: the binary's sends them as its
-/// command ends, a fake keeps them (216; design 6).
+/// command ends, a fake keeps them.
 pub trait Telemetry: Send + Sync {
     /// The signals this command sends, chosen once as it began.
     fn sends(&self) -> Sends;
 
-    /// Hand on one signal; nothing comes back (216).
+    /// Hand on one signal; nothing comes back
+    /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     fn send(&self, signal: Signal);
 }
 
-/// Telemetry that sends nothing: an engine given none (216).
+/// Telemetry that sends nothing: an engine given none.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Off;
 
@@ -164,7 +164,7 @@ impl Telemetry for Off {
     fn send(&self, _signal: Signal) {}
 }
 
-/// The repository, by its address, else its folder's last name (218).
+/// The repository, by its address, else its folder's last name.
 pub const REPOSITORY: &str = "flume.repository";
 /// The kind's name.
 pub const KIND: &str = "flume.kind";
@@ -213,7 +213,7 @@ pub const STATE: &str = "flume.state";
 pub const EVENT_NAME: &str = "event.name";
 
 /// The keys a metric may carry, and no other: none names a place, an
-/// intent, a mark, a conversation or an account (220; core.56).
+/// intent, a mark, a conversation or an account.
 pub const METRIC_KEYS: [&str; 8] = [
     REPOSITORY, KIND, STAGE, STREAM, START_END, WAIT_ON, WAIT_MOVE, STATE,
 ];
