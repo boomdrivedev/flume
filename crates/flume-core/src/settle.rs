@@ -1,17 +1,21 @@
-//! The settle, flume's one mover (46, 119 to 122): it reads every fact of
-//! a place again and takes each step Part A then allows, collecting its
-//! submission's outcomes first, safe to repeat (74, 133). It runs inside
-//! a command of flume's, started by an agent going quiet, by a caller
-//! keeping watch over the host, or by any other caller, never by a
-//! terminal or a plugin of one, and waits on no merge queue (120, 122,
-//! 208, core.13). A watch's settle, and the settle an acting command or a
-//! wait runs first where none keeps watch, settle only the places where
-//! something is pending, read from held state alone; a settle naming no
-//! place and stating no bound settles every place (225; core.62). Each end it or an act reads is recorded once as it is
-//! written, and the settle delivers each end pending for a recipient,
-//! then wakes each role's address one stands pending for with no run;
-//! a role's run is done once its last stage delivers, with no caller's
-//! word (43, 114, 132, 193; core.25, core.28).
+//! The settle, flume's one mover. It reads every fact of a place again
+//! and takes each step that flume's rules then allow, collecting its
+//! submission's outcomes first. It is safe to repeat
+//! (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may). It runs
+//! inside a command of flume's, started by an agent going quiet, by a
+//! caller keeping watch over the host, or by any other caller. A terminal
+//! or a plugin of one never starts it, and it waits on no merge queue
+//! (no-terminal-settles-a-place). A watch's settle settles only the
+//! places where something is pending, read from held state alone. So does
+//! the settle that an acting command or a wait runs first when no one
+//! keeps watch. A settle that names no place and states no bound settles
+//! every place (a-settle-reads-only-the-places-where-something-is-pending).
+//! Each end that a settle or an act reads is recorded once, as it is
+//! written. The settle delivers each end pending for a recipient. Then it
+//! wakes each role's address that an end is pending for and that has no
+//! run. A role's run is done once its last stage delivers, with no
+//! caller's word
+//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 
 use crate::held::read_stall;
 use crate::hibernate::hibernation_claimed;
@@ -29,10 +33,9 @@ const TRIES: usize = 8;
 impl Engine {
     /// Settles the place, or, naming none, every place on the host, a
     /// place with nothing pending among them, at a caller's or a person's
-    /// asking; a move a hand made outside flume of a place that waits only
-    /// on its caller is read here, and never by a watch. No reading of the
-    /// host is handed on, which goes at a settle of the watch's alone (63,
-    /// 121, 220, 225).
+    /// asking. A move that a hand made outside flume, of a place that
+    /// waits only on its caller, is read here and never by a watch. It
+    /// hands on no reading of the host: only a settle of the watch's does.
     pub fn settle(&self, place: Option<&PlaceId>) -> Answer {
         let places: Vec<PlaceId> = match place {
             Some(id) => vec![id.clone()],
@@ -53,17 +56,18 @@ impl Engine {
         Answer::Settled { places, tidy }
     }
 
-    /// Settles the places where something is pending as a caller's watch
-    /// over the host, whose bound is `bound`: the host's watch written
-    /// first, when this settle began, its bound and this command, by
-    /// compare-and-set; then the places where something is pending
-    /// settled and the stages waiting for room started, and the host's
-    /// reading handed on; and when the settle ended written last, only
-    /// where the watch held is still this settle's (220, 225; core.62). A caller keeps watch while its newest
-    /// such settle runs and until twice its bound after it ended, or after
-    /// it began where its command died with no end; the watch is renewed
-    /// by that settle alone and decides nothing of what it does (46, 119,
-    /// 120, 208; core.13, core.16).
+    /// Settles the places where something is pending, as a caller's watch
+    /// over the host whose bound is `bound`. First it writes the host's
+    /// watch by compare-and-set: when this settle began, its bound and
+    /// this command. Then it settles the places where something is
+    /// pending, starts the stages waiting for room, and hands on the
+    /// host's reading. Last it writes when the settle ended, only when the
+    /// watch held is still this settle's
+    /// (a-settle-reads-only-the-places-where-something-is-pending). A
+    /// caller keeps watch while its newest such settle runs, and until
+    /// twice its bound after it ended, or after it began when its command
+    /// died with no end. Only that settle renews the watch, and the watch
+    /// decides nothing of what the settle does.
     pub fn settle_every(&self, bound: Seconds) -> Answer {
         if bound == 0 {
             return Answer::refused(
@@ -83,12 +87,12 @@ impl Engine {
         Answer::Settled { places, tidy }
     }
 
-    /// The repositories a change in their merge queue can move a place
-    /// of, each by the repository its places name: those of the live
-    /// places whose submission is in flight and of the base places, read
-    /// from held state alone, asking no seam (124, 203, 225; core.62). A
-    /// watch that hears its merge queue follows these, and no other
-    /// (record 0082; core.13).
+    /// The repositories where a change in their merge queue can move a
+    /// place, each by the repository its places name: those of the live
+    /// places whose submission is in flight, and those of the base places.
+    /// It reads held state alone and asks no seam. A watch that hears its
+    /// merge queue follows these, and no others
+    /// (flume-host-keeps-watch-and-hears-the-merge-queue-by-one-subscription).
     pub fn followed(&self) -> std::collections::BTreeSet<String> {
         self.store
             .read_every()
@@ -98,9 +102,9 @@ impl Engine {
             .collect()
     }
 
-    /// Writes the host's watch as `watched`, by compare-and-set, reading
-    /// it again where its version moved; a watch that began later and
-    /// stands is kept (73, 153, 208).
+    /// Writes the host's watch as `watched`, by compare-and-set, and reads
+    /// it again when its version moved. It keeps a watch that began later
+    /// and still stands.
     fn keep_watch(&self, watched: Watched) {
         for _ in 0..TRIES {
             let read = self.store.read_host(&HostKey::Watch);
@@ -130,7 +134,7 @@ impl Engine {
     /// Writes when the watch's settle `watched` ended, by compare-and-set,
     /// reading it again where its version moved, only where the watch held
     /// still names its `began` and its command: a watch another settle
-    /// wrote since is that settle's to end (208; core.16).
+    /// wrote since is that settle's to end.
     fn end_watch(&self, watched: &Watched) {
         for _ in 0..TRIES {
             let Some(read) = self.store.read_host(&HostKey::Watch) else {
@@ -160,7 +164,7 @@ impl Engine {
     }
 
     /// The host's watch as it is held, none where none is held, a host's
-    /// state written before among it (153, 208).
+    /// state written before among it.
     pub(crate) fn watched(&self) -> Option<Watched> {
         match self.store.read_host(&HostKey::Watch)?.document {
             HostDocument::Watch(watched) => Some(watched),
@@ -172,7 +176,7 @@ impl Engine {
     /// watch stated, or none; when its newest settle began; when that
     /// settle ended, none while it runs; and, while flume runs attended
     /// after a watch lapsed, when it lapsed, read from the watch held and
-    /// whether the command running its settle lives (56, 76, 119, 208).
+    /// whether the command running its settle lives.
     pub(crate) fn watch_status(
         &self,
     ) -> (Watch, Option<Seconds>, Option<Seconds>, Option<Seconds>) {
@@ -194,7 +198,7 @@ impl Engine {
     /// Whether flume runs attended: no caller keeps watch over the host,
     /// none being held or the newest lapsed, twice its bound having
     /// passed since its settle ended, or since it began where the command
-    /// running it died with no end. No terminal is read (76, 119, 208).
+    /// running it died with no end. No terminal is read.
     pub fn attended(&self) -> bool {
         !self
             .watched()
@@ -213,8 +217,8 @@ impl Engine {
     /// the wake step of each place it did not read whose end stands
     /// pending for a role's address nothing handed it to, which reads the
     /// host's roles and none of the place's seams. Gives the places it
-    /// settled and what its tidies did (43, 62, 70, 119, 132, 208, 214,
-    /// 225; core.62).
+    /// settled and what its tidies did
+    /// (a-settle-reads-only-the-places-where-something-is-pending).
     pub(crate) fn settle_pending(&self) -> (Vec<PlaceId>, Tidied) {
         let documents = self.store.read_every();
         let owing = self.owing();
@@ -236,8 +240,7 @@ impl Engine {
         self.settle_host();
         // The wake step of each place not read whose end stands pending
         // for a role's address nothing handed it to, after the host's
-        // batches were handed, as a place's settle wakes after it hands
-        // (43, 132, 225; core.28).
+        // batches were handed, as a place's settle wakes after it hands.
         for id in &unread {
             self.wake_roles(id);
         }
@@ -251,8 +254,8 @@ impl Engine {
     /// handed to it by nothing, woken where its source gives it a run and
     /// none stands; and the batch of every recipient a delivery is pending
     /// for handed at its wait, so a message to a standing agent or a
-    /// session no place's settle reaches is handed (43, 132, 214; weir
-    /// 107).
+    /// session no place's settle reaches is handed
+    /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
     fn settle_host(&self) {
         self.let_go_of_messages();
         self.wake_for_messages();
@@ -261,9 +264,8 @@ impl Engine {
 
     /// Where no caller keeps watch over the host, every command of
     /// flume's that acts on places settles the places where something is
-    /// pending first, whatever terminals it binds, handing on no reading
-    /// of the host (119, 190, 208, 220, 225, I8); where one keeps watch
-    /// its settles settle them.
+    /// pending first, whatever terminals it binds, and hands on no reading
+    /// of the host. When a caller keeps watch, its settles settle them.
     pub(crate) fn settle_attended(&self) -> Tidied {
         if self.attended() {
             return self.settle_pending().1;
@@ -272,12 +274,11 @@ impl Engine {
     }
 
     /// Settles one place, a base place forecast once its steps are taken,
-    /// then starts what waits for room on the host (46, 70, 203), and
-    /// gives what its tidy did.
+    /// then starts what waits for room on the host, and gives what its
+    /// tidy did.
     pub(crate) fn settle_place(&self, id: &PlaceId) -> Tidied {
         let mut tidied = Tidied::default();
-        // A statechart place's statechart ticks at most once a settle
-        // (176).
+        // A statechart place's statechart ticks at most once a settle.
         let mut ticked = false;
         self.hand_batches(Some(id));
         for _ in 0..STEPS {
@@ -295,9 +296,10 @@ impl Engine {
         tidied
     }
 
-    /// Reads the move a live place waits on its caller for, and records
-    /// it stalled once its bound has passed under no hold's words (130);
-    /// a base place's from the live places on its branch, read now (203).
+    /// Reads the move that a live place waits on its caller for, and
+    /// records it stalled once its bound has passed under no hold's words
+    /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
+    /// A base place's wait is read now, from the live places on its branch.
     fn stall(&self, id: &PlaceId) {
         let now = self.host.now();
         let Some(read) = self.store.read(id) else {
@@ -317,8 +319,8 @@ impl Engine {
     /// role its stop-short named, read from the sources as the stall is
     /// recorded: the answerer behind the place's own stream, never a role's
     /// run's own address, so the door's own run's stall reaches no one;
-    /// none where no role, or two, stand behind it (130, 132, 193; design
-    /// 2, 6).
+    /// none where no role, or two, stand behind it
+    /// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
     fn stall_answerer(&self, held: &HeldState) -> Option<String> {
         match self.host.answerer(&held.place.stream.name)? {
             StreamAnswerer::Stands(by) if held.role.as_ref() != Some(&by.address) => {
@@ -332,10 +334,10 @@ impl Engine {
     /// current stage, a repeating one with its group's place, and that
     /// stage's state, the short form of the place's line, read from its
     /// held state, the change at its head and its agent's asking mark as
-    /// `flume status --line` reads them (57, 142), and the count of the
-    /// places of its repository on its base, in the place's terminal
-    /// (190). A clue is display only: one that fails is logged and fails
-    /// nothing, and nothing reads one back (139).
+    /// `flume status --line` reads them, and the count of the places of
+    /// its repository on its base, in the place's terminal. A clue is
+    /// display only: one that fails is logged and fails nothing, and
+    /// nothing reads one back.
     fn show(&self, id: &PlaceId) {
         let Some(read) = self.store.read(id) else {
             return;
@@ -375,7 +377,7 @@ impl Engine {
     /// One step the place allows; true when it changed something. A
     /// statechart place's sessions are stepped by their indices and its
     /// statechart ticked once, where `ticked` says it has not yet been, in
-    /// place of a current stage's step (175, 176).
+    /// place of a current stage's step.
     fn step(&self, id: &PlaceId, tidied: &mut Tidied, ticked: &mut bool) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -398,7 +400,7 @@ impl Engine {
         };
         // A hibernation claimed on the current start, its agent not yet
         // recorded ended, is carried on before anything else reads the
-        // agent (212).
+        // agent.
         if hibernation_claimed(&held) {
             return self.carry_hibernation_on(id);
         }
@@ -415,22 +417,24 @@ impl Engine {
             }
             // A hibernating stage takes no step and no agent of it is read:
             // it is never stuck, lost or past its limit, and waits on a
-            // resume, a message or its caller's act (44, 45, 118, 212).
+            // resume, a message or its caller's act.
             StageState::Hibernating => false,
             _ => false,
         }
     }
 
-    /// After a stage delivered and its agent ended, starts the next stage
-    /// unless it waits on its caller's word (40, 47); after a repetition
-    /// delivered its group with a task still unticked, starts the same
-    /// stage again, waiting for room like any start, unless a hold names
-    /// it (70, 140; core.26). The current stage is read again in the
-    /// update, and nothing starts unless it still stands delivered,
-    /// finished or repeating there: a settle beside this one may have
-    /// moved the place on since this one read it, its next stage refused
-    /// at its start and current, and the stage after that is not this
-    /// settle's to start (75).
+    /// After a stage delivered and its agent ended, starts the next stage,
+    /// unless it waits on its caller's word
+    /// (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
+    /// After a repetition delivered its group with a task still unticked,
+    /// starts the same stage again, waiting for room like any start,
+    /// unless a hold names it
+    /// (a-repeating-stage-works-one-task-group-at-a-time). The update reads
+    /// the current stage again, and nothing starts unless it still stands
+    /// delivered, finished or repeating there. A settle beside this one may
+    /// have moved the place on since this one read it, with its next stage
+    /// refused at its start and current, and the stage after that is not
+    /// this settle's to start.
     fn advance(&self, id: &PlaceId) -> bool {
         let next = self.update(id, |held| {
             let Some(index) = held.current else {
@@ -474,10 +478,9 @@ impl Engine {
     /// A role's run whose last stage delivered or finished, its agent
     /// ended, declared done with no caller's word, as its caller's done
     /// would declare it, so the steps after tidy it and the next end
-    /// pending for its address wakes another run; a role's run whose kind
-    /// lands is submitted as any place's (114, 132, 193; design 2). The
-    /// place is read again in the update, so a settle beside this one
-    /// that moved it on is not undone (75).
+    /// pending for its address wakes another run. A role's run whose kind
+    /// lands is submitted as any place's. The update reads the place
+    /// again, so a settle beside this one that moved it on is not undone.
     fn run_over(&self, id: &PlaceId) -> bool {
         self.update(id, |held| {
             let last = held.stages.len().checked_sub(1);
@@ -511,14 +514,14 @@ impl Engine {
     }
 
     /// A place whose launching command is gone while it was made: what
-    /// was made is removed, so nothing of it is left; a base place's
-    /// branch closed by the merge queue into its base, where its open
-    /// made it, and nothing asked of the place seam; a standing role's
-    /// checkouts made so far, and what stands at its location, removed by
-    /// the place seam with no teardown, and no branch (2, 76, 193, 206).
-    /// The launch's end, `refused`, is committed before anything is
-    /// removed, so no launch leaves a place the store reads as live; where
-    /// the store refuses it, nothing is removed, and the next settle tries
+    /// was made is removed, so nothing of it is left. A base place's
+    /// branch is closed by the merge queue into its base, where its open
+    /// made it, and nothing is asked of the place seam. A standing role's
+    /// checkouts made so far, and what stands at its location, are removed
+    /// by the place seam with no teardown, and no branch is removed. The
+    /// launch's end, `refused`, is committed before anything is removed,
+    /// so no launch leaves a place the store reads as live. When the store
+    /// refuses the end, nothing is removed, and the next settle tries
     /// again (a-launch-makes-one-place-whole-or-leaves-nothing).
     fn undo(&self, held: &HeldState) -> bool {
         let place = &held.place;

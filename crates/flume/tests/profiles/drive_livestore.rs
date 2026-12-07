@@ -132,8 +132,8 @@ fn a_place(id: &str) -> PlaceFacts {
 
 const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
 
-/// drive-store-profile's "The store's folder": the store of `local`,
-/// opened with no attachment, has no backend.
+/// The store's folder: the store of `local`, opened with no attachment,
+/// has no backend (an-unattached-host-keeps-one-drive-of-its-own-named-local).
 #[test]
 fn a_drives_store_is_a_folder_with_no_backend() {
     kit::run(Setup::default(), |kit| async move {
@@ -200,10 +200,11 @@ impl weir_attach::KeyStore for NoKeys {
     }
 }
 
-/// drive-store-profile's "An attached drive's store": the store of a drive
-/// that a scratch `host.toml` names at an origin where nothing answers,
-/// opened with that file and a key store that holds no key, syncs with the
-/// cloud at the file's origin, and its commit returns with no network.
+/// An attached drive's store: the store of a drive that a scratch
+/// `host.toml` names at an origin where nothing answers, opened with that
+/// file and a key store that holds no key, syncs with the cloud at the
+/// file's origin, and its commit returns with no network
+/// (a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it).
 #[test]
 fn an_attached_drives_store_syncs_at_its_files_origin() {
     const DRIVE: &str = "drv-a";
@@ -623,7 +624,8 @@ fn a_repeated_end_of_a_run_commits_nothing() {
 fn a_failed_runs_end_of_version_two_is_kept() {
     // A command stage's run, then its end `failed` as `v2.StageEnded`: the
     // store's `stage_ends` table keeps `failed`, the place reads back with
-    // that end, and the end again commits nothing (224).
+    // that end, and the end again commits nothing
+    // (a-failed-command-run-ends-in-version-two-of-flumes-store).
     kit::run(Setup::default(), |kit| async move {
         let opened = Opened::at(kit.state()).await;
         let asked = opened.drive.clone();

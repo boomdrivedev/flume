@@ -1,8 +1,9 @@
-//! Status (43, 56 to 62, 69): every fact read where it lives when asked,
-//! at one head per place, from one core, and nothing written, sent or
-//! started. The host's part gives every role's address a standing agent
-//! holds, pending or not, with what its terminal found at the ask, each
-//! terminal and part read once (132, 190).
+//! Status: every fact read where it lives when asked, at one head per
+//! place, from one core, and nothing written, sent or started
+//! (status-reads-each-fact-where-it-lives-and-changes-nothing). The host's
+//! part gives every role's address a standing agent holds, pending or
+//! not, with what its terminal found at the ask. It reads each terminal
+//! and each part once.
 
 use super::account_pools::{
     account, account_at_home, account_of, begun_fix, code_delivered, fill_first_at_homes, fix_in,
@@ -1548,7 +1549,8 @@ fn a_place_gone(_: &()) -> Outcome {
     let id = world.begun("build", Some(Deliverable::Commits), "one")?;
     world.engine.drop_place(&id, true);
     // Its drop's end is pending for its recipient until it collects it,
-    // and the settle after that removes the document (43, 62).
+    // and the settle after that removes the document
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     world.engine.inbox(CALLER, None, true);
     world.engine.settle(None);
     let reason = refused(&world.engine.status(Some(&id)))?;
@@ -1960,7 +1962,7 @@ fn at_home(name: &str, home: &str) -> Account {
 
 /// A world whose fake agent names `FAKE_HOME` as its home's variable and
 /// whose login environment's `HOME` is `/home/op`, with the host's pool
-/// `work` of `accounts` (56, C.4).
+/// `work` of `accounts`.
 fn homes(accounts: Vec<Account>) -> World {
     let world = World::new();
     world.agent.read_home_from("FAKE_HOME");
@@ -1978,10 +1980,10 @@ fn accounts_json(world: &World) -> Result<Vec<serde_json::Value>, String> {
         .ok_or_else(|| format!("no accounts in {json}"))
 }
 
-/// The place-status spec's "Each account's home": work-1's `FAKE_HOME`
-/// read against the login environment's `HOME`, work-2's none, work-3's
-/// empty and other-1's, of a program whose profile names no variable,
-/// give no home, and no form gives the token (56, 144, C.4; core.30).
+/// Each account's home: work-1's `FAKE_HOME` is read against the login
+/// environment's `HOME`. work-2's none, work-3's empty and other-1's, of a
+/// program whose profile names no variable, give no home. No form gives
+/// the token (status-names-each-accounts-configuration-home).
 fn each_accounts_home(_: &()) -> Outcome {
     let mut work_1 = at_home("work-1", "~/.agent-work-1");
     work_1
@@ -2032,10 +2034,9 @@ fn each_accounts_home(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "A home the login environment cannot read":
-/// work-4's `FAKE_HOME` names `$WORK_HOMES`, which the login environment
-/// lacks, so it gives no home and why, and work-1, with a home, and
-/// work-2, with none, give no why (56, 144, C.4).
+/// A home the login environment cannot read: work-4's `FAKE_HOME` names
+/// `$WORK_HOMES`, which the login environment lacks, so it gives no home
+/// and why. work-1, with a home, and work-2, with none, give no why.
 fn a_home_the_login_environment_cannot_read(_: &()) -> Outcome {
     let world = homes(vec![
         at_home("work-1", "~/.agent-work-1"),
@@ -2077,10 +2078,10 @@ fn a_home_the_login_environment_cannot_read(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "The home given and its variable masked": a
-/// fix's code agent on work-1, whose `FAKE_HOME` names its home, gives
-/// the variable from `account` as `<set>`, and the home is given once,
-/// as work-1's among the host's pools (56, 144; core.30).
+/// The home given and its variable masked: a fix's code agent on work-1,
+/// whose `FAKE_HOME` names its home, gives the variable from `account` as
+/// `<set>`. The home is given once, as work-1's among the host's pools
+/// (status-names-each-accounts-configuration-home).
 fn the_home_given_and_its_variable_masked(_: &()) -> Outcome {
     let world = homes(vec![at_home("work-1", "~/.agent-work-1")]);
     let id = fix_in(&world, None, "one")?;
@@ -2731,10 +2732,9 @@ fn a_bare_agent_left(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "An answered question": status gives the
-/// stop-short's end with its key as callers name it, the address it
-/// named, and the answer's words with who gave them, the key they named
-/// and when, in the JSON form (41, 42, 56, 193; core.14).
+/// An answered question: status gives the stop-short's end with its key
+/// as callers name it, the address it named, and the answer's words with
+/// who gave them, the key they named and when, in the JSON form.
 fn an_answered_question(_: &()) -> Outcome {
     use super::caller_acts::{answered_by_ops, construct_key, READ};
     let world = World::new();
@@ -2767,10 +2767,11 @@ fn an_answered_question(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "Recipients and their sources": the place
-/// `one` names `ops` at its launch, and `two`, launched from no session
-/// in `east`, takes the answerer acme declares behind it; status gives
-/// each with where it came from, in the JSON form (7, 56, 193; core.14).
+/// Recipients and their sources: the place `one` names `ops` at its
+/// launch, and `two`, launched from no session in `east`, takes the
+/// answerer acme declares behind it. Status gives each with where it came
+/// from, in the JSON form
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 fn recipients_and_their_sources(_: &()) -> Outcome {
     use super::launching::{declares, from_no_session};
     let world = World::new();
@@ -2809,12 +2810,11 @@ fn recipients_and_their_sources(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "An address that wakes nothing": an end
-/// stands pending for `east/planner`, which no source declares, on a
-/// place in `east`, whose answerer is acme's `east/operator`; status
-/// gives the address with no run and why it wakes nothing, the
-/// stream's answerer with its source, and each source's roles or why
-/// they cannot be read (56, 132, 191, 193; core.15).
+/// An address that wakes nothing: an end stands pending for
+/// `east/planner`, which no source declares, on a place in `east`, whose
+/// answerer is acme's `east/operator`. Status gives the address with no
+/// run and why it wakes nothing, the stream's answerer with its source,
+/// and each source's roles or why they cannot be read.
 fn an_address_that_wakes_nothing(_: &()) -> Outcome {
     use super::launching::declares;
     let world = World::new();
@@ -3154,7 +3154,10 @@ fn a_forecast_unread_in_status(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "Two expired ends" (43, 56; weir 104, 106).
+/// Two tidied fixes' landings pending for `bomdrive` past the host's span
+/// are each given in the host's expired ends, naming `bomdrive`, a name
+/// never confirmed under, with its delivery's key
+/// (an-answer-of-what-is-pending-says-whether-the-readers-name-is-known).
 fn two_expired_ends(_: &()) -> Outcome {
     let world = World::new();
     let mut ids = vec![];
@@ -3197,7 +3200,10 @@ fn two_expired_ends(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "The fields kept" (61).
+/// The field list holds each end's delivery, expiry, owed and confirmed
+/// recipients and the host's expired ends, and an answer lacking one
+/// fails naming it
+/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 fn the_fields_kept(_: &()) -> Outcome {
     use super::answers::{full, missing};
     let (name, answer) = full().remove(0);
@@ -3322,7 +3328,7 @@ fn a_submission_whose_landing_the_forge_refused(_: &()) -> Outcome {
 }
 
 /// persona launched over two personas, its test stage's two sessions
-/// begun (175).
+/// begun.
 fn persona_begun(world: &World, kind: Kind) -> Result<PlaceId, String> {
     world.commit("main", &["personas/a.md", "personas/b.md"]);
     world.kinds.set_kinds(REPOSITORY, vec![kind]);
@@ -3629,7 +3635,7 @@ fn a_hibernating_standing_role_with_nothing_pending(_: &()) -> Outcome {
     let world = World::new();
     let id = ops_hibernated(&world)?;
     // The talk confirms the end its first prompt carried, as a role that
-    // acted on it does (43; weir 102).
+    // acted on it does.
     world.confirm_every(OPS);
     let since = world
         .held(&id)
@@ -3739,7 +3745,10 @@ fn a_place_of_a_run_gives_no_checkouts(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "A take open, then landed" (56, 212).
+/// A take open, then landed: a base place's take held under test gives
+/// its number, its submission, the base's revision it took, when it was
+/// asked and that it is open, in its JSON too. Once it lands, it gives
+/// landed with the commit its branch stands at.
 fn a_take_open_then_landed(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring(&world)?;
@@ -3796,7 +3805,7 @@ fn a_take_open_then_landed(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "Left out of other places" (61, 212).
+/// Neither a change nor a base place that was asked no take gives a take.
 fn take_left_out_of_other_places(_: &()) -> Outcome {
     let world = World::new();
     let spring = spring(&world)?;

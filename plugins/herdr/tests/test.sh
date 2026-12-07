@@ -1,7 +1,8 @@
 #!/bin/sh
 # The plugin's tests (tests/run.sh) under the system's sh and under dash,
 # the /bin/sh of Debian and Ubuntu, which herdr runs the plugin's commands
-# with there; dash is the one devenv.nix pins (core.22).
+# with there; dash is the one devenv.nix pins
+# (tools-at-their-pinned-versions).
 set -u
 here=$(cd "$(dirname "$0")" && pwd -P)
 bad=0

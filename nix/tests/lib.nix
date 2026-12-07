@@ -1,8 +1,6 @@
 # What every case reads: flake.nix imported as an attribute set, and its
 # outputs called with the lock's inputs and `self` as this tree, as
-# flake-compat calls them (the change
-# flume-publishes-its-own-flake-and-module, design 11, as Boomdrive's
-# nix/tests/lib.nix).
+# flake-compat calls them, and as Boomdrive's nix/tests/lib.nix does.
 { paths }:
 let
   inherit ((import ../inputs.nix { inherit paths; })) inputs;
@@ -82,8 +80,7 @@ in
 
   # The sources step's arguments for the sources of nix/tests/sources.nix
   # named in `names`: each name and its file under `pkgs`, rendered as
-  # nix/tests/files/sources/<name>.toml (the change
-  # flumes-module-writes-the-hosts-sources, design 3 and 7).
+  # nix/tests/files/sources/<name>.toml.
   sourcesGiven =
     pkgs:
     inputs.nixpkgs.lib.concatMapStrings (

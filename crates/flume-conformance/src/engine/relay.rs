@@ -1,15 +1,13 @@
 //! A place's live agent relayed to a caller that carries a person's
-//! screen and keys (107, 221, 222): the place-relay scenarios over the
-//! fakes, each driven by a scripted link of its own. The relay reaches
-//! the current stage's live agent through the terminal its start
-//! recorded (190), gives the screen at once and again only when it
-//! changes, an unread read once (96, 98, 136), types the person's input
-//! as it comes and never through a send (95), ends at its caller's close
-//! or once the agent's terminal goes (96, 120), is refused for a place
-//! with no live agent or a terminal that offers none (4, 70), and writes
-//! and keeps nothing (56). The suite's clause list is read before 221
-//! and 222, so each scenario names them in its words and cites the
-//! clauses the list holds.
+//! screen and keys: the place-relay scenarios over the fakes, each driven
+//! by a scripted link of its own. The relay reaches the current stage's
+//! live agent through the terminal its start recorded, gives the screen
+//! at once and again only when it changes, an unread read once, types the
+//! person's input as it comes and never through a send, ends at its
+//! caller's close or once the agent's terminal goes, is refused for a
+//! place with no live agent or a terminal that offers none, and writes
+//! and keeps nothing
+//! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};

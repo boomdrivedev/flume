@@ -9,7 +9,8 @@ use flume_seams::*;
 use std::sync::Arc;
 
 /// The place profile name the fakes' no-tool place answers to here, as
-/// the binary's resolver names its one place profile (C.1).
+/// the binary's resolver names its one place profile
+/// (a-place-is-a-git-worktree-under-flumes-own-data-directory).
 pub const PLACE_PROFILE: &str = "git-worktree";
 
 /// The fakes' resolver with `kinds` in place of the fake kinds, holding

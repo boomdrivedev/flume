@@ -1,5 +1,6 @@
-//! The caller's acts (47 to 55, 109, 114): retry, stop, drop, done,
-//! finish and message, none ending an agent that is not quiet unless forced.
+//! The caller's acts: retry, stop, drop, done, finish and message, none
+//! ending an agent that is not quiet unless forced
+//! (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
 
 use super::carried_conversations::{by_hand, retry_talk, talk, talking};
 use super::world::*;
@@ -208,7 +209,8 @@ fn s4_retried_with_words(_: &()) -> Outcome {
         StopKind::NeedsAnswer,
     ))?;
     // Its agent kept open for the answer is let go by its time and ended
-    // first, so the retry starts a fresh agent (198).
+    // first, so the retry starts a fresh agent
+    // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
     world.host.advance(KEEP_OPEN);
     world.settle(&id);
     let words = "The design agent says: the queue.";
@@ -393,7 +395,7 @@ fn s6_a_message_into_a_question_then_into_work(_: &()) -> Outcome {
         .terminal
         .schedule(&work, world.host.now() + 120, AgentState::Waiting);
     // A settle reads the agent no longer asking, which ends the place's
-    // wait on a person (90, 217), before the tell, which changes no stage.
+    // wait on a person, before the tell, which changes no stage.
     world.settle(&id);
     let before = world.held(&id).ok_or("no place")?.stages;
     taken(&world.engine.message(&id, "use the second", None))?;
@@ -654,8 +656,8 @@ fn a_drop_repeated(_: &()) -> Outcome {
         "the first drop answered {first:?}"
     );
     // The document kept for the drop's end stands pending for the caller,
-    // so the repeat is refused naming it, as any drop of it is (62; weir
-    // I9).
+    // so the repeat is refused naming it, as any drop of it is
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     ensure!(
         second
             .refusal()
@@ -826,7 +828,7 @@ pub const ASKED: &str = "Which queue's settings are live in east?";
 pub const READ: &str = "east runs the queue at 2.4, as deployed.";
 
 /// The key of construct's first start ended short after `answered`
-/// answers in its session (42, 43).
+/// answers in its session.
 pub fn construct_key(answered: u32) -> EndKey {
     EndKey::Stage {
         stage: "construct".into(),
@@ -851,7 +853,7 @@ fn answering(key: Option<EndKey>, by: &str) -> Answering {
 }
 
 /// The question then the answer, as a retry's prompt and an answer handed
-/// to a session give them (42, 49).
+/// to a session give them.
 fn asked(answer: &str) -> String {
     format!("The question: {ASKED}\n\nThe answer: {answer}")
 }
@@ -859,7 +861,7 @@ fn asked(answer: &str) -> String {
 /// The change `plan` in `east` whose construct stopped short needing an
 /// answer, naming `ops`, and was settled, its agent kept open for the
 /// launch's `keep_open` where one is given; the place and when it stopped
-/// short (41, 198).
+/// short.
 pub fn asks_ops(world: &World, keep_open: Option<&str>) -> Result<(PlaceId, Seconds), String> {
     let (id, identity, secret) = super::stage_runs::construct_in_east_kept(world, keep_open)?;
     let at = world.host.now();
@@ -880,7 +882,7 @@ pub fn asks_ops(world: &World, keep_open: Option<&str>) -> Result<(PlaceId, Seco
 }
 
 /// The answer the end keyed `key` holds, as status gives it, with the key
-/// status gives that end (42, 56).
+/// status gives that end.
 fn answer_on(world: &World, id: &PlaceId, key: &EndKey) -> Result<Option<AnswerHeld>, String> {
     let status = world.status(id)?;
     let end = status
@@ -1063,10 +1065,12 @@ fn claim_on(world: &World, id: &PlaceId) -> Result<Option<AnswerClaim>, String> 
         .clone())
 }
 
-/// The caller-acts spec's "Two answers at once": `east/ops`'s answer is
-/// claimed on the stop-short before it is handed, so `ops`'s, whose key
-/// is checked while the agent has not yet waited for the first, finds the
-/// claim and is refused with nothing typed (42, 53, 75; core.54).
+/// Two answers to one key at once: `east/ops`'s answer is claimed on the
+/// stop-short before it is handed, so `ops`'s, whose key is checked while
+/// the agent has not yet waited for the first, finds the claim and is
+/// refused with nothing typed. An answer is taken once, and only while
+/// the place waits on that stop-short
+/// (flume-host-does-a-members-move-once-while-its-question-takes-it).
 fn two_answers_to_one_key_at_once(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = asks_ops(&world, None)?;
@@ -1130,10 +1134,10 @@ fn two_answers_to_one_key_at_once(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The caller-acts spec's "An answer not taken": the agent kept open does
-/// not wait for input within the hand's bound, so the hand types nothing
-/// and the answer is refused; its claim is let go, and the next answer
-/// naming the key is taken (42, 53, 75).
+/// An answer not taken: the agent kept open does not wait for input
+/// within the hand's bound, so the hand types nothing and the answer is
+/// refused. Its claim is let go, and the next answer naming the key is
+/// taken.
 fn an_answer_not_taken_lets_its_claim_go(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = asks_ops(&world, None)?;
@@ -1297,14 +1301,14 @@ fn an_answer_with_no_key(_: &()) -> Outcome {
     Ok(())
 }
 
-/// S93's engine part: no session and no recipient named, the place's
-/// recipient is `east/operator`, standing behind `east`; construct asks
-/// `ops`, whose run is woken in `east`, collects the question with its
-/// key, holds the waiting move and answers by the key within the hour, as
-/// the run's own command's recipient names it; construct carries on in its
-/// session; a second answer by the key a minute later is refused naming
-/// ops's and when; and no run of `east/operator` is launched (7, 28, 41,
-/// 42, 43, 49, 130, 132, 193, 198).
+/// The engine's part of a question for ops answered once: no session and
+/// no recipient named, the place's recipient is `east/operator`, standing
+/// behind `east`. Construct asks `ops`, whose run is woken in `east`,
+/// collects the question with its key, holds the waiting move and answers
+/// by the key within the hour, as the run's own command's recipient names
+/// it. Construct carries on in its session. A second answer by the key a
+/// minute later is refused naming ops's and when, and no run of
+/// `east/operator` is launched.
 fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
     let world = World::new();
     super::launching::from_no_session(&world);
@@ -1321,7 +1325,7 @@ fn s93_a_question_for_ops_answered_once(_: &()) -> Outcome {
         "the run woken for east/ops"
     );
     // The run collects before its notice lands, as a run whose start
-    // collects does (43; core.25).
+    // collects does.
     world.keep_watch();
     let Answer::Inbox { ends, .. } = world.engine.inbox("east/ops", None, true) else {
         return Err("the inbox did not answer".into());

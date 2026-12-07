@@ -1,10 +1,8 @@
-# The host-module spec on nix-darwin (the change
-# flume-publishes-its-own-flake-and-module, design 4, 5 and 9): the module
-# evaluated in a system of aarch64-darwin whose primary user is alice, at
-# /Users/alice, its system profile and its post-activation read, and the
-# module imported twice. The post-activation runs the sources step after
-# the link, with each source of nix/tests/sources.nix and its file, or
-# with none (the change flumes-module-writes-the-hosts-sources, design 7).
+# The module on nix-darwin: the module evaluated in a system of
+# aarch64-darwin whose primary user is alice, at /Users/alice, its system
+# profile and its post-activation read, and the module imported twice. The
+# post-activation runs the sources step after the link, with each source
+# of nix/tests/sources.nix and its file, or with none.
 t:
 let
   inherit (t) lib;
@@ -57,7 +55,7 @@ let
     ++ builtins.attrNames launchd.daemons;
   says = evaluated: words: lib.hasInfix words (toString (t.failures evaluated));
   ours = evaluated: builtins.filter (lib.hasInfix "flume") (jobs evaluated);
-  # flume's resident's agent, as launchd is given it (record 0082).
+  # flume's resident's agent, as launchd is given it.
   agent = base.config.launchd.user.agents.flume-host.serviceConfig;
 in
 {

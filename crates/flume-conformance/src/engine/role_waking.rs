@@ -1,27 +1,27 @@
-//! Role addresses and the wake (3, 43, 114, 130, 132, 193, S38, S99;
-//! core.28): an address is `<stream>/<role>`; a role's run is a place of
-//! the kind of its own a source declares for the address,
+//! Role addresses and the wake: an address is `<stream>/<role>`; a role's
+//! run is a place of the kind of its own a source declares for the address,
 //! `<source>/<kind>` at the version the locks record, in the address's
 //! stream under its kind's label, named by its entry's name, else
-//! `<stream>-<role>`, on its base or the repository's default branch,
-//! with its brief, intent and agents' settings, its agents' session named
-//! by the address and no recipient of its own; a settle that finds an end
-//! pending for an address with no run standing launches it, a carrier's
-//! wake does the same, and a wake of an address whose run stands, found
-//! by its role first, makes nothing; an address no source declares, two
-//! declare, whose stream the host does not declare or whose entry is at
-//! fault is woken by nothing, its wake and status saying why; a carried
-//! address wakes nothing and its ends stay pending; and a run's inbox
-//! collects for its address. A run is done and tidied once its last
-//! stage delivers, the next end waking another, and its stall reaches
-//! the answerer behind its stream, never its own address. A place
-//! launched again under a name whose earlier place landed never reads
-//! that landing as its own (3, 99). The host gives an address a standing
-//! agent holds apart from a run (132, 193): a settle wakes no run for it
-//! and records nothing, its ends go into the agent's pane, a carrier's
-//! wake launches nothing and answers held, and the source's entry at
-//! each delivery decides between a standing agent and a run (132, S38;
-//! core.28; record 0039's amendment).
+//! `<stream>-<role>`, on its base or the repository's default branch, with
+//! its brief, intent and agents' settings, its agents' session named by the
+//! address and no recipient of its own; a settle that finds an end pending
+//! for an address with no run standing launches it, a carrier's wake does
+//! the same, and a wake of an address whose run stands, found by its role
+//! first, makes nothing; an address no source declares, two declare, whose
+//! stream the host does not declare or whose entry is at fault is woken by
+//! nothing, its wake and status saying why; a carried address wakes nothing
+//! and its ends stay pending; and a run's inbox collects for its address
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+//! A run is done and tidied once its last stage delivers, the next end
+//! waking another, and its stall reaches the answerer behind its stream,
+//! never its own address
+//! (the-answerer-behind-a-stream-gets-each-stall-of-its-places). A place
+//! launched again under a name whose earlier place landed never reads that
+//! landing as its own. The host gives an address a standing agent holds
+//! apart from a run: a settle wakes no run for it and records nothing, its
+//! ends go into the agent's pane, a carrier's wake launches nothing and
+//! answers held, and the source's entry at each delivery decides between a
+//! standing agent and a run.
 
 use super::settling::deliver_fix;
 use super::world::*;
@@ -280,10 +280,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// The seam-contracts spec's "Standing and run apart": the fake host
-/// given a standing agent for the planner and a run for `east/ops`
-/// holds the planner alone among its standing entries, gives no run for
-/// it, and gives ops's run (3, 132, C.7).
+/// Standing and run apart: the fake host given a standing agent for the
+/// planner and a run for `east/ops` holds the planner alone among its
+/// standing entries, gives no run for it, and gives ops's run.
 fn standing_and_run_apart(_: &()) -> Outcome {
     let world = World::new();
     let planner = StandingAgent {
@@ -338,8 +337,8 @@ pub fn planner_run(base: Option<&str>, brief: Option<&str>) -> RoleRun {
     }
 }
 
-/// acme declares a run of `<stream>/operator` standing behind `stream`,
-/// so a launch into it may name an address that wakes nothing (193).
+/// acme declares a run of `<stream>/operator` standing behind `stream`, so
+/// a launch into it may name an address that wakes nothing.
 pub fn answerer_behind(world: &World, stream: &str) {
     world.host.set_role(
         &format!("{stream}/operator"),
@@ -352,15 +351,14 @@ pub fn answerer_behind(world: &World, stream: &str) {
 
 /// acme holds `turn@1`, one conversation stage `plan` whose prompt is
 /// `prompt`, which the host's lock records; the host declares the stream
-/// `address` names; and acme declares `run` for `address` (132, 155,
-/// 193).
+/// `address` names; and acme declares `run` for `address`.
 pub fn configure_at(world: &World, address: &str, prompt: &str, run: RoleRun) {
     declare_turn(world, address, stage("plan", None, prompt), run);
 }
 
 /// As `configure_at`, `turn`'s one stage delivering the report
-/// `{{state}}/turn.md` in place of a conversation, as a turn that ends
-/// once it has acted does (114, 132).
+/// `{{state}}/turn.md` in place of a conversation, as a turn that ends once
+/// it has acted does.
 fn configure_turn(world: &World, address: &str, run: RoleRun) {
     let plan = stage(
         "plan",
@@ -382,14 +380,14 @@ fn deliver_turn(world: &World, run: &PlaceId) {
 }
 
 /// acme holds `turn@1` of the one stage `plan`, declaring the label
-/// `planning` as a role's kind does (180), which the host's lock
-/// records; the host declares the stream `address` names; and acme
-/// declares `run` for `address` (132, 155, 193).
+/// `planning` as a role's kind does, which the host's lock records; the
+/// host declares the stream `address` names; and acme declares `run` for
+/// `address`.
 fn declare_turn(world: &World, address: &str, plan: Stage, run: RoleRun) {
     declare_turn_landing(world, address, plan, run, false);
 }
 
-/// As `declare_turn`, `turn` landing where `lands` (63, 114).
+/// As `declare_turn`, `turn` landing where `lands`.
 fn declare_turn_landing(world: &World, address: &str, plan: Stage, run: RoleRun, lands: bool) {
     use crate::seams::kinds::{entry, hash_of};
     let mut turn = kind("turn", lands, vec![plan]);
@@ -473,12 +471,11 @@ pub(crate) fn addresses(world: &World) -> Result<Vec<AddressStatus>, String> {
     }
 }
 
-/// The role-waking spec's "A role configured": the scratch host declares
-/// the stream `east`, acme declares `east/planner` in the repository of
-/// its own kind `turn` at priority 5, `acme/turn@1` is locked, and a wake
-/// launches a place of `acme/turn@1` there at priority 5, cut from the
-/// repository's default branch, with no brief and no recipient; a name
-/// of no address is refused (132, 154, 155, 193).
+/// A role configured: the scratch host declares the stream `east`, acme
+/// declares `east/planner` in the repository of its own kind `turn` at
+/// priority 5, `acme/turn@1` is locked, and a wake launches a place of
+/// `acme/turn@1` there at priority 5, cut from the repository's default
+/// branch, with no brief and no recipient; a name of no address is refused.
 fn a_role_configured(_: &()) -> Outcome {
     let world = World::new();
     world.git.init(REPOSITORY, "trunk");
@@ -944,8 +941,7 @@ fn a_role_in_its_stream(_: &()) -> Outcome {
 }
 
 /// The planner's run of acme's own kind `turn`, with acme holding turn@1
-/// and turn@2, in the stream `east` the host declares (132, 154, 191,
-/// 193).
+/// and turn@2, in the stream `east` the host declares.
 fn turn_planner(world: &World) {
     super::kind_sources::holds(
         world,
@@ -1254,10 +1250,10 @@ pub(crate) fn address_of(world: &World, address: &str) -> Result<AddressStatus, 
         .ok_or_else(|| format!("status names no address {address}"))
 }
 
-/// The role-waking spec's "A stream the host does not declare": acme's
-/// entry for `south/planner` declares nothing, as the host's reader
-/// words it, and its wake is refused saying so, no place made, while
-/// status names the entry and the stream under acme (4, 143, 193).
+/// A stream the host does not declare: acme's entry for `south/planner`
+/// declares nothing, as the host's reader words it, and its wake is refused
+/// saying so, no place made, while status names the entry and the stream
+/// under acme (each-place-runs-in-one-stream-that-the-host-declares).
 fn a_stream_the_host_does_not_declare(_: &()) -> Outcome {
     let world = World::new();
     configure(
@@ -1289,7 +1285,10 @@ fn a_stream_the_host_does_not_declare(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "The run's intent and settings" (32, 147, 193).
+/// The run's intent and settings: a run whose entry gives the intent
+/// `east-planner` and the model `opus` serves that intent, its agent
+/// starting with `opus`, which status gives as from the launch
+/// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 fn the_runs_intent_and_settings(_: &()) -> Outcome {
     let world = World::new();
     configure(
@@ -1329,11 +1328,11 @@ fn the_runs_intent_and_settings(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "Two streams' planners from one declaration"
-/// (S99): one roles file declares the planner of `east` and of `west`,
-/// one repository and kind, named by their streams, and ends at once for
-/// each wake a place each, whose inbox gives its own address's ends (3,
-/// 132, 143, 193).
+/// Two streams' planners from one declaration: one roles file declares the
+/// planner of `east` and of `west`, one repository and kind, named by their
+/// streams, and ends at once for each wake a place each, whose inbox gives
+/// its own address's ends
+/// (one-live-place-for-each-repository-kind-and-name).
 fn s99_one_declaration_two_streams(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
@@ -1396,11 +1395,11 @@ fn s99_one_declaration_two_streams(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A run an earlier flume named": a run of the
-/// planner made as `turn--planner`, as an earlier flume named every run
-/// by its role alone, its role the address, is found by its role once
-/// the entry names no name, and the next end for the address goes into
-/// its pane with no run launched (3, 132, 193).
+/// A run an earlier flume named: a run of the planner made as
+/// `turn--planner`, as an earlier flume named every run by its role alone,
+/// its role the address, is found by its role once the entry names no name,
+/// and the next end for the address goes into its pane with no run
+/// launched.
 fn a_run_an_earlier_flume_named(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
@@ -1443,12 +1442,13 @@ fn a_run_an_earlier_flume_named(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A run not yet given its prompt": the
-/// planner's run, woken for a fix's end, its agent waiting in the
-/// address's session before it says it started, takes no notice, which it
-/// would take as its prompt, and the end stays pending; once it says it
-/// started and its prompt is received, the next settle of the fix
-/// delivers the end into its pane once (37, 38, 43, 132).
+/// A run not yet given its prompt: the planner's run, woken for a fix's
+/// end, its agent waiting in the address's session before it says it
+/// started, takes no notice, and the end is not handed over. Once the agent
+/// says it started and its prompt is received, the end is in that prompt,
+/// recorded handed to the address once, and still pending for it, and no
+/// settle sends a notice of it into the pane
+/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
 fn a_run_not_yet_given_its_prompt(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
@@ -1542,13 +1542,12 @@ fn at_the_receipt(store: Arc<FakeStore>, agent: Arc<FakeAgent>, then: Box<dyn Fn
     });
 }
 
-/// A role's run's start claims the end its prompt carries. While flume
-/// runs unattended its inbox settles nothing first, so the run's own
-/// inbox can hand the end over while a settle runs: after the settle read
-/// the start's claim standing, and before it reads the prompt received.
-/// The claim no longer stands then, so that settle lets it go and records
-/// nothing, and the end is handed to the address by the inbox alone (43,
-/// 75, 214, C.7).
+/// A role's run's start claims the end its prompt carries. While flume runs
+/// unattended its inbox settles nothing first, so the run's own inbox can
+/// hand the end over while a settle runs: after the settle read the start's
+/// claim standing, and before it reads the prompt received. The claim no
+/// longer stands then, so that settle lets it go and records nothing, and
+/// the end is handed to the address by the inbox alone.
 fn an_inbox_before_the_prompt_is_read_received(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
@@ -1625,7 +1624,11 @@ fn an_inbox_before_the_prompt_is_read_received(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A carried address" (132, 193).
+/// A carried address: an end pending for `north/planner`, which acme
+/// declares carried and whose stream the host does not declare, launches
+/// nothing and stays pending; status names it carried, and its wake is
+/// refused so
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn a_carried_address(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_carried(
@@ -1697,7 +1700,10 @@ fn delivered_for_design(world: &World, name: &str) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-/// The role-waking spec's "A standing design agent" (132, 190, 193).
+/// A standing design agent: an end pending for `east/design`, which acme
+/// gives the standing agent `east-design`, is delivered into that agent's
+/// pane in `east`'s session as a notice, and nothing is launched
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn a_standing_design_agent(_: &()) -> Outcome {
     let world = World::new();
     let at = design_stands(&world);
@@ -1719,10 +1725,9 @@ fn a_standing_design_agent(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "The crossing to its kind": acme's file trades
-/// `east/design`'s agent for its own kind `turn` and a repository, the
-/// host's configuration unchanged, and the next end wakes a run (132,
-/// 193; record 0039's amendment).
+/// The crossing to its kind: acme's file trades `east/design`'s agent for
+/// its own kind `turn` and a repository, the host's configuration
+/// unchanged, and the next end wakes a run.
 fn the_crossing_to_its_kind(_: &()) -> Outcome {
     let world = World::new();
     let at = design_stands(&world);
@@ -1766,7 +1771,10 @@ fn the_crossing_to_its_kind(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A standing door" (7, 130, 132, 193).
+/// A standing door: a place launched from no session into `east`, behind
+/// which acme gives the standing agent `east-operator`, stalls into that
+/// agent's pane, and status names `east/operator` as `east`'s answerer from
+/// acme (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 fn a_standing_door(_: &()) -> Outcome {
     let world = World::new();
     super::launching::from_no_session(&world);
@@ -1826,13 +1834,12 @@ fn a_standing_door(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A fault in a source's roles stays its own" and
-/// "What two entries claim is neither's": acme's entry for `east/ops`
-/// names beta's kind and `east/planner` is declared by acme and by beta,
-/// each declaring nothing as the host's reader words it; each wake is
-/// refused saying why, an end pending for `east/ops` wakes nothing and
-/// status says why, and acme's `west/ops` wakes its run (3, 4, 56, 132,
-/// 191, 193).
+/// A fault in a source's roles stays its own, and what two entries claim is
+/// neither's: acme's entry for `east/ops` names beta's kind and
+/// `east/planner` is declared by acme and by beta, each declaring nothing
+/// as the host's reader words it; each wake is refused saying why, an end
+/// pending for `east/ops` wakes nothing and status says why, and acme's
+/// `west/ops` wakes its run.
 fn a_faults_address(_: &()) -> Outcome {
     let world = World::new();
     configure_at(
@@ -1900,7 +1907,10 @@ fn run_delivered(world: &World) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A turn delivers" (S99; 114, 132).
+/// A turn delivers: a role's run whose one stage delivered, its agent
+/// quiet, is declared done by the settle that reads it, with no caller's
+/// word, and tidied, and no run of the address stands
+/// (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
 fn a_turn_delivers(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
@@ -1921,7 +1931,8 @@ fn a_turn_delivers(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "The next end" (S99; 114, 132).
+/// The next end: an end for `east/planner` after its run was tidied
+/// launches a new run at the settle that reads it.
 fn the_next_end(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
@@ -1942,9 +1953,10 @@ fn the_next_end(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A run whose kind lands" (63, 114, 132): a
-/// done is refused a place whose kind lands (114), so the run is
-/// submitted as any place's at its delivery, and tidied at its landing.
+/// A run whose kind lands: a done is refused a place whose kind lands, so
+/// the run is submitted as any place's at its delivery, and tidied at its
+/// landing
+/// (a-landed-submission-makes-the-work-over-and-flume-tidies-the-place-itself).
 fn a_run_whose_kind_lands(_: &()) -> Outcome {
     let world = World::new();
     world.keep_watch();
@@ -2021,7 +2033,10 @@ fn stall_of(world: &World, id: &PlaceId) -> Result<EndHeld, String> {
         .ok_or_else(|| format!("{id} records no stall"))
 }
 
-/// The role-waking spec's "A planner's run is lost" (130, 132, 193).
+/// A planner's run is lost: the run of `east/planner` lost and left five
+/// minutes stalls to `east/operator`, the answerer behind `east`, whose run
+/// is woken carrying the stall in its first prompt, and never to its own
+/// address (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 fn a_planners_run_is_lost(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_role(
@@ -2068,7 +2083,7 @@ fn a_planners_run_is_lost(_: &()) -> Outcome {
     );
     // The host's places settled, the operator's run's agent up: the stall
     // that woke it went in its first prompt, and nothing into its pane
-    // after it (214).
+    // after it.
     world.engine().settle(None);
     ensure_eq!(
         world.terminal.notices("east/operator"),
@@ -2103,7 +2118,9 @@ fn a_planners_run_is_lost(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "The door's own run" (56, 130, 132, 193).
+/// The door's own run: the run of `east/operator`, its own stream's
+/// answerer, lost and stalled, reaches no address, and status names its
+/// stall under the host's addresses.
 fn the_doors_own_run(_: &()) -> Outcome {
     let world = World::new();
     let door = run_lost_and_stalled(
@@ -2148,8 +2165,8 @@ fn the_doors_own_run(_: &()) -> Outcome {
 
 /// A fix `one` for the planner alone stops short while no run of the
 /// planner is live; the run it wakes is handed the stop-short by its own
-/// inbox, which confirms nothing, and is dropped before it confirms it,
-/// its tidy settled (132, S122).
+/// inbox, which confirms nothing, and is dropped before it confirms it, its
+/// tidy settled.
 fn a_run_handed_and_dropped(world: &World) -> Result<PlaceId, String> {
     world.engine.settle_every(30);
     configure(
@@ -2176,7 +2193,9 @@ fn a_run_handed_and_dropped(world: &World) -> Result<PlaceId, String> {
     Ok(one)
 }
 
-/// The role-waking spec's "A run that did not confirm" (43, 132, S122).
+/// A run that did not confirm: a stop-short a planner run's inbox was
+/// handed, the run dropped before it confirmed it, wakes no run at the next
+/// settle, and stays handed to the address by the inbox and pending for it.
 fn a_run_that_did_not_confirm(_: &()) -> Outcome {
     let world = World::new();
     let one = a_run_handed_and_dropped(&world)?;
@@ -2214,7 +2233,9 @@ fn a_run_that_did_not_confirm(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "The next run is handed it" (43, 132, S122).
+/// The next run is handed it: the next end for the address wakes one run,
+/// whose inbox gives both ends, and once it confirms both delivery keys
+/// both are delivered to the address.
 fn the_next_run_is_handed_it(_: &()) -> Outcome {
     let world = World::new();
     let one = a_run_handed_and_dropped(&world)?;
@@ -2318,10 +2339,10 @@ fn nothing_pending_at_a_hibernating_run(_: &()) -> Outcome {
     Ok(())
 }
 
-/// acme gives the planner the standing agent `east-planner` in the
-/// session `east`, the fake terminal holds it there in `state`, and the
-/// calling command runs in its pane, its environment naming no recipient:
-/// where the agent is (7, 132).
+/// acme gives the planner the standing agent `east-planner` in the session
+/// `east`, the fake terminal holds it there in `state`, and the calling
+/// command runs in its pane, its environment naming no recipient: where the
+/// agent is.
 fn in_the_planners_pane(world: &World, state: AgentState) -> String {
     planner_stands(world);
     let at = world
@@ -2377,8 +2398,10 @@ fn collected(engine: &Engine, recipient: &str) -> Collected {
 
 const CODE_DELIVERED: &str = "stage/code/1/delivered";
 
-/// The role-waking spec's "A confirm from the standing agent's pane" (7,
-/// 43, 132; weir 102).
+/// A confirm from the standing agent's pane: a confirm naming no recipient,
+/// with `$FLUME_RECIPIENT` unset, in the pane of `east-planner`, which acme
+/// gives `east/planner`, confirms as `east/planner`, the end delivered and
+/// pending for no one.
 fn a_confirm_from_the_standing_agents_pane(_: &()) -> Outcome {
     let world = World::new();
     let at = in_the_planners_pane(&world, AgentState::Waiting);
@@ -2413,8 +2436,10 @@ fn a_confirm_from_the_standing_agents_pane(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "An inbox and a wait from the standing agent's
-/// pane" (7, 43, 132).
+/// An inbox and a wait from the standing agent's pane: an inbox and then a
+/// wait, each naming no recipient, in `east-planner`'s pane, collect
+/// `east/planner`'s end, handed to it by the inbox, and the wait answers it
+/// as `east/planner`'s.
 fn an_inbox_and_a_wait_from_the_standing_agents_pane(_: &()) -> Outcome {
     let world = World::new();
     in_the_planners_pane(&world, AgentState::Waiting);
@@ -2460,8 +2485,9 @@ fn an_inbox_and_a_wait_from_the_standing_agents_pane(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "What the command names comes first" (7, 132;
-/// core.28).
+/// What the command names comes first: in `east-planner`'s pane, a confirm
+/// with `$FLUME_RECIPIENT` set to `ops` confirms as `ops`, and an inbox
+/// with `$FLUME_PLACE` naming the run of `east/ops` collects as `east/ops`.
 fn what_the_command_names_comes_first(_: &()) -> Outcome {
     let world = World::new();
     in_the_planners_pane(&world, AgentState::Waiting);
@@ -2509,7 +2535,9 @@ fn what_the_command_names_comes_first(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A pane no standing agent holds" (7, 132).
+/// A pane no standing agent holds: an inbox naming no recipient in the pane
+/// of `east-helper`, which no source gives an address, collects as that
+/// pane's session, and nothing pending for `east/planner` is handed over.
 fn a_pane_no_standing_agent_holds(_: &()) -> Outcome {
     let world = World::new();
     in_the_planners_pane(&world, AgentState::Waiting);
@@ -2542,8 +2570,10 @@ fn a_pane_no_standing_agent_holds(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "Two agents of the standing agent's name"
-/// (132).
+/// Two agents of the standing agent's name: an inbox naming no recipient in
+/// the pane of one of two agents named `east-planner` in `east` collects as
+/// that pane's session, and nothing pending for `east/planner` is handed
+/// over.
 fn two_agents_of_the_standing_agents_name(_: &()) -> Outcome {
     let world = World::new();
     let one = in_the_planners_pane(&world, AgentState::Waiting);
@@ -2580,8 +2610,9 @@ fn two_agents_of_the_standing_agents_name(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "Nothing asked where no standing agent is
-/// declared" (7; core.15).
+/// Nothing asked where no standing agent is declared: where no source gives
+/// an address a standing agent, an inbox naming no recipient collects as
+/// its pane's session, and the terminal is asked for no part's agents.
 fn nothing_asked_where_no_standing_agent_is_declared(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_stream("east", Some(Stream::default()));
@@ -2609,7 +2640,10 @@ fn nothing_asked_where_no_standing_agent_is_declared(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A part that cannot be read" (132).
+/// A part that cannot be read: where `east`'s agents cannot be read, an
+/// inbox naming no recipient in `east-planner`'s pane collects as that
+/// pane's session, and status names `east/planner` with why its part was
+/// not read.
 fn a_part_that_cannot_be_read(_: &()) -> Outcome {
     let world = World::new();
     let at = in_the_planners_pane(&world, AgentState::Waiting);
@@ -2639,9 +2673,9 @@ fn a_part_that_cannot_be_read(_: &()) -> Outcome {
 
 /// acme gives `east/planner` and `east/ops` each the standing agent
 /// `east-planner` in `east`, the fake terminal holds it there asking a
-/// question, so no notice is typed into it, and the calling command runs
-/// in its pane, its environment naming no recipient; a fix for each is
-/// delivered, its submission held: the two fixes (132).
+/// question, so no notice is typed into it, and the calling command runs in
+/// its pane, its environment naming no recipient; a fix for each is
+/// delivered, its submission held: the two fixes.
 fn two_addresses_stand(world: &World) -> Result<(PlaceId, PlaceId), String> {
     in_the_planners_pane(world, AgentState::Asking);
     world.host.set_standing(
@@ -2664,7 +2698,10 @@ fn two_addresses_stand(world: &World) -> Result<(PlaceId, PlaceId), String> {
     Ok((one, two))
 }
 
-/// The role-waking spec's "One agent for two addresses" (132).
+/// One agent for two addresses: an inbox naming no recipient in the pane of
+/// `east-planner`, which acme gives `east/planner` and `east/ops`, is
+/// refused naming the agent, each address and `--recipient`, and both ends
+/// stay handed to none.
 fn one_agent_for_two_addresses(_: &()) -> Outcome {
     let world = World::new();
     let (one, two) = two_addresses_stand(&world)?;
@@ -2693,7 +2730,9 @@ fn one_agent_for_two_addresses(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "The address named" (43, 132).
+/// The address named: in the pane of an agent standing for `east/planner`
+/// and `east/ops`, `flume inbox --recipient east/ops` collects `east/ops`'s
+/// end alone, handed to `east/ops` by the inbox.
 fn the_address_named(_: &()) -> Outcome {
     let world = World::new();
     let (one, two) = two_addresses_stand(&world)?;
@@ -2721,7 +2760,7 @@ fn the_address_named(_: &()) -> Outcome {
 
 /// The change `plan`, whose one recipient is the planner, launched and
 /// begun, and its construct stopped short needing an answer and settled:
-/// the place (41, 42).
+/// the place.
 fn construct_asks_the_planner(world: &World) -> Result<PlaceId, String> {
     let mut change = launch("change", "plan", Some("one of two designs"));
     change.recipients = vec![PLANNER.into()];
@@ -2748,11 +2787,10 @@ fn construct_asks_the_planner(world: &World) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-/// A retry of construct naming its stop-short's key and the words
-/// `the first`, run in the calling command's pane, its answer's giver
-/// what the engine reads the command's recipient as, none where that is
-/// refused, as the command layer's `answering` takes it; refused where
-/// the retry is (42, 49, 132).
+/// A retry of construct naming its stop-short's key and the words `the
+/// first`, run in the calling command's pane, its answer's giver what the
+/// engine reads the command's recipient as, none where that is refused, as
+/// the command layer's `answering` takes it; refused where the retry is.
 fn retry_in_the_pane(world: &World, id: &PlaceId) -> Outcome {
     let engine = world.engine();
     let by = engine.recipient(None).ok().flatten();
@@ -2790,8 +2828,10 @@ fn construct_answered(world: &World, id: &PlaceId) -> Result<AnswerHeld, String>
         .ok_or("status gives the stop-short no answer".into())
 }
 
-/// The role-waking spec's "An answer from the standing agent's pane"
-/// (42, 49, 132).
+/// An answer from the standing agent's pane: a retry naming the key and
+/// words of a construct's stop-short, whose place's recipient is
+/// `east/planner`, run in `east-planner`'s pane, is taken, and status gives
+/// the end answered by `east/planner`, with when.
 fn an_answer_from_the_standing_agents_pane(_: &()) -> Outcome {
     let world = World::new();
     in_the_planners_pane(&world, AgentState::Waiting);
@@ -2808,8 +2848,10 @@ fn an_answer_from_the_standing_agents_pane(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The role-waking spec's "A retry from the pane of two addresses" (42,
-/// 49, 132).
+/// A retry from the pane of two addresses: a retry naming the key and words
+/// of a construct's stop-short, run in the pane of `east-planner`, which
+/// stands for `east/planner` and `east/ops`, is taken, and status gives the
+/// end answered with no one named as its giver.
 fn a_retry_from_the_pane_of_two_addresses(_: &()) -> Outcome {
     let world = World::new();
     in_the_planners_pane(&world, AgentState::Waiting);

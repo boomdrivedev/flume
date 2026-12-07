@@ -1,10 +1,11 @@
-//! The repository a command runs in and the place it names (section 9;
-//! design 16): the repository is the directory holding a bare repository
-//! and its worktrees, or the main worktree, found from the directory the
-//! command runs in or `--repository`; a place is named by its location or
-//! by `<kind>--<name>` of that repository, at the location the one place
-//! profile makes it at (C.1; record 0027). git is no tool a profile
-//! chooses, so nothing here names one (core.1).
+//! The repository a command runs in and the place it names. The repository
+//! is the directory holding a bare repository and its worktrees, or the
+//! main worktree, found from the directory the command runs in or
+//! `--repository`. A place is named by its location or by `<kind>--<name>`
+//! of that repository, at the location the one place profile makes it at
+//! (a-place-is-a-git-worktree-under-flumes-own-data-directory). git is no
+//! tool a profile chooses, so nothing here names one
+//! (code-outside-a-profile-names-no-tool).
 
 use crate::git::Git;
 use crate::host::config;
@@ -51,7 +52,7 @@ pub fn repository(given: Option<&Path>) -> Result<String, String> {
 
 /// The working copy the command runs in, `given` or the working
 /// directory, by the directory at its top: the one whose
-/// `.config/flume.lock` `flume kinds lock` writes (155).
+/// `.config/flume.lock` `flume kinds lock` writes.
 pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
     let directory = match given {
         Some(path) => absolute(path)?,
@@ -72,10 +73,10 @@ pub fn working_copy(given: Option<&Path>) -> Result<String, String> {
 /// The place `named` names: a location where it holds a `/`, else
 /// `<kind>--<name>` of the repository `repository` finds, where the place
 /// profile makes it. Where the host's store holds no place there and
-/// holds one at `<repository>/places/<kind>--<name>`, it is that one,
-/// made before record 0027 inside a clone's main worktree or beside a
-/// bare repository's worktrees, which is read and tidied where it
-/// stands.
+/// holds one at `<repository>/places/<kind>--<name>`, it is that one: a
+/// place made inside a clone's main worktree or beside a bare repository's
+/// worktrees, before places were made under flume's own data directory,
+/// which is read and tidied where it stands.
 pub fn place(named: &str, repository_given: Option<&Path>) -> Result<PlaceId, String> {
     if named.contains('/') {
         let path = absolute(Path::new(named))?;
@@ -98,7 +99,7 @@ fn held(place: &PlaceId) -> bool {
 
 /// The base a launch naming none is cut from: the repository's default
 /// branch, the remote's where it has one and its own only where it has
-/// none (2, 20).
+/// none.
 pub fn default_base(repository: &str) -> Result<String, String> {
     Git::at(repository).default_branch().map_err(|reason| {
         format!("the launch names no base, and {repository} names no default branch: {reason}")

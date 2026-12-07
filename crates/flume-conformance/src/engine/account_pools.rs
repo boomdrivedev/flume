@@ -1,27 +1,28 @@
-//! Pools of accounts (144, 145; core.32): a stage's pool is its stream's,
-//! else the host's own; at each start of an agent with a pool an account
-//! is chosen under the room lock, the strategy's over the pool's usable
-//! accounts in order, usable meaning not spent, not past its threshold
-//! by its reading, the windows its agent program last reported in a
-//! session flume started, kept in its own document, under its own bound
-//! and running the stage's
-//! program; with none usable the stage waits for room, its want naming
-//! the pool and the soonest time an account is back, while the pool holds
-//! an account of its program, and is refused at its launch or a later
-//! start where the pool holds none (4, 32, 184, 185, 211). A live
-//! start's report is taken as its account's reading by compare-and-set,
-//! keeping its spent time, an earlier report changing nothing (153). An
-//! intent keeps an account for each
-//! program its agents run while it is usable, its affinity for that
-//! program alone moving where the strategy goes when that account is
-//! spent or full and never back, a document written before read as its
-//! account's program's, and gone an hour after the intent's last place
-//! (147). An agent stopped at its account's usage
-//! limit pauses the account for every flume process until the reset its
-//! record names, or for an hour, and once quiet is ended and its stage
+//! Pools of accounts. A stage's pool is its stream's, else the host's
+//! own. At each start of an agent with a pool, an account is chosen under
+//! the room lock (flume-chooses-an-account-at-each-start-under-the-room-lock).
+//! The strategy chooses over the pool's usable accounts in order. An
+//! account is usable when it is not spent, it is not past its threshold
+//! by its reading, it is under its own bound and it runs the stage's
+//! program. Its reading is the windows its agent program last reported in
+//! a session flume started, kept in its own document. With none usable,
+//! the stage waits for room while the pool holds an account of its
+//! program, its want naming the pool and the soonest time an account is
+//! back. Where the pool holds none, the stage is refused at its launch or
+//! at a later start. A live start's report is taken as its account's
+//! reading by compare-and-set, keeping its spent time, and an earlier
+//! report changes nothing. An intent keeps an account for each program
+//! its agents run while it is usable. Its affinity for that program alone
+//! moves where the strategy goes when that account is spent or full, and
+//! never back. An intent's document that an earlier release wrote is read
+//! as its account's program's, and the document goes an hour after the
+//! intent's last place. An agent stopped at its account's usage limit
+//! pauses the account for every flume process until the reset its record
+//! names, or for an hour. Once quiet, the agent is ended and its stage
 //! started again with flume's words, carrying its conversation where the
 //! account chosen reaches it and afresh otherwise, counted toward no
-//! bound (146, 151, 153, 179).
+//! bound
+//! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 
 use super::carried_conversations::{lost_with_host, retry_talk, talk, talking};
 use super::settling::deliver_fix;
@@ -786,11 +787,10 @@ fn nothing_usable(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "Room the host now has": a fix's code stage waits
-/// for room since its pool's one account is spent until a time, no place
-/// on the host being pending, and a caller settles with a bound once that
-/// time has passed; that settle starts the code stage on that account
-/// (70, 146, 225; design 2).
+/// Room the host now has: a fix's code stage waits for room since its
+/// pool's one account is spent until a time, and no place on the host is
+/// pending. A caller settles with a bound once that time has passed, and
+/// that settle starts the code stage on that account.
 fn room_the_host_now_has(_: &()) -> Outcome {
     let world = World::new();
     pool(
@@ -1282,7 +1282,7 @@ fn a_start_on_another_program(_: &()) -> Outcome {
 
 /// The intent's document as a release before an intent kept an account
 /// per program wrote it: in `stream`, holding `account` of the pool
-/// `work`, with `moves` (147, 153).
+/// `work`, with `moves`.
 fn written_before(
     world: &World,
     intent: &IntentKey,
@@ -1433,7 +1433,7 @@ pub fn stops_at_limit(world: &World, name: &str, start: u32, until: Option<Secon
 }
 
 /// The words status gives for the account `account` of the pool `work`,
-/// where flume read no reset in them (56, 146).
+/// where flume read no reset in them.
 fn spent_unread(world: &World, account: &str) -> Result<Option<String>, String> {
     host(world)?
         .pools
@@ -1458,13 +1458,13 @@ fn spent_until(world: &World, pool: &str, account: &str) -> Option<AccountSpent>
 }
 
 /// The configuration home by which the fake agent knows the account
-/// `name` (179).
+/// `name`.
 pub fn home(name: &str) -> String {
     format!("/homes/{name}")
 }
 
 /// An account like [`account`], unbounded, whose environment names its
-/// [`home`] (179).
+/// [`home`].
 pub fn account_at_home(name: &str) -> Account {
     Account {
         env: BTreeMap::from([(FakeAgent::HOME.to_string(), home(name))]),
@@ -1485,8 +1485,7 @@ pub fn fill_first_at_homes(world: &World) {
 }
 
 /// The fake agent's words where an account's configuration home does not
-/// reach a stopped start's conversation, as a profile gives them (179;
-/// core.30).
+/// reach a stopped start's conversation, as a profile gives them.
 pub const UNREACHED: &str = "the chosen account's configuration home (`CLAUDE_CONFIG_DIR`) does not reach its conversation: its `projects` folder is not the stopped account's";
 
 /// A fill-first pool `work` of `work-1` and `work-2`, the host's own.
@@ -1888,7 +1887,7 @@ pub fn window(name: &str, used: u32, resets_at: Option<Seconds>) -> UsageWindow 
 }
 
 /// The agent a reading the suite writes was taken from, a fix's code
-/// agent, by its identity (184, 211).
+/// agent, by its identity.
 pub const READER: &str = "flume:r:fix--reader:code:1";
 
 /// The session of [`READER`] a reading the suite writes came from.
@@ -1897,7 +1896,8 @@ pub const READER_SESSION: &str = "s-1";
 /// The reading of `account` of `pool` taken at `taken_at` of `windows`,
 /// from [`READER`]'s session, written into the account's own document
 /// through the store by compare-and-set, its spent time kept, as flume
-/// takes one a session it started reported (153, 184, 211).
+/// takes one a session it started reported
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 pub fn reads_in(
     world: &World,
     pool: &str,
@@ -1938,8 +1938,7 @@ pub fn reads(world: &World, account: &str, taken_at: Seconds, windows: Vec<Usage
     reads_in(world, "work", account, taken_at, windows);
 }
 
-/// The account `account` of the pool `work` as status gives it (56,
-/// 184).
+/// The account `account` of the pool `work` as status gives it.
 pub fn account_status(world: &World, account: &str) -> Result<AccountStatus, String> {
     host(world)?
         .pools
@@ -2062,8 +2061,10 @@ fn a_window_past_its_reset(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The account-pools spec's scenario "An account no session reported
-/// for" (184, 211).
+/// An account whose document holds no reading, its program's profile
+/// reporting windows, has none. Status gives that no session flume
+/// started has reported its windows, and a start on its pool is not
+/// refused.
 fn an_account_no_session_reported_for(_: &()) -> Outcome {
     let world = World::new();
     pool_at(
@@ -2101,11 +2102,11 @@ fn an_account_no_session_reported_for(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The account-pools spec's scenario "A program whose profile gives no
-/// windows": `other` run by a fake agent scripted to report none, its
-/// account other-1 with no reading and its stage taken (171, 174, 184).
-/// It cites 184 and 211: the list leaves 171 and 174 to record 0026's
-/// change.
+/// A program whose profile gives no windows: `other` run by a fake agent
+/// scripted to report none, its account other-1 with no reading and its
+/// stage taken. It cites only the clauses of an account's reading, since
+/// the list leaves those of a program's own profile to the change that
+/// builds the common profile.
 fn a_program_whose_profile_gives_no_windows(_: &()) -> Outcome {
     let world = World::new();
     let other = Arc::new(FakeAgent::new(world.terminal.clone()));
@@ -2156,8 +2157,8 @@ fn a_program_whose_profile_gives_no_windows(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The account-pools spec's scenario "Nothing asked of the program"
-/// (184; core.32).
+/// Each account's reading is as its document holds it at each choice and
+/// when status is asked, and neither asks the agent seam for windows.
 fn nothing_asked_of_the_program(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
@@ -2222,7 +2223,7 @@ fn nothing_asked_of_the_program(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The secret of the place `id`'s current start (41).
+/// The secret of the place `id`'s current start.
 fn secret_of(world: &World, id: &PlaceId) -> Result<String, String> {
     let held = world.held(id).ok_or("no held state")?;
     held.stages
@@ -2249,7 +2250,9 @@ fn account_document_of(world: &World, account: &str) -> Option<(u64, AccountDocu
     }
 }
 
-/// The account-pools spec's scenario "A report taken" (184, 211).
+/// A code agent's report of its windows, taken with its start's secret,
+/// is work-1's reading in its document, taken from the code agent's
+/// identity and its session, and status gives it fresh.
 fn a_report_taken(_: &()) -> Outcome {
     let world = World::new();
     fill_first(&world);
@@ -2295,7 +2298,8 @@ fn a_report_taken(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The account-pools spec's scenario "An earlier report" (184; core.17).
+/// A report taken earlier than the reading a document holds changes
+/// nothing of the document, whose version stands.
 fn an_earlier_report(_: &()) -> Outcome {
     let world = World::new();
     fill_first(&world);
@@ -2331,8 +2335,9 @@ fn an_earlier_report(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The account-pools spec's scenario "No account or another secret"
-/// (153, 184).
+/// A report of a start under no account writes no account's document,
+/// and a reading asked with a secret not its start's is refused naming
+/// the start.
 fn no_account_or_another_secret(_: &()) -> Outcome {
     let world = World::new();
     let id = begun_fix(&world, "one")?;
@@ -2376,8 +2381,9 @@ fn no_account_or_another_secret(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The account-pools spec's scenario "A spent time and a reading" (146,
-/// 185).
+/// work-1 spent until a time, then its reading taken, then a later limit
+/// naming a later time: its document holds both, and it takes no start
+/// before the later time.
 fn a_spent_time_and_a_reading(_: &()) -> Outcome {
     let world = World::new();
     pool(
@@ -2429,8 +2435,9 @@ fn a_spent_time_and_a_reading(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The account-pools spec's scenario "An account flume runs no agent on"
-/// (184, 185).
+/// An account flume runs no agent on keeps its reading three hours old,
+/// stale in status, and its 7-day window 95% used holds it until that
+/// window resets.
 fn an_account_flume_runs_no_agent_on(_: &()) -> Outcome {
     let world = World::new();
     let now = world.host.now();
@@ -2995,7 +3002,7 @@ fn a_stage_moved_off_a_threshold(_: &()) -> Outcome {
     );
     let at = world.host.now();
     // The asking agent stopped, so the retry starts a fresh agent rather
-    // than answering its session (51, 198).
+    // than answering its session.
     ensure!(
         world.engine().stop(&id, false).refusal().is_none(),
         "the stop of the asking agent was refused"

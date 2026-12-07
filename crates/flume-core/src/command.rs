@@ -1,8 +1,8 @@
-//! A command stage's run (223, 224;
-//! a-command-stage-runs-one-declared-command-in-place-of-an-agent): the
-//! run's script, which the core writes into the place's own folder and the
-//! stream's terminal runs as a program, so no process of flume's is the
-//! command's parent. The script runs flume's launcher, `flume ack
+//! A command stage's run
+//! (a-command-stage-runs-one-declared-command-in-place-of-an-agent): the
+//! run's script, which the core writes into the place's own folder and
+//! the stream's terminal runs as a program, so no process of flume's is
+//! the command's parent. The script runs flume's launcher, `flume ack
 //! launched`, with the command's words, which compares the start's record
 //! with its environment and becomes the command; keeps the command's
 //! output whole in the run's folder; and tells flume the command's exit
@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The folder of the place's own folder `folder` that holds a run's
-/// script, its launcher's word, its output and its exit, under `ran/`, the
-/// run's identity its name with each `/` written `%` (223).
+/// script, its launcher's word, its output and its exit, under `ran/`,
+/// the run's identity its name with each `/` written `%`.
 pub fn run_folder(folder: &str, identity: &Identity) -> String {
     format!(
         "{}/ran/{}",
@@ -42,7 +42,7 @@ pub const CODE: &str = "code";
 
 /// The launcher's word, `launched.json`: when it read the start, whether
 /// the start matched its record, the variables that differed, each by its
-/// name alone, and whether the program differed (223; design 5).
+/// name alone, and whether the program differed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchedWord {
     pub at: flume_seams::Seconds,
@@ -61,7 +61,7 @@ pub struct ExitWord {
 
 impl Engine {
     /// The live command start `identity` names, its place and its folder,
-    /// given only with that start's secret (223).
+    /// given only with that start's secret.
     fn run_start(&self, identity: &str, secret: &str) -> Result<(PlaceId, StartHeld), String> {
         let found = self.store.read_every().into_iter().find_map(|read| {
             let start = read
@@ -82,13 +82,13 @@ impl Engine {
         Ok((place, start))
     }
 
-    /// flume's launcher's ask (223; design 5;
-    /// flume-runs-every-program-its-terminal-can-start-under-a-profile): the
-    /// start of the command's run `identity` names, taken with its secret,
-    /// compared with `env`, the launcher's environment, as an agent's
-    /// started ack compares its own, each variable the start's record
-    /// names by its digest and the program by its path, `program` being
-    /// the one the launcher is to become; its word written to
+    /// flume's launcher's ask
+    /// (flume-runs-every-program-its-terminal-can-start-under-a-profile):
+    /// the start of the command's run `identity` names, taken with its
+    /// secret, compared with `env`, the launcher's environment, as an
+    /// agent's started ack compares its own, each variable the start's
+    /// record names by its digest and the program by its path, `program`
+    /// being the one the launcher is to become; its word written to
     /// `launched.json` of the run's folder: the time, whether it matched,
     /// and each variable that differed by name alone. Refused, writing
     /// nothing, for a secret that is not the start's or a run that is not
@@ -129,10 +129,10 @@ impl Engine {
     }
 
     /// A command's run's exit `code`, told by its script's `flume ack
-    /// exited` with the start's secret: written to `exit.json` of the run's
-    /// folder, `{"exit": <code>}`, and the place it is of given, for its
-    /// settle to be asked. Refused, writing nothing, for a secret that is
-    /// not the start's or a run that is not live (223; design 5).
+    /// exited` with the start's secret: written to `exit.json` of the
+    /// run's folder, `{"exit": <code>}`, and the place it is of given,
+    /// for its settle to be asked. Refused, writing nothing, for a secret
+    /// that is not the start's or a run that is not live.
     pub fn exited(&self, identity: &str, secret: &str, code: i32) -> Result<PlaceId, String> {
         let (place, start) = self.run_start(identity, secret)?;
         let path = format!(
@@ -148,18 +148,18 @@ impl Engine {
 
 impl Engine {
     /// Steps the command's run of the session at `index`, in place of an
-    /// agent's delivery and end (223, 224; design 6): its launcher's word
-    /// and its exit read from the run's folder, and its state through the
-    /// terminal that ran it. It takes the first of these that holds: an
-    /// exit 0 with a commit on the place's branch since the run started,
-    /// delivered; any other exit, or an exit 0 with nothing committed,
-    /// failed; the launcher's word that the start began otherwise, failed;
-    /// the launcher's word that it matched and no exit, begun; the run
-    /// read stopped with no exit recorded, failed. An unknown reading
-    /// fails nothing. At an end, the run's exit and its output's path are
-    /// recorded with words that say how it ended and never what its output
-    /// holds, and its pane or block is closed. True when it changed
-    /// something.
+    /// agent's delivery and end: its launcher's word and its exit read
+    /// from the run's folder, and its state through the terminal that ran
+    /// it. It takes the first of these that holds: an exit 0 with a
+    /// commit on the place's branch since the run started, delivered; any
+    /// other exit, or an exit 0 with nothing committed, failed; the
+    /// launcher's word that the start began otherwise, failed; the
+    /// launcher's word that it matched and no exit, begun; the run read
+    /// stopped with no exit recorded, failed. An unknown reading fails
+    /// nothing. At an end, the run's exit and its output's path are
+    /// recorded with words that say how it ended and never what its
+    /// output holds, and its pane or block is closed. True when it
+    /// changed something.
     pub(crate) fn read_run(&self, id: &PlaceId, index: usize) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -284,12 +284,14 @@ fn quoted(word: &str) -> String {
 
 /// The text of a run's script, from flume's launcher by its absolute path
 /// `launcher`, the run's folder `ran` and the command's `words`, each
-/// single-quoted (223; design 5). It runs `<launcher> ack launched --
-/// <words>` inside braces that keep its status in `code`, both of the
-/// braces' streams piped through `tee` into `output.log`, so a person who
-/// watches sees the output and the folder keeps it whole; then it becomes
-/// `<launcher> ack exited <code>`. A script that is killed tells nothing,
-/// and the terminal reads its run stopped with no exit recorded.
+/// single-quoted
+/// (a-commands-run-script-keeps-its-output-and-tells-its-exit). It runs
+/// `<launcher> ack launched -- <words>` inside braces that keep its
+/// status in `code`, both of the braces' streams piped through `tee` into
+/// `output.log`, so a person who watches sees the output and the folder
+/// keeps it whole; then it becomes `<launcher> ack exited <code>`. A
+/// script that is killed tells nothing, and the terminal reads its run
+/// stopped with no exit recorded.
 pub fn run_script(launcher: &str, ran: &str, words: &[String]) -> String {
     let launcher = quoted(launcher);
     let at = |file: &str| quoted(&format!("{ran}/{file}"));
@@ -312,8 +314,8 @@ mod tests {
     use super::*;
 
     /// The words a run's script hands its launcher come back as given,
-    /// each word's quotes, `$HOME`, backtick and `;` read by no shell, and
-    /// the exit it records is the launcher's status (223; design 5).
+    /// each word's quotes, `$HOME`, backtick and `;` read by no shell,
+    /// and the exit it records is the launcher's status.
     #[test]
     fn the_run_script_quotes_each_word() {
         let scratch = std::env::temp_dir().join(format!(

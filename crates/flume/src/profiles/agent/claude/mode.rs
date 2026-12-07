@@ -1,16 +1,16 @@
-//! Claude Code's map of flume's four modes and its own values (88, 161,
-//! 169, C.4): each of the four maps to the one `--permission-mode` choice
-//! of 2.1.322 that means it, never a nearer one, wider or narrower; a
-//! value of the program's own, given under `claude` in a table of
-//! programs, is passed as written where it is one of that release's
-//! choices and refused otherwise. 2.1.322 reads `manual` as its own
-//! `default`, the alias its settings schema names, and reports the mode a
-//! session runs in as the `permission_mode` of a UserPromptSubmit input,
-//! never of a SessionStart one, so the mode is read back at the start's
-//! first prompt, `default` read as `manual` and every other choice as
-//! itself. Every fragment of the release this map rests on is in
-//! [`fragments`], which a test of the check-tools layer finds byte for
-//! byte in the release the tree pins.
+//! Claude Code's map of flume's four modes and its own values
+//! (claude-codes-profile-maps-flumes-modes-to-its-permission-modes): each
+//! of the four maps to the one `--permission-mode` choice of 2.1.322 that
+//! means it, never a nearer one, wider or narrower; a value of the
+//! program's own, given under `claude` in a table of programs, is passed as
+//! written where it is one of that release's choices and refused otherwise.
+//! 2.1.322 reads `manual` as its own `default`, the alias its settings
+//! schema names, and reports the mode a session runs in as the
+//! `permission_mode` of a UserPromptSubmit input, never of a SessionStart
+//! one, so the mode is read back at the start's first prompt, `default`
+//! read as `manual` and every other choice as itself. Every fragment of the
+//! release this map rests on is in [`fragments`], which a test of the
+//! check-tools layer finds byte for byte in the release the tree pins.
 
 use flume_seams::{Mode, ModeEntry};
 
@@ -39,7 +39,7 @@ pub const OWN: [&str; 6] = [
     "plan",
 ];
 
-/// The choice of 2.1.322's own that `mode` means (169).
+/// The choice of 2.1.322's own that `mode` means.
 pub fn value(mode: Mode) -> &'static str {
     match mode {
         Mode::Plan => "plan",
@@ -51,7 +51,8 @@ pub fn value(mode: Mode) -> &'static str {
 
 /// The value `entry` passes: one of the four by [`value`], or an own
 /// value of [`OWN`] as written; any other own value refused naming it,
-/// `claude` and the values it names (169, C.4).
+/// `claude` and the values it names
+/// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 pub fn map(entry: &ModeEntry) -> Result<&'static str, String> {
     match entry {
         ModeEntry::Flume(mode) => Ok(value(*mode)),
@@ -71,8 +72,7 @@ pub fn map(entry: &ModeEntry) -> Result<&'static str, String> {
 }
 
 /// The mode a hook input's `permission_mode` names, as the start's record
-/// names it: [`DEFAULT`] as [`ALIAS`], and every other choice as itself
-/// (161).
+/// names it: [`DEFAULT`] as [`ALIAS`], and every other choice as itself.
 pub fn began(reported: &str) -> &str {
     if reported == DEFAULT {
         ALIAS
@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn default_is_taken_by_its_alias_alone() {
         // `default` passed would read back as `manual`, never as the value
-        // its start recorded, so only its alias is taken (161).
+        // its start recorded, so only its alias is taken.
         let words = map(&ModeEntry::Own(DEFAULT.into())).expect_err("default taken");
         assert!(words.contains("`default`"), "{words}");
         assert_eq!(map(&ModeEntry::Own(ALIAS.into())), Ok(ALIAS));

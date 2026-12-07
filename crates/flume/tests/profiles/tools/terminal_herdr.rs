@@ -1,50 +1,46 @@
-//! The terminal profile over herdr (C.5; design 12; records 0016, 0018)
-//! against the pinned herdr, on a server each test starts headless on a
-//! scratch socket with a scratch home and a shell that reads no startup
-//! file of the host's, so no herdr session of the host's is touched, no
-//! `HERDR_*` of the caller's reaches it, and no agent program of the
-//! host's is on a pane's `PATH`. The agent is a stand-in: a shell script
-//! named `claude`, which herdr's agent start runs by that kind, which
-//! reports its own state to herdr, keeps what it received, clears its
-//! input on ctrl+c as an agent does, and, as its environment asks, shows
-//! the folder-trust question, a warning, or a dialog a person answers,
-//! first.
+//! The terminal profile over herdr against the pinned herdr, on a server
+//! each test starts headless on a scratch socket with a scratch home and a
+//! shell that reads no startup file of the host's, so no herdr session of
+//! the host's is touched, no `HERDR_*` of the caller's reaches it, and no
+//! agent program of the host's is on a pane's `PATH`. The agent is a
+//! stand-in: a shell script named `claude`, which herdr's agent start runs
+//! by that kind, which reports its own state to herdr, keeps what it
+//! received, clears its input on ctrl+c as an agent does, and, as its
+//! environment asks, shows the folder-trust question, a warning, or a
+//! dialog a person answers, first.
 //!
 //! The terminal seam's scenarios run against the profile; then the
-//! folder-trust question answered (S39), the bypass warning held (S40), a
-//! program that never comes up (S45), a pane found by name after a move
-//! (S46), the environment from the pane, the program the settings name
-//! or the one its nix wrapper runs in its place, a name taken, the last place on a base (S47), two bases, a person's pane
-//! (S48), titles that follow the stage (S49), a conversation beside a
-//! named pane, a launch from a herdr pane, herdr's readings, a prompt
-//! left typed (S43), a pane herdr could not bring back, long
-//! instructions to a shell not yet at its prompt, a start the terminal
-//! cannot yet take, a shell never at its prompt, a herdr call that never
-//! answers, a quiet pane not ended,
-//! a finished turn nobody looked at (S42), a launch and a retry each
+//! folder-trust question answered, the bypass warning held, a program that
+//! never comes up, a pane found by name after a move, the environment from
+//! the pane, the program the settings name or the one its nix wrapper runs
+//! in its place, a name taken, the last place on a base, two bases, a
+//! person's pane, titles that follow the stage, a conversation beside a
+//! named pane, a launch from a herdr pane, herdr's readings, a prompt left
+//! typed, a pane herdr could not bring back, long instructions to a shell
+//! not yet at its prompt, a start the terminal cannot yet take, a shell
+//! never at its prompt, a herdr call that never answers, a quiet pane not
+//! ended, a finished turn nobody looked at, a launch and a retry each
 //! sending its agent's prompt with no settle, a dialog that holds a start
 //! waiting on a person, and an agent that began after its start was read
-//! never begun, which a retry leaves be; a nix-wrapped Claude Code
-//! started from the agent profile, instructions of many lines that herdr
-//! refuses as an argument started from the agent profile by a file, a
-//! role run's pane reached by its
-//! address after a move, and a recipient on another server reached
-//! through its own socket; what flume's herdr plugin's startup writes
-//! herdr's configuration lacks, given by status while its server runs;
-//! the pane's row following its place's line at a settle; and flume
+//! never begun, which a retry leaves be; a nix-wrapped Claude Code started
+//! from the agent profile, instructions of many lines that herdr refuses as
+//! an argument started from the agent profile by a file, a role run's pane
+//! reached by its address after a move, and a recipient on another server
+//! reached through its own socket; what flume's herdr plugin's startup
+//! writes herdr's configuration lacks, given by status while its server
+//! runs; the pane's row following its place's line at a settle; and flume
 //! unattended by the host's watch alone, whatever the plugin's state, no
-//! herdr command run to decide it. Under a scratch
-//! home of herdr's named sessions: two
-//! streams' sessions (S82), a session name herdr refuses, a place tidied
-//! in two sessions, records written before they were kept by server, and
-//! attach: a stream's session started for a window's command, a client
-//! that command runs, the own session by its name or refused by its
-//! socket, a name herdr refuses, and herdr's app refused (187); and runs:
-//! a session not listed left so, a running session and the own session,
-//! a herdr that does not answer within the bound, and an own server held
-//! by its socket (201); and agents_in: a standing agent found by its name
-//! and reached, a session that does not run, an agent with no name, the
-//! agent gone, and a herdr that refuses or does not answer (132, C.5).
+//! herdr command run to decide it. Under a scratch home of herdr's named
+//! sessions: two streams' sessions, a session name herdr refuses, a place
+//! tidied in two sessions, records written before they were kept by server,
+//! and attach: a stream's session started for a window's command, a client
+//! that command runs, the own session by its name or refused by its socket,
+//! a name herdr refuses, and herdr's app refused; and runs: a session not
+//! listed left so, a running session and the own session, a herdr that does
+//! not answer within the bound, and an own server held by its socket; and
+//! agents_in: a standing agent found by its name and reached, a session
+//! that does not run, an agent with no name, the agent gone, and a herdr
+//! that refuses or does not answer.
 
 use crate::common::system_startup::{self, Stood};
 use crate::common::*;
@@ -952,7 +948,7 @@ impl TerminalHarness for Harness {
     }
 
     /// A stand-in in a pane of its own that herdr reads working, as a
-    /// session that began a turn does (54, 214).
+    /// session that began a turn does.
     fn working_recipient(&self) -> Option<String> {
         let who = identity_of("ops--busy", 1);
         let pane = opened_in(
@@ -967,7 +963,7 @@ impl TerminalHarness for Harness {
     }
 
     /// herdr 0.9.5 has no app of its own, and attaches a window's client
-    /// alone (187).
+    /// alone.
     fn views(&self) -> Vec<View> {
         vec![View::Terminal]
     }
@@ -985,7 +981,7 @@ impl TerminalHarness for Harness {
 
     /// The stream's session `w`, which no server of the scratch home runs,
     /// and the profile's own part, held by a socket no session of the home
-    /// lists (201).
+    /// lists.
     fn runs_parts(&self) -> Vec<(Option<String>, SessionRuns)> {
         vec![
             (
@@ -1007,8 +1003,8 @@ impl TerminalHarness for Harness {
     /// The plugin's watch on this server, its lease renewed now, having
     /// written that herdr's configuration binds no key to the popup.
     /// What the plugin's startup on the test's server writes it lacks,
-    /// in setup.json with the server's socket, which is present (122,
-    /// C.5).
+    /// in setup.json with the server's socket, which is present
+    /// (no-terminal-settles-a-place).
     fn setup(&self) -> Vec<String> {
         let words = "herdr's configuration, /h/config.toml, binds no key to flume's places";
         let server = self.server.scratch.path("plugin/servers/1");
@@ -1023,14 +1019,14 @@ impl TerminalHarness for Harness {
 
     /// A stand-in started in the session `session` of the harness's own
     /// home by `herdr agent start <name>`, as a host's standing agent
-    /// stands in its session (132, C.5).
+    /// stands in its session.
     fn named_agent(&self, session: &str, name: &str) -> bool {
         standing(&self.server, &self.home, session, Some(name));
         true
     }
 
-    /// herdr relays a pane's screen and a person's keys (221, 222, C.5's
-    /// relay row).
+    /// herdr relays a pane's screen and a person's keys
+    /// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
     fn relays(&self) -> bool {
         true
     }
@@ -1085,7 +1081,8 @@ fn s39_the_folder_trust_question_is_answered_and_the_agent_comes_up() {
 
 /// The folder-trust question drawn a while after herdr was told the
 /// program is held at a question: the choices are waited for, read off
-/// the screen and answered yes, never "No, exit" (34; record 0018).
+/// the screen and answered yes, never "No, exit"
+/// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 #[test]
 fn s39_a_folder_trust_question_drawn_late_is_answered_from_the_screen() {
     let server = TestServer::start("herdr-trust-late");
@@ -1106,7 +1103,7 @@ fn s39_a_folder_trust_question_drawn_late_is_answered_from_the_screen() {
 
 /// The folder-trust question drawn a while after herdr read the program
 /// ready: the screen is read until the program draws, and the question
-/// answered yes (34; record 0018).
+/// answered yes (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 #[test]
 fn s39_a_folder_trust_question_drawn_after_herdr_reads_ready_is_answered() {
     let server = TestServer::start("herdr-trust-ready");
@@ -1127,7 +1124,7 @@ fn s39_a_folder_trust_question_drawn_after_herdr_reads_ready_is_answered() {
 
 /// The folder-trust question drawn only once open has returned: a settle
 /// of the start, which its agent has not said it started, answers it from
-/// the screen (34, 35; record 0018).
+/// the screen (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 #[test]
 fn s39_a_folder_trust_question_drawn_after_the_open_is_answered_at_a_settle() {
     let server = TestServer::start("herdr-trust-after");
@@ -1165,8 +1162,9 @@ fn s39_a_folder_trust_question_drawn_after_the_open_is_answered_at_a_settle() {
 /// The folder-trust question in a dialog herdr does not know, so its
 /// agent start times out, or answers that the name no longer owns the
 /// terminal where herdr's server dropped it first under load (the gate's
-/// run of 272bc16): the question is read off the screen and
-/// answered yes, and the agent comes up (34; record 0018).
+/// run of 272bc16): the question is read off the screen and answered yes,
+/// and the agent comes up
+/// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 #[test]
 fn s39_a_folder_trust_question_herdr_does_not_see_is_answered_from_the_screen() {
     let server = TestServer::start("herdr-trust-silent");
@@ -1232,8 +1230,7 @@ fn s45_a_program_that_never_comes_up_is_not_come_up_with_the_screen() {
 
 /// A role run's agent, opened under the role's address, moved into
 /// another workspace: a notice to the address finds its pane by the
-/// start's herdr name, records the new id and reaches it there (132;
-/// record 0018).
+/// start's herdr name, records the new id and reaches it there.
 #[test]
 fn a_role_runs_pane_moved_to_another_workspace_is_reached_by_its_address() {
     let server = TestServer::start("herdr-role");
@@ -1288,7 +1285,7 @@ fn a_role_runs_pane_moved_to_another_workspace_is_reached_by_its_address() {
 
 /// A recipient on another herdr server than the one the profile opens
 /// on: the notice goes through the recipient's own socket, and a
-/// recipient asking takes nothing (43, 95, 98; record 0016).
+/// recipient asking takes nothing.
 #[test]
 fn a_recipient_on_another_server_is_sent_to_through_its_own_socket() {
     let server = TestServer::start("herdr-mine");
@@ -1338,11 +1335,11 @@ fn a_recipient_on_another_server_is_sent_to_through_its_own_socket() {
 
 #[test]
 fn a_recipient_at_work_is_typed_nothing() {
-    // The terminal-profiles spec's "A recipient at work" (54, 214, C.5):
-    // a pane herdr reads working is refused naming that the session
-    // works, and neither `agent send-keys` nor `agent prompt` reaches it,
-    // so the stand-in clears nothing and takes nothing; once it waits, a
-    // notice goes in.
+    // A recipient at work: a pane herdr reads working is refused naming
+    // that the session works, and neither `agent send-keys` nor `agent
+    // prompt` reaches it, so the stand-in clears nothing and takes nothing;
+    // once it waits, a notice goes in
+    // (a-message-reaches-a-waiting-agent-or-nothing-at-all).
     let server = TestServer::start("herdr-at-work");
     let profile = server.profile();
     let who = identity_of("ops--caller", 1);
@@ -1452,7 +1449,7 @@ fn the_environment_is_set_on_the_pane_and_nothing_is_typed() {
 /// and runs `bin/.claude` in its place, as devenv pins it: the agent
 /// profile names the wrapped program, which herdr starts under the kind's
 /// name, with the wrapper's variable, and the foreground check takes it
-/// (record 0018; C.5).
+/// (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
 #[test]
 fn a_nix_wrapped_claude_starts_under_herdr_from_the_agent_profile() {
     use flume::profiles::agent::claude::Claude;
@@ -1519,7 +1516,8 @@ fn a_nix_wrapped_claude_starts_under_herdr_from_the_agent_profile() {
 /// `invalid_agent_argument`, a newline or a tab being a control
 /// character, and the refused start leaves no pane; from the agent
 /// profile they go by a file of the start's own, which the agent starts
-/// naming and which holds them whole (148, C.4, C.5; record 0038).
+/// naming and which holds them whole
+/// (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own).
 #[test]
 fn instructions_of_many_lines_start_under_herdr_by_the_agent_profiles_file() {
     use flume::profiles::agent::claude::{Claude, STANDING_PROMPT_FLAG};
@@ -1803,9 +1801,10 @@ fn a_program_that_runs_another_in_its_place_is_refused_naming_it() {
 
 #[test]
 fn the_program_a_nix_wrapper_of_the_settings_program_runs_opens() {
-    // 32: the settings name makeWrapper's script, and the pane runs the
-    // program it execs beside it under the settings' name: the agent
-    // opens and comes up waiting.
+    // The settings name makeWrapper's script, and the pane runs the
+    // program it execs beside it under the settings' name: the agent opens
+    // and comes up waiting
+    // (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
     let server = TestServer::start("herdr-wrapped");
     let profile = server.profile();
     let who = identity(1);
@@ -2141,10 +2140,9 @@ fn a_command_run_in_a_herdr_pane_names_its_pane() {
 
 #[test]
 fn a_command_in_a_herdr_sessions_pane_is_named_as_its_agents_are_given() {
-    // The terminal-profiles spec's "A command in a herdr session's pane"
-    // (7, 132, C.5; core.29): the standing agent `w-planner` started in
-    // `w`, a workspace of the test's own made on `w`'s server, and a
-    // command run in its pane names `herdr:<that pane>@<socket>`, the
+    // A command in a herdr session's pane: the standing agent `w-planner`
+    // started in `w`, a workspace of the test's own made on `w`'s server,
+    // and a command run in its pane names `herdr:<that pane>@<socket>`, the
     // socket the profile's `agents_in` of `w` gives `w-planner` at, so a
     // command in a standing agent's pane names that agent's session.
     let server = TestServer::start("herdr-caller-in-w");
@@ -2368,7 +2366,7 @@ fn opened_once_let_go(
 /// no line past its canonical limit, as under the gate's load on deneb
 /// (2026-10-30): open waits for the prompt rather than starting the agent
 /// into the shell, and the agent starts with them whole once the shell
-/// comes to it (C.5; record 0018).
+/// comes to it.
 #[test]
 fn instructions_of_twenty_thousand_characters_reach_the_agent_whole() {
     let server = TestServer::start("herdr-long");
@@ -2426,7 +2424,7 @@ fn past_the_canonical_limit() -> String {
 /// editor takes the terminal: open's wait for its first output is over,
 /// and herdr answers agent_start_input_failed, the terminal not yet
 /// taking the line; open asks again and the agent starts once the shell
-/// comes to its prompt (C.5; record 0018).
+/// comes to its prompt.
 #[test]
 fn a_start_the_terminal_cannot_yet_take_is_asked_again_until_it_can() {
     let server = TestServer::start("herdr-not-yet");
@@ -2459,7 +2457,7 @@ fn a_start_the_terminal_cannot_yet_take_is_asked_again_until_it_can() {
 /// A shell that never comes to its prompt within the start's bound: open
 /// asks agent start again until the bound, and the start has not come up,
 /// with the screen and, on macOS, where herdr checks the line, herdr's
-/// words; it is never refused (35, C.5; record 0018).
+/// words; it is never refused.
 #[test]
 fn a_shell_never_at_its_prompt_is_not_come_up_and_never_refused() {
     let server = TestServer::start("herdr-never-prompt");
@@ -2697,7 +2695,7 @@ fn place_of(world: &World, repository: &str) -> PlaceId {
 
 /// An engine over `world`'s fakes with herdr for its terminal, the
 /// host's multiplexer and the resolver's `herdr`, the store in the
-/// scratch's state directory and the host's own clock (190).
+/// scratch's state directory and the host's own clock.
 fn engine(server: &TestServer, world: &World) -> Engine {
     let state = server.scratch.path("state/flume");
     let herdr: Arc<dyn Terminal> = Arc::new(server.profile());
@@ -2713,7 +2711,8 @@ fn engine(server: &TestServer, world: &World) -> Engine {
         world.drives.clone(),
         world.history.clone(),
         // The command's environment names a recipient, so a launch from
-        // no pane is taken (7, 193).
+        // no pane is taken
+        // (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
         Arc::new(RealHost::new(&state, config, Some("caller".into()))),
         world.defaults.clone(),
     )
@@ -2758,11 +2757,10 @@ fn begun(server: &TestServer, world: &World, repository: &str) -> PlaceId {
 
 #[test]
 fn the_row_follows_the_line() {
-    // The terminal-profiles spec's "The row follows the line" (139, C.5):
-    // a change's repeating code stage keeps working while the change at
-    // its head goes from 2 tasks ticked of 5 to 3; the settle then
-    // reports the pane's title and its row as the token `flume`, the
-    // short form of the place's line, against the pinned herdr's server,
+    // The row follows the line: a change's repeating code stage keeps working
+    // while the change at its head goes from 2 tasks ticked of 5 to 3; the
+    // settle then reports the pane's title and its row as the token `flume`,
+    // the short form of the place's line, against the pinned herdr's server,
     // and the next settle, with nothing changed, reports nothing.
     const FIVE: &[(&str, &str, usize)] = &[("1", "One", 4), ("2", "Two", 1)];
     let server = TestServer::start("herdr-row");
@@ -2977,7 +2975,8 @@ fn a_launch_and_a_retry_each_send_their_agents_prompt_with_no_settle() {
     // the retry still opened the agent, into a program not yet reading
     // its input. The command that opens an agent now sends its prompt
     // once its open answers, and nothing else sends while it opens, so
-    // each agent here takes its prompt with no settle run (6, 37, 38, 46).
+    // each agent here takes its prompt with no settle run
+    // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     let server = TestServer::start("herdr-sent");
     let world = World::new();
     let repository = bound(
@@ -3015,7 +3014,7 @@ fn a_launch_and_a_retry_each_send_their_agents_prompt_with_no_settle() {
     let first = server.profile().pane(&code(1)).expect("the pane recorded");
     server.within("the launch's agent took no prompt", || took(&first));
 
-    // The begun stage's agent is the caller's to end before a retry (50).
+    // The begun stage's agent is the caller's to end before a retry.
     let stopped = engine(&server, &world).stop(&id, false);
     assert!(stopped.refusal().is_none(), "the stop: {stopped:?}");
     let retried = engine(&server, &world).retry(&id, Retry::Stage("code".into()), None, false);
@@ -3069,7 +3068,8 @@ fn a_dialog_before_the_prompt_waits_on_a_person_with_its_words() {
     // program shows a person before it takes its prompt now holds the
     // start, starting, the place waiting on a person with the dialog's
     // words for as long as it shows; once answered, the agent starts and
-    // takes its prompt (34, 35, 37).
+    // takes its prompt
+    // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
     let server = TestServer::start("herdr-dialog");
     let world = World::new();
     let mut code = stage("code", Some(Deliverable::Commits), "{{brief}} {{needs}}");
@@ -3157,7 +3157,8 @@ fn an_agent_that_began_after_its_start_read_never_begun_is_begun_and_a_retry_lea
     // the agent began, but flume still held the stage never begun, and the
     // operator's retry ended the working session. The stage is now begun
     // once its agent says it started, and a retry is refused, forced or
-    // not, naming the agent and the stop that ends it first (35, 37, 50).
+    // not, naming the agent and the stop that ends it first
+    // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
     let server = TestServer::start("herdr-began");
     let world = World::new();
     let mut talk = stage("talk", None, "{{brief}} {{needs}}");
@@ -3293,14 +3294,13 @@ fn terminal_setup(server: &TestServer, flume: &Path) -> Value {
 
 #[test]
 fn a_startups_setup_is_given_by_status_while_its_server_runs() {
-    // 122, C.5: the plugin's startup, run as herdr runs it at the pinned
-    // herdr's server's start, reads a herdr configuration that binds no
-    // key to the popup and names no row of flume's, writes what it lacks
-    // into setup.json with the server's socket, and exits; `flume status
-    // --json` gives those words as the host's terminal setup while the
-    // server runs, and none once it has stopped and flume host has settled
-    // since: flume host does not see a server stop, so the stop reaches
-    // the status it keeps at its next settle
+    // The plugin's startup, run as herdr runs it at the pinned herdr's server's
+    // start, reads a herdr configuration that binds no key to the popup and
+    // names no row of flume's, writes what it lacks into setup.json with the
+    // server's socket, and exits; `flume status --json` gives those words as
+    // the host's terminal setup while the server runs, and none once it has
+    // stopped and flume host has settled since: flume host does not see a
+    // server stop, so the stop reaches the status it keeps at its next settle
     // (flume-host-answers-status-from-the-status-it-keeps).
     let mut server = TestServer::start("setup");
     let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
@@ -3427,13 +3427,12 @@ fn watch_and_lapse(engine: &Engine) -> (Watch, Option<Seconds>) {
 
 #[test]
 fn unattended_by_the_hosts_watch_alone() {
-    // The terminal-profiles spec's "Unattended by the host's watch
-    // alone" (119, 122, 208, C.5): the herdr profile bound against the
-    // pinned herdr's server, the plugin's state holding an earlier
-    // release's fresh lease beside it, every herdr command it runs
-    // logged; a caller keeping watch with a bound of a minute keeps flume
-    // unattended, three minutes with no such settle let it run attended,
-    // and no herdr command was run to decide either.
+    // Unattended by the host's watch alone: the herdr profile bound against the
+    // pinned herdr's server, the plugin's state holding an earlier release's
+    // fresh lease beside it, every herdr command it runs logged; a caller
+    // keeping watch with a bound of a minute keeps flume unattended, three
+    // minutes with no such settle let it run attended, and no herdr command was
+    // run to decide either.
     let server = TestServer::start("watch");
     let world = World::new();
     let plugin = server.scratch.path("plugin");
@@ -3519,7 +3518,8 @@ struct SessionHome {
 impl SessionHome {
     /// The home for a test that starts the sessions `names`: refused, with
     /// the bytes, where no folder the run may write leaves a session's
-    /// socket room in a socket's address (record 0047, rule core.51).
+    /// socket room in a socket's address
+    /// (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
     fn new(names: &[&str]) -> SessionHome {
         let scratch = Scratch::new("herdr-sessions");
         fs::create_dir_all(scratch.path("home")).expect("the session home");
@@ -3711,8 +3711,8 @@ fn digest(text: &str) -> String {
 
 #[test]
 fn the_pinned_herdr_keeps_its_named_sessions_under_the_session_home() {
-    // core.29: the variable `with_session_home` sets is the one the pinned
-    // herdr reads its named sessions' home from.
+    // The variable `with_session_home` sets is the one the pinned herdr
+    // reads its named sessions' home from.
     let home = SessionHome::new(&[]);
     let listed = home.herdr(None, &["session", "list", "--json"]);
     let default = listed["sessions"]
@@ -3730,9 +3730,10 @@ fn the_pinned_herdr_keeps_its_named_sessions_under_the_session_home() {
 
 #[test]
 fn s82_two_streams_sessions_under_herdr() {
-    // 107, S82: each fix's agent in the session the core names, each
-    // session's server started headless, its workspace of the base
-    // holding the fix's tab and its agent's pane.
+    // Each fix's agent in the session the core names, each session's
+    // server started headless, its workspace of the base holding the fix's
+    // tab and its agent's pane
+    // (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
     let server = TestServer::start("herdr-streams");
     let home = SessionHome::new(&["work", "personal"]);
     let profile = server.profile().with_session_home(home.path());
@@ -3782,8 +3783,7 @@ fn s82_two_streams_sessions_under_herdr() {
 
 #[test]
 fn a_session_name_herdr_refuses_refuses_the_open_in_its_words() {
-    // 98, core.29: the name is herdr's to refuse, and nothing of flume's
-    // is left open.
+    // The name is herdr's to refuse, and nothing of flume's is left open.
     let server = TestServer::start("herdr-bad-session");
     let home = SessionHome::new(&[]);
     let profile = server.profile().with_session_home(home.path());
@@ -3816,8 +3816,9 @@ fn a_session_name_herdr_refuses_refuses_the_open_in_its_words() {
 
 #[test]
 fn a_place_tidied_in_two_sessions_closes_its_tab_and_workspace_in_each() {
-    // 137, 138: a place whose first agent opened in flume's own session
-    // and its next in its stream's, `work`.
+    // A place whose first agent opened in flume's own session and its next
+    // in its stream's, `work`
+    // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     let server = TestServer::start("herdr-two-tidy");
     let home = SessionHome::new(&["work"]);
     let profile = server.profile().with_session_home(home.path());
@@ -3877,8 +3878,8 @@ fn a_place_tidied_in_two_sessions_closes_its_tab_and_workspace_in_each() {
 
 #[test]
 fn a_place_recorded_before_records_were_kept_by_server_is_tidied_as_before() {
-    // 138, design 2: a tab and a workspace at the keys flume used before
-    // are the records of the server they name.
+    // A tab and a workspace at the keys flume used before are the records
+    // of the server they name.
     let server = TestServer::start("herdr-before");
     let profile = server.profile();
     let place = server.place("fix--one");
@@ -3959,9 +3960,8 @@ fn command_of(attached: Attached) -> ViewCommand {
 
 #[test]
 fn a_streams_session_not_yet_running_is_started_for_attach() {
-    // 187, S90: the session's server started headless, and the command
-    // the pinned herdr's full path with `session attach w` and the
-    // scratch home.
+    // The session's server started headless, and the command the pinned
+    // herdr's full path with `session attach w` and the scratch home.
     let server = TestServer::start("herdr-attach");
     let home = SessionHome::new(&["w"]);
     let profile = server.profile().with_session_home(home.path());
@@ -4067,9 +4067,9 @@ fn under_a_terminal(command: &ViewCommand) -> (Child, Arc<std::sync::Mutex<Vec<u
 
 #[test]
 fn a_client_the_command_runs_attaches_to_its_session() {
-    // 187: the command, run under a terminal, is a client still running
-    // two seconds on, and herdr lists `w` at the socket attach started,
-    // no other server of `w` started.
+    // The command, run under a terminal, is a client still running two
+    // seconds on, and herdr lists `w` at the socket attach started, no
+    // other server of `w` started.
     let server = TestServer::start("herdr-client");
     let home = SessionHome::new(&["w"]);
     let profile = server.profile().with_session_home(home.path());
@@ -4095,9 +4095,9 @@ fn a_client_the_command_runs_attaches_to_its_session() {
 
 #[test]
 fn the_own_session_is_attached_by_its_name_or_refused_by_its_socket() {
-    // 187: a profile whose own server is the session `flume` attaches it
-    // by that name; one whose own server is held by its socket alone
-    // refuses, herdr attaching by a session's name.
+    // A profile whose own server is the session `flume` attaches it by
+    // that name; one whose own server is held by its socket alone refuses,
+    // herdr attaching by a session's name.
     let server = TestServer::start("herdr-own");
     let home = SessionHome::new(&[SESSION]);
     let own = Herdr::new(
@@ -4120,7 +4120,7 @@ fn the_own_session_is_attached_by_its_name_or_refused_by_its_socket() {
 
 #[test]
 fn a_name_herdr_refuses_refuses_attach_in_its_words() {
-    // 187; core.29: as open is refused for that name.
+    // As open is refused for that name.
     let server = TestServer::start("herdr-attach-bad");
     let home = SessionHome::new(&[]);
     let profile = server.profile().with_session_home(home.path());
@@ -4136,7 +4136,7 @@ fn a_name_herdr_refuses_refuses_attach_in_its_words() {
 
 #[test]
 fn herdrs_app_is_refused_and_starts_no_server() {
-    // 187, C.5, S90: herdr 0.9.5 has no app of its own.
+    // herdr 0.9.5 has no app of its own.
     let server = TestServer::start("herdr-app");
     let home = SessionHome::new(&["w"]);
     let profile = server.profile().with_session_home(home.path());
@@ -4182,7 +4182,7 @@ fn listed(home: &SessionHome, name: &str) -> bool {
 
 #[test]
 fn runs_of_a_session_not_listed_reads_not_running_and_leaves_it_so() {
-    // 201; core.13: runs starts no server, as attach would.
+    // runs starts no server, as attach would.
     let server = TestServer::start("herdr-runs-none");
     let home = SessionHome::new(&["w"]);
     let profile = server.profile().with_session_home(home.path());
@@ -4197,8 +4197,8 @@ fn runs_of_a_session_not_listed_reads_not_running_and_leaves_it_so() {
 
 #[test]
 fn runs_reads_a_running_session_and_the_own_session_by_its_name() {
-    // 107, 201: `w` and the own session `flume`, each started by an
-    // agent's open in it, read running, the own by its name.
+    // `w` and the own session `flume`, each started by an agent's open in
+    // it, read running, the own by its name.
     let server = TestServer::start("herdr-runs");
     let home = SessionHome::new(&[SESSION, "w"]);
     let profile = own_session(&server, &home);
@@ -4231,7 +4231,7 @@ fn runs_reads_a_running_session_and_the_own_session_by_its_name() {
 
 #[test]
 fn runs_of_several_sessions_reads_them_in_one_listing() {
-    // 200, 201: `w`, `x`, which no listing names, and the own session
+    // `w`, `x`, which no listing names, and the own session
     // asked in one call, through a herdr of the test's own that logs each
     // call and runs the pinned herdr, answer from one `session list`.
     let server = TestServer::start("herdr-runs-several");
@@ -4285,8 +4285,8 @@ fn runs_of_several_sessions_reads_them_in_one_listing() {
 
 #[test]
 fn runs_of_a_herdr_that_does_not_answer_is_unread_within_two_seconds() {
-    // 201; core.29: a herdr of the test's own that answers only after ten
-    // seconds, its listing bounded at one.
+    // A herdr of the test's own that answers only after ten seconds, its
+    // listing bounded at one.
     let scratch = Scratch::new("herdr-runs-silent");
     let silent = scratch.path("herdr");
     fs::write(&silent, "#!/bin/sh\nsleep 10\necho '{\"sessions\":[]}'\n")
@@ -4311,8 +4311,8 @@ fn runs_of_a_herdr_that_does_not_answer_is_unread_within_two_seconds() {
 
 #[test]
 fn runs_of_an_own_server_held_by_its_socket_reads_the_session_listed_there() {
-    // 201: the own part of a profile held by `w`'s socket runs as `w`; of
-    // one held by a socket no session lists, unread naming the socket.
+    // The own part of a profile held by `w`'s socket runs as `w`; of one
+    // held by a socket no session lists, unread naming the socket.
     let server = TestServer::start("herdr-runs-socket");
     let home = SessionHome::new(&["w"]);
     command_of(
@@ -4351,7 +4351,7 @@ fn runs_of_an_own_server_held_by_its_socket_reads_the_session_listed_there() {
 /// `name` by herdr's agent start, or, where none is given, run by its
 /// kind typed into the pane's shell, as a person starts an agent herdr
 /// lists with no name; its pane once herdr lists its agent there and it
-/// came up. Its log is kept under its server's socket (132, C.5).
+/// came up. Its log is kept under its server's socket.
 fn standing(server: &TestServer, home: &SessionHome, session: &str, name: Option<&str>) -> Pane {
     let socket = home.start(server, session);
     let made = server.herdr_on(
@@ -4454,10 +4454,9 @@ fn standing(server: &TestServer, home: &SessionHome, session: &str, name: Option
 
 #[test]
 fn a_standing_agent_is_found_by_its_name_and_reached() {
-    // The terminal-profiles spec's "A standing agent found and reached"
-    // (95, 132, C.5): a stand-in started in `w` by `herdr agent start
-    // w-planner`, given by that name, waiting, at its pane on `w`'s
-    // server, and a notice sent there taken.
+    // A standing agent found and reached: a stand-in started in `w` by
+    // `herdr agent start w-planner`, given by that name, waiting, at its
+    // pane on `w`'s server, and a notice sent there taken.
     let server = TestServer::start("herdr-standing");
     let home = SessionHome::new(&["w"]);
     let profile = server.profile().with_session_home(home.path());
@@ -4484,9 +4483,8 @@ fn a_standing_agent_is_found_by_its_name_and_reached() {
 
 #[test]
 fn a_session_that_does_not_run_holds_no_agent_and_is_not_started() {
-    // The terminal-profiles spec's "A session that does not run" (132;
-    // core.13): `x`, which the listing does not name running, beside `w`,
-    // which runs a standing agent.
+    // A session that does not run: `x`, which the listing does not name
+    // running, beside `w`, which runs a standing agent.
     let server = TestServer::start("herdr-standing-none");
     let home = SessionHome::new(&["w", "x"]);
     let profile = server.profile().with_session_home(home.path());
@@ -4505,9 +4503,8 @@ fn a_session_that_does_not_run_holds_no_agent_and_is_not_started() {
 
 #[test]
 fn an_agent_herdr_lists_with_no_name_is_not_given() {
-    // The terminal-profiles spec's "An agent with no name" (C.5): beside
-    // `w-planner`, a stand-in run by its kind typed into a pane of `w`,
-    // which herdr lists with no name.
+    // An agent with no name: beside `w-planner`, a stand-in run by its
+    // kind typed into a pane of `w`, which herdr lists with no name.
     let server = TestServer::start("herdr-standing-unnamed");
     let home = SessionHome::new(&["w"]);
     let profile = server.profile().with_session_home(home.path());
@@ -4538,8 +4535,8 @@ fn an_agent_herdr_lists_with_no_name_is_not_given() {
 
 #[test]
 fn a_standing_agent_gone_is_not_given() {
-    // The terminal-profiles spec's "The agent gone" (132): the stand-in's
-    // pane closed, the session running still with another workspace.
+    // The agent gone: the stand-in's pane closed, the session running
+    // still with another workspace.
     let server = TestServer::start("herdr-standing-gone");
     let home = SessionHome::new(&["w"]);
     let profile = server.profile().with_session_home(home.path());
@@ -4567,10 +4564,11 @@ fn a_standing_agent_gone_is_not_given() {
 
 #[test]
 fn agents_in_of_a_herdr_that_refuses_or_does_not_answer_is_unread_in_its_words() {
-    // 132; core.29: a herdr of the test's own that lists `w` and `slow`
-    // running, refuses `agent list` on `w`'s socket and answers it on
-    // `slow`'s only after ten seconds; and one whose listing answers only
-    // after ten seconds; each call bounded at one.
+    // A herdr of the test's own that lists `w` and `slow` running,
+    // refuses `agent list` on `w`'s socket and answers it on `slow`'s only
+    // after ten seconds; and one whose listing answers only after ten
+    // seconds; each call bounded at one
+    // (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
     let scratch = Scratch::new("herdr-agents-unread");
     let scripted = scratch.path("herdr");
     fs::write(
@@ -4625,12 +4623,13 @@ esac
 
 #[test]
 fn relay_types_each_of_flumes_key_names_into_a_pane() {
-    // 222, C.5's relay row at blueprints cb114fd, core.29: each of flume's
-    // key names, bare and led by ctrl+, alt+ and shift+, typed by the relay
-    // into a pane of the pinned herdr running `cat`, herdr taking every
-    // name but delete, insert, home, end, pageup and pagedown, which the
-    // relay refuses, named, and which the pinned herdr itself still
-    // refuses; and of `a`, `home` and `b` together, `cat` reads `a` and `b`.
+    // Each of flume's key names, bare and led by ctrl+, alt+ and shift+,
+    // typed by the relay into a pane of the pinned herdr running `cat`,
+    // herdr taking every name but delete, insert, home, end, pageup and
+    // pagedown, which the relay refuses, named, and which the pinned herdr
+    // itself still refuses; and of `a`, `home` and `b` together, `cat`
+    // reads `a` and `b`
+    // (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
     let server = TestServer::start("herdr-keys");
     let profile = server.profile();
     let who = identity(1);
@@ -4699,10 +4698,10 @@ fn relay_types_each_of_flumes_key_names_into_a_pane() {
     );
 }
 
-/// terminal-profiles' "A command in a pane": a run's script that prints a
-/// line, waits, and exits 3 runs in a pane of the place, read working
-/// while it waits and stopped once it ended, the pane showing its line,
-/// and herdr started no agent (223).
+/// A command in a pane: a run's script that prints a line, waits, and
+/// exits 3 runs in a pane of the place, read working while it waits and
+/// stopped once it ended, the pane showing its line, and herdr started no
+/// agent (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 #[test]
 fn a_command_runs_in_a_herdr_pane() {
     let server = TestServer::start("herdr-run");

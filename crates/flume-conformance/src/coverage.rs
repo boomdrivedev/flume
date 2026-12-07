@@ -1,8 +1,9 @@
-//! The coverage check (106, section 12): every clause of Parts A and B,
-//! every invariant and every scenario of section 11 is cited by a
-//! scenario of the suite, but those no change has built yet, which none
-//! cites; every scenario cites something, and every citation names a
-//! clause, invariant or scenario of the statement.
+//! The coverage check. Every clause of the statement that says what flume
+//! decides or what a seam's contract is, every invariant and every
+//! scenario of the statement is cited by a scenario of the suite, but
+//! those no change has built yet, which none cites. Every scenario cites
+//! something, and every citation names a clause, invariant or scenario of
+//! the statement (one-conformance-suite-holds-every-profile-to-flumes-contracts).
 
 use crate::scenario::Cited;
 use std::collections::BTreeSet;

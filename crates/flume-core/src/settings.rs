@@ -1,31 +1,33 @@
-//! An agent's settings, resolved at its start from the eight layers
-//! clause 32 orders and from nothing else (design 3; records 0017, 0043;
-//! core.30): the launch's, the host's for the repository, for its kind
-//! and then for every kind, the host's for the kind, the host's for the
-//! place's stream, the host's for every agent, the repository's, for a
-//! kind it does not declare and then for every kind, the kind's
-//! declaration, and flume's default. Within a layer a stage's own come
-//! before those for every stage, and those before a repository's for
-//! every kind, and every setting is taken whole. A program's own
-//! settings are taken key by key, each top-level key whole from the
-//! first table that gives it, a table's `settings` before its file, and
-//! only the agent's program's (195). The host's layers are read as they
-//! stand at the start, their own settings checked then, every other
-//! layer as the launch read it. An agent's environment is its account's
-//! alone, each value's `~` and variables read against the host user's
-//! login environment (29, 144). How long it is kept open for an answer,
-//! `keep_open`, is taken whole as the model is, flume's own hour, written
-//! `1h`, in the default layer (198), and how long a conversation whose
-//! kind hibernates it may idle before it is hibernated, `hibernate_after`,
-//! likewise, its own hour beside it (212). Its mode, where a layer gives one, is
-//! mapped by its agent profile to its program's setting, or the stage
-//! refused naming the mode, the program, the stage and the layer (162,
-//! 169); its effort, where a layer gives one, taken whole as the model
-//! is, is asked of its profile, or the stage refused naming the effort,
-//! the program, the stage and the layer, and nothing is asked where no
-//! layer gives one (197); and its own settings are taken by its profile,
-//! or the stage refused naming each key with its layer and its file (195,
-//! 196).
+//! An agent's settings, resolved at its start from eight layers in order
+//! and from nothing else
+//! (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order):
+//! the launch's, the host's for the repository, for its kind and then for
+//! every kind, the host's for the kind, the host's for the place's
+//! stream, the host's for every agent, the repository's, for a kind it
+//! does not declare and then for every kind, the kind's declaration, and
+//! flume's default. Within a layer a stage's own come before those for
+//! every stage, and those before a repository's for every kind, and every
+//! setting is taken whole. A program's own settings are taken key by key,
+//! each top-level key whole from the first table that gives it, a table's
+//! `settings` before its file, and only the agent's program's
+//! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+//! The host's layers are read as they stand at the start, their own
+//! settings checked then, every other layer as the launch read it. An
+//! agent's environment is its account's alone, each value's `~` and
+//! variables read against the host user's login environment. How long it
+//! is kept open for an answer, `keep_open`, is taken whole as the model
+//! is, flume's own hour, written `1h`, in the default layer, and how long
+//! a conversation whose kind hibernates it may idle before it is
+//! hibernated, `hibernate_after`, likewise, its own hour beside it. Its
+//! mode, where a layer gives one, is mapped by its agent profile to its
+//! program's setting, or the stage refused naming the mode, the program,
+//! the stage and the layer
+//! (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly);
+//! its effort, where a layer gives one, taken whole as the model is, is
+//! asked of its profile, or the stage refused naming the effort, the
+//! program, the stage and the layer, and nothing is asked where no layer
+//! gives one; and its own settings are taken by its profile, or the stage
+//! refused naming each key with its layer and its file.
 
 use crate::own::{fold, Table};
 use crate::{Engine, HIBERNATE_AFTER, KEEP_OPEN};
@@ -39,21 +41,21 @@ use std::sync::Arc;
 
 /// One of the eight layers of a stage's settings: its tables, most
 /// specific first, a stage's own, then the table for every stage, then,
-/// in a repository's two layers, the table for every kind (32).
+/// in a repository's two layers, the table for every kind.
 type Tables = (Layer, Vec<Settings>);
 
 /// A stage's settings with each value as its layer wrote it, and the
 /// layer of each, by `program`, `model`, `effort`, `mode`,
 /// `instructions`, `keep_open`, `hibernate_after` or
-/// `programs.<program>.settings.<key>`, an own setting's with its file
-/// (32, 56, 195, 197, 198, 212); the agent's
-/// program's own settings; and the layers they were folded from.
+/// `programs.<program>.settings.<key>`, an own setting's with its file;
+/// the agent's program's own settings; and the layers they were folded
+/// from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Resolved {
     pub settings: Settings,
     pub from: BTreeMap<String, Given>,
     /// The agent's program's own settings, none where no layer gives its
-    /// program an entry (195).
+    /// program an entry.
     pub own: Option<Own>,
     layers: Vec<Tables>,
 }
@@ -61,7 +63,7 @@ pub(crate) struct Resolved {
 /// A program's own settings as the layers resolved them: each key whole,
 /// its value as written, with its layer and its file where it came from
 /// one, and each file a layer named for the program, most specific first
-/// (195).
+/// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Own {
     pub keys: BTreeMap<String, Value>,
@@ -79,7 +81,7 @@ impl Resolved {
 
     /// `program`'s own settings as the layers give them, by its name, key
     /// by key from the most general table to the most specific; none
-    /// where no table gives it an entry (32, 195; design 4).
+    /// where no table gives it an entry.
     pub(crate) fn own_for(&self, program: &str) -> Option<Own> {
         let program = program_name(program);
         let mut own: Option<Own> = None;
@@ -119,7 +121,7 @@ impl Resolved {
 
 /// A stage's agent at its start: its settings as written with their
 /// layers, the agent profile that runs its program, and the value that
-/// profile passes for its mode, none where no layer gives one (162, 169).
+/// profile passes for its mode, none where no layer gives one.
 pub(crate) struct Resolution {
     pub resolved: Resolved,
     pub agent: Arc<dyn Agent>,
@@ -128,7 +130,7 @@ pub(crate) struct Resolution {
 
 impl Resolution {
     /// The agent's program's own settings as the layers resolved them,
-    /// which its profile takes; none where they give none (195, 196).
+    /// which its profile takes; none where they give none.
     pub(crate) fn own_keys(&self) -> BTreeMap<String, Value> {
         self.resolved
             .own
@@ -141,7 +143,7 @@ impl Resolution {
 /// Why `agent` refuses `stage`'s own settings for `program` as `own`
 /// resolved them, each key named with its layer and its file where it
 /// came from one, in the profile's words; none where it takes them or
-/// they are empty (195, 196; design 13).
+/// they are empty.
 pub(crate) fn own_refused(
     agent: &dyn Agent,
     stage: &str,
@@ -172,7 +174,7 @@ pub(crate) fn own_refused(
 
 /// The program's name, the last component of the program its settings
 /// name, by which its agent profile is bound and its entry of a mode's
-/// table of programs taken (105, 169).
+/// table of programs taken.
 pub(crate) fn program_name(program: &str) -> &str {
     std::path::Path::new(program)
         .file_name()
@@ -180,7 +182,7 @@ pub(crate) fn program_name(program: &str) -> &str {
         .unwrap_or(program)
 }
 
-/// A deliverable as a refusal names it (24).
+/// A deliverable as a refusal names it.
 fn deliverable_words(deliverable: &Deliverable) -> String {
     match deliverable {
         Deliverable::Commits => "commits".into(),
@@ -198,7 +200,8 @@ fn deliverable_words(deliverable: &Deliverable) -> String {
 /// cannot run in it, naming the mode as written, the program, the stage
 /// and the layer: a table of programs naming no entry for its program,
 /// which no later layer's mode stands in for, `plan` on a stage that is
-/// no conversation, or a mode its profile refuses (4, 32, 109, 169).
+/// no conversation, or a mode its profile refuses
+/// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 fn mode_for(
     resolved: &Resolved,
     agent: &dyn Agent,
@@ -240,7 +243,8 @@ fn mode_for(
 /// Whether `agent` takes `stage`'s effort as `resolved` gives it, asked
 /// only where a layer gives one; or why the stage cannot run at it,
 /// naming the effort as written, the program, the stage and the layer,
-/// with the profile's words (4, 32, 197).
+/// with the profile's words
+/// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
 fn effort_taken(resolved: &Resolved, agent: &dyn Agent, stage: &str) -> Result<(), String> {
     let Some(effort) = &resolved.settings.effort else {
         return Ok(());
@@ -255,7 +259,7 @@ fn effort_taken(resolved: &Resolved, agent: &dyn Agent, stage: &str) -> Result<(
 }
 
 /// Settings with `beside` and `session` taken away, for a layer that does
-/// not say where in the terminal an agent runs (107, 32).
+/// not say where in the terminal an agent runs.
 fn placeless(mut settings: Settings) -> Settings {
     settings.beside = None;
     sessionless(settings)
@@ -263,21 +267,20 @@ fn placeless(mut settings: Settings) -> Settings {
 
 /// Settings with `session` taken away, for every layer but the launch's:
 /// a kind names nothing a host owns, and a host's agents table names no
-/// session (32, 107, 158).
+/// session (a-kind-names-nothing-a-host-owns).
 fn sessionless(mut settings: Settings) -> Settings {
     settings.session = None;
     settings
 }
 
 /// The words for an account's `env.<name>` naming `$<variable>`, which
-/// the host user's login environment lacks, naming no value (29, 144).
+/// the host user's login environment lacks, naming no value.
 fn lacks(name: &str, variable: &str) -> String {
     format!("env.{name} names ${variable}, which the host user's login environment lacks")
 }
 
 /// `value` with a leading `~` read as the home and each `$VAR` or
-/// `${VAR}` as `login` gives it, or the first variable `login` lacks
-/// (29, C.7).
+/// `${VAR}` as `login` gives it, or the first variable `login` lacks.
 pub(crate) fn expand(
     value: &str,
     login: impl Fn(&str) -> Option<String>,
@@ -319,9 +322,9 @@ pub(crate) fn expand(
 
 impl Engine {
     /// The eight layers of `stage`'s settings in `place`, most specific
-    /// first, each its tables most specific first (design 3). The host's
+    /// first, each its tables most specific first. The host's
     /// configuration is read here, at each start, and nowhere else, its
-    /// own settings checked as they stand, or the refusal (32, 195, C.7).
+    /// own settings checked as they stand, or the refusal.
     fn layers(&self, place: &PlaceRecord, stage: &Stage) -> Result<Vec<Tables>, String> {
         let host = self.host.settings(
             &place.repository_name(),
@@ -395,7 +398,7 @@ impl Engine {
     /// `stage`'s settings in `place` as each layer wrote them, folded
     /// from the most general layer to the most specific, keeping the
     /// layer of every setting and every variable, and its program's own
-    /// settings key by key (32, 195).
+    /// settings key by key.
     pub(crate) fn resolve(&self, place: &PlaceRecord, stage: &Stage) -> Result<Resolved, String> {
         let mut resolved = Resolved {
             layers: self.layers(place, stage)?,
@@ -458,7 +461,7 @@ impl Engine {
     }
 
     /// The agent profile `resolved`'s program names, or why there is
-    /// none, naming the program, the stage and its layer (4, 32).
+    /// none, naming the program, the stage and its layer.
     pub(crate) fn agent_for(
         &self,
         resolved: &Resolved,
@@ -477,7 +480,8 @@ impl Engine {
 
     /// `account`'s environment with each value's `~` and variables read
     /// against the host user's login environment, or the variable it
-    /// lacks, naming it and the account (27, 29, 144).
+    /// lacks, naming it and the account
+    /// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     pub(crate) fn account_env(
         &self,
         account: &Account,
@@ -500,15 +504,16 @@ impl Engine {
             .collect()
     }
 
-    /// `account`'s configuration home and why it cannot be read: the value
-    /// of the variable its program's profile names in its environment,
-    /// its `~` and variables read against the host user's login
-    /// environment as [`Engine::account_env`] reads it at a start; none
-    /// where no profile runs its program, the profile names no variable or
-    /// the environment gives none or an empty one; and none with words
-    /// naming the variable and the one the login environment lacks, never
-    /// the value, where it lacks one. The account's other variables are
-    /// left unread (29, 56, 144, C.4; core.30).
+    /// `account`'s configuration home and why it cannot be read: the
+    /// value of the variable its program's profile names in its
+    /// environment, its `~` and variables read against the host user's
+    /// login environment as [`Engine::account_env`] reads it at a start;
+    /// none where no profile runs its program, the profile names no
+    /// variable or the environment gives none or an empty one; and none
+    /// with words naming the variable and the one the login environment
+    /// lacks, never the value, where it lacks one. The account's other
+    /// variables are left unread
+    /// (status-names-each-accounts-configuration-home).
     pub(crate) fn account_home(&self, account: &Account) -> (Option<String>, Option<String>) {
         let Some(variable) = self
             .agent(&account.program)
@@ -529,8 +534,7 @@ impl Engine {
     /// The stage's agent at a start: its settings resolved, the agent
     /// profile that runs its program, the value it passes for its mode,
     /// its effort, which the profile takes, and its program's own
-    /// settings, which the profile takes; or why the stage is refused (27,
-    /// 32, 169, 195, 197).
+    /// settings, which the profile takes; or why the stage is refused.
     pub(crate) fn resolution(
         &self,
         place: &PlaceRecord,
@@ -557,7 +561,7 @@ impl Engine {
 /// flume's own table of the default layer: its one hour kept open for an
 /// answer and its one hour a conversation may idle before it hibernates,
 /// each written as a layer writes it, `1h`, so status gives them as it
-/// gives every setting (32, 56, 198, 212).
+/// gives every setting.
 fn flumes_own_times() -> Settings {
     Settings {
         keep_open: Some(format!("{}h", KEEP_OPEN / (60 * 60))),
@@ -567,8 +571,7 @@ fn flumes_own_times() -> Settings {
 }
 
 /// Refuses settings for a stage the kind does not hold, naming the stage
-/// and the layer that gave them; the host's are ignored, never refused
-/// (4, 32, C.2).
+/// and the layer that gave them; the host's are ignored, never refused.
 pub(crate) fn no_stage_lacking(
     kind: &Kind,
     launched: &BTreeMap<String, Settings>,

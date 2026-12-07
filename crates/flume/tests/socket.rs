@@ -1,11 +1,10 @@
-//! flume host's socket to the cloud of each account the host is attached
-//! to (host-socket spec): the capacity it carries, read from the core over
-//! the fakes as status reads it, and its frames, each held to its version
-//! of the socket's schema; the account's drives that the cloud sends, kept
-//! in its `host.toml`, and the repositories it sends each drive
-//! (drive-repositories spec); and the socket itself, at a stand-in cloud on
-//! `127.0.0.1`, on a current-thread runtime with tokio's clock paused, each
-//! account's key in a store in memory
+//! flume host's socket to the cloud of each account the host is attached to:
+//! the capacity it carries, read from the core over the fakes as status reads
+//! it, and its frames, each held to its version of the socket's schema; the
+//! account's drives that the cloud sends, kept in its `host.toml`, and the
+//! repositories it sends each drive; and the socket itself, at a stand-in
+//! cloud on `127.0.0.1`, on a current-thread runtime with tokio's clock
+//! paused, each account's key in a store in memory
 //! (the-runtime-flavour-is-chosen-in-main-and-tests-pause-tokios-clock,
 //! a-gate-test-asserts-no-real-time-bound).
 
@@ -90,8 +89,7 @@ fn a_host_and_its_streams() -> World {
 /// The capacity holds the host's agents running, its bound and its room,
 /// and each stream's name, priority, agents running, bound and room, the
 /// numbers and the order of streams that status gives at the same reading
-/// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it;
-/// the spec's scenario "A host and its streams").
+/// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 #[test]
 fn the_capacity_is_the_hosts_as_status_gives_it() {
     let world = a_host_and_its_streams();
@@ -235,8 +233,7 @@ fn stream(name: &str, priority: i64) -> StreamCapacity {
 /// in 65 characters, it holds the first 16 of status's order whose names
 /// are of 64 characters or fewer, names each stream it left out and why,
 /// and its frame passes version 1's schema
-/// (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema; the spec's
-/// scenario "Seventeen streams and a long name").
+/// (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema).
 #[test]
 fn a_capacity_holds_only_what_version_one_carries() {
     let long = "l".repeat(65);
@@ -883,8 +880,7 @@ fn read_once(capacity: HostCapacity) -> (Capacities, watch::Receiver<Option<sock
 /// weir's attachment crate gives for a connect, under the account's key,
 /// with a fresh nonce at each open
 /// (a-hosts-statement-for-each-call-and-the-sockets-upgrade-comes-from-weir-attach,
-/// every-connection-of-a-host-dials-out; the spec's scenario "The upgrade
-/// a stand-in cloud takes").
+/// every-connection-of-a-host-dials-out).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_socket_opens_as_a_hosts_signed_upgrade() {
     let cloud = StandIn::start().await;
@@ -956,8 +952,7 @@ fn starts_with_its_time(line: &str) -> bool {
 /// Each open stops at the family's limit: an open whose upgrade the cloud
 /// never answers fails 30 seconds after it began, and a later open is
 /// tried (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit,
-/// weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote; the spec's
-/// scenario "A cloud that never answers the upgrade").
+/// weir-bounded-holds-the-familys-limit-for-a-call-to-a-remote).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_open_stops_at_the_familys_limit() {
     let cloud = StandIn::start().await;
@@ -987,8 +982,7 @@ async fn an_open_stops_at_the_familys_limit() {
 /// Each connection's first frame is the capacity the channel holds, a
 /// text frame of `{id, name, args}` alone whose args pass version 1's
 /// schema, and each change of the channel goes again
-/// (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema; the spec's
-/// scenarios "A frame read by its schema" and "A first connection").
+/// (flume-hosts-socket-is-a-hosts-call-with-a-pinned-schema).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_capacity_goes_first_in_a_frame_of_version_one() {
     let cloud = StandIn::start().await;
@@ -1017,10 +1011,8 @@ async fn the_capacity_goes_first_in_a_frame_of_version_one() {
 
 /// A reading that differs from the one before goes once under a new id; a
 /// reading equal to it sends nothing; a capacity that returns to an earlier
-/// one goes under an id of its own
-/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
-/// the spec's scenarios "An agent starts", "A settle that changes nothing"
-/// and "A capacity that returns to an earlier one").
+/// one goes under an id of its own.
+/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once)
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_capacity_goes_again_once_on_each_change() {
     let cloud = StandIn::start().await;
@@ -1067,8 +1059,7 @@ async fn the_capacity_goes_again_once_on_each_change() {
 /// After a reconnect the whole capacity goes again: the same capacity under
 /// the same id where nothing changed, and the newer one under its own id
 /// where it did, with no frame of the earlier one
-/// (sockets-hibernate-and-heartbeats-auto-respond; the spec's scenarios
-/// "A reconnect with no change" and "A reconnect after a change").
+/// (sockets-hibernate-and-heartbeats-auto-respond).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn after_a_reconnect_the_whole_capacity_goes_again() {
     let cloud = StandIn::start().await;
@@ -1115,8 +1106,7 @@ async fn after_a_reconnect_the_whole_capacity_goes_again() {
 
 /// An idle socket sends a WebSocket ping every 30 seconds and no text
 /// frame of its own, and stays open
-/// (flume-host-keeps-its-socket-alive-with-websocket-pings; the spec's
-/// scenario "An idle socket").
+/// (flume-host-keeps-its-socket-alive-with-websocket-pings).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn pings_keep_the_socket_alive() {
     let cloud = StandIn::start().await;
@@ -1168,8 +1158,7 @@ async fn pass(span: Duration) {
 /// its socket dropped within 60 seconds of its last answer, and the socket
 /// is opened again, said in one line when it drops and one when it opens
 /// again (flume-host-keeps-its-socket-alive-with-websocket-pings,
-/// a-tool-says-one-line-when-the-cloud-goes-and-one-when-it-returns; the
-/// spec's scenario "A cloud that falls silent").
+/// a-tool-says-one-line-when-the-cloud-goes-and-one-when-it-returns).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_silent_cloud_drops_the_socket() {
     let cloud = StandIn::start().await;
@@ -1225,8 +1214,7 @@ fn step(at: usize) -> Duration {
 /// its step and a random part of less than its step, the steps 1, 2, 4,
 /// 8, 16 and then 30 seconds; and the steps begin again once a socket
 /// stayed open for 30 seconds
-/// (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff; the
-/// spec's scenario "An unreachable cloud").
+/// (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_unreachable_cloud_is_tried_again_on_a_bounded_backoff() {
     let nothing = TcpListener::bind("127.0.0.1:0").await.expect("a port");
@@ -1289,9 +1277,8 @@ async fn an_unreachable_cloud_is_tried_again_on_a_bounded_backoff() {
 /// A statement refused, a statement weir cannot give and a frame refused
 /// each stop the account's socket, in one line naming the account and why,
 /// and no other open of it is tried, while each other account's socket
-/// stays open (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
-/// the spec's scenarios "A statement refused", "A key not kept" and "A
-/// frame refused").
+/// stays open.
+/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once)
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_refusal_stops_the_accounts_socket() {
     let refusing = StandIn::start().await;
@@ -1356,9 +1343,8 @@ async fn a_refusal_stops_the_accounts_socket() {
 /// A close with `1000`, as when a newer connection of the host replaced
 /// this one, stops the account's socket in one line saying so, and no
 /// other open of it is tried, so two machines that share a key do not take
-/// the socket from each other in a loop
-/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
-/// the spec's scenario "A replaced socket").
+/// the socket from each other in a loop.
+/// (flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once)
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_replaced_socket_is_not_opened_again() {
     let cloud = StandIn::start().await;
@@ -1391,8 +1377,7 @@ async fn a_replaced_socket_is_not_opened_again() {
 
 /// Every failure but a refusal is tried again after the backoff's pause:
 /// an upgrade answered 503, and a close with `1011`
-/// (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff; the
-/// spec's scenario "A failure tried again").
+/// (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_failure_of_the_cloud_is_tried_again() {
     let cloud = StandIn::start().await;
@@ -1431,8 +1416,7 @@ async fn a_failure_of_the_cloud_is_tried_again() {
 /// each try between, each starting with its time, RFC 3339 in UTC to the
 /// second, then `flume host:`
 /// (a-tool-says-one-line-when-the-cloud-goes-and-one-when-it-returns,
-/// each-line-of-flume-host-about-the-cloud-starts-with-its-utc-time; the
-/// spec's scenario "Five failed tries and a return").
+/// each-line-of-flume-host-about-the-cloud-starts-with-its-utc-time).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn one_line_when_the_cloud_goes_and_one_when_it_returns() {
     let cloud = StandIn::start().await;
@@ -1469,8 +1453,7 @@ async fn one_line_when_the_cloud_goes_and_one_when_it_returns() {
 
 /// A socket whose stop token is cancelled sends a close with `1001` and
 /// ends, waiting no longer than the family's limit for the cloud's close
-/// (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit; the
-/// spec's scenario "flume host stops").
+/// (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_stopping_flume_host_closes_each_socket() {
     let cloud = StandIn::start().await;
@@ -1548,8 +1531,7 @@ fn settle(changed: &watch::Sender<u64>) {
 /// Each account the host is attached to holds a socket of its own, signed
 /// by its own account's key, and each carries the same capacity
 /// (each-account-takes-its-work-from-the-control-plane-it-names,
-/// hosts-are-registered-per-account-and-a-drive-is-served-by-any-host-of-its-stream;
-/// the spec's scenario "Two accounts").
+/// hosts-are-registered-per-account-and-a-drive-is-served-by-any-host-of-its-stream).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn each_account_holds_a_socket_of_its_own() {
     let world = Arc::new(a_host_and_its_streams());
@@ -1585,8 +1567,7 @@ async fn each_account_holds_a_socket_of_its_own() {
 
 /// With no accounts folder, or no `host.toml` in it, no socket is held,
 /// no connection is made and no key is read, through settles over a
-/// minute (no-open-source-tool-needs-the-cloud; the spec's scenario "No
-/// attachment").
+/// minute (no-open-source-tool-needs-the-cloud).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_host_with_no_host_toml_opens_no_socket() {
     let world = Arc::new(a_host_and_its_streams());
@@ -1616,8 +1597,7 @@ async fn a_host_with_no_host_toml_opens_no_socket() {
 
 /// A `host.toml` written while flume host runs has its socket by the next
 /// settle, and a file that goes stops its socket, which closes
-/// (a-host-has-no-runner; the spec's scenario "An attach while flume host
-/// runs").
+/// (a-host-has-no-runner).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn an_attach_while_flume_host_runs_opens_its_socket() {
     let world = Arc::new(a_host_and_its_streams());
@@ -1647,9 +1627,8 @@ async fn an_attach_while_flume_host_runs_opens_its_socket() {
     host.stop().await;
 }
 
-/// A socket a refusal stopped is opened again once its `host.toml` is
-/// written again, by the next settle, and not before, whatever the
-/// settles (the spec's scenario "The host.toml written again").
+/// A socket a refusal stopped is opened again once its `host.toml` is written
+/// again, by the next settle, and not before, whatever the settles.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_written_host_toml_opens_a_stopped_socket_again() {
     let world = Arc::new(a_host_and_its_streams());
@@ -1691,9 +1670,7 @@ async fn a_written_host_toml_opens_a_stopped_socket_again() {
 /// close with `1008` or with `1000` after it stops the account's socket,
 /// and through settles over 10 minutes no other open of it is tried
 /// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
-/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
-/// the spec's scenarios "A frame refused" and "A replaced socket", after a
-/// `v2.Drives` that changes the file).
+/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn flume_hosts_own_write_of_host_toml_opens_no_refused_socket_again() {
     let world = Arc::new(a_host_and_its_streams());
@@ -1756,8 +1733,7 @@ async fn flume_hosts_own_write_of_host_toml_opens_no_refused_socket_again() {
 /// its cores at each move of `changed`: an agent's start, with `changed`
 /// moved as a settle moves it, reaches the cloud as one more capacity
 /// (residents-learn-of-change-from-events-and-poll-once-a-minute-as-a-backstop,
-/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
-/// the spec's scenario "An agent starts").
+/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_resident_reads_the_capacity_at_each_change() {
     let world = Arc::new(a_host_and_its_streams());
@@ -1896,9 +1872,7 @@ impl ScratchHost {
 /// written with every other key as it was and no other file written; drives
 /// alike write nothing
 /// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
-/// flume-host-attach-writes-only-host-toml; the spec's scenarios "A drive
-/// made on the page", "A drive renamed, and a drive removed" and "Drives
-/// alike").
+/// flume-host-attach-writes-only-host-toml).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_accounts_drives_are_kept_in_its_host_toml() {
     let cloud = StandIn::start().await;
@@ -1999,8 +1973,7 @@ async fn the_accounts_drives_are_kept_in_its_host_toml() {
 /// A `host.toml` that does not begin with the attach's line is a person's:
 /// at each `v2.Drives` it stays as the person wrote it, and one line for
 /// the connection names the file and says that a person wrote it, starting
-/// with its time (flume-host-attach-writes-only-host-toml; the spec's
-/// scenario "A file a person wrote").
+/// with its time (flume-host-attach-writes-only-host-toml).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_host_toml_a_person_wrote_stays_as_written() {
     let cloud = StandIn::start().await;
@@ -2046,8 +2019,7 @@ async fn a_host_toml_a_person_wrote_stays_as_written() {
 /// refuses, is left unread in one line naming the account and the check,
 /// and no more of the frame than its message's name; the socket stays open,
 /// and a `v2.Drives` after them is read
-/// (each-stores-schema-is-closed-json-schema-one-folder-per-version; the
-/// spec's scenario "Frames left unread, then one read").
+/// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_frame_flume_host_does_not_take_is_left_unread() {
     let cloud = StandIn::start().await;
@@ -2191,10 +2163,7 @@ fn report(drive: &str, names: &[&str]) -> (String, Vec<String>) {
 /// order, after the capacity: the repositories given, each once, or none,
 /// each frame under an id of its own and passing version 2's schema; and a
 /// host that was never given repositories sends none
-/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive;
-/// the spec's scenarios "Two drives, one given", "A name given twice goes
-/// once", "No repositories ever given" and "A frame of version 2 read by
-/// its schema").
+/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn each_connection_sends_the_repositories_of_its_host_toml() {
     // Two drives, one given.
@@ -2264,8 +2233,7 @@ async fn each_connection_sends_the_repositories_of_its_host_toml() {
 /// A cloud that sends no `v2.Drives` reads no frame of version 2, though
 /// repositories were given for a drive the account's `host.toml` names and
 /// given again while the socket is open: it reads `v1.Capacity` alone
-/// (each-tool-offers-only-schema-versions-the-cloud-speaks; the spec's
-/// scenario "A cloud of version 1").
+/// (each-tool-offers-only-schema-versions-the-cloud-speaks).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_cloud_of_version_one_reads_no_frame_of_version_two() {
     let cloud = StandIn::start().await;
@@ -2317,9 +2285,7 @@ async fn reported_after(
 /// drive, sends one `v2.Repositories` for each drive whose repositories
 /// differ from those last sent on it, and none for any other; the same ask
 /// again sends nothing
-/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive;
-/// the spec's scenarios "A repository added", "A drive made on the page",
-/// "A drive the client no longer gives" and "The same ask again").
+/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_repositories_go_again_at_each_change() {
     let cloud = StandIn::start().await;
@@ -2381,8 +2347,7 @@ async fn the_repositories_go_again_at_each_change() {
 /// A drive's repositories go only on the socket of the account whose
 /// `host.toml` names the drive, and a drive that no `host.toml` names gets
 /// none, over `carry` as flume host's resident runs it
-/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive;
-/// the spec's scenario "Two accounts and a drive no file names").
+/// (a-connected-host-registers-the-repositories-its-configuration-gives-each-drive).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_drives_repositories_go_only_to_its_account() {
     let world = Arc::new(a_host_and_its_streams());
@@ -2430,8 +2395,7 @@ async fn a_drives_repositories_go_only_to_its_account() {
 /// The repositories a client gave before flume host stopped go on the
 /// first connection after it starts again, from the holder its resident
 /// makes over its state folder at its start
-/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages; the
-/// spec's scenario "A restart").
+/// (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_repositories_given_before_a_restart_go_on_the_first_connection() {
     let world = Arc::new(a_host_and_its_streams());

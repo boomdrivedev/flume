@@ -1,13 +1,16 @@
-//! A kind runs through on its own (40, 47, 111, 112, 130, 131): each
-//! delivery starts the next stage and the last submits, with no caller's
-//! word; a failed or conflicting submission starts the kind's fix round
-//! with the merge queue's words, and found work from the kind's last stage
+//! A kind runs through on its own: each delivery starts the next stage
+//! and the last submits, with no caller's word
+//! (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
+//! A failed or conflicting submission starts the kind's fix round with
+//! the merge queue's words, and found work from the kind's last stage
 //! starts it with the agent's words only where the fix round is a stage
 //! before the one that found, every going-back counted together toward
-//! the kind's bound; found work from any other stage, and from a last
-//! stage that is its kind's own fix round, is taken as needing an answer,
-//! no stage before it being able to do that work again, and waits on a
-//! retry of that stage, which counts no going-back (41, 42, 48, 49).
+//! the kind's bound
+//! (flume-runs-a-stage-again-on-its-own-only-for-a-failed-submission-or-a-found).
+//! Found work from any other stage, and from a last stage that is its
+//! kind's own fix round, is taken as needing an answer, no stage before
+//! it being able to do that work again, and waits on a retry of that
+//! stage, which counts no going-back.
 
 use super::agent_modes::mode_from;
 use super::settling::{
@@ -236,7 +239,8 @@ fn s119_a_bare_change_runs_change_5_through(_: &()) -> Outcome {
 /// A bare change run through in `world` as change@`version`, its code
 /// stage one start of one agent for a change of four task groups, each
 /// stage's agent given `mode` as status gives where it came from, and the
-/// place submitted once verify archives the change (22, 154, 162, S119).
+/// place submitted once verify archives the change
+/// (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify).
 fn one_agent_codes_the_change(world: &World, version: u32, mode: Option<Given>) -> Outcome {
     let id = construct_begun(world, "plan")?;
     let status = world.status(&id)?;
@@ -444,8 +448,7 @@ fn an_outcome_is_confirmed_once_acted_on(_: &()) -> Outcome {
         "outcomes left for the next settle"
     );
 
-    // The next settle asks no inbox, flume holding the outcome (111,
-    // 133; record 0012).
+    // The next settle asks no inbox, flume holding the outcome.
     world.queue.log.clear();
     world.settle(&id);
     ensure_eq!(world.queue.log.count("inbox"), 0, "inboxes");
@@ -503,7 +506,7 @@ fn an_outcome_is_confirmed_once_acted_on(_: &()) -> Outcome {
     // Acted on at the next settle, whose confirm the merge queue cannot
     // take: left pending while flume holds it and code runs, and given
     // again as flume submits the place anew, it sends nothing back again
-    // and is confirmed (111, 133; record 0012).
+    // and is confirmed (flume-confirms-an-outcome-only-once-it-acted-on-it).
     world.queue.refuse_confirms(Some("down"));
     world.settle(&id);
     ensure_eq!(gone_back(&world), Some((3, 2)), "acted on");
@@ -1374,7 +1377,7 @@ fn a_fixs_code_finds_work(_: &()) -> Outcome {
 
 /// The findings and the answer to them a fix's code is handed or a fresh
 /// start's prompt carries, and the caller's retry of code with that
-/// answer, taken (42, 49).
+/// answer, taken.
 const FIX_FINDINGS: &str = "The landing is read from another host's queue, outside this place.";
 const FIX_ANSWER: &str = "Read it from this host's queue alone; the other host's is not ours.";
 

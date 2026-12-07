@@ -1,14 +1,15 @@
-//! flume's list (200; core.52): a line for each place on the host under
-//! its repository, a place that landed or was dropped only where every
-//! place is asked, a tidied one whose document stays among them then, and
-//! a line for each stream the host declares. A place's line is read
-//! from its held state and its live agent's asking mark alone, in the
-//! words its own line gives it (56, 139; core.14); a stream's from the
-//! host's configuration and its terminal's runs, asked once for every
-//! session the stream gives (107, 186, 190, 199, 201). No worktree, head, deliverable, change or submission is
-//! read, no terminal asked of a place's agent and no repository's binding
-//! resolved; it takes no lock, writes nothing, settles nothing and
-//! refuses nothing (57; core.13, core.16, core.17).
+//! flume's list: a line for each place on the host under its repository,
+//! and a line for each stream that the host declares. A place that landed
+//! or was dropped gets a line only when every place is asked, and then so
+//! does a tidied one whose document stays. A place's line is read from
+//! its held state and its live agent's asking mark alone, in the words
+//! that its own line gives it. A stream's line is read from the host's
+//! configuration and its terminal's runs, asked once for every session
+//! the stream gives. No worktree, head, deliverable, change or submission
+//! is read, no terminal is asked of a place's agent, and no repository's
+//! binding is resolved. The list takes no lock, writes nothing, settles
+//! nothing and refuses nothing
+//! (flumes-list-answers-at-once-from-the-held-state).
 
 use crate::base::{base_place, submission_open};
 use crate::held::waiting_now;
@@ -23,10 +24,9 @@ use std::collections::BTreeSet;
 impl Engine {
     /// Each place's line, by repository, then by `<kind>--<name>`, then
     /// in the order the store gives their documents, a place that landed
-    /// or was dropped left out unless `every` place is asked (63, 200);
-    /// and every declared stream's line, `default` among them, by
-    /// priority and then by name, as status gives the streams (70, 143,
-    /// 200).
+    /// or was dropped left out unless `every` place is asked; and every
+    /// declared stream's line, `default` among them, by priority and then
+    /// by name, as status gives the streams.
     pub fn list(&self, every: bool) -> Answer {
         let mut places: Vec<Listed> = self
             .store
@@ -50,7 +50,7 @@ impl Engine {
     }
 
     /// The place's line from its held state and its live agent's asking
-    /// mark (90): the stage a live place's line names with no group, its
+    /// mark: the stage a live place's line names with no group, its
     /// state in its line's words, whom it waits on and what keeps it.
     fn listed(&self, held: &HeldState) -> Listed {
         let place = &held.place;
@@ -69,7 +69,7 @@ impl Engine {
         let name = place.short();
         // A base place waiting on the places on its branch says so in its
         // state's words, `<n> on its branch · open`, which its line ends
-        // with (200, 203).
+        // with.
         let line = joined(&[
             Some(name.as_str()),
             stage.as_deref(),
@@ -94,7 +94,7 @@ impl Engine {
 
     /// The place's state in its line's words and whom it waits on, as the
     /// list gives them, read from its held state and its live agent's
-    /// asking mark (90, 200; core.14).
+    /// asking mark.
     pub(crate) fn state_of_place(&self, held: &HeldState) -> (String, Option<WaitsOn>) {
         let at = (held.phase == Phase::Live)
             .then(|| stage_at(held))
@@ -108,8 +108,7 @@ impl Engine {
     /// The stream's line: its session as an open resolves it, and each
     /// other session it names for a kind or a stage, by name, its
     /// terminal's runs of them all asked once, or no terminal asked where
-    /// its multiplexer names no profile the resolver carries (107, 186,
-    /// 190, 199, 201).
+    /// its multiplexer names no profile the resolver carries.
     fn stream_listed(&self, name: &str, declared: &Stream) -> StreamListed {
         let room = StreamRoom::of(name, declared.clone());
         let session = room.own_session(name);
@@ -170,8 +169,7 @@ impl Engine {
 }
 
 /// The places by repository, then by `<kind>--<name>`, a place's
-/// documents in the order the store gave them, since the sort is stable
-/// (62, 200).
+/// documents in the order the store gave them, since the sort is stable.
 fn order(places: &mut [Listed]) {
     places.sort_by(|a, b| {
         a.repository
@@ -182,8 +180,7 @@ fn order(places: &mut [Listed]) {
 
 /// Whether the place landed or was dropped, kept, being tidied or tidied
 /// alike: it has nothing left to open, and the list gives it only where
-/// every place is asked. A place its caller declared done is not one
-/// (63, 200).
+/// every place is asked. A place its caller declared done is not one.
 fn landed_or_dropped(phase: &Phase) -> bool {
     match phase {
         Phase::Over { over, .. } | Phase::Gone { over, .. } | Phase::Tidied { over, .. } => {
@@ -196,14 +193,14 @@ fn landed_or_dropped(phase: &Phase) -> bool {
 /// Whom a live place waits on, from its held state alone and, for a
 /// base place, `on_branch`, the count of the live places on its branch:
 /// the places on its branch while any is live and its submission is not
-/// open (203); its caller where it waits on its caller's move, stalled or
-/// not (130); the host where a stage waits for room and nothing waits on
-/// its caller (70), or its session where that stage waits while a process
-/// runs the conversation its start would carry, as the last settle read
-/// it, asking no agent program (49, 207); the merge queue where it is
-/// `submitted` (111), or it is a base place whose take is open (212); and
-/// nobody for an agent's own question in its pane (90). Status gives the
-/// same (core.14).
+/// open; its caller where it waits on its caller's move, stalled or not;
+/// the host where a stage waits for room and nothing waits on its
+/// caller, or its session where that stage waits while a process runs the
+/// conversation its start would carry, as the last settle read it, asking
+/// no agent program; the merge queue where it is `submitted`, or it is a
+/// base place whose take is open; and nobody for an agent's own question
+/// in its pane. Status gives the same
+/// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) -> Option<WaitsOn> {
     if held.phase != Phase::Live {
         None
@@ -232,7 +229,7 @@ pub(crate) fn waits_on(held: &HeldState, state: &str, on_branch: Option<usize>) 
 /// removed with its branch and document still to go, and `tidied` for a
 /// document kept for its ends; nothing for a place whose tidy has not run
 /// or whose work is not over. The teardown's words and what the holds
-/// name are status's (62, 64 to 66, 68).
+/// name are status's.
 fn kept_words(phase: &Phase) -> Option<String> {
     let words = match phase {
         Phase::Over {
@@ -245,7 +242,7 @@ fn kept_words(phase: &Phase) -> Option<String> {
                     (true, true) => "kept holding work and a lock",
                     (false, true) => "kept holding a lock",
                     // A tidy keeps a place by its holds only where it holds
-                    // something (64), so holding no lock it holds work.
+                    // something, so holding no lock it holds work.
                     (_, false) => "kept holding work",
                 }
             }
@@ -276,8 +273,7 @@ fn joined(parts: &[Option<&str>]) -> String {
 /// `its terminal's own session`, then `session <name> · <runs>` for each
 /// other session the stream names; `<stream> · no session` where the
 /// terminal holds no part; and, where no terminal was asked, the
-/// sessions and then `no profile for <multiplexer>` (107, 186, 190, 199,
-/// 201).
+/// sessions and then `no profile for <multiplexer>`.
 fn stream_line(
     stream: &str,
     session: &SessionHeld,

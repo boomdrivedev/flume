@@ -1,8 +1,9 @@
-//! Tidying (16, 62 to 68, 137, 138): a place whose work is over removed
-//! through its repository's teardown, or kept naming what it holds; a
-//! branch kept while it holds work its base lacks; what the terminal
-//! made for a place closed with it, and for its base once nothing live
-//! is in it, never what a person put there.
+//! Tidying: a place whose work is over removed through its repository's
+//! teardown, or kept naming what it holds
+//! (flume-removes-a-place-through-its-repositorys-teardown); a branch kept
+//! while it holds work its base lacks; what the terminal made for a place
+//! closed with it, and for its base once nothing live is in it, never
+//! what a person put there.
 
 use super::carried_conversations::{by_hand, talk, talking};
 use super::world::*;
@@ -97,10 +98,10 @@ fn kept_documents(world: &World) -> Vec<HeldState> {
         .collect()
 }
 
-/// The settling spec's "A kept document let go": a fix landed and was
-/// tidied, its document kept for its recipient's pending end, and the
-/// recipient then confirms that end; the watch's next settle removes the
-/// kept document (62, 225).
+/// A kept document let go: a fix landed and was tidied, its document kept
+/// for its recipient's pending end, and the recipient then confirms that
+/// end; the watch's next settle removes the kept document
+/// (flume-keeps-only-the-live-state-of-its-places).
 fn a_kept_document_let_go(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -363,7 +364,8 @@ fn a_place_read_gone(_: &()) -> Outcome {
     // A place whose worktree its repository no longer holds may still
     // leave something at its location: its remove clears it, and a
     // refused remove keeps the place, which the next settle tidies again
-    // with no caller's word (62, 76; record 0057 and its amendment).
+    // with no caller's word
+    // (no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name).
     let world = World::new();
     let id = world.begun("notes", Some(Deliverable::Commits), "one")?;
     world.place.vanish(&id.0);

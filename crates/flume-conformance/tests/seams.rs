@@ -1,5 +1,5 @@
 //! Each of the nine seams' scenarios, and git's history's, run against
-//! its fake (One interface per seam).
+//! its fake (a-fake-is-proved-by-its-seams-suite-alone).
 
 use flume_conformance::fake_harness::*;
 use flume_conformance::scenario::pass_all;
@@ -60,10 +60,10 @@ fn the_fake_window_passes_the_window_scenarios() {
     pass_all("window", &window::scenarios(), FakeWindowHarness::default);
 }
 
-/// The seam-contracts spec's show over the fake: two shows of a command
-/// under `Work Agents`, each opening a window and logged with the command
-/// and the title, then the printed line and the refusal as scripted
-/// (188, 189).
+/// The window seam's show over the fake: two shows of a command under
+/// `Work Agents`, each opening a window and logged with the command and
+/// the title, then the printed line and the refusal as scripted
+/// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
 #[test]
 fn show_over_the_fake() {
     use flume_seams::{ViewCommand, Window, WindowShown};
@@ -117,10 +117,9 @@ fn the_fake_merge_queue_passes_the_base_place_scenarios() {
 
 #[test]
 fn the_fake_merge_queue_holds_a_landing_the_forge_refused() {
-    // seam-fakes "Held, pushed again, dropped and replaced": a held
-    // landing stays held through a round, lands pushed again, waits once
-    // dropped, and is withdrawn by a later submit of its branch (106, 112,
-    // 124).
+    // A held landing stays held through a round, lands pushed again,
+    // waits once dropped, and is withdrawn by a later submit of its branch
+    // (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
     use flume_fakes::{Plan, HELD_WITHOUT_WORDS};
     use flume_seams::{
         MergeQueue, Owed, PlaceRef, SubmissionOutcome, SubmissionState, SubmitHead, Submitted,
@@ -282,9 +281,9 @@ fn an_open_agent(harness: &FakeTerminalHarness) -> flume_seams::Identity {
     agent
 }
 
-/// The seam-fakes scenario "A relay of the fake": an open agent's screen
-/// read, the text `hi` typed onto it and shown, `enter` submitting it,
-/// and every relay call logged without `hi` (106, 222).
+/// The fake terminal's relay: an open agent's screen read, the text `hi`
+/// typed onto it and shown, `enter` submitting it, and every relay call
+/// logged without `hi` (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 #[test]
 fn the_fake_terminals_relay_echoes_what_is_typed() {
     use flume_seams::{Key, KeyName, RelayScreen, Terminal, Typed};
@@ -363,10 +362,10 @@ fn the_fake_terminals_relay_echoes_what_is_typed() {
     );
 }
 
-/// The seam-fakes scenario "Scripted refusals": a relay refused as
-/// scripted, then answered, its reads giving the unread and the screens
-/// scripted in turn, and its first input refused as scripted and its
-/// second typed (106, 222).
+/// The fake terminal's scripted refusals: a relay refused as scripted,
+/// then answered, its reads giving the unread and the screens scripted in
+/// turn, and its first input refused as scripted and its second typed
+/// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 #[test]
 fn the_fake_terminal_scripts_its_relay() {
     use flume_seams::{Key, KeyName, RelayScreen, Terminal, Typed};

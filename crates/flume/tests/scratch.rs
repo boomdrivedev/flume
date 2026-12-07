@@ -1,4 +1,5 @@
-//! The scratch-repository helper isolates every git call (core.22).
+//! The scratch-repository helper isolates every git call from the
+//! host's configuration.
 
 mod common;
 

@@ -1,19 +1,21 @@
-//! Where a stream's agents open in the terminal (107, 143, 199; core.44):
+//! Where a stream's agents open in the terminal
+//! (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place):
 //! where neither the launch's settings nor the stage's declaration name a
 //! pane, a stage's agent opens in its place's stream's session, the one
 //! the stream names for the place's kind's stage, else for its kind, else
 //! the one the host's configuration names for the stream, else the one
 //! named by the stream's name, and, for the default stream naming none,
 //! the terminal's own; read at each start, an agent already started
-//! staying where it opened (32, 190). A launch names a session for every
-//! stage or one, before its stream's, and no other layer gives one (158).
-//! A stream's table for a kind or a stage holding another key, or naming
-//! a session another stream's agents open in by that stream's word,
-//! refuses the starts that read it, every other start running; the place
-//! keeps its stream's room and shares (4, 70, 143, 182, 199). Status
+//! staying where it opened
+//! (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
+//! A launch names a session for every stage or one, before its stream's,
+//! and no other layer gives one. A stream's table for a kind or a stage
+//! holding another key, or naming a session another stream's agents open
+//! in by that stream's word, refuses the starts that read it, every other
+//! start running; the place keeps its stream's room and shares. Status
 //! gives each agent's session and each stream's with where it came from,
 //! each session a stream names for its kinds and stages with each one's
-//! layer, and each of its tables at fault with its refusal (56, 199, C.7).
+//! layer, and each of its tables at fault with its refusal.
 
 use super::account_pools::{account, pool};
 use super::settling::{construct_begun, write_change};

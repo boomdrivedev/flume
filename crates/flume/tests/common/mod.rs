@@ -1,8 +1,7 @@
 //! Scratch repositories for the profiles' tests. Every git call a test
 //! makes, and every one the profile under test makes from this process,
 //! runs isolated: no system or global configuration, no credential
-//! helper, no prompt, and no repository but the scratch one named
-//! (core.22).
+//! helper, no prompt, and no repository but the scratch one named.
 
 #![allow(dead_code)]
 
@@ -211,7 +210,7 @@ impl Repository {
 /// --bare` rather than by a clone: `project/project.git`, whose `HEAD`
 /// names `master`, a branch never made, with a remote as `origin`,
 /// fetched with no `origin/HEAD` set, and its main worktree
-/// `project/main` on the remote's `main` (design 9).
+/// `project/main` on the remote's `main`.
 pub struct Container {
     pub scratch: Scratch,
     /// The directory holding the bare repository and its worktrees, as

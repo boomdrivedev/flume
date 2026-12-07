@@ -1,12 +1,13 @@
-//! A stage repeats per task group (30, 140 to 142; record 0019): each
-//! start of a repeating stage is one fresh agent given the first group of
+//! A stage repeats per task group
+//! (a-repeating-stage-works-one-task-group-at-a-time): each start of a
+//! repeating stage is one fresh agent given the first group of
 //! the change holding a task unticked at its head, or none where every
 //! task is ticked; a repetition delivers once its group is ticked in a
 //! commit since it started, and flume ends it and starts the next as any
 //! start, waiting for room; the stage delivers, and its one end is
 //! recorded and delivered, once every task is ticked. `{{group}}` and
 //! `{{notes}}` fill for a repeating stage alone, and flume never reads
-//! the notes (141; core.31).
+//! the notes (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
 
 use super::world::*;
 use crate::fake_harness::flumes_own;
@@ -104,7 +105,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 pub const GROUPS: &[(&str, &str, usize)] = &[("1", "One", 2), ("2", "Two", 2), ("3", "Three", 1)];
 
 /// The repository's `change`: flume's own change@1 with its code stage
-/// repeating per task group (140).
+/// repeating per task group.
 pub fn repeating_change() -> Kind {
     let mut change = flumes_own()
         .into_iter()
@@ -717,7 +718,7 @@ fn a_retry_after_a_stop_short(_: &()) -> Outcome {
         world.terminal.notices("ops")
     );
     // The asking agent stopped, so the retry starts a fresh agent rather
-    // than answering its session (51, 198).
+    // than answering its session (a-retry-runs-the-stage-it-names-afresh-with-its-words).
     let stopped = world.engine.stop(&id, false);
     ensure!(stopped.refusal().is_none(), "the stop: {stopped:?}");
     let retried = world.engine.retry(
@@ -801,7 +802,7 @@ fn a_long_stage_with_short_repetitions(_: &()) -> Outcome {
 /// The live start of code, working, stops short needing an answer with
 /// `words` and ends its turn; a settle reads it, and its caller retries
 /// code with `answer` once that agent is no longer kept open, so a fresh
-/// agent takes it (49, 198).
+/// agent takes it (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 fn asks_and_is_answered(world: &World, id: &PlaceId, words: &str, answer: &str) -> Outcome {
     let asking = code_start(world, id)?;
     world

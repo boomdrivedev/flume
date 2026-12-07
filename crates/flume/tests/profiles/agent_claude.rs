@@ -1,6 +1,6 @@
-//! The agent profile for Claude Code (C.4; design 14; record 0016): the
-//! agent seam's scenarios against it over fixture transcripts and hook
-//! records of Claude Code 2.1.322, the release `devenv.nix` pins; the
+//! The agent profile for Claude Code: the agent seam's scenarios against
+//! it over fixture transcripts and hook records of Claude Code 2.1.322,
+//! the release `devenv.nix` pins; the
 //! command for a code stage, its instructions in a file of the start's
 //! own, and for a stage in a mode; the command for a stage with no
 //! effort and at `xhigh`, the five efforts it takes and two the release
@@ -20,8 +20,8 @@
 //! another's and one of its own, and the command that resumes it, and of
 //! a lost start's to its own home; each reading of a carried start past
 //! the length its started ack recorded; and live, over scratch homes'
-//! session records and processes the tests start. The hooks themselves are driven through the built binary in
-//! `hooks_claude.rs`.
+//! session records and processes the tests start. The hooks themselves
+//! are driven through the built binary in `hooks_claude.rs`.
 
 use crate::common::*;
 use flume::host::config::HostConfig;
@@ -495,7 +495,7 @@ impl AgentHarness for Harness {
     /// `runs`' session named by a record in work-1's home, for a process
     /// the harness runs started at its `procStart`, and resumed by a
     /// `claude` under no home given; `unknown`'s read under a home whose
-    /// `sessions` cannot be listed (207, C.4).
+    /// `sessions` cannot be listed.
     fn live_sessions(&self, runs: &Identity, unknown: &Identity) -> Option<agent::LiveSessions> {
         let session = new_session();
         self.name_session(runs, &session);
@@ -525,7 +525,7 @@ impl AgentHarness for Harness {
 
     /// `work-2`, whose `projects` is a link to `work-1`'s, where `earlier`
     /// ran, and `work-3`, whose `projects` is a folder of its own holding a
-    /// copy of its transcript (179, C.4).
+    /// copy of its transcript.
     fn carry_accounts(&self, earlier: &Identity) -> Option<agent::CarryAccounts> {
         Some(agent::CarryAccounts {
             reaches: at_home(&self.sharing("work-2")),
@@ -534,8 +534,9 @@ impl AgentHarness for Harness {
         })
     }
 
-    /// Taken by `--settings <file>`, with design 6's reserved keys (195,
-    /// 196).
+    /// Taken by `--settings <file>`, with the keys the profile reserves for
+    /// another setting or the account
+    /// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
     fn own_way(&self) -> OwnWay {
         OwnWay {
             takes: true,
@@ -544,7 +545,7 @@ impl AgentHarness for Harness {
     }
 
     /// 2.1.322's five `--effort` words, and `CLAUDE_CODE_EFFORT_LEVEL`
-    /// read over them (197, C.4).
+    /// read over them.
     fn efforts(&self) -> Efforts {
         Efforts {
             words: ["low", "medium", "high", "xhigh", "max"]
@@ -556,7 +557,7 @@ impl AgentHarness for Harness {
 
     /// The plugin's module passes the windows in the engine's form, and
     /// `flume hook usage` keeps them on the start's record as it keeps
-    /// them, taken at `taken_at` (211, C.4).
+    /// them, taken at `taken_at`.
     fn report_windows(&self, identity: &Identity, taken_at: Seconds, reported: &[UsageWindow]) {
         let rate_limits: Vec<Value> = reported
             .iter()
@@ -577,7 +578,7 @@ impl AgentHarness for Harness {
     }
 
     /// The profile builds the windows, read with the session the started
-    /// ack names (211, C.4).
+    /// ack names.
     fn windows_from(&self, _identity: &Identity) -> Option<WindowsFrom> {
         Some(WindowsFrom {
             session: Some(SESSION.into()),
@@ -586,7 +587,7 @@ impl AgentHarness for Harness {
 
     /// The JSON object of the file the command names by `--settings`, as
     /// the release reads one, from the files the command lists; none where
-    /// it names none (195, C.4).
+    /// it names none.
     fn own_passed(&self, command: &AgentCommand) -> Option<BTreeMap<String, serde_json::Value>> {
         let file = command
             .args
@@ -621,12 +622,15 @@ fn identity(stage: &str) -> Identity {
 #[test]
 fn the_command_for_a_code_stage() {
     // The command for a code stage: `claude` with the plugin, the model
-    // and the instructions, in a file of the start's own beside its record
-    // holding them as given, newlines and all, which no argument may hold
-    // under herdr (148, C.5), the four FLUME_* words over its account's
-    // environment and `FLUME_DELIVER`, since the pinned release offers
-    // deliver, no `--permission-mode` where the settings give no mode, and
-    // nothing of the caller's session (29, 32, 88, 144, 162, 215, C.4).
+    // and the instructions. The instructions are in a file of the start's
+    // own beside its record, as given, newlines and all, since herdr types
+    // no argument that holds a newline
+    // (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). Its
+    // environment is the four FLUME_* words over its account's environment,
+    // and `FLUME_DELIVER`, since the pinned release offers deliver. It
+    // passes no `--permission-mode` where the settings give no mode, and
+    // nothing of the caller's session
+    // (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     let harness = Harness::new();
     let instructions = "Keep each commit small.\n\n- **Before you finish.** List each decision.\n";
     let settings = Settings {
@@ -726,7 +730,7 @@ fn the_command_for_a_code_stage() {
 fn the_command_passes_the_mode_it_is_given() {
     // The value the claim's resolution mapped goes to
     // `--permission-mode`, after the model; none is passed where no mode
-    // is given (162, 169).
+    // is given (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
     let harness = Harness::new();
     let settings = Settings {
         model: Some("opus".into()),
@@ -762,7 +766,7 @@ fn the_command_passes_the_mode_it_is_given() {
 #[test]
 fn the_command_for_a_stage_with_no_effort() {
     // Settings giving no effort start `claude` with no `--effort`, the
-    // account's own configuration deciding (197).
+    // account's own configuration deciding.
     let harness = Harness::new();
     let command = harness.seam.command(
         &harness.folder(),
@@ -794,7 +798,7 @@ fn the_command_for_a_stage_with_no_effort() {
 fn the_command_for_a_stage_at_xhigh() {
     // Settings giving the model `opus` and the effort `xhigh` start
     // `claude` with `--model opus --effort xhigh`, the effort right after
-    // the model and before the mode (S103, 88, C.4).
+    // the model and before the mode.
     let harness = Harness::new();
     let command = harness.seam.command(
         &harness.folder(),
@@ -831,7 +835,8 @@ fn each_of_the_five_and_two_the_release_reads_otherwise() {
     // The profile takes 2.1.322's five `--effort` words and refuses `med`
     // and `ultracode`, which the release reads as `medium` and `xhigh`,
     // each naming it, `claude` and the five; it names the variable the
-    // release reads over `--effort` (197, C.4).
+    // release reads over `--effort`
+    // (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
     let seam = Harness::new().seam;
     for word in ["low", "medium", "high", "xhigh", "max"] {
         assert_eq!(seam.effort(word), Ok(()), "{word}");
@@ -850,7 +855,7 @@ fn each_of_the_five_and_two_the_release_reads_otherwise() {
 fn the_profile_names_claude_config_dir_as_its_home() {
     // The profile names `CLAUDE_CONFIG_DIR` as the variable whose value
     // is an account's configuration home, the folder 2.1.322 keeps its
-    // settings and sign-in in (56, C.4).
+    // settings and sign-in in (status-names-each-accounts-configuration-home).
     let seam = Harness::new().seam;
     assert_eq!(seam.home_variable(), Some("CLAUDE_CONFIG_DIR"));
 }
@@ -859,7 +864,8 @@ fn the_profile_names_claude_config_dir_as_its_home() {
 fn the_command_for_a_stage_in_edits() {
     // Settings giving `edits` start `claude` with `--permission-mode
     // acceptEdits`: the entry the program's name takes, mapped by the
-    // profile, passed by its command (S66, 169).
+    // profile, passed by its command
+    // (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
     let harness = Harness::new();
     let settings = Settings {
         mode: Some(ModeSetting::from_word("edits").expect("edits")),
@@ -920,7 +926,8 @@ fn the_command_for_a_stage_with_own_settings() {
     // Keys resolved from a named file and a table's `settings` are
     // written as one JSON object to the file beside the start's record,
     // which `--settings` names right after `--plugin-dir`; the named
-    // file's path is never on the line (S100, 195, 196).
+    // file's path is never on the line
+    // (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
     let harness = Harness::new();
     let named = "/host/agent-launcher/claude-settings.json";
     let line = json!({ "type": "command", "command": "~/bin/line" });
@@ -964,7 +971,7 @@ fn the_command_for_a_stage_with_own_settings() {
 
 #[test]
 fn the_command_for_a_stage_with_none() {
-    // No key for `claude`: no `--settings`, and no file (195).
+    // No key for `claude`: no `--settings`, and no file.
     let harness = Harness::new();
     let command = with_own(&harness, &BTreeMap::new());
     assert!(
@@ -979,7 +986,7 @@ fn the_command_for_a_stage_with_none() {
 fn each_reserved_key() {
     // Each key 2.1.322's settings hold that another setting, the account
     // or a person owns, `permissions.defaultMode` by its path, with its
-    // owner (34, 144, 162, 172, 195, 197).
+    // owner.
     let reserved: Vec<(String, String)> = Harness::new()
         .seam
         .reserved()
@@ -1076,7 +1083,7 @@ fn a_peoples_settings_file() {
     // the command's file holds its status line, renderer, hooks and
     // permissions' rules, and none of its `env`, its
     // `permissions.defaultMode` or its acceptance of the bypass warning,
-    // which status names left out with their owners (S100, 195).
+    // which status names left out with their owners.
     let line = json!({ "type": "command", "command": "~/bin/line" });
     let hooks = json!({ "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }] });
     let (repository, answer) = survey_under(
@@ -1154,7 +1161,7 @@ fn a_peoples_settings_file() {
 fn effort_level_written_in_a_table() {
     // The host's `[agents.programs.claude.settings]` giving `effortLevel`
     // refuses the launch naming the key, `host` and flume's `effort`,
-    // which gives the effort (195, 197).
+    // which gives the effort.
     let (_repository, answer) = survey_under(
         "effort-level-table",
         "[agents.programs.claude.settings]\neffortLevel = \"xhigh\"\n",
@@ -1177,7 +1184,7 @@ fn effort_level_in_a_named_file() {
     // The host's named file giving `effortLevel`, `maxEffortLevel` and
     // `tui`: the agent's `--settings` file holds `maxEffortLevel` and
     // `tui`, and status names `effortLevel` left out with the file,
-    // `host` and flume's `effort` (195, 197).
+    // `host` and flume's `effort`.
     let (repository, answer) = survey_under(
         "effort-level-file",
         "[agents.programs.claude]\nfile = \"efforts.json\"\n",
@@ -1234,7 +1241,7 @@ fn an_effort_the_accounts_variable_outranks() {
     // `env` names `CLAUDE_CODE_EFFORT_LEVEL`: the command passes
     // `--effort xhigh`, and status gives the effort from `host`, passed
     // and not read back, outranked by the variable named and never its
-    // value (56, 197; core.30).
+    // value.
     let (_repository, answer) = survey_under(
         "effort-outranked",
         "[host]\npool = \"work\"\n\n[agents]\neffort = \"xhigh\"\n\n[pools.work]\nstrategy = \"fill-first\"\naccounts = [{ name = \"work-1\", program = \"claude\", env = { CLAUDE_CODE_EFFORT_LEVEL = \"medium\" } }]\n",
@@ -1266,7 +1273,8 @@ fn an_effort_the_accounts_variable_outranks() {
 #[test]
 fn keys_taken_as_written() {
     // Keys no setting of flume's owns are taken, and the command's file
-    // holds each as written (195).
+    // holds each as written
+    // (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
     let harness = Harness::new();
     let given = BTreeMap::from([
         (
@@ -1292,7 +1300,7 @@ fn keys_taken_as_written() {
 fn a_repositorys_tagline_written_as_given() {
     // `attribution = { commit = "", pr = "", sessionUrl = false }` among
     // the resolved keys reaches the file exactly as the layer wrote it,
-    // nothing of flume's added to it (S102, 195, C.4).
+    // nothing of flume's added to it.
     let harness = Harness::new();
     let attribution = json!({ "commit": "", "pr": "", "sessionUrl": false });
     let own = BTreeMap::from([
@@ -1311,7 +1319,7 @@ fn a_repositorys_tagline_written_as_given() {
 #[test]
 fn each_of_the_four() {
     // Each of flume's four maps to the one choice of 2.1.322's that means
-    // it (169, C.4).
+    // it (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
     let seam = Harness::new().seam;
     let mapped: Vec<String> = Mode::ALL
         .iter()
@@ -1327,7 +1335,7 @@ fn each_of_the_four() {
 fn its_own_value_under_its_name() {
     // `{ claude = "auto" }`'s entry passes `auto` as written, and `{ claude
     // = "yolo" }`'s is refused naming `yolo`, `claude` and the release's
-    // six values (169, C.4).
+    // six values (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
     let seam = Harness::new().seam;
     let entry = |value: &str| {
         ModeSetting::from_programs(BTreeMap::from([(NAME.to_string(), value.to_string())]))
@@ -1353,8 +1361,9 @@ fn its_own_value_under_its_name() {
 
 #[test]
 fn the_mode_read_back() {
-    // The profile offers to read a session's mode back (161, C.4); how it
-    // reads each value is mode.rs's each_value_passed_reads_back_as_itself.
+    // The profile offers to read a session's mode back
+    // (claude-codes-profile-maps-flumes-modes-to-its-permission-modes). How
+    // it reads each value is mode.rs's each_value_passed_reads_back_as_itself.
     assert_eq!(Harness::new().seam.mode_read_back(), Offered::Offered);
 }
 
@@ -1363,7 +1372,8 @@ fn the_words_a_fixs_code_is_told() {
     // The way to stop short asked for a fix's code agent and for a
     // change's verify agent is one text, naming `flume needs --found` for
     // work a stage before this one must do again, with nothing of either
-    // agent's identity and no "cannot deliver past" (28, 41, 131; core.31).
+    // agent's identity and no "cannot deliver past"
+    // (each-prompt-gives-its-agent-the-one-way-to-stop-short).
     let seam = Harness::new().seam;
     let code = identity("code");
     let verify = Identity {
@@ -1409,7 +1419,8 @@ fn the_resolver_binds_the_program_by_name_or_path() {
 fn the_plugin_an_agent_loads() {
     // Two commands in one version name one plugin directory, written once,
     // whose files are plugins/claude's, each command naming `flume` named
-    // by the binary's absolute path (design 14, 17).
+    // by the binary's absolute path
+    // (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
     let harness = Harness::new();
     let place = harness.place();
     let who = identity("code");
@@ -1469,7 +1480,7 @@ fn the_plugin_an_agent_loads() {
         "{hooks}"
     );
     assert!(!hooks.contains("\"command\": \"flume\""), "{hooks}");
-    // Each module runs the same binary by its path (design 4, 211).
+    // Each module runs the same binary by its path.
     for module in ["hooks/flume.ts", "hooks/usage.ts"] {
         let text = std::fs::read_to_string(dir.join(module)).expect(module);
         assert!(
@@ -1483,7 +1494,7 @@ fn the_plugin_an_agent_loads() {
     }
     // The manifest carries the binary's version, a release's where the
     // repository's says the workspace's, which the started ack reports
-    // back (135).
+    // back.
     let manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&manifest).expect("the manifest"))
             .expect("the manifest as JSON");
@@ -1542,7 +1553,8 @@ fn the_plugin_carries_flumes_version() {
 fn a_prompt_queued_while_the_agent_worked() {
     // Typed while the agent works, the prompt is queued: the transcript
     // holds its enqueue record, and received stays no until Claude Code
-    // submits it and the UserPromptSubmit hook acks it (38, 89).
+    // submits it and the UserPromptSubmit hook acks it
+    // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -1567,7 +1579,7 @@ fn a_prompt_queued_while_the_agent_worked() {
 fn a_prompt_inside_paste_tags_is_the_prompt_sent() {
     // Claude Code 2.1.322 may submit a pasted prompt inside paste tags
     // carrying a four-hex-digit id: the prompt is compared with them taken
-    // off, and text that only looks like a tag stays (89; record 0016).
+    // off, and text that only looks like a tag stays.
     let sent = "Fix the parser.\n\nCommit it.";
     let submitted = "\n\n<pasted_content id=\"fad0\">\nFix the parser.\n\nCommit it.\n</pasted_content id=\"fad0\">\n";
     assert_eq!(as_received(submitted), as_received(sent));
@@ -1597,7 +1609,7 @@ fn a_slash_command_prompt() {
     // A slash command Claude Code runs itself fires no UserPromptSubmit:
     // its transcript's turn, by its command's name and arguments,
     // whitespace collapsed, says it was received; a transcript not yet
-    // written says not (38, 89).
+    // written says not.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -1646,7 +1658,7 @@ fn own_work_ends_with_its_tasks_notification() {
 #[test]
 fn a_question_answered_in_the_transcript_is_no_longer_asked() {
     // The mark stops counting once the transcript holds the call's
-    // answer, though no hook cleared it (90).
+    // answer, though no hook cleared it.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -1667,7 +1679,8 @@ fn the_trust_screen() {
     // keys that move and confirm it: the dialog lists "No, exit" first
     // and focused, with or without the warning that the folder's settings
     // pre-approve tools, so the terminal moves the focus down to the
-    // trusting choice before it confirms (34; record 0018).
+    // trusting choice before it confirms
+    // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     let harness = Harness::new();
     let command = harness.seam.command(
         &harness.folder(),
@@ -1719,7 +1732,7 @@ fn the_trust_screen() {
 fn the_command_of_a_carried_start() {
     // The command for a start resuming the session `s-1` holds `--resume
     // s-1` beside `--plugin-dir`, and one resuming none holds no
-    // `--resume` (88, 179).
+    // `--resume`.
     let harness = Harness::new();
     let command = |resume: Option<&str>| {
         harness.seam.command(
@@ -1760,7 +1773,7 @@ fn the_command_of_a_carried_start() {
 }
 
 /// The words of a carry's no, which name `CLAUDE_CONFIG_DIR` and no path
-/// of the harness's (core.30).
+/// of the harness's.
 fn no_words(harness: &Harness, answer: Carry) -> String {
     let Carry::No { why } = answer else {
         panic!("carry answered {answer:?}");
@@ -1781,8 +1794,7 @@ fn a_conversation_carried_to_a_home_whose_projects_links_the_firsts() {
     // the ack's session, and the next start's command resumes it. So does
     // work-1's own home, a pool of one account across its reset, and the
     // host user's `~/.claude` where the account names no
-    // `CLAUDE_CONFIG_DIR`. Nothing in either home is written (179, C.4;
-    // core.32).
+    // `CLAUDE_CONFIG_DIR`. Nothing in either home is written.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -1853,7 +1865,7 @@ fn two_homes_of_their_own() {
     // work-2's `projects` is a folder of its own holding no such
     // transcript, then a copy of it under the same names, which is another
     // file: carry answers no each time, naming `CLAUDE_CONFIG_DIR` and no
-    // path (179; core.30, core.32).
+    // path.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -1874,7 +1886,7 @@ fn two_homes_of_their_own() {
 fn the_conversation_is_the_session_its_started_word_names() {
     // A start's conversation is the session its started ack names, read
     // from its record in the place's folder; one that has said nothing
-    // has none (128, 217).
+    // has none.
     let harness = Harness::new();
     let who = identity("code");
     let silent = identity("review");
@@ -1897,7 +1909,7 @@ fn the_conversation_is_the_session_its_started_word_names() {
 fn a_start_that_never_said_it_started() {
     // The stopped start has no started ack: carry answers no, saying its
     // conversation is not known; one whose ack's transcript is gone, that
-    // it cannot be read (179).
+    // it cannot be read.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -1924,7 +1936,7 @@ fn a_background_task_the_stopped_agent_left() {
     // The stopped agent started a background shell and never finished it,
     // before the length the carried start's ack recorded: own work reads
     // no for the carried start, and yes for the stopped one; once the
-    // carried agent starts work of its own, yes (31, 91, 179).
+    // carried agent starts work of its own, yes.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -1945,7 +1957,7 @@ fn last_words_before_the_carried_agent_wrote_any() {
     // The carried agent stops before it writes a message, and the
     // transcript's last message is the stopped agent's: the carried
     // start's last words are none, and the stopped start's its own; once
-    // the carried agent writes one, it is its last words (43, 179).
+    // the carried agent writes one, it is its last words.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -1969,8 +1981,7 @@ fn a_question_and_a_slash_command_of_the_stopped_agent() {
     // The stopped agent's question was answered and its `/compact`
     // received before the carried start's length: the carried agent's
     // mark on the same call is not answered by them, and its own
-    // `/compact` is not received until its own part holds it (89, 90,
-    // 179).
+    // `/compact` is not received until its own part holds it.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -2018,7 +2029,7 @@ fn a_question_and_a_slash_command_of_the_stopped_agent() {
 #[test]
 fn a_fresh_start_reads_its_whole_transcript() {
     // A start that carries nothing recorded a length of 0 at its started
-    // ack: every reading reads its whole transcript, as before (91).
+    // ack: every reading reads its whole transcript, as before.
     let harness = Harness::new();
     let who = identity("code");
     let folder = harness.folder();
@@ -2051,7 +2062,7 @@ fn a_fresh_start_reads_its_whole_transcript() {
 fn a_transcript_read_from_its_length() {
     // The records that begin at or after the length are read, a line cut
     // there left out; a file shorter than the length, which Claude Code
-    // wrote again, is read whole (179).
+    // wrote again, is read whole.
     let harness = Harness::new();
     let who = identity("code");
     harness.start(&AgentCommand::default(), &who, &harness.folder());
@@ -2085,8 +2096,7 @@ fn a_lost_starts_conversation_carried_to_its_own_home() {
     // shares with no other: carry to that home answers yes with the ack's
     // session, as it does under no pool to the login environment's
     // `~/.claude` where that is the home; once the transcript is removed,
-    // no, saying it cannot be read, naming `CLAUDE_CONFIG_DIR` and no path
-    // (49, 179, C.4, S115; core.30).
+    // no, saying it cannot be read, naming `CLAUDE_CONFIG_DIR` and no path.
     let harness = Harness::new();
     let who = identity("talk");
     let folder = harness.folder();
@@ -2145,7 +2155,7 @@ fn a_session_record_and_its_process() {
     // `pid` and `procStart` of a process the host's table lists: live
     // answers runs with that process, under work-1's home and under the
     // login environment's `~/.claude` where that is work-1's; once the
-    // table lists it no more, none, the record still on disk (207, C.4).
+    // table lists it no more, none, the record still on disk.
     // That the table is the host's own is the agent scenarios' run against
     // processes the harness starts.
     let harness = Harness::new();
@@ -2205,8 +2215,7 @@ fn a_session_record_and_its_process() {
 fn a_reused_process_id() {
     // The record names a `pid` the host runs, started at another time
     // than its `procStart`: live answers none. A record with no
-    // `procStart` counts where its process runs, as 2.1.322 reads its own
-    // (207).
+    // `procStart` counts where its process runs, as 2.1.322 reads its own.
     let harness = Harness::new();
     let who = identity("talk");
     let folder = harness.folder();
@@ -2232,7 +2241,7 @@ fn a_reused_process_id() {
 fn a_resume_under_a_home_not_given() {
     // A process `claude --resume <session>` runs under a home the profile
     // is not given: live answers runs with that process, given any homes
-    // or none; one resuming another session counts nothing (207, S117).
+    // or none; one resuming another session counts nothing.
     let harness = Harness::new();
     let who = identity("talk");
     let folder = harness.folder();
@@ -2265,7 +2274,8 @@ fn a_sessions_folder_that_cannot_be_read() {
     // A home's `sessions` stands and cannot be listed: live answers
     // unknown, naming `CLAUDE_CONFIG_DIR` and no path, whatever another
     // home holds; and where the host's processes cannot be listed,
-    // unknown naming them (207; core.30).
+    // unknown naming them
+    // (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
     let harness = Harness::new();
     let who = identity("talk");
     let folder = harness.folder();

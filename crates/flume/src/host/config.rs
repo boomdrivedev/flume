@@ -1,22 +1,29 @@
-//! The host's configuration and directories (C.7; design 10): flume's
-//! state under `$XDG_STATE_HOME/flume`, and its configuration in
+//! The host's configuration and directories: flume's state under
+//! `$XDG_STATE_HOME/flume`, and its configuration in
 //! `$XDG_CONFIG_HOME/flume/config.toml`, each beneath `$HOME` as the XDG
-//! directories default where the variable is unset. The configuration's
-//! `[host] agents` is the bound on agents running (70), `[host]
-//! multiplexer` the terminal profile bound for the host, `[host]
-//! terminal` the word written before it and read as it (105, 190), and
-//! `[host] view` and `terminal_app` how a person is shown a stream's
-//! agents (186, 188), and `[host] ends_expire` the span after which an
-//! end pending for a recipient is expired, `<n>`, `<n>s`, `<n>m` or
-//! `<n>h` as `keep_open` is, at least a second (43, C.7); a file or a
-//! word left out is no bound, the printed command, a terminal view, the
-//! printed window and a week. Its `[host] readers_with_storage`, the
-//! managed layer's alone, names each recipient that keeps its own
+//! directories default where the variable is unset.
+//!
+//! The configuration's `[host] agents` is the bound on agents running
+//! (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+//! `[host] multiplexer` is the terminal profile bound for the host, and
+//! `[host] terminal` is the word written before it and read as it
+//! (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
+//! `[host] view` and `terminal_app` say how a person is shown a stream's
+//! agents (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
+//! `[host] ends_expire` is the span after which an end pending for a
+//! recipient is expired, `<n>`, `<n>s`, `<n>m` or `<n>h` as `keep_open`
+//! is, at least a second
+//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+//! A file or a word left out is no bound, the printed command, a terminal
+//! view, the printed window and a week. Its `[host] readers_with_storage`,
+//! the managed layer's alone, names each recipient that keeps its own
 //! position in a store of its own, none where it is left out
-//! (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration). Its `[telemetry]`, the managed layer's
-//! alone, says whether flume sends telemetry and to which collector on
-//! the host's loopback, in the words C.7 gives it (216, C.7). Its
-//! `[kinds.<kind>.agents]` and `[repos."<repository>".kinds.<kind>.agents]`
+//! (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+//! Its `[telemetry]`, the managed layer's alone, says whether flume sends
+//! telemetry and to which collector on the host's loopback
+//! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
+//!
+//! Its `[kinds.<kind>.agents]` and `[repos."<repository>".kinds.<kind>.agents]`
 //! tables, each naming one stage's by a further `.stages.<stage>` table,
 //! give a kind's agents in every repository and in one their `model`,
 //! `effort`, `instructions`, `mode` and `keep_open`, each kept as
@@ -25,52 +32,57 @@
 //! long an agent is kept open for an answer, and `hibernate_after`, how
 //! long a conversation whose kind hibernates it may idle before it is
 //! hibernated, each one time for every program, `<n>`, `<n>s`, `<n>m` or
-//! `<n>h` (32, 162, 169, 197, 198, 212, C.7; records 0017, 0020, 0024,
-//! 0044, 0046, 0069); a
-//! repository's key is its address, `<owner>/<name>` as its clone's
+//! `<n>h` (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
+//! A repository's key is its address, `<owner>/<name>` as its clone's
 //! `origin` gives it on its forge, read as written, or its folder, a
-//! leading `~` read as the home, as a launch names it: the address's
+//! leading `~` read as the home, as a launch names it. The address's
 //! table is the repository's, whole, where `[repos]` holds one, and the
-//! folder's otherwise, each key matched exactly (143, C.7; record 0055).
-//! Its
+//! folder's otherwise, each key matched exactly
+//! (each-place-runs-in-one-stream-that-the-host-declares). Its
 //! `[repos."<repository>".agents]` gives the same for every kind in one
 //! repository, its `[agents]` for every agent on the host and its
 //! `[agents.streams.<stream>]` for every agent in one stream the host
 //! declares, none of the three naming a program, an environment, a pane
-//! beside or a stage, and the first no stream (32, 143, 195; record
-//! 0043). Every agents table gives `programs`, each program's own
-//! settings, read by flume's one reader of them; a file an entry names is
-//! read on the host with the configuration, absolute, under `~/` read as
-//! the home as a repository's key is, or relative to the configuration's
-//! own directory, where a link leads, and never with a `$VAR` read (195,
-//! C.7; core.30). It gives no `[roles]` table: a source declares each
-//! role, and a configuration giving one is unreadable, naming it (193,
-//! C.7). Its `[streams.<stream>]` tables declare the host's streams,
+//! beside or a stage, and the first no stream. Every agents table gives
+//! `programs`, each program's own settings, read by flume's one reader
+//! of them. A file an entry names is read on the host with the
+//! configuration, absolute, under `~/` read as the home as a
+//! repository's key is, or relative to the configuration's own
+//! directory, where a link leads, and never with a `$VAR` read
+//! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+//! It gives no `[roles]` table: a source declares each role, and a
+//! configuration giving one is unreadable, naming it
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+//!
+//! Its `[streams.<stream>]` tables declare the host's streams,
 //! each with `agents`, `priority`, `pool`, `session`, `multiplexer`,
 //! `view`, `terminal_app`, `title`, its labels' shares in
 //! `[streams.<stream>.labels.<label>]`, and the session it names for a
 //! kind in `[streams.<stream>.kinds.<kind>]` and for one stage of a kind
-//! in that table's `.stages.<stage>`, and `default` stands
-//! whether or not a table declares it; its `[pools.<pool>]` tables its
-//! pools, each with `strategy` and `accounts`, each account a `name`, a
-//! `program`, an `env` kept as written and an optional `agents`; `[host]
-//! pool` is the host's own pool; and `stream` in `[repos."<repository>"]`,
+//! in that table's `.stages.<stage>`. `default` stands whether or not a
+//! table declares it. `stream` in `[repos."<repository>"]`,
 //! `[repos."<repository>".kinds.<kind>]` and `[kinds.<kind>]` names a
-//! place's stream, and `label` in the last two its label (143, 144, 180,
-//! 181, 199, C.7).
+//! place's stream, and `label` in the last two its label
+//! (each-place-runs-in-one-stream-that-the-host-declares). Its
+//! `[pools.<pool>]` tables declare its pools, each with `strategy` and
+//! `accounts`, each account a `name`, a `program`, an `env` kept as
+//! written and an optional `agents`, and `[host] pool` is the host's own
+//! pool (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
 //!
-//! The configuration has two layers (C.7; design 4): `config.toml` is the
+//! The configuration has two layers: `config.toml` is the
 //! managed one, and `config.local.toml` beside it the local one, read
 //! over it key by key, each key of [`LOCAL_KEYS`] it sets replacing the
 //! managed one's whole. A local file setting any other key, or at fault,
 //! is not taken at all, the managed layer read alone; a key `[host] pin`
 //! holds is passed over. The reading keeps each value with its layer, an
-//! `env` table's and an own setting's shaped as a credential as `<set>`
-//! (core.30, core.50). No command writes either file (core.16, core.45).
+//! `env` table's and an own setting's shaped as a credential as `<set>`.
+//! No command writes either file
+//! (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 //!
 //! The host's sources of kinds are files of the configuration's managed
-//! layer, one each in `sources/` beside `config.toml` (159, 191, C.7;
-//! design 1); the local layer declares none. Each regular file there, or
+//! layer, one each in `sources/` beside `config.toml`
+//! (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
+//! The local layer declares none. Each regular file there, or
 //! a link to one, whose name ends in `.toml` and begins with no `.`
 //! declares the source its name less `.toml` names; every other entry is
 //! ignored, so a source written beside as `.acme.toml.tmp` and renamed
@@ -99,7 +111,7 @@ use toml::{Table, Value};
 
 /// The profile a stream and the host naming none get, for its
 /// multiplexer the printed command and for its terminal app the printed
-/// window (105, 188, 190).
+/// window.
 const PRINTED: &str = "printed";
 
 /// The keys the local layer may set, each a path of segments, `*` any one
@@ -111,7 +123,7 @@ const PRINTED: &str = "printed";
 /// every stage's and one stage's, a repository's for every kind, a
 /// stream's and every agent's, each of its settings and in its `programs`
 /// each program's `file` and each of its own settings a key of its own
-/// (32, 107, 143, 166, 167, 180, 181, 190, 195, 199, C.7; record 0043).
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 /// Each is one unit, its value taken whole. A change that gives the local
 /// layer another key adds it here.
 pub const LOCAL_KEYS: &[&[&str]] = &[
@@ -169,72 +181,80 @@ pub const LOCAL_KEYS: &[&[&str]] = &[
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostConfig {
     /// The bound on agents running, every caller's counted together;
-    /// none where the file states none (70).
+    /// none where the file states none
+    /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
     pub agents: Option<u32>,
     /// The terminal profile the host binds, `[host] multiplexer` or the
     /// word written before it, `[host] terminal`; none for the printed
-    /// command (105, 190).
+    /// command
+    /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     pub terminal: Option<String>,
     /// How the host's streams are shown to a person, `[host] view`; none
-    /// for a terminal view (186).
+    /// for a terminal view
+    /// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
     pub view: Option<View>,
     /// The window profile the host binds, `[host] terminal_app`; none for
-    /// the printed window (188).
+    /// the printed window.
     pub terminal_app: Option<String>,
     /// The span after which an end pending for a recipient is expired,
-    /// `[host] ends_expire`; flume's own week where it gives none (43,
-    /// C.7; weir 104).
+    /// `[host] ends_expire`; flume's own week where it gives none
+    /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     pub ends_expire: Seconds,
     /// Each recipient that keeps its own position in a store of its own,
     /// `[host] readers_with_storage`, the managed layer's alone; none
-    /// where it gives none (C.7; core.45;
-    /// a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+    /// where it gives none
+    /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
     pub readers_with_storage: Vec<String>,
     /// The managed layer's `[telemetry]`, none where it gives none, and
-    /// then flume sends nothing (216, C.7).
+    /// then flume sends nothing
+    /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     pub telemetry: Option<TelemetryTable>,
     /// The settings given each kind's agents in every repository, by the
-    /// kind's name (32).
+    /// kind's name (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     pub kinds: BTreeMap<String, KindSettings>,
     /// The settings given each kind's agents in one repository, by its
     /// key, an address or a location, and the kind's name; every table
-    /// read under `[repos]` is a key here (32, 143).
+    /// read under `[repos]` is a key here.
     pub repos: BTreeMap<String, BTreeMap<String, KindSettings>>,
     /// The settings given every kind's agents in one repository, by its
-    /// key, its `[repos."<repository>".agents]` (32, 195).
+    /// key, its `[repos."<repository>".agents]`.
     pub repos_agents: BTreeMap<String, Settings>,
     /// The settings given every agent in one stream, by the stream's
-    /// name, its `[agents.streams.<stream>]` (32, 143).
+    /// name, its `[agents.streams.<stream>]`.
     pub streams_agents: BTreeMap<String, Settings>,
-    /// The settings given every agent on the host, its `[agents]` (32).
+    /// The settings given every agent on the host, its `[agents]`.
     pub every_agent: Settings,
-    /// The streams declared, by name, `default` among them always (143).
+    /// The streams declared, by name, `default` among them always
+    /// (each-place-runs-in-one-stream-that-the-host-declares).
     pub streams: BTreeMap<String, Stream>,
     /// The streams named for places, by repository and kind, by
-    /// repository and by kind (143).
+    /// repository and by kind.
     pub streams_named: StreamsNamed,
-    /// The labels given places, by repository and kind and by kind (180).
+    /// The labels given places, by repository and kind and by kind
+    /// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
     pub labels_named: LabelsNamed,
-    /// The host's own pool, none where it names none (144).
+    /// The host's own pool, none where it names none
+    /// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
     pub pool: Option<String>,
-    /// The pools declared, by name (144).
+    /// The pools declared, by name.
     pub pools: BTreeMap<String, Pool>,
     /// Every value with its layer, whether the local layer was taken, and
     /// each local key passed over with its pin; none of it where only one
-    /// table was read (C.7).
+    /// table was read
+    /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
     pub configuration: HostConfiguration,
     /// The sources of kinds declared in `sources/` beside the file, by
-    /// name, each with its fault where it has one (159, 191, C.7).
+    /// name, each with its fault where it has one
+    /// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
     pub sources: BTreeMap<String, HostSource>,
     /// The directory the file was read in, which holds `sources/` and the
-    /// host's lock of kinds; none for a configuration read from text
-    /// (155, 191, C.7).
+    /// host's lock of kinds; none for a configuration read from text.
     pub dir: Option<PathBuf>,
 }
 
 /// The streams the configuration names for places: `stream` in
 /// `[repos."<repository>".kinds.<kind>]`, in `[repos."<repository>"]` and
-/// in `[kinds.<kind>]` (143, C.7).
+/// in `[kinds.<kind>]` (each-place-runs-in-one-stream-that-the-host-declares).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StreamsNamed {
     /// By the repository's key and the kind's name.
@@ -246,8 +266,8 @@ pub struct StreamsNamed {
 }
 
 /// The labels the configuration gives places: `label` in
-/// `[repos."<repository>".kinds.<kind>]` and in `[kinds.<kind>]` (180,
-/// C.7).
+/// `[repos."<repository>".kinds.<kind>]` and in `[kinds.<kind>]`
+/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LabelsNamed {
     /// By the repository's key and the kind's name.
@@ -286,8 +306,7 @@ impl Default for HostConfig {
 impl HostConfig {
     /// The configuration in `path`, the managed layer with no local one,
     /// and the sources in `sources/` beside it: none of the file where
-    /// there is none, and the file's fault named where it is not one
-    /// (159, 191, C.7).
+    /// there is none, and the file's fault named where it is not one.
     pub fn read(path: &Path) -> Result<HostConfig, String> {
         let managed = text_in(path).map_err(|error| format!("{}: {error}", path.display()))?;
         HostConfig::layers_in(&managed.unwrap_or_default(), None, &directory_of(path))
@@ -298,8 +317,8 @@ impl HostConfig {
     /// The configuration of the managed layer in `managed` and the local
     /// layer in `local` beside it, and the sources in `sources/` beside
     /// the managed one: a managed file's fault refuses it, naming the
-    /// file, and a local file that cannot be read is not taken (159, 191,
-    /// C.7; design 4).
+    /// file, and a local file that cannot be read is not taken
+    /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
     pub fn read_layers(managed: &Path, local: &Path) -> Result<HostConfig, String> {
         let text = text_in(managed).map_err(|error| format!("{}: {error}", managed.display()))?;
         let managed_text = text.unwrap_or_default();
@@ -317,7 +336,8 @@ impl HostConfig {
     /// This configuration with the sources in `sources/` beside the
     /// managed layer's `path`, and the directory `path` lies in, which
     /// holds the host's lock of kinds: the sources are the managed
-    /// layer's, the local layer declaring none (155, 159, 191, C.7).
+    /// layer's, the local layer declaring none
+    /// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
     fn with_sources(mut self, path: &Path) -> Result<HostConfig, String> {
         self.sources = read_sources(&path.with_file_name(SOURCES))?;
         self.dir = path.parent().map(Path::to_path_buf);
@@ -325,8 +345,9 @@ impl HostConfig {
     }
 
     /// The configuration the managed layer's `managed` and the local
-    /// layer's `local` state, none where there is no local file (C.7;
-    /// design 4). The local layer's units are each key of [`LOCAL_KEYS`]
+    /// layer's `local` state, none where there is no local file
+    /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
+    /// The local layer's units are each key of [`LOCAL_KEYS`]
     /// it sets; one that `[host] pin` holds is passed over, and the rest
     /// replace the managed layer's whole, a repository's table found by
     /// its location as a key with `~` reads it. A local layer that sets
@@ -341,7 +362,7 @@ impl HostConfig {
 
     /// The configuration `managed` and `local` state, as [`HostConfig::layers`]
     /// reads them, a settings file read relative to `directory`, the one
-    /// both files share (195, C.7).
+    /// both files share.
     pub fn layers_in(
         managed: &str,
         local: Option<&str>,
@@ -389,7 +410,7 @@ impl HostConfig {
     }
 
     /// This configuration, read from the managed layer alone, with its
-    /// local layer not taken for `keys` or `fault` (C.7).
+    /// local layer not taken for `keys` or `fault`.
     fn local_not_taken(mut self, keys: Vec<String>, fault: Option<String>) -> HostConfig {
         self.configuration.local = LocalLayer::NotTaken { keys, fault };
         self
@@ -397,7 +418,7 @@ impl HostConfig {
 
     /// This configuration with every value of `table`, the one it was
     /// read from, each local where it lies at or under a unit of `taken`,
-    /// the local layer's state and the keys passed over (C.7).
+    /// the local layer's state and the keys passed over.
     fn with_layers(
         self,
         table: &Table,
@@ -539,7 +560,8 @@ impl HostConfig {
     /// The key of `repository`'s table: its address where `[repos]`
     /// holds a table under it, else its folder, so the address's table is
     /// taken whole and the folder's only where none names the address;
-    /// matched exactly, with no star (143, C.7; record 0055).
+    /// matched exactly, with no star
+    /// (each-place-runs-in-one-stream-that-the-host-declares).
     pub fn table_for<'a>(&self, repository: &'a RepositoryName) -> &'a str {
         repository
             .address
@@ -550,7 +572,8 @@ impl HostConfig {
 
     /// The stream the configuration names for `kind` in `repository`:
     /// for the repository and kind, else the repository, else the kind,
-    /// the repository's words read from its one table (143).
+    /// the repository's words read from its one table
+    /// (each-place-runs-in-one-stream-that-the-host-declares).
     pub fn stream_for(&self, repository: &RepositoryName, kind: &str) -> Option<StreamHeld> {
         let repository = self.table_for(repository);
         let named = &self.streams_named;
@@ -578,7 +601,7 @@ impl HostConfig {
 
     /// The label the configuration gives `kind` in `repository`: for the
     /// repository and kind, else the kind, the repository's word read from
-    /// its one table (180).
+    /// its one table (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
     pub fn label_for(&self, repository: &RepositoryName, kind: &str) -> Option<LabelHeld> {
         let repository = self.table_for(repository);
         let named = &self.labels_named;
@@ -600,7 +623,8 @@ impl HostConfig {
 
     /// The multiplexer, view and terminal app of a place in `stream`:
     /// each the stream's own, else the host's, else the printed command,
-    /// a terminal view and the printed window (186, 188, 190, C.7).
+    /// a terminal view and the printed window
+    /// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     pub fn display_for(&self, stream: &str) -> StreamDisplay {
         let stream = self.streams.get(stream);
         let named = |own: Option<&String>, host: Option<&String>| match (own, host) {
@@ -644,7 +668,7 @@ impl HostConfig {
     }
 
     /// The pool of a place in `stream`: the stream's own, else the
-    /// host's (144).
+    /// host's (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
     pub fn pool_for(&self, stream: &str) -> Option<PoolNamed> {
         let named = |name: &String, from| PoolNamed {
             name: name.clone(),
@@ -658,7 +682,7 @@ impl HostConfig {
     }
 
     /// The host's configuration, `$XDG_CONFIG_HOME/flume/config.toml` and
-    /// `config.local.toml` over it (C.7).
+    /// `config.local.toml` over it.
     pub fn of_host() -> Result<HostConfig, String> {
         HostConfig::read_layers(&config_file()?, &local_config_file()?)
     }
@@ -740,7 +764,7 @@ fn dotted(path: &[String]) -> String {
 
 /// What a local layer's table holds: each unit it sets, by its path, in
 /// order; each key it may not set, named once; and its fault, a table of
-/// the list's that is no table (C.7).
+/// the list's that is no table.
 #[derive(Default)]
 struct LocalUnits {
     units: Vec<(Vec<String>, Value)>,
@@ -786,7 +810,7 @@ impl LocalUnits {
 /// The part of `path`, a key the local layer may not set, that names it:
 /// the shortest that leads to no key of [`LOCAL_KEYS`], and at least two
 /// segments where it has two, so everything in `[pools.work]` is named
-/// `pools.work` and a stream's `pool` `streams.work.pool` (C.7).
+/// `pools.work` and a stream's `pool` `streams.work.pool`.
 fn named_by(path: &[String]) -> &[String] {
     let shortest = (1..=path.len())
         .find(|n| {
@@ -801,7 +825,7 @@ fn named_by(path: &[String]) -> &[String] {
 /// and its path as read, a repository's `~` the home: each a dotted key
 /// in TOML's spelling, read by parsing `<pin> = 0` as a document, naming
 /// a key of [`LOCAL_KEYS`] or a table holding some; any other refused
-/// naming it (C.7).
+/// naming it (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 fn pins_of(table: &Table) -> Result<Vec<(String, Vec<String>)>, String> {
     let Some(given) = table
         .get("host")
@@ -895,8 +919,8 @@ struct Leaf {
 /// key: a unit of [`LOCAL_KEYS`] whole, an array of tables by index
 /// (`pools.work.accounts[0].name`), an `env` table's values as `<set>`
 /// and never as written, and every other leaf as TOML writes it; each
-/// local where it lies at or under a unit of `taken`, else managed (C.7;
-/// core.30).
+/// local where it lies at or under a unit of `taken`, else managed
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 fn values_of(value: &Value, at: Leaf, taken: &[Vec<String>], values: &mut Vec<ConfigValue>) {
     let layer = if at.listed && taken.iter().any(|unit| as_read(&at.path).starts_with(unit)) {
         ConfigLayer::Local
@@ -949,7 +973,7 @@ fn values_of(value: &Value, at: Leaf, taken: &[Vec<String>], values: &mut Vec<Co
 /// `…programs.<program>.settings.<key>…`, holding a string shaped as a
 /// credential, which status never gives as written: the launch and the
 /// start refuse it, and the configuration's values give it as `<set>`
-/// (195; design 7; core.50).
+/// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
 fn own_credential(path: &[String], value: &Value) -> bool {
     let own = path
         .windows(3)
@@ -967,10 +991,11 @@ fn own_credential(path: &[String], value: &Value) -> bool {
 }
 
 /// The directory beside `config.toml` holding a file for each source of
-/// kinds the host declares (191, C.7).
+/// kinds the host declares
+/// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
 pub const SOURCES: &str = "sources";
 
-/// The host's lock of kinds, beside `config.toml` (155, C.7).
+/// The host's lock of kinds, beside `config.toml` (nothing-from-outside-runs-unlocked).
 pub const KINDS_LOCK: &str = "flume.lock";
 
 /// What ends the name of a source's file.
@@ -978,7 +1003,7 @@ const SOURCE_FILE: &str = ".toml";
 
 /// Every source the sources directory `dir` declares, by name: none where
 /// there is no directory, and why it cannot be listed where it cannot.
-/// Each file's fault is its own source's (191, C.7; design 1).
+/// Each file's fault is its own source's.
 pub fn read_sources(dir: &Path) -> Result<BTreeMap<String, HostSource>, String> {
     let listed = |error: std::io::Error| format!("{}: {error}", dir.display());
     let entries = match std::fs::read_dir(dir) {
@@ -1014,7 +1039,7 @@ pub fn read_sources(dir: &Path) -> Result<BTreeMap<String, HostSource>, String> 
 
 /// The directory a source's file at `path` declares the source `name`'s
 /// packages in, and the file it declares its roles in where it names one;
-/// or every fault of the file (154, 191, 193, C.7).
+/// or every fault of the file.
 fn source_of(name: &str, path: &Path) -> Result<(String, Option<String>), String> {
     let mut faults: Vec<String> = source_fault(name).into_iter().collect();
     let read = std::fs::read_to_string(path)
@@ -1081,7 +1106,7 @@ pub(crate) fn quoted(key: &str) -> String {
 }
 
 /// A repository's key with a leading `~` read as `$HOME`; an address, or
-/// any key with no leading `~`, as written (143).
+/// any key with no leading `~`, as written.
 pub(crate) fn home(location: &str) -> String {
     match (location.strip_prefix('~'), std::env::var("HOME")) {
         (Some(rest), Ok(home)) if rest.is_empty() || rest.starts_with('/') => {
@@ -1147,7 +1172,7 @@ fn text_of(table: &Table, name: &str, at: &str) -> Result<Option<String>, String
 /// The host's multiplexer: `[host] multiplexer`, or `[host] terminal`,
 /// the word written before it and read as it; a `[host]` giving both
 /// refused naming both, and a value that is no name refused naming its
-/// key (105, 190, C.7).
+/// key.
 fn host_multiplexer(host: &Table) -> Result<Option<String>, String> {
     let named =
         |key: &str| text_of(host, key, "host").map_err(|_| format!("[host] {key} is not a name"));
@@ -1162,7 +1187,7 @@ fn host_multiplexer(host: &Table) -> Result<Option<String>, String> {
 }
 
 /// The `view` of `table`, `terminal` or `app`, none where it is left out,
-/// any other value refused naming its key and the two values (186, C.7).
+/// any other value refused naming its key and the two values.
 fn view_of(table: &Table, at: &str) -> Result<Option<View>, String> {
     match table.get("view") {
         None => Ok(None),
@@ -1175,8 +1200,8 @@ fn view_of(table: &Table, at: &str) -> Result<Option<View>, String> {
 }
 
 /// A bound of `table`, the host's, a stream's or an account's `agents`:
-/// a whole number from 1, none where it is left out (70, 143, 144, C.7;
-/// record 0063).
+/// a whole number from 1, none where it is left out
+/// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 fn bound_of(table: &Table, name: &str, at: &str) -> Result<Option<u32>, String> {
     let Some(value) = table.get(name) else {
         return Ok(None);
@@ -1198,7 +1223,7 @@ fn only(table: &Table, words: &[&str], at: &str, what: &str) -> Result<(), Strin
 }
 
 /// The `stream` each kind's table of a `kinds` table names, by the
-/// kind's name (143).
+/// kind's name.
 fn kinds_streams(kinds: &Value, at: &str) -> Result<BTreeMap<String, String>, String> {
     let kinds = kinds
         .as_table()
@@ -1216,7 +1241,7 @@ fn kinds_streams(kinds: &Value, at: &str) -> Result<BTreeMap<String, String>, St
 
 /// The `label` each kind's table of a `kinds` table gives, by the kind's
 /// name: one word of letters, digits, `-` and `_`, any other value
-/// refused naming its key (180, C.7).
+/// refused naming its key.
 fn kinds_labels(kinds: &Value, at: &str) -> Result<BTreeMap<String, String>, String> {
     let kinds = kinds
         .as_table()
@@ -1239,8 +1264,7 @@ fn kinds_labels(kinds: &Value, at: &str) -> Result<BTreeMap<String, String>, Str
     Ok(labels)
 }
 
-/// Whether `word` is a label: one word of letters, digits, `-` and `_`
-/// (180).
+/// Whether `word` is a label: one word of letters, digits, `-` and `_`.
 fn is_label(word: &str) -> bool {
     !word.is_empty()
         && word
@@ -1252,7 +1276,7 @@ fn is_label(word: &str) -> bool {
 /// `reserved` each a whole number of agents from 0, 0 where left out, and
 /// each other key of its table kept unknown, `reserve` and `keep_free`
 /// among them with no alias, which refuses the stream's starts rather than
-/// the configuration (181, 182, C.7; record 0063).
+/// the configuration (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
 fn shares_of(table: &Table, at: &str) -> Result<BTreeMap<String, Share>, String> {
     let Some(labels) = table.get("labels") else {
         return Ok(BTreeMap::new());
@@ -1294,7 +1318,7 @@ fn shares_of(table: &Table, at: &str) -> Result<BTreeMap<String, Share>, String>
 /// key of either table kept unknown, which refuses the starts that read
 /// it rather than the configuration; and a `session` that is no string,
 /// or a `stages` that is no table of tables, refused naming its table and
-/// the key (199, C.7).
+/// the key (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
 fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessions>, String> {
     let Some(kinds) = table.get("kinds") else {
         return Ok(BTreeMap::new());
@@ -1346,7 +1370,7 @@ fn kinds_sessions(table: &Table, at: &str) -> Result<BTreeMap<String, KindSessio
 /// where it gives none, its pool, its session, the sessions it names for
 /// its kinds and their stages, its multiplexer, its view, its terminal
 /// app, its title and its labels' shares; a key a stream does not know
-/// refused naming it (107, 143, 181, 186, 190, 199, C.7).
+/// refused naming it (each-place-runs-in-one-stream-that-the-host-declares).
 fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String> {
     let streams = streams
         .as_table()
@@ -1399,11 +1423,13 @@ fn streams_declared(streams: &Value) -> Result<BTreeMap<String, Stream>, String>
 
 /// The `pools` table: each pool's strategy, its optional threshold and
 /// its accounts in order, each with a name, a program, an `env` kept as
-/// written and an optional bound; a pool with no accounts, two accounts
-/// of one name, an account with no name or program, a value either cannot
-/// hold, or a key either does not know refused naming it, an account's
-/// `usage` among them, which names no reading since its program reports
-/// it (144, 184, 185, C.7; record 0062).
+/// written and an optional bound
+/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). A pool
+/// with no accounts, two accounts of one name, an account with no name or
+/// program, a value either cannot hold, or a key either does not know is
+/// refused naming it. An account's `usage` is such a key: it names no
+/// reading, since its program reports it
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
     let pools = pools
         .as_table()
@@ -1470,7 +1496,7 @@ fn pools_declared(pools: &Value) -> Result<BTreeMap<String, Pool>, String> {
 }
 
 /// A pool's `threshold`, a whole percentage from 1 to 100, none where it
-/// is left out and 90 holds (185, C.7).
+/// is left out and 90 holds (an-account-past-its-threshold-takes-no-new-start).
 fn threshold_of(table: &Table, at: &str) -> Result<Option<u32>, String> {
     let Some(value) = table.get("threshold") else {
         return Ok(None);
@@ -1485,7 +1511,7 @@ fn threshold_of(table: &Table, at: &str) -> Result<Option<u32>, String> {
         ))
 }
 
-/// An `env` table of variables, each value kept as written (29).
+/// An `env` table of variables, each value kept as written.
 fn env_of(table: &Table, at: &str) -> Result<BTreeMap<String, String>, String> {
     let mut env = BTreeMap::new();
     if let Some(given) = table.get("env") {
@@ -1506,7 +1532,7 @@ fn env_of(table: &Table, at: &str) -> Result<BTreeMap<String, String>, String> {
 /// `[agents.streams.<stream>]`, every agent's in a stream `streams`
 /// declares, by the stream's name; a `program`, an `env`, a `beside` or a
 /// `stages` in either, or a stream no `[streams]` table declares, refused
-/// naming the table and the key (32, 143, 195, C.7; record 0043).
+/// naming the table and the key.
 fn every_agent(
     agents: &Value,
     streams: &BTreeMap<String, Stream>,
@@ -1539,8 +1565,7 @@ fn every_agent(
 
 /// A repository's `[repos."<repository>".agents]` at `at`, the host's
 /// settings for every kind in it; a `program`, an `env`, a `beside`, a
-/// `stages` or a `streams` refused naming the table and the key (32, 195,
-/// C.7; record 0043).
+/// `stages` or a `streams` refused naming the table and the key.
 fn every_kind(agents: &Value, at: &str, directory: &Path) -> Result<Settings, String> {
     let agents = agents
         .as_table()
@@ -1555,8 +1580,7 @@ fn every_kind(agents: &Value, at: &str, directory: &Path) -> Result<Settings, St
 }
 
 /// Refuses the first of `names` that the agents table `table` at `at`
-/// holds, naming the table, the key and where its word goes instead (32,
-/// 107, 143, 144, C.7).
+/// holds, naming the table, the key and where its word goes instead.
 fn refuse(table: &Table, at: &str, whose: &str, names: &[&str]) -> Result<(), String> {
     let Some(name) = names.iter().find(|name| table.contains_key(**name)) else {
         return Ok(());
@@ -1576,13 +1600,16 @@ fn refuse(table: &Table, at: &str, whose: &str, names: &[&str]) -> Result<(), St
 }
 
 /// One agents table's `model`, `effort`, `instructions`, `mode`,
-/// `keep_open`, `hibernate_after` and `programs`, each as written, the
-/// effort a string, its program's own word, which the agent's profile
-/// takes or refuses (197), the mode read as a declaration's is (162, 169),
-/// `keep_open` by [`keep_open_of`] (198), `hibernate_after` by
-/// [`hibernate_after_of`] (212), and `programs` by flume's one reader of them, a
-/// file read by [`host_file`] (195); any other key, `stages` among them,
-/// is not a setting of the host's (32, C.7; record 0020).
+/// `keep_open`, `hibernate_after` and `programs`, each as written. The
+/// effort is a string, its program's own word, which the agent's profile
+/// takes or refuses
+/// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
+/// The mode is read as a declaration's is
+/// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
+/// `keep_open` is read by [`keep_open_of`], `hibernate_after` by
+/// [`hibernate_after_of`], and `programs` by flume's one reader of them, a
+/// file read by [`host_file`]. Any other key, `stages` among them, is not
+/// a setting of the host's.
 fn agent_settings(table: &Table, at: &str, directory: &Path) -> Result<Settings, String> {
     let text = |name: &str| match table.get(name) {
         None => Ok(None),
@@ -1615,7 +1642,8 @@ fn agent_settings(table: &Table, at: &str, directory: &Path) -> Result<Settings,
 /// open for an answer: a string [`read_span`] takes, kept as written,
 /// none where the table gives none; any other value, a table of programs
 /// among them, refused naming the table and the key, since it is flume's
-/// one time for every program (32, 198, C.7).
+/// one time for every program
+/// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 pub(super) fn keep_open_of(table: &Table, at: &str) -> Result<Option<String>, String> {
     time_of(table, at, "keep_open")
 }
@@ -1624,7 +1652,8 @@ pub(super) fn keep_open_of(table: &Table, at: &str) -> Result<Option<String>, St
 /// whose kind hibernates it may idle before it is hibernated: read as
 /// [`keep_open_of`] reads `keep_open`, one time for every program, kept
 /// as written, none where the table gives none, and any other value
-/// refused naming the table and the key (32, 212, C.7).
+/// refused naming the table and the key
+/// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 pub(super) fn hibernate_after_of(table: &Table, at: &str) -> Result<Option<String>, String> {
     time_of(table, at, "hibernate_after")
 }
@@ -1652,7 +1681,7 @@ fn time_of(table: &Table, at: &str, key: &str) -> Result<Option<String>, String>
 /// recipient is expired: a string [`read_span`] takes, as `keep_open` is
 /// written, of at least a second, since a delivery's span is; flume's own
 /// week where the table gives none; `0` and any other value refused naming
-/// the key (43, C.7; weir 104).
+/// the key (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 fn ends_expire_of(host: &Table) -> Result<Seconds, String> {
     let refused = |why: String| format!("host.ends_expire: {why}");
     match host.get("ends_expire") {
@@ -1671,8 +1700,8 @@ fn ends_expire_of(host: &Table) -> Result<Seconds, String> {
 
 /// `[host] readers_with_storage`, each recipient that keeps its own
 /// position in a store of its own: a list of non-empty names; none where
-/// the table gives none; any other form refused naming the key (C.7;
-/// a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+/// the table gives none; any other form refused naming the key
+/// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
 fn readers_with_storage_of(host: &Table) -> Result<Vec<String>, String> {
     let refused = |why: &str| format!("host.readers_with_storage: {why}");
     match host.get("readers_with_storage") {
@@ -1691,7 +1720,7 @@ fn readers_with_storage_of(host: &Table) -> Result<Vec<String>, String> {
     }
 }
 
-/// The keys `[telemetry]` reads (216, C.7).
+/// The keys `[telemetry]` reads.
 const TELEMETRY_KEYS: [&str; 7] = [
     "send",
     "collector",
@@ -1707,8 +1736,8 @@ const TELEMETRY_KEYS: [&str; 7] = [
 /// [`collector_of`] takes, which a table that sends names; `service` a
 /// non-empty string; `[telemetry.attributes]` each a string not shaped as
 /// a credential. Any other key, and any value its key does not take, is
-/// refused naming the key and never a value (216, C.7; core.45, core.50,
-/// core.56).
+/// refused naming the key and never a value
+/// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 fn telemetry_of(value: &Value) -> Result<TelemetryTable, String> {
     let table = value
         .as_table()
@@ -1776,7 +1805,7 @@ fn telemetry_of(value: &Value) -> Result<TelemetryTable, String> {
 /// the loopback (`localhost`, an address of `127.0.0.0/8` or `[::1]`),
 /// `:` and a port, and at most a path, its final `/` taken off; else
 /// refused naming `[telemetry] collector` and what it lacks, and never
-/// its value (C.7; core.56).
+/// its value (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 fn collector_of(written: &str) -> Result<String, String> {
     let lacks = |what: &str| {
         format!(
@@ -1842,8 +1871,9 @@ fn collector_of(written: &str) -> Result<String, String> {
 /// A settings file a host's agents table names at `written`, read on the
 /// host now: absolute, beginning `~/` read against the home as a
 /// repository's key is, or relative to `directory`, the configuration's,
-/// read where it leads when it is a link, and with no `$VAR` read (195,
-/// C.7; core.30). Its path read and its text, or why it cannot be read,
+/// read where it leads when it is a link, and with no `$VAR` read
+/// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+/// Its path read and its text, or why it cannot be read,
 /// naming it.
 fn host_file(directory: &Path, written: &str) -> Result<(String, String), String> {
     let path = directory.join(home(written));
@@ -1882,12 +1912,12 @@ fn xdg(name: &str, under: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("neither ${name} nor $HOME is set"))
 }
 
-/// flume's state on the host, `$XDG_STATE_HOME/flume` (C.7).
+/// flume's state on the host, `$XDG_STATE_HOME/flume`.
 pub fn flume_state() -> Result<PathBuf, String> {
     xdg("XDG_STATE_HOME", ".local/state").map(|dir| dir.join("flume"))
 }
 
-/// flume's own data on the host, `$XDG_DATA_HOME/flume` (C.7).
+/// flume's own data on the host, `$XDG_DATA_HOME/flume`.
 pub fn flume_data() -> Result<PathBuf, String> {
     xdg("XDG_DATA_HOME", ".local/share").map(|dir| dir.join("flume"))
 }
@@ -1897,8 +1927,7 @@ pub fn config_file() -> Result<PathBuf, String> {
     xdg("XDG_CONFIG_HOME", ".config").map(|dir| dir.join("flume").join("config.toml"))
 }
 
-/// The host's local layer, `$XDG_CONFIG_HOME/flume/config.local.toml`
-/// (C.7).
+/// The host's local layer, `$XDG_CONFIG_HOME/flume/config.local.toml`.
 pub fn local_config_file() -> Result<PathBuf, String> {
     config_file().map(|file| file.with_file_name("config.local.toml"))
 }
@@ -1949,8 +1978,9 @@ mod tests {
 
     #[test]
     fn a_mode_for_a_kind_and_a_table_for_a_repositorys_stage() {
-        // 32, 162, C.7: one of flume's four at the host-kind layer, a
-        // table of programs for one stage at the host-repository layer.
+        // A mode of flume's four at the host-kind layer, and a table of
+        // programs for one stage at the host-repository layer
+        // (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
         let config = HostConfig::parse(
             "[kinds.fix.agents]\nmode = \"edits\"\n\
              [repos.\"/r\".kinds.fix.agents.stages.code]\nmode = { agent = \"careful\" }\n",
@@ -1973,8 +2003,8 @@ mod tests {
 
     #[test]
     fn a_mode_that_is_neither_is_refused_naming_the_table_and_mode() {
-        // 162, 169, C.7: a program's own value given bare, a number and a
-        // table whose entry is no string.
+        // A program's own value given bare, a number and a table whose
+        // entry is no string.
         for mode in ["\"careful\"", "3", "{ agent = 3 }"] {
             let text = format!("[kinds.fix.agents]\nmode = {mode}\n");
             let refused = HostConfig::parse(&text).unwrap_err();
@@ -1993,9 +2023,10 @@ mod tests {
 
     #[test]
     fn an_effort_for_a_kind_and_one_for_a_repositorys_stage() {
-        // 32, 197, C.7: an effort for a kind at the host-kind layer, and
-        // one for a repository's stage at the host-repository layer, each
-        // its program's own word kept as written.
+        // An effort for a kind at the host-kind layer, and one for a
+        // repository's stage at the host-repository layer, each its
+        // program's own word kept as written
+        // (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
         let config = HostConfig::parse(
             "[kinds.fix.agents]\neffort = \"high\"\n\
              [repos.\"/r\".kinds.fix.agents.stages.code]\neffort = \"xhigh\"\n",
@@ -2025,8 +2056,8 @@ mod tests {
 
     #[test]
     fn an_effort_that_is_no_word_is_refused_naming_the_table_and_effort() {
-        // 197, C.7: a number, and a table of programs until the model's
-        // is built with it, in a kind's table and every other.
+        // A number, and a table of programs until the model's is built
+        // with it, in a kind's table and every other.
         for text in [
             "[kinds.fix.agents]\neffort = 3\n",
             "[kinds.fix.agents]\neffort = { agent = \"high\" }\n",
@@ -2064,8 +2095,7 @@ mod tests {
 
     #[test]
     fn an_ends_expire_stated() {
-        // 43, C.7: the store-profile spec's "A span stated", read from the
-        // managed layer with its layer.
+        // A span stated in the managed layer, read with its layer.
         let config = HostConfig::layers("[host]\nends_expire = \"48h\"\n", None).unwrap();
         assert_eq!(config.ends_expire, 48 * 60 * 60);
         assert_eq!(
@@ -2076,8 +2106,7 @@ mod tests {
 
     #[test]
     fn no_ends_expire_stated() {
-        // 43, C.7: the store-profile spec's "No span stated": flume's own
-        // week.
+        // No span stated: flume's own week.
         let config = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
         assert_eq!(config.ends_expire, 604_800);
         assert_eq!(HostConfig::default().ends_expire, ENDS_EXPIRE);
@@ -2086,9 +2115,8 @@ mod tests {
 
     #[test]
     fn an_ends_expire_refused() {
-        // 4, C.7: the store-profile spec's "A span refused": `0`, a form
-        // no time takes and a number not written as a string each refuse
-        // the configuration naming `host.ends_expire`.
+        // `0`, a form no time takes and a number not written as a string
+        // each refuse the configuration naming `host.ends_expire`.
         for written in ["\"0\"", "\"2d\"", "48"] {
             let refused =
                 HostConfig::parse(&format!("[host]\nends_expire = {written}\n")).unwrap_err();
@@ -2098,9 +2126,9 @@ mod tests {
 
     #[test]
     fn an_ends_expire_in_the_local_layer() {
-        // C.7; core.45: the store-profile spec's "A span in the local
-        // layer": the local layer is not taken, status naming the key, and
-        // the span reads a week.
+        // A span in the local layer: the local layer is not taken, status
+        // naming the key, and the span reads a week
+        // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
         let config = HostConfig::layers(
             "[host]\nagents = 3\n",
             Some("[host]\nends_expire = \"1h\"\n"),
@@ -2118,8 +2146,8 @@ mod tests {
 
     #[test]
     fn readers_with_storage_stated() {
-        // The store-profile delta's "Readers stated": the managed layer's
-        // list read, and status giving it from the managed layer
+        // The managed layer's list read, and status giving it from the
+        // managed layer
         // (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
         let config =
             HostConfig::layers("[host]\nreaders_with_storage = [\"runner\"]\n", None).unwrap();
@@ -2132,8 +2160,7 @@ mod tests {
 
     #[test]
     fn readers_with_storage_not_stated() {
-        // The store-profile delta's "No readers stated": no reader with
-        // storage of its own.
+        // No readers stated: no reader with storage of its own.
         let config = HostConfig::layers("[host]\nagents = 3\n", None).unwrap();
         assert!(config.readers_with_storage.is_empty());
         assert!(HostConfig::default().readers_with_storage.is_empty());
@@ -2142,9 +2169,9 @@ mod tests {
 
     #[test]
     fn readers_with_storage_refused() {
-        // The store-profile delta's "A list refused": a name not in a
-        // list, and a name that is empty, each refuse the configuration
-        // naming `host.readers_with_storage` (C.7).
+        // A name not in a list, a name that is empty and a number in a
+        // list each refuse the configuration naming
+        // `host.readers_with_storage`.
         for written in ["\"runner\"", "[\"\"]", "[3]"] {
             let refused = HostConfig::parse(&format!("[host]\nreaders_with_storage = {written}\n"))
                 .unwrap_err();
@@ -2157,9 +2184,9 @@ mod tests {
 
     #[test]
     fn readers_with_storage_in_the_local_layer() {
-        // The store-profile delta's "Readers in the local layer": the
-        // local layer is not taken, status naming the key, and the host
-        // names no reader with storage of its own (C.7; core.45).
+        // Readers in the local layer: the local layer is not taken, status
+        // naming the key, and the host names no reader with storage of its
+        // own (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
         let config = HostConfig::layers(
             "[host]\nagents = 3\n",
             Some("[host]\nreaders_with_storage = [\"runner\"]\n"),
@@ -2177,16 +2204,17 @@ mod tests {
 
     #[test]
     fn telemetry_none_where_the_managed_layer_gives_none() {
-        // 216, C.7: no table, no telemetry.
+        // No table, no telemetry
+        // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
         assert_eq!(HostConfig::parse("").unwrap().telemetry, None);
         assert_eq!(HostConfig::default().telemetry, None);
     }
 
     #[test]
     fn telemetry_a_table_that_sends() {
-        // 216, C.7: the host-configuration spec's "A table that sends":
-        // the collector's final `/` taken off, the service `flume`, traces
-        // off and the rest on, each value given with its layer.
+        // A table that sends: the collector's final `/` taken off, the
+        // service `flume`, traces off and the rest on, each value given
+        // with its layer.
         let config = HostConfig::layers(
             "[telemetry]
 send = true
@@ -2239,7 +2267,7 @@ service = \"flume-lab\"
 
     #[test]
     fn telemetry_a_collector_on_the_loopback() {
-        // C.7: each host of the loopback with a port, and at most a path.
+        // Each host of the loopback with a port, and at most a path.
         for (written, read) in [
             ("http://localhost:4318", "http://localhost:4318"),
             ("http://127.0.0.1:4318/", "http://127.0.0.1:4318"),
@@ -2266,9 +2294,9 @@ collector = \"{written}\"
 
     #[test]
     fn telemetry_a_collector_off_the_loopback() {
-        // C.7; core.56: the host-configuration spec's "A collector off the
-        // loopback": each refused naming `[telemetry] collector` and what
-        // it lacks, and never its value.
+        // A collector that is not plain HTTP to a port of the loopback with
+        // at most a path: each refused naming `[telemetry] collector` and
+        // what it lacks, and never its value.
         for (written, lacks) in [
             ("https://localhost:4318", "plain HTTP"),
             ("localhost:4318", "plain HTTP"),
@@ -2298,8 +2326,8 @@ collector = \"{written}\"
 
     #[test]
     fn telemetry_a_table_that_sends_names_its_collector() {
-        // C.7: the host-configuration spec's "A table that sends names its
-        // collector".
+        // A table that sends and names no collector is refused, naming
+        // `[telemetry] collector` and `send = true`.
         let refused = HostConfig::parse(
             "[telemetry]
 send = true
@@ -2314,10 +2342,9 @@ send = true
 
     #[test]
     fn telemetry_a_key_it_does_not_read() {
-        // C.7; core.50: the host-configuration spec's "A key telemetry
-        // does not read": an unknown key named, an attribute shaped as a
-        // credential named and never its value, and a value its key does
-        // not take named by its key.
+        // An unknown key named, an attribute shaped as a credential named
+        // and never its value, and a value its key does not take named by
+        // its key.
         let refused = HostConfig::parse(
             "[telemetry]
 headers = \"x\"
@@ -2361,9 +2388,9 @@ token = \"{token}\"
 
     #[test]
     fn telemetry_set_by_the_local_layer() {
-        // C.7, 216; core.45: the host-configuration spec's "The local
-        // layer turns telemetry on": no key of it is taken, status names
-        // `telemetry.send`, and nothing is sent.
+        // The local layer turns telemetry on: no key of it is taken,
+        // status names `telemetry.send`, and nothing is sent
+        // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
         let config = HostConfig::layers(
             "[host]
 agents = 3
@@ -2386,9 +2413,9 @@ collector = \"http://localhost:4318\"
 
     #[test]
     fn a_keep_open_for_a_kind_and_for_one_stage() {
-        // 32, 198, C.7: the store-profile spec's "A time for a kind and
-        // for one stage", each kept as written, in the managed layer and
-        // the local one over it.
+        // A time for a kind and for one stage, each kept as written, in
+        // the managed layer and the local one over it
+        // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
         let text = "[kinds.change.agents]\nkeep_open = \"30m\"\n\
              [kinds.change.agents.stages.verify]\nkeep_open = \"0\"\n";
         let config = HostConfig::parse(text).unwrap();
@@ -2412,7 +2439,7 @@ collector = \"http://localhost:4318\"
 
     #[test]
     fn a_hosts_hibernate_after_for_a_kind_and_for_one_stage() {
-        // 32, 212, C.7: each agents table of the host's gives
+        // Each agents table of the host's gives
         // `hibernate_after` as it gives `keep_open`, kept as written, in
         // the managed layer and the local one over it, beside the
         // repository's, the stream's and every agent's.
@@ -2469,7 +2496,7 @@ collector = \"http://localhost:4318\"
 
     #[test]
     fn a_hosts_hibernate_after_in_another_form_is_refused() {
-        // 212, C.7: named by its table and key with the forms it takes,
+        // Named by its table and key with the forms it takes,
         // never a table of programs; a local one so refused leaves the
         // local layer untaken, naming why.
         let forms = "<n>, <n>s, <n>m or <n>h";
@@ -2522,9 +2549,8 @@ collector = \"http://localhost:4318\"
 
     #[test]
     fn a_keep_open_for_a_stream_and_for_every_agent() {
-        // 32, 143, 198, C.7: the store-profile spec's "A time for a stream
-        // and for every agent", and a repository's for every kind and for
-        // one kind, each as written.
+        // A time for a stream and for every agent, and a repository's for
+        // every kind and for one kind, each as written.
         let config = HostConfig::parse(
             "[streams.work]\n\
              [agents.streams.work]\nkeep_open = \"10m\"\n\
@@ -2560,9 +2586,9 @@ collector = \"http://localhost:4318\"
 
     #[test]
     fn a_keep_open_in_another_form_is_refused() {
-        // C.7: the store-profile spec's "A time in another form", named by
-        // its table and key with the forms it takes; a local one so
-        // refused leaves the local layer untaken, naming why.
+        // A time in another form, named by its table and key with the
+        // forms it takes; a local one so refused leaves the local layer
+        // untaken, naming why.
         let forms = "<n>, <n>s, <n>m or <n>h";
         for (text, named) in [
             (
@@ -2597,8 +2623,8 @@ collector = \"http://localhost:4318\"
 
     #[test]
     fn a_keep_open_table_of_programs_is_refused() {
-        // 198, C.7: the store-profile spec's "A table of programs": one
-        // time for every program, never a table.
+        // A table of programs refused: one time for every program, never
+        // a table.
         for (text, named) in [
             (
                 "[agents]\nkeep_open = { agent = \"1h\" }\n",
@@ -2617,7 +2643,9 @@ collector = \"http://localhost:4318\"
         }
     }
 
-    /// role-waking, "The roles in the host's configuration" (193, C.7).
+    /// A `[roles]` table makes the host's configuration unreadable, since a
+    /// source declares each role
+    /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
     #[test]
     fn a_roles_table_makes_the_configuration_unreadable() {
         for text in [
@@ -2634,8 +2662,8 @@ collector = \"http://localhost:4318\"
 
     #[test]
     fn a_roles_table_in_the_local_layer_is_not_taken() {
-        // C.7, core.45: the local layer sets no `[roles]`, which is no
-        // key of its list.
+        // The local layer sets no `[roles]`, which is no key of its list
+        // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
         let config = HostConfig::layers(
             "",
             Some("[roles.\"east/planner\"]\nagent = \"east-planner\"\n"),
@@ -2647,10 +2675,11 @@ collector = \"http://localhost:4318\"
         assert_eq!(keys, vec!["roles.\"east/planner\""]);
     }
 
-    /// C.7's example, as the statement writes it at fa40c94, its labels'
-    /// `owed` and `reserved` as at 695c446, its program `agent` (core.1),
-    /// and `personal`'s `points` and `pace` left out, which record 0025's
-    /// change reads.
+    /// A whole host's configuration: the host's bound, two streams, one
+    /// with labels and a session for a kind, two pools, a repository's
+    /// stream and a kind's label. Its program is `agent`, since code
+    /// outside a profile names no program (code-outside-a-profile-names-no-tool).
+    /// `personal` gives no `points` or `pace`, which this reader refuses.
     const C7: &str = r#"
 [host]
 agents = 8
@@ -2718,8 +2747,9 @@ label = "inception"
             }
         );
         let work = &config.pools["work"];
-        // The store-profile spec's C.7's example: work fill-first, stating
-        // no threshold, so 90 holds, its accounts naming no reading (185).
+        // work is fill-first and states no threshold, so 90 holds; its
+        // accounts name no reading
+        // (an-account-past-its-threshold-takes-no-new-start).
         assert_eq!(work.strategy, Strategy::FillFirst);
         assert_eq!(work.threshold, None);
         assert_eq!(
@@ -2743,9 +2773,9 @@ label = "inception"
         assert_eq!(config.pools["personal"].strategy, Strategy::LeastBusy);
         assert_eq!(config.stream_for(&folder("/elsewhere"), "fix"), None);
         assert_eq!(config.pool_for("default"), None, "no pool for default");
-        // 180, 181: two of work's five owed to operation, one of them kept
-        // free for it, and two to construction; research's places
-        // inception's.
+        // Two of work's five owed to operation, one of them kept free for
+        // it, and two to construction; research's places inception's
+        // (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
         assert_eq!(
             config.streams["work"].labels,
             BTreeMap::from([
@@ -2780,8 +2810,9 @@ label = "inception"
             config.streams["work"].session, None,
             "work's agents in the session of its name"
         );
-        // 199: a research place's agents opening in `work-design`, every
-        // other agent of work's in `work`.
+        // A research place's agents opening in `work-design`, every other
+        // agent of work's in `work`
+        // (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
         assert_eq!(
             config.streams["work"].kinds,
             BTreeMap::from([(
@@ -2807,7 +2838,7 @@ label = "inception"
 
     #[test]
     fn a_label_by_repository_and_kind_then_kind() {
-        // 180, S85: the repository's kind's before the kind's.
+        // The repository's kind's label before the kind's.
         let config = HostConfig::parse(
             "[kinds.research]\nlabel = \"inception\"\n\
              [kinds.deploy]\nlabel = \"operation\"\n\
@@ -2846,7 +2877,7 @@ label = "inception"
 
     #[test]
     fn a_label_that_is_no_word_is_refused_naming_its_key() {
-        // 180: one word of letters, digits, `-` and `_`.
+        // One word of letters, digits, `-` and `_`.
         for (text, named) in [
             ("[kinds.fix]\nlabel = \"two words\"\n", "kinds.fix.label"),
             ("[kinds.fix]\nlabel = \"\"\n", "kinds.fix.label"),
@@ -2874,7 +2905,7 @@ label = "inception"
 
     #[test]
     fn a_labels_table_holding_a_pool_is_read_with_the_pool_unknown() {
-        // 181, 182: the configuration read, the key kept for the start
+        // The configuration read, the key kept for the start
         // that reads it to refuse.
         let config = HostConfig::parse(
             "[streams.work]\nagents = 5\n\
@@ -2893,7 +2924,7 @@ label = "inception"
 
     #[test]
     fn a_labels_share_that_is_no_count_is_refused() {
-        // 181: whole numbers from zero.
+        // Whole numbers from zero.
         for (text, named) in [
             ("[streams.work.labels.operation]\nowed = -1\n", "owed"),
             (
@@ -2915,7 +2946,7 @@ label = "inception"
 
     #[test]
     fn a_session_in_a_streams_table_and_none_in_an_agents_table() {
-        // 32, 107, 158: a stream's session read; a kind's agents table,
+        // A stream's session read; a kind's agents table,
         // every stage's or one stage's, gives none as a setting.
         let config = HostConfig::parse(
             "[streams.work]\nsession = \"office\"\n\
@@ -2936,7 +2967,7 @@ label = "inception"
 
     #[test]
     fn a_kinds_session_and_a_stages_read_with_each_other_key_unknown() {
-        // 182, 199: the sessions read, each other key kept for the start
+        // The sessions read, each other key kept for the start
         // that reads its table to refuse.
         let config = HostConfig::parse(
             "[streams.work.kinds.research]\nsession = \"work-design\"\nlabel = \"inception\"\n\
@@ -2975,7 +3006,7 @@ label = "inception"
 
     #[test]
     fn a_session_that_is_no_word() {
-        // C.7: a kind's or a stage's `session` no string, or its tables no
+        // A kind's or a stage's `session` no string, or its tables no
         // tables, refused naming the table and the key.
         let refused =
             HostConfig::parse("[streams.work.kinds.research]\nsession = 3\n").unwrap_err();
@@ -3016,7 +3047,7 @@ label = "inception"
 
     #[test]
     fn labels_sessions_and_a_kinds_label_set_locally() {
-        // 107, 180, 181, C.7, S85: each a key the local layer may set, and
+        // Each a key the local layer may set, and
         // a label's pool one it may not.
         let config = HostConfig::layers(
             &format!("{WORK}[streams.work.labels.operation]\nowed = 1\n[kinds.research]\nlabel = \"inception\"\n"),
@@ -3074,8 +3105,9 @@ label = "inception"
 
     #[test]
     fn a_labels_reserve_and_keep_free_are_read_unknown() {
-        // 181, 182, C.7; record 0063: no words of a label's table, read
-        // with no alias and kept for the start that reads them to refuse.
+        // No words of a label's table, read with no alias and kept for the
+        // start that reads them to refuse
+        // (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
         let config = HostConfig::parse(
             "[streams.work]\nagents = 5\n\
              [streams.work.labels.operation]\nreserve = 2\nkeep_free = 1\n",
@@ -3093,7 +3125,7 @@ label = "inception"
 
     #[test]
     fn a_local_label_reserve_is_not_taken() {
-        // 181, C.7; core.45: a label's `owed` and `reserved` are the local
+        // A label's `owed` and `reserved` are the local
         // layer's keys, and `reserve` is none of them.
         let config =
             HostConfig::layers(WORK, Some("[streams.work.labels.operation]\nreserve = 3\n"))
@@ -3132,7 +3164,7 @@ label = "inception"
 
     #[test]
     fn a_kinds_session_and_a_stages_set_locally() {
-        // 199, C.7, S107: each a key the local layer may set, kept with
+        // Each a key the local layer may set, kept with
         // its layer.
         let config = HostConfig::layers(
             &format!("{WORK}[streams.work.kinds.research]\nsession = \"work-design\"\n"),
@@ -3165,7 +3197,7 @@ label = "inception"
 
     #[test]
     fn a_kinds_table_key_the_local_layer_cannot_set() {
-        // C.7: a kind's or a stage's table holding any key but its
+        // A kind's or a stage's table holding any key but its
         // session, set locally, is a key the local layer may not set.
         for (local, key) in [
             (
@@ -3370,9 +3402,8 @@ label = "inception"
         }
     }
 
-    /// The store-profile spec's scenario "A most-left pool": its strategy
-    /// and its threshold, and an account naming no reading (184, 185,
-    /// C.7).
+    /// A most-left pool: its strategy and its threshold, and an account
+    /// naming no reading (an-account-past-its-threshold-takes-no-new-start).
     #[test]
     fn a_most_left_pool() {
         let config = HostConfig::parse(
@@ -3402,10 +3433,9 @@ label = "inception"
         }
     }
 
-    /// The store-profile spec's scenario "An account naming usage": the
-    /// account's `usage` is no word of an account, refused naming the
-    /// account and the key, with no alias kept, whatever it holds (184,
-    /// C.7; record 0062).
+    /// An account's `usage` is no word of an account, refused naming the
+    /// account and the key, with no alias kept, whatever it holds
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     #[test]
     fn an_accounts_usage_is_no_word_of_an_account() {
         for usage in ["\"~/.local/state/usage/work-1.json\"", "\"\"", "7"] {
@@ -3421,8 +3451,8 @@ label = "inception"
         }
     }
 
-    /// The store-profile spec's values that refuse: each names its key,
-    /// and the strategy's words name all three (4, C.7).
+    /// A threshold and a strategy that refuse: each names its key, and the
+    /// strategy's words name all three.
     #[test]
     fn a_threshold_and_a_strategy_that_refuse() {
         let account = "accounts = [{ name = \"w\", program = \"agent\" }]";
@@ -3453,7 +3483,8 @@ label = "inception"
     }
 
     /// A pool's threshold is the managed layer's alone: a local layer
-    /// setting it is not taken (185, C.7; core.45).
+    /// setting it is not taken
+    /// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
     #[test]
     fn a_threshold_is_the_managed_layers() {
         let managed = "[pools.work]\nstrategy = \"most-left\"\nthreshold = 85\n\
@@ -3497,7 +3528,7 @@ label = "inception"
 
     #[test]
     fn a_hosts_bound_of_zero_is_refused() {
-        // 70, C.7; record 0063: the host's bound is a whole number from 1,
+        // The host's bound is a whole number from 1,
         // as a stream's and an account's are.
         let refused = HostConfig::parse("[host]\nagents = 0\n").unwrap_err();
         assert!(
@@ -3527,7 +3558,7 @@ label = "inception"
 
     #[test]
     fn a_streams_bound_and_priority_set_locally() {
-        // C.7, S83: the local layer's three agents and priority 30 over
+        // The local layer's three agents and priority 30 over
         // the managed layer's six, the pool the managed layer's.
         let config =
             HostConfig::layers(WORK, Some("[streams.work]\nagents = 3\npriority = 30\n")).unwrap();
@@ -3554,7 +3585,7 @@ label = "inception"
 
     #[test]
     fn a_kinds_settings_key_by_key() {
-        // 32, C.7: the local model, the managed instructions.
+        // The local model, the managed instructions.
         let config = HostConfig::layers(
             "[kinds.change.agents]\nmodel = \"opus\"\ninstructions = \"be brief\"\n",
             Some("[kinds.change.agents]\nmodel = \"sonnet\"\n"),
@@ -3575,7 +3606,7 @@ label = "inception"
 
     #[test]
     fn an_effort_for_every_agent_set_locally() {
-        // 32, 197, C.7: the local layer's effort for every agent over
+        // The local layer's effort for every agent over
         // the managed layer's, the configuration naming the local layer
         // as where it came from.
         let config = HostConfig::layers(
@@ -3594,7 +3625,7 @@ label = "inception"
 
     #[test]
     fn one_stages_settings_and_a_mode_each_taken_whole() {
-        // 32, C.7; core.30: a stage's model under `stages`, and a mode's
+        // A stage's model under `stages`, and a mode's
         // table of programs one unit, replacing the managed one whole.
         let config = HostConfig::layers(
             "[kinds.fix.agents]\nmode = { agent = \"careful\", other = \"wide\" }\n\
@@ -3632,7 +3663,7 @@ label = "inception"
 
     #[test]
     fn no_local_file() {
-        // C.7: the managed layer alone, every value its own.
+        // The managed layer alone, every value its own.
         let config = HostConfig::layers(WORK, None).unwrap();
         assert_eq!(config.configuration.local, LocalLayer::NoFile);
         assert_eq!(config.streams["work"].agents, Some(6));
@@ -3646,7 +3677,7 @@ label = "inception"
 
     #[test]
     fn every_value_as_toml_writes_it_and_no_variables() {
-        // 56, C.7; core.30: an array of tables by index, an account's
+        // An array of tables by index, an account's
         // variables `<set>`, a pin's list as written.
         let config = HostConfig::layers(
             &format!("[host]\nagents = 8\npin = [\"streams.work.agents\"]\n{WORK}"),
@@ -3678,9 +3709,10 @@ label = "inception"
 
     #[test]
     fn an_own_setting_shaped_as_a_credential_is_given_as_set() {
-        // 195, core.50: an own setting's value is given as written where
-        // it passes design 7's check, and as `<set>` where it does not,
-        // at any depth and under any agents table.
+        // An own setting's value is given as written where it is not
+        // shaped as a credential, and as `<set>` where it is, at any depth
+        // and under any agents table
+        // (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
         let config = HostConfig::layers(
             "[agents.programs.agent.settings]
              line = \"~/bin/line $HOME\"
@@ -3718,7 +3750,7 @@ label = "inception"
 
     #[test]
     fn a_local_file_that_sets_a_pool() {
-        // C.7, S83: no key of it taken, its pool named.
+        // No key of it taken, its pool named.
         let config = HostConfig::layers(
             WORK,
             Some(
@@ -3746,7 +3778,7 @@ label = "inception"
 
     #[test]
     fn a_streams_pool_set_locally() {
-        // C.7: a stream's pool is the managed layer's alone.
+        // A stream's pool is the managed layer's alone.
         let config =
             HostConfig::layers(WORK, Some("[streams.work]\npool = \"personal\"\n")).unwrap();
         assert_eq!(
@@ -3761,7 +3793,7 @@ label = "inception"
 
     #[test]
     fn the_keys_and_none() {
-        // 143, 186, 190: a stream's multiplexer, view and terminal app its
+        // A stream's multiplexer, view and terminal app its
         // own, else the host's, else the default; its title its own, the
         // core naming it by its name where none, which status gives
         // through the binary in commands.rs's the_keys_and_none_in_status.
@@ -3828,7 +3860,7 @@ label = "inception"
 
     #[test]
     fn the_word_written_before() {
-        // C.7: `[host] terminal` read as `[host] multiplexer`, and both
+        // `[host] terminal` read as `[host] multiplexer`, and both
         // refused naming both.
         let config = HostConfig::parse("[host]\nterminal = \"mux\"\n").unwrap();
         assert_eq!(config.display_for("default").multiplexer.profile, "mux");
@@ -3850,7 +3882,7 @@ label = "inception"
 
     #[test]
     fn a_view_no_word_names() {
-        // C.7: a view is terminal or app, the key and both values named.
+        // A view is terminal or app, the key and both values named.
         let refused = HostConfig::parse("[streams.work]\nview = \"tab\"\n").unwrap_err();
         assert!(
             refused.contains("[streams.work] view")
@@ -3864,7 +3896,7 @@ label = "inception"
 
     #[test]
     fn a_title_that_is_no_text() {
-        // C.7: a stream's title is a text, and its terminal app and
+        // A stream's title is a text, and its terminal app and
         // multiplexer names.
         for text in [
             "[streams.work]\ntitle = 3\n",
@@ -3882,7 +3914,7 @@ label = "inception"
 
     #[test]
     fn a_streams_multiplexer_set_locally() {
-        // 190, C.7, S91: a stream's multiplexer a key the local layer may
+        // A stream's multiplexer a key the local layer may
         // set, kept with its layer.
         let config = HostConfig::layers(
             "[host]\nmultiplexer = \"mux\"\n[streams.trial]\nmultiplexer = \"printed\"\n",
@@ -3909,7 +3941,7 @@ label = "inception"
 
     #[test]
     fn a_streams_view_set_locally() {
-        // 186, C.7: a stream's view the managed layer's alone.
+        // A stream's view the managed layer's alone.
         let config = HostConfig::layers(WORK, Some("[streams.work]\nview = \"app\"\n")).unwrap();
         assert_eq!(
             config.configuration.local,
@@ -3923,9 +3955,10 @@ label = "inception"
 
     #[test]
     fn a_terminal_app_set_by_the_local_layer() {
-        // C.7; record 0032: a stream's terminal app and title, and every
-        // key of `[host]`, the managed layer's alone; open uses the
-        // managed layer's terminal app.
+        // A stream's terminal app and title, and every key of `[host]`,
+        // the managed layer's alone; open uses the managed layer's
+        // terminal app
+        // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
         let managed = format!("{WORK}[host]\nterminal_app = \"app-window\"\n");
         let config = HostConfig::layers(
             &managed,
@@ -3966,7 +3999,7 @@ label = "inception"
 
     #[test]
     fn each_key_the_local_layer_may_not_set_named_once() {
-        // C.7: by the shortest part of its path that leads to no key the
+        // By the shortest part of its path that leads to no key the
         // local layer may set, and at least two segments.
         let config = HostConfig::layers(
             "",
@@ -3998,7 +4031,7 @@ label = "inception"
 
     #[test]
     fn a_local_file_at_fault() {
-        // C.7: not TOML, or a value its key refuses, and the managed
+        // Not TOML, or a value its key refuses, and the managed
         // layer read alone.
         for (local, named) in [
             ("[streams.work\nagents = 3\n", "line 1"),
@@ -4022,7 +4055,7 @@ label = "inception"
 
     #[test]
     fn a_stream_only_the_local_layer_names() {
-        // 143, 144, C.7: declared by the local layer with no pool, so its
+        // Declared by the local layer with no pool, so its
         // places take the host's.
         let config = HostConfig::layers(
             "[host]\npool = \"personal\"\n\
@@ -4058,7 +4091,7 @@ label = "inception"
 
     #[test]
     fn one_key_pinned() {
-        // C.7, S83: the priority taken, the agents passed over and named
+        // The priority taken, the agents passed over and named
         // with their pin.
         let config = HostConfig::layers(
             &format!("[host]\npin = [\"streams.work.agents\"]\n{WORK}"),
@@ -4087,7 +4120,7 @@ label = "inception"
 
     #[test]
     fn a_table_pinned() {
-        // C.7: both of work's keys passed over, the fix's stream taken.
+        // Both of work's keys passed over, the fix's stream taken.
         let config = HostConfig::layers(
             &format!("[host]\npin = [\"streams.work\"]\n{WORK}"),
             Some("[streams.work]\nagents = 3\nsession = \"office\"\n[kinds.fix]\nstream = \"work\"\n"),
@@ -4120,7 +4153,7 @@ label = "inception"
 
     #[test]
     fn a_kinds_session_pinned() {
-        // 199, C.7: work's agents taken, research's session passed over
+        // The agents of work taken, and research's session passed over
         // and named with its pin, by the table holding it or by the key.
         let managed = format!(
             "{WORK}[streams.work.kinds.research]\nsession = \"work-design\"\n\
@@ -4194,7 +4227,7 @@ label = "inception"
 
     #[test]
     fn a_pin_of_nothing_the_local_layer_sets() {
-        // C.7: refused naming the pin, as any fault of the managed layer
+        // Refused naming the pin, as any fault of the managed layer
         // is, whether or not there is a local file.
         for pin in [
             "\"pools.work\"",
@@ -4225,7 +4258,7 @@ label = "inception"
 
     #[test]
     fn a_pin_of_a_repositorys_key_with_the_home_or_tilde() {
-        // C.7: a repository's key in a pin, in the local layer and in the
+        // A repository's key in a pin, in the local layer and in the
         // managed one each read with its `~` the home.
         let home = std::env::var("HOME").expect("the home");
         let at_home = format!("{home}/Code/acme");
@@ -4314,7 +4347,7 @@ label = "inception"
 
     #[test]
     fn settings_for_every_agent_and_for_a_stream() {
-        // 32, 143, 195, C.7: `[agents]` and `[agents.streams.<stream>]`
+        // `[agents]` and `[agents.streams.<stream>]`
         // give `model`, `mode`, `instructions` and `programs`, a file
         // under the home read on the host; the host's settings for a
         // place's repository, stream and every agent as the caller names
@@ -4374,7 +4407,7 @@ label = "inception"
 
     #[test]
     fn a_table_for_every_agent_or_a_stream_cannot_hold() {
-        // C.7: a program, an environment, a pane beside or a stage in
+        // A program, an environment, a pane beside or a stage in
         // `[agents]` or a stream's, and a stream the host does not
         // declare, refused naming the table and the key.
         for (text, named) in [
@@ -4413,7 +4446,7 @@ label = "inception"
 
     #[test]
     fn own_settings_for_a_kind_and_for_a_repositorys_stage() {
-        // 32, 195, C.7: every agents table of the host's gives
+        // Every agents table of the host's gives
         // `programs`, a file relative to the configuration's directory.
         let scratch = Scratch::new("kind-own");
         scratch.write(
@@ -4447,7 +4480,7 @@ label = "inception"
 
     #[test]
     fn a_programs_that_is_no_table_of_entries() {
-        // 195, C.7: refused naming the table and `programs`; a program's
+        // Refused naming the table and `programs`; a program's
         // key beside its file, and a date, refused naming the key.
         for (text, named) in [
             ("[agents]\nprograms = \"agent\"\n", "agents.programs:"),
@@ -4472,9 +4505,9 @@ label = "inception"
 
     #[test]
     fn a_hosts_file_flume_cannot_read() {
-        // 195, C.7: a name neither `.json` nor `.toml`, a file that does
+        // A name neither `.json` nor `.toml`, a file that does
         // not exist or does not parse, refused naming the field and the
-        // file; no `$VAR` read in a path (core.30).
+        // file; no `$VAR` read in a path.
         let scratch = Scratch::new("bad-file");
         scratch.write("broken.json", "{ not json");
         for (file, words) in [
@@ -4500,7 +4533,7 @@ label = "inception"
 
     #[test]
     fn a_hosts_file_read_where_its_link_leads() {
-        // 195, C.7: a link its configurer keeps, read where it leads, at
+        // A link its configurer keeps, read where it leads, at
         // each reading of the configuration.
         let scratch = Scratch::new("linked");
         let first = scratch.write("first.json", r#"{ "tui": "fullscreen" }"#);
@@ -4526,7 +4559,7 @@ label = "inception"
 
     #[test]
     fn a_forks_table_for_every_kind() {
-        // S102, 32, 195, C.7: `[repos."<repository>".agents]` by the
+        // `[repos."<repository>".agents]` by the
         // repository's location, `~` the home.
         let config = HostConfig::parse(
             "[repos.\"~/Code/upstream-fork\".agents.programs.agent.settings]\n\
@@ -4548,7 +4581,7 @@ label = "inception"
 
     #[test]
     fn a_repositorys_table_that_names_a_stage() {
-        // C.7: a stage, a program, an environment, a pane beside or a
+        // A stage, a program, an environment, a pane beside or a
         // stream in `[repos."<repository>".agents]`, refused naming the
         // table and the key.
         for key in ["stages.code", "program", "env", "beside", "streams.work"] {
@@ -4571,7 +4604,7 @@ label = "inception"
 
     #[test]
     fn own_settings_set_locally_key_by_key() {
-        // C.7; record 0032: each own setting and each file of every
+        // Each own setting and each file of every
         // agents table one key of the local layer's, a file read beside
         // the configuration, and a pin holding one.
         let scratch = Scratch::new("own-local");
@@ -4657,8 +4690,9 @@ label = "inception"
 
     #[test]
     fn by_address_the_address_table_gives_stream_label_and_settings() {
-        // 32, 143, 180, C.7: every table under the address's key read for
-        // the repository its clone's origin names so.
+        // Every table under the address's key read for the repository its
+        // clone's origin names so
+        // (each-place-runs-in-one-stream-that-the-host-declares).
         let config = HostConfig::parse(
             "[repos.\"acme/acme\"]\nstream = \"work\"\n\
              [repos.\"acme/acme\".kinds.fix]\nlabel = \"operation\"\n\
@@ -4700,7 +4734,7 @@ label = "inception"
 
     #[test]
     fn by_address_a_folder_table_reads_where_no_table_names_the_address() {
-        // 143; record 0055: a file written by folder reads as it did.
+        // A file written by folder reads as it did.
         let home = std::env::var("HOME").expect("the home");
         let config = HostConfig::parse("[repos.\"~/Code/acme\"]\nstream = \"work\"\n").unwrap();
         let acme = RepositoryName {
@@ -4718,7 +4752,7 @@ label = "inception"
 
     #[test]
     fn by_address_the_address_table_stands_whole_over_the_folders() {
-        // 143: one table per repository, the folder's not read once the
+        // One table per repository, the folder's not read once the
         // address has one.
         let config = HostConfig::parse(
             "[repos.\"acme/acme\"]\nstream = \"work\"\n\
@@ -4738,7 +4772,7 @@ label = "inception"
 
     #[test]
     fn by_address_a_repository_with_no_address_takes_its_folders_table() {
-        // 143: a clone with no forge origin named by its folder.
+        // A clone with no forge origin named by its folder.
         let config = HostConfig::parse(
             "[repos.\"/r\"]\nstream = \"work\"\n\
              [repos.\"acme/acme\"]\nstream = \"personal\"\n",
@@ -4755,7 +4789,7 @@ label = "inception"
 
     #[test]
     fn by_address_a_key_is_matched_exactly() {
-        // 143: no case folded and no star.
+        // No case folded and no star.
         let config = HostConfig::parse(
             "[repos.\"Acme/acme\"]\nstream = \"work\"\n\
              [repos.\"acme/*\"]\nstream = \"personal\"\n",
@@ -4768,7 +4802,7 @@ label = "inception"
 
     #[test]
     fn by_address_a_stream_is_set_locally_and_pinned() {
-        // C.7; core.45: the local layer sets an address's key under the
+        // The local layer sets an address's key under the
         // same key, and a pin names it as any other.
         let managed = "[repos.\"acme/acme\"]\nstream = \"work\"\n";
         let local = "[repos.\"acme/acme\"]\nstream = \"personal\"\n";

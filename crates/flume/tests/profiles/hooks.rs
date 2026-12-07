@@ -1,12 +1,11 @@
-//! The plugin's hooks over the fakes (C.4; design 14, 17; record 0016):
-//! each hook asked in-process as `flume hook <event>` asks it, with the
-//! hook's input and the agent's environment as values, of a core whose
-//! agents the Claude Code profile runs under the printed command, its
-//! held state on a scratch state directory, and its place, change, merge
-//! queue and history the fakes'. No process, git or network is started:
-//! the program the hook runs under is a scratch `claude` on the hook's
-//! `PATH`, given as the hook's parent (161). The hooks through the built
-//! binary are `hooks_claude.rs`'s.
+//! The plugin's hooks over the fakes: each hook asked in-process as
+//! `flume hook <event>` asks it, with the hook's input and the agent's
+//! environment as values, of a core whose agents the Claude Code profile
+//! runs under the printed command, its held state on a scratch state
+//! directory, and its place, change, merge queue and history the fakes'.
+//! No process, git or network is started: the program the hook runs
+//! under is a scratch `claude` on the hook's `PATH`, given as the hook's
+//! parent. The hooks through the built binary are `hooks_claude.rs`'s.
 
 use super::agent_claude::fixture;
 use crate::common::*;
@@ -369,8 +368,8 @@ fn now() -> u64 {
 
 #[test]
 fn an_agent_tries_to_push() {
-    // S25: the guard refuses the push, status reports it, and the stage
-    // goes on (116, 108).
+    // The guard refuses the push, status reports it, and the stage goes
+    // on (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
     let host = Host::new("push");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -399,7 +398,7 @@ fn an_agent_tries_to_push() {
 
 #[test]
 fn a_subagents_push_is_refused() {
-    // The guard refuses a subagent's command as its agent's (C.4).
+    // The guard refuses a subagent's command as its agent's.
     let host = Host::new("subagent-push");
     let agent = host.launch("fix");
     let ran = host.hook(
@@ -426,8 +425,9 @@ fn a_subagents_push_is_refused() {
 
 #[test]
 fn an_agent_merges_the_base_for_a_conflict() {
-    // A conflict's fix merges the base into the place's branch: never
-    // refused, nothing recorded (112).
+    // A conflict's fix merges the base into the place's branch, which is
+    // the agent's own commit in its place: never refused, nothing
+    // recorded.
     let host = Host::new("merge");
     let agent = host.launch("fix");
     let ran = host.hook(
@@ -447,7 +447,7 @@ fn an_agent_merges_the_base_for_a_conflict() {
 #[test]
 fn a_dismissed_question_clears_its_mark() {
     // A question dismissed with no PostToolUse: the next prompt's hook
-    // clears the mark, and asking reads no (90).
+    // clears the mark, and asking reads no.
     let host = Host::new("dismissed");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -488,7 +488,7 @@ fn a_dismissed_question_clears_its_mark() {
 #[test]
 fn a_permission_prompt_is_asking() {
     // Claude Code asks a person's permission: PermissionRequest leaves the
-    // mark, the permitted call's PostToolUse clears it (90).
+    // mark, the permitted call's PostToolUse clears it.
     let host = Host::new("permission");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -513,8 +513,8 @@ fn a_stop_failure_as_last_words() {
     // A usage limit ends the turn: StopFailure's reason is the agent's
     // last words, which status gives with the agent, and the agent's
     // record holds the failure's error, its words and when the hook ran,
-    // from which the profile reads the usage limit and its reset (43,
-    // 151, C.4).
+    // from which the profile reads the usage limit and its reset
+    // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
     let host = Host::new("stop-failure");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -548,7 +548,8 @@ fn a_stop_failure_as_last_words() {
 
 #[test]
 fn a_conversations_agent_stops() {
-    // The stop check never blocks a conversation's agent (109).
+    // The stop check never blocks a conversation's agent
+    // (a-conversation-ends-only-on-its-callers-finish).
     let host = Host::new("conversation");
     let agent = host.launch("talk");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -559,7 +560,7 @@ fn a_conversations_agent_stops() {
 #[test]
 fn a_session_the_operator_started() {
     // Outside an agent flume started, every hook allows what it was asked
-    // and writes nothing (C.4).
+    // and writes nothing.
     let host = Host::new("operator");
     let agent = host.launch("fix");
     let before = host.state();
@@ -584,8 +585,8 @@ fn a_prompt_submitted_as_a_paste_is_acked_as_sent() {
     // A terminal sends the prompt as a paste, and Claude Code 2.1.322,
     // where the account's features turn paste tags on, submits it inside
     // `<pasted_content id="....">` tags, newlines around them: the ack is
-    // the digest of the prompt as sent, so the stage begins (38, 89;
-    // record 0016).
+    // the digest of the prompt as sent, so the stage begins
+    // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     let host = Host::new("paste-acks");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -618,7 +619,7 @@ fn a_subagents_input_acks_nothing() {
 fn a_bare_resume_acks_nothing() {
     // herdr's bare `claude --resume` carries no FLUME_* and loads no
     // plugin directory: its SessionStart acks nothing, and the start is
-    // not started (77, S41).
+    // not started (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
     let host = Host::new("bare-resume");
     let agent = host.launch("fix");
     let before = host.state();
@@ -631,7 +632,7 @@ fn a_bare_resume_acks_nothing() {
 #[test]
 fn a_plugin_of_another_version() {
     // The started ack names the plugin's version; one other than the
-    // binary's is reported with the agent (135).
+    // binary's is reported with the agent.
     let host = Host::new("plugin-version");
     let agent = host.launch("fix");
     let other = host.path("other-plugin");
@@ -660,7 +661,8 @@ fn a_variable_with_another_value() {
     // The start's record names CLAUDE_CONFIG_DIR; the hook's environment
     // holds another value: no started ack, the agent's record names the
     // variable as different and holds no value, and a settle of the place
-    // reads the start begun without its settings (161).
+    // reads the start begun without its settings
+    // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
     let host = Host::new("another-value");
     let account = with_an_account(&host, &[]);
     let agent = host.launch("fix");
@@ -717,7 +719,7 @@ fn a_credential_the_program_keeps_from_its_hooks() {
     // The account gives CLAUDE_CONFIG_DIR and CLAUDE_CODE_OAUTH_TOKEN;
     // Claude Code keeps the token from its hooks, so the hook's
     // environment holds CLAUDE_CONFIG_DIR alone. The start's record names
-    // no token and the ack is taken (161).
+    // no token and the ack is taken.
     let host = Host::new("withheld");
     let account = with_an_account(&host, &[("CLAUDE_CODE_OAUTH_TOKEN", "not-a-token")]);
     let agent = host.launch("fix");
@@ -775,7 +777,8 @@ fn a_credential_the_program_keeps_from_its_hooks() {
 fn another_program() {
     // The hook's parent runs another program than the `claude` its PATH
     // finds: no started ack, and the agent's record says the program
-    // differed (161).
+    // differed
+    // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
     let host = Host::new("another-program");
     let agent = host.launch("fix");
     let elsewhere = host.path("elsewhere");
@@ -808,7 +811,8 @@ fn another_mode() {
     // words naming both modes, so the agent takes no turn, no received ack
     // is written, the agent's record names the mode asked and the mode
     // begun with the started ack's transcript, and a settle of the place
-    // reads the start begun without its settings (161, 162, S67).
+    // reads the start begun without its settings
+    // (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
     let host = Host::new("another-mode");
     let agent = host.launch_with("fix", &["mode=full"]);
     assert_eq!(
@@ -860,7 +864,8 @@ fn another_mode() {
 #[test]
 fn manual_read_back_as_default() {
     // Claude Code 2.1.322 reads `--permission-mode manual` as its own
-    // `default` and reports it so: the first prompt is taken (161, C.4).
+    // `default` and reports it so: the first prompt is taken
+    // (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
     let host = Host::new("manual-mode");
     let agent = host.launch_with("fix", &["mode=ask"]);
     assert_eq!(recorded_mode(&host, &agent).as_deref(), Some("manual"));
@@ -875,8 +880,7 @@ fn manual_read_back_as_default() {
 #[test]
 fn no_mode_in_the_record() {
     // A start whose settings give no mode passes none and compares none,
-    // whatever mode the account's configuration began the session in
-    // (161, 162).
+    // whatever mode the account's configuration began the session in.
     let host = Host::new("no-mode");
     let agent = host.launch("fix");
     assert_eq!(recorded_mode(&host, &agent), None);
@@ -892,7 +896,8 @@ fn no_mode_in_the_record() {
 fn no_mode_in_the_input() {
     // The start's record names acceptEdits and its first prompt's input
     // names no mode: the prompt is blocked, no received ack, the agent's
-    // record naming the mode asked and no mode begun (161).
+    // record naming the mode asked and no mode begun
+    // (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
     let host = Host::new("no-mode-input");
     let agent = host.launch_with("fix", &["mode=edits"]);
     assert_eq!(recorded_mode(&host, &agent).as_deref(), Some("acceptEdits"));
@@ -922,7 +927,7 @@ fn a_later_prompt_and_a_compaction_after_the_mode_moved() {
     // moves its session's mode. A later prompt, a message, compares no mode
     // and is acked received; the session compacts, SessionStart compares
     // no mode either, so the started ack is written again with the
-    // session's transcript, and nothing is unsettled (161, 162).
+    // session's transcript, and nothing is unsettled.
     let host = Host::new("compaction-mode");
     let agent = host.launch_with("fix", &["mode=edits"]);
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -968,8 +973,7 @@ fn a_later_prompt_and_a_compaction_after_the_mode_moved() {
 fn an_ack_by_hand_with_no_mode() {
     // `flume ack received` at the first prompt of a start whose record
     // names acceptEdits: with `--mode acceptEdits` it is taken; with no
-    // `--mode` it acks nothing, naming the mode asked and no mode begun
-    // (135, 161).
+    // `--mode` it acks nothing, naming the mode asked and no mode begun.
     let by_hand = |label: &str, mode: Option<&str>| {
         let host = Host::new(label);
         let agent = host.launch_with("fix", &["mode=edits"]);
@@ -1085,7 +1089,8 @@ struct Carried {
 /// fix's code agent under work-1 acks in `SESSION`, its transcript in
 /// work-1's home, and takes its prompt; its turn fails at the session
 /// limit and its session ends; a settle reads it spent, and the stage's
-/// start under work-2 resumes that session (146, 179, C.4).
+/// start under work-2 resumes that session
+/// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
 fn carried(host: &Host) -> Carried {
     let first = host.path("home-1");
     let second = host.path("home-2");
@@ -1192,12 +1197,14 @@ fn fill_to(path: &Path, length: usize) {
 
 #[test]
 fn the_stop_check_sends_back_then_lets_the_stop_through() {
-    // S24: the agent tries to stop with nothing made, and the stop is
-    // blocked with words naming commits and `flume needs`. It commits; the
-    // next stop is let through, and once its session ended a settle ends
-    // the code stage at its deliverable and starts the next (S29, 46,
-    // 115, 121). That the stop asks flume host to settle is
-    // hooks_claude's the_stop_asks_flume_host_and_leaves_no_process.
+    // The agent tries to stop with nothing made, and the stop is blocked
+    // with words naming commits and `flume needs`
+    // (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
+    // It commits; the next stop is let through, and once its session
+    // ended a settle ends the code stage at its deliverable and starts the
+    // next (a-delivered-stage-ends-once-its-agent-is-quiet-and-the-next-stage-follows).
+    // That the stop asks flume host to settle is hooks_claude's
+    // the_stop_asks_flume_host_and_leaves_no_process.
     let host = Host::new("stop");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -1233,8 +1240,8 @@ fn the_stop_check_sends_back_then_lets_the_stop_through() {
 fn the_status_line_of_a_code_agent() {
     // In a code agent's session the hook prints the place's line asked
     // alone, one line, the same as status --line, and a session under an
-    // identity that is not the stage's live start says so (35, 56, 57,
-    // 60; S14; design 5).
+    // identity that is not the stage's live start says so
+    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
     let host = Host::new("status-line");
     let agent = host.launch("fix");
     let line = host.line(&agent.place);
@@ -1263,7 +1270,7 @@ fn the_status_line_of_a_code_agent() {
 #[test]
 fn the_status_line_outside_an_agent_flume_started() {
     // Outside an agent flume started, or for a place the core cannot
-    // read, it prints nothing (C.4; design 5).
+    // read, it prints nothing.
     let host = Host::new("status-line-outside");
     let agent = host.launch("fix");
     assert_eq!(host.status_line(&[]), "");
@@ -1288,7 +1295,8 @@ fn the_status_line_outside_an_agent_flume_started() {
 fn the_status_line_writes_nothing() {
     // Ten runs in a code agent's environment leave every file under the
     // scratch state directory as it was, the place's held state at its
-    // version among them (57; core.16).
+    // version among them
+    // (status-reads-each-fact-where-it-lives-and-changes-nothing).
     let host = Host::new("status-line-reads");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -1306,7 +1314,8 @@ fn a_carried_start_in_another_session() {
     // agent's word says it came up in another session and names neither,
     // and a settle of the place reads it. The record keeps the session the
     // agent runs and its transcript, as every such word does, for reading
-    // its own work (161, 179).
+    // its own work
+    // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
     let host = Host::new("carried-elsewhere");
     let carried = carried(&host);
     let other = "9b1f6a2e-0c4d-4e8f-a1b2-c3d4e5f60718";
@@ -1354,7 +1363,7 @@ fn a_carried_start_in_another_session() {
 fn a_start_that_resumes_nothing() {
     // The hook runs for a start whose record names no session: it compares
     // none, and acks on the program and the variables as before, whatever
-    // session its input names (161).
+    // session its input names.
     let host = Host::new("resumes-nothing");
     let agent = host.launch("fix");
     host.hook(
@@ -1373,7 +1382,7 @@ fn a_carried_starts_length_kept_at_a_compaction() {
     // The hook acks a carried start whose transcript holds 4,096 bytes,
     // and the ack records 4,096; the start compacts, its transcript grows
     // and SessionStart runs again with `source` `compact`: the ack still
-    // records 4,096 (91, 179).
+    // records 4,096.
     let host = Host::new("carried-length");
     let carried = carried(&host);
     fill_to(&carried.transcript, 4096);
@@ -1405,11 +1414,11 @@ fn a_carried_starts_length_kept_at_a_compaction() {
 
 #[test]
 fn a_report_of_the_windows_is_the_accounts_reading() {
-    // The claude-code-plugin spec's scenario "A report under an account":
-    // the hook keeps the report beside the start's record and the core
-    // takes it as work-1's reading, from the code agent's identity and
-    // the session its started ack names, a use past 100 read as 100,
-    // which status gives fresh (184, 185, 211).
+    // A report under an account: the hook keeps the report beside the
+    // start's record and the core takes it as work-1's reading, from the
+    // code agent's identity and the session its started ack names, a use
+    // past 100 read as 100, which status gives fresh
+    // (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     let host = Host::new("usage-account");
     let (agent, env) = started_under_work_1(&host);
     let seventeen = now() + 3 * 3600;
@@ -1456,8 +1465,8 @@ fn a_report_of_the_windows_is_the_accounts_reading() {
 
 #[test]
 fn a_window_in_no_form_keeps_nothing() {
-    // The claude-code-plugin spec's scenario "A window in no such form":
-    // each keeps nothing, and work-1's reading stands (184).
+    // A report holding a window in no form the hook reads keeps nothing:
+    // the report beside the start's record and work-1's reading stand.
     let host = Host::new("usage-no-form");
     let (agent, env) = started_under_work_1(&host);
     host.usage(&env, json!([{"kind": "five_hour", "percentUsed": 30}]));
@@ -1488,9 +1497,8 @@ fn a_window_in_no_form_keeps_nothing() {
 
 #[test]
 fn a_report_under_no_account_writes_no_accounts_document() {
-    // The claude-code-plugin spec's scenario "A start under no account":
-    // the report is kept beside the start's record, and no account's
-    // document is written (184).
+    // A start under no account: the report is kept beside the start's
+    // record, and no account's document is written.
     let host = Host::new("usage-no-account");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -1510,9 +1518,9 @@ fn a_report_under_no_account_writes_no_accounts_document() {
 
 #[test]
 fn hook_usage_outside_a_session_flume_started_writes_nothing() {
-    // The claude-code-plugin spec's scenario "Outside a session flume
-    // started": with no FLUME_AGENT and no FLUME_SECRET the hook prints
-    // nothing and every file under the state directory is as it was (C.4).
+    // Outside a session flume started, with no FLUME_AGENT and no
+    // FLUME_SECRET, the hook prints nothing and every file under the state
+    // directory is as it was.
     let host = Host::new("usage-outside");
     let agent = host.launch("fix");
     host.hook(&agent, "session-start", json!({ "source": "startup" }));
@@ -1529,13 +1537,14 @@ fn hook_usage_outside_a_session_flume_started_writes_nothing() {
 
 #[test]
 fn a_sessions_start_is_given_what_waits_on_it() {
-    // S94, 43, C.4, design 9: SessionStart in a session flume did not
-    // start gives, as its added context, the words of what waits on the
-    // session the terminal names, collected by its inbox, which hands each
-    // end to it by session_start and confirms it on receipt; the next start
-    // is given nothing pending, as is a session nothing waits on, a
-    // subagent's start, and a start where the core cannot be built. What
-    // the words say is the end-delivery scenarios'.
+    // SessionStart in a session flume did not start gives, as its added
+    // context, the words of what waits on the session the terminal names,
+    // collected by its inbox, which hands each end to it by session_start
+    // and confirms it on receipt
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+    // The next start is given nothing pending, as is a session nothing
+    // waits on, a subagent's start, and a start where the core cannot be
+    // built. What the words say is the end-delivery scenarios'.
     use flume_conformance::engine::caller_waits::construct_asks;
     let world = World::new();
     world.terminal.set_session(Some("ops"));
@@ -1622,7 +1631,7 @@ fn a_sessions_start_is_given_what_waits_on_it() {
 
 /// The fix `one` of a one-stage kind begun over the fakes, its agent's
 /// profile a stand-in offering deliver, a message waiting on its start:
-/// the world, the place, the hook's start and the message's words (215).
+/// the world, the place and the hook's start.
 fn delivering() -> (
     flume_conformance::engine::world::World,
     flume_seams::PlaceId,
@@ -1676,8 +1685,9 @@ fn taken(world: &flume_conformance::engine::world::World, id: &flume_seams::Plac
 
 #[test]
 fn hook_deliver_prints_the_message_waiting() {
-    // The agent-profile spec's "A message waiting for the take" (54, 215,
-    // C.4): the message's words alone, and the message marked taken.
+    // A message waiting for the take: the hook prints the message's words
+    // alone and marks the message taken, and a second take prints nothing
+    // (a-message-reaches-a-waiting-agent-or-nothing-at-all).
     let (world, id, start) = delivering();
     assert_eq!(deliver_hook(&world, &start), "use the second");
     assert!(taken(&world, &id), "the message was not marked taken");
@@ -1686,8 +1696,8 @@ fn hook_deliver_prints_the_message_waiting() {
 
 #[test]
 fn hook_deliver_prints_nothing_for_another_secret() {
-    // The agent-profile spec's "Another start's secret" (41, 215):
-    // nothing printed, and nothing taken or recorded handed.
+    // Under another start's secret, nothing is printed, and nothing is
+    // taken or recorded handed.
     let (world, id, mut start) = delivering();
     start.secret = Some("another".into());
     assert_eq!(deliver_hook(&world, &start), "");
@@ -1696,8 +1706,8 @@ fn hook_deliver_prints_nothing_for_another_secret() {
 
 #[test]
 fn hook_deliver_prints_nothing_while_the_agent_asks() {
-    // The agent-profile spec's "An agent asking" (215; core.11): nothing
-    // printed, and the message still waits untaken.
+    // While the agent asks, nothing is printed, and the message still
+    // waits untaken (a-message-reaches-a-waiting-agent-or-nothing-at-all).
     let (world, id, start) = delivering();
     let work = flume_conformance::engine::world::World::identity("build", "one", "work", 1);
     world.agent.set_asking(&work, flume_seams::Reading::Yes);

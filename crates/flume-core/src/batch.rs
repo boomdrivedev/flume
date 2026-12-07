@@ -1,29 +1,30 @@
-//! What a recipient takes at its next wait (43, 75, 214, 215, C.7;
-//! core.11, core.25; design 5, 6). A recipient's batch is every delivery
-//! whose readers name it, owed to it, handed to it by nothing and claimed
-//! for it by nothing, but a drop's or a done's end, which no notice
-//! carries, in the order the host's deliveries recorded them: each item
-//! the delivery's message followed by the way that recipient confirms it,
-//! the items joined by one blank line. It is handed only while the
-//! recipient's session reads waiting, never working, asking or unknown:
-//! claimed whole beside the host's deliveries in one write at the version
-//! read, the document read again and each item another way handed to the
-//! recipient meanwhile dropped, sent by the terminal's `send_to`, and, on
-//! the send's answer, each item's hand-over added, by `notice` for an end
-//! and by `message` for a message, at the claim's time, and the claims
-//! removed, in one write; where that write fails, the claims are marked
-//! answered, and the next settle records each at its time, once. A send
-//! refused or not found removes the claims
-//! and records nothing, so the next settle hands the batch again. A claim
-//! a settle ended mid-send leaves sending is recorded by no other settle,
-//! and holds its items out of every later batch, the inbox, a wait or the
-//! session's start still handing them; a claim whose delivery another way
-//! handed, or that was let go of, is removed by the next write. A place's
-//! `noticing` claims an earlier flume wrote are read as before, an answered
-//! one recorded once, and none is written. A settle of one place hands the
-//! batch of each recipient of its ends pending and, for a role's run, of
-//! its own address; a settle of every place hands the batch of every
-//! recipient a delivery is pending for, once each in the pass.
+//! What a recipient takes at its next wait
+//! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
+//! A recipient's batch is every delivery whose readers name it, owed to
+//! it, handed to it by nothing and claimed for it by nothing, but a
+//! drop's or a done's end, which no notice carries, in the order the
+//! host's deliveries recorded them: each item the delivery's message
+//! followed by the way that recipient confirms it, the items joined by
+//! one blank line. It is handed only while the recipient's session reads
+//! waiting, never working, asking or unknown: claimed whole beside the
+//! host's deliveries in one write at the version read, the document read
+//! again and each item another way handed to the recipient meanwhile
+//! dropped, sent by the terminal's `send_to`, and, on the send's answer,
+//! each item's hand-over added, by `notice` for an end and by `message`
+//! for a message, at the claim's time, and the claims removed, in one
+//! write; where that write fails, the claims are marked answered, and the
+//! next settle records each at its time, once. A send refused or not
+//! found removes the claims and records nothing, so the next settle hands
+//! the batch again. A claim a settle ended mid-send leaves sending is
+//! recorded by no other settle, and holds its items out of every later
+//! batch, the inbox, a wait or the session's start still handing them; a
+//! claim whose delivery another way handed, or that was let go of, is
+//! removed by the next write. A place's `noticing` claims an earlier
+//! flume wrote are read as before, an answered one recorded once, and
+//! none is written. A settle of one place hands the batch of each
+//! recipient of its ends pending and, for a role's run, of its own
+//! address; a settle of every place hands the batch of every recipient a
+//! delivery is pending for, once each in the pass.
 
 use crate::deliveries::time;
 use crate::ends::notice_to;
@@ -37,7 +38,7 @@ use weir_delivery::Delivered;
 
 /// One delivery of a recipient's batch: its key, its message as recorded,
 /// and the way its hand-over is recorded by, `notice` for an end's and
-/// `message` for a message's (43, 214).
+/// `message` for a message's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Item {
     pub key: String,
@@ -47,11 +48,11 @@ pub(crate) struct Item {
 
 /// Each delivery a place's document holds back from a recipient's batch,
 /// by its key and the recipient: a notice an earlier flume claimed on the
-/// place, and a hand-over the old form recorded there (43, 75).
+/// place, and a hand-over the old form recorded there.
 pub(crate) type HeldBack = BTreeSet<(String, String)>;
 
 /// Whether `key` is the delivery of a drop's or a done's end, which no
-/// notice carries (43, 52, 114).
+/// notice carries.
 fn of_an_over(key: &str) -> bool {
     !is_message_key(key)
         && key
@@ -61,8 +62,8 @@ fn of_an_over(key: &str) -> bool {
 }
 
 /// The words a recipient is handed: each item's message and the way that
-/// recipient confirms it, joined by one blank line, with nothing before or
-/// after them (43, 214; design 5).
+/// recipient confirms it, joined by one blank line, with nothing before
+/// or after them.
 pub(crate) fn batch_words(items: &[Item], recipient: &str) -> String {
     items
         .iter()
@@ -71,8 +72,8 @@ pub(crate) fn batch_words(items: &[Item], recipient: &str) -> String {
         .join("\n\n")
 }
 
-/// Whether the delivery `delivery` is owed to `recipient` and handed to it
-/// by nothing (43; weir 103).
+/// Whether the delivery `delivery` is owed to `recipient` and handed to
+/// it by nothing.
 fn unhanded(delivery: &EndDelivery, recipient: &str) -> bool {
     delivery.owed.iter().any(|owed| owed.recipient == recipient)
         && !delivery
@@ -82,7 +83,7 @@ fn unhanded(delivery: &EndDelivery, recipient: &str) -> bool {
 }
 
 /// `recipient`'s batch as `owing` and `claims` read it, `held_back` kept
-/// out, in the order the deliveries were recorded (43, 214).
+/// out, in the order the deliveries were recorded.
 pub(crate) fn batch(
     owing: &Owing,
     claims: &[DeliveryClaim],
@@ -113,7 +114,7 @@ pub(crate) fn batch(
 
 /// Each recipient a delivery of `owing` is pending for and handed to by
 /// nothing, but a drop's or a done's, once each, in the order the
-/// deliveries were recorded (43, 214).
+/// deliveries were recorded.
 fn pending_recipients(owing: &Owing) -> Vec<String> {
     let mut recipients: Vec<String> = vec![];
     for delivery in owing
@@ -130,7 +131,7 @@ fn pending_recipients(owing: &Owing) -> Vec<String> {
 }
 
 /// Whether `claim` still stands: its delivery owed to its recipient and
-/// handed to it by nothing (75, C.7).
+/// handed to it by nothing.
 fn stands(claim: &DeliveryClaim, owing: &Owing) -> bool {
     owing
         .deliveries
@@ -140,7 +141,7 @@ fn stands(claim: &DeliveryClaim, owing: &Owing) -> bool {
 
 /// What `documents` hold back from a recipient's batch: each end's notice
 /// an earlier flume claimed on its place, and each delivery its old form
-/// recorded (43, 75).
+/// recorded.
 fn held_back(documents: &[HeldState]) -> HeldBack {
     let mut held_back = HeldBack::new();
     for held in documents {
@@ -160,7 +161,7 @@ fn held_back(documents: &[HeldState]) -> HeldBack {
 }
 
 /// A role's run's start's batch: the start, and the words its prompt
-/// carries (214; design 9).
+/// carries.
 pub(crate) struct StartBatch {
     pub identity: Identity,
     pub words: String,
@@ -181,9 +182,9 @@ fn start_of<'a>(documents: &'a [HeldState], identity: &str) -> Option<(StageStat
 }
 
 impl Engine {
-    /// Claims `address`'s batch for the start `identity` of its run, whose
-    /// prompt carries it, every start's claims settled first; none where
-    /// nothing is pending at the address (214; design 9).
+    /// Claims `address`'s batch for the start `identity` of its run,
+    /// whose prompt carries it, every start's claims settled first; none
+    /// where nothing is pending at the address.
     pub(crate) fn claim_for_start(&self, address: &str, identity: &Identity) -> Option<StartBatch> {
         let documents = self.documents();
         self.settle_start_claims(&documents);
@@ -199,8 +200,8 @@ impl Engine {
         })
     }
 
-    /// Lets go of every claim the start `identity` holds, recording nothing
-    /// (214; design 9).
+    /// Lets go of every claim the start `identity` holds, recording
+    /// nothing.
     pub(crate) fn release_start(&self, identity: &Identity) {
         let start = identity.to_string();
         let written = self.rewrite_deliveries_whole(|records, claims| {
@@ -230,11 +231,11 @@ impl Engine {
     /// received, by `notice` for an end and by `message` for a message,
     /// where the claim still stands; kept while the start is live and its
     /// prompt not yet received; and otherwise let go of, recording
-    /// nothing, as for a start read never begun or ended before its prompt
-    /// was received, so the next start or the next wait takes them, or for
-    /// a claim that no longer stands, its delivery handed to its recipient
-    /// another way meanwhile, as by its inbox while a caller keeps watch;
-    /// each in one write (37, 38, 43, 75, 214, C.7; record 0058; design 9).
+    /// nothing, as for a start read never begun or ended before its
+    /// prompt was received, so the next start or the next wait takes
+    /// them, or for a claim that no longer stands, its delivery handed to
+    /// its recipient another way meanwhile, as by its inbox while a
+    /// caller keeps watch; each in one write.
     fn settle_start_claims(&self, documents: &[HeldState]) {
         let mut refused: Vec<String> = vec![];
         let now = self.host.now();
@@ -293,8 +294,7 @@ impl Engine {
         }
     }
 
-    /// Settles the claims of the starts of roles' runs, where any stands
-    /// (214; design 9).
+    /// Settles the claims of the starts of roles' runs, where any stands.
     fn settle_any_start_claims(&self) {
         let any = self
             .deliveries()
@@ -307,8 +307,7 @@ impl Engine {
 
     /// Hands each batch a settle reads: of one place, each recipient of
     /// its ends pending and, for a role's run, its own address; of every
-    /// place, every recipient a delivery is pending for, once each (43,
-    /// 121, 132, 214; design 5).
+    /// place, every recipient a delivery is pending for, once each.
     pub(crate) fn hand_batches(&self, place: Option<&PlaceId>) {
         let recipients: Vec<String> = match place {
             Some(id) => {
@@ -360,7 +359,7 @@ impl Engine {
 
     /// Whether a batch is pending for `recipient`: a delivery owed to it,
     /// but a drop's or a done's, handed to it and claimed for it by
-    /// nothing (43, 214).
+    /// nothing.
     pub(crate) fn batch_pending(&self, recipient: &str) -> bool {
         let whole = match self.deliveries() {
             Ok(whole) => whole,
@@ -379,7 +378,7 @@ impl Engine {
     }
 
     /// Hands `recipient` its batch alone, as a settle would, where its
-    /// session reads waiting (43, 214).
+    /// session reads waiting.
     pub(crate) fn hand_batch_to(&self, recipient: &str) {
         let documents: Vec<HeldState> = self
             .store
@@ -392,10 +391,10 @@ impl Engine {
 
     /// Hands `recipient` its batch where it has one and its session reads
     /// waiting: claimed, read again, sent, and recorded handed on the
-    /// send's answer, or let go of where the send was not made; and, for a
-    /// role's address whose run's stage hibernates, which has no session,
-    /// resumes that stage by its delivery in place of a send (43, 75, 213,
-    /// 214; core.11).
+    /// send's answer, or let go of where the send was not made; and, for
+    /// a role's address whose run's stage hibernates, which has no
+    /// session, resumes that stage by its delivery in place of a send
+    /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     fn hand_batch(&self, recipient: &str, standing: &mut Option<Standing>, held_back: &HeldBack) {
         let whole = match self.deliveries() {
             Ok(whole) => whole,
@@ -427,8 +426,8 @@ impl Engine {
             return;
         };
         // An inbox, a wait or a session's start that handed an item over
-        // between the read and the claim is read now, after the claim, and
-        // that item not sent (43; core.25).
+        // between the read and the claim is read now, after the claim,
+        // and that item not sent.
         let read = self.owing();
         let (items, gone): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|item| {
             read.deliveries
@@ -460,11 +459,11 @@ impl Engine {
         self.release(recipient, now, &items);
     }
 
-    /// Claims `recipient`'s batch whole beside the host's deliveries in one
-    /// write at the version read, `start` the start of a role's run whose
-    /// prompt carries it, and removes every claim that no longer stands;
-    /// the items claimed, none where there were none or the write failed
-    /// (75, 214, C.7).
+    /// Claims `recipient`'s batch whole beside the host's deliveries in
+    /// one write at the version read, `start` the start of a role's run
+    /// whose prompt carries it, and removes every claim that no longer
+    /// stands; the items claimed, none where there were none or the write
+    /// failed.
     pub(crate) fn claim_batch(
         &self,
         recipient: &str,
@@ -504,7 +503,7 @@ impl Engine {
     }
 
     /// Removes the claims of `items` for `recipient` made at `at`,
-    /// recording nothing, so the next wait takes them (43, 75).
+    /// recording nothing, so the next wait takes them.
     pub(crate) fn release(&self, recipient: &str, at: Seconds, items: &[Item]) {
         let written = self.rewrite_deliveries_whole(|records, claims| {
             let next: Vec<DeliveryClaim> = claims
@@ -520,10 +519,9 @@ impl Engine {
     }
 
     /// Records each of `items` handed to `recipient` by its way at `at`,
-    /// the claim's time, through weir's `hand`, and removes its claim, in
+    /// the claim's time, through weir's `deliver`, and removes its claim, in
     /// one write; an item its recipient confirmed meanwhile adds nothing,
-    /// and flume's log names each hand-over weir refused (43, 75, 214;
-    /// weir 103).
+    /// and flume's log names each hand-over weir refused.
     pub(crate) fn handed(&self, recipient: &str, at: Seconds, items: &[Item]) {
         let when = time(at);
         let mut refused: Vec<String> = vec![];
@@ -563,8 +561,7 @@ impl Engine {
             "the deliveries handed to {recipient} were not recorded: {why}"
         ));
         // The send was answered: its claims are marked so, and the next
-        // settle records their hand-overs at the claim's time, once (43,
-        // 75; weir 103).
+        // settle records their hand-overs at the claim's time, once.
         let marked = self.rewrite_deliveries_whole(|records, claims| {
             let mut next = claims.to_vec();
             let mut changed = false;
@@ -585,10 +582,10 @@ impl Engine {
     }
 
     /// Records, at the claim's time, the hand-over of each claim answered
-    /// sent whose hand-over the host's deliveries lack, by `notice` for an
-    /// end and by `message` for a message, and removes it, in one write;
-    /// a claim still sending is recorded by none, since its send may never
-    /// have typed (43, 75; weir 103).
+    /// sent whose hand-over the host's deliveries lack, by `notice` for
+    /// an end and by `message` for a message, and removes it, in one
+    /// write; a claim still sending is recorded by none, since its send
+    /// may never have typed.
     fn record_answered(&self) {
         let mut refused: Vec<String> = vec![];
         let written = self.rewrite_deliveries_whole(|records, claims| {
@@ -641,7 +638,7 @@ impl Engine {
     /// otherwise the oldest message waiting on its start, alone, marked
     /// taken, and else, for a role's run, its address's batch, recorded
     /// handed in one write with no send between; the words, or nothing
-    /// (41, 42, 53, 54, 214, 215; design 7).
+    /// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
     pub fn take(&self, place: &PlaceId, identity: &str, secret: &str) -> Answer {
         let none = Answer::Taken { words: None };
         let Some(read) = self.store.read(place) else {
@@ -685,7 +682,7 @@ impl Engine {
         }
         // While the stage waits on an answer, the one message its start
         // holds is that answer, handed to the agent kept open; nothing
-        // else is taken for it (42, 198).
+        // else is taken for it.
         let waits = crate::open_sessions::waits_on_answer(&held).is_some();
         let at = self.host.now();
         let start_identity = start.identity.clone();
@@ -726,10 +723,10 @@ impl Engine {
         }
     }
 
-    /// `recipient`'s batch taken by its agent's deliver part: computed and
-    /// recorded handed, each by its way at `at`, in one write at the
+    /// `recipient`'s batch taken by its agent's deliver part: computed
+    /// and recorded handed, each by its way at `at`, in one write at the
     /// version read, every claim that no longer stands removed; the items
-    /// taken (43, 75, 214, 215).
+    /// taken.
     fn take_batch(&self, recipient: &str, held_back: &HeldBack, at: Seconds) -> Vec<Item> {
         let when = time(at);
         let mut taken: Vec<Item> = vec![];
@@ -765,7 +762,7 @@ impl Engine {
 
     /// Whether `recipient` is a role's address whose run's live agent's
     /// profile offers deliver, so its agent takes its batch itself and a
-    /// settle hands it nothing by the terminal (214, 215; design 6).
+    /// settle hands it nothing by the terminal.
     fn takes_itself(&self, recipient: &str) -> bool {
         is_address(recipient)
             && self.documents().iter().any(|held| {
@@ -780,7 +777,7 @@ impl Engine {
 }
 
 /// Whether `claim` is the claim of one of `items` for `recipient` made at
-/// `at` (75).
+/// `at`.
 fn claimed_as(claim: &DeliveryClaim, recipient: &str, at: Seconds, items: &[Item]) -> bool {
     claim.recipient == recipient && claim.at == at && items.iter().any(|item| item.key == claim.key)
 }

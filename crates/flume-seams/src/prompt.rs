@@ -1,9 +1,9 @@
-//! A prompt and its parts (27, 28): flume's own prompt vocabulary, not
-//! fields of the kind format (core.4).
+//! A prompt and its parts: flume's own prompt vocabulary, not fields of
+//! the kind format (flume-defines-no-field-of-the-kind-format).
 
 use serde::{Deserialize, Serialize};
 
-/// A part a stage's prompt may ask for, written `{{<name>}}` (C.2).
+/// A part a stage's prompt may ask for, written `{{<name>}}`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PromptPart {
@@ -20,19 +20,21 @@ pub enum PromptPart {
     Unready,
     Needs,
     /// The path of `made.jsonl` in the place's own folder, for a stage
-    /// that declares what it makes (129).
+    /// that declares what it makes
+    /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
     Made,
     /// A repeating stage's repetition's task group, its number, title and
-    /// tasks, or words saying it has none (140, 141).
+    /// tasks, or words saying it has none.
     Group,
     /// The path of a repeating stage's notes, `notes/<stage>.md` in the
-    /// place's own folder, which flume names and never reads (141, C.7).
+    /// place's own folder, which flume names and never reads
+    /// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
     Notes,
     /// A session's number within its stage's entry, for a session of a
-    /// statechart kind's stage (175, C.2).
+    /// statechart kind's stage.
     Session,
     /// The file a session's rule gave it, for a session of a stage whose
-    /// agents are named by a rule (175, C.2).
+    /// agents are named by a rule.
     File,
 }
 
@@ -85,11 +87,12 @@ impl PromptPart {
 }
 
 /// A stage's prompt as flume sends it: the text with every part filled,
-/// how many times it was sent and when it was received (38).
+/// how many times it was sent and when it was received
+/// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Prompt {
     pub text: String,
-    /// The start carried it in the agent's command (38).
+    /// The start carried it in the agent's command.
     pub carried: bool,
     pub sendings: Vec<u64>,
     pub received_at: Option<u64>,

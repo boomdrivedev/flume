@@ -1,12 +1,14 @@
-//! What a stage made besides its deliverable (129; record 0007;
-//! core.23): `{{made}}` renders the path of `made.jsonl` in the place's
-//! own folder for a stage that declares what it makes, and a stage that
-//! declares nothing asking for it is refused naming the part (27); a
-//! declared thing with no line holds the stage undelivered, the stop
-//! check naming it (44, 110); the lines written since the stage's start
-//! are carried in its end, status, a wait and the inbox as the run wrote
-//! them, flume building, checking or starting nothing for them (43, 56);
-//! and they go with the place's folder at the tidy (62, 123).
+//! What a stage made besides its deliverable
+//! (a-stage-records-what-it-makes-and-flume-carries-it-as-written):
+//! `{{made}}` renders the path of `made.jsonl` in the place's own folder
+//! for a stage that declares what it makes, and a stage that declares
+//! nothing asking for it is refused naming the part; a declared thing
+//! with no line holds the stage undelivered, the stop check naming it;
+//! the lines written since the stage's start are carried in its end,
+//! status, a wait and the inbox as the run wrote them, flume building,
+//! checking or starting nothing for them; and they go with the place's
+//! folder at the tidy
+//! (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};

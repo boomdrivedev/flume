@@ -1,8 +1,10 @@
 // The module's deliver part (hooks/flume.ts), run by the pinned engine's
 // `plugin test` over a host whose `flume hook deliver` prints, exits
-// non-zero or fails as each test says: the claude-code-plugin spec's
-// deliver scenarios (215, C.4; core.13). The module's line part runs
-// beside it, so each test reads the runs of `flume hook deliver` alone.
+// non-zero or fails as each test says. Each test holds when the module
+// takes the agent's deliveries and what it submits
+// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
+// The module's line part runs beside it, so each test reads the runs of
+// `flume hook deliver` alone.
 
 import type { On } from "claude-code";
 import { expect, mock, test } from "claude-code/testing";

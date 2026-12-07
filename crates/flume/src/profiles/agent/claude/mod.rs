@@ -1,20 +1,21 @@
-//! The agent profile for Claude Code (C.4; design 14; record 0016): the
-//! command starts `claude` in the place with flume's own plugin loaded by
-//! `--plugin-dir`, the plugin written once per version of flume under
+//! The agent profile for Claude Code: the command starts `claude` in the
+//! place with flume's own plugin loaded by `--plugin-dir`, the plugin
+//! written once per version of flume under
 //! `$XDG_DATA_HOME/flume/plugins/claude/`, its hooks naming the binary
-//! that wrote it by its absolute path; every reading reads the start's
-//! record in the place's own folder, which the plugin's hooks write
-//! (`flume hook <event>`, [`hook`]), and the session's transcript the
-//! started ack recorded (128), past the length it held at that ack. Every
-//! fact of Claude Code read here is checked against the release
-//! `devenv.nix` pins, 2.1.322: its hook events and their inputs, its
-//! transcript's records, its folder-trust dialog and the keys that answer
-//! it, the words of its usage limits, its permission modes ([`mode`]),
-//! the efforts it takes and the variable it reads over them ([`effort`]),
-//! where it keeps a session and how it resumes one ([`carry`]), how it
-//! takes its own settings and which of them another setting owns
-//! ([`settings`]), and the usage windows its engine reports to a plugin's
-//! module ([`windows`]).
+//! that wrote it by its absolute path
+//! (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up);
+//! every reading reads the start's record in the place's own folder,
+//! which the plugin's hooks write (`flume hook <event>`, [`hook`]), and
+//! the session's transcript the started ack recorded, past the length it
+//! held at that ack. Every fact of Claude Code read here is checked
+//! against the release `devenv.nix` pins, 2.1.322: its hook events and
+//! their inputs, its transcript's records, its folder-trust dialog and the
+//! keys that answer it, the words of its usage limits, its permission
+//! modes ([`mode`]), the efforts it takes and the variable it reads over
+//! them ([`effort`]), where it keeps a session and how it resumes one
+//! ([`carry`]), how it takes its own settings and which of them another
+//! setting owns ([`settings`]), and the usage windows its engine reports
+//! to a plugin's module ([`windows`]).
 
 pub mod carry;
 pub mod effort;
@@ -42,20 +43,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The program the profile runs, and the name a repository's or a
-/// host's settings bind it by (32, C.4).
+/// host's settings bind it by.
 pub const NAME: &str = "claude";
 
 /// The program's kind, by which a terminal that starts a known agent
-/// program names it (C.4).
+/// program names it.
 pub const KIND: &str = "claude";
 
 /// The option that names the file of the standing prompt, which 2.1.322
 /// reads as it reads `--append-system-prompt`'s text, though its help
-/// does not list it (148, C.4).
+/// does not list it (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own).
 pub const STANDING_PROMPT_FLAG: &str = "--append-system-prompt-file";
 
 /// The version of flume, which the plugin it writes carries, so a hook
-/// run by a binary of another version is reported (135).
+/// run by a binary of another version is reported.
 pub const VERSION: &str = crate::VERSION;
 
 /// A line of the folder-trust dialog Claude Code 2.1.322 shows in a
@@ -64,7 +65,8 @@ pub const VERSION: &str = crate::VERSION;
 /// short enough that no width of pane wraps it. The dialog lists "No,
 /// exit" first and focused, so the terminal moves the focus down until
 /// the line of "Yes, I trust this folder" carries the focus mark, and
-/// only then confirms, in herdr's key names (34; record 0018).
+/// only then confirms, in herdr's key names
+/// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
 pub const TRUST_QUESTION: &str = "Yes, I trust this folder";
 
 /// The mark on the line of the dialog's choice in focus.
@@ -80,9 +82,8 @@ pub const TRUST_CONFIRM: &str = "enter";
 /// named and as the release's program holds it: `--plugin-dir`, which
 /// loads flume's plugin for the session alone; `--model`; and the file
 /// [`STANDING_PROMPT_FLAG`] names read as `--append-system-prompt`'s text
-/// is, its words where no such file is (35, 148, C.4; core.39). The
-/// settings', the resume's, the effort's and the mode's options are their
-/// own modules' fragments.
+/// is, its words where no such file is. The settings', the resume's, the
+/// effort's and the mode's options are their own modules' fragments.
 pub fn command_fragments() -> Vec<(&'static str, String)> {
     vec![
         (
@@ -103,8 +104,7 @@ pub fn command_fragments() -> Vec<(&'static str, String)> {
 /// The source fragments of the pinned release its folder-trust dialog
 /// rests on, each named and as the release's program holds it: its
 /// refusal listed first and in focus, [`TRUST_QUESTION`] its confirming
-/// choice, and [`TRUST_FOCUS`] the mark of the choice in focus (34, C.4;
-/// core.39; record 0018).
+/// choice, and [`TRUST_FOCUS`] the mark of the choice in focus.
 pub fn trust_fragments() -> Vec<(&'static str, String)> {
     vec![
         (
@@ -119,34 +119,33 @@ pub fn trust_fragments() -> Vec<(&'static str, String)> {
 }
 
 /// The variables the command gives the agent, which the plugin's hooks
-/// read (33, 41, C.4).
+/// read (each-agent-carries-an-identity-that-no-other-live-agent-carries).
 pub const AGENT: &str = "FLUME_AGENT";
 pub const SECRET: &str = "FLUME_SECRET";
 pub const PLACE: &str = "FLUME_PLACE";
 pub const STAGE: &str = "FLUME_STAGE";
 
 /// The variable that gates the deliver part of the plugin's hooks module,
-/// set in the agent's environment only where the profile offers deliver
-/// (215, C.4).
+/// set in the agent's environment only where the profile offers deliver.
 pub const DELIVER_VARIABLE: &str = "FLUME_DELIVER";
 
 /// Whether the pinned Claude Code offers the deliver part: offered. The
 /// pinned 2.1.322 runs a plugin's hooks module in an interactive session
 /// and submits the words its `$.prompt.submit` hands it, `asUser`, as a
 /// turn of their own once the session is idle, leaving the prompt box as
-/// the person left it, which the deliver row was read on; its engine types
+/// the person left it, which was read on that release; its engine types
 /// are vendored and its engine runs the module's tests, and the live
 /// walkthrough of a role's session reads a batch taken through the deliver
-/// part with words half typed in its input left as typed (215, C.4;
-/// core.39; record 0069).
+/// part with words half typed in its input left as typed
+/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
 pub const DELIVER: Offered = Offered::Offered;
 
 /// The plugin's files, as `plugins/claude` holds them, by their path in
 /// the plugin: its manifests, its hooks, its one hooks module, which pins
-/// the place's line under the prompt and holds the deliver part (design 4;
-/// 215), and the one it registers, which passes the account's usage
-/// windows to `flume hook usage` (211), the /launch command, and the
-/// setting-up-flume skill, which binds a repository's profiles (105).
+/// the place's line under the prompt and holds the deliver part, and the
+/// one it registers, which passes the account's usage windows to `flume
+/// hook usage`, the /launch command, and the setting-up-flume skill,
+/// which binds a repository's profiles.
 pub const PLUGIN: [(&str, &str); 7] = [
     (
         ".claude-plugin/plugin.json",
@@ -180,9 +179,10 @@ pub const PLUGIN: [(&str, &str); 7] = [
 
 /// A file of the plugin as the binary writes it for the agents it
 /// starts: each command naming `flume`, a hook's or a module's, names the
-/// binary by its absolute path instead (C.4; design 4). The manifest
-/// carries the binary's version as `plugins/claude` holds it, the
-/// workspace's (135).
+/// binary by its absolute path instead
+/// (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+/// The manifest carries the binary's version as `plugins/claude` holds
+/// it, the workspace's.
 pub fn written(text: &str, binary: &Path) -> String {
     let path = serde_json::to_string(&binary.to_string_lossy()).expect("a path as JSON");
     text.replace("\"command\": \"flume\"", &format!("\"command\": {path}"))
@@ -232,8 +232,7 @@ fn paste_tag(text: &str) -> Option<usize> {
 
 /// `text` with each paste tag Claude Code wrapped around pasted text taken
 /// off, every run of whitespace then one space and none at its ends: a
-/// prompt as it is compared with what the agent received (89; record
-/// 0016).
+/// prompt as it is compared with what the agent received.
 pub fn as_received(text: &str) -> String {
     let mut bare = String::with_capacity(text.len());
     let mut rest = text;
@@ -263,13 +262,13 @@ pub struct Claude {
     /// The binary the plugin's hooks call.
     binary: PathBuf,
     /// Whether the profile offers deliver: [`DELIVER`] at the pinned
-    /// release, unless built otherwise (215).
+    /// release, unless built otherwise.
     deliver: Offered,
 }
 
 impl Claude {
     /// The plugin under `$XDG_DATA_HOME/flume/plugins/claude`, its hooks
-    /// calling the binary that runs (design 14).
+    /// calling the binary that runs.
     pub fn of_host() -> Claude {
         let data = std::env::var_os("XDG_DATA_HOME")
             .filter(|value| !value.is_empty())
@@ -295,7 +294,7 @@ impl Claude {
 
     /// The profile answering deliver not offered, so the terminal hands
     /// every batch and message, as for a release that runs no hooks module
-    /// in an interactive session (215; record 0069).
+    /// in an interactive session.
     pub fn without_deliver(self) -> Claude {
         Claude {
             deliver: Offered::NotOffered,
@@ -351,23 +350,27 @@ impl Claude {
 impl Agent for Claude {
     /// `claude --plugin-dir <plugin> [--settings <file>] [--resume
     /// <session>] [--model <m>] [--effort <word>] [--permission-mode
-    /// <mode>] [--append-system-prompt-file <file>]` in the place, the agent's
-    /// resolved own settings written as one JSON object to the file it
-    /// lists beside the start's record and named by `--settings`, nothing
-    /// passed and no file listed where they are empty, and never a file a
-    /// layer named (195, 196; [`settings`]), the session resumed where the
-    /// start carries one (179), the effort passed as written where one is
-    /// given and none where it is none (197; [`effort`]), the mode passed
-    /// where one is given and none where it is none (162), the instructions in the start's own file
-    /// beside its record, since herdr 0.9.5 types no argument holding a
-    /// newline (148, C.5), the program the settings name by name or path,
-    /// or the program it runs where it is a nix wrapper, with the variables
-    /// the wrapper sets ([`wrapper`]), its account's environment and the
-    /// four `FLUME_*` words, the prompt as its argument where the terminal
-    /// cannot send it; nothing of the caller's session (29, 32, 33, 88,
-    /// C.4). The host user's login environment is the terminal's to give,
-    /// set on the pane under herdr and the person's shell's under the
-    /// printed command.
+    /// <mode>] [--append-system-prompt-file <file>]` in the place. The
+    /// agent's resolved own settings are written as one JSON object to the
+    /// file it lists beside the start's record and named by `--settings`,
+    /// nothing passed and no file listed where they are empty, and never a
+    /// file a layer named ([`settings`];
+    /// a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+    /// The session is resumed where the start carries one. The effort is
+    /// passed as written where one is given and none where it is none
+    /// ([`effort`]). The mode is passed where one is given and none where
+    /// it is none. The instructions go in the start's own file beside its
+    /// record, since herdr 0.9.5 types no argument holding a newline
+    /// (claude-codes-standing-prompt-goes-by-a-file-of-the-starts-own). It
+    /// runs the program the settings name by name or path, or the program
+    /// it runs where it is a nix wrapper, with the variables the wrapper
+    /// sets ([`wrapper`]), its account's environment and the four `FLUME_*`
+    /// words, the prompt as its argument where the terminal cannot send it,
+    /// and nothing of the caller's session
+    /// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
+    /// The host user's login environment is the terminal's to give, set on
+    /// the pane under herdr and the person's shell's under the printed
+    /// command.
     fn command(
         &self,
         folder: &str,
@@ -409,7 +412,7 @@ impl Agent for Claude {
         if let Some(instructions) = &settings.instructions {
             // A file that cannot be written is named all the same, as the
             // plugin is: Claude Code's words that it is missing are the
-            // screen of the start that never came up (35).
+            // screen of the start that never came up.
             let record = Record::at(folder, identity);
             let _ = record.set_standing_prompt(instructions);
             args.extend([
@@ -434,8 +437,7 @@ impl Agent for Claude {
         env.insert(SECRET.into(), secret.0.clone());
         env.insert(PLACE.into(), place.location.clone());
         env.insert(STAGE.into(), identity.stage.clone());
-        // The deliver part runs only where the profile offers deliver
-        // (215, C.4; core.13).
+        // The deliver part runs only where the profile offers deliver.
         if self.deliver == Offered::Offered {
             env.insert(DELIVER_VARIABLE.into(), "1".into());
         }
@@ -455,7 +457,7 @@ impl Agent for Claude {
         }
     }
 
-    /// The start's started ack (135).
+    /// The start's started ack.
     fn started(&self, folder: &str, agent: &Identity) -> Reading {
         let record = Record::at(folder, agent);
         if !record.readable() {
@@ -467,8 +469,7 @@ impl Agent for Claude {
         }
     }
 
-    /// The session its started ack names, none before it said it started
-    /// (128, 217).
+    /// The session its started ack names, none before it said it started.
     fn conversation(&self, folder: &str, agent: &Identity) -> Option<String> {
         Record::at(folder, agent)
             .started()
@@ -481,7 +482,7 @@ impl Agent for Claude {
     /// prompt, a slash command by its name and arguments; each compared
     /// with its paste tags taken off and its whitespace collapsed
     /// ([`as_received`]); a transcript not yet written reads not received
-    /// (38, 89).
+    /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     fn received(&self, folder: &str, agent: &Identity, text: &str) -> Received {
         let record = Record::at(folder, agent);
         if !record.readable() {
@@ -504,7 +505,7 @@ impl Agent for Claude {
         // With the plugin's hooks in force every prompt Claude Code submits
         // is acked, a queued one when it is submitted; a slash command
         // Claude Code runs itself fires no UserPromptSubmit, and only its
-        // transcript can say it was received (38, 89).
+        // transcript can say it was received.
         if !as_received(text).starts_with('/') {
             return Received::NotReceived {
                 record: record.received_path().to_string_lossy().into_owned(),
@@ -524,7 +525,7 @@ impl Agent for Claude {
 
     /// The mark the plugin leaves on a question, a plan or a permission
     /// prompt for a person, until the start's own part of the transcript
-    /// holds its answer (90).
+    /// holds its answer.
     fn asking(&self, folder: &str, agent: &Identity) -> Reading {
         let record = Record::at(folder, agent);
         if !record.readable() {
@@ -554,7 +555,7 @@ impl Agent for Claude {
     /// or, for an agent begun otherwise than its start recorded, the one
     /// its word named, each past the length it held then; a transcript not
     /// yet written shows none, since 2.1.322 writes it at the session's
-    /// first message and own work starts only in a turn (31, 91, 161, 179).
+    /// first message and own work starts only in a turn.
     fn own_work(&self, folder: &str, agent: &Identity) -> Reading {
         let record = Record::at(folder, agent);
         let Some((transcript, from)) = record.readable().then(|| record.transcript()).flatten()
@@ -574,7 +575,7 @@ impl Agent for Claude {
         }
     }
 
-    /// The SessionEnd hook's mark (134).
+    /// The SessionEnd hook's mark.
     fn ended(&self, folder: &str, agent: &Identity) -> Reading {
         let record = Record::at(folder, agent);
         if !record.readable() {
@@ -587,7 +588,7 @@ impl Agent for Claude {
     }
 
     /// The reason the StopFailure hook recorded, else the last message of
-    /// the start's own part of the transcript (43, 179).
+    /// the start's own part of the transcript.
     fn last_words(&self, folder: &str, agent: &Identity) -> Option<String> {
         let record = Record::at(folder, agent);
         if !record.readable() {
@@ -606,7 +607,8 @@ impl Agent for Claude {
     /// A usage limit, where the StopFailure hook recorded `rate_limit` with
     /// words that open as 2.1.322's usage-limit messages do, with the
     /// reset they name read from when the hook ran ([`limit`]); a failure
-    /// of other words, or none, is no usage limit (146, 151, C.4).
+    /// of other words, or none, is no usage limit
+    /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
     fn spent(&self, folder: &str, agent: &Identity) -> Spent {
         let record = Record::at(folder, agent);
         if !record.readable() {
@@ -623,13 +625,14 @@ impl Agent for Claude {
 
     /// The windows `flume hook usage` kept beside the start's record, with
     /// the session its started ack names; none yet where the record holds
-    /// none; unknown where it cannot be read ([`windows`]; 171, 211, C.4).
+    /// none; unknown where it cannot be read ([`windows`];
+    /// an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     fn windows(&self, folder: &str, agent: &Identity) -> Windows {
         windows::windows(folder, agent)
     }
 
     /// The plugin's module passes each report of the windows to `flume
-    /// hook usage` (211, C.4).
+    /// hook usage`.
     fn reports_windows(&self) -> Offered {
         Offered::Offered
     }
@@ -637,7 +640,7 @@ impl Agent for Claude {
     /// Yes with the stopped start's session where the chosen account's
     /// configuration home reaches its transcript, the very file, and no
     /// otherwise, naming `CLAUDE_CONFIG_DIR` and no path; read only, the
-    /// host user's home its `HOME` ([`carry`]; 179, C.4).
+    /// host user's home its `HOME` ([`carry`]).
     fn carry(&self, folder: &str, earlier: &Identity, env: &BTreeMap<String, String>) -> Carry {
         let login = std::env::var_os("HOME")
             .filter(|home| !home.is_empty())
@@ -650,7 +653,7 @@ impl Agent for Claude {
     /// or whose arguments resume it under any home; none where none does;
     /// unknown naming `CLAUDE_CONFIG_DIR` or the host's processes and no
     /// path where they cannot be read; read only, the host user's home its
-    /// `HOME` ([`live`]; 207, C.4).
+    /// `HOME` ([`live`]).
     fn live(&self, folder: &str, start: &Identity, envs: &[BTreeMap<String, String>]) -> Live {
         let login = std::env::var_os("HOME")
             .filter(|home| !home.is_empty())
@@ -664,7 +667,7 @@ impl Agent for Claude {
     }
 
     /// The credentials 2.1.322 keeps from every process it starts, its
-    /// hooks among them ([`withheld::WITHHELD`]; 161).
+    /// hooks among them ([`withheld::WITHHELD`]).
     fn withheld(&self) -> Vec<String> {
         withheld::WITHHELD
             .iter()
@@ -673,52 +676,54 @@ impl Agent for Claude {
     }
 
     /// The choice of 2.1.322's own that the entry means, or its own value
-    /// as written where it is one of that release's ([`mode`]; 169, C.4).
+    /// as written where it is one of that release's ([`mode`];
+    /// an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
     fn mode(&self, entry: &ModeEntry) -> Result<String, String> {
         mode::map(entry).map(str::to_string)
     }
 
     /// Each of 2.1.322's five `--effort` words, and any other refused
-    /// naming it, `claude` and the five ([`effort`]; 197, C.4).
+    /// naming it, `claude` and the five ([`effort`];
+    /// a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
     fn effort(&self, word: &str) -> Result<(), String> {
         effort::take(word)
     }
 
     /// `CLAUDE_CODE_EFFORT_LEVEL`, which 2.1.322 reads over `--effort`
-    /// ([`effort::VARIABLE`]; 197, C.4).
+    /// ([`effort::VARIABLE`]).
     fn effort_variable(&self) -> Option<&'static str> {
         Some(effort::VARIABLE)
     }
 
     /// `CLAUDE_CONFIG_DIR`, the folder 2.1.322 keeps its settings and
     /// sign-in in under an account, an empty value none as
-    /// [`carry::home`] reads it ([`carry::CONFIG_DIR`]; 56, C.4).
+    /// [`carry::home`] reads it ([`carry::CONFIG_DIR`];
+    /// status-names-each-accounts-configuration-home).
     fn home_variable(&self) -> Option<&'static str> {
         Some(carry::CONFIG_DIR)
     }
 
     /// The start's first prompt's UserPromptSubmit input names the mode
-    /// the session runs in (161).
+    /// the session runs in.
     fn mode_read_back(&self) -> Offered {
         Offered::Offered
     }
 
     /// [`DELIVER`] at the pinned release: offered, so the plugin's module
-    /// takes every batch and message while its session waits (215, C.4;
-    /// record 0069).
+    /// takes every batch and message while its session waits.
     fn deliver(&self) -> Offered {
         self.deliver
     }
 
     /// 2.1.322's keys that another of flume's settings, the account or a
-    /// person owns, each with its owner ([`settings::reserved`]; design 6).
+    /// person owns, each with its owner ([`settings::reserved`]).
     fn reserved(&self) -> Vec<Reserved> {
         settings::reserved()
     }
 
     /// Every entry, taken as written: `--settings` passes any keys of
     /// 2.1.322's settings, and the release reads them as it reads its own
-    /// (195, 196, C.4).
+    /// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
     fn own(&self, _given: &BTreeMap<String, serde_json::Value>) -> Result<(), String> {
         Ok(())
     }
@@ -726,7 +731,7 @@ impl Agent for Claude {
     /// The hooks' word that the agent began otherwise than its start
     /// recorded: SessionStart's, written in place of the started ack, or
     /// UserPromptSubmit's at the start's first prompt, written in place of
-    /// its received ack (161).
+    /// its received ack.
     fn started_without(&self, folder: &str, agent: &Identity) -> Option<Unsettled> {
         let record = Record::at(folder, agent);
         if !record.readable() {
@@ -736,7 +741,7 @@ impl Agent for Claude {
     }
 
     /// A plugin of another version than this flume's, as the started ack
-    /// named it (135).
+    /// named it.
     fn notes(&self, folder: &str, agent: &Identity) -> Vec<String> {
         let record = Record::at(folder, agent);
         match record.started() {
@@ -754,13 +759,14 @@ impl Agent for Claude {
 
     /// `flume needs "<words>"` and `flume needs --found "<words>"`, a
     /// found being work a stage before this one must do again: the same
-    /// words for every start of every stage (28, 41, 92, 131; core.31).
+    /// words for every start of every stage
+    /// (each-prompt-gives-its-agent-the-one-way-to-stop-short).
     fn stop_short(&self, _agent: &Identity) -> String {
         "run `flume needs \"<words>\"` when you cannot go on without an answer, saying what you need, or `flume needs --found \"<words>\"` when you found work a stage before this one must do again, saying what you found; then stop.".into()
     }
 
     /// `--to <name>` given to `flume needs`, the name as the prompt lists
-    /// it (41, 92, 132).
+    /// it (each-prompt-gives-its-agent-the-one-way-to-stop-short).
     fn stop_short_to(&self) -> String {
         "name it with `--to`, as `flume needs --to <name> \"<words>\"` or `flume needs --found --to <name> \"<words>\"`, the name written as listed here".into()
     }
@@ -769,7 +775,8 @@ impl Agent for Claude {
         Offered::Offered
     }
 
-    /// Each act the PreToolUse hook refused (116, 108).
+    /// Each act the PreToolUse hook refused
+    /// (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
     fn guard(&self, folder: &str, agent: &Identity) -> Guarded {
         Guarded::Refused {
             acts: Record::at(folder, agent).refused(),
@@ -840,9 +847,9 @@ mod tests {
 
     #[test]
     fn the_plugin_written_carries_its_module_naming_the_binary() {
-        // The claude-code-plugin spec's "The plugin written for an agent"
-        // (C.4): hooks.json names the one module, flume.ts, which names
-        // the binary by its absolute path, and no line.ts is written.
+        // The plugin written for an agent: hooks.json names the one
+        // module, flume.ts, which names the binary by its absolute path,
+        // and no line.ts is written.
         let dir = scratch("written");
         let claude = Claude::new(&dir, Path::new("/opt/flume/bin/flume"));
         let plugin = claude.plugin().expect("the plugin written");
@@ -866,8 +873,7 @@ mod tests {
 
     #[test]
     fn deliver_is_offered_at_the_pinned_release() {
-        // The agent-profile spec's "The pinned release" and "A profile
-        // that offers it" (215, C.4; record 0069): offered, and
+        // The pinned release offers deliver, and its command sets
         // FLUME_DELIVER=1 beside the four FLUME_* words.
         let dir = scratch("pinned");
         let claude = Claude::new(&dir, Path::new("/opt/flume/bin/flume"));
@@ -886,8 +892,8 @@ mod tests {
 
     #[test]
     fn the_command_names_no_flume_deliver_where_deliver_is_not_offered() {
-        // The agent-profile spec's "A profile that does not offer it"
-        // (215, C.4): no FLUME_DELIVER in the command.
+        // A profile that does not offer deliver sets no FLUME_DELIVER in
+        // the command.
         let dir = scratch("unoffered");
         let claude = Claude::new(&dir, Path::new("/opt/flume/bin/flume")).without_deliver();
         assert_eq!(claude.deliver(), Offered::NotOffered);

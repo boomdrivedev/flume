@@ -1,11 +1,14 @@
-//! flume's one core (60): a launch makes one place and starts, holds or
-//! leaves waiting its first stage; each stage starts one fresh agent with
-//! its prompt filled; a stage ends only on its deliverable read at one
-//! head, its agent's stop-short or a conversation's finish; a settle
-//! moves a place on and submits a landing kind's place; the caller's acts
-//! and status answer as Part A says; and a tidy removes what is over.
-//! The engine reaches every tool through the seams alone (core.1, core.2)
-//! and keeps its state in the store (core.16).
+//! flume's one core, which every surface answers from
+//! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+//! A launch makes one place and starts, holds or leaves waiting its first
+//! stage. Each stage starts one fresh agent with its prompt filled. A
+//! stage ends only on its deliverable read at one head, its agent's
+//! stop-short or a conversation's finish. A settle moves a place on and
+//! submits a landing kind's place. The caller's acts and status answer
+//! the caller, and a tidy removes what is over. The engine reaches every tool through
+//! the seams alone (code-outside-a-profile-names-no-tool), and keeps its
+//! state in the store
+//! (flume-keeps-its-held-state-on-its-host-outside-every-repository).
 
 mod accounts;
 mod acts;
@@ -91,12 +94,14 @@ use flume_seams::{
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// A stage's quiet limit where its declaration sets none (44).
+/// A stage's quiet limit where its declaration sets none
+/// (a-quiet-stage-is-reported-stuck-and-a-long-one-working-past-its-limit-and-neither-is-ended).
 pub const QUIET_LIMIT: Seconds = 30 * 60;
 
 /// How long an agent that stopped short is kept open for its answer
 /// where no layer gives a `keep_open`: flume's own one hour, the default
-/// layer's, written in whole hours (32, 198).
+/// layer's, written in whole hours
+/// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 pub const KEEP_OPEN: Seconds = 60 * 60;
 const _: () = assert!(
     KEEP_OPEN.is_multiple_of(60 * 60),
@@ -106,7 +111,8 @@ const _: () = assert!(
 /// How long a conversation of a stage whose kind hibernates it may be
 /// quiet before a settle hibernates it, where no layer gives a
 /// `hibernate_after`: flume's own one hour, the default layer's, written
-/// in whole hours (32, 212).
+/// in whole hours
+/// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 pub const HIBERNATE_AFTER: Seconds = 60 * 60;
 const _: () = assert!(
     HIBERNATE_AFTER.is_multiple_of(60 * 60),
@@ -114,20 +120,20 @@ const _: () = assert!(
 );
 
 /// How long after each sending flume reads whether a prompt was
-/// received (38).
+/// received (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
 pub const RECEIVED_WITHIN: Seconds = 60;
 
 /// How long a message waits for its agent where its caller gives no bound
-/// (54).
+/// (a-message-reaches-a-waiting-agent-or-nothing-at-all).
 pub const MESSAGE_BOUND: Seconds = 10 * 60;
 
 /// How often a command that waits on an agent reads it again.
 pub const POLL: Seconds = 5;
 
-/// What the statement leaves to flume's own default and the engine is
-/// built with, holding no value of its own (design 10): the agent's
-/// settings where no other layer gives them (32), and the
-/// send-backs a kind allows where it sets none (23, 112).
+/// The defaults that the engine is built with, so the engine holds no
+/// value of its own: the agent's settings where no other layer gives them
+/// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order),
+/// and the send-backs a kind allows where it sets none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Defaults {
     pub settings: Settings,
@@ -137,7 +143,7 @@ pub struct Defaults {
 /// The engine, built for one command over a resolver from profile names
 /// to seams, the host's terminal and store, git's history and the host,
 /// and the telemetry it hands its signals to, which sends nothing where
-/// it is given none (design 2, 3, 10; 216).
+/// it is given none (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 pub struct Engine {
     resolver: Arc<dyn Resolver>,
     terminal: Arc<dyn Terminal>,
@@ -157,15 +163,17 @@ pub struct Engine {
     defaults: Defaults,
     telemetry: Arc<dyn Telemetry>,
     /// The repositories and bases whose queue this command drove a round
-    /// of, each at most once (125).
+    /// of, each at most once.
     stepped: Mutex<BTreeSet<(String, String)>>,
     /// The host's deliveries as this engine last read or wrote them, and
-    /// what they owe, kept while their version stands (43; core.15).
+    /// what they owe, kept while their version stands
+    /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     reading: Mutex<deliveries::Reading>,
 }
 
 /// A repository's id from its common git directory's path: the first
-/// twelve hex digits of the path's SHA-256 (33, C.4).
+/// twelve hex digits of the path's SHA-256. An agent's identity names it
+/// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
 pub fn repository_id(common_dir: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(common_dir.as_bytes())
@@ -187,8 +195,8 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 const SIDE_BY_SIDE: usize = 8;
 
 /// `read` of each of `items`, in their order, read side by side on up to
-/// [`SIDE_BY_SIDE`] threads, as status reads places (58); a panic in one
-/// read is the caller's, as it would be read in turn.
+/// [`SIDE_BY_SIDE`] threads, as status reads places. A panic in one read
+/// is the caller's, as it would be read in turn.
 pub(crate) fn side_by_side<T: Sync, R: Send>(items: &[T], read: impl Fn(&T) -> R + Sync) -> Vec<R> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let threads = SIDE_BY_SIDE.min(items.len());
@@ -227,7 +235,7 @@ pub(crate) fn side_by_side<T: Sync, R: Send>(items: &[T], read: impl Fn(&T) -> R
         .collect()
 }
 
-/// The seams a place's binding resolved to (105).
+/// The seams a place's binding resolved to.
 pub(crate) struct Bound {
     pub place: Arc<dyn Place>,
     pub change: Option<Arc<dyn Change>>,
@@ -263,8 +271,8 @@ impl Engine {
         }
     }
 
-    /// The engine handing its signals to `telemetry` (216, 217; design
-    /// 6).
+    /// The engine handing its signals to `telemetry`
+    /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     pub fn with_telemetry(self, telemetry: Arc<dyn Telemetry>) -> Engine {
         Engine { telemetry, ..self }
     }
@@ -290,10 +298,10 @@ impl Engine {
         &self.defaults
     }
 
-    /// The seams a repository's binding names (105, core.3): an unbound
-    /// place seam is the one that needs nothing beyond git, bound with the
-    /// merge queue profile's data by the resolver, and an unbound change
-    /// or merge queue stays unbound.
+    /// The seams a repository's binding names. An unbound place seam is
+    /// the one that needs nothing beyond git, bound with the merge queue
+    /// profile's data by the resolver. An unbound change or merge queue
+    /// stays unbound (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
     pub(crate) fn bind(&self, repository: &str, binding: &Binding) -> Result<Bound, String> {
         let place =
             self.resolver
@@ -328,13 +336,13 @@ impl Engine {
         })
     }
 
-    /// The seams of a place's binding as its launch resolved it (21).
+    /// The seams of a place's binding as its launch resolved it
+    /// (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     pub(crate) fn bound(&self, place: &PlaceRecord) -> Result<Bound, String> {
         self.bind(&place.repository, &place.binding)
     }
 
-    /// The agent profile a stage's settings name by its program (32,
-    /// 105).
+    /// The agent profile a stage's settings name by its program.
     pub(crate) fn agent(&self, program: &str) -> Option<Arc<dyn Agent>> {
         self.resolver.agent(program)
     }

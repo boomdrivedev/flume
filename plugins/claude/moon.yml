@@ -1,7 +1,8 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# flume's Claude Code plugin (design 17): its manifests, its hooks, the
-# /launch command, the setting-up-flume skill, its MCP server's entry, and its one hooks module
+# flume's Claude Code plugin: its manifests, its hooks, the /launch
+# command, the setting-up-flume skill, its MCP server's entry, and its one
+# hooks module
 # (hooks/flume.ts), which pins the place's line under the prompt, holds
 # the deliver part and registers the module that passes the account's
 # usage windows to `flume hook usage` (hooks/usage.ts). The command hooks
@@ -10,7 +11,7 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 # tsconfig.json) and tested by the pinned engine. Every check runs the
 # Claude Code and TypeScript devenv.nix pins, and no toolchain of moon's,
 # which would fetch one inside the sandbox. Each check is one task, in
-# the fast layer (core.21).
+# the fast layer (one-task-per-check).
 language: 'typescript'
 layer: 'application'
 

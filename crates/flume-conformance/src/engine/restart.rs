@@ -1,5 +1,6 @@
-//! A restart (77): a core built anew over the same store and seams reads
-//! every place again, and loses nothing flume held.
+//! A restart: a core built anew over the same store and seams reads every
+//! place again, and loses nothing flume held
+//! (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 
 use super::carried_conversations::{talk, talking};
 use super::settling::deliver_fix;
@@ -260,15 +261,14 @@ fn a_stop_ends_the_agent_left(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A restart while the drive's store cannot be
-/// read": a fix for `ops` and `boomdrive` delivers code, each is handed it
-/// by notice and confirms it; flume host restarts, its first settle runs
-/// while flume's store of the place's drive cannot be read, and two run
-/// once it reads again. The end stays confirmed by both under its one key,
-/// the host's deliveries holding it once and each recipient's position at
-/// its number, recorded once and noticed to neither again (43, 77; weir
-/// 101, 102;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// A restart while the drive's store cannot be read: a fix for `ops` and
+/// `boomdrive` delivers code, each is handed it by notice and confirms it;
+/// flume host restarts, its first settle runs while flume's store of the
+/// place's drive cannot be read, and two run once it reads again. The end
+/// stays confirmed by both under its one key, the host's deliveries
+/// holding it once and each recipient's position at its number, recorded
+/// once and noticed to neither again
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn a_confirmed_end_across_a_restart_with_the_drive_unread(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);

@@ -36,7 +36,7 @@ impl FakeChange {
     /// A planned change of task groups, each `(number, title, tasks)`,
     /// its tasks `<number>.<n> task` in order and the first `ticked` of
     /// them ticked: the facts a script sets for a change whose
-    /// `tasks.md` is written as groups (86).
+    /// `tasks.md` is written as groups.
     pub fn groups(groups: &[(&str, &str, usize)], ticked: usize) -> ChangeFacts {
         let tasks = groups
             .iter()

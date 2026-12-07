@@ -1,8 +1,10 @@
-//! The kinds seam's scenarios (B.2, 84, 85), and the binding (105); a
-//! kind's name, a source's listing, a package and a lock, each read twice
-//! to the same answer, and a lock written (154 to 157, 160, 192); a
-//! declaration's kind's identity spelled, and where a repository keeps its
-//! declaration and its lock (19, 20, 155).
+//! The kinds seam's scenarios, and the binding; a kind's name, a source's
+//! listing, a package and a lock, each read twice to the same answer, and
+//! a lock written
+//! (the-kinds-seam-gives-the-same-kinds-for-the-same-revision-and-changes-nothing);
+//! a declaration's kind's identity spelled, and where a repository keeps
+//! its declaration and its lock
+//! (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -29,56 +31,56 @@ pub trait KindsHarness {
 
     /// A source's directory holding each of `kinds` as a package at its
     /// name and version; none where the harness makes no source yet, and
-    /// then every scenario of a source passes over it (159).
+    /// then every scenario of a source passes over it.
     fn source(&self, _kinds: &[Kind]) -> Option<SourceDir> {
         None
     }
 
-    /// A source whose directory cannot be listed (192).
+    /// A source whose directory cannot be listed.
     fn unreadable_source(&self) -> Option<SourceDir> {
         None
     }
 
     /// A source holding a package read-package refuses, with the
-    /// package's name and version (157).
+    /// package's name and version.
     fn refused_package(&self) -> Option<(SourceDir, String, u32)> {
         None
     }
 
-    /// A repository whose lock at a revision records `entries` (20, 155).
+    /// A repository whose lock at a revision records `entries`.
     fn lock_at(&self, _entries: &[LockEntry]) -> Option<(String, Revision)> {
         None
     }
 
-    /// A repository at a revision that holds no lock (155).
+    /// A repository at a revision that holds no lock.
     fn no_lock_at(&self) -> Option<(String, Revision)> {
         None
     }
 
-    /// A lock on disk recording `entries`, by its path (155).
+    /// A lock on disk recording `entries`, by its path.
     fn lock_file(&self, _entries: &[LockEntry]) -> Option<String> {
         None
     }
 
-    /// A path where no lock lies (155).
+    /// A path where no lock lies.
     fn no_lock_file(&self) -> Option<String> {
         None
     }
 
-    /// A lock on disk that cannot be read (155).
+    /// A lock on disk that cannot be read.
     fn unreadable_lock_file(&self) -> Option<String> {
         None
     }
 
     /// A lock on disk recording `entries` that a lock written over it
-    /// fails to replace (155).
+    /// fails to replace.
     fn unwritable_lock(&self, _entries: &[LockEntry]) -> Option<String> {
         None
     }
 }
 
 /// A source the host declares, by its name and the directory its
-/// packages lie in (159, 191).
+/// packages lie in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceDir {
     pub source: String,
@@ -258,7 +260,7 @@ fn two_agents_are_kept<H: KindsHarness>(harness: &H) -> Outcome {
 }
 
 /// A kind whose code stage makes a preview and a spike, and whose verify
-/// stage declares nothing it makes (129).
+/// stage declares nothing it makes.
 pub fn making() -> Kind {
     let mut kind = bump(1);
     kind.name = "spike".into();
@@ -368,8 +370,8 @@ fn flumes_own<H: KindsHarness>(harness: &H) -> Outcome {
             )
         );
         // change@4, change@5, chore@2 and fix@2 give each stage's one
-        // agent `full` and nothing else, every earlier version's none (162;
-        // records 0064, 0077).
+        // agent `full` and nothing else, every earlier version's none
+        // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
         let newest = matches!(
             (kind.name.as_str(), kind.version),
             ("change", 4) | ("change", 5) | ("chore", 2) | ("fix", 2)

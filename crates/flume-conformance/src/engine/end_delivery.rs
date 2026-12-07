@@ -1,22 +1,22 @@
-//! Each end delivered once to each recipient (7, 38, 43 to 46, 95, 133;
-//! core.11, core.25): the settle that reads a stage's end, a stage lost,
-//! a submission's outcome records it on the place and sends it as a
-//! notice into each recipient's session that asks no question, recorded
-//! with to whom and when; a recipient asking, gone or under the printed
-//! command leaves it pending; and a tidied place's document stays while
-//! an end of it is pending, until it is delivered or the place dropped,
-//! a launch of the same name going on beside it (3, 62). A wait by place
-//! answers an end pending for its recipient and delivers it, reads one
-//! already delivered, and otherwise follows the host's state under its
-//! timeout, settling nothing while a caller keeps watch over the host
-//! and every place before each reading while none does, whatever
-//! terminal the host binds (119, 122, 208); the inbox collects
-//! every end pending for a recipient, each delivered once (75). An end
-//! for a role's address the host's configuration gives a standing agent
-//! goes into the one agent of its name the terminal finds in the session
-//! of the entry's stream at each settle, none, two or a stream the host
-//! does not declare leaving it pending, and nothing of where the agent
-//! was is kept (132, 143, 190, C.7; core.28).
+//! Each end delivered once to each recipient: the settle that reads a
+//! stage's end, a stage lost, a submission's outcome records it on the
+//! place and sends it as a notice into each recipient's session that asks
+//! no question, recorded with to whom and when; a recipient asking, gone or
+//! under the printed command leaves it pending; and a tidied place's
+//! document stays while an end of it is pending, until it is delivered or
+//! the place dropped, a launch of the same name going on beside it
+//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it). A
+//! wait by place answers an end pending for its recipient and delivers it,
+//! reads one already delivered, and otherwise follows the host's state
+//! under its timeout, settling nothing while a caller keeps watch over the
+//! host and every place before each reading while none does, whatever
+//! terminal the host binds; the inbox collects every end pending for a
+//! recipient, each delivered once. An end for a role's address the host's
+//! configuration gives a standing agent goes into the one agent of its name
+//! the terminal finds in the session of the entry's stream at each settle,
+//! none, two or a stream the host does not declare leaving it pending, and
+//! nothing of where the agent was is kept
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 
 use super::caller_waits::{asks_in_east, construct_asks};
 use super::carried_conversations::{talk, talking};
@@ -456,9 +456,9 @@ fn ends(world: &World, id: &PlaceId) -> Result<Vec<EndStatus>, String> {
     Ok(world.status(id)?.ends)
 }
 
-/// The notice a fix `name`'s end is sent as: its brief, what ended, its
-/// key and the command that reads it, `flume inbox` where the place waits
-/// on its caller's move and `flume status` otherwise (43; design 9).
+/// The notice a fix `name`'s end is sent as: its brief, what ended, its key
+/// and the command that reads it, `flume inbox` where the place waits on
+/// its caller's move and `flume status` otherwise.
 fn notice(name: &str, what: &str, key: &str, read: &str) -> String {
     format!("flume: fix--{name} (mend it) {what} [{key}]; read: {read}")
 }
@@ -522,15 +522,15 @@ fn a_delivery_and_its_record(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The stage-runs spec's scenarios "An idle agent's stage ends short with
-/// one notice" and "The retry clears it": a fix's code agent, with no way
-/// to send back, quiet past its 30-minute limit with nothing delivered,
-/// is ended short by the settle that reads it stuck, in flume's words
-/// naming it and the retry that clears it; ops is sent that one end as one
-/// notice, however often the place is settled; the agent is kept open,
-/// not ended, and the place waits on that stop-short; and the retry the
-/// notice names ends the quiet agent and starts code afresh (41, 43, 44,
-/// 49, 198).
+/// An idle agent's stage ends short with one notice, and the retry clears
+/// it: a fix's code agent, with no way to send back, quiet past its
+/// 30-minute limit with nothing delivered, is ended short by the settle
+/// that reads it stuck, in flume's words naming it and the retry that
+/// clears it; ops is sent that one end as one notice, however often the
+/// place is settled; the agent is kept open, not ended, and the place waits
+/// on that stop-short; and the retry the notice names ends the quiet agent
+/// and starts code afresh
+/// (a-stuck-stage-ends-short-in-flumes-words-with-one-notice).
 fn an_idle_agents_stage_ends_short_with_one_notice(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -556,7 +556,7 @@ fn an_idle_agents_stage_ends_short_with_one_notice(_: &()) -> Outcome {
     world.settle(&id);
     let ended_at = world.host.now();
     // Settled again and again within the place's five-minute stall bound,
-    // past which it is stalled as after any stop-short (130).
+    // past which it is stalled as after any stop-short.
     for _ in 0..3 {
         world.host.advance(60);
         world.settle(&id);
@@ -764,15 +764,14 @@ fn a_recipient_asking(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "An end handed on once its recipient waits": a
-/// fix's code stage delivers while its recipient's pane asks a question,
-/// so no notice is sent, its submission held; the watch's settle while
-/// the pane asks names nothing of the fix in the fake merge queue's,
-/// terminal's or agent program's log, handing the end over being the
-/// host's own step; the pane then waits,
-/// the watch's next settle hands the end to the recipient by notice, and
-/// the settle after it names nothing of the fix either (43, 225;
-/// core.62).
+/// An end handed on once its recipient waits: a fix's code stage delivers
+/// while its recipient's pane asks a question, so no notice is sent, its
+/// submission held; the watch's settle while the pane asks names nothing of
+/// the fix in the fake merge queue's, terminal's or agent program's log,
+/// handing the end over being the host's own step; the pane then waits, the
+/// watch's next settle hands the end to the recipient by notice, and the
+/// settle after it names nothing of the fix either
+/// (a-settle-reads-only-the-places-where-something-is-pending).
 fn an_end_handed_on_once_its_recipient_waits(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Asking);
@@ -844,11 +843,10 @@ fn deliveries_read(world: &World) -> usize {
 
 /// Three fixes for `ops` delivered while its pane asks, so each end is
 /// pending; once the pane waits, one settle of the watch's records and
-/// hands over every end, reading the host's deliveries whole once, not
-/// once for each place or each act; the watch's next settle, nothing
-/// written since, reads them whole none; and after another command
-/// confirms an end, the next reads them whole once and sends nothing
-/// again (43, 75, 225).
+/// hands over every end, reading the host's deliveries whole once, not once
+/// for each place or each act; the watch's next settle, nothing written
+/// since, reads them whole none; and after another command confirms an end,
+/// the next reads them whole once and sends nothing again.
 fn a_watch_reads_the_deliveries_once(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Asking);
@@ -1047,7 +1045,9 @@ fn a_landing_with_its_recipient_away(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "Dropped while pending" (62; weir I9).
+/// A tidied place dropped while an end is pending for `boomdrive` is
+/// refused naming `boomdrive` and `flume confirm`, and its document and
+/// pending ends stay (flume-keeps-only-the-live-state-of-its-places).
 fn dropped_while_pending(_: &()) -> Outcome {
     let world = World::new();
     let id = landed_with(&world, "one", &["boomdrive"])?;
@@ -1178,8 +1178,8 @@ fn a_restarted_recipient_waits_again(_: &()) -> Outcome {
     restarted_and_waited().map(|_| ())
 }
 
-/// The end-delivery spec's "A restarted recipient waits again": the
-/// landing handed to `ops` by its wait, and still pending for it (43).
+/// A restarted recipient waits again: the landing is handed to `ops` by its
+/// wait, and is still pending for it.
 fn restarted_and_waited() -> Result<(World, PlaceId), String> {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Working);
@@ -1231,11 +1231,10 @@ fn landing_of(world: &World, id: &PlaceId) -> Result<EndStatus, String> {
         .ok_or("no landing in status".into())
 }
 
-/// The end-delivery spec's "A wait that confirms": the recipient, owed
-/// nothing before the landing, runs the wait again with `--confirm`, and
-/// its position stands at the landing's number, the wait's hand-over and
-/// its confirm recorded together (43; weir 103;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// A wait that confirms: the recipient, owed nothing before the landing,
+/// runs the wait again with `--confirm`, and its position stands at the
+/// landing's number, the wait's hand-over and its confirm recorded together
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn a_wait_that_confirms(_: &()) -> Outcome {
     let (world, id) = restarted_and_waited()?;
     world.confirm("ops", "fix--one", &["stage/code/1/delivered"])?;
@@ -1443,9 +1442,9 @@ fn a_wait_under_a_watch(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "Attended under any terminal": no caller
-/// keeps watch, so a wait settles the places where something is pending
-/// before each reading (119, 208, 225).
+/// A wait attended under any terminal: no caller keeps watch, so a wait
+/// settles the places where something is pending before each reading
+/// (a-settle-reads-only-the-places-where-something-is-pending).
 fn a_wait_attended(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
@@ -1575,7 +1574,10 @@ fn collected_after_a_restart(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "Collected and confirmed" (43; weir 103).
+/// Collected and confirmed: an inbox with `--confirm` gives every end owed
+/// to its recipient and moves its position to the later one's number, and
+/// the next inbox gives nothing
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 fn collected_and_confirmed(_: &()) -> Outcome {
     let world = World::new();
     two_pending(&world)?;
@@ -1682,8 +1684,8 @@ fn fix_for(world: &World, name: &str, recipient: &str) -> Result<PlaceId, String
     Ok(id)
 }
 
-/// A source gives `address` the standing agent `agent`, in `session`
-/// where given, its stream its address's (132, 193).
+/// A source gives `address` the standing agent `agent`, in `session` where
+/// given, its stream its address's.
 fn stands(world: &World, address: &str, agent: &str, session: Option<&str>) {
     world.host.set_standing(
         address,
@@ -1760,8 +1762,11 @@ fn a_standing_agent_waiting(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A notice into a standing agent" (43, 132;
-/// weir 102).
+/// A notice into a standing agent confirms as the address the end was owed
+/// under, which the agent's own name in its pane is not: the command the
+/// notice names delivers the end, and a confirm as the pane's name is
+/// refused
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn a_notice_names_its_recipient(_: &()) -> Outcome {
     let world = World::new();
     planner_stands(&world);
@@ -2435,7 +2440,7 @@ fn a_restarted_sessions_words(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A fix named `name` launched for `recipients`, and begun (7, 43).
+/// A fix named `name` launched for `recipients`, and begun.
 fn fix_with(world: &World, name: &str, recipients: &[&str]) -> Result<PlaceId, String> {
     let mut launch = launch("fix", name, Some("mend it"));
     launch.recipients = recipients.iter().map(|name| name.to_string()).collect();
@@ -2496,7 +2501,10 @@ fn any_run(world: &World) -> bool {
         .any(|place| world.held(place).is_some_and(|held| held.role.is_some()))
 }
 
-/// The end-delivery spec's "Kept for a recipient no pane holds" (62).
+/// Kept for a recipient no pane holds: a place launched for `ops` and
+/// `boomdrive`, which no pane holds, lands; `ops` has its notices and
+/// confirms them, and status gives the tidied place pending for `boomdrive`
+/// (flume-keeps-only-the-live-state-of-its-places).
 fn kept_for_a_reader(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -2513,8 +2521,12 @@ fn kept_for_a_reader(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A landing for a recipient no pane holds"
-/// (43, 62).
+/// A landing for a recipient no pane holds: a landing of a fix launched for
+/// `ops` and `boomdrive`, which no pane holds, is one notice to `ops` and
+/// none to `boomdrive`. Its document is kept with code's end and the
+/// landing pending for both, until `ops` confirms them and `boomdrive`'s
+/// inbox naming the place confirms them
+/// (flume-keeps-only-the-live-state-of-its-places).
 fn a_landing_for_a_reader(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -2567,8 +2579,11 @@ fn a_landing_for_a_reader(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A drop for a role and a reader" (43, 52,
-/// 62).
+/// A drop for a role and a reader: a drop of a fix launched for
+/// `east/planner`, which acme declares with a run, and for `boomdrive`
+/// records over/dropped pending for `boomdrive` alone. No notice is sent
+/// and no run is woken, and its document is kept until `boomdrive`'s inbox
+/// collects it (a-drop-or-a-done-makes-the-work-over).
 fn a_drop_for_a_role_and_a_reader(_: &()) -> Outcome {
     let world = World::new();
     super::role_waking::configure_at(
@@ -2611,9 +2626,8 @@ fn a_drop_for_a_role_and_a_reader(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A drop for a role alone": the drop's end is
-/// read while an untracked file keeps the place, then the tidy keeps no
-/// document (43, 52, 62, 132).
+/// A drop for a role alone: the drop's end is read while an untracked file
+/// keeps the place, then the tidy keeps no document.
 fn a_drop_for_a_role_alone(_: &()) -> Outcome {
     let world = World::new();
     super::role_waking::configure_at(
@@ -2650,8 +2664,9 @@ fn a_drop_for_a_role_alone(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A drop for a session in a pane" (43, 52,
-/// 62).
+/// A drop for a session in a pane: a drop of a fix launched for `ops`,
+/// waiting in its pane, sends `ops` no notice. Its over/dropped is pending
+/// for `ops`, and its document is kept until `ops`'s inbox collects it.
 fn a_drop_for_a_session_in_a_pane(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -2692,7 +2707,9 @@ fn a_drop_for_a_session_in_a_pane(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A done" (43, 114).
+/// A done of a place whose kind does not land, launched for `boomdrive`,
+/// records over/done pending for `boomdrive`, and its document is kept
+/// until collected (a-drop-or-a-done-makes-the-work-over).
 fn a_done(_: &()) -> Outcome {
     let world = World::new();
     world.kinds.set_kinds(
@@ -2734,7 +2751,11 @@ fn a_done(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "An inbox naming a place" (43, 62).
+/// An inbox naming a place: of two fixes for `ops` and `boomdrive`, landed
+/// and tidied, `boomdrive`'s inbox with `--confirm` naming the first
+/// collects its ends alone and moves `boomdrive`'s position to its
+/// landing's number. The second's ends and document stay until an inbox
+/// names it by its document.
 fn an_inbox_naming_a_place(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -2792,7 +2813,7 @@ fn an_inbox_naming_a_place(_: &()) -> Outcome {
     );
     // Its document gone once collected, nothing stands under its name.
     refused(&world.engine().inbox("boomdrive", Some(&one), true))?;
-    // The second, named by its document, `<location>@<at>` (62).
+    // The second, named by its document, `<location>@<at>`.
     let document = kept[0].place.id.clone();
     ensure!(
         document.0.starts_with(&format!("{}@", two.0)),
@@ -2822,13 +2843,12 @@ fn number_of(world: &World, key: &str) -> Result<u64, String> {
         .ok_or(format!("no delivery under {key}"))
 }
 
-/// The end-delivery spec's "A named place's end after another place's":
-/// fix A's code end, fix B's code end and A's landing owed to
-/// `boomdrive`, whose position is none, in the order of their numbers;
-/// its inbox with `--confirm` naming A gives A's ends, moves its position
-/// to A's code end alone and names A's landing left owed, B's code end
-/// staying owed (43;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// A named place's end after another place's: fix A's code end, fix B's
+/// code end and A's landing owed to `boomdrive`, whose position is none, in
+/// the order of their numbers; its inbox with `--confirm` naming A gives
+/// A's ends, moves its position to A's code end alone and names A's landing
+/// left owed, B's code end staying owed
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn a_named_places_end_after_another_places(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);
@@ -2891,12 +2911,11 @@ fn a_named_places_end_after_another_places(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "Every owed delivery given": a message and,
-/// after a delivery to another, an end owed to `east/planner`, whose
-/// position stands before both; its inbox with `--confirm` naming no
-/// place gives both, names none left owed, and its position stands at the
-/// end's number (43;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// Every owed delivery given: a message and, after a delivery to another,
+/// an end owed to `east/planner`, whose position stands before both; its
+/// inbox with `--confirm` naming no place gives both, names none left owed,
+/// and its position stands at the end's number
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn every_owed_delivery_given(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_stream("east", Some(Stream::default()));
@@ -2982,11 +3001,11 @@ fn every_owed_delivery_given(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A wait behind an owed end": fix A's code end
-/// owed to `ops` and not given, and `ops` waits on fix B's submission with
-/// `--confirm`; the wait answers with B's landing, `ops`'s position stays
-/// none, and the answer names the landing left owed (43;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// A wait behind an owed end: fix A's code end owed to `ops` and not given,
+/// and `ops` waits on fix B's submission with `--confirm`; the wait answers
+/// with B's landing, `ops`'s position stays none, and the answer names the
+/// landing left owed
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn a_wait_behind_an_owed_end(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold, Plan::Land]);
@@ -3026,7 +3045,8 @@ fn a_wait_behind_an_owed_end(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A name under which nothing stands" (43).
+/// An inbox naming a place under which no document stands is refused naming
+/// it, and marks nothing delivered.
 fn a_name_under_which_nothing_stands(_: &()) -> Outcome {
     let world = World::new();
     let one = landed_with(&world, "one", &["ops", "boomdrive"])?;
@@ -3046,7 +3066,7 @@ fn a_name_under_which_nothing_stands(_: &()) -> Outcome {
     Ok(())
 }
 
-/// Whether `token` is eight hex characters, as a launch takes one (C.7).
+/// Whether `token` is eight hex characters, as a launch takes one.
 fn a_token(token: &str) -> bool {
     token.len() == 8 && token.chars().all(|char| char.is_ascii_hexdigit())
 }
@@ -3064,8 +3084,9 @@ fn delivery_under(world: &World, key: &str) -> Option<weir_delivery::Delivery> {
         })
 }
 
-/// The readers weir's `pending` gives the delivery under `key` owed to,
-/// now by the fake host's clock (weir 105, 111).
+/// The readers weir's `pending` gives the delivery under `key` owed to, now
+/// by the fake host's clock
+/// (the-delivery-calls-are-functions-over-records-and-times).
 fn owed_to(world: &World, key: &str) -> Result<Vec<String>, String> {
     let now = flume_core::deliveries::time(world.host.now());
     let owed = weir_delivery::pending(&world.deliveries(), &now).map_err(|why| why.to_string())?;
@@ -3082,8 +3103,8 @@ fn owed_to(world: &World, key: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// The deliveries spec's "A place launched twice": two launches of one
-/// place never share a delivery's key (43; weir 101).
+/// A place launched twice: two launches of one place never share a
+/// delivery's key (a-delivery-is-recorded-once-per-key-and-never-changes).
 fn a_place_launched_twice(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -3143,8 +3164,8 @@ fn a_place_launched_twice(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The deliveries spec's "A place written before the token": its settle's
-/// write gives it one, and its ends' deliveries are keyed by it (43, 75).
+/// A place written before the token: its settle's write gives it one, and
+/// its ends' deliveries are keyed by it.
 fn a_place_written_before_the_token(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
@@ -3187,8 +3208,11 @@ fn handed_to_ops(world: &World) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-/// The end-delivery spec's "Handed and stopped before acting" (43, S122;
-/// weir 103).
+/// Handed and stopped before acting: a code end handed to `ops` by notice,
+/// `ops` cleared before it confirms it, stays pending for `ops`, since a
+/// hand-over confirms nothing. No second notice goes at later settles, and
+/// `ops`'s next inbox gives it
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn handed_and_stopped_before_acting(_: &()) -> Outcome {
     let world = World::new();
     let id = handed_to_ops(&world)?;
@@ -3218,7 +3242,9 @@ fn handed_and_stopped_before_acting(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A notice claimed and not recorded" (43, 75).
+/// A notice claimed and not recorded: a notice answered sent whose
+/// hand-over the host's deliveries could not record is sent no second time,
+/// and the next settle records its hand-over at the claim's time.
 fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Asking);
@@ -3268,10 +3294,10 @@ fn a_notice_claimed_and_not_recorded(_: &()) -> Outcome {
     Ok(())
 }
 
-/// A notice's hand-over met by another settle's record of its claim, as
-/// two settles at once meet on a host: the one sending it records it on
-/// the terminal's answer, the other read the claim once the terminal
-/// answered it sent, before the sender's record (43, 75; weir 103).
+/// A notice's hand-over met by another settle's record of its claim, as two
+/// settles at once meet on a host: the one sending it records it on the
+/// terminal's answer, the other read the claim once the terminal answered
+/// it sent, before the sender's record.
 fn a_notice_recorded_by_two_settles(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Asking);
@@ -3323,10 +3349,9 @@ fn a_notice_recorded_by_two_settles(_: &()) -> Outcome {
 
 /// A notice's send refused while another settle reads its claim, as a
 /// terminal's call fails under a host's load while a caller's watch
-/// settles: the other settle records no hand-over of a notice the
-/// terminal never typed, the claim is taken back, and the settle's own
-/// later delivery sends the notice, its one hand-over recorded by that
-/// send (43, 75; weir 103).
+/// settles: the other settle records no hand-over of a notice the terminal
+/// never typed, the claim is taken back, and the settle's own later
+/// delivery sends the notice, its one hand-over recorded by that send.
 fn a_notice_refused_while_another_settle_reads_its_claim(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Asking);
@@ -3392,8 +3417,7 @@ fn a_notice_refused_while_another_settle_reads_its_claim(_: &()) -> Outcome {
 
 /// An inbox met by a settle's notice, as a role's run collects its end
 /// while a caller's watch settles: the inbox hands the end over after the
-/// settle read it handed to no one and before it claims the notice (43,
-/// 75; core.25).
+/// settle read it handed to no one and before it claims the notice.
 fn an_inbox_before_the_notices_claim(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Asking);
@@ -3462,8 +3486,11 @@ fn deliveries_version(world: &World) -> Option<u64> {
         .map(|read| read.version)
 }
 
-/// The end-delivery spec's "Confirmed twice" (43; weir 102;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// Confirmed twice: `ops` confirming a code end's delivery key twice moves
+/// its position to the end's number, with when, the end delivered to `ops`,
+/// and the second confirm writes nothing and gives the position unmoved and
+/// when it moved there
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn confirmed_twice(_: &()) -> Outcome {
     let world = World::new();
     let id = handed_to_ops(&world)?;
@@ -3536,11 +3563,10 @@ fn confirmed_twice(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A later key delivers the earlier": two ends
-/// owed to `ops`, after a delivery to another recipient, and `ops`
-/// confirms the later's key; both read delivered to `ops` and its
-/// position stands at the later's number (43;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// A later key delivers the earlier: two ends owed to `ops`, after a
+/// delivery to another recipient, and `ops` confirms the later's key; both
+/// read delivered to `ops` and its position stands at the later's number
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn a_later_key_delivers_the_earlier(_: &()) -> Outcome {
     let world = World::new();
     landed_with(&world, "theirs", &["boomdrive"])?;
@@ -3600,8 +3626,11 @@ fn a_later_key_delivers_the_earlier(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A recipient that is a reader with storage"
-/// (43; a-reader-keeps-its-own-position).
+/// A recipient that is a reader with storage of its own: a fix for `ops`
+/// and `runner` delivers its code end while both wait in their panes. One
+/// notice goes to `ops` and none to `runner`, the end's delivery names
+/// both, and no hand-over to `runner` is recorded
+/// (a-reader-keeps-its-own-position).
 fn a_recipient_that_is_a_reader_with_storage(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_readers_with_storage(&["runner"]);
@@ -3644,8 +3673,10 @@ fn a_recipient_that_is_a_reader_with_storage(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A reader with storage alone" (43, 62;
-/// a-reader-keeps-its-own-position).
+/// A reader with storage alone: a fix for `runner` alone lands, no notice
+/// is sent, the tidy keeps no document of the place, and the host's
+/// deliveries keep the landing's delivery
+/// (a-reader-keeps-its-own-position).
 fn a_reader_with_storage_alone(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_readers_with_storage(&["runner"]);
@@ -3675,8 +3706,9 @@ fn a_reader_with_storage_alone(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A confirm refused" (43;
-/// a-reader-keeps-its-own-position).
+/// A confirm refused: `flume confirm` as `runner`, a reader with storage of
+/// its own, of a key naming it is refused naming `runner` and `--after`,
+/// nothing written (a-reader-keeps-its-own-position).
 fn a_confirm_by_a_reader_with_storage_refused(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_readers_with_storage(&["runner"]);
@@ -3707,8 +3739,10 @@ fn a_confirm_by_a_reader_with_storage_refused(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "Status of an end for a reader with storage"
-/// (43, 56; weir 104; a-reader-keeps-its-own-position).
+/// Status of an end for a reader with storage: past the host's span, status
+/// of a place whose code end names `ops` and `runner` gives the end expired
+/// for `ops`, and `runner` keeping its own position, which the host's
+/// expired does not list (a-reader-keeps-its-own-position).
 fn status_of_an_end_for_a_reader_with_storage(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_readers_with_storage(&["runner"]);
@@ -3768,8 +3802,10 @@ fn read_after(answer: &Answer) -> Result<(Vec<(u64, String)>, u64), String> {
     }
 }
 
-/// The end-delivery spec's "Read twice" (43;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// Read twice: `runner`, a reader with storage of its own, reads after 0
+/// and then after 3, and each read gives the deliveries naming it past that
+/// number, with the last number; the host's deliveries hold no hand-over
+/// and no position of `runner` (a-reader-keeps-its-own-position).
 fn read_twice(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_readers_with_storage(&["runner"]);
@@ -3829,8 +3865,10 @@ fn read_twice(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "An end whose place is gone" (43, 62;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// An end whose place is gone: `runner` reading past an end whose place's
+/// documents were removed is given the end's key, number and message as its
+/// delivery recorded them
+/// (a-delivery-is-recorded-once-per-key-and-never-changes).
 fn an_end_whose_place_is_gone(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_readers_with_storage(&["runner"]);
@@ -3860,8 +3898,11 @@ fn an_end_whose_place_is_gone(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The deliveries delta's "A delivery that names a reader with storage"
-/// (43, 62; a-reader-keeps-its-own-position).
+/// A delivery that names a reader with storage: a fix for `ops` and
+/// `runner` lands and `ops` confirms its landing. Once the place is settled
+/// and tidied its documents are removed, both deliveries stay in the host's
+/// deliveries, and a read by `runner` after 0 gives both
+/// (a-reader-keeps-its-own-position).
 fn a_delivery_that_names_a_reader_with_storage(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_readers_with_storage(&["runner"]);
@@ -3892,7 +3933,10 @@ fn a_delivery_that_names_a_reader_with_storage(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A key of another recipient's" (43; weir 102).
+/// A key of another recipient's: `ops` confirming a key of `boomdrive`'s
+/// end is refused naming the key and reader, and a key no end is under is
+/// refused naming the key, nothing written
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn a_key_of_another_recipients(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
@@ -3934,8 +3978,7 @@ fn a_key_of_another_recipients(_: &()) -> Outcome {
 }
 
 /// A fix for the misspelt `bomdrive`, landed and tidied with nothing
-/// collected, the fake host's clock a week on and the host settled (43,
-/// S123).
+/// collected, the fake host's clock a week on and the host settled.
 fn misspelt_and_expired(world: &World) -> Result<PlaceId, String> {
     let id = landed_with(world, "one", &["bomdrive"])?;
     world.host.advance(ENDS_EXPIRE);
@@ -3943,8 +3986,12 @@ fn misspelt_and_expired(world: &World) -> Result<PlaceId, String> {
     Ok(id)
 }
 
-/// The end-delivery spec's "A misspelt recipient" (43, 56, S123; weir
-/// 104, 106).
+/// A misspelt recipient: a fix for the misspelt `bomdrive` lands and
+/// nothing collects its ends. A week on, status gives each expired for
+/// `bomdrive`, a name never confirmed under, the host lists them, the
+/// tidied document stays, and its drop is refused naming `bomdrive`
+/// (an-answer-of-what-is-pending-says-whether-the-readers-name-is-known,
+/// a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown).
 fn a_misspelt_recipient(_: &()) -> Outcome {
     let world = World::new();
     let id = misspelt_and_expired(&world)?;
@@ -3998,8 +4045,10 @@ fn a_misspelt_recipient(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "Confirmed once expired" (43; weir 104, 106,
-/// 107).
+/// Confirmed once expired: the operator confirming as `bomdrive` the
+/// expired ends' delivery keys delivers them, `bomdrive` reads known, and
+/// the next settle removes the document
+/// (an-answer-of-what-is-pending-says-whether-the-readers-name-is-known).
 fn confirmed_once_expired(_: &()) -> Outcome {
     let world = World::new();
     let id = misspelt_and_expired(&world)?;
@@ -4036,7 +4085,10 @@ fn confirmed_once_expired(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A live place upgraded" (43, 61; core.17).
+/// A live place upgraded: a live place whose document the old form wrote
+/// reads at its settle with code's end delivered to `ops` at its old time
+/// and pending for `boomdrive`. It sends `ops` no notice, and its next
+/// settle writes nothing more (every-act-of-flume-is-safe-to-repeat).
 fn a_live_place_upgraded(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
@@ -4128,8 +4180,10 @@ fn logged(world: &World, start: &str) -> Vec<String> {
         .collect()
 }
 
-/// The end-delivery spec's "A delivery not yet recorded" (43, 56; weir
-/// 101, 102).
+/// A delivery not yet recorded: a code end whose delivery the host's
+/// deliveries refused to record is given by status pending for `ops` with
+/// no delivery key. Once the next settle records it, status names its key,
+/// and `ops`'s confirmation of that key is taken.
 fn a_delivery_not_yet_recorded(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
@@ -4178,8 +4232,12 @@ fn a_delivery_not_yet_recorded(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "Kept until each recipient confirms" (43, 62;
-/// weir 107, I9).
+/// Kept until each recipient confirms: a fix for `ops` and `boomdrive`
+/// lands, both confirm its code end and `ops` its landing. Its tidied
+/// document stays owed to `boomdrive` and keeps both deliveries through
+/// every settle, and only once `boomdrive`'s position passes the landing
+/// does a settle remove the document and let go of both
+/// (flume-keeps-only-the-live-state-of-its-places).
 fn a_tidied_place_keeps_its_deliveries(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -4262,8 +4320,10 @@ fn a_tidied_place_keeps_its_deliveries(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The deliveries spec's "Each delivery logged as it is recorded and let
-/// go of" (43, 62; weir 101, 107).
+/// Each delivery logged as it is recorded and let go of: flume's log names
+/// each delivery as a settle records it, once however often the place is
+/// settled, and each as it is let go of, with the readers that confirmed it
+/// and why.
 fn the_log_names_each_delivery(_: &()) -> Outcome {
     let world = World::new();
     let id = landed_away(&world, "one")?;
@@ -4325,8 +4385,11 @@ fn the_log_names_each_delivery(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The end-delivery spec's "A kept document not written" (43, 62; weir
-/// I9).
+/// A kept document not written: a fix for `ops` lands while `ops` is away
+/// and the document kept for its ends cannot be written. The place's own
+/// document stays, status gives its ends pending for `ops`, and the next
+/// settle keeps the document for them and removes the place's own
+/// (flume-keeps-only-the-live-state-of-its-places).
 fn a_kept_document_not_written(_: &()) -> Outcome {
     let world = World::new();
     let id = fix_for_ops(&world, "one")?;

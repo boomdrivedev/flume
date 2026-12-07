@@ -1,9 +1,8 @@
-# The flake spec's outputs (the change
-# flume-publishes-its-own-flake-and-module, design 4 and 5): flake.nix's
-# outputs called with the lock's inputs are packages, darwinModules and
-# nixosModules alone, each module set flume and default, default the same
-# module as flume, and each module declares flume-host alone of flume's
-# services (record 0082).
+# The flake's outputs: flake.nix's outputs called with the lock's inputs
+# are packages, darwinModules and nixosModules alone, each module set flume
+# and default, default the same module as flume, and each module declares
+# flume-host alone of flume's services
+# (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
 t:
 let
   inherit (t) lib outputs;

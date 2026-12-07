@@ -1,14 +1,15 @@
-//! A kind as read-kinds gives it (18, 23), the declaration it came from
-//! (19) and the repository's binding (105); a kind's identity and name,
-//! a package, a source's listing and a lock (154 to 160, 192), and where
-//! a place's kind came from (19, 21). The fields are the statement's
-//! vocabulary, never the kind format's (core.4): a kinds profile maps the
-//! format onto them.
+//! A kind as read-kinds gives it, the declaration it came from, and the
+//! repository's binding. Also a kind's identity and name, a package, a
+//! source's listing, a lock, and where a place's kind came from. The
+//! fields are flume's own vocabulary, never the kind format's: a kinds
+//! profile maps the format onto them
+//! (flume-defines-no-field-of-the-kind-format).
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// A named list of stages in order, at a version (23).
+/// A named list of stages in order, at a version
+/// (a-kind-is-a-simple-kind-or-a-statechart-kind).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kind {
     pub name: String,
@@ -16,68 +17,75 @@ pub struct Kind {
     /// The prefix of its places' branches, `<prefix>/<name>`.
     pub branch_prefix: String,
     /// Whether its first stage starts in a place that could not be made
-    /// ready (12).
+    /// ready (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
     pub starts_unready: bool,
     pub lands: bool,
-    /// Settings its declaration gives every stage's agent and the
-    /// stages it names, which a stage's own come before (23, 32).
+    /// Settings its declaration gives every stage's agent and the stages
+    /// it names. A stage's own settings come before those for every stage
+    /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     #[serde(default)]
     pub agents: KindSettings,
     pub stages: Vec<Stage>,
     /// The label its declaration gives its places, which the host's
-    /// configuration may give another; none where it gives none, and in
-    /// a kind read before (180, C.2).
+    /// configuration may replace. None when it gives none, and in a kind
+    /// read before (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// For a kind that lands with no stages, its landing fix, the kind its
-    /// fixes run as, as the kind's reader gives it, which weir's format
-    /// gives as that kind's identity with its version; its place's launch
-    /// resolves it as a launch's name resolves; none where it names none,
-    /// and in a kind read before (23, 157, 203; weir record 0005).
+    /// For a kind that lands with no stages, its landing fix: the kind its
+    /// fixes run as, as the kind's reader gives it. weir's format gives it
+    /// as that kind's identity with its version
+    /// (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats).
+    /// Its place's launch resolves it as a launch's name resolves. None
+    /// when it names none, and in a kind read before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
     /// How many landing fixes such a kind runs before its place waits on
-    /// its caller, as the kind's reader gives it, which weir's format
-    /// gives as `max_landing_fixes`; none where it gives none, flume's
-    /// default for a stage's bound then (23, 58, 203; weir record 0005).
+    /// its caller, as the kind's reader gives it. weir's format gives it as
+    /// `max_landing_fixes`. None when it gives none, and then flume's
+    /// default for a stage's bound holds
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix_limit: Option<u32>,
-    /// For a statechart kind, its statechart, its `stages` then empty and
-    /// its own fields the statechart kind's; none for a simple kind, and in
-    /// a kind read before (21, 175, 177).
+    /// For a statechart kind, its statechart. Its `stages` are then empty,
+    /// and its own fields are the statechart kind's. None for a simple
+    /// kind, and in a kind read before
+    /// (flume-reads-and-runs-both-kind-formats-side-by-side).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statechart: Option<KindStatechart>,
 }
 
 impl Kind {
     /// Whether it is a statechart kind, run on the family's engine and never
-    /// by a simple kind's stages (175 to 177; core.41, core.42).
+    /// by a simple kind's stages
+    /// (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
     pub fn is_statechart(&self) -> bool {
         self.statechart.is_some()
     }
 }
 
 /// A statechart kind as its kinds profile read it: its title, its table
-/// spelled as a declaration of it alone, which the kinds seam reads back
-/// into the engine's types at each settle, and the stage template's
-/// parameters of each state that gives them, by the state's path (21, 84,
-/// 175; core.4). Its fields are the statement's, never the format's:
-/// the engine's statechart is read only from `text`.
+/// spelled as a declaration of it alone, and the stage template's
+/// parameters of each state that gives them, by the state's path. The
+/// kinds seam reads the table back into the engine's types at each
+/// settle. Its fields are flume's, never the format's: the engine's
+/// statechart is read only from `text`
+/// (flume-defines-no-field-of-the-kind-format).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KindStatechart {
-    /// The words a person reads for the kind (175).
+    /// The words a person reads for the kind.
     pub title: String,
     /// The kind's table spelled as a declaration of it alone, as the kinds
-    /// profile read it (21).
+    /// profile read it at the launch
+    /// (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     pub text: String,
     /// Each state that gives stage parameters, by its path: its regions'
-    /// names and its own joined by `.`, as `stages.test` (175).
+    /// names and its own joined by `.`, as `stages.test`.
     #[serde(default)]
     pub stages: BTreeMap<String, ChartStage>,
 }
 
 /// The parameters a state of the stage template or the command template
-/// gives (175, 223, C.2).
+/// gives (a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChartStage {
     /// The agents it runs its sessions as: entries it lists, or a rule
@@ -86,34 +94,33 @@ pub struct ChartStage {
     /// How its sessions join: all where it names none.
     #[serde(default)]
     pub join: Join,
-    /// What each session delivers, each one of the forms of 24, a path
-    /// naming `{{session}}` or `{{file}}` filled for each.
+    /// What each session delivers, each one of the deliverable forms, a
+    /// path naming `{{session}}` or `{{file}}` filled for each.
     #[serde(default)]
     pub deliverables: Vec<Deliverable>,
     /// Its sessions' prompt's text, read beside the declaration, with its
-    /// parts unfilled; none where it names none (27).
+    /// parts unfilled. None when it names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
-    /// The state of its own region a send-back returns to, as written
-    /// (112).
+    /// The state of its own region a send-back returns to, as written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_fail: Option<String>,
     /// How many times it is sent back before the place waits on its
     /// caller, or for a command stage how many of its failures its kind
-    /// takes on; none where it names none, flume's default then (112,
-    /// 224).
+    /// takes on. None when it names none, and then flume's default holds
+    /// (a-command-stages-failure-goes-on-only-where-its-kind-reads-it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_back_limit: Option<u32>,
     /// For a command stage, the command it runs in place of an agent, as
-    /// the kinds profile found its program, its words unfilled; none where
-    /// the state names none, and in a kind read before (223).
+    /// the kinds profile found its program, its words unfilled. None when
+    /// the state names none, and in a kind read before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<StageCommand>,
 }
 
 /// A command stage's command: its program, as the kinds profile found it
 /// beside the declaration, and then its arguments as written, their parts
-/// unfilled (223; a-command-stage-runs-one-declared-command-in-place-of-an-agent).
+/// unfilled (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageCommand {
     pub program: CommandProgram,
@@ -133,7 +140,7 @@ impl StageCommand {
 /// path from the repository's root, for a repository's declaration; a
 /// file of the host by its absolute path, for a launch's file or a
 /// package; or a program the host user's login environment finds by its
-/// name, for a word that holds no `/` (223).
+/// name, for a word that holds no `/`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CommandProgram {
@@ -155,8 +162,8 @@ impl CommandProgram {
 
 /// A statechart kind read back into the engine's types: its statechart,
 /// and the templates its states run by the name a state's `machine` gives
-/// them, the stage template's and the command template's among them (175,
-/// 176, 223; core.42).
+/// them, the stage template's and the command template's among them
+/// (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Charts {
     pub chart: weir_engine::Statechart,
@@ -164,7 +171,7 @@ pub struct Charts {
 }
 
 /// A stage's agents: entries, one session each with its settings, or a
-/// rule read against the place with its pattern (175).
+/// rule read against the place with its pattern.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChartAgents {
@@ -176,7 +183,7 @@ pub enum ChartAgents {
     },
 }
 
-/// How a stage's sessions join: every one, any one, or a count (175).
+/// How a stage's sessions join: every one, any one, or a count.
 /// Its [`Display`](std::fmt::Display) is its spelling, `all`, `any` or
 /// `count:<n>`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,50 +216,57 @@ impl std::fmt::Display for Join {
     }
 }
 
-/// One step of a kind (23), as declared: every agent and every
-/// deliverable it names is kept, so the core can refuse a stage that asks
-/// for more than flume runs (4).
+/// One step of a kind, as declared. Every agent and every deliverable it
+/// names is kept, so the core can refuse a stage that asks for more than
+/// flume runs (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stage {
     pub name: String,
-    /// The prompt's text, with its parts unfilled (27).
+    /// The prompt's text, with its parts unfilled.
     pub prompt: String,
     /// A conversation has no deliverable and ends on its caller's finish
-    /// (109).
+    /// (a-conversation-ends-only-on-its-callers-finish).
     pub conversation: bool,
     pub deliverables: Vec<Deliverable>,
     pub agents: Vec<Settings>,
-    /// Whether the stage waits on its caller's word (47).
+    /// Whether the stage waits on its caller's word
+    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
     pub waits: bool,
-    /// How long its agent may be quiet before the stage is stuck (44).
+    /// How long its agent may be quiet before the stage is stuck.
     pub quiet_limit: Option<u64>,
     /// On a kind's last stage, the stage a failed submission sends its
-    /// place back to (112).
+    /// place back to.
     pub send_back_to: Option<String>,
     /// On a kind's last stage, how many times a place may go back before
-    /// it waits on its caller (23, 112).
+    /// it waits on its caller
+    /// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
     pub send_back_limit: Option<u32>,
     /// What the stage makes besides its deliverable, each by the name its
-    /// declaration gives it; none where it declares nothing (129, C.2).
+    /// declaration gives it. None when it declares nothing
+    /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
     #[serde(default)]
     pub makes: Vec<String>,
     /// Whether the stage repeats per task group: a fresh agent for each
-    /// group of its change's tasks in turn, in the same place (140); false
-    /// where it declares nothing, and in a held state written before.
+    /// group of its change's tasks in turn, in the same place
+    /// (a-repeating-stage-works-one-task-group-at-a-time). False when it
+    /// declares nothing, and in a held state written before.
     #[serde(default)]
     pub repeats: bool,
-    /// Whether its kind hibernates the stage: a conversation's agent is
-    /// ended once idle past its hibernate time, and any such stage's at
-    /// its caller's word or at the end of its keep-open wait, its session
-    /// kept for a resume (212, 213). Read from weir's `Stage` alone,
-    /// never from its sections (core.4); false where the kind declares
-    /// nothing, and in a held state written before.
+    /// Whether its kind hibernates the stage. A conversation's agent is
+    /// ended once idle past its hibernate time. Any such stage's agent is
+    /// ended at its caller's word or at the end of its keep-open wait. Its
+    /// session is kept for a resume
+    /// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
+    /// Read from weir's `Stage` alone, never from its sections
+    /// (flume-defines-no-field-of-the-kind-format). False when the kind
+    /// declares nothing, and in a held state written before.
     #[serde(default)]
     pub hibernates: bool,
 }
 
-/// What must exist for a stage to end, in one of the six forms (24), or
-/// a form flume cannot read, which refuses the kind (4).
+/// What must exist for a stage to end, in one of the six forms below, or
+/// a form flume cannot read, which refuses the kind
+/// (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Deliverable {
@@ -261,7 +275,8 @@ pub enum Deliverable {
     TasksTicked,
     ChangeArchived,
     /// A file at the path, relative to the place, or under `{{state}}`,
-    /// the place's own folder beside its held state (123).
+    /// the place's own folder beside its held state
+    /// (a-report-kept-beside-the-held-state-goes-with-the-place).
     Report {
         path: String,
     },
@@ -275,47 +290,51 @@ pub enum Deliverable {
 }
 
 /// What an agent starts with beyond its prompt and the environment its
-/// account gives (32, 107, 144).
+/// account gives
+/// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     pub program: Option<String>,
     pub model: Option<String>,
     /// How hard the agent's model works on each turn, its program's own
-    /// word as its layer wrote it, which its profile takes or refuses;
-    /// none where the layer gives none, and in settings written before
-    /// (197).
+    /// word as its layer wrote it, which its profile takes or refuses
+    /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
+    /// None when the layer gives none, and in settings written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     pub instructions: Option<String>,
     /// The pane the agent opens beside, named by the launch's settings.
     pub beside: Option<String>,
     /// How far the agent may act without asking a person, as its layer
-    /// gave it; none where the layer gives none, and in settings written
-    /// before (162, 169).
+    /// gave it (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
+    /// None when the layer gives none, and in settings written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<ModeSetting>,
     /// The terminal session the agent opens in, named by the launch's
-    /// settings alone; none where they name none, and in settings written
-    /// before (32, 107).
+    /// settings alone
+    /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
+    /// None when they name none, and in settings written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     /// Each program's own settings as the layer gave them, by the
-    /// program's name, the agent's taken by its program's alone; none
-    /// where the layer gives none, and in settings written before (195).
+    /// program's name. The agent takes only its own program's
+    /// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
+    /// None when the layer gives none, and in settings written before.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub programs: BTreeMap<String, ProgramSettings>,
     /// How long the agent is kept open for an answer once it stops short,
-    /// flume's own time and passed to no program, as its layer wrote it,
-    /// `<n>`, `<n>s`, `<n>m` or `<n>h`; none where the layer gives none,
-    /// and in settings written before (32, 198).
+    /// as its layer wrote it: `<n>`, `<n>s`, `<n>m` or `<n>h`. It is
+    /// flume's own time, passed to no program
+    /// (an-agent-that-needs-an-answer-is-kept-open-for-a-time). None when
+    /// the layer gives none, and in settings written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_open: Option<String>,
     /// How long a conversation of a stage whose kind hibernates it may be
-    /// quiet before it is hibernated, flume's own time and passed to no
-    /// program, as its layer wrote it, in the forms `keep_open` takes;
-    /// given by the launch's settings and the host's alone; none where
-    /// the layer gives none, and in settings written before (212, C.2,
-    /// C.7).
+    /// quiet before it is hibernated, as its layer wrote it, in the forms
+    /// `keep_open` takes. It is flume's own time, passed to no program, and
+    /// only the launch's settings and the host's give it. None when the
+    /// layer gives none, and in settings written before
+    /// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hibernate_after: Option<String>,
 }
@@ -323,7 +342,7 @@ pub struct Settings {
 /// One program's own settings as one table of a layer gives them, each
 /// key in the program's own words and never flume's: a settings file the
 /// table names, and keys it gives inline, which come before the file's
-/// (195).
+/// (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgramSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -344,7 +363,7 @@ impl ProgramSettings {
 /// A settings file a layer names for a program, as read where its layer
 /// lives: its path as the layer wrote it and as it was read, its
 /// top-level keys as read, and the keys the program's profile reserves,
-/// left out of them unread, each by its path alone (195).
+/// left out of them unread, each by its path alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedFile {
     /// The path as its layer wrote it, `~/` or relative among them.
@@ -359,7 +378,8 @@ pub struct NamedFile {
     pub left_out: Vec<String>,
 }
 
-/// flume's four modes, which mean the same on every program (169).
+/// flume's four modes, which mean the same on every program
+/// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
@@ -397,7 +417,7 @@ impl std::fmt::Display for Mode {
 
 /// A mode as a layer gives it: one of flume's four, or a table of
 /// programs, each entry as written, the agent's taken by its program's
-/// name (162, 169). It is written as the word or as an object, and read
+/// name. It is written as the word or as an object, and read
 /// through [`ModeSetting::from_word`] and [`ModeSetting::from_programs`],
 /// so held state, the launch's JSON form and every reader spell it alike.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -436,8 +456,8 @@ impl From<ModeSetting> for WrittenMode {
 }
 
 impl ModeSetting {
-    /// One of flume's four, given bare; any other word refused naming it,
-    /// since a program's own value goes under its program's name (169).
+    /// One of flume's four, given bare. Any other word is refused, naming
+    /// it, since a program's own value goes under its program's name.
     pub fn from_word(word: &str) -> Result<ModeSetting, String> {
         Mode::from_word(word)
             .map(ModeSetting::Flume)
@@ -450,8 +470,8 @@ impl ModeSetting {
             })
     }
 
-    /// A table of programs, each entry as written; one that names no
-    /// program refused (169).
+    /// A table of programs, each entry as written. A table that names no
+    /// program is refused.
     pub fn from_programs(programs: BTreeMap<String, String>) -> Result<ModeSetting, String> {
         if programs.is_empty() {
             return Err("the mode's table of programs names no program".into());
@@ -460,7 +480,7 @@ impl ModeSetting {
     }
 
     /// The mode as a layer would write it, `edits` or `{ agent =
-    /// "careful", other = "edits" }`, its programs in order (56).
+    /// "careful", other = "edits" }`, its programs in order.
     pub fn written(&self) -> String {
         match self {
             ModeSetting::Flume(mode) => mode.word().to_string(),
@@ -475,8 +495,8 @@ impl ModeSetting {
     }
 
     /// The entry of the agent whose program is named `program`: one of the
-    /// four given whole, or the table's entry for it; none where the table
-    /// names no entry for it, since the table is taken whole (169).
+    /// four given whole, or the table's entry for it. None when the table
+    /// names no entry for it, since the table is taken whole.
     pub fn entry(&self, program: &str) -> Option<ModeEntry> {
         match self {
             ModeSetting::Flume(mode) => Some(ModeEntry::Flume(*mode)),
@@ -489,7 +509,7 @@ impl ModeSetting {
 }
 
 /// An agent's entry of a mode: one of flume's four, or a value of its
-/// program's own, as written, which its profile maps or refuses (169).
+/// program's own, as written, which its profile maps or refuses.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModeEntry {
@@ -509,15 +529,16 @@ impl std::fmt::Display for ModeEntry {
 /// What stands in a record or an answer for an environment variable's
 /// value: a value may be a secret, a token or a password, so no status,
 /// log line, refusal or record of a start holds one, only that the
-/// variable is set (32, 56).
+/// variable is set.
 pub const SET: &str = "<set>";
 
 impl Settings {
     /// These settings with `over`'s fields set over them, field by field,
-    /// each taken whole, the effort as the model (197): a mode's table of programs is never merged with
-    /// another's (32, 169). Own settings are taken whole too, `over`'s
-    /// where they give any: folding them key by key, each table's file
-    /// kept beneath its own keys, is the core's (195).
+    /// each taken whole, the effort as the model. A mode's table of
+    /// programs is never merged with another's. Own settings are taken
+    /// whole too, `over`'s when they give any. Folding them key by key, each
+    /// table's file kept beneath its own keys, is the core's work
+    /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     pub fn under(&self, over: &Settings) -> Settings {
         Settings {
             program: over.program.clone().or_else(|| self.program.clone()),
@@ -545,7 +566,7 @@ impl Settings {
 }
 
 /// Settings given for a kind's agents: for every stage, and for each
-/// stage named, which come before those for every stage (32).
+/// stage named, which come before those for every stage.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KindSettings {
     pub every_stage: Settings,
@@ -554,7 +575,7 @@ pub struct KindSettings {
 
 impl KindSettings {
     /// The settings for `stage`'s agent: the stage's own over those for
-    /// every stage (32).
+    /// every stage.
     pub fn for_stage(&self, stage: &str) -> Settings {
         match self.stages.get(stage) {
             Some(own) => self.every_stage.under(own),
@@ -568,32 +589,32 @@ impl KindSettings {
     }
 }
 
-/// Where a setting an agent started with came from, the first of the
-/// eight that gave it, or for an environment variable its account (32,
-/// 56, 144).
+/// Where a setting an agent started with came from: the first of the
+/// eight layers that gave it, or for an environment variable its account
+/// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Layer {
-    /// The launch's settings (7).
+    /// The launch's settings.
     Launch,
     /// The host's configuration for the place's repository: for its
-    /// kind, and for every kind (195).
+    /// kind, and for every kind.
     HostRepository,
     /// The host's configuration for the kind.
     HostKind,
-    /// The host's configuration for the place's stream (143).
+    /// The host's configuration for the place's stream.
     HostStream,
     /// The host's configuration for every agent.
     Host,
     /// The repository's settings: for a kind it does not declare, and for
-    /// every kind (195).
+    /// every kind.
     Repository,
-    /// The kind's declaration (23).
+    /// The kind's declaration.
     Kind,
     /// flume's own default.
     Default,
     /// The account the agent runs under, which alone gives its
-    /// environment (144).
+    /// environment (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
     Account,
 }
 
@@ -622,14 +643,13 @@ impl std::fmt::Display for Layer {
 
 /// One setting's layer and its value as that layer wrote it, before an
 /// account value's `~` and variables are read, an own setting's as JSON
-/// (32, 56, 195).
+/// (status-gives-each-fact-of-each-place-with-where-it-came-from).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Given {
     pub layer: Layer,
     pub value: String,
     /// For an own setting a layer's named file gave, the file as it was
-    /// read; none for every other setting, and in a start written before
-    /// (195).
+    /// read. None for every other setting, and in a start written before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
 }
@@ -637,7 +657,7 @@ pub struct Given {
 /// A settings file a layer named for an agent's program, as its start
 /// took it: its layer, its path as the layer wrote it and as it was read,
 /// and each key its program's profile reserves, left out of it unread,
-/// by its path alone (195).
+/// by its path alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnFile {
     pub layer: Layer,
@@ -648,7 +668,7 @@ pub struct OwnFile {
 }
 
 /// `from` with the value of every environment variable, `env.<NAME>`,
-/// given as [`SET`], so the layers stand and no value does (32, 56).
+/// given as [`SET`], so the layers stand and no value does.
 pub fn unvalued_from(from: &BTreeMap<String, Given>) -> BTreeMap<String, Given> {
     from.iter()
         .map(|(key, given)| {
@@ -670,7 +690,7 @@ pub fn unvalued_from(from: &BTreeMap<String, Given>) -> BTreeMap<String, Given> 
 }
 
 /// The declaration a kind resolved to, or the host's source whose package
-/// it is (19, 154, 191).
+/// it is (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Declared {
@@ -681,16 +701,19 @@ pub enum Declared {
 }
 
 /// The sources a kind's identity names that no host declares: flume's own
-/// kinds', the repository's and a launch's declaration's (154; weir C.4).
-/// Every other source a launch names is one the host declares (191).
+/// kinds', the repository's and a launch's declaration's. Every other
+/// source a launch names is one the host declares
+/// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
 pub const OWN_SOURCE: &str = "flume";
 pub const REPO_SOURCE: &str = "repo";
 pub const LAUNCH_SOURCE: &str = "launch";
 
-/// A kind's identity, `<source>/<name>@<version>` (154): its parts and its
-/// spelling as the kinds profile's reader gave them, which the core
-/// carries as given and never parses or spells (core.4; weir 88, C.4). It
-/// is named apart from an agent's [`Identity`](crate::Identity) (33).
+/// A kind's identity, `<source>/<name>@<version>`
+/// (a-kinds-identity-is-its-source-name-and-version): its parts and its
+/// spelling as the kinds profile's reader gave them. The core carries them
+/// as given and never parses or spells them
+/// (flume-defines-no-field-of-the-kind-format). It is named apart from an
+/// agent's [`Identity`](crate::Identity).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct KindIdentity {
     pub source: String,
@@ -707,7 +730,7 @@ impl std::fmt::Display for KindIdentity {
 
 /// A kind as a launch or a role names it, read by read-named: `review`,
 /// `review@2`, `acme/review` or `acme/review@2`, its source and its
-/// version each where given, and the text as written (154; weir C.4).
+/// version each where given, and the text as written.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KindNamed {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -720,21 +743,22 @@ pub struct KindNamed {
 
 /// A package: the one kind it declares, the identity it lies at, and its
 /// content's hash, `sha256:` and its hex, as the kinds profile's reader
-/// computed it (156, 157; weir 89, 90, 92).
+/// computed it (a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself,
+/// a-packages-content-hash-is-one-function).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Packaged {
     pub identity: KindIdentity,
     pub kind: Kind,
     pub hash: String,
-    /// The package's directory as read, none for one built into flume
-    /// (19, 159).
+    /// The package's directory as read. None for one built into flume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir: Option<String>,
 }
 
 /// read-package: the package at an identity in a source's directory, or
 /// why it could not be read, naming the package and each field that
-/// fails it (157, 158; weir 92).
+/// fails it (a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself,
+/// a-kind-names-nothing-a-host-owns).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PackageRead {
@@ -743,7 +767,7 @@ pub enum PackageRead {
 }
 
 /// read-source: the identity of every package a source's directory holds,
-/// or why the directory could not be read (159, 192).
+/// or why the directory could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceRead {
@@ -751,15 +775,16 @@ pub enum SourceRead {
     CouldNotRead { reason: String },
 }
 
-/// What a lock records of one identity: its content's hash (155; weir 91).
+/// What a lock records of one identity: its content's hash
+/// (a-lock-of-kinds-records-each-identity-once-with-its-hash).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockEntry {
     pub kind: KindIdentity,
     pub hash: String,
 }
 
-/// A lock read: none where no lock lies there, which records nothing,
-/// every entry it records, or why it could not be read (155; weir 91, 93).
+/// A lock read: none when no lock lies there, which records nothing;
+/// every entry it records; or why it could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LockRead {
@@ -768,13 +793,14 @@ pub enum LockRead {
     CouldNotRead { reason: String },
 }
 
-/// Where a place's kind came from, as its launch read it (19, 21, 56): its
-/// identity and source, and each of the rest only where it applies. A
-/// host's source gives its file and the package's directory; the
-/// repository's declaration its file and the base's revision; a launch's
-/// its file; and any package its hash, with the lock that recorded it,
-/// the repository's where it does, else the host's, none where neither
-/// does (155, 191).
+/// Where a place's kind came from, as its launch read it: its identity
+/// and source, and each of the rest only where it applies. A host's
+/// source gives its file and the package's directory. The repository's
+/// declaration gives its file and the base's revision. A launch's gives
+/// its file. Any package gives its hash, with the lock that recorded it:
+/// the repository's when it does, else the host's, none when neither
+/// does. Status names each of them
+/// (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KindFrom {
     pub identity: KindIdentity,
@@ -794,7 +820,7 @@ pub struct KindFrom {
 }
 
 /// read-kinds: every kind a declaration holds, or why it could not be
-/// read (84).
+/// read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[allow(
@@ -805,13 +831,13 @@ pub enum KindsRead {
     Read {
         kinds: Vec<Kind>,
         /// The settings the declaration gives kinds it does not declare,
-        /// by the kind's name (32, C.2).
+        /// by the kind's name.
         #[serde(default)]
         settings: BTreeMap<String, KindSettings>,
         /// The settings the repository gives every kind run in it, its
-        /// own among them, by its `[agents]`; none where it gives none,
-        /// and in a read written before (32, 195, C.2); boxed, so a read
-        /// stays small beside a refusal.
+        /// own among them, by its `[agents]`. None when it gives none, and
+        /// in a read written before. Boxed, so a read stays small beside a
+        /// refusal.
         #[serde(default)]
         agents: Box<Settings>,
     },
@@ -821,7 +847,8 @@ pub enum KindsRead {
 }
 
 /// A repository's binding: the profile it names for each of the place,
-/// change and merge-queue seams, or none (105, core.3).
+/// change and merge-queue seams, or none
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binding {
     pub place: Option<String>,
@@ -837,8 +864,8 @@ pub enum BindingRead {
 }
 
 /// Where a binding held by the repository was read: its default branch
-/// as its remote `origin` was last fetched, or its own branch where it has
-/// no `origin` or holds no copy of origin's (20, 105).
+/// as its remote `origin` was last fetched, or its own branch when it has
+/// no `origin` or holds no copy of origin's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HeldFrom {
@@ -849,10 +876,11 @@ pub enum HeldFrom {
 }
 
 /// read-binding-held: the repository's binding as it holds its default
-/// branch, read with no fetch, so a read changes nothing: the branch and
-/// its revision, where it was read, the declaration's path where that
-/// revision holds one, and the binding it names; or why it could not be
-/// read (20, 105; core.3, core.15).
+/// branch, read with no fetch, so a read changes nothing
+/// (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
+/// It gives the branch and its revision, where it was read, the
+/// declaration's path when that revision holds one, and the binding it
+/// names; or why it could not be read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BindingHeld {
@@ -870,31 +898,36 @@ pub enum BindingHeld {
     },
 }
 
-/// The kinds seam (B.2). The same revision always gives the same kinds,
-/// reading changes nothing, and a launch's declaration is read the same
-/// way (85); the same input gives the same name, source, package and
-/// lock, and reading any changes nothing (160, 192). Each operation on a
-/// name, a source, a package or a lock refuses by default, so a profile
-/// that builds none answers that it reads none.
+/// The kinds seam. The same revision always gives the same kinds, reading
+/// changes nothing, and a launch's declaration is read the same way. The
+/// same input gives the same name, source, package and lock, and reading
+/// any changes nothing
+/// (the-kinds-seam-gives-the-same-kinds-for-the-same-revision-and-changes-nothing).
+/// Each operation on a name, a source, a package or a lock refuses by
+/// default, so a profile that builds none answers that it reads none.
 pub trait Kinds: Send + Sync {
-    /// Every kind the repository declares at `revision`, and the
-    /// settings it gives kinds it does not declare (84, 20, 32).
+    /// Every kind the repository declares at `revision`, and the settings
+    /// it gives kinds it does not declare
+    /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
     fn read_kinds(&self, repository: &str, revision: &crate::Revision) -> KindsRead;
 
-    /// Every kind a declaration a launch carries holds (19, 85).
+    /// Every kind a declaration a launch carries holds.
     fn read_declaration(&self, declaration: &str) -> KindsRead;
 
     /// flume's own kinds, each a package with its identity and its
-    /// content's hash: fix, chore and change, a version each in a
-    /// directory of its own (22, 156, 157).
+    /// content's hash: fix, chore and change, each version in a directory
+    /// of its own.
     fn flumes_own(&self) -> Vec<Packaged>;
 
     /// The repository's binding, read at its default branch's current
-    /// revision (20, 105).
+    /// revision
+    /// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
     fn read_binding(&self, repository: &str) -> BindingRead;
 
     /// The repository's binding as it holds its default branch, fetching
-    /// nothing (20, 105; core.15). A profile that reads none refuses.
+    /// nothing
+    /// (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
+    /// A profile that reads none refuses.
     fn read_binding_held(&self, _repository: &str) -> BindingHeld {
         BindingHeld::CouldNotRead {
             reason: "its kinds profile reads no binding the repository holds".into(),
@@ -908,7 +941,8 @@ pub trait Kinds: Send + Sync {
     /// naming why where either cannot be read. A place held before flume
     /// bound `command` holds the stage template's text alone, which gives
     /// the template `stage` alone. A profile that reads no statechart kind
-    /// refuses every one, naming it (21, 84, 85, 176, 223; core.2).
+    /// refuses every one, naming it
+    /// (the-kinds-seam-gives-the-same-kinds-for-the-same-revision-and-changes-nothing).
     fn read_statechart(&self, kind: &KindStatechart, _template: &str) -> Result<Charts, String> {
         Err(format!(
             "its kinds profile reads no statechart kind, \"{}\" among them",
@@ -917,7 +951,8 @@ pub trait Kinds: Send + Sync {
     }
 
     /// read-named: the parts of `text`, a kind as a launch or a role
-    /// writes it, or why it names no kind (154; weir C.4).
+    /// writes it, or why it names no kind
+    /// (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity).
     fn read_named(&self, text: &str) -> Result<KindNamed, String> {
         Err(format!(
             "its kinds profile reads no kind's name, `{text}` among them"
@@ -926,8 +961,8 @@ pub trait Kinds: Send + Sync {
 
     /// The identity of `<name>@<version>` of `source`, as the profile's
     /// reader spells it, for a kind no package gives one: the
-    /// repository's or a launch's (19, 154; weir C.4); or why it names
-    /// none.
+    /// repository's or a launch's. Or why it names none
+    /// (a-kinds-identity-is-its-source-name-and-version).
     fn identity_of(&self, source: &str, name: &str, version: u32) -> Result<KindIdentity, String> {
         Err(format!(
             "its kinds profile spells no identity, {name}@{version} of {source} among them"
@@ -935,20 +970,20 @@ pub trait Kinds: Send + Sync {
     }
 
     /// Where a repository's declaration lies within its tree, as the
-    /// profile reads it at a revision (20); none where it reads none.
+    /// profile reads it at a revision. None when it reads none.
     fn declaration_path(&self) -> Option<String> {
         None
     }
 
-    /// Where a repository's lock lies within its tree and a working copy
-    /// (155, C.2); none where the profile reads no lock.
+    /// Where a repository's lock lies within its tree and a working copy.
+    /// None when the profile reads no lock.
     fn lock_path(&self) -> Option<String> {
         None
     }
 
     /// read-source: the identity of every package `kinds_dir`, the
     /// directory of the host's source `source`, holds, or why it could not
-    /// be read (159, 192).
+    /// be read.
     fn read_source(&self, _source: &str, _kinds_dir: &str) -> SourceRead {
         SourceRead::CouldNotRead {
             reason: "its kinds profile reads no source".into(),
@@ -957,7 +992,7 @@ pub trait Kinds: Send + Sync {
 
     /// read-package: the package `<name>@<version>` in `kinds_dir`, the
     /// directory of the host's source `source`, or why it could not be
-    /// read (157, 158).
+    /// read.
     fn read_package(
         &self,
         _source: &str,
@@ -970,16 +1005,16 @@ pub trait Kinds: Send + Sync {
         }
     }
 
-    /// The repository's lock at `revision`, read as git gives it, none
-    /// where the revision holds none (20, 155).
+    /// The repository's lock at `revision`, read as git gives it. None
+    /// when the revision holds none (nothing-from-outside-runs-unlocked).
     fn read_lock_at(&self, _repository: &str, _revision: &crate::Revision) -> LockRead {
         LockRead::CouldNotRead {
             reason: "its kinds profile reads no lock".into(),
         }
     }
 
-    /// A lock on disk at `path`, the host's or a working copy's, none
-    /// where no file lies there (155).
+    /// A lock on disk at `path`, the host's or a working copy's. None when
+    /// no file lies there.
     fn read_lock_file(&self, _path: &str) -> LockRead {
         LockRead::CouldNotRead {
             reason: "its kinds profile reads no lock".into(),
@@ -987,7 +1022,7 @@ pub trait Kinds: Send + Sync {
     }
 
     /// A lock written whole at `path`, recording `entries` and nothing
-    /// else, or why it could not be, the file left as it was (155).
+    /// else; or why it could not be, the file left as it was.
     fn write_lock(&self, _path: &str, _entries: &[LockEntry]) -> Result<(), String> {
         Err("its kinds profile writes no lock".into())
     }

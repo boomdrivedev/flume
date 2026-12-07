@@ -1,9 +1,9 @@
-//! The core over the profiles built in (design 16): the engine built over
-//! a scratch state directory and host configuration, the resolver from a
-//! binding's names to the profiles, the place bound with the merge
-//! queue's data, and the terminal the host's configuration names; and
-//! the hash of each version of flume's own kinds, which no later release
-//! moves (156).
+//! The core over the profiles built in: the engine built over a scratch
+//! state directory and host configuration, the resolver from a binding's
+//! names to the profiles, the place bound with the merge queue's data,
+//! and the terminal the host's configuration names; and the hash of each
+//! version of flume's own kinds, which no later release moves
+//! (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
 
 use crate::common::*;
 use crate::place_git_worktree::{equip_answer, stand_in_sluice};
@@ -87,7 +87,7 @@ fn the_engine_is_built_over_a_scratch_state_and_configuration() {
     // carries: the binding is read, the place bound, the base read, the
     // kind resolved and its agent bound to Claude Code's profile, whose
     // command the printed terminal gives, its plugin written under the
-    // login environment's home (2, 32, C.4).
+    // login environment's home.
     std::fs::create_dir_all(scratch.path("kinds/prompts")).expect("prompts");
     std::fs::write(scratch.path("kinds/prompts/code.md"), "{{brief}}").expect("the prompt");
     std::fs::write(
@@ -118,7 +118,8 @@ agents = [{}]
         panic!("the launch answered otherwise: {answer:?}");
     };
     // The place goes under flume's own data directory, the login
-    // environment's, as every place does (record 0027).
+    // environment's, as every place does
+    // (a-place-is-a-git-worktree-under-flumes-own-data-directory).
     let location = Path::new(&place.place.0).to_path_buf();
     assert!(location.is_dir(), "{}", location.display());
     assert!(
@@ -184,10 +185,11 @@ fn a_terminal_the_host_names_is_bound_or_refused() {
 
 #[test]
 fn terminals_and_windows_are_given_by_name() {
-    // 105, 188, 190; design 2; the seam-contracts scenario "The
-    // terminals built in": the host's own terminal the engine's very one,
-    // the Rex profile by its name, built without starting a server, each
-    // window profile by its name, and none for a name no profile holds.
+    // The terminals and windows built in: the host's own terminal the
+    // engine's very one, the Rex profile by its name, built without
+    // starting a server, each window profile by its name, and none for a
+    // name no profile holds
+    // (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
     let scratch = Scratch::new("by-name");
     let state = scratch.path("state");
     let resolver = built_in(&scratch).over(&state);
@@ -308,9 +310,10 @@ fn a_branch_is_judged_against_the_base_where_the_policy_lands_it() {
 /// The content hash of each version of flume's own kinds as this release
 /// records it, the first five as the first release that reads locks
 /// recorded them, change@4, chore@2 and fix@2 as the release that holds
-/// them (record 0064), and change@5 as the release that holds it (record
-/// 0077). A version keeps its content in every later release, so a change
-/// to what one holds is a version of its own (156; design 7).
+/// them, and change@5 as the release that holds it. A version keeps its
+/// content in every later release, so a change to what one holds is a
+/// version of its own
+/// (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands).
 const OWN_HASHES: [(&str, &str); 9] = [
     (
         "flume/change@1",
@@ -352,9 +355,9 @@ const OWN_HASHES: [(&str, &str); 9] = [
 
 #[test]
 fn the_hashes_recorded() {
-    // 156; design 7: each version of flume's own hashes to the value this
-    // release records, built in as its directory under `own/` reads as a
-    // package, and a version whose hash moves is named.
+    // Each version of flume's own hashes to the value this release
+    // records, built in as its directory under `own/` reads as a package,
+    // and a version whose hash moves is named.
     let own_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
     let own = Weir.flumes_own();
     let mut faults = vec![];
@@ -407,11 +410,12 @@ fn the_hashes_recorded() {
 
 #[test]
 fn flumes_own_kinds_declare_no_label() {
-    // 148, 180: a label is the host's to give flume's own kinds, and none
-    // of them declares one, in the seam's kind or in its declaration, read
-    // as TOML so a label the seam never carries is found too (core.4); and
-    // no stage of change@4, chore@2 or fix@2 names standing instructions,
-    // which flume does not yet read (record 0064).
+    // A label is the host's to give flume's own kinds, and none of them
+    // declares one, in the seam's kind or in its declaration
+    // (a-label-is-a-share-of-its-streams-agents-and-nothing-more). The
+    // declaration is read as TOML, so a label the seam never carries is
+    // found too. And no stage of change@4, chore@2 or fix@2 names
+    // standing instructions, which flume does not yet read.
     use flume::profiles::kinds::weir::Weir;
     let own = Weir.flumes_own();
     assert!(!own.is_empty(), "flume holds no kind of its own");
@@ -474,7 +478,8 @@ fn flumes_own_kinds_declare_no_label() {
 /// The report the walk of 2026-11-26 lacked: a repository with no
 /// declaration, then one naming sluice with no policy, then one whose
 /// policy lands its default branch, each read with no launch and every
-/// one of flume's own kinds landing (20, 105, 126).
+/// one of flume's own kinds landing
+/// (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
 #[test]
 fn a_repositorys_binding_names_what_is_missing_until_its_merge_queue_lands_it() {
     let repository = Repository::new("bound");

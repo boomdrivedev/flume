@@ -18,7 +18,7 @@ pub fn quote(word: &str) -> String {
 
 /// `word` as one argument to a POSIX shell, standing after a command's
 /// name: as [`quote`] gives it, `=` plain too, so a variable `env` is
-/// given reads as written (188).
+/// given reads as written.
 pub fn argument(word: &str) -> String {
     let plain = !word.is_empty()
         && word

@@ -1,6 +1,5 @@
-# The flake spec's cases on the flake's packages and inputs (the change
-# flume-publishes-its-own-flake-and-module, design 2 and 3), for each
-# system the flake gives.
+# The cases on the flake's packages and inputs, for each system the flake
+# gives.
 t:
 let
   inherit (t)

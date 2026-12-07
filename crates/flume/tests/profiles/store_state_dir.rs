@@ -1,7 +1,8 @@
-//! The store profile over the host's state directory (C.7; design 10):
-//! the store seam's scenarios against it over a scratch state directory,
-//! two processes writing at one version, and S12 with the store the
-//! engine's.
+//! The store profile over the host's state directory: the store seam's
+//! scenarios against it over a scratch state directory, two processes
+//! writing at one version, and a restart while a code stage works, which
+//! loses nothing, with the store the engine's
+//! (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 
 use crate::common::*;
 use flume::profiles::store::state_dir::StateDir;
@@ -367,10 +368,10 @@ fn s12_a_restart_over_the_state_directory_loses_nothing() {
 
 #[test]
 fn the_hosts_deliveries_are_seen_by_another_process() {
-    // C.7; weir 112: the store-profile spec's "Seen by another process":
-    // one engine over a scratch state directory records an end's
-    // delivery, a second engine over the same directory reads it as
-    // written, and `deliveries.json` is readable by the host's user alone.
+    // Seen by another process: one engine over a scratch state directory
+    // records an end's delivery, a second engine over the same directory
+    // reads it as written, and `deliveries.json` is readable by the host's
+    // user alone.
     use flume_core::deliveries::{owing, read};
     use std::os::unix::fs::PermissionsExt;
     let scratch = Scratch::new("deliveries");
@@ -432,7 +433,7 @@ fn the_hosts_deliveries_are_seen_by_another_process() {
 }
 
 /// The recipient the fakes' world names in its calling command's
-/// environment, which a launch that names none takes (7).
+/// environment, which a launch that names none takes.
 fn world_caller() -> String {
     flume_conformance::engine::world::CALLER.to_string()
 }
@@ -522,7 +523,8 @@ fn a_spent_time_is_seen_by_another_process_and_kept_from_other_users() {
 
 /// A reading of work-1 taken at 14:02 from a fix's code agent: its
 /// 5-hour window 42% used resetting at 17:00, and its 7-day window 23.5%
-/// with no reset (184, C.7).
+/// with no reset
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 fn a_reading() -> AccountReading {
     AccountReading {
         taken_at: 1_793_887_320,
@@ -543,8 +545,9 @@ fn a_reading() -> AccountReading {
     }
 }
 
-/// The store-profile spec's scenario "A reading beside a spent time"
-/// (153, 184, C.7).
+/// An account's reading written beside its spent time in the host's own
+/// document of the account, for the host's user alone, and read back whole
+/// by a second store.
 #[test]
 fn an_accounts_reading_beside_its_spent_time() {
     use std::os::unix::fs::PermissionsExt;
@@ -594,8 +597,9 @@ fn an_accounts_reading_beside_its_spent_time() {
     );
 }
 
-/// The store-profile spec's scenario "An account's document an earlier
-/// release wrote" (153).
+/// An account's document that an earlier release wrote, with no reading:
+/// read at its version, and written with a reading over it, its spent time
+/// kept.
 #[test]
 fn an_accounts_document_an_earlier_release_wrote() {
     let harness = Harness::new();
@@ -657,7 +661,8 @@ fn an_accounts_document_an_earlier_release_wrote() {
 }
 
 /// An intent's affinity holding an account for `agent` and one for
-/// `other` (147).
+/// `other`
+/// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
 fn two_programs() -> HostDocument {
     let kept = |account: &str| AffinityAccount {
         pool: "work".into(),

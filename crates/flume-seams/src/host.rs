@@ -5,29 +5,31 @@
 //! its configuration's values with their layers, the sources of its
 //! kinds and the roles they declare, each address's run, standing agent
 //! or carrying, each stream's answerer and the roles that answer, and a
-//! lock over the room (design 3, 6). No seam of Part B.
+//! lock over the room. The host is not one of the seams a repository or
+//! a stream binds to a profile.
 
 use crate::{KindSettings, Seconds, Secret, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The stream every place runs in that nothing names a stream for, which
-/// the host always declares (143).
+/// the host always declares (each-place-runs-in-one-stream-that-the-host-declares).
 pub const DEFAULT_STREAM: &str = "default";
 
-/// A stream the host's configuration declares: its bound on agents
-/// running, none where it states none and the host's bound alone holds
-/// it; its priority among streams, zero where it gives none; the pool
-/// its agents' accounts come from, none where the host's own pool stands;
-/// the terminal session its agents open in, none where it names none and
-/// its name, or the terminal's own for the default stream, stands; the
-/// sessions it names for kinds and their stages, by the kind's name, none
-/// where it names none; its labels' shares of its agents, by label, none
-/// where it states none; the terminal profile its agents run in, the view
-/// a person is shown them in and the window's profile, each none where it
-/// names none and the host's stands (`Host::display_for`); and the title
-/// a window on its part of the terminal carries, none where it gives none
-/// and its name stands (107, 143, 144, 181, 186, 190, 199, C.7).
+/// A stream the host's configuration declares
+/// (each-place-runs-in-one-stream-that-the-host-declares). It holds:
+/// its bound on agents running, none when it states none and the host's
+/// bound alone holds it; its priority among streams, zero when it gives
+/// none; the pool its agents' accounts come from, none when the host's
+/// own pool stands; the terminal session its agents open in, none when it
+/// names none and its name, or the terminal's own for the default stream,
+/// stands; the sessions it names for kinds and their stages, by the
+/// kind's name, none when it names none; its labels' shares of its
+/// agents, by label, none when it states none; the terminal profile its
+/// agents run in, the view a person is shown them in and the window's
+/// profile, each none when it names none and the host's stands
+/// (`Host::display_for`); and the title a window on its part of the
+/// terminal carries, none when it gives none and its name stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stream {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,7 +58,8 @@ pub struct Stream {
 /// session the kind's agents open in, none where it names none; its
 /// stages' tables, by the stage's name in the kind, none where it gives
 /// none; and each other key it holds, which refuses every start that
-/// reads it rather than the configuration (199, C.7).
+/// reads it rather than the configuration
+/// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KindSessions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,8 +72,8 @@ pub struct KindSessions {
 
 /// A stream's table for one stage of a kind,
 /// `[streams.<stream>.kinds.<kind>.stages.<stage>]`: the session that
-/// stage's agents open in, none where it names none, and each other key
-/// it holds, which refuses every start that reads it (199, C.7).
+/// stage's agents open in, none when it names none, and each other key
+/// it holds, which refuses every start that reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -81,8 +84,8 @@ pub struct StageSession {
 
 /// A session a stream names for its kinds and their stages, by its name:
 /// each kind it names it for, and each stage as `<kind>.<stage>`, with
-/// the layer its `session` came from, none of either where it names it
-/// for none (56, 199, C.7).
+/// the layer its `session` came from, none of either when it names it
+/// for none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedSession {
     pub name: String,
@@ -93,7 +96,7 @@ pub struct NamedSession {
 }
 
 /// A kind, or a kind's stage as `<kind>.<stage>`, a session is named
-/// for, and the layer of the configuration that names it (56, 199, C.7).
+/// for, and the layer of the configuration that names it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedFor {
     pub name: String,
@@ -103,7 +106,7 @@ pub struct NamedFor {
 /// A fault of a stream's table for a kind or a stage, by the table's
 /// dotted key, `streams.work.kinds.research`, and the refusal it causes
 /// every start that reads it: another key it holds, or a session that is
-/// another stream's (4, 56, 199).
+/// another stream's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableFault {
     pub table: String,
@@ -111,7 +114,8 @@ pub struct TableFault {
 }
 
 /// How a person is shown a stream's agents: in a window a terminal app
-/// opens on the terminal's command, or in the terminal's own app (186).
+/// opens on the terminal's command, or in the terminal's own app
+/// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum View {
@@ -130,8 +134,7 @@ impl View {
 }
 
 /// Where a stream's multiplexer, view or terminal app came from: its
-/// stream's key, the host's, or neither, the default standing (186, 190,
-/// C.7).
+/// stream's key, the host's, or neither, the default standing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum NamedBy {
@@ -140,16 +143,16 @@ pub enum NamedBy {
     Neither,
 }
 
-/// A profile by its name and where it came from; the default the host's
-/// reader names where neither the stream nor the host names one (105,
-/// 190).
+/// A profile by its name and where it came from. When neither the stream
+/// nor the host names one, it is the default the host's reader names
+/// (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProfileHeld {
     pub profile: String,
     pub from: NamedBy,
 }
 
-/// A stream's view and where it came from (186).
+/// A stream's view and where it came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewHeld {
     pub view: View,
@@ -158,7 +161,8 @@ pub struct ViewHeld {
 
 /// A stream's terminal and how a person views it: the terminal profile
 /// its agents run in, the view, and the window profile a terminal view
-/// opens in (143, 186, 190).
+/// opens in
+/// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamDisplay {
     pub multiplexer: ProfileHeld,
@@ -169,9 +173,9 @@ pub struct StreamDisplay {
 /// A label's share of its stream's agents: how many of the stream's
 /// agents its places are owed, `owed`, and how many of those are held for
 /// it alone, `reserved`, each a whole number of agents from zero, zero
-/// where its table gives none; and each other key its table holds, which
-/// refuses every start of the stream rather than the configuration (181,
-/// 182, C.7).
+/// when its table gives none; and each other key its table holds, which
+/// refuses every start of the stream rather than the configuration
+/// (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Share {
     #[serde(default)]
@@ -183,8 +187,7 @@ pub struct Share {
 }
 
 /// Where a place's label came from: the host's configuration for its
-/// repository and kind, the host's for its kind, or the kind's own
-/// (180).
+/// repository and kind, the host's for its kind, or the kind's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LabelFrom {
@@ -193,7 +196,7 @@ pub enum LabelFrom {
     Kind,
 }
 
-/// A label by its name and where it came from (56, 180).
+/// A label by its name and where it came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelHeld {
     pub name: String,
@@ -201,7 +204,8 @@ pub struct LabelHeld {
 }
 
 /// The layer of the host's configuration a value came from: the managed
-/// `config.toml`, or the local `config.local.toml` read over it (C.7).
+/// `config.toml`, or the local `config.local.toml` read over it
+/// (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConfigLayer {
@@ -211,7 +215,7 @@ pub enum ConfigLayer {
 
 /// One value of the host's configuration by its dotted key, as TOML
 /// writes it, an account's variable's as [`crate::SET`], and the layer
-/// it came from (56, C.7; core.30).
+/// it came from (status-gives-each-fact-of-each-place-with-where-it-came-from).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigValue {
     pub key: String,
@@ -220,8 +224,8 @@ pub struct ConfigValue {
 }
 
 /// Whether the host's local layer was taken: no local file, taken, or
-/// not taken at all, naming each key it may not set and, where it could
-/// not be read, why (C.7).
+/// not taken at all, naming each key it may not set and, when it could
+/// not be read, why.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum LocalLayer {
@@ -237,7 +241,7 @@ pub enum LocalLayer {
 }
 
 /// A key the local layer set that the managed layer pins, passed over,
-/// with the pin that holds it (C.7).
+/// with the pin that holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PinnedKey {
     pub key: String,
@@ -246,7 +250,7 @@ pub struct PinnedKey {
 
 /// The host's configuration as it stands when asked: whether its local
 /// layer was taken, every value with its layer, and each local key
-/// passed over with its pin (56, C.7).
+/// passed over with its pin.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostConfiguration {
     pub local: LocalLayer,
@@ -256,11 +260,12 @@ pub struct HostConfiguration {
     pub passed_over: Vec<PinnedKey>,
 }
 
-/// The managed layer's `[telemetry]` as it reads (216, C.7): whether
-/// flume sends, the collector it sends to, its final `/` taken off, none
-/// where it names none; the service it sends as, `flume` where unset;
-/// whether each of traces, metrics and logs goes, each where unset; and
-/// the attributes its resource names beside flume's own.
+/// The managed layer's `[telemetry]` as it reads
+/// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says):
+/// whether flume sends, the collector it sends to, its final `/` taken
+/// off, none when it names none; the service it sends as, `flume` when
+/// unset; whether each of traces, metrics and logs goes, each when unset;
+/// and the attributes its resource names beside flume's own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TelemetryTable {
     pub send: bool,
@@ -274,7 +279,7 @@ pub struct TelemetryTable {
     pub attributes: BTreeMap<String, String>,
 }
 
-/// The service flume sends as where `[telemetry]` names none (216, C.7).
+/// The service flume sends as when `[telemetry]` names none.
 pub const TELEMETRY_SERVICE: &str = "flume";
 
 impl Default for TelemetryTable {
@@ -294,7 +299,8 @@ impl Default for TelemetryTable {
 
 /// How a pool chooses among its usable accounts: the first in order, the
 /// one running the fewest of flume's agents, or the one with the most
-/// left by a fresh reading, equals in order (145, 184).
+/// left by a fresh reading, equals in order
+/// (flume-chooses-an-account-at-each-start-under-the-room-lock).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Strategy {
@@ -317,10 +323,12 @@ impl Strategy {
 /// An account of a pool: its name, the agent program it runs, the
 /// environment that signs that program in, each value as the
 /// configuration wrote it, and how many agents run on it at once, none
-/// where it states none (144, C.7). Its environment is an agent's whole
-/// environment beyond the login environment (32). It names no reading:
-/// its reading is what its program reports in a session flume started,
-/// kept in the account's own document (184, 211; record 0062).
+/// when it states none. Its environment is an agent's whole environment
+/// beyond the login environment
+/// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). It
+/// names no reading: its reading is what its program reports in a
+/// session flume started, kept in the account's own document
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
     pub name: String,
@@ -333,8 +341,8 @@ pub struct Account {
 
 /// A pool of accounts, in order, the strategy by which one is chosen at
 /// each start, and the whole percentage of a window past which an account
-/// takes no new start, none where the pool states none and 90 holds (144,
-/// 145, 185).
+/// takes no new start, none when the pool states none and 90 holds
+/// (an-account-past-its-threshold-takes-no-new-start).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pool {
     pub strategy: Strategy,
@@ -345,9 +353,10 @@ pub struct Pool {
 
 /// An account's reading, kept in its own document by flume alone: when
 /// flume took it, by the host's clock, the agent whose start's program
-/// reported it, by its identity, the session it came from, none where the
-/// agent's record names none, and each of its usage windows (153, 184,
-/// 211, C.7). It is written in C.7's form: `taken_at` RFC 3339's with its
+/// reported it, by its identity, the session it came from, none when the
+/// agent's record names none, and each of its usage windows
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+/// The host's state directory writes `taken_at` as RFC 3339's with its
 /// offset, UTC written `Z`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountReading {
@@ -361,10 +370,10 @@ pub struct AccountReading {
 
 /// One usage window of an account's allowance: its name as the program
 /// gives it, how much of it is used in hundredths of a percent, 0 to
-/// 10000, and when it resets, none where the report gives none (184, 211,
-/// C.7). It is written in C.7's form: `used` a share from 0 to 100,
-/// written from its hundredths, 42 or 23.5, and `resets_at` RFC 3339's
-/// with its offset, UTC written `Z`.
+/// 10000, and when it resets, none when the report gives none. The
+/// host's state directory writes `used` as a share from 0 to 100, from
+/// its hundredths, 42 or 23.5, and `resets_at` as RFC 3339's with its
+/// offset, UTC written `Z`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageWindow {
     pub name: String,
@@ -379,7 +388,7 @@ pub struct UsageWindow {
 }
 
 /// A time by the host's clock as RFC 3339 writes it, UTC written `Z`, the
-/// seconds whole (C.7).
+/// seconds whole.
 pub fn rfc3339_of(seconds: Seconds) -> String {
     i64::try_from(seconds)
         .ok()
@@ -389,15 +398,15 @@ pub fn rfc3339_of(seconds: Seconds) -> String {
 }
 
 /// A time RFC 3339 writes with its offset, read as seconds by the host's
-/// clock, a fraction of a second dropped; none where RFC 3339 cannot read
-/// it or it is before 1970 (C.7).
+/// clock, a fraction of a second dropped. None when RFC 3339 cannot read
+/// it or it is before 1970.
 pub fn rfc3339_read(written: &str) -> Option<Seconds> {
     chrono::DateTime::parse_from_rfc3339(written)
         .ok()
         .and_then(|at| Seconds::try_from(at.timestamp()).ok())
 }
 
-/// A time written as RFC 3339's (C.7).
+/// A time written as RFC 3339's.
 mod rfc3339 {
     use crate::Seconds;
     use serde::{Deserialize, Deserializer, Serializer};
@@ -414,7 +423,7 @@ mod rfc3339 {
     }
 }
 
-/// A time written as RFC 3339's where there is one (C.7).
+/// A time written as RFC 3339's when there is one.
 mod rfc3339_or_none {
     use crate::Seconds;
     use serde::{Deserialize, Deserializer, Serializer};
@@ -442,7 +451,7 @@ mod rfc3339_or_none {
 }
 
 /// Hundredths of a percent written as a share from 0 to 100, a whole
-/// number where it is one (C.7).
+/// number when it is one.
 mod share {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -466,9 +475,9 @@ mod share {
 
 /// A repository as the host's configuration names it: by its address,
 /// `<owner>/<name>` as its clone's `origin` gives it on its forge, else by
-/// its folder (143, C.7; record 0055). The host's tables for a repository
-/// are the address's where the configuration has a table under it, whole,
-/// and the folder's otherwise.
+/// its folder. The host's tables for a repository are the address's when
+/// the configuration has a table under it, whole, and the folder's
+/// otherwise.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepositoryName {
     /// `<owner>/<name>` as its clone's origin gives it on its forge; none
@@ -488,13 +497,14 @@ impl RepositoryName {
     }
 }
 
-/// Where a place's stream came from (143).
+/// Where a place's stream came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StreamFrom {
     /// The launch named it.
     Launch,
-    /// The intent's affinity stands in it (147).
+    /// The intent's affinity stands in it
+    /// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
     Intent,
     /// The host's configuration for the repository and kind.
     HostRepositoryKind,
@@ -506,7 +516,7 @@ pub enum StreamFrom {
     Default,
 }
 
-/// A stream by its name and where it came from (143, 56).
+/// A stream by its name and where it came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamHeld {
     pub name: String,
@@ -514,7 +524,7 @@ pub struct StreamHeld {
 }
 
 /// Where a stage's pool came from: its stream's `pool`, or the host's
-/// own (144).
+/// own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PoolFrom {
@@ -522,7 +532,7 @@ pub enum PoolFrom {
     Host,
 }
 
-/// A pool by its name and where it came from (144, 56).
+/// A pool by its name and where it came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PoolNamed {
     pub name: String,
@@ -530,7 +540,7 @@ pub struct PoolNamed {
 }
 
 /// The host's room lock, held while this guard lives and released when
-/// it is dropped (70, 75).
+/// it is dropped (flume-chooses-an-account-at-each-start-under-the-room-lock).
 pub struct RoomGuard(#[allow(dead_code)] Box<dyn Send>);
 
 impl RoomGuard {
@@ -548,8 +558,9 @@ impl std::fmt::Debug for RoomGuard {
 
 /// The settings the host's configuration gives a kind's agents in one
 /// repository and one stream, each value as the configuration wrote it,
-/// each table none where the configuration gives none, and in settings
-/// written before (32, 143, 195, C.7).
+/// each table none when the configuration gives none, and in settings
+/// written before
+/// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostSettings {
     /// For the kind in one repository.
@@ -579,17 +590,18 @@ pub struct HostSettings {
 /// agents' settings it gives, each none where it gives none; the words of
 /// what the role answers, which a stage's prompt gives; and whether it
 /// stands behind its address's stream. Its stream is its address's, and
-/// it names none of its own (7, 28, 132, 143, 154, 155, 193, C.7).
+/// it names none of its own
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleRun {
     #[serde(default)]
     pub source: String,
     /// The repository the run is launched in; for a standing role's
-    /// entry, which gives `repositories`, the first of them (193, C.7).
+    /// entry, which gives `repositories`, the first of them.
     pub repository: String,
     /// A standing role's repositories, by their locations on the host,
-    /// in the entry's order, its place holding a checkout of each; none
-    /// where the entry gives `repository` (193, C.7).
+    /// in the entry's order, its place holding a checkout of each. None
+    /// when the entry gives `repository`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub repositories: Vec<String>,
     pub kind: String,
@@ -611,9 +623,9 @@ pub struct RoleRun {
     pub answerer: bool,
     /// The kinds the run's session launches its projects as, each by its
     /// name as a launch names it, with the words of when it serves, which
-    /// its prompt gives; none where the entry names none. flume checks no
+    /// its prompt gives; none when the entry names none. flume checks no
     /// kind against a source, and refuses no launch for its kind not
-    /// being named here (28, 193, C.7).
+    /// being named here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub kinds: BTreeMap<String, String>,
 }
@@ -621,7 +633,7 @@ pub struct RoleRun {
 /// The folder a standing role's checkout of the repository at `location`
 /// takes under its place's location: the location's last part, a
 /// trailing `.git` dropped, so a bare repository's `flume.git` gives
-/// `flume` (193, C.1).
+/// `flume`.
 pub fn checkout_folder(location: &str) -> String {
     let last = location
         .trim_end_matches('/')
@@ -634,7 +646,7 @@ pub fn checkout_folder(location: &str) -> String {
 /// The settings a role's entry gives its run's agents under its `agents`
 /// table, as a launch's `--agent` gives them: every stage's, and each
 /// stage's by the stage's name under `stages`, which come before every
-/// stage's; none where it gives none (7, 32, 193, C.7).
+/// stage's. None when it gives none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleAgents {
     #[serde(default, skip_serializing_if = "is_unset")]
@@ -658,12 +670,12 @@ fn is_unset(settings: &Settings) -> bool {
 /// The standing agent a source declares for a role's address, as its
 /// roles file's entry gives it with `agent`: the source that declares
 /// it; the name the terminal knows the agent by, which a caller keeps
-/// standing; the session it lives in where the entry names one, else its
+/// standing; the session it lives in when the entry names one, else its
 /// address's stream's own; the words of what the role answers; and
 /// whether it stands behind its address's stream. It is found in its
 /// address's stream's terminal, the address's ends go into it, and flume
-/// starts, wakes and keeps nothing of it (43, 132, 143, 190, 193, C.5,
-/// C.7; core.28; record 0039's amendment).
+/// starts, wakes and keeps nothing of it
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandingAgent {
     #[serde(default)]
@@ -679,8 +691,8 @@ pub struct StandingAgent {
 
 /// An address a source declares carried, `carried = true`, its run on
 /// another host and its stream that host's: the source, and the words of
-/// what the role answers where it gives them. flume launches nothing for
-/// it and keeps its ends pending (132, 193, C.7).
+/// what the role answers when it gives them. flume launches nothing for
+/// it and keeps its ends pending.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CarriedRole {
     pub source: String,
@@ -689,8 +701,7 @@ pub struct CarriedRole {
 }
 
 /// What one entry of a source's roles file declares for its address: a
-/// run, a standing agent, or the address carried to another host (132,
-/// 193, C.7).
+/// run, a standing agent, or the address carried to another host.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RoleEntry {
@@ -733,7 +744,7 @@ impl RoleEntry {
 /// address: the address as the entry names it, the source, and why: the
 /// entry at fault, its address's stream one the host does not declare,
 /// the address another entry declares too, or another address whose run
-/// would be the same place (3, 4, 132, 143, 193, C.7).
+/// would be the same place (one-live-place-for-each-repository-kind-and-name).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleRefused {
     pub address: String,
@@ -742,7 +753,7 @@ pub struct RoleRefused {
 }
 
 /// A source's roles file that cannot be read, so declares no role: the
-/// file as the source's declaration names it, read, and why (191, 193).
+/// file as the source's declaration names it, read, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RolesUnread {
     pub file: String,
@@ -758,7 +769,8 @@ pub struct DeclaredBy {
 
 /// Who stands behind a stream: the one role its sources declare to, an
 /// address of the stream, with its source; or the roles that each
-/// declare to, two or more, so none stands behind it (143, 193).
+/// declare to, two or more, so none stands behind it
+/// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StreamAnswerer {
@@ -767,7 +779,7 @@ pub enum StreamAnswerer {
 }
 
 /// A role a source declares with the words of what it answers: its
-/// address, its stream and the words (28, 41, 132, 193).
+/// address, its stream and the words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnsweringRole {
     pub address: String,
@@ -779,8 +791,7 @@ pub struct AnsweringRole {
 /// each source's declaration names as they stand when asked, and never
 /// kept: each address one entry declares, with that entry; each entry
 /// that declares nothing for its address, with why; and each source whose
-/// roles file cannot be read, by the source, with the file and why (132,
-/// 191, 193, C.7).
+/// roles file cannot be read, by the source, with the file and why.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostRoles {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -794,7 +805,7 @@ pub struct HostRoles {
 impl HostRoles {
     /// What the sources declare for `address`, or why nothing is: each
     /// entry's reason that names it and declares nothing, else that no
-    /// source declares it (132, 193).
+    /// source declares it.
     pub fn declared(&self, address: &str) -> Result<RoleEntry, String> {
         if let Some(entry) = self.declared.get(address) {
             return Ok(entry.clone());
@@ -816,8 +827,8 @@ impl HostRoles {
         }
     }
 
-    /// The run a source declares for `address`; none where it declares a
-    /// standing agent, a carried address or nothing (132).
+    /// The run a source declares for `address`. None when it declares a
+    /// standing agent, a carried address or nothing.
     pub fn run(&self, address: &str) -> Option<RoleRun> {
         match self.declared.get(address) {
             Some(RoleEntry::Run(run)) => Some(RoleRun::clone(run)),
@@ -826,7 +837,7 @@ impl HostRoles {
     }
 
     /// Each address a source declares a standing agent for, by the
-    /// address (132; record 0039's amendment).
+    /// address.
     pub fn standing(&self) -> BTreeMap<String, StandingAgent> {
         self.declared
             .iter()
@@ -837,8 +848,8 @@ impl HostRoles {
             .collect()
     }
 
-    /// Who stands behind `stream`: none where no declared role stands
-    /// behind it (143, 193).
+    /// Who stands behind `stream`. None when no declared role stands
+    /// behind it.
     pub fn answerer(&self, stream: &str) -> Option<StreamAnswerer> {
         let mut roles: Vec<DeclaredBy> = self
             .declared
@@ -858,8 +869,7 @@ impl HostRoles {
 
     /// Every address a source declares with the words of what it
     /// answers, a run's, a standing agent's or a carried one's, each with
-    /// its stream and its words, in the addresses' order (28, 41, 132,
-    /// 193).
+    /// its stream and its words, in the addresses' order.
     pub fn answering(&self) -> Vec<AnsweringRole> {
         self.declared
             .iter()
@@ -875,9 +885,10 @@ impl HostRoles {
 }
 
 /// A source the host's configuration declares by a file of its own in its
-/// sources directory, the file's name less `.toml` being the source's
-/// (191, C.7): the file, and the directory its packages lie in or why
-/// the file cannot be read.
+/// sources directory, the file's name less `.toml` being the source's:
+/// the file, and the directory its packages lie in or why the file
+/// cannot be read
+/// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostSource {
     pub file: String,
@@ -885,10 +896,10 @@ pub struct HostSource {
 }
 
 /// A source's file read: the directory holding its packages, and the file
-/// in which it declares its roles where it names one, none where it
-/// names none, each leading `~` read as the host user's home; or why the
-/// file cannot be read, a name that is flume's own source's, the
-/// repository's or a launch's among the reasons (154, 191, 193, C.7).
+/// in which it declares its roles when it names one, none when it names
+/// none, each leading `~` read as the host user's home; or why the file
+/// cannot be read, a name that is flume's own source's, the repository's
+/// or a launch's among the reasons.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HostSourceRead {
@@ -904,8 +915,8 @@ pub enum HostSourceRead {
 
 /// Whether a recipient's name is a role's address, `<stream>/<role>`,
 /// each part a word of letters, digits, `.`, `_` and `-`: the role a
-/// source declares for a stream; any other name is a session's (132,
-/// 143, 193; design 1).
+/// source declares for a stream. Any other name is a session's
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 pub fn is_address(name: &str) -> bool {
     let word = |part: &str| {
         !part.is_empty()
@@ -917,191 +928,195 @@ pub fn is_address(name: &str) -> bool {
         .is_some_and(|(stream, role)| word(stream) && word(role))
 }
 
-/// The role an address names, its part after its stream (132, 193).
+/// The role an address names, its part after its stream.
 pub fn role_of(address: &str) -> &str {
     address.split_once('/').map_or(address, |(_, role)| role)
 }
 
 /// The stream an address names, its part before its role: the stream a
-/// role's run runs in and its standing agent is found in (143, 193).
+/// role's run runs in and its standing agent is found in.
 pub fn stream_of(address: &str) -> &str {
     address.split_once('/').map_or("", |(stream, _)| stream)
 }
 
-/// The host's facts (design 3).
+/// The host's facts.
 pub trait Host: Send + Sync {
     /// The host's clock.
     fn now(&self) -> Seconds;
 
-    /// A wait inside a command of flume's (38, 54).
+    /// A wait inside a command of flume's.
     fn sleep(&self, seconds: Seconds);
 
-    /// A secret no other start has (41).
+    /// A secret no other start has
+    /// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
     fn secret(&self) -> Secret;
 
-    /// A file's write time by the host's clock, if it exists (25).
+    /// A file's write time by the host's clock, if it exists.
     fn write_time(&self, path: &str) -> Option<Seconds>;
 
     /// This command of flume's, as held state names the launch making a
-    /// place (2, 76).
+    /// place.
     fn command(&self) -> String;
 
     /// flume's own executable by its absolute path, which a command
     /// stage's run script runs as flume's launcher and to tell flume its
-    /// exit (223;
-    /// flume-runs-every-program-its-terminal-can-start-under-a-profile).
+    /// exit (a-commands-run-script-keeps-its-output-and-tells-its-exit).
     fn launcher(&self) -> String;
 
-    /// Whether a command of flume's named in held state still lives (76).
+    /// Whether a command of flume's named in held state still lives
+    /// (no-act-leaves-a-worktree-or-branch-that-the-held-state-does-not-name).
     fn alive(&self, command: &str) -> bool;
 
     /// The bound on agents running that the host's configuration states,
-    /// every caller's counted together; none where it states none, and
-    /// then the host keeps no queue (70).
+    /// every caller's counted together. None when it states none, and
+    /// then the host keeps no queue
+    /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
     fn bound(&self) -> Option<u32>;
 
     /// The recipient the calling command's environment names in
-    /// `FLUME_RECIPIENT`, a launch's default recipient; none where it
-    /// names none (7).
+    /// `FLUME_RECIPIENT`, a launch's default recipient. None when it
+    /// names none.
     fn recipient(&self) -> Option<String>;
 
     /// The settings the host's configuration gives `kind`'s agents in
     /// `repository` and in `stream`, the place's, and every agent's, as
-    /// it stands now: read at every start, never kept in held state; the
-    /// repository's tables its address's where the configuration has a
-    /// table under it, whole, else its folder's (32, 143, C.7).
+    /// it stands now: read at every start, never kept in held state. The
+    /// repository's tables are its address's when the configuration has a
+    /// table under it, whole, else its folder's
+    /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     fn settings(&self, repository: &RepositoryName, kind: &str, stream: &str) -> HostSettings;
 
     /// What the host's sources declare of roles, read from their roles
-    /// files as they stand now, and never kept (132, 191, 193, C.7).
+    /// files as they stand now, and never kept.
     fn roles(&self) -> HostRoles;
 
     /// What the sources declare for a role's address, or why nothing is,
-    /// as they stand now (132, 193).
+    /// as they stand now.
     fn declared(&self, address: &str) -> Result<RoleEntry, String> {
         self.roles().declared(address)
     }
 
-    /// The run a source declares for a role's address, as it stands now;
-    /// none where it declares no run for it (132, 193).
+    /// The run a source declares for a role's address, as it stands now.
+    /// None when it declares no run for it.
     fn role(&self, address: &str) -> Option<RoleRun> {
         self.roles().run(address)
     }
 
     /// Each address a source declares a standing agent for, by the
     /// address, as the sources stand now: read at each delivery and each
-    /// status, never kept, and none of them a run's, which `role` gives
-    /// (132, 193; record 0039's amendment).
+    /// status, never kept, and none of them a run's, which `role` gives.
     fn standing(&self) -> BTreeMap<String, StandingAgent> {
         self.roles().standing()
     }
 
-    /// Who stands behind `stream`, as the sources stand now; none where
-    /// no role does (143, 193).
+    /// Who stands behind `stream`, as the sources stand now. None when
+    /// no role does.
     fn answerer(&self, stream: &str) -> Option<StreamAnswerer> {
         self.roles().answerer(stream)
     }
 
     /// Every address a source declares with the words of what it
-    /// answers, as the sources stand now (28, 41, 132, 193).
+    /// answers, as the sources stand now.
     fn answering(&self) -> Vec<AnsweringRole> {
         self.roles().answering()
     }
 
     /// The streams the host's configuration declares, by name, as it
     /// stands now: `default` among them always, held by the host's bound
-    /// alone where no `[streams.default]` table states its own (143,
-    /// C.7).
+    /// alone when no `[streams.default]` table states its own.
     fn streams(&self) -> BTreeMap<String, Stream>;
 
     /// The stream the host's configuration names for `kind` in
     /// `repository`, as it stands now: its word for the repository and
     /// kind, else for the repository, else for the kind, with where it
-    /// came from; none where it names none. The repository's words are
-    /// its address's table's where the configuration has a table under
-    /// it, whole, else its folder's (143, C.7).
+    /// came from; none when it names none. The repository's words are
+    /// its address's table's when the configuration has a table under
+    /// it, whole, else its folder's.
     fn stream_for(&self, repository: &RepositoryName, kind: &str) -> Option<StreamHeld>;
 
     /// The label the host's configuration gives `kind` in `repository`,
     /// as it stands now: its word for the repository and kind, else for
-    /// the kind, with where it came from; none where it gives none. The
-    /// repository's word is its address's table's where the configuration
-    /// has a table under it, whole, else its folder's (180, C.7).
+    /// the kind, with where it came from; none when it gives none. The
+    /// repository's word is its address's table's when the configuration
+    /// has a table under it, whole, else its folder's.
     fn label_for(&self, repository: &RepositoryName, kind: &str) -> Option<LabelHeld>;
 
     /// The host's configuration as it stands now: every value with its
     /// layer, whether the local layer was taken, and each key passed over
-    /// with its pin (56, C.7).
+    /// with its pin.
     fn configuration(&self) -> HostConfiguration;
 
     /// The pool of a place in `stream`, as the host's configuration
     /// stands now: the stream's own, else the host's, with where it came
-    /// from; none where neither names one, and the place's agents run
-    /// under no account (144, C.7).
+    /// from. None when neither names one, and then the place's agents run
+    /// under no account.
     fn pool_for(&self, stream: &str) -> Option<PoolNamed>;
 
     /// The multiplexer, view and terminal app of a place in `stream`, as
     /// the host's configuration stands now: each the stream's own, else
     /// the host's, else the default the host's reader names, with where
-    /// it came from (143, 186, 190, C.7).
+    /// it came from.
     fn display_for(&self, stream: &str) -> StreamDisplay;
 
     /// The pool the host's configuration declares under `name`, as it
-    /// stands now (144, C.7).
+    /// stands now.
     fn pool(&self, name: &str) -> Option<Pool>;
 
     /// A variable of the host user's login environment, `HOME` among
-    /// them, never of the calling command's session; none where it lacks
-    /// it (29).
+    /// them, never of the calling command's session. None when it lacks
+    /// it (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     fn login(&self, name: &str) -> Option<String>;
 
     /// A line written to the host's log, for what fails nothing, as a
-    /// clue that failed to show (139).
+    /// clue that failed to show.
     fn log(&self, line: &str);
 
     /// The host-wide lock over the room, held until the guard is dropped,
-    /// so two starts at once never pass the bound (70, 75).
+    /// so two starts at once never pass the bound
+    /// (flume-chooses-an-account-at-each-start-under-the-room-lock).
     fn room(&self) -> RoomGuard;
 
     /// The sources the host's configuration declares, by name, as they
-    /// stand now, each source's fault its own (159, 191, C.7); none by
-    /// default, a host with no sources directory.
+    /// stand now, each source's fault its own. None by default, a host
+    /// with no sources directory.
     fn sources(&self) -> BTreeMap<String, HostSource> {
         BTreeMap::new()
     }
 
     /// The directory the host's configuration keeps its sources' files in,
-    /// a source named by `<source>.toml` there (191, C.7); none by
-    /// default.
+    /// a source named by `<source>.toml` there. None by default.
     fn sources_dir(&self) -> Option<String> {
         None
     }
 
     /// The host's lock of kinds, `$XDG_CONFIG_HOME/flume/flume.lock`, read
-    /// as it stands (155, C.7); none by default, a host that keeps no lock.
+    /// as it stands (nothing-from-outside-runs-unlocked). None by default,
+    /// a host that keeps no lock.
     fn kinds_lock(&self) -> Option<String> {
         None
     }
 
     /// The span after which an end pending for a recipient is expired,
     /// `[host] ends_expire` as the host's configuration stands now, read
-    /// at each delivery's record and fixed there; `ENDS_EXPIRE` by default
-    /// (43, C.7; weir 104).
+    /// at each delivery's record and fixed there
+    /// (a-deliverys-expiry-is-fixed-when-recorded-and-an-expired-one-stays-shown).
+    /// `ENDS_EXPIRE` by default.
     fn ends_expire(&self) -> Seconds {
         ENDS_EXPIRE
     }
 
     /// Each recipient that keeps its own position in a store of its own,
     /// `[host] readers_with_storage` as the host's configuration stands
-    /// now, for which flume holds no position; none by default (C.7;
-    /// a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
+    /// now, for which flume holds no position. None by default
+    /// (a-reader-with-storage-of-its-own-is-named-by-the-hosts-configuration).
     fn readers_with_storage(&self) -> Vec<String> {
         vec![]
     }
 
     /// The managed layer's `[telemetry]` as the host's configuration
-    /// stands now; none where it gives none, and then flume sends nothing
-    /// (216, C.7). None by default.
+    /// stands now. None when it gives none, and then flume sends nothing
+    /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
+    /// None by default.
     fn telemetry(&self) -> Option<TelemetryTable> {
         None
     }
@@ -1116,5 +1131,5 @@ pub trait Host: Send + Sync {
 }
 
 /// flume's own span after which an end pending for a recipient is
-/// expired, where the host's configuration gives none: a week (43, C.7).
+/// expired, when the host's configuration gives none: a week.
 pub const ENDS_EXPIRE: Seconds = 7 * 24 * 60 * 60;

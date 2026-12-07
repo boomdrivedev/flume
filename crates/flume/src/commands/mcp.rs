@@ -1,15 +1,16 @@
-//! `flume mcp` (57, 60; section 9; design 12, 17): flume served over the
-//! Model Context Protocol on standard input and output, one JSON-RPC
-//! message a line, with six tools: `status`, which answers what `flume
-//! status --json` answers over the same state and settles nothing; and
-//! `message`, `launch`, `wake`, `hibernate` and `resume` (212, 213), each
-//! call turned into the command
-//! line's arguments and run through its parser and act, so every default,
-//! check and refusal is the command line's, its result the act's JSON and
-//! a refusal marked an error. A launch takes no file over MCP: its brief
-//! is text. The server runs in its caller's environment, so a launch from
-//! a role's run reports to its address (7, 132, 214). Each call builds the
-//! core afresh, as each command does.
+//! `flume mcp`: flume served over the Model Context Protocol on standard
+//! input and output, one JSON-RPC message a line, with six tools: `status`,
+//! which answers what `flume status --json` answers over the same state and
+//! settles nothing; and `message`, `launch`, `wake`, `hibernate` and
+//! `resume`, each call turned into the command line's arguments and run
+//! through its parser and act, so every default, check and refusal is the
+//! command line's, its result the act's JSON and a refusal marked an error
+//! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+//! A launch takes no file over MCP: its brief is text. The server runs in
+//! its caller's environment, so a launch from a role's run reports to its
+//! address
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+//! Each call builds the core afresh, as each command does.
 
 use super::place;
 use flume_core::{Answer, Engine};
@@ -358,9 +359,9 @@ mod tests {
 
     #[test]
     fn each_acts_tool_gives_the_command_lines_words() {
-        // Section 9, design 12: a tool's arguments become the command
-        // line's words, each switch by its long name and its words after
-        // `--`, so none is read as a switch; a tool of no act's gives none.
+        // A tool's arguments become the command line's words, each switch
+        // by its long name and its words after `--`, so none is read as a
+        // switch; a tool of no act's gives none.
         let launch = words(
             "launch",
             &json!({
@@ -418,8 +419,8 @@ mod tests {
         assert_eq!(words("status", &json!({})), None);
     }
 
-    /// command-line's "A drive named over MCP": the `launch` tool's input
-    /// takes `drive`, a string, which the tool turns into `--drive`.
+    /// The `launch` tool's input takes `drive`, a string, which the tool
+    /// turns into `--drive`.
     #[test]
     fn the_launch_tools_input_takes_a_drive() {
         let tools = tools();

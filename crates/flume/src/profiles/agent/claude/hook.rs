@@ -1,19 +1,22 @@
-//! `flume hook <event>` and `flume ack started|received` (C.4; design
-//! 14, 17; record 0016): what each of the plugin's hooks does with the
-//! input Claude Code 2.1.322 hands it on standard input, in an agent flume
-//! started, whose environment names its start (`FLUME_AGENT`), the start's
-//! secret, its place and its stage. SessionStart compares the agent's
-//! program, its environment and, for a start that resumes a session, the
-//! session it runs with its start's record before it acks, and
-//! UserPromptSubmit, at the start's first prompt, the mode its session
-//! runs in, which 2.1.322 gives no SessionStart input, blocking the prompt
-//! where it is another (161, 162). The plugin's module runs `usage` with
-//! each report of the program's usage windows, which it keeps beside the
-//! start's record and has the core take as the account's reading
-//! ([`windows`]; 184, 211). Outside such an agent every hook does
-//! nothing but SessionStart, which runs `flume inbox` as the session the
-//! terminal names and gives the agent what waits on it (43; design 9). A
-//! hook never fails and never holds up a start or a turn: what
+//! `flume hook <event>` and `flume ack started|received`: what each of
+//! the plugin's hooks does with the input Claude Code 2.1.322 hands it on
+//! standard input, in an agent flume started, whose environment names its
+//! start (`FLUME_AGENT`), the start's secret, its place and its stage.
+//! SessionStart compares the agent's program, its environment and, for a
+//! start that resumes a session, the session it runs with its start's
+//! record before it acks. UserPromptSubmit, at the start's first prompt,
+//! compares the mode its session runs in, which 2.1.322 gives no
+//! SessionStart input, and blocks the prompt when it is another
+//! (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+//! The plugin's module runs `usage` with each report of the program's
+//! usage windows, which it keeps beside the start's record and has the
+//! core take as the account's reading ([`windows`];
+//! an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
+//! Outside such an agent every hook does nothing but SessionStart, which
+//! runs `flume inbox` as the session the terminal names and gives the
+//! agent what waits on it
+//! (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+//! A hook never fails and never holds up a start or a turn: what
 //! it cannot do it leaves undone, and it always exits 0; it answers only
 //! through the JSON Claude Code reads, a refused command's reason, a
 //! blocked prompt's or a stop's.
@@ -36,7 +39,8 @@ pub const PLUGIN_ROOT: &str = "CLAUDE_PLUGIN_ROOT";
 
 /// The word `flume hook` takes from the deliver part of the plugin's hooks module, which
 /// runs it at the session's start, at each turn's end and on an idle
-/// clock: no event of Claude Code's, and it reads no input (215, C.4).
+/// clock: no event of Claude Code's, and it reads no input
+/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
 pub const DELIVER: &str = "deliver";
 
 /// The hooks' events, by the word `flume hook` takes for each and the
@@ -59,8 +63,8 @@ pub const EVENTS: [(&str, &str); 8] = [
 /// SessionEnd, no mode; the answers the hooks give as the release reads
 /// them, a SessionStart's context and a PreToolUse's refusal, a block
 /// being [`mode`]'s; and the input of `ExitPlanMode`, which the asking
-/// mark keeps, its plan and its plan's file (90, 116, 134, 161, C.4;
-/// core.39).
+/// mark keeps, its plan and its plan's file
+/// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
 pub fn fragments() -> Vec<(&'static str, String)> {
     vec![
         (
@@ -112,7 +116,8 @@ pub fn fragments() -> Vec<(&'static str, String)> {
 
 /// What the agent's environment says of its start, with the environment
 /// itself and the program the hook's parent runs, which the started ack
-/// compares with the start's record (161).
+/// compares with the start's record
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 #[derive(Clone, Debug, Default)]
 pub struct Start {
     pub agent: Option<String>,
@@ -175,7 +180,7 @@ impl Start {
     }
 
     /// The start's record, the folder found through the core with the
-    /// start's secret (128, 135).
+    /// start's secret.
     fn record(&self, build: &dyn Fn() -> Result<Engine, String>) -> Result<Record, String> {
         let (Some(agent), Some(secret)) = (&self.agent, &self.secret) else {
             return Err(format!(
@@ -197,8 +202,8 @@ impl Start {
 /// in its place, every level ([`wrapper::counted`]); and whether
 /// `session`, the session it runs, is another than the one the record
 /// names it resumes. The program is compared only where both are read,
-/// and the session only where the record names one (161, 179; core.10,
-/// core.30).
+/// and the session only where the record names one
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 pub fn compare(
     recorded: &StartRecord,
     secret: &Secret,
@@ -232,7 +237,8 @@ pub fn compare(
 /// The mode asked and the mode begun, where the start's record names a
 /// mode and `began`, the mode the session runs in as the program names it,
 /// read through [`mode::began`], is another or none; none where they
-/// match or the record names no mode (161, 162; core.10).
+/// match or the record names no mode
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 pub fn compare_mode(recorded: &StartRecord, began: Option<&str>) -> Option<ModeBegan> {
     let asked = recorded.mode.as_ref()?;
     let began = began.map(mode::began);
@@ -253,8 +259,8 @@ pub fn compare_mode(recorded: &StartRecord, began: Option<&str>) -> Option<ModeB
 /// since 2.1.322 gives a SessionStart input none. Where anything differs
 /// it is not taken: the agent's record says what differed, a variable by
 /// name alone, and flume host is asked to settle the place, which ends
-/// the agent once quiet and starts its stage afresh (35, 90, 121, 135,
-/// 161).
+/// the agent once quiet and starts its stage afresh
+/// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
 pub fn ack_started(
     start: &Start,
     started: &Started,
@@ -316,15 +322,17 @@ impl Unacked {
 
 /// The received ack: the submitted prompt's digest, its paste tags taken
 /// off ([`as_received`]), taken only with the start's secret; it clears
-/// the asking mark (89, 90). At the start's first prompt, where its record
+/// the asking mark. At the start's first prompt, where its record
 /// names a mode and nothing yet was received or read begun otherwise,
 /// `began`, the mode the session runs in as the program names it, is
 /// compared first ([`compare_mode`]): where it is another or none, the ack
 /// is not taken, the agent's record names the mode asked and the mode
 /// begun with `session` and `transcript`, the started ack's where it
 /// stands, and flume host is asked to settle the place, which ends the
-/// agent once quiet and starts its stage afresh (161, 162). A later
-/// prompt compares no mode, since a started session's mode is its own.
+/// agent once quiet and starts its stage afresh
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+/// A later prompt compares no mode, since a started session's mode is its
+/// own.
 pub fn ack_received(
     start: &Start,
     digest: &str,
@@ -369,7 +377,7 @@ pub fn ack_received(
 /// The agent's record told that it began as `unsettled` says, in
 /// `session` with `transcript` and the transcript's length now, and flume
 /// host asked to settle the place; the words saying so, or why the
-/// record could not be written (161, 179).
+/// record could not be written.
 fn began_otherwise(
     start: &Start,
     record: &Record,
@@ -406,7 +414,8 @@ fn began_otherwise(
 /// agent `FLUME_AGENT` names, under the secret `FLUME_SECRET` gives, in
 /// the place `FLUME_PLACE` names, which the deliver part submits as the
 /// user's; nothing where it answers none, is refused, or the environment
-/// names no start (41, 54, 215, C.4).
+/// names no start
+/// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
 fn deliver(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
     let (Some(agent), Some(secret), Some(place)) = (&start.agent, &start.secret, &start.place)
     else {
@@ -418,7 +427,8 @@ fn deliver(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String 
     }
 }
 
-/// The words a refused command is answered with (116).
+/// The words a refused command is answered with
+/// (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
 fn guard_reason(act: &str) -> String {
     format!(
         "flume submits this place once its last stage delivers, so an agent flume started never runs `{act}`. Commit your work on the place's branch; flume does the rest."
@@ -455,7 +465,7 @@ pub fn hook(
     }
     let input: Value = serde_json::from_str(input).unwrap_or(Value::Null);
     // A subagent's input carries its id; the acks skip it, and the guard
-    // refuses its command as its agent's (C.4).
+    // refuses its command as its agent's.
     let subagent = input["agent_id"].is_string();
     let text = |key: &str| input[key].as_str().unwrap_or_default().to_string();
     match event {
@@ -481,7 +491,7 @@ pub fn hook(
             );
             match acked {
                 // The prompt is held back, so the agent takes no turn in
-                // a mode its start did not ask (161).
+                // a mode its start did not ask.
                 Err(Unacked::Mode(words)) => {
                     json!({ "decision": "block", "reason": words }).to_string()
                 }
@@ -570,12 +580,13 @@ pub fn hook(
 /// the session the terminal names, never as the environment's recipient or
 /// a role's address, so a person's session never takes a role's ends,
 /// confirming on receipt each end it is handed, since the agent is given
-/// the inbox's words whole (weir 103), and what it gives handed to the
+/// the inbox's words whole, and what it gives handed to the
 /// agent as the session's added context, each
 /// end and each waiting place with its key and the ways on; nothing where
 /// it gives nothing, no terminal names the session, as under the printed
-/// command, or flume cannot be reached (43, C.4; design 9). It holds up no
-/// start past the hook's own timeout, and fails nothing.
+/// command, or flume cannot be reached
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
+/// It holds up no start past the hook's own timeout, and fails nothing.
 fn caller_session_start(input: &str, build: &dyn Fn() -> Result<Engine, String>) -> String {
     let input: Value = serde_json::from_str(input).unwrap_or(Value::Null);
     if input["agent_id"].is_string() {
@@ -608,7 +619,7 @@ fn now() -> u64 {
 }
 
 /// Leaves the asking mark on the call `input` names: by its id where
-/// `by_id`, else by its tool and input (90).
+/// `by_id`, else by its tool and input.
 fn mark(
     start: &Start,
     build: &dyn Fn() -> Result<Engine, String>,
@@ -633,10 +644,9 @@ fn mark(
 /// moment its agent is quiet. It starts no process: a terminal closing
 /// the agent's pane, as herdr 0.9.5 does once the settle ends the agent,
 /// ends only this client and never the settle, which is flume host's.
-/// Where no flume host takes the ask, the next settle of the resident or
-/// a caller moves the place (46, 109, 110, 115, 121; core.13;
-/// nothing-detached; a-session-in-a-herdr-pane-is-herdrs-child-and-flume-
-/// owns-its-place).
+/// When no flume host takes the ask, the next settle of the resident or
+/// a caller moves the place (nothing-detached;
+/// a-session-in-a-herdr-pane-is-herdrs-child-and-flume-owns-its-place).
 fn stop(start: &Start, build: &dyn Fn() -> Result<Engine, String>) -> String {
     let agent = start.agent.as_deref().unwrap_or_default();
     let words = match build().map(|core| core.stop_check(agent)) {
@@ -669,17 +679,19 @@ mod tests {
 
     #[test]
     fn the_program_a_wrapper_runs_in_its_place_is_the_hooks_parents_on_linux() {
-        // 161, as a Linux host runs nixpkgs' claude-code: its `bin/claude`
-        // is a makeWrapper script that leads `PATH` with bubblewrap's and
-        // socat's folders, which no reading of a wrapper's variables takes,
-        // so the start runs the script as PATH finds it, and the terminal's
-        // folder first on PATH links `claude` to it. The script execs the
+        // The started ack takes the program as a Linux host runs nixpkgs'
+        // claude-code: its `bin/claude` is a makeWrapper script that leads
+        // `PATH` with bubblewrap's and socat's folders, which no reading of
+        // a wrapper's variables takes, so the start runs the script as PATH
+        // finds it, and the terminal's folder first on PATH links `claude`
+        // to it. The script execs the
         // native `bin/.claude-wrapped` beside it, and the hook runs as the
         // direct child of that process: that is the program, the
         // terminal's file and the record's alike. A `claude` of another
         // folder first on PATH, a plain script that runs the program from
         // another folder, and a process that runs another file are still
-        // another program (32; record 0018).
+        // another program
+        // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
         let scratch =
             std::env::temp_dir().join(format!("flume-hook-program-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&scratch);

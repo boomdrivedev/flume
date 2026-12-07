@@ -1,11 +1,12 @@
-//! flume's telemetry through its built binary (216 to 219; the telemetry
-//! spec): a scratch repository bound to `git-worktree`, its places' agents
-//! printed for a person, and a collector of the test's own on its
-//! loopback port that keeps each request's path, headers and bytes, so
-//! the words a place holds are searched for in the bytes sent; one that
-//! refuses each request; and one that holds each connection open, never
-//! read and never answered, and reads the running command's answer as
-//! each connection comes.
+//! flume's telemetry through its built binary
+//! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says): a
+//! scratch repository bound to `git-worktree`, its places' agents printed
+//! for a person, and a collector of the test's own on its loopback port
+//! that keeps each request's path, headers and bytes, so the words a
+//! place holds are searched for in the bytes sent; one that refuses each
+//! request; and one that holds each connection open, never read and never
+//! answered, and reads the running command's answer as each connection
+//! comes.
 
 mod common;
 
@@ -394,13 +395,14 @@ fn holds(haystack: &[u8], needle: &str) -> bool {
 
 #[test]
 fn a_collector_that_never_answers_holds_no_answer() {
-    // The telemetry spec's "A collector that never answers": the command
-    // writes its answer before any signal is sent, and exits while the
-    // collector holds each of its connections open and unanswered
-    // (216; core.13). The collector reads the command's answer as each
-    // connection comes, so the order checked is the command's own and no
-    // clock of the test's is read; a command that waited on the collector
-    // would never exit, and the gate's limit would fail the test
+    // When a collector never answers, the command writes its answer
+    // before any signal is sent, and exits while the collector holds each
+    // of its connections open and unanswered
+    // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
+    // The collector reads the command's answer as each connection comes,
+    // so the order checked is the command's own and no clock of the
+    // test's is read; a command that waited on the collector would never
+    // exit, and the gate's limit would fail the test
     // (a-gate-test-asserts-no-real-time-bound). Each command sends to a
     // collector of its own, so no connection of one is read as the
     // other's; flume host sends its own signals only at its stop, after
@@ -430,10 +432,10 @@ fn a_collector_that_never_answers_holds_no_answer() {
 
 #[test]
 fn nothing_is_sent_without_a_table() {
-    // The telemetry spec's "No table, nothing sent": a host with no
-    // [telemetry] sends nothing, whatever OpenTelemetry's variables name,
-    // and its agents are given no OTEL_RESOURCE_ATTRIBUTES or TRACEPARENT
-    // of flume's (216, 219).
+    // A host with no [telemetry] sends nothing, whatever OpenTelemetry's
+    // variables name, and its agents are given no OTEL_RESOURCE_ATTRIBUTES
+    // or TRACEPARENT of flume's
+    // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     let host = Host::new("telemetry-none");
     let collector = Collector::new(Answers::Takes);
     let endpoint = collector.address();
@@ -452,11 +454,12 @@ fn nothing_is_sent_without_a_table() {
 
 #[test]
 fn a_callers_collector_is_never_flumes() {
-    // The telemetry spec's "A caller's collector is never flume's": every
-    // signal reaches the table's collector with no header of the caller's,
-    // and the caller's receives nothing; the agent is given the place's
-    // facts and its start's context; and no request holds the brief's,
-    // the hold's or the retry's words, or a path (216, 218, 219; core.56).
+    // A caller's collector is never flume's. Every signal reaches the
+    // table's collector with no header of the caller's, and the caller's
+    // receives nothing. The agent is given the place's facts and its
+    // start's context. No request holds the brief's, the hold's or the
+    // retry's words, or a path
+    // (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     let host = Host::new("telemetry-caller");
     let ours = Collector::new(Answers::Takes);
     let theirs = Collector::new(Answers::Takes);
@@ -512,8 +515,9 @@ fn a_callers_collector_is_never_flumes() {
 
 #[test]
 fn otels_variables_turn_signals_off_and_never_on() {
-    // The telemetry spec's "OpenTelemetry's variables turn signals off"
-    // and "A variable never turns a signal on" (216).
+    // OpenTelemetry's variables turn signals off, and a variable never
+    // turns a signal on
+    // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     let host = Host::new("telemetry-off");
     let collector = Collector::new(Answers::Takes);
     host.sending_to(&collector, "");
@@ -593,9 +597,9 @@ fn without_numbers(text: &str) -> String {
 
 #[test]
 fn a_refusing_collector_changes_nothing() {
-    // The telemetry spec's "A collector that refuses": every answer and
-    // exit status is the same as with no [telemetry], and the next command
-    // sends none of what was refused (216).
+    // When a collector refuses, every answer and exit status is the same
+    // as with no [telemetry], and the next command sends none of what was
+    // refused (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     let quiet = Host::new("telemetry-quiet");
     let refused = Host::new("telemetry-refused");
     let collector = Collector::new(Answers::Refuses);
@@ -611,10 +615,9 @@ fn a_refusing_collector_changes_nothing() {
 
 #[test]
 fn status_and_the_list_send_nothing() {
-    // The telemetry spec's "Status sends nothing": status and the list,
-    // asked of a place on a host that sends, send nothing; the next
-    // command that ends its wait sends the wait's span (216; core.15,
-    // core.52).
+    // Status and the list, asked of a place on a host that sends, send
+    // nothing; the next command that ends its wait sends the wait's span
+    // (status-reads-each-fact-where-it-lives-and-changes-nothing).
     let host = Host::new("telemetry-status");
     let collector = Collector::new(Answers::Takes);
     host.sending_to(&collector, "");

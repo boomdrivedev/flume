@@ -1,6 +1,7 @@
-//! Reading a stage's deliverable at one head of the place's branch (24,
-//! 25), an agent's state from the terminal and the agent seam (31, 77,
-//! 90, 134, 135), and what an end that read no deliverable carries (43).
+//! Reading a stage's deliverable at one head of the place's branch
+//! (a-deliverable-counts-only-when-made-since-its-stage-started), an
+//! agent's state from the terminal and the agent seam, and what an end
+//! that read no deliverable carries.
 
 use crate::{Bound, Engine};
 use flume_seams::*;
@@ -8,8 +9,9 @@ use flume_seams::*;
 /// The facts of a place read at one head.
 pub(crate) struct Facts {
     pub head: Revision,
-    /// Whether the stage's deliverable exists, made since it started,
-    /// and every thing it declares it makes has a line (129).
+    /// Whether the stage's deliverable exists, made since it started, and
+    /// every thing it declares it makes has a line
+    /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
     pub delivered: bool,
     /// Whether the deliverable alone exists, made since it started.
     pub deliverable: bool,
@@ -17,27 +19,26 @@ pub(crate) struct Facts {
     pub report: Option<String>,
     pub change: Option<ChangeRead>,
     /// Each thing the stage declares it makes that no line its run wrote
-    /// since its start names: while one is, the stage is not delivered
-    /// (129, 44).
+    /// since its start names: while one is, the stage is not delivered.
     pub unmade: Vec<String>,
 }
 
 /// An agent's state as flume reads it.
 pub(crate) struct AgentReading {
     pub state: AgentState,
-    /// Whether the agent said it started under its start's identity
-    /// (135).
+    /// Whether the agent said it started under its start's identity.
     pub started: Reading,
     pub asking: Reading,
     pub own_work: Reading,
     /// Whether the agent under the start's identity keeps the record its
-    /// start began with: no where it keeps another (77).
+    /// start began with: no where it keeps another.
     pub own_record: Reading,
 }
 
 impl AgentReading {
     /// Neither working, asking, nor waiting on own work; anything flume
-    /// cannot read is not quiet (31).
+    /// cannot read is not quiet
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     pub fn quiet(&self) -> bool {
         matches!(self.state, AgentState::Waiting | AgentState::Stopped)
             && self.asking == Reading::No
@@ -45,7 +46,7 @@ impl AgentReading {
             && self.own_record != Reading::Unknown
     }
 
-    /// What flume could not read of the agent (31).
+    /// What flume could not read of the agent.
     pub fn unread(&self) -> Vec<String> {
         let mut unread = vec![];
         if self.state == AgentState::Unknown {
@@ -65,14 +66,14 @@ impl AgentReading {
 }
 
 /// Whether the change holds the repetition's group, found by its number
-/// and title, with no task of it unticked; a group no longer found is
-/// not delivered (140).
+/// and title, with no task of it unticked; a group no longer found is not
+/// delivered.
 pub(crate) fn group_ticked(facts: &ChangeFacts, group: &GroupHeld) -> bool {
     find_group(facts, group).is_some_and(|at| facts.tasks_of(at).all(|task| task.ticked))
 }
 
 /// The index of the repetition's group among the change's groups, found
-/// by its number and title (140).
+/// by its number and title.
 pub(crate) fn find_group(facts: &ChangeFacts, group: &GroupHeld) -> Option<usize> {
     facts
         .groups
@@ -82,13 +83,14 @@ pub(crate) fn find_group(facts: &ChangeFacts, group: &GroupHeld) -> Option<usize
 
 /// Whether a delivered start of the stage at `index` is a repetition with
 /// a task of the change still unticked at the head its facts were read
-/// at: then the stage repeats, and has not ended (140).
+/// at: then the stage repeats, and has not ended
+/// (a-repeating-stage-works-one-task-group-at-a-time).
 pub(crate) fn repeats_on(held: &HeldState, index: usize, facts: &Facts) -> bool {
     held.declared(index).repeats
         && matches!(&facts.change, Some(ChangeRead::Read { facts }) if facts.tasks.iter().any(|task| !task.ticked))
 }
 
-/// Whether a kind reads a change (3, 4).
+/// Whether a kind reads a change.
 pub(crate) fn reads_change(kind: &Kind) -> bool {
     let of_change = |deliverable: &Deliverable| {
         matches!(
@@ -110,7 +112,8 @@ pub(crate) fn reads_change(kind: &Kind) -> bool {
 impl Engine {
     /// The place's head, the deliverable of the stage at `index` and the
     /// place's change, every fact read at one head: if the head moved by
-    /// the end of the read, every fact is read again (25).
+    /// the end of the read, every fact is read again
+    /// (a-deliverable-counts-only-when-made-since-its-stage-started).
     pub(crate) fn facts(&self, held: &HeldState, bound: &Bound, index: Option<usize>) -> Facts {
         let place = &held.place;
         let head_now = || {
@@ -149,13 +152,13 @@ impl Engine {
     }
 
     /// The path of `made.jsonl` in the place's own folder, which
-    /// `{{made}}` renders (129).
+    /// `{{made}}` renders.
     pub(crate) fn made_path(&self, place: &PlaceId) -> String {
         format!("{}/{MADE}", self.store.folder(place))
     }
 
     /// The lines written to `made.jsonl` since the start its deliverable
-    /// counts from, each as written (25, 129).
+    /// counts from, each as written.
     pub(crate) fn made_since(&self, place: &PlaceId, start: &StartHeld) -> Vec<Made> {
         self.store
             .made(place)
@@ -168,7 +171,8 @@ impl Engine {
     /// The lines a stage's end carries, every line written to
     /// `made.jsonl` since its stage started: from where the stage's count
     /// began, else from where a document written before kept them, else
-    /// from the start's own count; each as written (129, 140).
+    /// from the start's own count; each as written
+    /// (a-stage-records-what-it-makes-and-flume-carries-it-as-written).
     pub(crate) fn stage_made(&self, held: &HeldState, start: &StartHeld) -> Vec<Made> {
         let stage = held.stages.iter().find(|stage| {
             stage
@@ -185,7 +189,7 @@ impl Engine {
     }
 
     /// Each name the stage at `index` declares it makes that no line
-    /// written since its current start's count began names (25, 129).
+    /// written since its current start's count began names.
     pub(crate) fn unmade(&self, held: &HeldState, index: usize) -> Vec<String> {
         let makes = &held.declared(index).makes;
         let Some(start) = held.stages[index].start.as_ref() else {
@@ -203,8 +207,8 @@ impl Engine {
     }
 
     /// Whether the stage's deliverable exists at `head`, made since the
-    /// start it counts from, the first of the stage's starts since it last
-    /// delivered, and the report it is, for a report form (24, 25).
+    /// start it counts from, the first of the stage's starts since it
+    /// last delivered, and the report it is, for a report form.
     fn delivered(
         &self,
         held: &HeldState,
@@ -273,7 +277,8 @@ impl Engine {
     }
 
     /// The agent of a place's start, as the terminal and the agent seam
-    /// read it, the agent's record read in the place's own folder (128).
+    /// read it, the agent's record read in the place's own folder
+    /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
     pub(crate) fn read_agent(&self, place: &PlaceId, start: &StartHeld) -> AgentReading {
         let agent = self.agent(&start.program);
         let folder = self.store.folder(place);
@@ -297,12 +302,11 @@ impl Engine {
         }
     }
 
-    /// The agent's state: the reading of the terminal its start opened
-    /// it in, but asking only where the agent profile's mark says it
-    /// asks, and unknown otherwise, never waiting, so nothing is typed
-    /// into a dialog flume cannot name (90, 190, core.2); and stopped
-    /// where the terminal cannot read the agent and its own record says
-    /// its session ended (134).
+    /// The agent's state: the reading of the terminal its start opened it
+    /// in, but asking only where the agent profile's mark says it asks,
+    /// and unknown otherwise, never waiting, so nothing is typed into a
+    /// dialog flume cannot name; and stopped where the terminal cannot
+    /// read the agent and its own record says its session ended.
     pub(crate) fn state_of(
         &self,
         agent: Option<&dyn Agent>,
@@ -324,9 +328,8 @@ impl Engine {
 
     /// What a stuck, lost or never-begun end carries: the agent's last
     /// words as its own record holds them, the commits on the place's
-    /// branch since the start, for a prompt never begun what the
-    /// terminal shows of the agent, and a repetition's task group (43,
-    /// 142).
+    /// branch since the start, for a prompt never begun what the terminal
+    /// shows of the agent, and a repetition's task group.
     pub(crate) fn read_out(
         &self,
         held: &HeldState,
@@ -355,11 +358,10 @@ impl Engine {
     }
 }
 
-/// How many lines of `made.jsonl` a stage's end passes over: the count
-/// a document written before kept for a repeating stage between its
+/// How many lines of `made.jsonl` a stage's end passes over: the count a
+/// document written before kept for a repeating stage between its
 /// repetitions, else where the stage's count began, else where the
-/// start's began, so the end carries every line since the stage started
-/// (129, 140).
+/// start's began, so the end carries every line since the stage started.
 pub(crate) fn lines_from(stage: Option<&StageHeld>, start: &StartHeld) -> usize {
     stage
         .and_then(|stage| {
@@ -374,8 +376,10 @@ pub(crate) fn lines_from(stage: Option<&StageHeld>, start: &StartHeld) -> usize 
 /// start began with: an agent the terminal resumed is the stage's only
 /// when both its identity and its own record are its start's, and a
 /// record the agent seam cannot read is unknown, never taken as the
-/// start's (77, 93). A start whose prompt no reading has named received
-/// keeps no record yet, and has none to differ from.
+/// start's
+/// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
+/// A start whose prompt no reading has named received keeps no record
+/// yet, and has none to differ from.
 fn own_record(agent: Option<&dyn Agent>, folder: &str, start: &StartHeld) -> Reading {
     let Some(kept) = &start.record else {
         return Reading::Yes;

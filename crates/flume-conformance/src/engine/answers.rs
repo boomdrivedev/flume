@@ -1,5 +1,6 @@
-//! Every act's answer in one JSON form that only ever gains fields (61):
-//! the suite holds each answer's field paths, read from a full instance
+//! Every act's answer in one JSON form that only ever gains fields
+//! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+//! The suite holds each answer's field paths, read from a full instance
 //! of it, and fails naming the answer and the field when one is gone. A
 //! new field is added to its list in the commit that adds it.
 
@@ -96,7 +97,7 @@ pub fn missing(answer: &str, json: &Value) -> Vec<String> {
         .collect()
 }
 
-/// A repository a status names, every field present (20, 105).
+/// A repository a status names, every field present.
 fn repository_status() -> RepositoryStatus {
     RepositoryStatus {
         repository: "/r".into(),
@@ -124,7 +125,7 @@ fn repository_status() -> RepositoryStatus {
     }
 }
 
-/// An answer handed to a session, taken by a retry (42, 54).
+/// An answer handed to a session, taken by a retry.
 fn answered() -> AnswerHeld {
     AnswerHeld {
         words: "the queue".into(),
@@ -158,7 +159,7 @@ fn settings() -> Settings {
 }
 
 /// What a run made: a spike by its address, and a line that is no
-/// object (129).
+/// object.
 fn made() -> Vec<Made> {
     vec![
         Made::read(
@@ -169,7 +170,7 @@ fn made() -> Vec<Made> {
 }
 
 /// Where a kind came from, every field present, as no one source gives
-/// them all (19, 56).
+/// them all.
 fn kind_from() -> KindFrom {
     KindFrom {
         identity: KindIdentity {
@@ -1293,7 +1294,7 @@ pub fn full() -> Vec<(&'static str, Answer)> {
 }
 
 /// Where a standing agent lives, found waiting in the entry's own
-/// session of its stream's terminal (132, 190).
+/// session of its stream's terminal.
 pub fn standing_status() -> StandingStatus {
     StandingStatus {
         agent: "madswan-ops".into(),
@@ -1312,8 +1313,7 @@ pub fn standing_status() -> StandingStatus {
 
 /// A list of a place waiting on the host and a place kept by its
 /// teardown, and of a stream that runs naming a session for a kind that
-/// does not run and one whose multiplexer names no profile flume carries
-/// (199, 200).
+/// does not run and one whose multiplexer names no profile flume carries.
 pub fn list() -> Answer {
     Answer::List {
         places: vec![
@@ -3332,10 +3332,10 @@ fn host_now(world: &super::world::World) -> Result<HostStatus, String> {
     }
 }
 
-/// The place-status spec's "A watched host and an unwatched one": a
-/// caller's settle with a bound of two minutes, which reads the host's
-/// places for half a minute, status asked a minute after it ended, then
-/// five minutes on with no such settle (56, 119, 208, 225).
+/// A watched host and an unwatched one: a caller's settle with a bound of
+/// two minutes, which reads the host's places for half a minute, status
+/// asked a minute after it ended, then five minutes on with no such
+/// settle.
 fn a_watched_host_and_an_unwatched_one(_: &()) -> Outcome {
     let world = super::world::World::new();
     let before = host_now(&world)?;
@@ -3397,10 +3397,9 @@ fn a_watched_host_and_an_unwatched_one(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The place-status spec's "The terminals' answers in status": a caller
-/// keeps watch, the host binds the fake terminal and `trial` names
-/// `other`; each terminal's answer gives its watch none, and the host's
-/// watch gives the caller's bound (61, 122, 208).
+/// The terminals' answers in status: a caller keeps watch, the host binds
+/// the fake terminal and `trial` names `other`. Each terminal's answer
+/// gives its watch none, and the host's watch gives the caller's bound.
 fn the_terminals_answers_in_status(_: &()) -> Outcome {
     let world = super::world::World::new();
     world.other_terminal("other");

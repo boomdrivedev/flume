@@ -1,10 +1,10 @@
-//! The display clues show gives a terminal (139): a place's current
-//! stage and that stage's state, the count of the places of its
-//! repository on its base, and the short form of the place's line. The
-//! settle alone shows them, at each settle that changes one, and status
-//! gives them with where the terminal shows them; no plugin of a
-//! terminal's computes or copies one (core.14). A clue is display only:
-//! nothing flume decides reads one back.
+//! The display clues that show gives a terminal: a place's current stage
+//! and that stage's state, the count of the places of its repository on
+//! its base, and the short form of the place's line. The settle alone
+//! shows them, at each settle that changes one, and status gives them with
+//! where the terminal shows them. No plugin of a terminal's computes or
+//! copies one (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+//! A clue is display only: nothing flume decides reads one back.
 
 use crate::start::Starts;
 use crate::terminals::{add, Terminals};
@@ -71,7 +71,7 @@ impl Engine {
     }
 
     /// The count of the live places of `place`'s repository on its base,
-    /// by what they do (139).
+    /// by what they do.
     pub(crate) fn base_count(&self, place: &PlaceRecord) -> BaseCount {
         let mut base = BaseCount::default();
         for other in self.store.read_every() {
@@ -89,7 +89,7 @@ impl Engine {
 
     /// The state a live place's agent is counted by: none where the place
     /// waits or has no live agent, else the state in `agents` read for
-    /// the place, or read now where none was (139).
+    /// the place, or read now where none was.
     fn counted_state(
         &self,
         held: &HeldState,
@@ -106,13 +106,13 @@ impl Engine {
     }
 
     /// Every repository's base a live place stands on, with its count, the
-    /// count's one line as show gives it, and where the terminal shows it:
-    /// once for each of the base's workspaces each terminal its places
-    /// run in names, each with the one count, and once with what a
-    /// terminal names of it where it names no workspace of each session
-    /// (139, 190; record 0031). Each agent is counted by its state in
-    /// `agents`, and an agent status did not read is read once, the
-    /// places side by side (58).
+    /// count's one line as show gives it, and where the terminal shows it.
+    /// A base comes once for each of its workspaces that each terminal its
+    /// places run in names, each with the one count. It comes once with
+    /// what a terminal names of it when that terminal names no workspace
+    /// of each session. Each agent is counted by its state in `agents`, and
+    /// an agent that status did not read is read once, the places side by
+    /// side (status-reads-each-fact-where-it-lives-and-changes-nothing).
     pub(crate) fn bases(&self, agents: &BTreeMap<PlaceId, AgentState>) -> Vec<BaseClues> {
         let live: Vec<HeldState> = self
             .store

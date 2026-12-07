@@ -1,19 +1,20 @@
-//! A program's own settings (record 0043; core.50): a table of programs
-//! in every layer, each entry a named file and keys in its program's own
-//! words, only the agent's program's given its profile; each top-level
-//! key taken whole from the first of the eight layers that gives it, a
-//! stage's table before every stage's and that before a repository's for
-//! every kind, a table's keys before its file's; the host's layers read
-//! at each start and every other as the launch read it; nothing passed
-//! where nothing is given; a key the profile reserves refused where a
-//! table writes it and left out of a named file unread; a value shaped as
-//! a credential refused before anything holds it, naming its key's path,
-//! its layer and its file and never the value; and keys the profile gives
-//! no way to take refused naming each with its layer (4, 8, 21, 29, 32,
-//! 56, 88, 143, 157). The readers' own refusals, of an entry's key beside
-//! its file, a date and a host's file that cannot be read, are the host's
-//! configuration's and its profile's tests; a declaration's file outside
-//! its repository is read here as the kinds seam refuses it.
+//! A program's own settings
+//! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key):
+//! a table of programs in every layer, each entry a named file and keys
+//! in its program's own words, only the agent's program's given its
+//! profile; each top-level key taken whole from the first of the eight
+//! layers that gives it, a stage's table before every stage's and that
+//! before a repository's for every kind, a table's keys before its
+//! file's; the host's layers read at each start and every other as the
+//! launch read it; nothing passed where nothing is given; a key the
+//! profile reserves refused where a table writes it and left out of a
+//! named file unread; a value shaped as a credential refused before
+//! anything holds it, naming its key's path, its layer and its file and
+//! never the value; and keys the profile gives no way to take refused
+//! naming each with its layer. The readers' own refusals, of an entry's
+//! key beside its file, a date and a host's file that cannot be read, are
+//! the host's configuration's and its profile's tests; a declaration's
+//! file outside its repository is read here as the kinds seam refuses it.
 
 use super::agent_settings::{for_every_stage, opened, to_code, to_verify};
 use super::world::*;
@@ -1028,7 +1029,7 @@ fn a_peoples_file_with_keys_another_setting_owns(_: &()) -> Outcome {
 }
 
 /// The fake reserving `effortLevel` for flume's effort, as a profile
-/// whose program's own settings hold an effort does (197).
+/// whose program's own settings hold an effort does.
 fn reserving_the_effort(world: &World) {
     world.agent.take_own();
     world.agent.reserve("effortLevel", "flume's `effort`");

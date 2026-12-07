@@ -1,7 +1,6 @@
 #!/bin/sh
-# The modules' activation, run as the user whose file it is (the change
-# flume-publishes-its-own-flake-and-module, design 7, 9 and 10, as
-# Boomdrive's nix/modules/activate.sh link):
+# The modules' activation, run as the user whose file it is, as Boomdrive's
+# nix/modules/activate.sh link runs its own:
 #
 #   activate.sh link <file>
 #
@@ -12,17 +11,17 @@
 # config.toml.before-nix is there already, it changes neither, names both
 # and fails: flume reads the file left in place. It writes nothing else of
 # flume's, not config.local.toml, sources/ or flume.lock, and nothing of
-# another tool's (C.7; core.45). It says a line only where it moved or
-# linked something.
+# another tool's
+# (a-tools-file-is-written-only-by-its-own-module-by-hand-or-by-a-local-layer).
+# It says a line only when it moved or linked something.
 #
 #   activate.sh sources [<source> <file>]...
 #
 # links ~/.config/flume/sources/<source>.toml to its file for each source
 # the module declares, and removes the module's own link of each source it
-# declares no more (the change flumes-module-writes-the-hosts-sources,
-# design 5). Each link is made beside its file, under
+# declares no more. Each link is made beside its file, under
 # .<source>.toml.<pid>, and renamed over it, so a reader finds the old file
-# or the new one and never no source (191). A link there is replaced. A
+# or the new one and never no source. A link there is replaced. A
 # file or folder there that is no link is moved once, to
 # <source>.toml.before-nix, and both paths are named; where that is there
 # already, it changes neither, names both, links the other sources and
@@ -31,7 +30,7 @@
 # module gives a source's file. It writes and removes nothing else: not a
 # person's own source or another program's, a file moved aside, a
 # temporary name, a source's roles file or its packages, nor anything
-# outside sources/ (191, C.7; core.45). It makes sources/ where it is
+# outside sources/. It makes sources/ where it is
 # missing and a source is declared, and never removes it. Where sources is
 # there and is no folder, it links and removes nothing in it, and fails
 # naming it where a source is declared. It says a line only where it

@@ -1,9 +1,8 @@
 #!/bin/sh
-# The scripts' cases (the change flume-publishes-its-own-flake-and-module,
-# design 11), which nix/check.sh test runs beside the evaluated ones: each
-# runs nix/check.sh or nix/modules/activate.sh by sh in a scratch folder of
-# its own. It prints each failure as one line, nix: <case>: <what>, and
-# nothing where every case holds.
+# The scripts' cases, which nix/check.sh test runs beside the evaluated
+# ones: each runs nix/check.sh or nix/modules/activate.sh by sh in a
+# scratch folder of its own. It prints each failure as one line, nix:
+# <case>: <what>, and nothing where every case holds.
 set -eu
 
 nix=$(cd "$(dirname "$0")/.." && pwd)
@@ -222,8 +221,7 @@ expect "$named" "its failure names not the systems the flake gives: $err" \
 
 # The activation's sources, in a case's folder: its home, where the
 # sources go, and each module file in a store of the case's own,
-# `<n>-flume-source-<source>.toml` (the change
-# flumes-module-writes-the-hosts-sources, design 5).
+# `<n>-flume-source-<source>.toml`.
 sources_home() {
   home=$dir/home
   folder=$home/.config/flume

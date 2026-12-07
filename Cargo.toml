@@ -1,7 +1,7 @@
 # flume's crates: the events of flume's store, the seams, the core over
-# them, the fakes, the conformance suite and the binary. Each is a moon project of its own
-# (core.21), and a profile's crate is added to `members` by the unit that
-# writes it.
+# them, the fakes, the conformance suite and the binary. Each is a moon
+# project of its own (each-part-is-a-moon-project), and a profile's crate
+# is added to `members` by the unit that writes it.
 [workspace]
 resolver = "2"
 members = [
@@ -64,10 +64,10 @@ livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "
 # resolves a `$ref` by fetching it: an event is checked with its version's
 # files alone.
 jsonschema = { version = "0.60", default-features = false }
-# flume host's tokio edge (record 0082): its runtime, its timers, the
-# socket of the merge queue's resident and the signals that stop it; its
-# tasks tracked and cancelled by tokio-util's TaskTracker and
-# CancellationToken; the core naming none of them
+# flume host's tokio edge: its runtime, its timers, the socket of the merge
+# queue's resident and the signals that stop it; its tasks tracked and
+# cancelled by tokio-util's TaskTracker and CancellationToken; the core
+# naming none of them
 # (a-residents-core-stays-synchronous-behind-a-tokio-edge).
 tokio = { version = "1", features = [
   "rt",
@@ -83,7 +83,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 # `future::select_all`.
 futures = { version = "0.3", default-features = false, features = ["alloc"] }
 # The key sluice names its host's socket by, the SHA-1 of its state
-# folder's path (record 0082).
+# folder's path.
 sha1 = "0.10"
 # The events of flume's state folder, by which flume host reads status
 # again for its subscriptions
@@ -95,21 +95,19 @@ time = "0.3"
 toml = "1"
 clap = { version = "4", features = ["derive"] }
 # The digest of a prompt an agent acks received, and of the plugin a
-# binary writes (design 14).
+# binary writes.
 sha2 = "0.10"
-# The digests of a start's record, keyed by the start's secret (design 7
-# of record 0020's change).
+# The digests of a start's record, keyed by the start's secret.
 hmac = "0.12"
-# The host's process table, read for a command's start (design 11).
+# The host's process table, read for a command's start.
 libc = "0.2"
-# The zone a usage limit's reset is named in, and the dates read in it
-# (design 6 of record 0020's change).
+# The zone a usage limit's reset is named in, and the dates read in it.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = { version = "0.10", default-features = false }
 # OpenTelemetry at sluice's versions, OTLP over HTTP in protobuf through
 # the crate's blocking reqwest client and no TLS, since the collector is
 # on the host's loopback; the binary's alone, the core naming no crate of
-# them (216; design 2, 6).
+# them.
 opentelemetry = { version = "0.33", default-features = false, features = [
   "trace",
   "metrics",

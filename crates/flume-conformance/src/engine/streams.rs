@@ -1,12 +1,13 @@
-//! A place's stream (143; core.26): chosen once, at its launch, the
-//! launch's, else the one the host's configuration names for its
-//! repository and kind, for its repository, for its kind, else
-//! `default`; kept with where it came from, and given by status (56). A
-//! launch naming a stream the host does not declare is refused whole (4),
-//! and a place keeps its stream when the host's configuration moves its
-//! repository to another (8). A place's intent is its launch's name, else
-//! its repository and base. Status gives each stream's agents running,
-//! bound, room and queue.
+//! A place's stream (each-place-runs-in-one-stream-that-the-host-declares):
+//! chosen once, at its launch, the launch's, else the one the host's
+//! configuration names for its repository and kind, for its repository,
+//! for its kind, else `default`; kept with where it came from, and given
+//! by status. A launch naming a stream the host does not declare is
+//! refused whole, and a place keeps its stream when the host's
+//! configuration moves its repository to another
+//! (a-launch-fixes-what-its-place-runs). A place's intent is its launch's
+//! name, else its repository and base. Status gives each stream's agents
+//! running, bound, room and queue.
 
 use super::settling::{construct_begun, write_change};
 use super::world::*;
@@ -489,10 +490,9 @@ fn the_hosts_sessions_labels_and_layers(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The seam-contracts spec's fake host's sessions for its kinds and
-/// stages: `work` naming `work-design` for research and for release's
-/// review, and `work-plan` for plan with the other key `label` (143,
-/// 199).
+/// The fake host's sessions for its kinds and stages: `work` naming
+/// `work-design` for research and for release's review, and `work-plan`
+/// for plan with the other key `label`.
 fn the_hosts_sessions_for_its_kinds_and_stages(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_kind_sessions(
@@ -558,8 +558,8 @@ fn the_hosts_sessions_for_its_kinds_and_stages(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The seam-fakes spec's scripted title: the fake host's `work` titled
-/// `Work Agents`, and status asked (106, 143).
+/// The fake host's scripted title: its `work` titled `Work Agents`, and
+/// status asked.
 fn a_scripted_title(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_title("work", Some("Work Agents"));

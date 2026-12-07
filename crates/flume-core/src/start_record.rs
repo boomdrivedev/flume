@@ -1,15 +1,17 @@
-//! A start's record of what its agent is to run under (161; core.10,
-//! core.30): the program its settings resolved, its account, and each
-//! variable's digest keyed by the start's secret, never a value. The
-//! agent program's own word that it started is compared with it, and an
-//! agent that began otherwise is not the stage's.
+//! A start's record of what its agent is to run under
+//! (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word):
+//! the program its settings resolved, its account, and each variable's
+//! digest keyed by the start's secret, never a value. The agent program's
+//! own word that it started is compared with it, and an agent that began
+//! otherwise is not the stage's.
 
 use flume_seams::{AccountHeld, Identity, Secret, StartRecord};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::collections::BTreeMap;
 
-/// The variable naming an agent's start, its identity (33).
+/// The variable naming an agent's start, its identity
+/// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
 pub const AGENT_VARIABLE: &str = "FLUME_AGENT";
 
 /// The variable naming the place an agent works in, its location.
@@ -19,20 +21,18 @@ pub const PLACE_VARIABLE: &str = "FLUME_PLACE";
 pub const STAGE_VARIABLE: &str = "FLUME_STAGE";
 
 /// The variables a terminal sets for its own sake, which no start's
-/// record holds whatever gives them (record 0018).
+/// record holds whatever gives them.
 pub const TERMINALS_OWN: [&str; 2] = ["PATH", "SHELL"];
 
 /// The variables of an agent's telemetry flume sets while it sends, over
 /// what its account gives there, which no start's record holds and no
 /// started ack compares, so telemetry changes no ack; an account's value
-/// of either is named with its layer as any of its variables is (161,
-/// 216, 219).
+/// of either is named with its layer as any of its variables is.
 pub const TELEMETRYS_OWN: [&str; 2] = ["OTEL_RESOURCE_ATTRIBUTES", "TRACEPARENT"];
 
 /// A variable's digest for a start: HMAC-SHA256 keyed by the start's
 /// secret over the variable's name, a zero byte and its value, in hex, so
-/// no value is kept and no guessed value is tested without the secret
-/// (161; core.30).
+/// no value is kept and no guessed value is tested without the secret.
 pub fn variable_digest(secret: &Secret, name: &str, value: &str) -> String {
     let mut mac =
         Hmac::<Sha256>::new_from_slice(secret.0.as_bytes()).expect("HMAC takes a key of any size");
@@ -50,8 +50,8 @@ pub fn variable_digest(secret: &Secret, name: &str, value: &str) -> String {
 /// is `env`, each value read against the login environment, for
 /// `identity` in the place at `location`, keyed by `secret`; the
 /// variables the program keeps from the processes it starts, `withheld`,
-/// left out with the terminal's own (161). It names no mode: the claim
-/// sets the value the start's resolution mapped (162).
+/// left out with the terminal's own. It names no mode: the claim sets the
+/// value the start's resolution mapped.
 pub(crate) fn start_record(
     program: &str,
     account: Option<&AccountHeld>,
@@ -163,9 +163,9 @@ mod tests {
 
     #[test]
     fn an_accounts_telemetry_variables_are_in_no_record() {
-        // An account's OTEL_RESOURCE_ATTRIBUTES and TRACEPARENT stay out of
-        // the record beside its own variable's digest, since flume rewrites
-        // the first while it sends (161, 219; record 0067).
+        // An account's OTEL_RESOURCE_ATTRIBUTES and TRACEPARENT stay out
+        // of the record beside its own variable's digest, since flume
+        // rewrites the first while it sends.
         let secret = Secret("s".into());
         let account = AccountHeld {
             pool: "main".into(),

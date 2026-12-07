@@ -1,23 +1,20 @@
-//! What the Claude Code profile reads of the release the tree pins
-//! (design 6 and 7 of record 0020's change; C.4; core.22): the program
-//! the `claude` wrapper from `devenv.nix` runs is read as a file, and each
-//! source fragment the profile rests on must stand in it byte for byte:
-//! the usage-limit words it reads, the credentials the release keeps
-//! from its hooks, which no start's record names, its permission modes,
-//! which its map of flume's modes rests on (design 10 of record 0024's
-//! change), how it keeps and resumes a session, which its carry rests
-//! on (design 9 of record 0020's amendment's change), how it names a
-//! session it runs, which its live rests on (design 2 of record 0052's
-//! change), and how it takes its own settings by `--settings`, the keys
-//! the profile reserves and the `attribution` the docs give as their
-//! example (design 9 of record 0043's change), `effortLevel` among those
-//! keys, and the efforts its `--effort` takes and the variable it reads
-//! over them (design 6 and 7 of record 0044's change), the input each of
-//! its hook events hands the plugin's hooks and how it reads their
-//! answers, the options the command names, and its folder-trust dialog
-//! (C.4; core.39). A release that changes any of them, or only renames
-//! what its minifier names in those fragments, fails here until the
-//! reading is made again. No agent runs.
+//! What the Claude Code profile reads of the release the tree pins: the
+//! program the `claude` wrapper from `devenv.nix` runs is read as a file,
+//! and each source fragment the profile rests on must stand in it byte for
+//! byte. They are the usage-limit words it reads; the credentials the
+//! release keeps from its hooks, which no start's record names; its
+//! permission modes, which its map of flume's modes rests on
+//! (claude-codes-profile-maps-flumes-modes-to-its-permission-modes); how it
+//! keeps and resumes a session, which its carry rests on; how it names a
+//! session it runs, which its live rests on; how it takes its own settings
+//! by `--settings`, the keys the profile reserves and the `attribution` the
+//! docs give as their example, `effortLevel` among those keys; the efforts
+//! its `--effort` takes and the variable it reads over them; the input each
+//! of its hook events hands the plugin's hooks and how it reads their
+//! answers; the options the command names; and its folder-trust dialog. A
+//! release that changes any of them, or only renames what its minifier
+//! names in those fragments, fails here until the reading is made again.
+//! No agent runs.
 
 use flume::profiles::agent::claude::{
     self, carry, effort, hook, limit, live, mode, settings, withheld, wrapper,

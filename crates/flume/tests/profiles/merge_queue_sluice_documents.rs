@@ -3,9 +3,8 @@
 //! no landing: a stand-in `sluice` under each test's scratch folder, and a
 //! stand-in sluice host on a socket of the test's own for the reads, log
 //! each command and ask, a line each, and answer from the fixtures under
-//! `fixtures/sluice/`, whose `README.md` names the code each follows (99,
-//! 133, C.6; core.22, core.58; flume-reads-sluices-records-on-sluice-
-//! hosts-socket).
+//! `fixtures/sluice/`, whose `README.md` names the code each follows
+//! (flume-reads-sluices-records-on-sluice-hosts-socket).
 
 use crate::common::*;
 use flume::profiles::merge_queue::sluice::{Sluice, HELD_UNSAID};
@@ -125,8 +124,8 @@ exit 2
     }
 
     /// Whether the stand-in was asked to wait, or for one submission's
-    /// status by its number, which read nothing through a wait (core.6,
-    /// core.13).
+    /// status by its number, which read nothing through a wait
+    /// (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
     fn waited(&self) -> bool {
         self.asked().iter().any(|asked| {
             let mut words = asked.split_whitespace();
@@ -230,9 +229,11 @@ fn landed() -> SubmissionOutcome {
 
 #[test]
 fn a_refused_outcome_is_held_with_its_notice_and_owed_until_confirmed() {
-    // merge-queue-profile "A refused outcome" (112, 133, C.6): collected
-    // with no --confirm, each outcome owed under its key until flume
-    // confirms it once it has acted on it (record 0072; core.58).
+    // A landing the forge refused is held with sluice's notice
+    // (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
+    // The inbox collects with no --confirm, and each outcome stays owed
+    // under its key until flume confirms it once it has acted on it
+    // (flume-confirms-an-outcome-only-once-it-acted-on-it).
     let stand_in = StandIn::new(&[
         ("inbox.json", "inbox-refused.json"),
         ("confirm.json", "confirm.json"),
@@ -278,8 +279,8 @@ fn a_refused_outcome_is_held_with_its_notice_and_owed_until_confirmed() {
 
 #[test]
 fn an_outcome_in_a_state_flume_does_not_read_is_left_owed_and_named() {
-    // merge-queue-profile "An outcome in a state flume does not read"
-    // (133; core.58).
+    // An outcome in a state flume does not read is left owed and named
+    // among the branches passed over, and nothing is confirmed.
     let stand_in = StandIn::new(&[("inbox.json", "inbox-parked.json")]);
     assert_eq!(
         stand_in.seam.inbox(&stand_in.place),
@@ -304,7 +305,8 @@ fn an_outcome_in_a_state_flume_does_not_read_is_left_owed_and_named() {
 
 #[test]
 fn a_refused_record_is_held_with_its_refused_words() {
-    // merge-queue-profile "A refused record with its words" (99, C.6).
+    // A refused record is read held with the words its record gives,
+    // through no wait.
     let stand_in = StandIn::new(&[
         ("overview.json", "overview.json"),
         ("status-main.json", "status-main-refused-words.json"),
@@ -327,9 +329,9 @@ fn a_refused_record_is_held_with_its_refused_words() {
 
 #[test]
 fn a_refused_record_without_them_is_held_saying_sluices_record_gives_none() {
-    // merge-queue-profile "A refused record without its words": the
-    // place's and the base place's, by `from.head`, each held, neither
-    // unread nor passed over (99, 203, C.6; core.58).
+    // A refused record without its words: the place's and the base
+    // place's, by `from.head`, each read held with words saying sluice's
+    // record gives none, neither unread nor passed over.
     let stand_in = StandIn::new(&[
         ("overview.json", "overview.json"),
         ("status-main.json", "status-main.json"),
@@ -361,9 +363,9 @@ fn a_refused_record_without_them_is_held_saying_sluices_record_gives_none() {
 
 #[test]
 fn a_bases_records_are_asked_again_only_once_their_version_moved() {
-    // merge-queue-profile "Records kept until their version moves": each
-    // read asks sluice host the overview, and the status of a base only
-    // where its records' version moved since the records kept were read
+    // Records are kept until their version moves: each read asks sluice
+    // host the overview, and the status of a base only where its records'
+    // version moved since the records kept were read
     // (flume-reads-sluices-records-on-sluice-hosts-socket).
     let stand_in = StandIn::new(&[
         ("overview.json", "overview.json"),
@@ -414,14 +416,14 @@ fn a_bases_records_are_asked_again_only_once_their_version_moved() {
 
 #[test]
 fn a_take_submits_the_base_by_name_and_is_read_from_the_branchs_records() {
-    // merge-queue-profile "sluice takes a base into a base place's branch
-    // by name": take runs `sluice submit train/x --head main --drive local
-    // --no-wait --json` in the repository, answered as any submit, main
-    // its branch and train/x its target; read-taken reads train/x's
-    // records alone, the newest entry whose `from.head` is main, a
-    // change's landing on train/x newer than an earlier take passed over;
-    // no inbox runs for it, and read-submission of train/x gives none of
-    // the take (99, 117, 212; sluice 124).
+    // sluice takes a base into a base place's branch by name: take runs
+    // `sluice submit train/x --head main --drive local --no-wait --json` in
+    // the repository, answered as any submit, main its branch and train/x
+    // its target; read-taken reads train/x's records alone, the newest
+    // entry whose `from.head` is main, a change's landing on train/x newer
+    // than an earlier take passed over; no inbox runs for it, and
+    // read-submission of train/x gives none of the take
+    // (a-submission-by-name-is-the-branchs-own-work).
     let stand_in = StandIn::new(&[
         ("submit.json", "submit-take.json"),
         ("overview.json", "overview.json"),

@@ -1,10 +1,8 @@
-# The host-module spec's file (the change
-# flume-publishes-its-own-flake-and-module, design 7), over the renderer
-# alone: each settings renders the text of its file under nix/tests/files,
-# byte for byte, and a value the file cannot hold fails, naming its path
-# and the values the file takes. Each source of nix/tests/sources.nix
-# renders its file under nix/tests/files/sources the same way (the change
-# flumes-module-writes-the-hosts-sources, design 3 and 6).
+# The module's file, over the renderer alone: each settings renders the
+# text of its file under nix/tests/files, byte for byte, and a value the
+# file cannot hold fails, naming its path and the values the file takes.
+# Each source of nix/tests/sources.nix renders its file under
+# nix/tests/files/sources the same way.
 t:
 let
   inherit (t) lib;

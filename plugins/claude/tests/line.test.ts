@@ -1,7 +1,8 @@
-// The module's part that pins the place's line (hooks/flume.ts), run by the pinned
-// engine's `plugin test` over a host whose `flume hook status-line` prints
-// what each test says: the claude-code-plugin spec's module scenarios (56,
-// 60, 72, C.4; core.13).
+// The module's part that pins the place's line (hooks/flume.ts), run by
+// the pinned engine's `plugin test` over a host whose `flume hook
+// status-line` prints what each test says. Each test holds when the module
+// asks for the line and what it shows, the words the core's alone
+// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 
 import type { On } from "claude-code";
 import { expect, mock, test } from "claude-code/testing";

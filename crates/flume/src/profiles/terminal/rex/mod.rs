@@ -1,109 +1,116 @@
-//! The terminal profile over Rex (C.5's Rex rows and the paragraphs
-//! beneath them; the change a-stream-runs-its-agents-in-rex), every
-//! command, field and refusal it reads checked against the Rex the tree
-//! pins from Rex's flake, 0.1.0-preview.14 at API revision 12 (core.22,
-//! core.29).
+//! The terminal profile over Rex, every command, field and refusal it reads
+//! checked against the Rex the tree pins from Rex's flake, 0.1.0-preview.14
+//! at API revision 12
+//! (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
 //!
 //! Each of the host's terminal sessions under Rex is a Rex server of
-//! flume's own, listening at `<state>/terminal/rex/<session>.sock` with
-//! its state in `<session>.state` beside it, flume's own session named
-//! `flume`; a name that would put the socket past the 104 bytes a socket's
-//! path holds, or outside that folder, is refused naming it. A session's
-//! server is started by `server start --restore=false` where
-//! `server.status` finds none, never stopped, and never the one the Rex app
-//! runs for its user (107, 143; core.13). In each server, the places of a
-//! repository on one base are a Rex session labelled `<repository> <base>`,
-//! each place a window labelled `<kind>--<name>`, and each agent a block
-//! labelled its Rex name; a second agent of a place splits its window, and
-//! an agent beside a named block, `rex:<block>@<socket>`, splits beside
-//! it, recording no window (94, 107, 199).
+//! flume's own, listening at `<state>/terminal/rex/<session>.sock` with its
+//! state in `<session>.state` beside it, flume's own session named `flume`;
+//! a name that would put the socket past the 104 bytes a socket's path
+//! holds, or outside that folder, is refused naming it. A session's server
+//! is started by `server start --restore=false` where `server.status` finds
+//! none, never stopped, and never the one the Rex app runs for its user. In
+//! each server, the places of a repository on one base are a Rex session
+//! labelled `<repository> <base>`, each place a window labelled
+//! `<kind>--<name>`, and each agent a block labelled its Rex name; a second
+//! agent of a place splits its window, and an agent beside a named block,
+//! `rex:<block>@<socket>`, splits beside it, recording no window
+//! (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
 //!
 //! open claims the identity in the host's state before it makes a block,
-//! since Rex refuses no label twice (98, 132). The block runs, with no
-//! shell and not as a login, so nothing runs between Rex and it, a script
-//! of the start's own, mode 0700, that removes itself and execs
-//! `/usr/bin/env -i` with Rex's terminal variables, the login
-//! environment, the agent's environment and flume's own, `PATH` led by a
-//! folder of the start's own linking the program's kind to the program, so
-//! no variable stands in any process's arguments (29, 32; core.30). Rex's
-//! ready is the program's first Program Status report, a second signal and
-//! never the start; the folder-trust question is answered from the screen
-//! while it waits (34, 35). Once ready, the block's program is read from
-//! the host's process table and must be the one the settings name (32).
+//! since Rex refuses no label twice
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+//! The block runs, with no shell and not as a login, so nothing runs
+//! between Rex and it, a script of the start's own, mode 0700, that removes
+//! itself and execs `/usr/bin/env -i` with Rex's terminal variables, the
+//! login environment, the agent's environment and flume's own, `PATH` led
+//! by a folder of the start's own linking the program's kind to the
+//! program, so no variable stands in any process's arguments
+//! (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
+//! Rex's ready is the program's first Program Status report, a second
+//! signal and never the start; the folder-trust question is answered from
+//! the screen while it waits
+//! (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place). Once
+//! ready, the block's program is read from the host's process table and
+//! must be the one the settings name
+//! (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
 //! Only a program the pinned Rex was read to take Program Status from runs
-//! under it: Claude Code, by the kind `claude`. run makes a command
-//! stage's run's block as open makes an agent's, its start script running
-//! the run's program and arguments in the place under the run's
-//! environment, with no kind checked and no Program Status awaited: the
-//! run reads working while its block's child runs and stopped once its
-//! program exited or its block is gone (223).
+//! under it: Claude Code, by the kind `claude`. run makes a command stage's
+//! run's block as open makes an agent's, its start script running the run's
+//! program and arguments in the place under the run's environment, with no
+//! kind checked and no Program Status awaited: the run reads working while
+//! its block's child runs and stopped once its program exited or its block
+//! is gone
+//! (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 //!
 //! send clears held input with one ctrl+c only while the agent waits, then
-//! types the text in pieces Rex takes and presses Enter (95). state is the
-//! program's own report as Rex keeps it (96); screen the block's last
-//! lines, as many as it has rows (136); close closes the block and reads
-//! that it is gone (97). tidy closes a gone place's window in each server
-//! it made one in, and its base's Rex session once nothing live and
-//! nothing a person opened is in it, naming what keeps either (137, 138;
-//! core.18). A recipient's session and the calling command's are
+//! types the text in pieces Rex takes and presses Enter. state is the
+//! program's own report as Rex keeps it; screen the block's last lines, as
+//! many as it has rows; close closes the block and reads that it is gone.
+//! tidy closes a gone place's window in each server it made one in, and its
+//! base's Rex session once nothing live and nothing a person opened is in
+//! it, naming what keeps either
+//! (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
+//! A recipient's session and the calling command's are
 //! `rex:<block>@<socket>`; a role run's address reaches the block its live
 //! start holds, and a standing agent the block its server lists under its
-//! name (7, 43, 132). runs asks each part's server at once, starting none
-//! (201).
+//! name. runs asks each part's server at once, starting none.
 //!
 //! attach for a window is refused: the pinned Rex has no terminal client,
 //! and only its app shows a session. For the app, the part's server is
-//! found or started as open finds it, and the app, the client
-//! `client.list` lists there of `info.kind` `app`, listed once a person
-//! has added the server's socket under its Remote Hosts, is told by `-C
-//! <client> do session.select` to show the newest Rex session the profile
-//! made there; refused naming the socket to add where the app is no
-//! client of the server, and in Rex's words where the app refuses, as it
-//! does until a person turns on its Remote Control (187). show labels a
-//! place's window `<kind>--<name> · <line>` by `session.set_window_label`
-//! and its base's Rex session `<repository> <base> · <count>` by
-//! `session.set_label`, on the recorded ids, each label at most 128
-//! characters, a block keeping its agent's Rex name; shown_at names them
-//! from the records alone (139).
+//! found or started as open finds it, and the app, the client `client.list`
+//! lists there of `info.kind` `app`, listed once a person has added the
+//! server's socket under its Remote Hosts, is told by `-C <client> do
+//! session.select` to show the newest Rex session the profile made there;
+//! refused naming the socket to add where the app is no client of the
+//! server, and in Rex's words where the app refuses, as it does until a
+//! person turns on its Remote Control
+//! (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
+//! show labels a place's window `<kind>--<name> · <line>` by
+//! `session.set_window_label` and its base's Rex session `<repository>
+//! <base> · <count>` by `session.set_label`, on the recorded ids, each
+//! label at most 128 characters, a block keeping its agent's Rex name;
+//! shown_at names them from the records alone.
 //!
 //! relay finds the agent's block from its record, making no call, and is
 //! refused with `no agent runs under <agent>` where no record names a
 //! block; the block keeps its id when it moves between windows, so the
-//! handle never finds it again (C.5's Rex relay row at blueprints bf9e16f).
-//! Its handle states 250 milliseconds and reads what a person's view of
-//! the block shows by `capture -s <session> -b <block> --format vt --trim`
-//! and `block call size`, giving the capture's last `rows` lines as Rex
-//! wrote them, their colours and `\r\n` kept and never read as JSON, the
-//! block's screen and never its scrollback. It types a person's input as
-//! typed, text by `send -s <session> -b <block> -- <text>` in pieces of at
-//! most 60,000 bytes, and keys by `send-key -s <session> -b <block>
-//! <key>…` by flume's names, which are Rex's own, one call for each run
-//! of them, clearing nothing, pressing no Enter of its own and reading no
-//! receipt. A key goes to `send-key` only where the pinned Rex was read to
-//! type it as the person typed it: Rex 0.1.0-preview.14's `send-key` names
-//! none of `!`, `"`, `#`, `$`, `%`, `&`, `(`, `)`, `*`, `:`, `<`, `?`, `@`,
-//! `^`, `_`, `{`, `|`, `}` and `~`, nor any character outside ASCII, and
-//! types each capital as its small letter; bare, such a character goes in
-//! as the text it is by `send`, each run of them one `send`; led, it is
-//! refused, named as a key Rex 0.1.0-preview.14 cannot type, nothing sent
-//! for it, and the keys around it are typed. So is every led key Rex was
-//! read to type otherwise than typed: `ctrl+shift+` with a character or
-//! `space`, which types nothing or drops its ctrl and its shift; `ctrl+`
-//! with one of `i`, `m`, `'`, `+`, `,`, `-`, `.`, `;`, `=`, `>`, `[` and
-//! the backtick, which types nothing, or drops its ctrl after `alt+`; and
-//! `alt+shift+` with a character its shift changes, which drops its shift.
-//! No escape sequence is built. A block
-//! Rex answers not found, or a server not running at its socket, reads
-//! gone. Each relay call is bounded at one second, a read past it unread
-//! and an input past it refused, naming the bound; the relay makes, keeps
-//! and closes nothing in Rex, and no words of its repeat what was typed,
-//! `send`'s text named `<typed>` (107, 221, 222, C.5's Rex relay row).
+//! handle never finds it again. Its handle states 250 milliseconds and
+//! reads what a person's view of the block shows by `capture -s <session>
+//! -b <block> --format vt --trim` and `block call size`, giving the
+//! capture's last `rows` lines as Rex wrote them, their colours and `\r\n`
+//! kept and never read as JSON, the block's screen and never its
+//! scrollback. It types a person's input as typed, text by `send -s
+//! <session> -b <block> -- <text>` in pieces of at most 60,000 bytes, and
+//! keys by `send-key -s <session> -b <block> <key>…` by flume's names,
+//! which are Rex's own, one call for each run of them, clearing nothing,
+//! pressing no Enter of its own and reading no receipt. A key goes to
+//! `send-key` only where the pinned Rex was read to type it as the person
+//! typed it: Rex 0.1.0-preview.14's `send-key` names none of `!`, `"`, `#`,
+//! `$`, `%`, `&`, `(`, `)`, `*`, `:`, `<`, `?`, `@`, `^`, `_`, `{`, `|`,
+//! `}` and `~`, nor any character outside ASCII, and types each capital as
+//! its small letter; bare, such a character goes in as the text it is by
+//! `send`, each run of them one `send`; led, it is refused, named as a key
+//! Rex 0.1.0-preview.14 cannot type, nothing sent for it, and the keys
+//! around it are typed. So is every led key Rex was read to type otherwise
+//! than typed: `ctrl+shift+` with a character or `space`, which types
+//! nothing or drops its ctrl and its shift; `ctrl+` with one of `i`, `m`,
+//! `'`, `+`, `,`, `-`, `.`, `;`, `=`, `>`, `[` and the backtick, which
+//! types nothing, or drops its ctrl after `alt+`; and `alt+shift+` with a
+//! character its shift changes, which drops its shift. No escape sequence
+//! is built. A block Rex answers not found, or a server not running at its
+//! socket, reads gone. Each relay call is bounded at one second, a read
+//! past it unread and an input past it refused, naming the bound; the relay
+//! makes, keeps and closes nothing in Rex, and no words of its repeat what
+//! was typed, `send`'s text named `<typed>`
+//! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 //!
 //! Every call is `rex --autostart=false -S unix://<socket> <words>`, the
-//! calling process's `REX_*` stripped, under a bound, ten seconds where
-//! the call states none: one that does not answer within it is killed and
-//! read as unknown or refused naming the bound, and a nonzero exit is a
-//! refusal in Rex's words (98; core.29).
+//! calling process's `REX_*` stripped, under a bound, ten seconds where the
+//! call states none: one that does not answer within it is killed and read
+//! as unknown or refused naming the bound, and a nonzero exit is a refusal
+//! in Rex's words
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 
 use super::common::{
     asks, base_label, digest, focused, quoted, read_json, runs_program, write_json, Running,
@@ -127,54 +134,48 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The profile's name in the host's configuration, `[host] multiplexer`
-/// and a stream's `multiplexer` (105, 190).
+/// and a stream's `multiplexer`
+/// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 pub const NAME: &str = "rex";
 
-/// The bound on a Rex call that states none (98, C.5).
+/// The bound on a Rex call that states none.
 pub const BOUND: Duration = Duration::from_secs(10);
 
 /// The bound within which a relay gives a change of what the block shows
-/// again, the least time between two of its reads (222, C.5's Rex relay
-/// row).
+/// again, the least time between two of its reads.
 pub const RELAY_EVERY: Duration = Duration::from_millis(250);
 
 /// The bound on each call of a relay, which Rex answers in milliseconds
-/// on the host: a read that waits holds the person's screen (98, 222;
-/// core.29).
+/// on the host: a read that waits holds the person's screen.
 pub const RELAY_BOUND: Duration = Duration::from_secs(1);
 
 /// The printable characters of ASCII Rex 0.1.0-preview.14's `send-key`
-/// names none of, bare or led, as C.5's Rex relay row at blueprints
-/// bf9e16f lists them and the tools layer reads them from the pinned Rex;
-/// every character outside ASCII is refused there too, and each capital,
-/// which it takes, it types as its small letter. Bare, each of these goes
-/// in as the text it is by `send`; led, it is refused (222; core.29).
+/// names none of, bare or led, as the tools layer reads them from the
+/// pinned Rex; every character outside ASCII is refused there too, and
+/// each capital, which it takes, it types as its small letter. Bare, each
+/// of these goes in as the text it is by `send`; led, it is refused.
 pub const SEND_KEY_REFUSES: [char; 19] = [
     '!', '"', '#', '$', '%', '&', '(', ')', '*', ':', '<', '?', '@', '^', '_', '{', '|', '}', '~',
 ];
 
 /// The characters whose `ctrl+` the pinned Rex's `send-key` types as
 /// nothing, and whose `ctrl+alt+` it types as `alt+` alone, as the tools
-/// layer reads them; so each is refused led by `ctrl+` (222, C.5's Rex
-/// relay row at blueprints bf9e16f; core.29).
+/// layer reads them; so each is refused led by `ctrl+`.
 pub const CTRL_TYPES_NOTHING: [char; 12] =
     ['i', 'm', '\'', '+', ',', '-', '.', ';', '=', '>', '[', '`'];
 
 /// The characters `send-key` takes that a shift leaves as they are, which
 /// its `alt+shift+` types as their `alt+`, as a person's would; every
-/// other's shift the pinned Rex drops after `alt+` (222, C.5's Rex relay
-/// row at blueprints bf9e16f).
+/// other's shift the pinned Rex drops after `alt+`.
 const SHIFT_KEEPS: [char; 2] = ['+', '>'];
 
-/// The rows a block's screen is read as where Rex's `size` gives none, as
-/// C.5's screen row reads it (136).
+/// The rows a block's screen is read as where Rex's `size` gives none.
 const ROWS: u64 = 24;
 
-/// The bound on each part's `server.status` that runs asks (201, C.5).
+/// The bound on each part's `server.status` that runs asks.
 pub const RUNS_BOUND: Duration = Duration::from_secs(1);
 
-/// How long open waits for the program's first Program Status report
-/// (35, C.5).
+/// How long open waits for the program's first Program Status report.
 pub const START_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// How often open reads the block while it waits for the program's
@@ -182,7 +183,7 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(120);
 const BEAT: Duration = Duration::from_millis(250);
 
 /// How long the folder-trust question is answered for, once seen, before
-/// the start is read never begun (34).
+/// the start is read never begun.
 pub const TRUST_WAIT: Duration = Duration::from_secs(30);
 
 /// How long a key sent at the folder-trust question is given to show on
@@ -191,49 +192,50 @@ pub const TRUST_WAIT: Duration = Duration::from_secs(30);
 const TRUST_REDRAW: Duration = Duration::from_secs(2);
 
 /// The session flume opens its places' blocks in where the settings name
-/// no block and the core names no session of its own (107, 143).
+/// no block and the core names no session of its own
+/// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
 pub const SESSION: &str = "flume";
 
 /// The oldest API revision the profile reads Rex at, the pinned
-/// release's (C.5; core.29).
+/// release's.
 pub const API_REVISION: u64 = 12;
 
 /// The most of a text one `send` types, since Rex refuses a request over
-/// 64 KiB (95, C.5).
+/// 64 KiB.
 pub const PIECE: usize = 60_000;
 
-/// The longest path a socket may have, as macOS allows it (C.5).
+/// The longest path a socket may have, as macOS allows it.
 pub const SOCKET_LIMIT: usize = 104;
 
 /// The kinds whose programs the pinned Rex was read to take Program
 /// Status reports from, Claude Code 2.1.322's natively as
-/// `app=claude-code` (32, C.5).
+/// `app=claude-code`.
 pub const KINDS: [&str; 1] = ["claude"];
 
-/// The flavor of a terminal block (C.5).
+/// The flavor of a terminal block.
 pub const FLAVOR: &str = "com.superlogical.terminal.shell";
 
 /// The longest label a Rex name has: 119 characters, `-` and eight hex
-/// digits (C.5).
+/// digits.
 const NAME_WORDS: usize = 119;
 
 /// The most characters a label holds in the pinned Rex, a window's and a
-/// Rex session's alike (C.5; `api describe session.set_label`).
+/// Rex session's alike, as `api describe session.set_label` gives it.
 pub const LABEL_MOST: usize = 128;
 
-/// The `info.kind` of the Rex app among a server's clients (C.5).
+/// The `info.kind` of the Rex app among a server's clients.
 const APP: &str = "app";
 
 /// The variable the pinned Rex reads its runtime root from,
 /// `$XDG_RUNTIME_DIR/rex`, `~/Library/Application Support/rex` on macOS
-/// where it is unset (C.5).
+/// where it is unset.
 pub const RUNTIME_ROOT: &str = "XDG_RUNTIME_DIR";
 
 /// What Rex answers where no server listens at a socket.
 const NO_SERVER: &str = "no Rex server is running at";
 
 /// The variables of a block's own environment its start script keeps,
-/// Rex's terminal variables (C.5).
+/// Rex's terminal variables.
 pub const KEPT: [&str; 7] = [
     "TERM",
     "COLORTERM",
@@ -257,13 +259,13 @@ pub struct Block {
 }
 
 impl Block {
-    /// The block as flume names a session, `rex:<block>@<socket>` (7, 43).
+    /// The block as flume names a session, `rex:<block>@<socket>`.
     pub fn session(&self) -> String {
         format!("rex:{}@{}", self.id, self.socket.display())
     }
 
     /// The block a session name `rex:<block>@<socket>` names; none for a
-    /// name in any other form (190).
+    /// name in any other form.
     pub fn named(session: &str) -> Option<Block> {
         let (id, socket) = session.strip_prefix("rex:")?.split_once('@')?;
         (!id.is_empty() && socket.starts_with('/')).then(|| Block {
@@ -275,7 +277,7 @@ impl Block {
 
 /// The block the calling command runs in, as Rex's environment names it,
 /// `REX_BLOCK` on the server `REX_SERVER`, both set, the server a Unix
-/// socket; none otherwise (7, C.5).
+/// socket; none otherwise.
 pub fn caller() -> Option<Block> {
     caller_of(
         std::env::var("REX_BLOCK").ok().as_deref(),
@@ -366,7 +368,7 @@ pub trait RexRuns: Send + Sync + std::fmt::Debug {
 /// Rex run as a process of its program, autostarting no server, led to
 /// the call's server, every `REX_*` of the caller's stripped, in a process
 /// group of its own that is ended once the call's bound has passed
-/// (core.29).
+/// (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Process;
 
@@ -386,7 +388,7 @@ pub struct Rex {
 impl Rex {
     /// Rex recording what it makes, and listening for its sessions, under
     /// `records`, flume's `<state>/terminal/rex`; the calling command in no
-    /// block. Building it runs nothing (190).
+    /// block. Building it runs nothing.
     pub fn new(records: impl Into<PathBuf>) -> Rex {
         Rex {
             program: NAME.into(),
@@ -418,7 +420,7 @@ impl Rex {
     /// every Rex call, a server's start among them, run with `root` as
     /// [`RUNTIME_ROOT`], which the pinned Rex keeps its servers' start
     /// locks under and refuses to start a server where it cannot write;
-    /// for tests, which reach no runtime root of the host's (core.29).
+    /// for tests, which reach no runtime root of the host's.
     pub fn with_runtime_root(mut self, root: impl Into<PathBuf>) -> Rex {
         self.runtime_root = Some(root.into());
         self
@@ -454,7 +456,7 @@ impl Rex {
         }
     }
 
-    /// The host user's login environment, read once (29).
+    /// The host user's login environment, read once.
     fn login(&self) -> &BTreeMap<String, String> {
         self.login.get_or_init(crate::host::login_environment)
     }
@@ -462,7 +464,7 @@ impl Rex {
     /// The socket of the session `name`, flume's own where none, under the
     /// records' folder; refused, naming the session, where the name is
     /// empty, `.` or `..`, holds `/` or a NUL, or puts the socket's path
-    /// past 104 bytes (107, C.5).
+    /// past 104 bytes.
     pub fn socket(&self, name: Option<&str>) -> Result<PathBuf, String> {
         let name = name.unwrap_or(SESSION);
         if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
@@ -485,7 +487,7 @@ impl Rex {
     }
 
     /// The block an agent of `identity` would be labelled with, its Rex
-    /// name (C.5).
+    /// name.
     pub fn name(identity: &Identity) -> String {
         rex_name(identity)
     }
@@ -526,7 +528,7 @@ impl Rex {
 
     /// Rex run with `args` on the server at `socket`, under `bound`: its
     /// standard output as Rex wrote it, never read as JSON; or its refusal
-    /// in its words, or no answer (98, 222; core.29).
+    /// in its words, or no answer.
     pub fn printed(&self, socket: &Path, args: &[&str], bound: Duration) -> Result<String, Call> {
         let ran = self
             .runs
@@ -558,7 +560,7 @@ impl Rex {
     /// The server of the session `name`, flume's own where none, by its
     /// socket: `server.status` at it, and, where no server listens there,
     /// `server start` restoring nothing; a server at an API revision below
-    /// 12 refused in Rex's words (107, C.5; core.13).
+    /// 12 refused in Rex's words.
     fn server(&self, name: Option<&str>) -> Result<PathBuf, String> {
         let socket = self.socket(name)?;
         let status = match self.ask(&socket, &["api", "call", "server.status"]) {
@@ -700,8 +702,7 @@ impl Rex {
 
     /// The agent's state: stopped where no record stands, or where one
     /// claims the identity for an open whose process is gone; unknown
-    /// while an open of a live process holds it; otherwise its block's
-    /// (96, 98).
+    /// while an open of a live process holds it; otherwise its block's.
     fn agent_state(&self, identity: &Identity) -> AgentState {
         let Some(record) = read_json(&self.agent_record(identity)) else {
             return AgentState::Stopped;
@@ -726,7 +727,7 @@ impl Rex {
 
     /// The block's `process`: its answer, none where Rex holds no such
     /// block or no server listens at its socket, or why it could not be
-    /// read (96, C.5).
+    /// read.
     fn process(&self, located: &Located) -> Result<Option<Value>, String> {
         let call = self.block_call(located, "process");
         if call.block_gone(&located.block.id) || call.no_server() {
@@ -746,8 +747,8 @@ impl Rex {
         self.ask(&located.block.socket, &args)
     }
 
-    /// The block's state, as C.5's state row reads it, or why it could
-    /// not be read (96, 98).
+    /// The block's state, as [`read_state`] reads it, or why it could not
+    /// be read.
     fn read_block(&self, located: &Located) -> Result<AgentState, String> {
         let Some(process) = self.process(located)? else {
             return Ok(AgentState::Stopped);
@@ -759,7 +760,7 @@ impl Rex {
     /// A command stage's run's state from its block's `process`, as an
     /// agent's is read but for the Program Status a run never reports:
     /// stopped where its program exited or its block is gone, working
-    /// while its child runs, unknown otherwise (96, 223).
+    /// while its child runs, unknown otherwise.
     fn run_state(&self, located: &Located) -> AgentState {
         match self.process(located) {
             Ok(None) => AgentState::Stopped,
@@ -769,13 +770,13 @@ impl Rex {
         }
     }
 
-    /// The block's state, unknown where it could not be read (96, 98).
+    /// The block's state, unknown where it could not be read.
     fn block_state(&self, located: &Located) -> AgentState {
         self.read_block(located).unwrap_or(AgentState::Unknown)
     }
 
     /// The block's screen: the last lines of `capture --trim`, as many as
-    /// `size` gives it rows (136, C.5).
+    /// `size` gives it rows.
     fn visible(&self, located: &Located) -> Result<String, String> {
         let mut args = vec!["capture"];
         if let Some(session) = &located.session {
@@ -809,7 +810,7 @@ impl Rex {
 
     /// `text` typed into the block in pieces of at most [`PIECE`] bytes,
     /// cut between characters, then Enter pressed; held input first
-    /// cleared with one ctrl+c where `clear` (95, C.5).
+    /// cleared with one ctrl+c where `clear`.
     fn typed(&self, located: &Located, text: &str, clear: bool) -> Result<(), String> {
         if clear {
             self.keys(located, &["ctrl+c"])?;
@@ -864,7 +865,7 @@ impl Rex {
     /// login, so the block's child is `script` itself and no
     /// `/usr/bin/login` runs between Rex and it, as the pinned Rex runs a
     /// command it is given otherwise, the place its folder, kept once its
-    /// program exits (94, C.5).
+    /// program exits.
     fn block_layout(&self, label: &str, place: &PlaceRef, script: &Path) -> Value {
         json!({
             "block": {
@@ -884,7 +885,8 @@ impl Rex {
     /// A new block for the agent: a split beside the block named, or, on
     /// the server of the session `at` names or of flume's own, in the
     /// place's window of its base's Rex session, each made and recorded
-    /// with its server when first needed (94, 107, 199, C.5).
+    /// with its server when first needed
+    /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
     fn new_block(&self, place: &PlaceRef, at: &OpenIn, layout: &Value) -> Result<Located, String> {
         let split = |socket: &Path, session: &str, anchor: &str| -> Result<Located, String> {
             let args = json!({
@@ -1043,7 +1045,8 @@ impl Rex {
 
     /// The identity claimed in the host's state for this open, by its
     /// record made only where none stands: one whose agent reads stopped
-    /// is replaced, and one whose agent does not refuses the open (98).
+    /// is replaced, and one whose agent does not refuses the open
+    /// (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
     fn claim(&self, identity: &Identity, record: &Value) -> Result<(), String> {
         let path = self.agent_record(identity);
         for _ in 0..2 {
@@ -1089,7 +1092,7 @@ impl Rex {
     }
 
     /// The live agent other than `identity` that carries the session name
-    /// `name`, as its record names it (132).
+    /// `name`, as its record names it.
     fn carrier(&self, name: &str, identity: &Identity) -> Option<Identity> {
         self.agent_records().into_iter().find_map(|(_, record)| {
             if record["named"].as_str() != Some(name) {
@@ -1103,8 +1106,7 @@ impl Rex {
 
     /// The block a session name reaches: `rex:<block>@<socket>` by its id
     /// on its server, and a name an open gave an agent by the block its
-    /// live start holds; none for any other name, with no call made (43,
-    /// 132, 190).
+    /// live start holds; none for any other name, with no call made.
     fn reach(&self, session: &str) -> Option<Located> {
         if let Some(block) = Block::named(session) {
             return Some(Located {
@@ -1123,7 +1125,7 @@ impl Rex {
     /// or until the bound: the folder-trust question on its screen
     /// answered meanwhile, an exit or the bound passing with no report the
     /// start never begun with the screen; the block's child, by its pid,
-    /// once ready (34, 35, C.5).
+    /// once ready.
     fn ready(&self, located: &Located, trust: Option<&FolderTrust>) -> Result<u32, Opened> {
         let deadline = Instant::now() + self.start_timeout;
         let never_begun = |words: &str| Opened::NotComeUp {
@@ -1179,8 +1181,8 @@ impl Rex {
     /// [`TRUST_WAIT`]: the next key while another choice has the focus,
     /// the confirming key only while the yes choice has it, each key sent
     /// once the screen shows what the last did, read again until the
-    /// question is gone. Nothing is ever confirmed on another choice (34;
-    /// core.12).
+    /// question is gone. Nothing is ever confirmed on another choice
+    /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     fn trust(&self, located: &Located, trust: &FolderTrust, mut screen: String) -> Trusted {
         let deadline = Instant::now() + TRUST_WAIT;
         let mut sent: Option<(String, Instant)> = None;
@@ -1212,7 +1214,8 @@ impl Rex {
 
     /// Whether the block's child, `child`, is `program`, by the file the
     /// host's process table says it runs or the arguments it gives it; or
-    /// what ran in its place (32, C.5).
+    /// what ran in its place
+    /// (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
     fn runs(&self, located: &Located, child: u32, program: &Path) -> Result<(), String> {
         let args = listed()
             .unwrap_or_default()
@@ -1243,7 +1246,7 @@ impl Rex {
 
     /// The start script's text for the program `bin/<kind>`, its
     /// environment the login environment with the agent's over it, `PATH`
-    /// led by `bin` (29, 32, C.5; core.30).
+    /// led by `bin`.
     fn start_script(
         &self,
         script: &Path,
@@ -1290,14 +1293,13 @@ impl Record {
     }
 
     /// It by its id and its server's socket, `rex:<id>@<socket>`, as
-    /// status gives where Rex shows a place's clues (139).
+    /// status gives where Rex shows a place's clues.
     fn named(&self) -> String {
         format!("rex:{}@{}", self.id, self.socket.display())
     }
 }
 
-/// The client of a server that is the Rex app, from its `client.list`
-/// (C.5; design section 3).
+/// The client of a server that is the Rex app, from its `client.list`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum App {
     /// The last app listed whose connection is not lost, by its id.
@@ -1398,7 +1400,8 @@ fn create_json(path: &Path, value: &Value) -> Result<bool, String> {
 /// for a resume, lowercased, each character outside `[a-z0-9_-]` made
 /// `-`, cut to 119 characters, then `-` and the first eight hex digits of
 /// the identity's SHA-256, its resume among it, so a resume's name
-/// differs from its start's (213, C.5; core.10).
+/// differs from its start's
+/// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
 pub fn rex_name(identity: &Identity) -> String {
     let start = match identity.resume {
         0 => identity.start.to_string(),
@@ -1430,7 +1433,7 @@ fn place_short(place: &PlaceRef) -> String {
 /// The label show gives the place's window: `<kind>--<name> · <line>`,
 /// `<kind>--<name>` the place's folder's name as open labels the window and
 /// `<line>` the clues' short line, the place's name alone where the clues
-/// hold no line; cut to [`LABEL_MOST`] characters (139, C.5).
+/// hold no line; cut to [`LABEL_MOST`] characters.
 pub fn window_label(place: &PlaceRef, clues: &Clues) -> String {
     let short = place_short(place);
     let line = clues.line.trim();
@@ -1443,7 +1446,7 @@ pub fn window_label(place: &PlaceRef, clues: &Clues) -> String {
 
 /// The label show gives the base's Rex session: `<repository> <base> ·
 /// <count>`, the count as the seam gives it; cut to [`LABEL_MOST`]
-/// characters (139, C.5).
+/// characters.
 pub fn session_label(place: &PlaceRef, clues: &Clues) -> String {
     cut(
         &format!("{} · {}", base_label(place), clues.base),
@@ -1452,7 +1455,7 @@ pub fn session_label(place: &PlaceRef, clues: &Clues) -> String {
 }
 
 /// `label` cut to at most `most` characters, between characters, keeping
-/// its head (C.5).
+/// its head.
 pub fn cut(label: &str, most: usize) -> String {
     label.chars().take(most).collect()
 }
@@ -1461,7 +1464,7 @@ pub fn cut(label: &str, most: usize) -> String {
 /// `/usr/bin/env -i` with Rex's terminal variables taken from its own
 /// environment where set, each of `env`, then `link` and `args`, every
 /// word quoted whole, so no variable stands in a process's arguments
-/// (29, 32, C.5; core.30).
+/// (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
 pub fn start_script(
     script: &Path,
     env: &BTreeMap<String, String>,
@@ -1491,7 +1494,7 @@ pub fn start_script(
 }
 
 /// `text` cut into pieces of at most `most` bytes, each cut between
-/// characters, in order (95, C.5).
+/// characters, in order.
 pub fn pieces(text: &str, most: usize) -> Vec<&str> {
     let mut pieces = vec![];
     let mut rest = text;
@@ -1508,7 +1511,7 @@ pub fn pieces(text: &str, most: usize) -> Vec<&str> {
 }
 
 /// The last `rows` lines of `captured`, the screen and scrollback Rex's
-/// `capture --trim` gives (136, C.5).
+/// `capture --trim` gives.
 pub fn last_rows(captured: &str, rows: usize) -> String {
     let lines: Vec<&str> = captured.lines().collect();
     lines[lines.len().saturating_sub(rows)..].join("\n")
@@ -1517,14 +1520,13 @@ pub fn last_rows(captured: &str, rows: usize) -> String {
 /// The last `rows` lines of `captured`, Rex's `capture --format vt
 /// --trim` of a block's scrollback and screen, each kept as Rex wrote it,
 /// its colours and its `\r\n` among it: the block's screen and never its
-/// scrollback (136, 222, C.5's Rex relay row).
+/// scrollback.
 pub fn screen_rows(captured: &str, rows: usize) -> String {
     let lines: Vec<&str> = captured.split_inclusive('\n').collect();
     lines[lines.len().saturating_sub(rows)..].concat()
 }
 
-/// What Rex 0.1.0-preview.14 is given for a key flume names (222, C.5's
-/// Rex relay row at blueprints bf9e16f).
+/// What Rex 0.1.0-preview.14 is given for a key flume names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RexKey {
     /// The key by `send-key`, by flume's name, which is Rex's own.
@@ -1538,8 +1540,7 @@ pub enum RexKey {
 }
 
 /// A key as Rex 0.1.0-preview.14 takes it, by `send-key` by flume's name
-/// only where the pinned Rex was read to type it as the person typed it
-/// (222, C.5's Rex relay row at blueprints bf9e16f; core.29):
+/// only where the pinned Rex was read to type it as the person typed it:
 ///
 /// - a character of [`SEND_KEY_REFUSES`], one outside ASCII, or a
 ///   capital, which `send-key` types as its small letter: bare, the text
@@ -1590,7 +1591,7 @@ enum Run {
 /// The relay of one agent's block: its block as its record named it at
 /// the ask, which keeps its id when it moves between windows, each call
 /// under the profile's environment to the block's own server and bounded
-/// at one second (222, C.5's Rex relay row; core.29).
+/// at one second (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 struct RexRelay<'a> {
     rex: &'a Rex,
     located: Located,
@@ -1613,7 +1614,7 @@ impl RexRelay<'_> {
 
     /// The read Rex's refusal or silence `call` comes to: gone where Rex
     /// holds no such block or no server runs at its socket, and unread in
-    /// Rex's words or naming the bound otherwise (96, 98, 222).
+    /// Rex's words or naming the bound otherwise.
     fn unread(&self, call: Call) -> RelayScreen {
         if call.block_gone(&self.located.block.id) || call.no_server() {
             return RelayScreen::Gone;
@@ -1633,7 +1634,7 @@ impl RexRelay<'_> {
 
     /// `text` by `send -- <piece>`, in pieces of at most [`PIECE`] bytes
     /// cut between characters, in order; the pieces before a refused one
-    /// standing typed (95, 222).
+    /// standing typed.
     fn text(&self, text: &str) -> Result<(), String> {
         for piece in pieces(text, PIECE) {
             self.input(&["send"], &["--", piece])?;
@@ -1650,7 +1651,7 @@ impl Relay for RexRelay<'_> {
     /// `capture --format vt --trim`, then `block call size`, and the
     /// capture's last `rows` lines as Rex wrote them, 24 where Rex gives
     /// none; gone where Rex holds no such block or no server runs at its
-    /// socket (136, 222, C.5's Rex relay row).
+    /// socket.
     fn screen(&mut self) -> RelayScreen {
         let captured = match self.printed(&["capture"], &["--format", "vt", "--trim"]) {
             Ok(captured) => captured,
@@ -1675,7 +1676,7 @@ impl Relay for RexRelay<'_> {
     /// nothing sent for it, ending the run before it, as [`rex_key`] says;
     /// the input then refused naming each key not typed.
     /// Nothing is cleared, no Enter of the profile's own is pressed and no
-    /// receipt is read (95, 107, 222, C.5's Rex relay row).
+    /// receipt is read.
     fn typed(&mut self, input: &Typed) -> Result<(), String> {
         let keys = match input {
             Typed::Text(text) => return self.text(text),
@@ -1728,11 +1729,11 @@ fn owned_records(status: &Value, child: u64) -> impl Iterator<Item = &Value> {
         .filter(move |record| record["owner"]["pid"].as_u64() == Some(child))
 }
 
-/// An agent's state from its block's `process` and `program_status`, as
-/// C.5's state row reads them: stopped where the program exited; else
-/// the newest record by `updated_at` whose owner is the block's child,
-/// `working` working, `idle` and `done` waiting, `blocked` asking, `error`
-/// waiting, and none unknown (96).
+/// An agent's state from its block's `process` and `program_status`:
+/// stopped where the program exited; else the newest record by
+/// `updated_at` whose owner is the block's child, `working` working,
+/// `idle` and `done` waiting, `blocked` asking, `error` waiting, and none
+/// unknown.
 pub fn read_state(process: &Value, status: &Value) -> AgentState {
     if !process["last_exit"].is_null() {
         return AgentState::Stopped;
@@ -1792,7 +1793,8 @@ fn view_blocks(view: &Value) -> Vec<(String, Option<String>)> {
 /// `args` as words a refusal may carry: a JSON argument cut short, and
 /// the text a `send` types, after its `--`, as `<typed>`, for every
 /// `send`, a prompt's pieces and a relay's alike, so no words of flume's
-/// repeat what was typed (221; core.57).
+/// repeat what was typed
+/// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 fn words(args: &[&str]) -> String {
     let typed = (args.first() == Some(&"send"))
         .then(|| args.iter().position(|arg| *arg == "--"))
@@ -1957,7 +1959,8 @@ impl Terminal for Rex {
     /// is, in the place, its start script running the run's program and
     /// arguments under the run's environment; no agent kind is checked and
     /// no Program Status awaited, and the record marks it a run, whose
-    /// state its block's process gives (223).
+    /// state its block's process gives
+    /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     fn run(
         &self,
         place: &PlaceRef,
@@ -2090,7 +2093,8 @@ impl Terminal for Rex {
     }
 
     /// Rex types into a running agent's block, so an agent is kept open
-    /// for an answer under it (53, 95, 198, C.5).
+    /// for an answer under it
+    /// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
     fn sends(&self) -> bool {
         true
     }
@@ -2105,7 +2109,8 @@ impl Terminal for Rex {
         };
         // Only a block that waits is typed into, its held input cleared
         // first; one at work is refused as one asking or unread is, with
-        // nothing typed (54, 214; core.11).
+        // nothing typed
+        // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
         match self.read_block(&located) {
             Err(reason) => return ToSession::Refused { reason },
             Ok(AgentState::Waiting) => {}
@@ -2184,7 +2189,7 @@ impl Terminal for Rex {
 
     /// The folder-trust question the open was given, answered from the
     /// block's screen as open answers it, where the screen shows it now
-    /// (34).
+    /// (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     fn answer_trust(&self, agent: &Identity) -> bool {
         let Some(record) = read_json(&self.agent_record(agent)) else {
             return false;
@@ -2241,7 +2246,8 @@ impl Terminal for Rex {
     /// The place's window closed on every server a record names, then the
     /// base's Rex session on each of those servers, or on every server
     /// where the place had no window, each once nothing live and nothing
-    /// flume did not open is in it (137, 138; core.18).
+    /// flume did not open is in it
+    /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     fn tidy(&self, place: &PlaceRef) -> TerminalTidy {
         let mut tidy = TerminalTidy::default();
         let opened = self.opened_blocks();
@@ -2299,7 +2305,7 @@ impl Terminal for Rex {
     /// and base `<repository> <base> · <count>` by `session.set_label`, on
     /// their recorded ids; a window or Rex session Rex answers not found,
     /// or whose server does not run, passed over; no block relabelled and
-    /// no record written (139, C.5; core.18).
+    /// no record written.
     fn show(&self, place: &PlaceRef, clues: &Clues) -> Shown {
         let windows = self.place_windows_of(place);
         let bases = self.base_records(place);
@@ -2368,7 +2374,7 @@ impl Terminal for Rex {
     /// server, else its newest; and each of the base's Rex sessions, on
     /// every server: each by its id and socket, `rex:<id>@<socket>`, from
     /// the records alone, a window a tidy kept for a block flume did not
-    /// open none of the place's (139).
+    /// open none of the place's.
     fn shown_at(&self, place: &PlaceRef, agent: Option<&Identity>) -> ShownAt {
         let block = agent.and_then(|agent| self.block(agent));
         let windows = self.place_windows_of(place);
@@ -2401,7 +2407,8 @@ impl Terminal for Rex {
     /// `session.list` still lists; refused naming the socket to add under
     /// the Rex app's Remote Hosts where the app is no client of the server,
     /// and in Rex's words where the app refuses. Nothing is recorded or
-    /// read back (187, C.5; core.29, core.48).
+    /// read back
+    /// (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
     fn attach(&self, session: Option<&str>, view: View) -> Attached {
         let part = session.unwrap_or(SESSION);
         match view {
@@ -2421,7 +2428,7 @@ impl Terminal for Rex {
     /// `server.status` at each part's socket, every part at once, each
     /// bounded at one second: a server that answers runs, none at its
     /// socket does not, and anything else, or a name the profile refuses,
-    /// is not read, in its words. Nothing is started (200, 201, C.5).
+    /// is not read, in its words. Nothing is started.
     fn runs(&self, sessions: &[Option<&str>]) -> Vec<SessionRuns> {
         std::thread::scope(|scope| {
             let asked: Vec<_> = sessions
@@ -2457,7 +2464,8 @@ impl Terminal for Rex {
     /// A relay of the agent's block, found from its record with no call,
     /// refused with `no agent runs under <agent>` where no record names a
     /// block; a block gone by the time of the ask reads gone at the
-    /// handle's first read (221, 222, C.5's Rex relay row).
+    /// handle's first read
+    /// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
     fn relay(&self, agent: &Identity) -> Result<Box<dyn Relay + '_>, String> {
         let Some(located) = self.located(agent) else {
             return Err(format!("no agent runs under {agent}"));
@@ -2469,7 +2477,7 @@ impl Terminal for Rex {
 impl Rex {
     /// Each of the place's windows recorded, one on each server, oldest
     /// first, but one a tidy kept for a block flume did not open, which is
-    /// no longer the place's (139; core.18).
+    /// no longer the place's.
     fn place_windows_of(&self, place: &PlaceRef) -> Vec<Record> {
         self.window_records(place)
             .into_iter()
@@ -2480,7 +2488,7 @@ impl Rex {
     /// A label set by the call `args` on the server at `socket`: whether
     /// it was set, false where Rex answers the window or Rex session not
     /// found or no server listens there; Rex's words or the bound where it
-    /// failed otherwise (139; core.29).
+    /// failed otherwise.
     fn labelled(&self, socket: &Path, args: &[&str]) -> Result<bool, String> {
         match self.ask(socket, args) {
             Call::Answered(_) => Ok(true),
@@ -2492,8 +2500,7 @@ impl Rex {
 
     /// The Rex app told to show the newest Rex session the profile made in
     /// the server of the session `name`, flume's own where none, as attach
-    /// for the app does; why not, naming the part and its socket (187,
-    /// C.5; design sections 2 to 4).
+    /// for the app does; why not, naming the part and its socket.
     fn show_in_app(&self, name: Option<&str>) -> Result<(), String> {
         let part = name.unwrap_or(SESSION);
         let socket = self.socket(name)?;
@@ -2558,7 +2565,7 @@ impl Rex {
 
     /// The place's window `record` names closed, unless a block flume did
     /// not open stands in it: what was closed, none where it was gone, or
-    /// what was kept and what holds it (137, 138).
+    /// what was kept and what holds it.
     fn tidy_window(
         &self,
         record: &Record,
@@ -2651,7 +2658,7 @@ impl Rex {
     /// The base's Rex session `record` names destroyed once it holds no
     /// window but those of live places the profile made and no block it
     /// did not open: what was closed, none where it stands for a live place
-    /// or is gone, or what was kept and what holds it (137, 138).
+    /// or is gone, or what was kept and what holds it.
     fn tidy_session(
         &self,
         record: &Record,
@@ -2769,8 +2776,7 @@ impl Rex {
 }
 
 /// The names among `names` of the `REX_*` variables Rex reads its caller's
-/// block and server from, which no call of the profile's passes on (7,
-/// core.29).
+/// block and server from, which no call of the profile's passes on.
 fn rex_variables(names: impl Iterator<Item = std::ffi::OsString>) -> Vec<std::ffi::OsString> {
     names
         .filter(|name| name.to_string_lossy().starts_with("REX_"))
@@ -2940,8 +2946,8 @@ mod tests {
 
     #[test]
     fn no_rex_variable_of_the_callers_is_passed_on() {
-        // 7, core.29: every `REX_*` of the calling command's environment,
-        // which names its own block and server, is left out of a call.
+        // Every `REX_*` of the calling command's environment, which names
+        // its own block and server, is left out of a call.
         let names = ["REX_BLOCK", "PATH", "REX_SERVER", "HOME", "REXY"]
             .map(std::ffi::OsString::from)
             .into_iter();
@@ -3005,10 +3011,9 @@ mod tests {
 
     #[test]
     fn relay_of_an_agent_no_record_names_is_refused_and_calls_nothing() {
-        // The terminal-profiles scenario "No record of the agent" (4,
-        // 222): no record, and a claim whose block is not yet recorded,
-        // each refused with send's words before any call of the stand-in
-        // rex, which logs each.
+        // No record of the agent: no record, and a claim whose block is not
+        // yet recorded, each refused with send's words before any call of
+        // the stand-in rex, which logs each.
         let (rex, scratch, ran) = over_records("norelay");
         let refused = |rex: &Rex| match rex.relay(&identity()) {
             Err(refused) => refused,
@@ -3071,8 +3076,8 @@ mod tests {
 
     #[test]
     fn relay_reads_the_blocks_last_rows_as_rex_writes_them() {
-        // The terminal-profiles scenarios "Reads over a stand-in rex" and
-        // "A screen that reads as JSON" (136, 222, C.5's Rex relay row).
+        // The relay reads over a stand-in rex, a screen that reads as JSON
+        // among it.
         let (rex, scratch, answers, socket) = over_relay("reads", relay_reads(3));
         let line = |n: u32| format!("\x1b[0m\x1b[38;5;1mline {n}\x1b[0m\r\n");
         let captured: String = (1..=5).map(line).collect();
@@ -3132,8 +3137,7 @@ mod tests {
 
     #[test]
     fn relay_types_by_send_in_pieces_and_keys_by_send_key() {
-        // The terminal-profiles scenarios "Types over a stand-in rex" and
-        // "A long text" (95, 222, C.5's Rex relay row).
+        // The relay types over a stand-in rex, a long text among it.
         let (rex, scratch, answers, socket) = over_relay("types", |_, _| printed(""));
         let mut relay = rex.relay(&identity()).expect("the block is recorded");
         assert_eq!(relay.typed(&Typed::Text("yes".into())), Ok(()));
@@ -3170,10 +3174,8 @@ mod tests {
 
     #[test]
     fn relay_types_a_character_send_key_refuses_as_text_and_refuses_it_led() {
-        // The terminal-profiles scenario "Keys and characters among keys
-        // over a stand-in rex" and "Capitals and keys Rex types otherwise
-        // over a stand-in rex" (222, C.5's Rex relay row at blueprints
-        // bf9e16f).
+        // Keys and characters among keys, and capitals and keys Rex types
+        // otherwise, over a stand-in rex.
         let (rex, scratch, answers, socket) = over_relay("chars", |_, _| printed(""));
         let mut relay = rex.relay(&identity()).expect("the block is recorded");
         let keys =
@@ -3323,8 +3325,8 @@ mod tests {
 
     #[test]
     fn a_relay_reads_a_gone_block_gone_and_another_refusal_unread() {
-        // The terminal-profiles scenarios "A block not found", "A server
-        // not running" and "Another refusal" (96, 98, 222).
+        // A block not found and a server not running each read gone, and
+        // another refusal reads unread.
         let (rex, scratch, answers, socket) =
             over_relay("gone", |_, marks| match marks.get("said") {
                 Some(said) => Ok(RexRan {
@@ -3362,9 +3364,8 @@ mod tests {
 
     #[test]
     fn a_relay_call_names_its_server_and_past_one_second_nothing_typed() {
-        // The terminal-profiles scenarios "Each call names the block's
-        // server", "A read that does not answer" and "A text that does not
-        // answer" (98, 221; core.29, core.57).
+        // Each call names the block's server, and a read and a text that do
+        // not answer each name the bound.
         // Past its bound Rex gives no answer, as Process words a call it
         // ended at its bound.
         let reads = relay_reads(24);
@@ -3425,10 +3426,10 @@ mod tests {
 
     #[test]
     fn a_session_name_the_socket_cannot_hold_is_refused() {
-        // 107, C.5: a session's socket and its state folder under the
-        // records' folder, flume's own named `flume`; a name that puts the
-        // socket past 104 bytes, or outside the folder, refused naming it,
-        // and an open in it refused with no server started.
+        // A session's socket and its state folder under the records'
+        // folder, flume's own named `flume`; a name that puts the socket
+        // past 104 bytes, or outside the folder, refused naming it, and an
+        // open in it refused with no server started.
         let (rex, scratch, ran) = over_records("names");
         let records = scratch.join("terminal/rex");
         assert_eq!(rex.socket(None), Ok(records.join("flume.sock")));
@@ -3473,8 +3474,8 @@ mod tests {
 
     #[test]
     fn a_resumes_rex_name_differs_from_its_starts() {
-        // 213, C.5; core.10: a resume's name carries its resume after its
-        // start's number, and the digest of its whole identity.
+        // A resume's name carries its resume after its start's number, and
+        // the digest of its whole identity.
         let resumed = Identity {
             resume: 2,
             ..identity()
@@ -3493,9 +3494,8 @@ mod tests {
 
     #[test]
     fn a_long_places_rex_name_is_128_characters_ending_in_its_digest() {
-        // C.5: lowercased, each character outside [a-z0-9_-] made `-`,
-        // cut to 119, then `-` and eight hex digits of the identity's
-        // SHA-256.
+        // Lowercased, each character outside [a-z0-9_-] made `-`, cut to
+        // 119, then `-` and eight hex digits of the identity's SHA-256.
         let who = Identity {
             place: format!("Change--A/Long.Name{}", "x".repeat(150)),
             ..identity()
@@ -3527,7 +3527,7 @@ mod tests {
 
     #[test]
     fn a_command_run_in_a_rex_block_names_its_block() {
-        // 7, C.5: `REX_BLOCK` on the server `REX_SERVER`, both set, as
+        // `REX_BLOCK` on the server `REX_SERVER`, both set, as
         // `rex:<block>@<socket>`, read back as that block; none where
         // either is missing or the server names no socket.
         let block = caller_of(
@@ -3562,9 +3562,9 @@ mod tests {
 
     #[test]
     fn a_herdr_sessions_name_is_none_of_rexs() {
-        // 7, 43, 190: a name in another terminal's form, or one no open
-        // gave an agent, is none of Rex's: not found and no state, with no
-        // call made, so the core asks the next terminal.
+        // A name in another terminal's form, or one no open gave an agent,
+        // is none of Rex's: not found and no state, with no call made, so
+        // the core asks the next terminal.
         let (rex, scratch, ran) = over_records("other");
         for name in [
             "herdr:w1-p2@/tmp/s",
@@ -3583,11 +3583,11 @@ mod tests {
 
     #[test]
     fn the_start_script_holds_every_variable_and_no_argument_does() {
-        // 29, 32, C.5; core.30: the block runs the script alone, which
-        // holds every variable; run, it removes itself and execs the
-        // program with Rex's terminal variables from its own environment,
-        // the login environment with the agent's over it, PATH led by its
-        // bin, and nothing else, each value and argument whole.
+        // The block runs the script alone, which holds every variable; run,
+        // it removes itself and execs the program with Rex's terminal
+        // variables from its own environment, the login environment with
+        // the agent's over it, PATH led by its bin, and nothing else, each
+        // value and argument whole.
         let (rex, scratch, _) = over_records("script");
         let tricky = "it's \"$HOME\" `x`\nnext \u{e9}\u{1f600} \\ $";
         let rex = rex.with_login(&[
@@ -3683,10 +3683,10 @@ mod tests {
 
     #[test]
     fn the_state_is_read_from_the_programs_newest_report() {
-        // 96, C.5: stopped where the program exited; otherwise the newest
-        // record by updated_at whose owner is the block's child, a record
-        // of another owner never; working, waiting for idle, done and
-        // error, asking for blocked, and unknown for none.
+        // Stopped where the program exited; otherwise the newest record by
+        // updated_at whose owner is the block's child, a record of another
+        // owner never; working, waiting for idle, done and error, asking
+        // for blocked, and unknown for none.
         let process = json!({"last_exit": null, "child": {"pid": 41, "path": "/bin/claude"}});
         let status = |records: Value| json!({ "records": records });
         let record = |state: &str, owner: u64, at: &str| json!({"state": state, "owner": {"pid": owner, "name": "claude"}, "updated_at": at});
@@ -3747,9 +3747,9 @@ mod tests {
 
     #[test]
     fn a_text_is_cut_between_characters_and_a_screen_is_its_last_rows() {
-        // 95, 136, C.5: pieces of at most 60,000 bytes, each whole
-        // characters, together the text in order; the screen the last
-        // lines of what capture gives, as many as the block has rows.
+        // Pieces of at most 60,000 bytes, each whole characters, together
+        // the text in order; the screen the last lines of what capture
+        // gives, as many as the block has rows.
         let text: String = "a\u{e9}\u{1f600}\n".repeat(15_000);
         assert!(text.len() > 100_000);
         let cut = pieces(&text, PIECE);
@@ -3771,9 +3771,9 @@ mod tests {
 
     #[test]
     fn a_kind_that_reports_nothing_to_rex_is_refused() {
-        // 32, C.5: a program the pinned Rex was not read to take Program
-        // Status from refused naming it and claude, before any call and
-        // with nothing claimed.
+        // A program the pinned Rex was not read to take Program Status from
+        // refused naming it and claude, before any call and with nothing
+        // claimed.
         let (rex, scratch, ran) = over_records("kind");
         let mut codex = command("codex");
         codex.program = "/opt/agents/codex".into();
@@ -3982,10 +3982,10 @@ mod tests {
 
     #[test]
     fn a_label_is_its_place_and_clues_cut_to_128_characters() {
-        // 139, C.5: the window `<kind>--<name> · <line>`, the place's
-        // folder's name alone where the line is empty; the base's Rex
-        // session `<repository> <base> · <count>`; each cut to 128
-        // characters between characters, keeping its head.
+        // The window `<kind>--<name> · <line>`, the place's folder's name
+        // alone where the line is empty; the base's Rex session
+        // `<repository> <base> · <count>`; each cut to 128 characters
+        // between characters, keeping its head.
         let place = place();
         assert_eq!(
             window_label(&place, &clues("code 1/2 · run 1 · tasks 2/5 · working", 1)),
@@ -4017,9 +4017,9 @@ mod tests {
 
     #[test]
     fn attach_for_a_window_is_refused_and_calls_nothing() {
-        // 187, C.5: Rex 0.1.0-preview.14 has no terminal client, and only
-        // its app shows a session; refused before any call, for a session
-        // named and for the terminal's own.
+        // Rex 0.1.0-preview.14 has no terminal client, and only its app
+        // shows a session; refused before any call, for a session named
+        // and for the terminal's own.
         let (rex, scratch, ran) = over_records("window");
         for (session, part) in [(Some("w"), "w"), (None, SESSION)] {
             let Attached::Refused { reason } = rex.attach(session, View::Terminal) else {
@@ -4039,9 +4039,9 @@ mod tests {
 
     #[test]
     fn show_and_shown_at_with_nothing_recorded_call_nothing() {
-        // 122, 139: no window of the place and no Rex session of its base
-        // recorded, show shows none, shown_at gives none of each, and
-        // setup gives nothing; none of them calls Rex.
+        // No window of the place and no Rex session of its base recorded:
+        // show shows none, shown_at gives none of each, and setup gives
+        // nothing; none of them calls Rex.
         let (rex, scratch, ran) = over_records("nothing");
         assert_eq!(
             rex.show(&place(), &clues("code · working", 1)),
@@ -4059,11 +4059,10 @@ mod tests {
 
     #[test]
     fn shown_at_names_the_window_the_block_and_the_bases_rex_sessions() {
-        // 139; design section 7: from the records alone, the place's
-        // window on the live agent's server, else its newest; the live
-        // agent's block; the base's Rex session on that window's server,
-        // else its newest; each of the base's Rex sessions; a window a
-        // tidy kept passed over.
+        // From the records alone, the place's window on the live agent's
+        // server, else its newest; the live agent's block; the base's Rex
+        // session on that window's server, else its newest; each of the
+        // base's Rex sessions; a window a tidy kept passed over.
         let (rex, scratch, ran) = over_records("shownat");
         let own = rex.socket(None).expect("flume's own socket");
         let w = rex.socket(Some("w")).expect("w's socket");
@@ -4115,10 +4114,10 @@ mod tests {
 
     #[test]
     fn attach_for_the_app_selects_the_newest_rex_session_flume_made() {
-        // 187, C.5; design sections 2 to 4: the app the last client of
-        // `info.kind` app whose connection is not lost, told to show the
-        // newest Rex session the records hold for the part's server that
-        // `session.list` still lists; nothing recorded.
+        // The app the last client of `info.kind` app whose connection is
+        // not lost, told to show the newest Rex session the records hold
+        // for the part's server that `session.list` still lists; nothing
+        // recorded.
         let (rex, scratch, answers, log) = over_stand_in("app");
         let w = rex.socket(Some("w")).expect("w's socket");
         let own = rex.socket(None).expect("flume's own socket");
@@ -4184,10 +4183,10 @@ mod tests {
 
     #[test]
     fn attach_for_the_app_is_refused_naming_why() {
-        // 187, C.5; design section 2: no app a client, every app lost, and
-        // no Rex session of flume's listed, each refused naming the part
-        // and its socket with no select; the app's refusal in Rex's words
-        // without its `Error: ` lead, naming the Rex session.
+        // No app a client, every app lost, and no Rex session of flume's
+        // listed, each refused naming the part and its socket with no
+        // select; the app's refusal in Rex's words without its `Error: `
+        // lead, naming the Rex session.
         let (rex, scratch, answers, log) = over_stand_in("refused");
         let w = rex.socket(Some("w")).expect("w's socket");
         let at = w.display().to_string();

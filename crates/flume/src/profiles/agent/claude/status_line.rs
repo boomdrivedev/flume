@@ -1,11 +1,13 @@
-//! `flume hook status-line` (design 5): the line of the place an agent
+//! `flume hook status-line`: the line of the place an agent
 //! flume started works in, which the plugin's module (`hooks/flume.ts`)
 //! pins under the prompt with `$.ui.status` at the session's events and
 //! on its clock. It is the core's line asked alone, its full form, the
-//! words the core's alone (core.14); it reads no input, writes nothing,
-//! settles nothing and starts no agent (57; core.16), and, like every
-//! hook, it always exits 0 and does nothing outside an agent flume
-//! started (C.4).
+//! words the core's alone
+//! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields);
+//! it reads no input, writes nothing, settles nothing and starts no agent
+//! (status-reads-each-fact-where-it-lives-and-changes-nothing), and, like
+//! every hook, it always exits 0 and does nothing outside an agent flume
+//! started.
 
 use flume_core::Engine;
 use flume_seams::{Identity, PlaceId};
@@ -17,7 +19,7 @@ pub const EVENT: &str = "status-line";
 /// The full line of the place `place` names, asked alone for the session
 /// `agent` names; nothing where either is unset, `agent` is not an
 /// identity flume gives, the core cannot be built, or no place it names
-/// stands on the host (56, 57, 60).
+/// stands on the host.
 pub fn line(
     place: Option<&str>,
     agent: Option<&str>,
@@ -37,7 +39,8 @@ pub fn line(
 /// The identity `word` gives as flume spells one,
 /// `flume:<repository>:<place>:<stage>:<start>` for a start and
 /// `flume:<repository>:<place>:<stage>:<start>.<resume>` for a resume of
-/// it, read back only where it spells the same again (33, 213).
+/// it, read back only where it spells the same again
+/// (each-agent-carries-an-identity-that-no-other-live-agent-carries).
 fn identity(word: &str) -> Option<Identity> {
     let (repository, rest) = word.strip_prefix("flume:")?.split_once(':')?;
     let (rest, start) = rest.rsplit_once(':')?;
@@ -74,7 +77,7 @@ mod tests {
             Some(identity.clone())
         );
         // A resume's identity, its start's number with its resume's after
-        // it, reads back whole (213).
+        // it, reads back whole.
         let resumed = Identity {
             resume: 3,
             ..identity

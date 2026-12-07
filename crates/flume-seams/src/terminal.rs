@@ -1,12 +1,11 @@
-//! The terminal seam's answers (94 to 98, 122, 132, 136 to 139, 187, 201,
-//! 7, C.5), what its configuration lacks for flume's plugin (122), and an
-//! agent's state.
+//! The terminal seam's answers, what its configuration lacks for flume's
+//! plugin, and an agent's state.
 
 use crate::Seconds;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// What an agent is doing (vocabulary: agent state).
+/// What an agent is doing, as its terminal reads it: its agent state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentState {
@@ -20,11 +19,10 @@ pub enum AgentState {
 /// open: an agent running in the place under its identity; a start held
 /// at a question its program asks before it starts, or a program that
 /// did not come up within the terminal's bound, each with what the
-/// terminal shows; or a refusal (94, 35). `carried` says the command it
-/// ran carried the prompt, as a terminal that cannot send runs it (38);
-/// `printed` is the command a person runs in the place, where the
-/// terminal prints it rather than runs it, which status gives with the
-/// agent (C.5).
+/// terminal shows; or a refusal. `carried` says the command it ran
+/// carried the prompt, as a terminal that cannot send runs it. `printed`
+/// is the command a person runs in the place, when the terminal prints
+/// it rather than runs it, which status gives with the agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Opened {
@@ -35,11 +33,11 @@ pub enum Opened {
     },
     /// Held at a question the program asks before it starts, which
     /// flume does not answer: the start waits on a person while the
-    /// terminal reads it asking (34, 35).
+    /// terminal reads it asking.
     Held {
         screen: String,
     },
-    /// The program did not come up within the terminal's bound (35).
+    /// The program did not come up within the terminal's bound.
     NotComeUp {
         screen: String,
     },
@@ -50,26 +48,27 @@ pub enum Opened {
 
 /// Where the terminal opens an agent: a split beside the pane the
 /// settings name; in the terminal's part of the name given, a session
-/// under a terminal that keeps sessions; or in the terminal's own (107,
-/// 143). It names no terminal (core.1).
+/// under a terminal that keeps sessions; or in the terminal's own
+/// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
+/// It names no terminal (code-outside-a-profile-names-no-tool).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "in", rename_all = "snake_case")]
 pub enum OpenIn {
-    /// A split beside the pane the settings name (107).
+    /// A split beside the pane the settings name.
     Beside { pane: String },
-    /// The terminal's part of this name (107, 143).
+    /// The terminal's part of this name.
     Session { name: String },
-    /// The terminal's own (107).
+    /// The terminal's own.
     Own,
 }
 
 /// Where the session an agent opens in came from: the launch's
 /// settings, its stream's word for its kind's stage, its stream's word
 /// for its kind, its stream's `session`, its stream's name, or, for the
-/// host's default stream naming none, the terminal's own (32, 107, 143,
-/// 199). For a role's address a standing agent holds, the session it is
-/// found in comes from the entry's own `session`, `role`, or else from
-/// its stream as a start's does (132, C.7).
+/// host's default stream naming none, the terminal's own. For a role's
+/// address a standing agent holds, the session it is found in comes from
+/// the entry's own `session`, `role`, or else from its stream as a
+/// start's does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SessionFrom {
@@ -83,7 +82,7 @@ pub enum SessionFrom {
 }
 
 /// The session an agent opens in, by its name, none for the terminal's
-/// own, and where it came from (56, 107, 143).
+/// own, and where it came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionHeld {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,8 +90,7 @@ pub struct SessionHeld {
     pub from: SessionFrom,
 }
 
-/// send: the text delivered as input, or a refusal; never left typed
-/// (95).
+/// send: the text delivered as input, or a refusal; never left typed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sent {
@@ -101,8 +99,8 @@ pub enum Sent {
 }
 
 /// send to a recipient's session by its name: the text delivered as
-/// input, no session found by that name, or a refusal; never left typed
-/// (43, 95).
+/// input, no session found by that name, or a refusal; never left
+/// typed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToSession {
@@ -111,7 +109,7 @@ pub enum ToSession {
     Refused { reason: String },
 }
 
-/// close: the agent's end, or a refusal because it did not end (97).
+/// close: the agent's end, or a refusal because it did not end.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Closed {
@@ -120,8 +118,8 @@ pub enum Closed {
 }
 
 /// A watch as status gives it: a caller settling every place on a bound
-/// it states, or none (61, 208). No terminal keeps one or settles: a
-/// terminal's answer in status gives its watch none (122).
+/// it states, or none. No terminal keeps one or settles, so a terminal's
+/// answer in status gives its watch none (no-terminal-settles-a-place).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Watch {
@@ -131,15 +129,16 @@ pub enum Watch {
 
 /// tidy: what the terminal made to hold a gone place's agents, and the
 /// places of its repository on its base, closed; and each thing kept,
-/// named with what the terminal did not make that holds it (137, 138).
+/// named with what the terminal did not make that holds it
+/// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalTidy {
     pub closed: Vec<String>,
     pub kept: Vec<String>,
 }
 
-/// The count of the places of a repository on one base, by what they do
-/// (139): running, asking, waiting on their caller, and stalled.
+/// The count of the places of a repository on one base, by what they
+/// do: running, asking, waiting on their caller, and stalled.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BaseCount {
     pub running: u32,
@@ -162,7 +161,7 @@ impl std::fmt::Display for BaseCount {
 /// stage's state as a word, the agent the stage runs if one is live, the
 /// count of the places on its base, and the short form of the place's
 /// line, `code 1/2 · run 1 · tasks 2/5 · working`, which a terminal shows
-/// beside the agent; none in clues written before (139).
+/// beside the agent; none in clues written before.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clues {
     pub stage: String,
@@ -175,7 +174,7 @@ pub struct Clues {
 }
 
 /// show: the clues shown, the terminal showing none, or a failure, which
-/// fails nothing (139).
+/// fails nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shown {
@@ -187,11 +186,11 @@ pub enum Shown {
 /// Where the terminal shows a place's clues, each named in the
 /// terminal's own words: what holds the place's agents, the pane of its
 /// live agent, and what holds the places of its repository on its base;
-/// none where it holds none; and each thing that holds the places of its
+/// none when it holds none; and each thing that holds the places of its
 /// repository on its base, one for each of the terminal's sessions that
-/// has one, none where it holds none and in an answer written before.
-/// Status gives them; the settle alone shows the clues, and a plugin of
-/// the terminal's copies none (107, 139, C.5).
+/// has one, none when it holds none and in an answer written before.
+/// Status gives them. The settle alone shows the clues, and a plugin of
+/// the terminal's copies none.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShownAt {
     #[serde(default)]
@@ -207,7 +206,7 @@ pub struct ShownAt {
 /// The command a person runs to see a part of the terminal: its program
 /// by its full path, its arguments, and the variables it needs of its
 /// environment with their values, which the window passes on and no
-/// answer gives (187; core.30).
+/// answer gives.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewCommand {
     pub program: String,
@@ -217,9 +216,9 @@ pub struct ViewCommand {
 }
 
 /// attach: for a window, the command that shows the part, the part
-/// started first where it did not run; for the terminal's own app, the
-/// app told to show it; or a refusal where the terminal holds no part a
-/// person can be shown or offers no such view (187).
+/// started first when it did not run; for the terminal's own app, the
+/// app told to show it; or a refusal when the terminal holds no part a
+/// person can be shown or offers no such view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Attached {
@@ -230,7 +229,7 @@ pub enum Attached {
 
 /// runs, for each part asked: whether it runs now, with the name the
 /// terminal knows it by; or that the terminal holds no part, or could
-/// not read it, in its words (201).
+/// not read it, in its words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionRuns {
@@ -242,7 +241,7 @@ pub enum SessionRuns {
 
 /// An agent a part of the terminal holds that carries a name: that name,
 /// the session name `send_to` and `session_state` reach it by, and its
-/// state as the terminal reads it (95, 96, 132, C.5).
+/// state as the terminal reads it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedAgent {
     pub name: String,
@@ -254,7 +253,7 @@ pub struct NamedAgent {
 /// for a part that does not run; or why the part could not be read, in
 /// the terminal's words, a terminal that holds no agent a name finds
 /// among them. The terminal decides nothing of names: two of one name
-/// are both given, and the core counts them (132, C.5).
+/// are both given, and the core counts them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentsIn {
@@ -263,22 +262,23 @@ pub enum AgentsIn {
 }
 
 /// What the seam's default `agents_in` answers: the terminal holds no
-/// agent a name finds (132, C.5).
+/// agent a name finds.
 pub const NO_NAMED_AGENTS: &str = "the terminal holds no agent a name finds";
 
-/// What the seam's default `relay` answers: the terminal offers no relay
-/// (222).
+/// What the seam's default `relay` answers: the terminal offers no
+/// relay.
 pub const NO_RELAY: &str = "the terminal offers no relay";
 
-/// What the seam's default `run` answers: the terminal runs no command
-/// (223).
+/// What the seam's default `run` answers: the terminal runs no
+/// command.
 pub const NO_RUN: &str = "the terminal runs no command";
 
-/// A key flume names, as a person's input gives it to a relay (222): a
-/// key by flume's own name, never a terminal's, so no caller names a
+/// A key flume names, as a person's input gives it to a relay: a key by
+/// flume's own name, never a terminal's, so no caller names a
 /// multiplexer's keys and a profile maps it to its terminal's own
-/// (core.1). It is read from and written as its name: any of `ctrl+`,
-/// `alt+` and `shift+`, in that order, before the key's own name.
+/// (code-outside-a-profile-names-no-tool). It is read from and written as
+/// its name: any of `ctrl+`, `alt+` and `shift+`, in that order, before
+/// the key's own name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Key {
@@ -288,9 +288,9 @@ pub struct Key {
     pub name: KeyName,
 }
 
-/// A key's own name, without its leading `ctrl+`, `alt+` and `shift+`
-/// (222): one flume names, a function key by its number, or one
-/// printable character.
+/// A key's own name, without its leading `ctrl+`, `alt+` and `shift+`:
+/// one flume names, a function key by its number, or one printable
+/// character.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum KeyName {
     Enter,
@@ -314,7 +314,7 @@ pub enum KeyName {
     Char(char),
 }
 
-/// flume's key names, as a refusal of any other gives them (222).
+/// flume's key names, as a refusal of any other gives them.
 pub const KEY_NAMES: &str = "enter, tab, esc, backspace, delete, insert, home, end, pageup, pagedown, up, down, left, right, space, f1 to f12, or any one printable character, each led by any of ctrl+, alt+ and shift+ in that order";
 
 impl KeyName {
@@ -337,7 +337,7 @@ impl KeyName {
     ];
 
     /// Every key name flume gives, bare: the named keys, then `f1` to
-    /// `f12`; a printable character is any one (222).
+    /// `f12`; a printable character is any one.
     pub fn named() -> Vec<KeyName> {
         let mut named: Vec<KeyName> = Self::NAMED.iter().map(|(name, _)| *name).collect();
         named.extend((1..=12).map(KeyName::F));
@@ -416,7 +416,7 @@ impl std::str::FromStr for Key {
     type Err = String;
 
     /// Reads a key from flume's name for it, `escape` read as `esc`, and
-    /// refuses any other name, naming it and flume's names (222).
+    /// refuses any other name, naming it and flume's names.
     fn from_str(given: &str) -> Result<Key, String> {
         let mut rest = given;
         let mut lead = |word: &str| match rest.strip_prefix(word) {
@@ -455,7 +455,7 @@ impl From<Key> for String {
 }
 
 /// A person's input to a relay, as the person typed it: text, or keys by
-/// flume's names typed in order (222). It is written `{"text": …}` or
+/// flume's names typed in order. It is written `{"text": …}` or
 /// `{"keys": [ … ]}`, the lines a relay's caller writes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -466,8 +466,7 @@ pub enum Typed {
 
 /// A relay's read: what the terminal shows of the agent now, as a
 /// person's view of it would show it; that the terminal holds the agent
-/// no more; or the terminal's words where it did not answer (96, 136,
-/// 222).
+/// no more; or the terminal's words when it did not answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RelayScreen {
@@ -476,43 +475,44 @@ pub enum RelayScreen {
     Unread { reason: String },
 }
 
-/// A terminal's relay of one agent, the handle `Terminal::relay` gives
-/// (222). It holds what the profile found at the ask, so each read is one
-/// call. It makes and keeps nothing in the terminal, and dropping it ends
+/// A terminal's relay of one agent, the handle `Terminal::relay` gives.
+/// It holds what the profile found at the ask, so each read is one call.
+/// It makes and keeps nothing in the terminal, and dropping it ends
 /// nothing there: the relay closes nothing it did not open, which is
-/// nothing (221, 222).
+/// nothing (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 pub trait Relay: Send {
     /// The bound the profile states within which a change of what the
-    /// terminal shows is given again: the least time between two reads
-    /// (222).
+    /// terminal shows is given again: the least time between two
+    /// reads.
     fn every(&self) -> std::time::Duration;
 
     /// What the terminal shows of the agent now, as a person's view of it
-    /// would; gone where the terminal holds the agent no more; or the
-    /// terminal's words where it did not answer (96, 136, 222).
+    /// would; gone when the terminal holds the agent no more; or the
+    /// terminal's words when it did not answer.
     fn screen(&mut self) -> RelayScreen;
 
     /// The person's input given to the agent as the person typed it:
     /// nothing typed cleared first and no receipt read, which no send of
-    /// flume's is (95); or the terminal's refusal in its words. A key the
+    /// flume's is; or the terminal's refusal in its words. A key the
     /// terminal cannot type is refused, named, with nothing typed for it,
-    /// and the keys after it are still typed (107, 222).
+    /// and the keys after it are still typed.
     fn typed(&mut self, input: &Typed) -> Result<(), String>;
 }
 
-/// The terminal seam (B.5), kept once for the host. The guarantee: open
-/// never runs a second agent under an identity already live, and close
-/// never reports an end that did not happen (98). It offers no operation
-/// that settles, keeps watch over the host or answers a bound: whether
-/// flume runs attended is read from the host's watch alone (119, 122,
-/// 208).
+/// The terminal seam, kept once for the host. Open never runs a second
+/// agent under an identity already live, and close never reports an end
+/// that did not happen
+/// (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+/// It offers no operation that settles, keeps watch over the host or
+/// answers a bound: whether flume runs attended is read from the host's
+/// watch alone (no-terminal-settles-a-place).
 pub trait Terminal: Send + Sync {
     /// An agent running `command` in the place under `identity`, where
     /// `at` says, and carrying the session name `session`, a role run's
-    /// address, where one is given, so a send or a state read by that name
-    /// reaches it; refused where a live agent carries that name already.
+    /// address, when one is given, so a send or a state read by that name
+    /// reaches it; refused when a live agent carries that name already.
     /// What the terminal keeps of the start it keeps in the place's own
-    /// `folder` (94, 98, 107, 128, 132).
+    /// `folder`.
     fn open(
         &self,
         place: &crate::PlaceRef,
@@ -526,12 +526,12 @@ pub trait Terminal: Send + Sync {
     /// A command stage's run: `command`'s program run in the place under
     /// `identity`, where `at` says, as a program of a pane or a block and
     /// never as an agent of the terminal, no agent kind checked; refused
-    /// where a live run or agent carries that identity already. `state`,
+    /// when a live run or agent carries that identity already. `state`,
     /// `screen`, `close` and `tidy` reach a run by its identity as they
     /// reach an agent, and a run reads stopped once its program no longer
     /// runs. What the terminal keeps of the run it keeps in the place's
-    /// own `folder` (98, 223;
-    /// a-command-stage-runs-one-declared-command-in-place-of-an-agent).
+    /// own `folder`
+    /// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     /// The default refuses with `NO_RUN`, so a profile runs a command only
     /// by building it.
     fn run(
@@ -549,38 +549,37 @@ pub trait Terminal: Send + Sync {
     }
 
     /// `text` delivered as input the agent receives, any text it holds
-    /// typed cleared first, so no answer leaves text typed (95).
+    /// typed cleared first, so no answer leaves text typed.
     fn send(&self, agent: &crate::Identity, text: &str) -> Sent;
 
     /// Whether the terminal delivers text to a running agent at all, as a
-    /// tell's send does: where it does not, every send is refused with
-    /// nothing typed, and no agent is kept open for an answer (53, 95,
-    /// 198, C.5).
+    /// tell's send does. When it does not, every send is refused with
+    /// nothing typed, and no agent is kept open for an answer.
     fn sends(&self) -> bool;
 
     /// The agent's state: stopped only when its program no longer runs,
-    /// unknown for anything the terminal cannot classify; asking where
+    /// unknown for anything the terminal cannot classify; asking when
     /// it reads the program waiting on a person, which, before the agent
-    /// takes its prompt, is a dialog its program shows (35, 96).
+    /// takes its prompt, is a dialog its program shows.
     fn state(&self, agent: &crate::Identity) -> AgentState;
 
     /// `text` delivered as input to the recipient's session named
     /// `session`, as the terminal names sessions or as an agent's open
-    /// named it, any text it holds typed cleared first; not found where
-    /// the terminal holds no such session, never guessed (43, 95, 98).
+    /// named it, any text it holds typed cleared first; not found when
+    /// the terminal holds no such session, never guessed.
     fn send_to(&self, session: &str, text: &str) -> ToSession;
 
     /// The state of the recipient's session named `session`, read as an
-    /// agent's is; none where the terminal holds no such session (43, 96).
+    /// agent's is; none when the terminal holds no such session.
     fn session_state(&self, session: &str) -> Option<AgentState>;
 
-    /// The agents the part `session` holds, the terminal's own where
+    /// The agents the part `session` holds, the terminal's own when
     /// none, each that carries a name, by that name, with the session
     /// name `send_to` and `session_state` reach it by and its state as
     /// the terminal reads it; or why the part could not be read. A part
-    /// that does not run holds none, and nothing is started; nothing is
-    /// kept of what was read (132, C.5; core.13, core.15). The default
-    /// answers not read: the terminal holds no agent a name finds.
+    /// that does not run holds none, and nothing is started. Nothing is
+    /// kept of what was read. The default answers not read: the terminal
+    /// holds no agent a name finds.
     fn agents_in(&self, _session: Option<&str>) -> AgentsIn {
         AgentsIn::Unread {
             reason: NO_NAMED_AGENTS.into(),
@@ -588,73 +587,75 @@ pub trait Terminal: Send + Sync {
     }
 
     /// What the terminal shows of the agent, for status and a prompt
-    /// never begun; none where it shows nothing (136, 35, 43).
+    /// never begun; none when it shows nothing.
     fn screen(&self, agent: &crate::Identity) -> Option<String>;
 
     /// For a start whose agent has not said it started: the folder-trust
-    /// question its open was given, answered as open answers it where the
+    /// question its open was given, answered as open answers it when the
     /// terminal shows it now, since the program may ask it after open has
     /// returned; whether it was answered. A terminal that reads no screen
-    /// answers nothing (34, 35).
+    /// answers nothing.
     fn answer_trust(&self, _agent: &crate::Identity) -> bool {
         false
     }
 
-    /// The agent's end (97).
+    /// The agent's end.
     fn close(&self, agent: &crate::Identity) -> Closed;
 
     /// What the terminal made to hold the agents of `place`, now gone,
     /// closed, and what it made for the places of its repository on its
     /// base once it holds nothing of a live place; never anything it did
-    /// not make (137, 138).
+    /// not make
+    /// (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     fn tidy(&self, place: &crate::PlaceRef) -> TerminalTidy;
 
     /// Each thing the terminal made and keeps for what it did not make,
-    /// named with what holds it, for status (56, 137, 138).
+    /// named with what holds it, for status.
     fn kept(&self) -> Vec<String>;
 
     /// Clues beside the place's agents, display only: nothing flume
-    /// decides reads them back (139).
+    /// decides reads them back.
     fn show(&self, place: &crate::PlaceRef, clues: &Clues) -> Shown;
 
     /// Where the terminal shows the place's clues, the agent's by
-    /// `agent` where one is live, as it last recorded them, asking
-    /// nothing of the terminal's program; none of each where it shows
-    /// none (139).
+    /// `agent` when one is live, as it last recorded them, asking
+    /// nothing of the terminal's program; none of each when it shows
+    /// none.
     fn shown_at(&self, place: &crate::PlaceRef, agent: Option<&crate::Identity>) -> ShownAt;
 
     /// What the terminal's own configuration lacks for flume's plugin
     /// there, each in words a person acts on, which status gives when
-    /// asked and flume says to no person by itself; none where it lacks
+    /// asked and flume says to no person by itself
+    /// (flume-tells-no-person-anything-by-itself). None when it lacks
     /// nothing, and none by default, for a terminal with no plugin of
-    /// flume's (72, 122).
+    /// flume's.
     fn setup(&self) -> Vec<String> {
         vec![]
     }
 
     /// The session the calling command runs in, as the terminal names
-    /// it, a launch's default recipient; none where it names none (7).
+    /// it, a launch's default recipient; none when it names none.
     fn session(&self) -> Option<String>;
 
-    /// The part named `session`, the terminal's own where none, shown to
+    /// The part named `session`, the terminal's own when none, shown to
     /// a person in `view`: a terminal view answers a command or a
-    /// refusal, and the app's view shown or a refusal (187).
+    /// refusal, and the app's view shown or a refusal.
     fn attach(&self, session: Option<&str>, view: crate::View) -> Attached;
 
     /// Whether each part of `sessions`, each named or the terminal's own
-    /// where none, runs now, read together in one reading of the
+    /// when none, runs now, read together in one reading of the
     /// terminal, one answer for each in the order asked, starting
-    /// nothing, within a bound the profile states (98, 200, 201).
+    /// nothing, within a bound the profile states.
     fn runs(&self, sessions: &[Option<&str>]) -> Vec<SessionRuns>;
 
     /// A relay of `agent`: a handle that reads what the terminal shows of
     /// it, as a person's view would, within the bound the handle states,
     /// and types a person's input into it with nothing cleared first and
-    /// no wait for receipt; or a refusal in the terminal's words where it
-    /// holds no such agent or offers no relay (221, 222). The default
-    /// refuses with `NO_RELAY`, so a profile offers a relay only by
-    /// building one. The handle makes nothing in the terminal, and
-    /// dropping it ends nothing there (221).
+    /// no wait for receipt; or a refusal in the terminal's words when it
+    /// holds no such agent or offers no relay. The default refuses with
+    /// `NO_RELAY`, so a profile offers a relay only by building one. The
+    /// handle makes nothing in the terminal, and dropping it ends nothing
+    /// there (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
     fn relay(&self, _agent: &crate::Identity) -> Result<Box<dyn Relay + '_>, String> {
         Err(NO_RELAY.into())
     }
@@ -664,7 +665,9 @@ pub trait Terminal: Send + Sync {
 mod tests {
     use super::*;
 
-    /// The seam-contracts scenario "Key names" (222).
+    /// Each key flume names is read from and written as its name, by serde
+    /// as by `FromStr`, and any other name is refused, naming flume's
+    /// names.
     #[test]
     fn key_names_are_read_and_written_as_flume_names_them() {
         for (given, written) in [
@@ -798,8 +801,8 @@ mod tests {
         }
     }
 
-    /// The seam-contracts scenario "A terminal that builds no relay"
-    /// (222).
+    /// A terminal that builds no relay refuses one in `NO_RELAY`'s
+    /// words.
     #[test]
     fn a_terminal_that_builds_no_relay_refuses_it() {
         let agent = crate::Identity {
@@ -816,8 +819,8 @@ mod tests {
         assert_eq!(NO_RELAY, "the terminal offers no relay");
     }
 
-    /// The seam-contracts scenario "A terminal that keeps the seam's
-    /// default" (223).
+    /// A terminal that keeps the seam's default `run` refuses a command
+    /// stage's run in `NO_RUN`'s words, and opens nothing.
     #[test]
     fn a_terminal_that_keeps_the_seams_default_runs_no_command() {
         let terminal = NoRelay::default();

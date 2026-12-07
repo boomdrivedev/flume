@@ -1,16 +1,16 @@
-//! A start checked against its settings (161; core.10, core.30): each
-//! start records what its agent is to run under, its program, its mode as
-//! its profile passes it, its account and each variable's digest keyed by
-//! its secret, never a value, leaving
-//! out what a terminal sets for itself and what the agent program keeps
-//! from the processes it starts; an agent whose word shows it began
+//! A start checked against its settings
+//! (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word):
+//! each start records what its agent is to run under, its program, its
+//! mode as its profile passes it, its account and each variable's digest
+//! keyed by its secret, never a value, leaving out what a terminal sets
+//! for itself and what the agent program keeps from the processes it
+//! starts; an agent whose word shows it began
 //! otherwise is not taken as its stage's, is sent no prompt, and once
 //! quiet is ended and its stage started afresh under its settings,
 //! counted toward no bound; a fresh start that begins so again, or one
 //! that never goes quiet, is never begun, its end naming the same; status
 //! names each variable alone, and a mode that differed by the mode asked
-//! and the mode begun; a profile that reads no mode back compares none
-//! (31, 35, 37, 43, 56, 112, 135, 161, 162, 169).
+//! and the mode begun; a profile that reads no mode back compares none.
 
 use super::account_pools::{begun_fix, fill_first_at_homes, home, pool, stops_at_limit};
 use super::agent_modes::{in_mode, passed, the_fakes_map};
@@ -566,7 +566,7 @@ fn never_quiet_until_the_limit(_: &()) -> Outcome {
 /// The launch's own delivery is the settle that first reads the agent
 /// begun without its settings: it records so, reads the agent not quiet,
 /// its own work going on, and then stopped. The end it reads is read
-/// with that record, as one read in a later settle is (161).
+/// with that record, as one read in a later settle is.
 fn stopped_before_it_reads_quiet(_: &()) -> Outcome {
     let world = World::new();
     work_pool(&world, &ENV);
@@ -983,7 +983,7 @@ fn a_scripted_start_in_another_mode(_: &()) -> Outcome {
 /// The fix `one`'s code begun under work-1, its agent stopped at its
 /// usage limit and its stage started on work-2, which the fake agent
 /// carries the conversation to with the session `s-1`; its carried
-/// agent's word names `session` (161, 179).
+/// agent's word names `session`.
 fn carried_in(world: &World, session: &str) -> Result<PlaceId, String> {
     fill_first_at_homes(world);
     world.agent.carry_to(

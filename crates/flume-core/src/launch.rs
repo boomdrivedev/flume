@@ -1,40 +1,46 @@
-//! A launch (1 to 12, 19 to 23, 154 to 160): the kind its text names,
-//! read by the kinds seam, resolved over the three declarations or from
-//! the source it names, flume's own, the repository's, the launch's or one
-//! the host declares, and checked against the locks where it is flume's
-//! own or a host's source's, with where it came from kept on the place;
-//! the binding read, the base's revision where the merge queue says it
-//! lives, else at origin after a fetch, and where it was read kept for
-//! status (9, 56, C.1), every refusal made before anything is made, then
-//! one place made, readied, and its first stage started, held or left
-//! waiting on readiness. The repository's settings for the kind
-//! are read with its kinds and kept, and every stage's agent is resolved
-//! with the host's configuration as it stands, so a program no agent
-//! profile runs refuses the launch (4, 32). Its recipients are the launch's, or the
-//! one the caller's environment names, or the address the standing agent
-//! that launched it holds, or the session the terminal says launched it,
-//! or the answerer behind its stream, with where they came
-//! from kept, and a launch that finds none, runs in the pane of an agent
-//! standing for several addresses, or names an address that wakes
-//! nothing where no answerer stands behind its stream, is refused (7, 8,
-//! 132, 193); a role's run has none, its agents' session named by its
-//! address (132). The newest submission the merge queue
-//! holds of the branch at the launch is an earlier place's of the same
-//! name, kept so it is never read as this place's (3, 99). A refusal
-//! after the place's held state
-//! is created undoes what was made, so nothing is left (2, 76). The
-//! place's stream is chosen once, the launch's, else the one the host's
-//! configuration names for its repository and kind, its repository or
-//! its kind, else `default`, and one the host does not declare, or whose
-//! multiplexer names a terminal profile flume does not carry, refuses
-//! the launch (4, 8, 143, 190); its intent is the launch's name, else its
-//! repository and base (147). A base place, whose kind lands and has
-//! no stages, is launched as any place until its held state is written,
-//! and then has its branch opened by the merge queue and nothing else
-//! made: no worktree, no readiness and no start (202, 205); and a launch
-//! on the branch of a place that stands is refused unless that place is
-//! a base place whose submission is not open and whose work is not over
-//! (10, 204).
+//! A launch. The kinds seam reads the kind that the launch's text names.
+//! flume resolves the name over the three declarations, or from the source
+//! that the name gives: flume's own, the repository's, the launch's, or one
+//! that the host declares. A kind of flume's own or of a host's source is
+//! checked against the locks. The place keeps where its kind came from
+//! (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity). The launch
+//! reads the binding, and the base's revision where the merge queue says
+//! the base lives, else at origin after a fetch, and keeps where it read
+//! the base for status
+//! (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
+//! It makes every refusal before it makes anything. Then it makes one
+//! place, readies it, and starts its first stage, holds it, or leaves it
+//! waiting on readiness. The repository's settings for the kind are read
+//! with its kinds and kept. Every stage's agent is resolved with the host's
+//! configuration as it stands, so a program that no agent profile runs
+//! refuses the launch (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
+//! The place's recipients are the launch's, else the one that the caller's
+//! environment names, else the address that the standing agent that
+//! launched it holds, else the session that the terminal says launched it,
+//! else the answerer behind its stream. The place keeps where they came
+//! from. The launch is refused when it finds none, when it runs in the pane
+//! of an agent that stands for several addresses, or when it names an
+//! address that wakes nothing and no answerer stands behind its stream. A
+//! role's run has no recipients, and its address names its agents' session
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+//! The newest submission that the merge queue holds of the branch at the
+//! launch is an earlier place's of the same name. The place keeps it, so
+//! that submission is never read as this place's. When the launch is
+//! refused after the place's held state is created, it undoes what it
+//! made, so nothing is left (a-launch-makes-one-place-whole-or-leaves-nothing).
+//! The place's stream is chosen once: the launch's, else the one that the
+//! host's configuration names for its repository and kind, its repository
+//! or its kind, else `default`. A stream that the host does not declare, or
+//! whose multiplexer names a terminal profile that flume does not carry,
+//! refuses the launch (each-place-runs-in-one-stream-that-the-host-declares).
+//! The place's intent is the launch's name, else its repository and base.
+//! A base place, whose kind lands and has no stages, is launched as any
+//! place until its held state is written. Then the merge queue opens its
+//! branch, and nothing else is made: no worktree, no readiness and no start
+//! (a-base-places-branch-is-the-merge-queues-to-make-and-close). A launch on
+//! the branch of a live place is refused, unless that place is a base place
+//! whose submission is not open and whose work is not over
+//! (no-place-checks-out-its-base-and-no-two-live-places-share-a-branch).
 
 use crate::own::Table;
 use crate::reading::reads_change;
@@ -45,7 +51,8 @@ use flume_seams::*;
 use std::collections::BTreeMap;
 
 impl Engine {
-    /// Launches one place, or refuses naming why (2).
+    /// Launches one place, or refuses naming why
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
     pub fn launch(&self, launch: &Launch) -> Answer {
         self.settle_attended();
         match self.make_place(launch, None, None, None) {
@@ -56,29 +63,33 @@ impl Engine {
         }
     }
 
-    /// The kind a launch names, as the kinds seam reads its text (154;
-    /// core.4), with the settings the repository gives a kind of its name
-    /// it does not declare, which join whichever source the name resolves
-    /// to (32, 158, C.2), those it gives every kind (195), and where it
-    /// came from (19, 21). A source named
-    /// is the only one searched: `flume` flume's own, `repo` the
-    /// repository's declaration at the base's revision, `launch` the
-    /// launch's declaration, and any other a source the host declares,
-    /// whose fault refuses the launch before its packages are read (191).
-    /// A name with no source resolves over the launch's declaration, the
-    /// repository's and flume's own alone, never a host's source (154).
-    /// The launch's and the repository's declarations hold one version of
-    /// a name, and a version named that the one resolved does not hold
-    /// refuses the launch; among flume's own and a host's source, the
-    /// version named is taken, else the newest the repository's lock
-    /// records, else the newest the host's lock records, else the newest
-    /// held, and one not held refuses the launch naming those held (4, 22,
-    /// 154). A kind of flume's own or of a host's source reads both locks,
-    /// and is checked against each that records it; one of a host's
-    /// source runs only where one does (155, 156; core.34). A host's
-    /// source's package is read before its locks are checked, so a package
-    /// weir refuses is named with its field whether or not a lock records
-    /// it, and the hash checked is the one just read (156, 157).
+    /// The kind a launch names, as the kinds seam reads its text
+    /// (flume-defines-no-field-of-the-kind-format). It comes with the
+    /// settings that the repository gives a kind of its name that it does
+    /// not declare, which join whichever source the name resolves to
+    /// (a-kind-names-nothing-a-host-owns); with the settings that the
+    /// repository gives every kind; and with where the kind came from
+    /// (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them). A
+    /// source named is the only one searched: `flume` is flume's own,
+    /// `repo` the repository's declaration at the base's revision, `launch`
+    /// the launch's declaration, and any other a source that the host
+    /// declares. A fault of the host's source refuses the launch before its
+    /// packages are read. A name with no source resolves over the launch's
+    /// declaration, the repository's and flume's own alone, never a host's
+    /// source. The launch's and the repository's declarations hold one
+    /// version of a name, and a version named that the one resolved does
+    /// not hold refuses the launch. Among flume's own and a host's source,
+    /// the version named is taken, else the newest that the repository's
+    /// lock records, else the newest that the host's lock records, else the
+    /// newest held. A version not held refuses the launch, naming those held
+    /// (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity). A kind
+    /// of flume's own or of a host's source reads both locks, and is checked
+    /// against each lock that records it. A kind of a host's source runs
+    /// only when a lock records it (nothing-from-outside-runs-unlocked). A
+    /// host's source's package is read before its locks are checked. So a
+    /// package that weir refuses is named with its field whether or not a
+    /// lock records it, and the hash checked is the one just read
+    /// (a-kinds-content-matches-its-locks-hash-at-each-launch).
     pub(crate) fn resolve_kind(
         &self,
         launch: &Launch,
@@ -198,9 +209,10 @@ impl Engine {
         Ok(resolved(found))
     }
 
-    /// The kind of `named`'s name a declaration holds, at the version
-    /// named where one is, with where it came from; none where it holds
-    /// none of that name (19, 154).
+    /// The kind of `named`'s name that a declaration holds, at the version
+    /// named when one is, with where it came from. None when the
+    /// declaration holds none of that name
+    /// (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity).
     fn declared_kind(
         &self,
         named: &KindNamed,
@@ -228,8 +240,8 @@ impl Engine {
     }
 
     /// Where a kind of a declaration of `source`'s came from, its identity
-    /// spelled by the kinds seam (19; core.4); none where the declaration
-    /// holds no kind of `named`'s name.
+    /// spelled by the kinds seam (flume-defines-no-field-of-the-kind-format).
+    /// None when the declaration holds no kind of `named`'s name.
     fn declaration_from(
         &self,
         source: &str,
@@ -262,9 +274,10 @@ impl Engine {
     }
 
     /// flume's own kind of `named`'s name, at the version named, else the
-    /// newest a lock records, else the newest flume holds, checked against
-    /// each lock that records it (22, 154 to 156); none where flume holds
-    /// none of that name.
+    /// newest that a lock records, else the newest that flume holds. It is
+    /// checked against each lock that records it
+    /// (a-kinds-content-matches-its-locks-hash-at-each-launch). None when
+    /// flume holds none of that name.
     fn own_kind(
         &self,
         named: &KindNamed,
@@ -316,10 +329,11 @@ impl Engine {
         )))
     }
 
-    /// The source the host declares under `source`, with its file and its
-    /// packages' directory; the launch refused where the host declares
-    /// none of that name, or its file cannot be read, naming the file and
-    /// why (4, 191).
+    /// The source that the host declares under `source`, with its file and
+    /// its packages' directory. The launch is refused, naming the file and
+    /// why, when the host declares no source of that name or its file
+    /// cannot be read
+    /// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
     pub(crate) fn host_source(&self, source: &str, named: &KindNamed) -> Result<SourceAt, String> {
         let sources = self.host.sources();
         match sources.get(source).map(|declared| &declared.read) {
@@ -353,12 +367,13 @@ impl Engine {
         }
     }
 
-    /// The kind of `named`'s name the host's source `at` holds as a
-    /// package, at the version named, else the newest a lock records, else
-    /// the newest the source holds; refused naming what the source holds
-    /// where it holds no such version, naming the package and its fields
-    /// where its package cannot be read, and where no lock records it or
-    /// its content is not the lock's (4, 154 to 159).
+    /// The kind of `named`'s name that the host's source `at` holds as a
+    /// package, at the version named, else the newest that a lock records,
+    /// else the newest that the source holds. It is refused, naming what the
+    /// source holds, when the source holds no such version. It is refused,
+    /// naming the package and its fields, when its package cannot be read.
+    /// It is refused when no lock records it, or when its content is not
+    /// the lock's (nothing-from-outside-runs-unlocked).
     pub(crate) fn host_kind(
         &self,
         named: &KindNamed,
@@ -383,9 +398,9 @@ impl Engine {
         ))
     }
 
-    /// The package of `named`'s name the host's source `at` holds, at the
-    /// version named or the one `locks` picks, with the locks it read
-    /// (154, 157, 159).
+    /// The package of `named`'s name that the host's source `at` holds, at
+    /// the version named or the one that `locks` picks, with the locks it
+    /// read (a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself).
     pub(crate) fn package_of(
         &self,
         named: &KindNamed,
@@ -435,10 +450,10 @@ impl Engine {
         }
     }
 
-    /// The two locks a launch whose kind is flume's own or a host's source
-    /// reads: the repository's at the base's revision and the host's as it
-    /// stands; a lock that cannot be read refuses the launch naming it and
-    /// why (155).
+    /// The two locks that a launch reads when its kind is flume's own or a
+    /// host's source's: the repository's at the base's revision, and the
+    /// host's as it stands. A lock that cannot be read refuses the launch,
+    /// naming the lock and why (nothing-from-outside-runs-unlocked).
     pub(crate) fn locks(&self, repository: &str, revision: &Revision) -> Result<Locks, String> {
         let kinds = self.resolver.kinds();
         let repository_file = kinds
@@ -467,9 +482,10 @@ impl Engine {
         })
     }
 
-    /// Why a name no declaration holds resolves to nothing: what each of
-    /// the three holds, and each identity of that name the host's sources
-    /// hold, which a launch names by its source (19, 154).
+    /// Why a name that no declaration holds resolves to nothing: what each
+    /// of the three holds, and each identity of that name that the host's
+    /// sources hold, which a launch names by its source
+    /// (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity).
     fn resolves_to_none(&self, launch: &Launch, named: &KindNamed, revision: &Revision) -> String {
         let carried = match &launch.declaration {
             Some(file) => format!("the launch's declaration {file} holds none"),
@@ -503,12 +519,14 @@ impl Engine {
         )
     }
 
-    /// The base's current revision and where it was read (9, 126, C.1):
-    /// where the merge queue's profile says the base lives, where the
-    /// merge queue lands it; else `origin/<base>` after git's fetch, so no
-    /// copy the host holds is read while origin holds the base; else the
-    /// host's own branch, where the repository has no `origin` or `origin`
-    /// holds no such branch. A fetch that fails refuses the launch.
+    /// The base's current revision and where it was read
+    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
+    /// When the merge queue's profile says where the base lives, it is read
+    /// where the merge queue lands it. Else it is `origin/<base>` after
+    /// git's fetch, so no copy that the host holds is read while origin
+    /// holds the base. Else it is the host's own branch, when the repository
+    /// has no `origin` or `origin` holds no such branch. A fetch that fails
+    /// refuses the launch.
     pub(crate) fn base_now(
         &self,
         repository: &str,
@@ -537,10 +555,11 @@ impl Engine {
             .ok_or_else(|| format!("{repository} has no base {base}"))
     }
 
-    /// Refuses a kind that asks for more than flume runs (4, 23): a kind
-    /// with no stages runs only where it lands, as a base place's, or where
-    /// it is a statechart kind, whose stages are its statechart's (175,
-    /// 202).
+    /// Refuses a kind that asks for more than flume runs
+    /// (flume-refuses-a-launch-that-asks-for-more-than-it-runs). A kind with
+    /// no stages runs only when it lands, as a base place's kind does
+    /// (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more),
+    /// or when it is a statechart kind, whose stages are its statechart's.
     fn runs(kind: &Kind, identity: &KindIdentity) -> Result<(), String> {
         let named = format!("the kind {identity}");
         if kind.stages.is_empty() && !kind.lands && !kind.is_statechart() {
@@ -572,16 +591,18 @@ impl Engine {
         Ok(())
     }
 
-    /// The kind a base place's fixes run as, where its kind names one:
-    /// the name resolved as a launch's kind name resolves, over the
-    /// launch's declaration, the repository's at the base's revision the
-    /// launch read and flume's own, a source named only where a lock
-    /// records it, with where it came from; refused, naming the kind of
-    /// its fixes and why, where it resolves to no kind, to one that does
-    /// not land, to one with no stages, to one flume does not run, or to
-    /// one that reads a change while the repository binds no change
-    /// profile, so the launch is refused before the merge queue opens
-    /// anything (4, 19 to 21, 23, 154, 203; core.8, core.34).
+    /// The kind that a base place's fixes run as, when its kind names one.
+    /// The name resolves as a launch's kind name resolves: over the
+    /// launch's declaration, the repository's at the base's revision that
+    /// the launch read, and flume's own. A source named counts only when a
+    /// lock records it. It comes with where it came from. It is refused,
+    /// naming the kind of its fixes and why, when it resolves to no kind, to
+    /// one that does not land, to one with no stages, to one that flume does
+    /// not run, or to one that reads a change while the repository binds no
+    /// change profile. So the launch is refused before the merge queue opens
+    /// anything
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time,
+    /// flume-refuses-a-launch-that-asks-for-more-than-it-runs).
     fn fix_kind_of(
         &self,
         launch: &Launch,
@@ -629,15 +650,17 @@ impl Engine {
         }))
     }
 
-    /// Makes the launch's place, a role's run where `role` names the
-    /// address it serves: its agents' session named by the address and no
-    /// recipient of its own (132); a standing role's place where
-    /// `checkouts` names its checkouts as its wake read them, the first
-    /// the launch's repository at its base's revision, its kind checked
-    /// as a standing role's and its place made of those checkouts with no
-    /// branch (193; design 2, 3, 5); and a base place's fix where `fix_of`
-    /// names the base place, holding it, its recipients the base place's
-    /// as the launch carries them (43, 203).
+    /// Makes the launch's place. When `role` names the address it serves,
+    /// the place is a role's run: the address names its agents' session, and
+    /// it has no recipient of its own
+    /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+    /// When `checkouts` names its checkouts as its wake read them, the place
+    /// is a standing role's. The first checkout is the launch's repository
+    /// at its base's revision. Its kind is checked as a standing role's, and
+    /// its place is made of those checkouts with no branch. When `fix_of`
+    /// names a base place, the place is that base place's fix, which holds
+    /// it. Its recipients are the base place's, as the launch carries them
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
     pub(crate) fn make_place(
         &self,
         launch: &Launch,
@@ -664,7 +687,7 @@ impl Engine {
             .map_err(|reason| format!("{repository}'s binding: {reason}"))?;
         self.on_a_places_branch(repository, &launch.base)?;
         // A standing role's base was read for its first checkout at its
-        // wake, and is not read again (9, 193).
+        // wake, and is not read again.
         let (base_revision, base_from) = match checkouts.and_then(<[CheckoutHeld]>::first) {
             Some(first) => (
                 first.revision.clone(),
@@ -700,9 +723,10 @@ impl Engine {
             None
         };
         no_stage_lacking(&kind, &launch.settings, &repository_settings)?;
-        // Every layer's own settings the launch read are checked before
-        // anything is made or held, and kept as checked; the host's are
-        // checked as each stage's agent is resolved below (195, core.8).
+        // Every layer's own settings that the launch read are checked
+        // before anything is made or held, and kept as checked. The host's
+        // are checked as each stage's agent is resolved below
+        // (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
         let settings = launch
             .settings
             .iter()
@@ -722,9 +746,10 @@ impl Engine {
         let intent = self.intent_of(launch);
         let named_as = self.repository_name(repository);
         let stream = self.stream_of(launch, &named_as, &kind.name, &intent)?;
-        // A stream whose multiplexer names a terminal profile the resolver
-        // does not carry runs no agent: the launch is refused before
-        // anything is made (4, 190; core.8).
+        // A stream whose multiplexer names a terminal profile that the
+        // resolver does not carry runs no agent. So the launch is refused
+        // before anything is made
+        // (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
         self.stream_terminal(&stream.name)?;
         let named = format!("the kind {}", from.identity);
         if kind.lands && merge_queue.is_none() {
@@ -758,8 +783,8 @@ impl Engine {
             }
         }
         // A command that asks for the launch's parameters is never run
-        // with a blank in their place (223;
-        // a-prompt-is-filled-whole-and-never-sent-with-a-blank).
+        // with a blank in their place
+        // (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
         if let (Some(charts), Some(statechart), None) = (&chart, &kind.statechart, &launch.params) {
             let asks = command_paths(&charts.chart).into_iter().find(|path| {
                 statechart
@@ -809,7 +834,7 @@ impl Engine {
             }
             None => None,
         };
-        // A standing role's place has no branch (193).
+        // A standing role's place has no branch.
         let branch = match checkouts {
             Some(_) => String::new(),
             None => format!("{}/{}", kind.branch_prefix, launch.name),
@@ -825,8 +850,8 @@ impl Engine {
             .map_err(|reason| format!("the place's location could not be found: {reason}"))?;
         let id = PlaceId::new(location.clone());
         // The launch's parameters are kept whole in the place's own folder,
-        // and the place records the file's path alone (223;
-        // a-launch-carries-parameters-that-flume-never-reads).
+        // and the place records the file's path alone
+        // (a-launch-carries-parameters-that-flume-never-reads).
         let params = launch
             .params
             .as_ref()
@@ -972,9 +997,10 @@ impl Engine {
             self.pool_runs(&held.place.stream.name, &stage.name, program.as_deref())?;
         }
         // The parameters are written once nothing refuses the launch before
-        // its held state's first write, and never over a place that stands;
-        // the folder goes where that write is not taken, as a refusal after
-        // it removes the folder with the place (2, 62, 223).
+        // its held state's first write, and never over a place that stands.
+        // When that write is not taken, the folder goes. A refusal after it
+        // removes the folder with the place
+        // (a-launch-makes-one-place-whole-or-leaves-nothing).
         let wrote = match (&launch.params, &params) {
             (Some(text), Some(path)) if self.store.read(&id).is_none() => {
                 self.store.write_file(&id, path, text).map_err(|reason| {
@@ -1011,8 +1037,9 @@ impl Engine {
         let readiness = place_seam.ready(&place_ref, &base_revision);
         let failed = readiness.failed().is_some();
         if kind.is_statechart() {
-            // A statechart place's first stage starts at its first tick,
-            // in the one settle its launch runs (175, 176).
+            // A statechart place's first stage starts at its first tick, in
+            // the one settle that its launch runs
+            // (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
             self.update(&id, |held| {
                 held.readiness = readiness.clone();
                 held.phase = Phase::Live;
@@ -1051,25 +1078,27 @@ impl Engine {
 }
 
 impl Engine {
-    /// A launch's recipients and where they came from, the first of
-    /// these six that gives any: the recipients it names,
-    /// `FLUME_RECIPIENT` in the launching command's environment, the
-    /// address of the role's run its `FLUME_PLACE` names, the address a
-    /// source gives the standing agent the launching command runs in,
-    /// with that agent and its source, the session the launching command
-    /// runs in as the terminal names it, or the answerer behind
-    /// the place's stream as the host's sources declare it; a role's run
-    /// has none (7, 132, 190, 193; core.28). Refused, before anything is
-    /// made, a launch from the pane of an agent its sources give several
-    /// addresses, naming the agent, each address and `--recipient`, one
-    /// that finds none of the six, a command in no session finding no
-    /// standing agent's pane, one whose stream two roles stand behind
-    /// where it comes to the sixth, and one whose recipients
-    /// hold a role's address no source declares, or two declare, where no
-    /// answerer stands behind its stream; an address a source declares
-    /// carried, or gives a standing agent, is taken (4, 8, 132, 193;
-    /// core.8, core.54). The sources' roles are read once, and only where
-    /// a step needs them.
+    /// A launch's recipients and where they came from: the first of these
+    /// six that gives any. They are the recipients it names;
+    /// `FLUME_RECIPIENT` in the launching command's environment; the
+    /// address of the role's run that its `FLUME_PLACE` names; the address
+    /// that a source gives the standing agent that the launching command
+    /// runs in, with that agent and its source; the session that the
+    /// launching command runs in, as the terminal names it; or the answerer
+    /// behind the place's stream, as the host's sources declare it. A
+    /// role's run has none
+    /// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+    /// Before anything is made, these launches are refused: one from the
+    /// pane of an agent that its sources give several addresses, naming the
+    /// agent, each address and `--recipient`; one that finds none of the
+    /// six, as a command in no session that finds no standing agent's pane;
+    /// one whose stream two roles stand behind, when it comes to the sixth;
+    /// and one whose recipients hold a role's address that no source
+    /// declares, or that two declare, when no answerer stands behind its
+    /// stream. An address that a source declares carried, or gives a
+    /// standing agent, is taken
+    /// (the-answerer-behind-a-stream-gets-each-stall-of-its-places). The
+    /// sources' roles are read once, and only when a step needs them.
     fn recipients_of(
         &self,
         launch: &Launch,
@@ -1147,13 +1176,14 @@ impl Engine {
         Ok((recipients, Some(from)))
     }
 
-    /// The stream a launch's place runs in, chosen once (8, 143): the
-    /// launch's, else the stream of its intent's affinity where one
-    /// stands (147), else the one the host's configuration names for the
-    /// repository, by `name`, and `kind`, for the repository or for
-    /// `kind`, else `default`; a stream the host does not declare refuses
-    /// the launch naming it, and the repository by its address where it
-    /// has one (4).
+    /// The stream that a launch's place runs in, chosen once
+    /// (each-place-runs-in-one-stream-that-the-host-declares). It is the
+    /// launch's, else the stream of its intent's affinity when one stands,
+    /// else the one that the host's configuration names for the repository,
+    /// by `name`, and `kind`, for the repository or for `kind`, else
+    /// `default`. A stream that the host does not declare refuses the
+    /// launch, naming the stream, and the repository by its address when it
+    /// has one.
     fn stream_of(
         &self,
         launch: &Launch,
@@ -1203,8 +1233,8 @@ impl Engine {
     }
 
     /// The repository in `folder` as the host's configuration names it:
-    /// its address, read from its clone's origin and the URL dropped, else
-    /// its folder alone (143, C.7; record 0055; core.30).
+    /// its address, read from its clone's origin with the URL dropped, else
+    /// its folder alone.
     pub(crate) fn repository_name(&self, folder: &str) -> RepositoryName {
         RepositoryName {
             address: self
@@ -1216,8 +1246,8 @@ impl Engine {
         }
     }
 
-    /// The intent a launch's place serves: the launch's name, else the
-    /// repository and base, each with its document's digest (147).
+    /// The intent that a launch's place serves: the launch's name, else the
+    /// repository and base, each with its document's digest.
     fn intent_of(&self, launch: &Launch) -> IntentKey {
         match &launch.intent {
             Some(name) => IntentKey::Launch {
@@ -1246,8 +1276,9 @@ fn sha256(text: &str) -> String {
         .collect()
 }
 
-/// The holds a launch puts, each stage's with its words, and the
-/// submission's, since the launch (7, 47, 130).
+/// The holds that a launch puts, each stage's with its words, and the
+/// submission's, each since the launch
+/// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
 fn launch_holds(launch: &Launch, now: Seconds) -> Vec<Hold> {
     let mut holds: Vec<Hold> = launch
         .hold
@@ -1277,8 +1308,9 @@ fn launch_holds(launch: &Launch, now: Seconds) -> Vec<Hold> {
 }
 
 /// A launch's kind resolved: the kind, the declaration it came from, the
-/// settings the repository gives a kind of its name it does not declare,
-/// and where it came from (19, 21, 32).
+/// settings that the repository gives a kind of its name that it does not
+/// declare, and where it came from
+/// (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
 pub(crate) struct Resolved {
     pub(crate) kind: Kind,
     declared: Declared,
@@ -1287,7 +1319,8 @@ pub(crate) struct Resolved {
     from: KindFrom,
 }
 
-/// Where a kind named with its source, or with none, is searched (154).
+/// Where a kind named with its source, or with none, is searched
+/// (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity).
 enum Search {
     Bare,
     Own,
@@ -1296,8 +1329,9 @@ enum Search {
     Host(SourceAt),
 }
 
-/// A source the host declares, its file read: its name, its file and its
-/// packages' directory (191, C.7).
+/// A source that the host declares, its file read: its name, its file and
+/// its packages' directory
+/// (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing).
 pub(crate) struct SourceAt {
     pub name: String,
     pub file: String,
@@ -1305,7 +1339,8 @@ pub(crate) struct SourceAt {
 }
 
 /// The repository's lock at a revision and the host's, each with its file
-/// and every entry it records, none where no lock lies (155).
+/// and every entry it records. None when no lock lies there
+/// (nothing-from-outside-runs-unlocked).
 pub(crate) struct Locks {
     repository: Vec<LockEntry>,
     repository_file: String,
@@ -1316,7 +1351,7 @@ pub(crate) struct Locks {
 
 impl Locks {
     /// No lock read, for an act that names its version whole and checks
-    /// no lock (155).
+    /// no lock.
     pub(crate) fn none() -> Locks {
         Locks {
             repository: vec![],
@@ -1327,10 +1362,11 @@ impl Locks {
         }
     }
 
-    /// The version a launch of `named`, of `source`, takes, with the
-    /// identity it is named by: the version named, else the newest the
-    /// repository's lock records, else the newest the host's records, else
-    /// `newest`, the newest held (154).
+    /// The version that a launch of `named`, of `source`, takes, with the
+    /// identity it is named by: the version named, else the newest that the
+    /// repository's lock records, else the newest that the host's records,
+    /// else `newest`, the newest held
+    /// (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity).
     fn version(&self, named: &KindNamed, source: &str, newest: u32) -> (u32, String) {
         if let Some(version) = named.version {
             return (version, named.spelled.clone());
@@ -1353,11 +1389,12 @@ impl Locks {
             .unwrap_or_else(|| (newest, named.spelled.clone()))
     }
 
-    /// The lock that records `identity` at `hash`, the repository's where
-    /// it does, else the host's, none where neither does; refused where
-    /// the two give it two hashes, where the one that records it gives
-    /// another hash, and, for a kind from outside flume, where neither
-    /// records it (155, 156; core.34).
+    /// The lock that records `identity` at `hash`: the repository's when it
+    /// does, else the host's, none when neither does. It is refused when the
+    /// two give it two hashes, or when the one that records it gives another
+    /// hash (a-kinds-content-matches-its-locks-hash-at-each-launch). For a
+    /// kind from outside flume, it is refused when neither records it
+    /// (nothing-from-outside-runs-unlocked).
     fn check(
         &self,
         identity: &KindIdentity,
@@ -1416,13 +1453,14 @@ impl Locks {
     }
 }
 
-/// Whether two identities name one kind at one version (154).
+/// Whether two identities name one kind at one version
+/// (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity).
 pub(crate) fn same(a: &KindIdentity, b: &KindIdentity) -> bool {
     a.source == b.source && a.name == b.name && a.version == b.version
 }
 
-/// The entries of the host's lock at `file`, none where none lies; why it
-/// cannot be read where it cannot (155).
+/// The entries of the host's lock at `file`, none when no lock lies there.
+/// When the lock cannot be read, it answers why.
 pub(crate) fn entries_of(read: LockRead, file: &str) -> Result<Vec<LockEntry>, String> {
     match read {
         LockRead::None => Ok(vec![]),
@@ -1447,19 +1485,22 @@ pub(crate) fn and_list(mut items: Vec<String>) -> String {
 
 impl Engine {
     /// Refuses a statechart kind that asks for what flume does not bind or
-    /// run, before anything is made, naming it (4, 175, 178): a landing
-    /// fix, until how one lands beside the statechart's own place is
-    /// designed; a held text the kinds seam cannot read back; by
-    /// `weir_engine::names` over its statechart, a template other than
-    /// `stage` and `command`, an evidence other than the kind's three, or
-    /// any effect; and
-    /// for each state that runs the stage template, no stage parameters, no
-    /// prompt, no agent listed, no deliverable or one flume cannot read, a
-    /// rule other than `every-file` or one with no pattern, `{{file}}` in a
-    /// deliverable while its agents are listed, or a count above the agents
-    /// it lists; and for each state that runs the command template, what
-    /// [`chart_command_runs`] refuses. Gives its statechart read back; a
-    /// simple kind passes with none (4, 177, 223).
+    /// run, before anything is made, naming what it asks for
+    /// (a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds).
+    /// It refuses a landing fix, until how one lands beside the
+    /// statechart's own place is designed; and a held text that the kinds
+    /// seam cannot read back. By `weir_engine::names` over the statechart,
+    /// it refuses a template other than `stage` and `command`, an evidence
+    /// other than the kind's three, and any effect
+    /// (each-atom-is-bound-to-one-operation-of-one-seam). For each state
+    /// that runs the stage template, it refuses no stage parameters, no
+    /// prompt, no agent listed, no deliverable or one that flume cannot
+    /// read, a rule other than `every-file` or one with no pattern,
+    /// `{{file}}` in a deliverable while its agents are listed, and a count
+    /// above the agents it lists. For each state that runs the command
+    /// template, it refuses what [`chart_command_runs`] refuses. It gives
+    /// its statechart read back. A simple kind passes with none
+    /// (flume-reads-and-runs-both-kind-formats-side-by-side).
     pub(crate) fn chart_runs(
         &self,
         kind: &Kind,
@@ -1564,23 +1605,24 @@ fn paths_running(chart: &weir_engine::Statechart, machines: &[&str]) -> Vec<Stri
 }
 
 /// The path of every state of `chart` that runs the stage template or the
-/// command template, through its states' own regions, in path order (175,
-/// 223).
+/// command template, through its states' own regions, in path order.
 pub(crate) fn stage_paths(chart: &weir_engine::Statechart) -> Vec<String> {
     paths_running(chart, &[atoms::TEMPLATE, atoms::COMMAND])
 }
 
 /// The path of every state of `chart` that runs the command template, a
-/// command stage, in path order (223).
+/// command stage, in path order
+/// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 pub(crate) fn command_paths(chart: &weir_engine::Statechart) -> Vec<String> {
     paths_running(chart, &[atoms::COMMAND])
 }
 
-/// The part a command takes: the path of the place's parameters (223).
+/// The part that a command takes: the path of the place's parameters
+/// (a-launch-carries-parameters-that-flume-never-reads).
 pub(crate) const PARAMS_PART: &str = "{{params}}";
 
 /// The file of the place's own folder that keeps its launch's parameters
-/// whole (223; a-launch-carries-parameters-that-flume-never-reads).
+/// whole (a-launch-carries-parameters-that-flume-never-reads).
 pub const PARAMS_FILE: &str = "params";
 
 /// Each part `{{<name>}}` a word names, as written, in order.
@@ -1597,17 +1639,16 @@ pub(crate) fn parts_of(word: &str) -> Vec<String> {
     parts
 }
 
-/// Refuses a command stage flume cannot run, naming it as `at` (4, 223,
-/// C.2;
-/// flume-refuses-a-launch-that-asks-for-more-than-it-runs): one that names
-/// no command or an empty one; whose program is named by an absolute
-/// path or a path through `..`, since a program lies beside its
-/// declaration or is found by its name; one a word of which names a part
-/// other than `{{params}}`; and one that gives a parameter of the stage
-/// template, `agents`, `join`, `deliverables`, `prompt` or `on_fail`,
-/// which a command stage does not take. A program file that is not where
-/// its declaration's folder puts it is refused by the kinds profile's
-/// read (223).
+/// Refuses a command stage that flume cannot run, naming it as `at`
+/// (flume-refuses-a-launch-that-asks-for-more-than-it-runs). It refuses a
+/// stage that names no command or an empty one; one whose program is named
+/// by an absolute path or a path through `..`, since a program lies beside
+/// its declaration or is found by its name; one with a word that names a
+/// part other than `{{params}}`; and one that gives a parameter of the
+/// stage template, `agents`, `join`, `deliverables`, `prompt` or
+/// `on_fail`, which a command stage does not take. The kinds profile's read
+/// refuses a program file that is not where its declaration's folder puts
+/// it (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 fn chart_command_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
     let no_command = || {
         format!(
@@ -1665,8 +1706,9 @@ fn chart_command_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Refuses a stage the stage template runs that flume cannot run, naming
-/// it as `at` (4, 175, C.2).
+/// Refuses a stage that the stage template runs and flume cannot run,
+/// naming it as `at`
+/// (a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds).
 fn chart_stage_runs(stage: &ChartStage, at: &str) -> Result<(), String> {
     if stage.prompt.is_none() {
         return Err(format!("{at} names no prompt for its sessions (4, C.2)"));

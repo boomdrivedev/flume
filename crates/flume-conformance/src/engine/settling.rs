@@ -1,7 +1,9 @@
-//! Settling (40, 46, 111 to 113, 119 to 122, 124, 125, 133, 208): what
-//! moves a place on with no process of flume's own, a caller's watch over
-//! the host among it, and a landing kind's submission, made with no wait
-//! and its outcomes collected at the settles that follow.
+//! Settling: what moves a place on with no process of flume's own, a
+//! caller's watch over the host among it
+//! (a-place-moves-on-as-soon-as-a-settle-reads-that-it-may). A landing
+//! kind's submission is made with no wait, and its outcomes are collected
+//! at the settles that follow
+//! (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict).
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -323,10 +325,10 @@ fn an_outcome_handed_again_holds_no_stage(_: &()) -> Outcome {
     // On deneb on 2026-11-15 a change's code, sent back by a failure its
     // merge queue kept owed, stayed started with its tasks ticked and its
     // agent waiting for hours: each settle's steps went to collecting that
-    // failure again, so none read the stage's prompt received or its end
-    // (40, 46, 133). A merge queue that takes no confirm keeps the
-    // failure owed and hands it again at every inbox, as one did before
-    // flume confirmed what it acted on (133).
+    // failure again, so none read the stage's prompt received or its end.
+    // A merge queue that takes no confirm keeps the failure owed and hands
+    // it again at every inbox, as one did before flume confirmed what it
+    // acted on (flume-confirms-an-outcome-only-once-it-acted-on-it).
     let world = World::new();
     world
         .queue
@@ -383,8 +385,7 @@ fn an_outcome_handed_again_holds_no_stage(_: &()) -> Outcome {
         "submissions and goings-back, the failure handed again"
     );
     // The inbox is asked only while the submission is open: no settle
-    // asked it again while flume held that failure and code ran (111,
-    // 133; record 0012).
+    // asked it again while flume held that failure and code ran.
     ensure_eq!(
         world.queue.log.count("inbox"),
         0,
@@ -495,11 +496,11 @@ fn s7_two_held_places(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "Killed with nobody watching", S27: no caller keeps
-/// watch, a code stage's agent stops with nothing delivered, and nothing
-/// reads the stage until a caller drops another place, which settles the
-/// places where something is pending first, the killed stage's among
-/// them, reading it lost (S27, 119, 225).
+/// Killed with nobody watching: no caller keeps watch, a code stage's
+/// agent stops with nothing delivered, and nothing reads the stage until
+/// a caller drops another place. That drop settles the places where
+/// something is pending first, the killed stage's among them, and reads
+/// it lost (a-settle-reads-only-the-places-where-something-is-pending).
 fn s27_killed_with_nobody_watching(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
@@ -619,7 +620,7 @@ fn opened_and_sent_under_a_watch(_: &()) -> Outcome {
     );
     let second = World::identity("fix", "one", "code", 2);
     world.agent.receives_at(&second, Some(2));
-    // The begun stage's agent is the caller's to end first (50).
+    // The begun stage's agent is the caller's to end first.
     let stopped = world.engine().stop(&id, false);
     ensure!(
         stopped.refusal().is_none(),
@@ -893,13 +894,13 @@ fn s30_a_landing_before_flume_submits(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "A held submission landed by a hand": a chore's
-/// launch held its submission, a hand lands the chore's branch through the
-/// fake merge queue, and a caller keeps watch; the watch's settles ask the
-/// merge queue nothing of the chore, and a settle naming no place and
-/// stating no bound reads its work over and tidies it, never making the
-/// held submission. The chore's caller's pane waits, so its ends are
-/// handed to it by notice (S30, 43, 63, 225; design 3).
+/// A held submission landed by a hand: a chore's launch held its
+/// submission, a hand lands the chore's branch through the fake merge
+/// queue, and a caller keeps watch. The watch's settles ask the merge
+/// queue nothing of the chore. A settle naming no place and stating no
+/// bound reads its work over and tidies it, never making the held
+/// submission. The chore's caller's pane waits, so its ends are handed to
+/// it by notice.
 fn a_held_submission_landed_by_a_hand(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
@@ -1290,8 +1291,7 @@ fn host_status(world: &World) -> Result<flume_core::HostStatus, String> {
 
 /// The repositories a watch that hears its merge queue follows: none
 /// while a chore works, its repository's while its submission is in
-/// flight, and none once it landed and was tidied (124, 208, 225; record
-/// 0082).
+/// flight, and none once it landed and was tidied.
 fn followed_while_in_flight(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold]);
@@ -1399,11 +1399,11 @@ fn a_watch_kept_then_lapsed(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "A settle that runs past its bound": a caller
-/// settles with a bound of one minute, and while that settle reads the
-/// host's places the fake clock passes five minutes; flume runs unattended
-/// throughout that settle and a minute after it ended, and attended once
-/// two minutes have passed since it ended (119, 208).
+/// A settle that runs past its bound: a caller settles with a bound of
+/// one minute, and while that settle reads the host's places the fake
+/// clock passes five minutes. flume runs unattended throughout that
+/// settle and a minute after it ended, and attended once two minutes have
+/// passed since it ended.
 fn a_settle_that_runs_past_its_bound(_: &()) -> Outcome {
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x"))))?;
@@ -1452,11 +1452,11 @@ fn a_settle_that_runs_past_its_bound(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "A watch whose settle died": the host's watch names
-/// a settle with a bound of one minute begun by another command, which has
-/// not ended it; flume runs unattended while that command lives, ten
-/// minutes on among it, and attended once the command has died, two
-/// minutes having passed since that settle began (76, 119, 208).
+/// A watch whose settle died: the host's watch names a settle with a
+/// bound of one minute begun by another command, which has not ended it.
+/// flume runs unattended while that command lives, ten minutes on among
+/// it, and attended once the command has died, two minutes having passed
+/// since that settle began.
 fn a_watch_whose_settle_died(_: &()) -> Outcome {
     let world = World::new();
     let other = world.host.another_command();
@@ -1497,11 +1497,10 @@ fn a_watch_whose_settle_died(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "No terminal keeps watch": no caller has settled
-/// with a bound, and the fake terminal's agents change state, one killed
-/// and one working; nothing settles at those changes, and a caller's drop
-/// settles the places where something is pending first (119, 122, 208,
-/// 225).
+/// No terminal keeps watch: no caller has settled with a bound, and the
+/// fake terminal's agents change state, one killed and one working.
+/// Nothing settles at those changes, and a caller's drop settles the
+/// places where something is pending first (no-terminal-settles-a-place).
 fn no_terminal_keeps_watch(_: &()) -> Outcome {
     let world = World::new();
     let id = World::id("fix", "one");
@@ -1537,7 +1536,7 @@ fn no_terminal_keeps_watch(_: &()) -> Outcome {
 
 /// A fix launched as `name` whose code stage stopped short needing an
 /// answer, its agent kept open for no time and ended, so it waits only on
-/// its caller's answer (42, 198).
+/// its caller's answer.
 fn fix_waiting_on_an_answer(world: &World, name: &str) -> Result<PlaceId, String> {
     let id = World::id("fix", name);
     launched(&world.engine.launch(&Launch {
@@ -1586,14 +1585,15 @@ pub fn clear_seams(world: &World) {
     world.agent.log.clear();
 }
 
-/// The settling spec's "Places with nothing pending": a fix waiting on an
-/// answer whose agent has ended, a chore whose launch held its
-/// submission, a fix whose code stage was read lost and a fix whose code
-/// agent runs; a caller's settle with a bound asks the fake merge queue,
-/// terminal and agent program nothing of the first three, by their names,
-/// branches or identities, reads the running fix, and leaves the status
-/// of each of the first three as it was. Their caller's pane waits, so
-/// each end of theirs was handed to it by notice (42, 43, 45, 47, 225).
+/// Places with nothing pending: a fix waiting on an answer whose agent has
+/// ended, a chore whose launch held its submission, a fix whose code
+/// stage was read lost and a fix whose code agent runs. A caller's settle
+/// with a bound asks the fake merge queue, terminal and agent program
+/// nothing of the first three, by their names, branches or identities. It
+/// reads the running fix, and leaves the status of each of the first
+/// three as it was. Their caller's pane waits, so each end of theirs was
+/// handed to it by notice
+/// (a-settle-reads-only-the-places-where-something-is-pending).
 fn places_with_nothing_pending(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
@@ -1658,10 +1658,10 @@ fn places_with_nothing_pending(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "An unwatched drop": no caller keeps watch, a fix
-/// waits on an answer whose agent has ended, and a caller drops another
-/// place; the drop's settle asks the fake merge queue, terminal and agent
-/// program nothing of the waiting fix (119, 225).
+/// An unwatched drop: no caller keeps watch, a fix waits on an answer
+/// whose agent has ended, and a caller drops another place. The drop's
+/// settle asks the fake merge queue, terminal and agent program nothing
+/// of the waiting fix.
 fn an_unwatched_drop(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
@@ -1708,12 +1708,12 @@ fn stalls_of(world: &World, id: &PlaceId) -> Vec<EndHeld> {
         .collect()
 }
 
-/// The settling spec's "A stall's time comes": a fix waits on an answer
-/// whose agent has ended, under no hold's words, and a caller settles with
-/// a bound of one minute four minutes after the fix began to wait and
-/// again six minutes after; the first settle reads nothing of the fix, and
-/// the second records its stall and delivers it to the fix's recipients
-/// (130, 225).
+/// A stall's time comes: a fix waits on an answer whose agent has ended,
+/// under no hold's words. A caller settles with a bound of one minute four
+/// minutes after the fix began to wait, and again six minutes after. The
+/// first settle reads nothing of the fix, and the second records its
+/// stall and delivers it to the fix's recipients
+/// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
 fn a_stalls_time_comes(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
@@ -1743,11 +1743,10 @@ fn a_stalls_time_comes(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "A hold's bound passes": a fix's waiting move is
-/// held for ten minutes, and a caller settles with a bound of one minute
-/// nine minutes after the hold and again eleven minutes after; the first
-/// settle reads nothing of the fix, and the second lapses the hold and
-/// records the fix stalled (130, 225).
+/// A hold's bound passes: a fix's waiting move is held for ten minutes. A
+/// caller settles with a bound of one minute nine minutes after the hold,
+/// and again eleven minutes after. The first settle reads nothing of the
+/// fix, and the second lapses the hold and records the fix stalled.
 fn a_holds_bound_passes(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session(CALLER, AgentState::Waiting);
@@ -1878,15 +1877,14 @@ fn a_queue_that_moves_on_its_own(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "A host with no runner", S118 as amended: no
-/// caller keeps watch, a chore's code stage delivers and the settle its
-/// agent's quiet runs submits the place; nothing settles for ten minutes,
-/// the terminal settling nothing; a caller's drop settles the places where
-/// something is pending first, the submitted chore's among them, stepping
-/// its base; a caller then keeps watch, and the chore lands at a later
-/// settle of its with no act; four minutes after its last settle ended
-/// none keeps watch, and a drop settles the places where something is
-/// pending first again (46, 119, 121, 122, 124, 208, 225).
+/// A host with no watch runs attended: no caller keeps watch, a chore's
+/// code stage delivers, and the settle that its agent's quiet runs submits
+/// the place. Nothing settles for ten minutes, since the terminal settles
+/// nothing. A caller's drop settles the places where something is pending
+/// first, the submitted chore's among them, and steps its base. A caller
+/// then keeps watch, and the chore lands at a later settle of its with no
+/// act. Four minutes after its last settle ended, none keeps watch, and a
+/// drop settles the places where something is pending first again.
 fn s118_a_host_with_no_watch_runs_attended(_: &()) -> Outcome {
     let world = World::new();
     world.terminal.add_session("ops", AgentState::Waiting);
@@ -1993,10 +1991,9 @@ fn s118_a_host_with_no_watch_runs_attended(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The settling spec's "Two depths in one settle": a chore submitted to
-/// `main` and another submitted to `train/x`, a branch that lands on
-/// `main`, open together; one settle of a caller keeping watch steps each
-/// base once (124, 125, 202, 225).
+/// Two depths in one settle: a chore submitted to `main` and another
+/// submitted to `train/x`, a branch that lands on `main`, open together.
+/// One settle of a caller keeping watch steps each base once.
 fn two_depths_in_one_settle(_: &()) -> Outcome {
     let world = World::new();
     world.queue.plan_submits(vec![Plan::Hold, Plan::Hold]);

@@ -1,15 +1,15 @@
 #!/bin/sh
 # shellcheck disable=SC1091,SC2154 # common.sh, sourced, sets root and state.
-# herdr's startup of a server, run once and gone (122, C.5; core.13):
-# what herdr's configuration lacks for the popup's key and the sidebar's
-# rows written into this server's setup.json with the server's socket,
-# which flume's herdr profile gives in status while that socket is
-# present, and logged, telling no person (56, 72); then a watch an
-# earlier release of the plugin left on this server ended, by the pid
-# and identity its lease names and never another process holding that
-# pid, and its lease removed (record 0016). The plugin keeps no process:
-# it runs no settle and reads no status, the popup reading status only
-# when a person opens it.
+# herdr's startup of a server, run once and gone: what herdr's
+# configuration lacks for the popup's key and the sidebar's rows written
+# into this server's setup.json with the server's socket, which flume's
+# herdr profile gives in status while that socket is present, and logged,
+# telling no person (flume-tells-no-person-anything-by-itself); then a
+# watch an earlier release of the plugin left on this server ended, by the
+# pid and identity its lease names and never another process holding that
+# pid, and its lease removed. The plugin keeps no process: it runs no
+# settle and reads no status, the popup reading status only when a person
+# opens it (no-terminal-settles-a-place).
 set -u
 . "$(dirname "$0")/../lib/common.sh"
 . "$root/lib/procs.sh"

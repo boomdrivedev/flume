@@ -1,9 +1,11 @@
-//! The caller's acts on a place after its launch (47 to 55, 109, 114),
-//! and the prompt a stage would be sent (29). Each ends an agent only
-//! through the terminal's close, only when it is quiet or the caller
-//! forced it, and answers an end the agent did not take as a failure
-//! (31); a retry ends none whose stage it started or began under, so it
-//! never ends a working session (35, 50).
+//! The caller's acts on a place after its launch: retry, hold, stop,
+//! drop, done, finish and message; and the prompt a stage would be sent.
+//! Each act ends an agent only through the terminal's close, and only
+//! when the agent is quiet or the caller forced it. It answers an end that
+//! the agent did not take as a failure
+//! (flume-never-ends-an-agent-that-is-not-quiet-unless-forced). A retry
+//! ends no agent whose stage it started or began under, so it never ends
+//! a working session.
 
 use crate::base::base_place;
 use crate::held::refresh_waiting;
@@ -16,7 +18,7 @@ use crate::status::waiting_on;
 use crate::{Act, Answer, Engine, Step, Tidied, MESSAGE_BOUND, POLL, RECEIVED_WITHIN};
 use flume_seams::*;
 
-/// What a retry names (49).
+/// What a retry names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Retry {
     /// The current stage.
@@ -28,7 +30,7 @@ pub enum Retry {
 /// What an answer names beside its words: the key of the stop-short it
 /// answers, taken only while the place waits on that stop-short, and who
 /// gives it, as the answering command's recipient names it; each none
-/// where the caller names none (42, 49, 53). And the member's move that
+/// where the caller names none. And the member's move that
 /// the act runs, which the act claims in a write of its own before it
 /// changes anything else; none for a command's act
 /// (flume-host-does-a-members-move-once-while-its-question-takes-it).
@@ -41,8 +43,7 @@ pub struct Answering {
 
 impl Engine {
     /// The exact prompt the stage would be sent at its next start,
-    /// rendered with nothing started, sent, settled or written (29,
-    /// 119).
+    /// rendered with nothing started, sent, settled or written.
     pub fn prompt(&self, place: &PlaceId, stage: &str) -> Answer {
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
@@ -88,16 +89,16 @@ impl Engine {
     }
 
     /// Ends the place's live agent, one that is not quiet only when
-    /// forced; a stage it ran that had not ended reads stopped, and one
+    /// forced. A stage it ran that had not ended reads stopped, and one
     /// still starting is reported never begun with what the terminal
-    /// showed of it (31, 35, 51).
+    /// showed of it (a-stop-ends-the-agent-and-nothing-else).
     fn end_agent(&self, id: &PlaceId, force: bool) -> Result<(), String> {
         self.end_agent_at(id, None, force)
     }
 
     /// Ends the live agent of the stage at `at` of a statechart place, a
     /// session's, as [`Engine::end_agent`] ends the place's; a simple
-    /// kind's place's agent, whatever `at` names (31, 175).
+    /// kind's place's agent, whatever `at` names.
     fn end_agent_at(&self, id: &PlaceId, at: Option<usize>, force: bool) -> Result<(), String> {
         let Some(read) = self.store.read(id) else {
             return Ok(());
@@ -107,7 +108,8 @@ impl Engine {
         };
         let identity = start.identity.clone();
         // A command's run is no agent: it is ended with no force, since it
-        // has no quiet to wait for, and reads stopped (223; design 8).
+        // has no quiet to wait for, and reads stopped
+        // (a-caller-stops-or-retries-a-command-with-no-force).
         if start.command {
             if let Closed::Refused { reason } = self.agent_on(start).close() {
                 if self.agent_on(start).state() != AgentState::Stopped {
@@ -160,7 +162,7 @@ impl Engine {
 
     /// Why the place's live agent may not be ended: it is not quiet and
     /// the act is not forced; none where it may, or no agent is live
-    /// (31, 109).
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     fn not_quiet(&self, id: &PlaceId, force: bool) -> Option<String> {
         let read = self.store.read(id)?;
         let (_, start) = live_at(&read.state, None)?;
@@ -177,7 +179,7 @@ impl Engine {
     /// it runs started or began under it, a stage read never begun whose
     /// agent said so since among them, so ending it would end a working
     /// session. The refusal names the agent and the stop that ends it
-    /// first; none where the agent is not so (31, 35, 50, 51).
+    /// first; none where the agent is not so.
     fn working(&self, id: &PlaceId, at: Option<usize>) -> Option<String> {
         let read = self.store.read(id)?;
         self.begun_after(id, at.filter(|_| read.state.chart.is_some()));
@@ -196,21 +198,23 @@ impl Engine {
     }
 
     /// Starts the stage a retry names with a fresh agent and the retry's
-    /// words, after the question of the stop-short the stage ended with,
-    /// the stages after it then running again in order; or, naming
-    /// the submission, submits the place's head again and starts no
-    /// agent. The place's agent is ended first, but one whose stage
-    /// started or began under it, which refuses the retry, forced or
-    /// not, naming the agent and its stop (49, 50, 12, 35). A retry of a
-    /// conversation reported lost ends no agent, forced or not: its stage
-    /// waits to carry the lost start's conversation, and its start opens
-    /// once no process runs it, its answer naming each that does (30, 49,
-    /// 77, 207); so does a retry of a conversation whose agent kept open
-    /// for its answer was let go ended, lost with its terminal or its
-    /// host. A retry with words naming a stage whose agent is kept open
-    /// for its answer is that answer, handed to its session, ending and
-    /// starting no agent (42, 49, 50, 198). It names no key and no one
-    /// who gives it: [`Engine::retry_answering`] with neither.
+    /// words, after the question of the stop-short the stage ended with.
+    /// The stages after it then run again in order
+    /// (a-retry-runs-the-stage-it-names-afresh-with-its-words). A retry
+    /// that names the submission submits the place's head again and starts
+    /// no agent. The place's agent is ended first. When the stage started
+    /// or began under that agent, the retry is refused, forced or not,
+    /// naming the agent and its stop. A retry of a conversation reported
+    /// lost ends no agent, forced or not. Its stage waits to carry the lost
+    /// start's conversation, and its start opens once no process runs it;
+    /// its answer names each process that does. So does a retry of a
+    /// conversation whose agent, kept open for its answer, was let go
+    /// ended, or lost with its terminal or its host. A retry with words
+    /// that names a stage whose agent is kept open for its answer is that
+    /// answer. It is handed to the agent's session, and ends and starts no
+    /// agent (an-agent-that-needs-an-answer-is-kept-open-for-a-time). It
+    /// names no key and no one who gives it: [`Engine::retry_answering`]
+    /// with neither.
     pub fn retry(
         &self,
         place: &PlaceId,
@@ -231,7 +235,7 @@ impl Engine {
     /// stage whose stop-short the place waits on records on that
     /// stop-short's end its words, who gave them, the key it named, none
     /// where it named none, and when, whether they reach the agent kept
-    /// open for them or a fresh agent (42, 49, 50, 53, 198).
+    /// open for them or a fresh agent.
     pub fn retry_answering(
         &self,
         place: &PlaceId,
@@ -249,7 +253,8 @@ impl Engine {
             return Answer::refused(format!("the work of the place {place} is over"));
         }
         // A base place has no stage, and its submission waits on the
-        // places on its branch, which land there first (49, 203).
+        // places on its branch, which land there first
+        // (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
         if base_place(&held.place.kind) {
             if target != Retry::Submission {
                 return Answer::refused(format!(
@@ -266,7 +271,7 @@ impl Engine {
                 ));
             }
             // Its submission waits on its take, so it never lands on its
-            // base with a take still queued on its branch (212).
+            // base with a take still queued on its branch.
             if held.take.open() {
                 return Answer::refused(format!(
                     "the base place {place} is submitted once its take {} of {} is decided, and it is open (212)",
@@ -288,10 +293,10 @@ impl Engine {
             Retry::Stage(name) => match held.stages.iter().position(|stage| &stage.name == name) {
                 Some(index) => Some(index),
                 // A command stage by its path: its newest session, its run
-                // run again (224; design 8).
+                // run again.
                 None if latest_run(&held, name).is_some() => latest_run(&held, name),
                 // A statechart kind's stage by its path: its hold ended and
-                // each of its sessions it held started (47, 175).
+                // each of its sessions it held started.
                 None if crate::chart::is_chart_stage(&held, name) => {
                     return self.retry_chart_stage(place, name, answering.made.as_ref());
                 }
@@ -306,13 +311,13 @@ impl Engine {
         };
         // A command stage's session: its run run again, a working one ended
         // first with no force; refused with words, since a command takes
-        // no prompt (224; design 8).
+        // no prompt (a-caller-stops-or-retries-a-command-with-no-force).
         if let Some(at) = index.filter(|&at| is_run(&held, at)) {
             return self.retry_run(place, at, words.as_deref(), answering);
         }
         // An answer naming its key is taken once, while the place waits on
         // the stop-short it names, before anything is ended, started or
-        // typed (42, 49).
+        // typed.
         if let Some(key) = &answering.key {
             let stage =
                 Some(index.map_or("the submission", |index| held.stages[index].name.as_str()));
@@ -322,21 +327,21 @@ impl Engine {
             }
         }
         // An answer to the agent kept open for it: handed to its session,
-        // which carries the stage on (42, 49, 198).
+        // which carries the stage on
+        // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
         if let (Some(index), Some(words)) = (index, words.as_deref()) {
             if let Some(kept) = self.kept_open_at(&held, index) {
                 return self.answer(place, &kept, words, Act::Retry, None, answering);
             }
             // An answer to an agent hibernated waiting on it resumes its
-            // session (42, 49, 213).
+            // session (a-resume-goes-on-with-the-hibernating-stages-own-session).
             if hibernated_waiting(&held) == Some(index) {
                 return self.answer_hibernated(place, index, words, Act::Retry, answering);
             }
         }
         // An answer naming its key, carried by a fresh agent: claimed on
         // its stop-short before any agent is ended or started, so a second
-        // answer at once is refused, and let go where it is not recorded
-        // (42, 49, 75).
+        // answer at once is refused, and let go where it is not recorded.
         let _claimed = match &answering.key {
             Some(key) => match self.claim_answer(place, key, answering, MESSAGE_BOUND) {
                 Ok(claimed) => Some(claimed),
@@ -350,9 +355,9 @@ impl Engine {
         // A conversation reported lost, or whose agent kept open for its
         // answer was lost with its terminal or its host: its start carries
         // the lost start's conversation, and no agent of the stage is
-        // ended, an agent the terminal brought back in its pane, and any
-        // process that runs its session, left as they are (30, 49, 77,
-        // 198; core.10).
+        // ended. An agent that the terminal brought back in its pane, and
+        // any process that runs its session, are left as they are
+        // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
         let lost = index
             .filter(|&index| held.declared(index).conversation && carries_lost(&held.stages[index]))
             .and_then(|index| held.stages[index].start.as_ref())
@@ -369,7 +374,7 @@ impl Engine {
             None => HoldOn::Submission,
         };
         // The answer a fresh agent will carry, recorded on the stop-short
-        // it answers (42, 49).
+        // it answers.
         let answer = words.as_ref().and_then(|words| {
             let key = waited_key(&held).filter(|_| index.is_some() && held.current == index)?;
             Some((
@@ -406,7 +411,8 @@ impl Engine {
             return self.acted(Act::Retry, place);
         };
         // A simple kind's first stage, or a statechart place's session,
-        // waiting on readiness runs it again (12, 49, 175).
+        // waiting on readiness runs it again
+        // (a-failed-readiness-holds-the-first-stage-unless-its-kind-goes-on).
         let unready = if held.chart.is_some() {
             held.stages[index].state == StageState::WaitingOnReadiness
         } else {
@@ -438,7 +444,7 @@ impl Engine {
         self.update(place, |held| {
             match (&lost, order) {
                 // A lost conversation's start waits to carry its
-                // conversation, as a spent agent's does (49, 179).
+                // conversation, as a spent agent's does.
                 (Some(lost), Some(order)) => {
                     let stage = &mut held.stages[index];
                     stage.state = StageState::WaitingForRoom;
@@ -458,7 +464,7 @@ impl Engine {
                 }
                 // Any other retry's start carries no conversation, though
                 // the stage waits after an agent stopped at its account's
-                // usage limit (30, 146).
+                // usage limit.
                 _ => {
                     if let Some(room) = held.stages[index].room.as_mut() {
                         room.carry = None;
@@ -466,7 +472,8 @@ impl Engine {
                 }
             }
             // A statechart place's sessions stand side by side, and its run
-            // decides its submission (175, 176).
+            // decides its submission
+            // (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
             if held.chart.is_none() {
                 for stage in held.stages.iter_mut().skip(index + 1) {
                     stage.state = StageState::NotReached;
@@ -474,8 +481,8 @@ impl Engine {
                 }
                 held.submission.due = false;
                 held.submission.waiting = None;
-                // A held landing's wait ends with it: the submission after
-                // the stages withdraws the held one (112; core.58).
+                // A held landing's wait ends with the retry: the submission
+                // after the stages withdraws the held one.
                 held.submission.landing_refused = false;
             }
             Step::Write(())
@@ -501,23 +508,23 @@ impl Engine {
     }
 
     /// Puts the place's stage, or its submission, on hold with the
-    /// caller's words: taken for a stage not started since the place's
-    /// current stage began, one waiting for room taken out of the queue,
-    /// for a repeating stage whose repetition runs as a hold on its next
-    /// repetition, the running one going on (142), or for a submission
-    /// not made; refused naming why for any other stage started, a
-    /// submission made and undecided, a hold already put, or a place
-    /// whose work is over. Only a retry naming it ends it (8, 47, 49,
-    /// 130; core.24).
+    /// caller's words. It is taken for a stage not started since the
+    /// place's current stage began, one waiting for room taken out of the
+    /// queue; for a repeating stage whose repetition runs, as a hold on its
+    /// next repetition, the running one going on; or for a submission not
+    /// made. It is refused, naming why, for any other stage started, a
+    /// submission made and undecided, a hold already put, or a place whose
+    /// work is over. Only a retry that names it ends it
+    /// (a-stage-or-submission-on-hold-runs-only-on-a-retry-that-names-it).
     ///
     /// Or holds the move the place waits on its caller for, with the
     /// caller's words and the `bound` it holds for, none holding until the
-    /// move is made: a later hold on the move replaces the words, the
-    /// bound and since when, the place is not stalled while it holds, and
-    /// the move made, a retry or a drop ends it; refused on a place that
-    /// waits on no move of its caller's. A bound is the waiting move's
-    /// alone. The hold records who put it, `by`
-    /// (47, 49, 52, 130; core.24).
+    /// move is made. A later hold on the move replaces the words, the
+    /// bound and since when. The place is not stalled while the hold
+    /// holds, and the move made, a retry or a drop ends it. It is refused
+    /// on a place that waits on no move of its caller's. A bound is the
+    /// waiting move's alone. The hold records who put it, `by`
+    /// (a-place-that-waits-on-its-caller-says-which-move-and-stalls-after-five-minutes).
     pub fn hold(
         &self,
         place: &PlaceId,
@@ -565,7 +572,7 @@ impl Engine {
                     match held.stages.iter().position(|held| &held.name == stage) {
                         Some(index) => Some(index),
                         // A statechart kind's stage by its path holds each of
-                        // its sessions not yet started (47, 175).
+                        // its sessions not yet started.
                         None if crate::chart::is_chart_stage(held, stage) => None,
                         None => {
                             return Step::Keep(Some(format!(
@@ -659,11 +666,12 @@ impl Engine {
     }
 
     /// Ends the place's agent and nothing else: the stage neither ends nor
-    /// moves on, and waits for a retry or a drop (51). A stop of a place
-    /// whose stage hibernates ends no agent: the hibernation is over and
-    /// the stage reads stopped, or, where it waits on its answer, stays
+    /// moves on, and waits for a retry or a drop
+    /// (a-stop-ends-the-agent-and-nothing-else). A stop of a place whose
+    /// stage hibernates ends no agent. The hibernation is over and the
+    /// stage reads stopped. When the stage waits on its answer, it stays
     /// ended short with its close read stopped, so nothing resumes it
-    /// after (42, 51, 212).
+    /// after.
     pub fn stop(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
@@ -683,7 +691,7 @@ impl Engine {
         match self.end_agent(place, force) {
             Ok(()) => {
                 // An agent kept open whose close read hibernated, not yet
-                // ended: its caller's stop is the cause now (51, 212).
+                // ended: its caller's stop is the cause now.
                 self.stop_hibernated(place);
                 self.acted(Act::Stop, place)
             }
@@ -692,9 +700,9 @@ impl Engine {
     }
 
     /// Gives up the place's work: its agent ended, nothing more started,
-    /// and the place tidied (52, 63); a base place's refused while a
-    /// place on its branch is live, since those land there and are
-    /// dropped first (204).
+    /// and the place tidied (a-drop-or-a-done-makes-the-work-over). A
+    /// base place's drop is refused while a place on its branch is live,
+    /// since those land there and are dropped first.
     pub fn drop_place(&self, place: &PlaceId, force: bool) -> Answer {
         self.drop_made(place, force, None)
     }
@@ -780,7 +788,7 @@ impl Engine {
     }
 
     /// Declares the work of a place whose kind does not land complete
-    /// (114).
+    /// (a-drop-or-a-done-makes-the-work-over).
     pub fn done(&self, place: &PlaceId, force: bool) -> Answer {
         if let Some(read) = self.store.read(place) {
             if read.state.place.kind.lands {
@@ -849,9 +857,10 @@ impl Engine {
     }
 
     /// Ends a conversation's agent once quiet, one not quiet only when
-    /// forced, and the conversation then counts as delivered (109, 40).
-    /// A conversation whose agent was lost, or that hibernates, has no
-    /// agent to end, and waits on a retry or this finish (45, 212).
+    /// forced, and the conversation then counts as delivered
+    /// (a-conversation-ends-only-on-its-callers-finish). A conversation
+    /// whose agent was lost, or that hibernates, has no agent to end, and
+    /// waits on a retry or this finish.
     pub fn finish(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
@@ -900,7 +909,8 @@ impl Engine {
     /// with `answer`, given by `by`: taken by compare-and-set only while a
     /// decision stands there and no answer given it is unapplied, recorded
     /// as `<region>#<n>` with who gave it and when, and given to the tick
-    /// of the next settle, which applies it once (74, 130, 176; core.54).
+    /// of the next settle, which applies it once
+    /// (every-act-of-flume-is-safe-to-repeat).
     /// Refused naming the region where no decision stands there, with the
     /// regions where one does, and naming the answer taken, who gave it and
     /// when, where one is not yet applied.
@@ -981,16 +991,17 @@ impl Engine {
         }
     }
 
-    /// Hands the agent of the place's current stage `words` as a prompt
-    /// once it said it started and waits, received or sent once more;
-    /// refused with nothing typed when the place has no live agent, its
-    /// agent is asking, or the words are not delivered within the bound.
-    /// A message to a place whose stage ended short needing an answer is that
-    /// answer while its agent is kept open for it, carrying the stage on
-    /// in its session, and is refused, naming the retry that answers it,
-    /// once its agent is not, but where its agent hibernated, whose session
-    /// the answer resumes; and a message to a place whose stage hibernates
-    /// resumes it with the message's words (42, 53 to 55, 198, 213). It
+    /// Hands the agent of the place's current stage `words` as a prompt,
+    /// once it said it started and waits; the words are received or sent
+    /// once more. It is refused with nothing typed when the place has no
+    /// live agent, its agent is asking, or the words are not delivered
+    /// within the bound (a-message-reaches-a-waiting-agent-or-nothing-at-all).
+    /// A message to a place whose stage ended short needing an answer is
+    /// that answer while its agent is kept open for it, and carries the
+    /// stage on in its session. Once the agent is not kept open, the
+    /// message is refused, naming the retry that answers it; but when the
+    /// agent hibernated, the answer resumes its session. A message to a
+    /// place whose stage hibernates resumes it with the message's words. It
     /// names no key and no one who gives it: [`Engine::message_answering`]
     /// with neither.
     pub fn message(&self, place: &PlaceId, words: &str, bound: Option<Seconds>) -> Answer {
@@ -1003,7 +1014,7 @@ impl Engine {
     /// One naming a key is taken only while the place waits on the
     /// stop-short the key names, and is otherwise refused with nothing
     /// typed, naming the answer that stop-short took, who gave it and
-    /// when, or the move the place waits on now (42, 53, 198).
+    /// when, or the move the place waits on now.
     pub fn message_answering(
         &self,
         place: &PlaceId,
@@ -1036,7 +1047,7 @@ impl Engine {
             };
         }
         // A message to a hibernating stage resumes it, its words the resumed
-        // agent's prompt (53, 213).
+        // agent's prompt (a-resume-goes-on-with-the-hibernating-stages-own-session).
         if let Some(index) = hibernating(&read.state) {
             return self.message_hibernating(place, index, words);
         }
@@ -1053,13 +1064,14 @@ impl Engine {
     /// them: once it said it started, waits and asks nothing, within the
     /// bound, ten minutes where none is given, its input cleared by the
     /// terminal's send, and read received within 60 seconds of each
-    /// sending or sent once more. When it was last sent and read
-    /// received, or the message's words saying why nothing more was typed
-    /// (37, 38, 53, 54; core.11). The start is marked handing, in one
-    /// write before the agent is read, until the bound and the readings of
-    /// its receipt pass, and the mark is cleared once the hand ends
-    /// whatever it came to, so no settle hibernates the agent and no
-    /// caller's hibernate is taken unforced while it stands (212).
+    /// sending or sent once more. It answers when the words were last sent
+    /// and read received, or the message's words saying why nothing more
+    /// was typed (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+    /// The start is marked handing, in one write before the agent is read,
+    /// until the bound and the readings of its receipt pass. The mark is
+    /// cleared once the hand ends, whatever it came to. So no settle
+    /// hibernates the agent, and no caller's hibernate is taken unforced,
+    /// while the mark stands.
     pub(crate) fn hand(
         &self,
         place: &PlaceId,
@@ -1132,7 +1144,7 @@ impl Engine {
     /// A stop of the place's hibernating stage: no agent to end, its
     /// hibernation over and the stage stopped, or, where it waits on its
     /// answer and its agent's close reads hibernated, its close read
-    /// stopped, in one write; true when it was written (42, 51, 212).
+    /// stopped, in one write; true when it was written.
     fn stop_hibernated(&self, place: &PlaceId) -> bool {
         self.update(place, |held| {
             if let Some(index) = hibernating(held) {
@@ -1172,8 +1184,8 @@ impl Engine {
     /// back untaken once for one more take and refused after a second;
     /// where the bound passes untaken, it is taken back by compare-and-set
     /// and refused with nothing typed, one taken meanwhile read as any
-    /// taken is. A message read received leaves the start (38, 42, 53, 54,
-    /// 198, 215; design 8).
+    /// taken is. A message read received leaves the start
+    /// (a-message-reaches-a-waiting-agent-or-nothing-at-all).
     fn hand_by_take(
         &self,
         place: &PlaceId,
@@ -1274,7 +1286,8 @@ impl Engine {
                         "the agent {identity} did not receive the words, taken twice"
                     ));
                 }
-                // Put back untaken, once, for one more take (38).
+                // Put back untaken, once, for one more take, as a prompt
+                // not received is sent once more.
                 self.update(place, |held| {
                     let Some((index, at)) = mine(held) else {
                         return Step::Keep(());
@@ -1322,8 +1335,8 @@ impl Engine {
 }
 
 /// A start's mark that a message is being handed to its agent, written
-/// when made and cleared when dropped, where it still stands as written
-/// (54, 212).
+/// when made and cleared when dropped, where it still stands as written.
+/// While it stands, no settle hibernates the agent.
 struct Handing<'a> {
     engine: &'a Engine,
     place: PlaceId,
@@ -1371,8 +1384,7 @@ fn start_under<'a>(held: &'a mut HeldState, identity: &Identity) -> Option<&'a m
 }
 
 /// A retry's words for a stage: where the stage ended short, the
-/// question its agent stopped with, then the retry's words as the answer
-/// (42, 49, core.27).
+/// question its agent stopped with, then the retry's words as the answer.
 fn answered(stage: &StageHeld, words: Option<String>) -> Option<String> {
     let question = stage
         .end
@@ -1387,8 +1399,7 @@ fn answered(stage: &StageHeld, words: Option<String>) -> Option<String> {
 }
 
 /// The key of the stop-short the place waits on its caller's answer to,
-/// as its current stage's start records it; none where it waits on none
-/// (42, 43, 131).
+/// as its current stage's start records it; none where it waits on none.
 pub(crate) fn waited_key(held: &HeldState) -> Option<EndKey> {
     let name = waits_on_answer(held)?;
     let start = held.stages[answer_index(held)?].start.as_ref()?;
@@ -1405,7 +1416,7 @@ pub(crate) fn waited_key(held: &HeldState) -> Option<EndKey> {
 /// answer names a stage or the submission, `stage`, that stop-short's, and
 /// where it gives words; otherwise why not, naming the answer that
 /// stop-short took, who gave it and when, or the move the place waits on
-/// now (42, 49, 53).
+/// now.
 fn keyed(
     held: &HeldState,
     on_branch: Option<usize>,
@@ -1455,13 +1466,13 @@ fn keyed(
 
 /// How long past the hand's own bound a claim on a stop-short's answer
 /// holds, the two sendings' reading of receipt among it, before a later
-/// answer may take the stop-short (38, 53, 75).
+/// answer may take the stop-short.
 const CLAIM_PAST_HAND: Seconds = 5 * 60;
 
 /// A claim on the answer to a stop-short, taken by compare-and-set on its
 /// end before the answer's words are typed or a fresh agent is started to
 /// carry them; let go when dropped where the answer was not recorded,
-/// which clears it (42, 53, 75).
+/// which clears it. So two answers at once never both take a stop-short.
 pub(crate) struct Claimed<'a> {
     engine: &'a Engine,
     place: PlaceId,
@@ -1499,8 +1510,8 @@ impl Engine {
     /// [`CLAIM_PAST_HAND`] past it, in one write taken only while the
     /// stop-short is unanswered and no other answer's claim holds; refused
     /// otherwise, as [`keyed`] refuses, or naming the answer being taken,
-    /// who gives it and since when, with nothing typed (42, 53, 75;
-    /// core.54).
+    /// who gives it and since when, with nothing typed. So a stop-short
+    /// takes one answer.
     pub(crate) fn claim_answer(
         &self,
         place: &PlaceId,
@@ -1557,7 +1568,7 @@ impl Engine {
 }
 
 /// A question a stop-short asked and its answer, as a retry's prompt and
-/// an answer handed to a session give them (42, 49).
+/// an answer handed to a session give them.
 pub(crate) fn asked(question: &str, answer: &str) -> String {
     format!("The question: {question}\n\nThe answer: {answer}")
 }
@@ -1565,8 +1576,7 @@ pub(crate) fn asked(question: &str, answer: &str) -> String {
 /// Whether a retry of a conversation's stage carries its last start's
 /// conversation as a lost one's: the stage reported lost, or its agent
 /// kept open for its answer let go ended, or an agent the terminal brought
-/// back bare left in its pane, either lost with its terminal or its host
-/// (49, 77, 179, 198).
+/// back bare left in its pane, either lost with its terminal or its host.
 fn carries_lost(stage: &StageHeld) -> bool {
     match stage.state {
         StageState::Lost => true,
@@ -1607,7 +1617,7 @@ fn only(tidy: Tidied, place: &PlaceId) -> Tidied {
 /// or not, the place no longer stalled; refused, naming the place, where it
 /// waits on no move of its caller's, and naming the bound, where its words
 /// hold more characters than a question's hold holds in flume's store
-/// (130; each-wait-of-a-place-on-its-caller-is-one-question).
+/// (each-wait-of-a-place-on-its-caller-is-one-question).
 fn hold_waiting(
     held: &mut HeldState,
     on_branch: Option<usize>,
@@ -1644,10 +1654,7 @@ fn hold_waiting(
     Step::Write(None)
 }
 
-/// The live start of the stage at `at` of a statechart place, a
-/// session's; else the place's live start, a simple kind's place's one
-/// (30, 175; core.10).
-/// Whether the stage at `index` is a command stage's session (223).
+/// Whether the stage at `index` is a command stage's session.
 fn is_run(held: &HeldState, index: usize) -> bool {
     held.stages[index]
         .session
@@ -1656,7 +1663,7 @@ fn is_run(held: &HeldState, index: usize) -> bool {
 }
 
 /// The newest session of the command stage at `path`, by its index; none
-/// where `path` is no command stage's, or it has no session yet (224).
+/// where `path` is no command stage's, or it has no session yet.
 fn latest_run(held: &HeldState, path: &str) -> Option<usize> {
     (0..held.stages.len())
         .filter(|&index| is_run(held, index))
@@ -1675,13 +1682,14 @@ fn latest_run(held: &HeldState, path: &str) -> Option<usize> {
 }
 
 impl Engine {
-    /// A retry of the command stage's session at `index` (224; design 8;
-    /// a-retry-runs-the-stage-it-names-afresh-with-its-words): refused with
-    /// `words`, naming the session as a command stage's, since a command
-    /// takes no prompt; otherwise a run that works is ended with no force,
-    /// the hold on the session or its stage ended, and the session's next
-    /// start runs its command again from the place's head, committing its
-    /// own `StageStarted`.
+    /// A retry of the command stage's session at `index`. It is refused
+    /// with `words`, naming the session as a command stage's, since a
+    /// command takes no prompt
+    /// (a-caller-stops-or-retries-a-command-with-no-force). Otherwise a run
+    /// that works is ended with no force, the hold on the session or its
+    /// stage is ended, and the session's next start runs its command again
+    /// from the place's head, committing its own `StageStarted`
+    /// (a-retry-runs-the-stage-it-names-afresh-with-its-words).
     fn retry_run(
         &self,
         place: &PlaceId,
@@ -1734,6 +1742,8 @@ impl Engine {
     }
 }
 
+/// The live start of the stage at `at` of a statechart place, a
+/// session's; else the place's live start, a simple kind's place's one.
 fn live_at(held: &HeldState, at: Option<usize>) -> Option<(usize, &StartHeld)> {
     match (held.chart.is_some(), at) {
         (true, Some(at)) => held.stages[at]

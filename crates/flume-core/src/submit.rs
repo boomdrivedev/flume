@@ -1,50 +1,56 @@
-//! A landing kind's submission (63, 111 to 113, 124, 125, 133): made at
-//! the place's head once its last stage delivered and its agent ended,
-//! unless the launch holds it or the work is over, with no wait held on
-//! it. Its outcomes are collected through the merge queue's inbox at
-//! each settle that follows it while it is open, flume holding no outcome
-//! of it, and at no other settle but the one that submits the place anew,
-//! since flume makes every submission of a place (core.6), or read from
-//! submit's answer where the merge queue decided the submission as it
-//! took it in and delivered the outcome with that answer, and acted on
-//! once each, then confirmed to the merge queue so no later settle is
-//! given it, an outcome a settle could not act on left unconfirmed for
-//! the next: a landing makes the
-//! work over, a failure or a conflict starts the kind's fix round, as found
-//! work from its last stage does where the fix round is a stage before it,
-//! every going-back counted together up to the kind's bound. A withdrawal, and a landing before flume
-//! submits, are read from the merge queue's record of the branch, never
-//! one it held before the place's launch or before flume's submit (3,
-//! 99); an open submission's base is driven one round per command, and
-//! never submitted anew. Where the merge queue answers a submit with a
-//! request it holds and no entry, the submission is open and undecided
-//! until an intake takes the request in, its base driven as an open
-//! submission's is; the entry taken in from it is followed in the
-//! merge queue's record, which gives its outcome where the merge queue
-//! delivered it to the request rather than the place, acted on once
-//! whichever of the record and the inbox gives it first (124, 133, C.6).
-//! An outcome of a submission before the one flume last made decides
-//! nothing of the place, and is confirmed with no act (133).
-//! A branch the merge queue could not read is passed over, named in
-//! status, and decides nothing of the place unless it is the place's
-//! base, where its submission is: the record and the inbox of every other
-//! branch are read and acted on still (15, 68, 99, 133).
+//! A landing kind's submission. flume makes it at the place's head once
+//! its last stage delivered and its agent ended, unless the launch holds
+//! it or the work is over, and holds no wait on it
+//! (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict).
+//! flume makes every submission of a place. While a submission is open,
+//! each settle that follows it collects its outcomes through the merge
+//! queue's inbox, and flume holds no outcome of it; no other settle reads
+//! the inbox but the one that submits the place anew. Where the merge
+//! queue decided the submission as it took it in, the outcome comes with
+//! submit's answer. Each outcome is acted on once, then confirmed to the
+//! merge queue so no later settle is given it. An outcome a settle could
+//! not act on is left unconfirmed for the next
+//! (flume-confirms-an-outcome-only-once-it-acted-on-it). A landing makes
+//! the work over. A failure or a conflict starts the kind's fix round, as
+//! found work from its last stage does where the fix round is a stage
+//! before it, and every going-back counts together up to the kind's
+//! bound. A withdrawal, and a landing before flume submits, are read from
+//! the merge queue's record of the branch, never from a submission it
+//! held before the place's launch or before flume's submit. An open
+//! submission's base is driven one round per command, and the place is
+//! never submitted anew for it
+//! (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+//! Where the merge queue answers a submit with a request it holds and no
+//! entry, the submission is open and undecided until an intake takes the
+//! request in, its base driven as an open submission's is. The entry
+//! taken in from it is followed in the merge queue's record, which gives
+//! its outcome where the merge queue delivered it to the request rather
+//! than the place. That outcome is acted on once, whichever of the record
+//! and the inbox gives it first. An outcome of a submission before the
+//! one flume last made decides nothing of the place, and is confirmed
+//! with no act. A branch the merge queue could not read is passed over
+//! and named in status. It decides nothing of the place unless it is the
+//! place's base, where its submission is: the record and the inbox of
+//! every other branch are still read and acted on.
 //!
-//! A base place's submission is made only by its caller's retry, its
-//! branch submitted by name at the revision where the merge queue says
-//! it lives, from the repository with no worktree; its outcomes are read
-//! from the merge queue's record of its branch alone, never an inbox, and
-//! a failure or a conflict starts nothing: the place waits on its caller
-//! with the merge queue's words (47, 111, 112, 117, 133, 203; core.6).
+//! A base place's submission is made only by its caller's retry
+//! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live).
+//! Its branch is submitted by name at the revision where the merge queue
+//! says it lives, from the repository with no worktree. Its outcomes are
+//! read from the merge queue's record of its branch alone, never an
+//! inbox. A failure or a conflict starts no stage: the place waits on its
+//! caller with the merge queue's words, and where its kind names a fix,
+//! flume launches that fix
+//! (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
 //!
 //! A submission whose landing the forge refused, which the merge queue
-//! holds, is neither failed nor landed: read held from the inbox or the
-//! merge queue's record, it has the place wait on its caller to retry
-//! its kind's fix round with the forge's words, while the place waits on
-//! that submission alone, and starts no stage, launches no fix, counts no
-//! going-back, takes no verdict and steps no round for it; it stays the
-//! place's open submission, read again at each settle (99, 112, 130, 133,
-//! 203; core.58).
+//! holds, is neither failed nor landed. Read held from the inbox or the
+//! merge queue's record, it has the place wait on its caller to retry its
+//! kind's fix round with the forge's words, while the place waits on that
+//! submission alone. It starts no stage, launches no fix, counts no
+//! going-back, takes no verdict and steps no round for it. It stays the
+//! place's open submission, read again at each settle
+//! (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
 
 use crate::base::{base_place, submission_open};
 use crate::fixes::{decide, Found};
@@ -54,16 +60,16 @@ use flume_seams::*;
 
 impl Engine {
     /// The submission's step for a live place; true when it changed
-    /// something. Its inbox is asked only while its submission is open:
-    /// a place flume has not submitted, or whose outcome it holds, has
+    /// something. Its inbox is asked only while its submission is open: a
+    /// place flume has not submitted, or whose outcome it holds, has
     /// nothing pending in the merge queue for a settle to collect, and
     /// its withdrawal and its landing by hand are read from the record
-    /// (99, 111, 133; record 0012). Collecting the place's outcomes counts
-    /// as a change only where it moved the place's held state: an outcome
-    /// the merge queue hands again, one flume acted on before, changes
-    /// nothing, so the step goes on, and the settle reads the place's
-    /// stage, its prompt's receipt and its end, rather than spending its
-    /// steps on the inbox (40, 46, 74, 133).
+    /// (an-open-submission-is-read-again-at-each-settle-and-never-submitted-anew-for-it).
+    /// Collecting the place's outcomes counts as a change only where it
+    /// moved the place's held state: an outcome the merge queue hands
+    /// again, one flume acted on before, changes nothing, so the step
+    /// goes on, and the settle reads the place's stage, its prompt's
+    /// receipt and its end, rather than spending its steps on the inbox.
     pub(crate) fn submission(&self, held: &HeldState) -> bool {
         let place = &held.place;
         if !place.kind.lands {
@@ -94,15 +100,16 @@ impl Engine {
                         commit: commit.clone(),
                     },
                 ),
-                // A landing the forge refused, which the merge queue holds:
-                // the place waits on its caller, or, once a retry of its
-                // caller's has delivered its stages again, its submission
-                // is made, withdrawing the held one (112, 133; core.58).
+                // A landing the forge refused, which the merge queue
+                // holds: the place waits on its caller, or, once a retry
+                // of its caller's has delivered its stages again, its
+                // submission is made, withdrawing the held one
+                // (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
                 SubmissionState::Held { words } if is_ours(&held.submission, &submission) => {
                     self.landing_held(id, words) || self.due(held, queue.as_ref())
                 }
                 // A held landing's withdrawal is taken though `waiting`
-                // holds its words (112).
+                // holds its words.
                 SubmissionState::Withdrawn
                     if is_ours(&held.submission, &submission)
                         && (ours.waiting.is_none() || ours.landing_refused) =>
@@ -112,7 +119,7 @@ impl Engine {
                 }
                 // A base place's failure or conflict is read from the
                 // record, since no inbox gives an outcome of a submission
-                // by name (133, 203).
+                // by name.
                 SubmissionState::Failed { .. } | SubmissionState::Conflict { .. }
                     if base && is_ours(&held.submission, &submission) && ours.verdict.is_none() =>
                 {
@@ -141,8 +148,7 @@ impl Engine {
                 state if state.open() => {
                     let taken = self.taken_in(id, &submission);
                     // A held landing back in the queue, once another
-                    // submission it carried left, ends the place's wait
-                    // (112, 124).
+                    // submission it carried left, ends the place's wait.
                     let back = is_ours(&held.submission, &submission) && self.back_in_queue(id);
                     let stepped =
                         self.step_base(queue.as_ref(), &place.repository, &submission.target);
@@ -157,18 +163,18 @@ impl Engine {
     /// Collects the place's pending outcomes and acts on each once, in
     /// the order given, confirming each to the merge queue once the
     /// place's state holds what it decided and before the stage it sends
-    /// the place back to starts, so a later settle is given
-    /// only what is new; an outcome of a submission before the one flume
-    /// last made decides nothing and is confirmed with no act, and one
-    /// whose act was not written is left unconfirmed for the next settle
-    /// (133). An inbox that cannot be read is named in status and acts on
-    /// nothing, and a branch it passed over is named in status and decides
-    /// nothing of the outcomes it gave (133, 68). The outcome of a
-    /// request's entry, which the merge queue's record gives as well, is
-    /// acted on only where neither gave it since flume's submit (124,
-    /// C.6). A confirm the merge queue could not take leaves the outcome
-    /// pending, given again by the next inbox and acted on there no more
-    /// than once (74). True when it changed something.
+    /// the place back to starts, so a later settle is given only what is
+    /// new; an outcome of a submission before the one flume last made
+    /// decides nothing and is confirmed with no act, and one whose act
+    /// was not written is left unconfirmed for the next settle
+    /// (flume-confirms-an-outcome-only-once-it-acted-on-it). An inbox
+    /// that cannot be read is named in status and acts on nothing, and a
+    /// branch it passed over is named in status and decides nothing of
+    /// the outcomes it gave. The outcome of a request's entry, which the
+    /// merge queue's record gives as well, is acted on only where neither
+    /// gave it since flume's submit. A confirm the merge queue could not
+    /// take leaves the outcome pending, given again by the next inbox and
+    /// acted on there no more than once. True when it changed something.
     fn collect(&self, id: &PlaceId, queue: &dyn MergeQueue, place: &PlaceRef) -> bool {
         match queue.inbox(place) {
             Inbox::CouldNotRead { reason } => {
@@ -215,12 +221,13 @@ impl Engine {
     }
 
     /// The place's submission read held, its landing refused by the forge
-    /// with `words`: the place waits on its caller to retry its kind's fix
-    /// round with them, written once by compare-and-set while the place
-    /// waits on that submission alone, its words and since standing as
-    /// first written; nothing is started, launched, counted or decided
-    /// for it (112, 130, 133; core.16, core.58). True when it was written
-    /// now.
+    /// with `words`: the place waits on its caller to retry its kind's
+    /// fix round with them, written once by compare-and-set while the
+    /// place waits on that submission alone, its words and since standing
+    /// as first written; nothing is started, launched, counted or decided
+    /// for it
+    /// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
+    /// True when it was written now.
     pub(crate) fn landing_held(&self, id: &PlaceId, words: &str) -> bool {
         self.hold_landing(id, words).unwrap_or(false)
     }
@@ -241,7 +248,7 @@ impl Engine {
     }
 
     /// The wait on a held landing ended by its submission's return to the
-    /// queue; true when it was ended now (112, 124; core.58).
+    /// queue; true when it was ended now.
     fn back_in_queue(&self, id: &PlaceId) -> bool {
         self.update(id, |held| {
             if !end_held_wait(&mut held.submission) {
@@ -253,8 +260,7 @@ impl Engine {
     }
 
     /// The entry an intake took the place's request in as, recorded as
-    /// the place's submission once read; true when it was recorded now
-    /// (124).
+    /// the place's submission once read; true when it was recorded now.
     fn taken_in(&self, id: &PlaceId, submission: &Submission) -> bool {
         self.update(id, |held| {
             let ours = &mut held.submission;
@@ -268,8 +274,8 @@ impl Engine {
     }
 
     /// Drives `base`'s queue one round, once per repository and base in
-    /// this command however many places wait on it (125). True when the
-    /// round ran, so the place is read again.
+    /// this command however many places wait on it. True when the round
+    /// ran, so the place is read again.
     fn step_base(&self, queue: &dyn MergeQueue, repository: &str, base: &str) -> bool {
         let first = crate::lock(&self.stepped).insert((repository.to_string(), base.to_string()));
         if !first {
@@ -279,9 +285,9 @@ impl Engine {
     }
 
     /// A due submission is made unless held, with no agent of the place
-    /// live (47, 111). A request the merge queue holds for the place, not
-    /// yet taken in, is open and undecided, its base driven one round as
-    /// an open submission's is, so an intake there takes it in (124, 125).
+    /// live. A request the merge queue holds for the place, not yet taken
+    /// in, is open and undecided, its base driven one round as an open
+    /// submission's is, so an intake there takes it in.
     fn due(&self, held: &HeldState, queue: &dyn MergeQueue) -> bool {
         let ours = &held.submission;
         let place = &held.place;
@@ -295,14 +301,16 @@ impl Engine {
     }
 
     /// Submits the place's branch at its head to its base, holding no
-    /// wait on the verdict (111, 117): a base place's by its branch's
-    /// name, at the revision where the merge queue says the branch
-    /// lives, from the repository, and any other's from its worktree's
-    /// head (203). A retry naming the submission submits whether or not
-    /// one is due (49). The place is marked submitting, with no count,
-    /// before the merge queue is called, and the submit is counted in the
-    /// one write that records the merge queue's answer, its refusal among
-    /// them, so no reader finds it counted without its answer (48).
+    /// wait on the verdict
+    /// (flume-submits-a-landing-place-after-its-last-stage-and-holds-no-wait-on-the-verdict):
+    /// a base place's by its branch's name, at the revision where the
+    /// merge queue says the branch lives, from the repository, and any
+    /// other's from its worktree's head. A retry naming the submission
+    /// submits whether or not one is due. The place is marked submitting,
+    /// with no count, before the merge queue is called, and the submit is
+    /// counted in the one write that records the merge queue's answer,
+    /// its refusal among them, so no reader finds it counted without its
+    /// answer.
     pub(crate) fn submit(&self, id: &PlaceId, retried: bool) -> bool {
         self.collect_before(id, retried);
         let claimed = self.update(id, |held| {
@@ -328,7 +336,7 @@ impl Engine {
         };
         // The branch's newest entry now is never this submission, whose
         // entry is the one the submit makes, or the one an intake takes
-        // its request in as later (99, 124).
+        // its request in as later.
         let before = match on_base(
             &place.base,
             queue.read_submission(&place.repository, &place.branch),
@@ -388,7 +396,7 @@ impl Engine {
     /// and is no outcome of the one it makes now, so the settles that
     /// follow collect that submission's alone, and an outcome flume acted
     /// on whose confirm the merge queue could not take is confirmed here,
-    /// acted on no more (99, 101, 133).
+    /// acted on no more.
     fn collect_before(&self, id: &PlaceId, retried: bool) {
         let Some(read) = self.store.read(id) else {
             return;
@@ -412,7 +420,7 @@ impl Engine {
     /// own, in one write with the submit's count: the entry it made, or
     /// the request it opened, the branch's newest entry before it never
     /// read as the place's, or its refusal, the place then waiting on its
-    /// caller with the merge queue's words (48, 99, 124).
+    /// caller with the merge queue's words.
     fn submitted(
         &self,
         id: &PlaceId,
@@ -440,29 +448,30 @@ impl Engine {
 
     /// Acts on an outcome of the place's submission, or its refusal at
     /// submit: a failure or a conflict starts the kind's fix round with
-    /// the merge queue's words, or, for a base place, which has no stage
-    /// to start, leaves it waiting on its caller with them, whose fix
-    /// lands through a place on its branch (36, 112, 113, 131, 203). A failure or a conflict
-    /// is acted on once for the submission flume made, decided in the
-    /// write itself: two settles that read it at once, or one that
-    /// reads it again from the record or the inbox, find the verdict
-    /// held and change nothing, so it is counted once toward the kind's
-    /// bound and never sends back over the fix round's agent (74, 75).
+    /// the merge queue's words. A base place has no stage to start: it
+    /// waits on its caller with them, and where its kind names a fix,
+    /// flume launches that fix. A failure or a conflict is acted on once
+    /// for the submission flume made, decided in the write itself: two
+    /// settles that read it at once, or one that reads it again from the
+    /// record or the inbox, find the verdict held and change nothing, so
+    /// it is counted once toward the kind's bound and never sends back
+    /// over the fix round's agent (every-act-of-flume-is-safe-to-repeat).
     pub(crate) fn verdict(&self, id: &PlaceId, verdict: Verdict) {
         self.verdict_at(id, verdict, None, || {});
     }
 
-    /// Acts on an outcome of the place's submission as [`Engine::verdict`]
-    /// acts on its verdict, a conflict's at the base's revision the merge
-    /// queue tested against (112), and takes a held landing as the place's
-    /// wait, never as a verdict (133; core.58); true once the place's state
-    /// holds what it decided, written now or before, so it may be confirmed
-    /// (133). A held landing decides nothing, and the merge queue's record
-    /// gives it again at each settle that reads the submission, so it is
-    /// confirmed once the place's state is read and written for it.
-    /// `confirm` runs once the place's state holds what the outcome
-    /// decided, and before anything that write starts: see
-    /// [`Engine::verdict_at`].
+    /// Acts on an outcome of the place's submission as
+    /// [`Engine::verdict`] acts on its verdict, a conflict's at the
+    /// base's revision the merge queue tested against, and takes a held
+    /// landing as the place's wait, never as a verdict
+    /// (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands);
+    /// true once the place's state holds what it decided, written now or
+    /// before, so it may be confirmed. A held landing decides nothing,
+    /// and the merge queue's record gives it again at each settle that
+    /// reads the submission, so it is confirmed once the place's state is
+    /// read and written for it. `confirm` runs once the place's state
+    /// holds what the outcome decided, and before anything that write
+    /// starts: see [`Engine::verdict_at`].
     pub(crate) fn outcome(
         &self,
         id: &PlaceId,
@@ -486,12 +495,13 @@ impl Engine {
         self.verdict_at(id, verdict, onto, confirm)
     }
 
-    /// Acts on a verdict, a conflict's at `onto` where it is known; a base
-    /// place's failure or conflict, where its kind names a fix, launches
-    /// that fix as a conflict with its base does, decided in the write that
-    /// holds the verdict, so it is acted on once (112, 203). True once
-    /// the place's state holds it, written now or before; false where the
-    /// place is gone or its state could not be written.
+    /// Acts on a verdict, a conflict's at `onto` where it is known; a
+    /// base place's failure or conflict, where its kind names a fix,
+    /// launches that fix as a conflict with its base does, decided in the
+    /// write that holds the verdict, so it is acted on once
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
+    /// True once the place's state holds it, written now or before; false
+    /// where the place is gone or its state could not be written.
     ///
     /// `confirm` runs once that write holds the verdict, and before the
     /// fix round's stage starts or the base place's fix launches. A start
@@ -522,7 +532,7 @@ impl Engine {
                 return Step::Keep(None);
             }
             // A verdict on a held landing ends its wait, each arm below
-            // writing the place's next (112, 113; core.58).
+            // writing the place's next.
             end_held_wait(&mut held.submission);
             held.submission.verdict = Some(verdict.clone());
             let (cause, words) = match &verdict {
@@ -566,9 +576,10 @@ impl Engine {
             if held.phase != Phase::Live {
                 return Step::Write(None);
             }
-            // A statechart place's outcome is evidence its statechart reads
-            // at the next tick: no fix round starts, and its words wait for
-            // the stage the run enters next (112, 176).
+            // A statechart place's outcome is evidence its statechart
+            // reads at the next tick: no fix round starts, and its words
+            // wait for the stage the run enters next
+            // (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
             if let Some(chart) = held.chart.as_mut() {
                 chart.words = crate::chart::failure_words(&held.submission);
                 return Step::Write(None);
@@ -605,13 +616,14 @@ impl Engine {
 
     /// Found work from the kind's last stage starts the kind's fix round
     /// with the findings as its words where the fix round is a stage
-    /// before it, once the agent that stopped short is quiet and ended, so
-    /// the place never has two agents (131, 30). A found from any other
-    /// stage, and from a last stage that is its kind's own fix round, goes
-    /// back nowhere: it changes nothing here, its agent kept as any
-    /// stop-short's, and is taken as needing an answer, which a caller's
-    /// retry gives (42, 49, 131). True when it changed something.
-    /// It reads the stage at `at`, else the current stage (131).
+    /// before it, once the agent that stopped short is quiet and ended,
+    /// so the place never has two agents
+    /// (each-start-runs-exactly-one-fresh-agent-and-a-place-has-at-most-one).
+    /// A found from any other stage, and from a last stage that is its
+    /// kind's own fix round, goes back nowhere: it changes nothing here,
+    /// its agent kept as any stop-short's, and is taken as needing an
+    /// answer, which a caller's retry gives. True when it changed
+    /// something. It reads the stage at `at`, else the current stage.
     pub(crate) fn found_work(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -662,7 +674,7 @@ impl Engine {
         }
     }
 
-    /// The place's work is over (63), its end committed to flume's store
+    /// The place's work is over, its end committed to flume's store
     /// before the write that makes it so, and nothing written where the
     /// store refuses it: true where the place's work is over
     /// (an-act-is-done-only-after-its-event-is-committed).
@@ -694,7 +706,7 @@ impl Engine {
 /// passed over decides that branch alone, so the read stands past every
 /// other one, and where the branch passed over is the base, the one
 /// branch flume submits the place to, the place's own submission could
-/// not be read, whatever the other branches gave (15, 68, 99).
+/// not be read, whatever the other branches gave.
 pub(crate) fn on_base(base: &str, across: ReadAcross) -> SubmissionRead {
     match across
         .passed_over
@@ -709,8 +721,8 @@ pub(crate) fn on_base(base: &str, across: ReadAcross) -> SubmissionRead {
 }
 
 /// The merge queue's read of the place's branch as the place's own, on
-/// its base (15): a submission it held before the place was launched, an
-/// earlier place's of the same name, reads as none (3, 99, 132).
+/// its base: a submission it held before the place was launched, an
+/// earlier place's of the same name, reads as none.
 pub(crate) fn own_read(held: &HeldState, across: ReadAcross) -> SubmissionRead {
     match on_base(&held.place.base, across) {
         SubmissionRead::Found { submission }
@@ -723,8 +735,7 @@ pub(crate) fn own_read(held: &HeldState, across: ReadAcross) -> SubmissionRead {
 }
 
 /// The merge queue's refusal of the place's submission held as its
-/// verdict, the place waiting on its caller with the merge queue's words
-/// (49, 112).
+/// verdict, the place waiting on its caller with the merge queue's words.
 fn refuse(ours: &mut SubmissionHeld, reason: &str) {
     end_held_wait(ours);
     ours.verdict = Some(Verdict::Refused {
@@ -734,7 +745,7 @@ fn refuse(ours: &mut SubmissionHeld, reason: &str) {
 }
 
 /// Ends the wait on a held landing, where the place waits on one, its
-/// words with it; true where it did (112, 113, 124; core.58).
+/// words with it; true where it did.
 fn end_held_wait(ours: &mut SubmissionHeld) -> bool {
     if !ours.landing_refused {
         return false;
@@ -747,8 +758,7 @@ fn end_held_wait(ours: &mut SubmissionHeld) -> bool {
 /// Whether the place waits on its submission alone: live, submitted by
 /// flume with nothing due and no verdict taken since, no stage live, and
 /// its last stage delivered or finished, a base place's always, so a held
-/// entry read again after a caller's retry raises no wait (112, 203;
-/// core.58).
+/// entry read again after a caller's retry raises no wait.
 fn waits_on_its_submission(held: &HeldState) -> bool {
     let ours = &held.submission;
     held.phase == Phase::Live
@@ -766,7 +776,7 @@ fn waits_on_its_submission(held: &HeldState) -> bool {
 /// the place: the entry flume's submit last made, or, while the place's
 /// request is not yet read taken in, any entry but the one before it. An
 /// earlier submission's, acted on when it was given first, or an earlier
-/// place's of the same name, decides nothing now (99, 124, 133).
+/// place's of the same name, decides nothing now.
 fn decides(ours: &SubmissionHeld, submission: &str) -> bool {
     match &ours.id {
         Some(id) => id == submission,
@@ -775,8 +785,7 @@ fn decides(ours: &SubmissionHeld, submission: &str) -> bool {
 }
 
 /// Whether the entry read is the place's submission: the one flume's
-/// submit made, or one an intake took in from the request it opened
-/// (99, 124).
+/// submit made, or one an intake took in from the request it opened.
 fn is_ours(ours: &SubmissionHeld, submission: &Submission) -> bool {
     ours.id.as_ref() == Some(&submission.id)
         || (ours.request.is_some() && submission.request == ours.request)
@@ -784,8 +793,7 @@ fn is_ours(ours: &SubmissionHeld, submission: &Submission) -> bool {
 
 /// A decided entry's outcome as the merge queue's record gives it; a
 /// conflict found before any test names the base's revision where it
-/// lives now, and is read at a later settle where that cannot be read
-/// (112, 126).
+/// lives now, and is read at a later settle where that cannot be read.
 fn recorded(
     queue: &dyn MergeQueue,
     place: &PlaceRecord,
@@ -824,9 +832,9 @@ fn recorded(
 /// it, not yet started nor refused past the kind's bound. A found from
 /// any other stage, and from a last stage that is its kind's fix round,
 /// is no send-back, since no stage before it can do that work again, and
-/// is taken as needing an answer (42, 131). The settle and status read
-/// it alike, so status never says a place waits on an answer that the
-/// next settle sends back, nor the reverse.
+/// is taken as needing an answer. The settle and status read it alike, so
+/// status never says a place waits on an answer that the next settle
+/// sends back, nor the reverse.
 pub(crate) fn sent_back_by(held: &HeldState, index: usize) -> bool {
     let stage = &held.stages[index];
     held.phase == Phase::Live
@@ -840,7 +848,7 @@ pub(crate) fn sent_back_by(held: &HeldState, index: usize) -> bool {
 /// back: the kind's last stage, its fix round a stage before it. A found
 /// from any other stage is taken as needing an answer, and its agent kept
 /// open for one as any such stop-short's, so the stop-short and the
-/// settle read it alike (42, 53, 131).
+/// settle read it alike.
 pub(crate) fn found_goes_back(held: &HeldState, index: usize) -> bool {
     index + 1 == held.stages.len() && fix_round_of(held).is_some_and(|round| round < index)
 }
@@ -850,7 +858,7 @@ pub(crate) fn found_goes_back(held: &HeldState, index: usize) -> bool {
 /// the stage the kind's last stage names for a failed submission, that
 /// last stage where it names none, and none for a kind with no stages.
 /// weir refuses a name that is no stage of the kind, so the last stage
-/// stands only where it names none (23, 112, 131; core.4).
+/// stands only where it names none.
 pub(crate) fn fix_round_of(held: &HeldState) -> Option<usize> {
     let last = held.stages.len().checked_sub(1)?;
     let named = held
@@ -866,14 +874,15 @@ pub(crate) fn fix_round_of(held: &HeldState) -> Option<usize> {
     )
 }
 
-/// The kind's fix round decided in held state: the stage
-/// [`fix_round_of`] reads, and every stage from it not reached again,
-/// counted as one going-back against the last stage's bound, flume's
-/// default where it sets none; past the bound, the place waits on its
-/// caller with `cause` and the words (23, 112, 130, 131). The fix round
-/// lets go of its stage's count, so it counts only what is made after
-/// it, and leaves every later stage's as it stands (25). The stage to
-/// start and its words.
+/// The kind's fix round decided in held state: the stage [`fix_round_of`]
+/// reads, and every stage from it not reached again, counted as one
+/// going-back against the last stage's bound, flume's default where it
+/// sets none; past the bound, the place waits on its caller with `cause`
+/// and the words
+/// (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
+/// The fix round lets go of its stage's count, so it counts only what is
+/// made after it, and leaves every later stage's as it stands. The stage
+/// to start and its words.
 fn fix_round(
     held: &mut HeldState,
     limit: u32,
@@ -907,11 +916,11 @@ fn fix_round(
 }
 
 /// An outcome as the answer reports it: the merge queue removes nothing
-/// of a place (113). A conflict's words name the files contested and the
-/// base's revision the merge queue tested against, which the fix round's
-/// agent merges into the place's branch and commits before anything
-/// else; flume merges nothing itself (14, 112, core.5). A held outcome
-/// decides nothing, and reaches no verdict (112; core.58).
+/// of a place. A conflict's words name the files contested and the base's
+/// revision the merge queue tested against, which the fix round's agent
+/// merges into the place's branch and commits before anything else; flume
+/// merges nothing itself (flume-never-commits-merges-rebases-or-lands). A
+/// held outcome decides nothing, and reaches no verdict.
 fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
     Some(match outcome {
         SubmissionOutcome::Landed { commit } => Verdict::Landed {
@@ -933,7 +942,7 @@ fn verdict_of(outcome: SubmissionOutcome) -> Option<Verdict> {
 
 /// What follows a verdict's write: the place's fix round started at a
 /// stage with the words, or a base place's fix launched by its number for
-/// what found it (112, 203).
+/// what found it.
 enum After {
     Back(usize, String),
     Fix(u32, Found),

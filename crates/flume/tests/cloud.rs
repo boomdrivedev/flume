@@ -186,8 +186,7 @@ fn an_attach_to_a_running_cloud() {
 /// `default` has a room of 3, and the account's view names the host
 /// `alive` with that capacity within 60 seconds
 /// (a-host-has-no-runner, each-host-has-one-host-object,
-/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once;
-/// the spec's scenario "The host alive with its streams").
+/// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once).
 #[test]
 #[ignore = "needs a running cloud, whose origin FLUME_CLOUD_ORIGIN names"]
 fn the_host_alive_with_its_streams_at_a_running_cloud() {

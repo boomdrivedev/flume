@@ -1,7 +1,9 @@
-//! A place's one line (56, 57, 58, 139, 142): its parts, its state in
-//! words, read from its held state, the change at its head and its live
-//! agent's asking mark alone, never the terminal or the merge queue, and
-//! the same line in status (60; S14).
+//! A place's one line: its parts and its state in words, read from its
+//! held state, the change at its head and its live agent's asking mark
+//! alone, never the terminal or the merge queue
+//! (status-reads-each-fact-where-it-lives-and-changes-nothing). Status
+//! gives the same line
+//! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 
 use super::account_pools::{begun_fix, fix_in};
 use super::caller_waits::construct_asks;
@@ -133,9 +135,9 @@ fn line(world: &World, id: &PlaceId) -> Result<PlaceLine, String> {
 }
 
 /// A fix named `name` whose ends are pending for a role's address that
-/// no source declares and no run collects, taken since a role stands
-/// behind its stream, so its document stays once it is tidied, its code
-/// stage begun (193).
+/// no source declares and no run collects. The address is taken because
+/// an answerer stands behind the fix's stream, so the fix's document stays
+/// once it is tidied. Its code stage has begun.
 pub fn fix_for_a_role(world: &World, name: &str) -> Result<PlaceId, String> {
     super::role_waking::answerer_behind(world, DEFAULT_STREAM);
     launched(&world.engine.launch(&Launch {
@@ -543,7 +545,7 @@ fn hibernated_waiting_on_its_answer(_: &()) -> Outcome {
     let world = World::new();
     let (id, _) = super::hibernation::patch_asking(&world, "one")?;
     // Its caller holds the move it waits on, so the hour it is kept open
-    // does not stall it (130).
+    // does not stall it.
     if let Some(reason) = world
         .engine()
         .hold(&id, HoldOn::Waiting, "on the user's card", None, None)

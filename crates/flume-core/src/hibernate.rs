@@ -1,34 +1,36 @@
-//! Hibernating a stage (212; record 0069; design 6): an act of its own
-//! beside the stage's state machine, taken only for a stage whose kind
-//! hibernates it. Its agent is ended once it is quiet, or, at its
-//! caller's forced word, working (31), through the terminal its start
-//! opened it in, and its session is kept: the start reads not live, so
-//! its room and its account are free (70, 145), and records since when
-//! it hibernated, why and the account it ran under. A running stage then
+//! Hibernating a stage
+//! (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume):
+//! an act of its own beside the stage's state machine, taken only for a
+//! stage whose kind hibernates it. Its agent is ended once it is quiet,
+//! or, at its caller's forced word, working, through the terminal its
+//! start opened it in, and its session is kept: the start reads not live,
+//! so its room and its account are free, and records since when it
+//! hibernated, why and the account it ran under. A running stage then
 //! reads hibernating, its end none, neither ended nor moved on; a stage
 //! ended short whose agent was kept open for its answer stays ended
-//! short, waiting on its answer, its close recorded hibernated (42, 198).
-//! Nothing counts a start, a retry or a going back (48).
+//! short, waiting on its answer, its close recorded hibernated. Nothing
+//! counts a start, a retry or a going back.
 //!
-//! One step, used by a settle and by the caller's act: the hibernation
-//! is claimed on the start in one compare-and-set write before the agent
-//! is closed, so two settles at once close it once and record it once;
-//! the agent is then closed, a close the terminal refuses a failed end
-//! and the claim let go; and the start is then read not live in one more
+//! One step, used by a settle and by the caller's act: the hibernation is
+//! claimed on the start in one compare-and-set write before the agent is
+//! closed, so two settles at once close it once and record it once; the
+//! agent is then closed, a close the terminal refuses a failed end and
+//! the claim let go; and the start is then read not live in one more
 //! write. A claim a settle finds standing on a live start, its close or
 //! its last write not made, is carried on by that settle once the agent
-//! is quiet, so every step is safe to repeat (31, 74, 75; core.17).
+//! is quiet, so every step is safe to repeat
+//! (every-act-of-flume-is-safe-to-repeat).
 //!
-//! A resume (213, 214): its caller's `flume resume`, a message, the
-//! answer the hibernated agent waits on, or a batch pending at the
-//! address of a role whose run's stage hibernates, reached by the
-//! address's wake or by a settle handing the batch, puts the stage
-//! waiting for room to carry
-//! the hibernated start's conversation, as a lost conversation's retry does,
+//! A resume (a-resume-goes-on-with-the-hibernating-stages-own-session):
+//! its caller's `flume resume`, a message, the answer the hibernated
+//! agent waits on, or a batch pending at the address of a role whose
+//! run's stage hibernates, reached by the address's wake or by a settle
+//! handing the batch, puts the stage waiting for room to carry the
+//! hibernated start's conversation, as a lost conversation's retry does,
 //! with the resume's words, and starts it: one fresh agent under an
 //! identity of its own, carrying the session where its profile can, on
 //! the account the hibernated agent ran under while it is usable, and
-//! afresh otherwise (30, 49, 70, 145, 179, 207; core.10, core.32).
+//! afresh otherwise.
 
 use crate::acts::{asked, waited_key, Answering};
 use crate::open_sessions::waits_on_answer;
@@ -45,15 +47,14 @@ struct Due {
 }
 
 impl Engine {
-    /// The caller's hibernate of the place's current stage (212): taken
-    /// for a stage whose kind hibernates it with a live agent, running or
-    /// kept open for its answer, its agent ended once quiet, one not quiet
+    /// The caller's hibernate of the place's current stage: taken for a
+    /// stage whose kind hibernates it with a live agent, running or kept
+    /// open for its answer, its agent ended once quiet, one not quiet
     /// only when `force`; refused, naming the place, for a stage whose
     /// kind does not hibernate it and for a place with no live agent, and
     /// naming the agent where it is not quiet, or the message where one
-    /// is being handed to it, and the caller did not force it (54). The
-    /// place is then settled, so a stage waiting for the room it freed
-    /// starts (70).
+    /// is being handed to it, and the caller did not force it. The place
+    /// is then settled, so a stage waiting for the room it freed starts.
     pub fn hibernate(&self, place: &PlaceId, force: bool) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
@@ -88,8 +89,8 @@ impl Engine {
     /// The caller's resume of the place's hibernating stage, with flume's
     /// words that its session resumes and what ran in it then has stopped
     /// as its prompt's words; refused, naming the place, where nothing of
-    /// it hibernates, or where its agent hibernated waiting on its answer,
-    /// which a message or a retry with words gives (42, 213).
+    /// it hibernates, or where its agent hibernated waiting on its
+    /// answer, which a message or a retry with words gives.
     pub fn resume(&self, place: &PlaceId) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {
@@ -133,8 +134,7 @@ impl Engine {
     /// one write that puts the stage waiting to resume its session with
     /// the question then the answer as its words, recorded on the
     /// stop-short with `act`, who gave it, its key and when, the start's
-    /// count of answers raised and each hold on the stage ended (42, 49,
-    /// 53 to 55, 213).
+    /// count of answers raised and each hold on the stage ended.
     pub(crate) fn answer_hibernated(
         &self,
         place: &PlaceId,
@@ -202,7 +202,7 @@ impl Engine {
     }
 
     /// A message's words to the place's hibernating stage, its resume's
-    /// words: taken at once and answered with the place's status (53, 213).
+    /// words: taken at once and answered with the place's status.
     pub(crate) fn message_hibernating(&self, place: &PlaceId, index: usize, words: &str) -> Answer {
         match self.resume_stage(
             place,
@@ -217,13 +217,13 @@ impl Engine {
     }
 
     /// Puts the hibernated stage at `index` waiting for room to carry its
-    /// start's conversation, resumed by `by`, with `words` as the resume's
-    /// prompt's words, none for a resume by a delivery, whose prompt is
-    /// its address's batch as its start claims it, and starts it; why not
-    /// where the terminal did not open it or its prompt or settings
-    /// refused it (49, 70, 213, 214). What `record` writes, an answer on
-    /// the stop-short it answers, is written in the same write, which is
-    /// not made where it records nothing (42, 75).
+    /// start's conversation, resumed by `by`, with `words` as the
+    /// resume's prompt's words, none for a resume by a delivery, whose
+    /// prompt is its address's batch as its start claims it, and starts
+    /// it; why not where the terminal did not open it or its prompt or
+    /// settings refused it. What `record` writes, an answer on the
+    /// stop-short it answers, is written in the same write, which is not
+    /// made where it records nothing.
     pub(crate) fn resume_stage(
         &self,
         place: &PlaceId,
@@ -295,15 +295,14 @@ impl Engine {
     }
 
     /// The resume by a delivery of the run of the role's address
-    /// `address`, where its run stands with its current stage
-    /// hibernating and a batch is pending at the address: the stage put
-    /// waiting for room with no words of its own, carrying its
-    /// conversation as any resume does, and started, its start claiming
-    /// the address's batch as its prompt; the place resumed, none where
-    /// nothing was. A stage ended short whose agent hibernated while it
-    /// was kept open waits on its answer and takes no delivery, its batch
-    /// pending until the answer resumes it and its agent next waits (42,
-    /// 132, 213, 214; core.10, core.32).
+    /// `address`, where its run stands with its current stage hibernating
+    /// and a batch is pending at the address: the stage put waiting for
+    /// room with no words of its own, carrying its conversation as any
+    /// resume does, and started, its start claiming the address's batch
+    /// as its prompt; the place resumed, none where nothing was. A stage
+    /// ended short whose agent hibernated while it was kept open waits on
+    /// its answer and takes no delivery, its batch pending until the
+    /// answer resumes it and its agent next waits.
     pub(crate) fn resume_by_delivery(&self, address: &str) -> Option<PlaceId> {
         let (id, index) = self.store.read_every().into_iter().find_map(|read| {
             let held = read.state;
@@ -332,9 +331,10 @@ impl Engine {
     /// Hibernates the place's current stage, as a settle does, for `why`:
     /// its agent ended once quiet, or working where `force`; true where
     /// this call recorded the hibernation, false where another had or the
-    /// place moved on; refused where the agent is not quiet and not forced,
-    /// a message is being handed to it, or the terminal did not end it
-    /// (31, 212).
+    /// place moved on; refused where the agent is not quiet and not
+    /// forced, a message is being handed to it, or the terminal did not
+    /// end it
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     pub(crate) fn hibernate_stage(
         &self,
         id: &PlaceId,
@@ -351,9 +351,9 @@ impl Engine {
     }
 
     /// Settles the place as its agent's own quiet starts a settle: a
-    /// running conversation whose kind hibernates it has its quiet started
-    /// again first, since a turn ended then that no settle need have read
-    /// (44, 121, 212).
+    /// running conversation whose kind hibernates it has its quiet
+    /// started again first, since a turn ended then that no settle need
+    /// have read.
     pub fn settle_on_quiet(&self, place: &PlaceId) -> Answer {
         self.update(place, |held| {
             let Some(index) = held.current else {
@@ -375,7 +375,7 @@ impl Engine {
     }
 
     /// The step itself for the start `due` holds: claimed, closed, then
-    /// recorded not live (design 6).
+    /// recorded not live.
     fn hibernate_start(
         &self,
         id: &PlaceId,
@@ -433,7 +433,7 @@ impl Engine {
     /// Ends the agent of the start `due` holds, whose hibernation is
     /// claimed, where `close` says it still runs, and records the start
     /// not live; a close the terminal refuses is a failed end, and lets
-    /// go of the claim (31, 212).
+    /// go of the claim.
     fn end_hibernated(&self, id: &PlaceId, due: &Due, close: bool) -> Result<bool, String> {
         let identity = &due.start.identity;
         if close {
@@ -484,10 +484,9 @@ impl Engine {
             .unwrap_or(false))
     }
 
-    /// A settle's step for a start whose hibernation was claimed and whose
-    /// agent was not yet recorded ended: carried on once the agent is
-    /// quiet or stopped, never forced; true when it changed something
-    /// (31, 74, 212).
+    /// A settle's step for a start whose hibernation was claimed and
+    /// whose agent was not yet recorded ended: carried on once the agent
+    /// is quiet or stopped, never forced; true when it changed something.
     pub(crate) fn carry_hibernation_on(&self, id: &PlaceId) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -512,16 +511,16 @@ impl Engine {
     }
 }
 
-/// The index of the place's current stage where it hibernates (212).
+/// The index of the place's current stage where it hibernates.
 pub(crate) fn hibernating(held: &HeldState) -> Option<usize> {
     let index = held.current?;
     (held.phase == Phase::Live && held.stages[index].state == StageState::Hibernating)
         .then_some(index)
 }
 
-/// The index of the place's current stage where it waits on its answer and
-/// its agent kept open for it hibernated and was ended, so its answer
-/// resumes its session (42, 198, 213).
+/// The index of the place's current stage where it waits on its answer
+/// and its agent kept open for it hibernated and was ended, so its answer
+/// resumes its session.
 pub(crate) fn hibernated_waiting(held: &HeldState) -> Option<usize> {
     waits_on_answer(held)?;
     let index = held.current?;
@@ -532,7 +531,7 @@ pub(crate) fn hibernated_waiting(held: &HeldState) -> Option<usize> {
 }
 
 /// Whether the place's current start's hibernation is claimed and its
-/// agent not yet recorded ended, which a settle carries on (212).
+/// agent not yet recorded ended, which a settle carries on.
 pub(crate) fn hibernation_claimed(held: &HeldState) -> bool {
     held.current
         .and_then(|index| held.stages[index].start.as_ref())
@@ -540,7 +539,7 @@ pub(crate) fn hibernation_claimed(held: &HeldState) -> bool {
 }
 
 /// The current stage at `index` and its live start under `identity`, as a
-/// write decides it: none where the place moved on (75).
+/// write decides it: none where the place moved on.
 fn current_start<'a>(
     held: &'a mut HeldState,
     index: usize,
@@ -558,7 +557,7 @@ fn current_start<'a>(
 /// The place's current stage and its live start where a hibernate takes
 /// it: a stage whose agent runs, or one ended short whose agent is kept
 /// open for its answer and not let go; otherwise why not, naming the
-/// place (212).
+/// place.
 fn due(held: &HeldState, place: &PlaceId) -> Result<Due, String> {
     let index = held.current.unwrap_or(0);
     let stage = &held.stages[index];

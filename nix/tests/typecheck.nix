@@ -1,7 +1,6 @@
 # nix:typecheck: every package of every system evaluates to a derivation,
 # `default` is `flume`, and each module evaluates in a minimal system of
-# its platform (the flake spec; the change
-# flume-publishes-its-own-flake-and-module, design 11).
+# its platform.
 t:
 let
   inherit (t) lib outputs systems;

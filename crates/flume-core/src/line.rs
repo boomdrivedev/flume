@@ -1,12 +1,13 @@
-//! A place's one line (56, 139, 142): its kind and name, its kind's
-//! version, its current stage with a repeating stage's group and how
-//! many times that stage started, its change's tasks ticked, and its
-//! state in words. It is read from the place's held state, the change at
-//! its head and its live agent's asking mark alone, never the terminal,
-//! the merge queue or the host, so it may be asked at every render of an
-//! agent's pane; status gives the same line from the facts it read (57,
-//! 58, 60; S14; core.14, core.15). Nothing here writes, sends or starts
-//! anything (57; core.16).
+//! A place's one line: its kind and name, its kind's version, its current
+//! stage with a repeating stage's group and how many times that stage
+//! started, its change's tasks ticked, and its state in words. It is read
+//! from the place's held state, the change at its head and its live
+//! agent's asking mark alone, never the terminal, the merge queue or the
+//! host, so it may be asked at every render of an agent's pane; status
+//! gives the same line from the facts it read
+//! (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+//! Nothing here writes, sends or starts anything
+//! (status-reads-each-fact-where-it-lives-and-changes-nothing).
 
 use crate::base::submission_open;
 use crate::clues::word;
@@ -19,15 +20,15 @@ use flume_seams::*;
 
 /// What a full line ends with, asked for a session that is not the
 /// current stage's live agent, so a session that outlives its start never
-/// shows a later start's stage as its own (35, 140).
+/// shows a later start's stage as its own.
 pub const NOT_ITS_AGENT: &str = "this session is not its agent";
 
-/// What joins a line's parts, the list's among them (200).
+/// What joins a line's parts, the list's among them.
 pub(crate) const SEPARATOR: &str = " · ";
 
 /// The word a place's line gives the reason it waits on its caller, which
-/// the question of the wait in flume's store begins with too (56, 130;
-/// each-wait-of-a-place-on-its-caller-is-one-question).
+/// the question of the wait in flume's store begins with too
+/// (each-wait-of-a-place-on-its-caller-is-one-question).
 pub fn wait_word(why: Waits) -> &'static str {
     match why {
         Waits::OnHold => "held",
@@ -53,8 +54,7 @@ impl Engine {
     /// the host, a place tidied whose document stays for its pending ends
     /// among them, each asked alone with no session's identity, the
     /// places read side by side; refused for a place no document of the
-    /// host holds (43, 58, 62). It settles nothing, since it acts on no
-    /// place (119).
+    /// host holds. It settles nothing, since it acts on no place.
     pub fn lines(&self, place: Option<&PlaceId>) -> Answer {
         let held = match place {
             Some(id) => {
@@ -89,7 +89,7 @@ impl Engine {
     /// and the place is live, the live agent's asking mark from its
     /// profile, and, for a base place, the held state of the places on
     /// its branch; no terminal operation, no merge-queue operation and no
-    /// host reading (57, 58, 90, 203).
+    /// host reading.
     pub(crate) fn line_of(&self, held: &HeldState, identity: Option<&Identity>) -> PlaceLine {
         let change = match held.phase {
             Phase::Live => self.change_at_head(held),
@@ -105,7 +105,7 @@ impl Engine {
     }
 
     /// Whether the live agent's profile reads it asking a person, from
-    /// its own record and the transcript it names alone (90).
+    /// its own record and the transcript it names alone.
     pub(crate) fn asking(&self, held: &HeldState) -> bool {
         held.live_start().is_some_and(|(_, start)| {
             self.agent(&start.program).is_some_and(|agent| {
@@ -130,7 +130,7 @@ impl Engine {
 
     /// The place's change at its branch's head, as status reads it; none
     /// where its kind reads no change, no change profile is bound, or the
-    /// change cannot be read (58).
+    /// change cannot be read.
     fn change_at_head(&self, held: &HeldState) -> Option<ChangeFacts> {
         let place = &held.place;
         if !reads_change(&place.kind) {
@@ -152,7 +152,7 @@ impl Engine {
     /// profile reads it asking a person, for a base place how many places
     /// are live on its branch, and the identity of the session asking
     /// where one asks. It reads nothing itself, so status and the line
-    /// asked alone give one line from one place's facts (60, 203; S14).
+    /// asked alone give one line from one place's facts.
     pub fn place_line(
         held: &HeldState,
         change: Option<&ChangeFacts>,
@@ -165,7 +165,7 @@ impl Engine {
         let change = change.filter(|_| live);
         let at = live.then(|| stage_at(held)).flatten();
         // A statechart place names each stage whose sessions are live by
-        // its path, and no run of one session's (175, 200).
+        // its path, and no run of one session's.
         let chart = held.chart.is_some();
         let stage = if chart {
             live.then(|| live_stages(held)).flatten()
@@ -219,7 +219,7 @@ impl Engine {
 
 /// The stage a live place's line names: the stage it most recently
 /// started, else the first it reached without a start, held, waiting on
-/// its readiness or refused (47, 12, 27); the list's too (200).
+/// its readiness or refused; the list's too.
 pub(crate) fn stage_at(held: &HeldState) -> Option<usize> {
     held.current.or_else(|| {
         held.stages
@@ -230,7 +230,7 @@ pub(crate) fn stage_at(held: &HeldState) -> Option<usize> {
 
 /// The stages of a statechart place whose sessions are live, by their
 /// paths in the order their sessions were recorded, joined by `, `; none
-/// where no session is live (175, 200).
+/// where no session is live.
 pub(crate) fn live_stages(held: &HeldState) -> Option<String> {
     let mut paths: Vec<&str> = vec![];
     for (index, _) in held.live_starts() {
@@ -244,7 +244,7 @@ pub(crate) fn live_stages(held: &HeldState) -> Option<String> {
 }
 
 /// Whether `identity` is the current stage's live start, or a live
-/// session's of a statechart place (175).
+/// session's of a statechart place.
 fn its_agent(held: &HeldState, identity: &Identity) -> bool {
     if held.chart.is_some() {
         return held
@@ -259,17 +259,15 @@ fn its_agent(held: &HeldState, identity: &Identity) -> bool {
 /// held state or its live agent's asking mark, never the terminal or the
 /// merge queue: `submitted` is flume's own count of its submits and
 /// `landed` its own record of the work over, which the merge queue's
-/// record moves at the next settle (12, 27, 34, 35, 38, 42, 45, 47, 48,
-/// 51, 63, 70, 90, 112, 114, 118, 130); a stage waiting for room while a
+/// record moves at the next settle; a stage waiting for room while a
 /// process runs the conversation its start would carry reads `waiting on
-/// its session`, as the last settle left its wait (49, 207); the list
-/// gives a place the same words (200; core.14). A place whose current
-/// stage hibernates reads `hibernating`, after `stalled` and before `held`
-/// (57, 212). A base place's, with
+/// its session`, as the last settle left its wait; the list gives a place
+/// the same words. A place whose current stage hibernates reads
+/// `hibernating`, after `stalled` and before `held`. A base place's, with
 /// `on_branch` the count of the live places on its branch, is `<n> on its
 /// branch · open` while any is live and its submission is not open, and
 /// `waiting on its caller` while it waits for its submission's retry
-/// under no hold or failure (130, 139, 200, 203).
+/// under no hold or failure.
 pub(crate) fn state_words(
     held: &HeldState,
     at: Option<usize>,
@@ -298,7 +296,8 @@ pub(crate) fn state_words(
         return "stalled".into();
     }
     // A hibernating stage, after a stall and before a hold: its agent is
-    // ended and its session kept for a resume (212).
+    // ended and its session kept for a resume
+    // (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     if held
         .current
         .is_some_and(|index| held.stages[index].state == StageState::Hibernating)
@@ -353,7 +352,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     /// A base place `train--spring` on `main`, live, its kind landing
-    /// with no stages (202).
+    /// with no stages.
     fn spring() -> HeldState {
         let place = PlaceRecord {
             params: None,
@@ -428,8 +427,8 @@ mod tests {
 
     #[test]
     fn a_base_places_line_counts_the_places_on_its_branch() {
-        // 139, 200, 203: `<n> on its branch · open` while places on its
-        // branch are live, whatever the last settle wrote of its wait.
+        // `<n> on its branch · open` while places on its branch are live,
+        // whatever the last settle wrote of its wait.
         let mut held = spring();
         held.waiting = Some(Waiting {
             on: WaitingOn {
@@ -452,8 +451,8 @@ mod tests {
 
     #[test]
     fn a_base_place_with_none_on_its_branch_waits_on_its_caller() {
-        // 130, 203: with no place on its branch live and no submission
-        // made it waits on its caller; stalled once a settle read it so.
+        // With no place on its branch live and no submission made, it
+        // waits on its caller; stalled once a settle read it so.
         let mut held = spring();
         assert_eq!(line(&held, 0).short, "waiting on its caller");
         held.waiting = Some(Waiting {
@@ -473,9 +472,8 @@ mod tests {
 
     #[test]
     fn a_base_places_submission_reads_as_any_places() {
-        // 111, 112, 203: submitted while its submission is open, its
-        // failure's words as a refused submission's, and landed once
-        // over.
+        // Submitted while its submission is open, its failure's words as
+        // a refused submission's, and landed once over.
         let mut held = spring();
         held.submission.submits = 1;
         assert_eq!(line(&held, 0).short, "submitted");
@@ -485,8 +483,9 @@ mod tests {
         held.submission.waiting = Some("the submission failed: test failed".into());
         assert_eq!(line(&held, 0).short, "submission refused");
         assert_eq!(line(&held, 1).short, "1 on its branch · open");
-        // 112, 130: a landing the forge refused, held open by the merge
-        // queue, reads as its own state (core.58).
+        // A landing the forge refused, held open by the merge queue,
+        // reads as its own state
+        // (a-landing-the-forge-refused-is-held-and-neither-fails-nor-lands).
         let mut refused = spring();
         refused.submission.submits = 1;
         refused.submission.waiting =

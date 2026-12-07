@@ -1,16 +1,16 @@
-//! Git's history, read through `git` in the repository (section 9;
-//! design 11): `rev-parse` for a head, `merge-base --is-ancestor` for a
-//! commit since a start, `rev-list <start>..<head>` for the commits
-//! since, `log -1 --format=%H -- <path>` for the newest
-//! commit touching a path, `log <start>..<head> -- <path>` for a path in
-//! a commit since, `rev-parse --git-common-dir` for the repository's
-//! common git directory, `symbolic-ref` for its default branch,
+//! Git's history, read through `git` in the repository: `rev-parse` for a
+//! head, `merge-base --is-ancestor` for a commit since a start,
+//! `rev-list <start>..<head>` for the commits since,
+//! `log -1 --format=%H -- <path>` for the newest commit touching a path,
+//! `log <start>..<head> -- <path>` for a path in a commit since,
+//! `rev-parse --git-common-dir` for the repository's common git
+//! directory, `symbolic-ref` for its default branch,
 //! `check-ref-format --branch`, and `fetch` from `origin` for a branch
 //! as origin holds it, `ls-remote --exit-code` telling a branch origin
 //! lacks from a fetch that failed, and `config --get remote.origin.url`
 //! for origin's URL as configured, and `ls-tree -r` for a revision's
-//! files (9, 24, 25, 33, 132, 143, 178, C.1, C.7). A
-//! revision git cannot read holds nothing since and touches nothing.
+//! files. A revision git cannot read holds nothing since and touches
+//! nothing.
 
 use crate::git::{Git, REMOTE};
 use flume_seams::{History, OriginBranch, Revision, Touch};
@@ -37,7 +37,8 @@ impl History for GitHistory {
     /// `git fetch origin +refs/heads/<branch>:refs/remotes/origin/<branch>`
     /// and the branch at its tracking ref; where the fetch fails, origin
     /// lacks the branch only where `ls-remote --exit-code` exits 2, and a
-    /// tracking ref left by an earlier fetch is never read (9, C.1).
+    /// tracking ref left by an earlier fetch is never read
+    /// (a-place-is-a-worktree-on-its-own-branch-cut-from-its-bases-current-revision).
     fn origin_branch(&self, repository: &str, branch: &str) -> OriginBranch {
         let git = Git::at(repository);
         match git.remotes() {
@@ -64,7 +65,8 @@ impl History for GitHistory {
 
     /// `git config --get remote.origin.url`, which reads the URL as the
     /// configuration holds it where `remote get-url` would rewrite it by
-    /// `url.<base>.insteadOf`; none where git answers nothing (143, C.7).
+    /// `url.<base>.insteadOf`; none where git answers nothing
+    /// (each-place-runs-in-one-stream-that-the-host-declares).
     fn origin_url(&self, repository: &str) -> Option<String> {
         let url = Git::at(repository)
             .text(&["config", "--get", &format!("remote.{REMOTE}.url")])
@@ -75,7 +77,7 @@ impl History for GitHistory {
 
     fn holds_since(&self, repository: &str, head: &Revision, start: &Revision) -> bool {
         // `head` holds a commit `start` lacks exactly where it is not
-        // `start`'s ancestor (25).
+        // `start`'s ancestor.
         ancestor(&Git::at(repository), &head.0, &start.0) == Some(false)
     }
 
@@ -128,7 +130,7 @@ impl History for GitHistory {
     }
 
     /// `git ls-tree -r -z --name-only <revision>`, each path as git gives
-    /// it; nothing where git cannot read the revision (178).
+    /// it; nothing where git cannot read the revision.
     fn files(&self, repository: &str, revision: &Revision) -> Vec<String> {
         Git::at(repository)
             .text(&["ls-tree", "-r", "-z", "--name-only", &revision.0])
@@ -149,7 +151,7 @@ impl History for GitHistory {
     /// The remote `origin`'s default branch where the repository has the
     /// remote, else the one its common git directory's `HEAD` names, as a
     /// bare repository beside its worktrees holds it, and never a branch
-    /// that names no commit (20, 132, C.7).
+    /// that names no commit.
     fn default_branch(&self, repository: &str) -> Option<String> {
         let common = self.common_dir(repository)?;
         Git::at(&common).default_branch().ok()

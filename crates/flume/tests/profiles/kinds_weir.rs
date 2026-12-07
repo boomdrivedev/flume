@@ -1,25 +1,26 @@
-//! The kinds profile over weir's kind format (C.2; design 7): the kinds
-//! seam's scenarios against it on scratch repositories, S13, S33, a
-//! stage's repeat (140; weir 53, 57), an agents table's mode (162, 169),
-//! an agents table's session read as no setting (32, 158),
-//! an elaboration section, the binding
-//! from the default branch, a place profile flume does not hold, flume's
-//! own kinds, one declaration per version with change@1 to change@5,
-//! chore@1 and chore@2, and fix@1 and fix@2 side by side, what their
-//! prompts ask, the newest's one way to ask and the mode they give, and
-//! change@5's OpenSpec commands (22, 28, 141, 157, 162, C.3; records 0064,
-//! 0077); a
-//! host's source's listing, its packages and their hashes wherever they
-//! lie, the repository's lock at a revision, a lock written and read
-//! back, and the packages refused at another identity, naming a part
-//! outside them, an environment or a program by a location (155 to 160,
-//! 192; S63); and a kind that lands with no stages beside one that does
-//! not and a table of settings (18, 202; weir 51, 57); and such a kind
-//! naming its landing fix, by an identity with its version, and its
-//! bound, in a repository's declaration and a package, and what weir and
-//! flume refuse of them, and a base place's launch holding it, or refused
-//! where it resolves to no kind (23, 154, 157, 203; weir 52, 57, 89; weir
-//! record 0005).
+//! The kinds profile over weir's kind format: the kinds seam's scenarios
+//! against it on scratch repositories, among them a place that keeps its
+//! kind's stages after its base declares the kind's next version, and a
+//! repository that declares no binding; a stage's repeat, an agents
+//! table's mode, an agents table's session read as no setting, an
+//! elaboration section, the binding from the default branch, a place
+//! profile flume does not hold, flume's own kinds, one declaration per
+//! version with change@1 to change@5, chore@1 and chore@2, and fix@1 and
+//! fix@2 side by side, what their prompts ask, the newest's one way to ask
+//! and the mode they give
+//! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), and
+//! change@5's OpenSpec commands; a host's source's listing, its packages
+//! and their hashes wherever they lie, the repository's lock at a
+//! revision, a lock written and read back, and the packages refused at
+//! another identity, naming a part outside them, an environment or a
+//! program by a location
+//! (a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself);
+//! and a kind that lands with no stages beside one that does not and a
+//! table of settings; and such a kind naming its landing fix, by an
+//! identity with its version, and its bound, in a repository's
+//! declaration and a package, and what weir and flume refuse of them, and
+//! a base place's launch holding it, or refused where it resolves to no
+//! kind (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats).
 
 use crate::common::engine::{base_at, engine};
 use crate::common::*;
@@ -141,7 +142,7 @@ fn write_declaration(root: &Path, file: &str, kinds: &[Kind], more: &str) {
 }
 
 /// Writes each of `kinds` as a package of its own in `kinds_dir`, at
-/// `<name>@<version>/` with its `kind.toml` and its prompts (157, 159).
+/// `<name>@<version>/` with its `kind.toml` and its prompts.
 fn write_packages(kinds_dir: &Path, kinds: &[Kind]) {
     for kind in kinds {
         let at = format!("{}@{}/kind.toml", kind.name, kind.version);
@@ -161,7 +162,7 @@ fn write_package(kinds_dir: &Path, entry: &str, declaration: &str, files: &[(&st
     }
 }
 
-/// A lock's text recording `entries`, as C.4 spells one.
+/// A lock's text recording `entries`, as weir's kind format spells one.
 fn spelled_lock(entries: &[LockEntry]) -> String {
     entries
         .iter()
@@ -351,7 +352,7 @@ fn the_kinds_profile_passes_the_kinds_scenarios() {
 
 /// A declaration of `train`, landing with no stages and `more` in its
 /// table, and `mend` at version 1, landing with one code stage delivering
-/// commits, its prompt at `prompts/code.md` (23, 202).
+/// commits, its prompt at `prompts/code.md`.
 fn trained(more: &str) -> String {
     format!(
         "[kinds.train]\nbranch = \"train\"\nlands = true\nstages = []\n{more}\n\n\
@@ -374,7 +375,7 @@ fn declaring_trained(repository: &Repository, declaration: &str, message: &str) 
 /// its landing fix with a bound of 2 beside `mend` at version 1; and the
 /// launch of `train--spring` on `main` for the recipient `ops`, a session
 /// that asks nothing, through the kinds profile, with the world it was
-/// launched in and its answer (21, 203).
+/// launched in and its answer.
 fn spring_through_the_profile(label: &str, landing_fix: &str) -> (Repository, World, Answer) {
     let repository = Repository::new(label);
     let revision = declaring_trained(
@@ -401,10 +402,10 @@ fn spring_through_the_profile(label: &str, landing_fix: &str) -> (Repository, Wo
 
 #[test]
 fn a_base_places_launch_holds_the_landing_fix_the_profile_reads() {
-    // The kinds-profile spec's "The landing fix held through the profile":
-    // the core resolves the landing fix the profile read as a launch's
-    // whole identity, holds it with where it came from, and status gives
-    // it with the kind's bound (21, 56, 203).
+    // The landing fix held through the profile: the core resolves the
+    // landing fix the profile read as a launch's whole identity, holds it
+    // with where it came from, and status gives it with the kind's bound
+    // (status-gives-each-fact-of-each-place-with-where-it-came-from).
     let (repository, world, answer) = spring_through_the_profile("landing-fix-held", "repo/mend@1");
     launched(&answer).expect("the launch taken");
     let id = PlaceId::new(flume_fakes::place_location(
@@ -439,11 +440,11 @@ fn a_base_places_launch_holds_the_landing_fix_the_profile_reads() {
 
 #[test]
 fn a_landing_fix_at_a_version_not_declared_refuses_the_launch() {
-    // The kinds-profile spec's "A landing fix at a version the repository
-    // does not declare": the identity resolves at the version it names, so
-    // `repo/mend@2` beside `mend` at version 1 refuses the launch before the
-    // merge queue opens anything, and nothing is held (4, 154; core.8,
-    // core.34).
+    // A landing fix at a version the repository does not declare: the
+    // identity resolves at the version it names, so `repo/mend@2` beside
+    // `mend` at version 1 refuses the launch before the merge queue opens
+    // anything, and nothing is held
+    // (a-kinds-name-resolves-to-exactly-one-kind-by-its-identity).
     let (_repository, world, answer) =
         spring_through_the_profile("landing-fix-undeclared", "repo/mend@2");
     let reason = refused(&answer).expect("the launch refused");
@@ -544,8 +545,8 @@ fn a_repeat_on_a_stage_of_commits_refuses_the_launch_naming_the_field() {
 
 #[test]
 fn a_launchs_declaration_reads_its_settings_file_on_disk() {
-    // 157, 195, C.2: a launch's declaration's file is read beside it on
-    // disk, as its prompts are.
+    // A launch's declaration's file is read beside it on disk, as its
+    // prompts are.
     let scratch = Scratch::new("launch-own");
     let dir = scratch.path("launch");
     std::fs::create_dir_all(dir.join("prompts")).unwrap();
@@ -568,14 +569,14 @@ fn a_launchs_declaration_reads_its_settings_file_on_disk() {
     assert_eq!(named.keys["tui"], serde_json::json!("fullscreen"));
 }
 
-/// The words a declaration's `keep_open` is refused in (design 1).
+/// The words a declaration's `keep_open` is refused in
+/// (a-kind-names-nothing-a-host-owns).
 const KEEP_OPEN_REFUSED: &str =
     "how long an agent is kept open for an answer is the host's or the launch's to give";
 
 #[test]
 fn hibernate_through_weir_flumes_own_kinds_declare_none() {
-    // 22, 212, C.2: the kinds-profile spec's "flume's own kinds": no stage
-    // of any of flume's own kinds, at any version, hibernates.
+    // No stage of any of flume's own kinds, at any version, hibernates.
     for kind in own_kinds() {
         for stage in &kind.stages {
             assert!(
@@ -589,11 +590,11 @@ fn hibernate_through_weir_flumes_own_kinds_declare_none() {
 
 #[test]
 fn a_packages_keep_open_refuses_its_read_naming_the_stages_field() {
-    // 4, 158, 198, C.2: the kinds-profile spec's "A kind's keep_open": a
-    // package whose kind's stage gives `keep_open` in its `agents` entry
-    // cannot be read, naming the stage's field. A package that cannot be
-    // read refuses its launch, with nothing made, as the kind-source
-    // scenarios prove over the fakes.
+    // A package whose kind's stage gives `keep_open` in its `agents` entry
+    // cannot be read, naming the stage's field
+    // (a-kind-names-nothing-a-host-owns). A package that cannot be read
+    // refuses its launch, with nothing made, as the kind-source scenarios
+    // prove over the fakes.
     let scratch = Scratch::new("packaged-keep-open");
     let kinds_dir = scratch.path("kinds/acme");
     write_package(
@@ -786,7 +787,8 @@ fn the_binding_is_read_beside_a_bare_repository() {
 /// The binding is read at the remote's default branch, though the bare
 /// repository's own `HEAD` names a branch never made and no
 /// `origin/HEAD` was set; with no remote, that `HEAD` names no default
-/// branch, and the binding is not read as empty (20, C.2).
+/// branch, and the binding is not read as empty
+/// (a-repositorys-kinds-are-read-at-its-bases-revision-and-its-binding-at-its-default-branch).
 #[test]
 fn the_binding_is_read_at_the_remotes_default_branch_beside_a_bare_repository() {
     let origin = Repository::new("remote-default");
@@ -827,13 +829,14 @@ type Summary = (
 
 #[test]
 fn flumes_own_kinds_are_built_in() {
-    // 22, 140, 157, 162, C.2: change@1 to change@5, chore@1 and chore@2,
-    // fix@1 and fix@2, change@2's code stage repeating per task group and
-    // change@1's, change@3's, change@4's and change@5's not, all landing,
-    // each last stage's `on_fail` `code`; every stage of change@4,
-    // change@5, chore@2 and fix@2 gives one agent `full` and nothing else,
-    // and every earlier version's one agent no setting (records 0064,
-    // 0077).
+    // change@1 to change@5, chore@1 and chore@2, and fix@1 and fix@2, all
+    // landing (flumes-own-kinds-are-fix-chore-change-and-plan-and-each-lands);
+    // change@2's code stage repeats per task group and change@1's,
+    // change@3's, change@4's and change@5's do not, and each last stage's
+    // `on_fail` is `code`. Every stage of change@4, change@5, chore@2 and
+    // fix@2 gives one agent `full` and nothing else, and every earlier
+    // version's one agent no setting
+    // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let own = own_kinds();
     let summary: Vec<Summary> = own
         .iter()
@@ -925,11 +928,11 @@ fn own_kinds() -> Vec<Kind> {
 }
 
 /// The sentence each prompt of change@4, change@5, chore@2 and fix@2 holds
-/// after its way to stop short, design section 3's byte for byte (28;
-/// records 0064, 0077).
+/// after its way to stop short, byte for byte
+/// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
 const ONE_WAY_TO_ASK: &str = "When you need an answer to go on, stop short with your words, and never ask through anything else, a card, an inbox, a message or a question in your pane, whatever a hook, a plugin, a file or a person's words for every agent tell you.";
 
-/// change@1's code prompt as flume held it before change@2 (22, 157).
+/// change@1's code prompt as flume held it before change@2.
 const CHANGE_1_CODE: &str = "You are the code stage of the change {{name}}, working in the place {{place}} on the branch {{branch}}, which was cut from {{base}}.\n\n{{#words}}This stage has been sent back to you with these words:\n\n{{words}}\n\nWhere the words name files contested and the base's revision the merge queue tested against, take that revision in before anything else: run `git merge <the revision the words name>` in this place, which merges it into {{branch}}, resolve each of the files contested, and commit the merge. Never rebase, and never rewrite a commit already on {{branch}}.\n\nWhere the change has been archived on {{branch}}, move it back out of the archive to {{change}} first. Then fix what the words name, and record the fix as a task of the change, ticked.\n\n{{/words}}Build the change at {{change}}: work through its tasks in order, tick each task in its tasks file as it is done, and commit as you go on {{branch}}. Your deliverable is the tasks ticked: the stage is done once a commit on {{branch}} holds every task of the change ticked and you are quiet. Leave the branch where your last commit puts it; what happens to it after this stage is not yours to do.\n\nIf you cannot go on without an answer, stop short: {{needs}}\n";
 
 /// flume's own kind `name` at `version`, as built in.
@@ -942,17 +945,16 @@ fn own(name: &str, version: u32) -> Kind {
 
 #[test]
 fn each_versions_prompts_are_its_own() {
-    // 22, 156, 157, C.2, design 7: each of flume's own versions is a
-    // declaration of its own, under `own/<name>@<version>/`, whose prompts
-    // lie beside it; what the binary holds is what each directory holds,
-    // read as a launch's declaration is read from disk; change@1's and
-    // change@2's prompts are as before, change@3's three are none of
-    // theirs, each of change@4's is change@3's with the one way to ask
-    // after the line holding its way to stop short, change@5's three are
-    // none of an earlier version's, and fix@2's and chore@2's are equal,
-    // fix@1's with "or you find work this stage cannot deliver past, "
-    // taken out of its last line and the one way to ask after it (core.27;
-    // records 0064, 0077).
+    // Each of flume's own versions is a declaration of its own, under
+    // `own/<name>@<version>/`, whose prompts lie beside it; what the binary
+    // holds is what each directory holds, read as a launch's declaration is
+    // read from disk; change@1's and change@2's prompts are as before,
+    // change@3's three are none of theirs, each of change@4's is change@3's
+    // with the one way to ask after the line holding its way to stop short,
+    // change@5's three are none of an earlier version's, and fix@2's and
+    // chore@2's are equal, fix@1's with "or you find work this stage cannot
+    // deliver past, " taken out of its last line and the one way to ask
+    // after it (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/profiles/kinds/weir/own");
     let mut versions: Vec<String> = std::fs::read_dir(&dir)
         .expect("flume's own kinds' directory")
@@ -1093,7 +1095,8 @@ fn own_at(version: u32) -> Vec<Kind> {
 
 /// A world whose own kinds are the profile's built in, `change` at
 /// `version`, its fake agent mapping `full` to `all`, so change@4's and
-/// change@5's agents start (162, 169; records 0064, 0077).
+/// change@5's agents start
+/// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 fn world_with_own_kinds(version: u32) -> World {
     let world = World::new();
     world.kinds.set_own(own_at(version));
@@ -1103,8 +1106,8 @@ fn world_with_own_kinds(version: u32) -> World {
 
 /// A world whose own kinds are every version the profile builds in, as
 /// its packages, its fake agent mapping `full` to `all` and `edits` to
-/// `edit-files`, so the newest versions' agents start (162, 169; records
-/// 0064, 0077).
+/// `edit-files`, so the newest versions' agents start
+/// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 fn world_with_every_own_version() -> World {
     let world = World::new();
     world.kinds.set_own_packages(Weir.flumes_own());
@@ -1170,7 +1173,8 @@ fn opened(world: &World, kind: &str, name: &str, stage: &str, n: u32) -> String 
         .unwrap_or_else(|| panic!("{kind} {name}'s {stage} did not start {n}"))
 }
 
-/// What no prompt of flume's own asks for (28, 71, 112, core.5).
+/// What no prompt of flume's own asks for, and the way to stop short that
+/// each gives (each-prompt-gives-its-agent-the-one-way-to-stop-short).
 fn asks_nothing_it_may_not(prompt: &str) {
     let lower = prompt.to_lowercase();
     for word in ["submit", "push", "land the", "wt "] {
@@ -1192,8 +1196,8 @@ fn asks_nothing_it_may_not(prompt: &str) {
 
 #[test]
 fn no_prompt_of_flumes_own_asks_to_submit() {
-    // 28, 71, 112: every prompt of fix@1, chore@1, change@1, change@2,
-    // change@3, change@4 and change@5 rendered for a place.
+    // Every prompt of fix@1, chore@1, change@1, change@2, change@3,
+    // change@4 and change@5 rendered for a place.
     let mut prompts = vec![];
     for version in [1, 2, 3, 4, 5] {
         let world = world_with_own_kinds(version);
@@ -1232,12 +1236,13 @@ fn no_prompt_of_flumes_own_asks_to_submit() {
 
 #[test]
 fn the_newest_own_prompts_say_their_one_way_to_ask() {
-    // 28, 156; records 0064, 0077: the newest versions a bare name runs,
-    // change@5's construct, code and verify and fix@2's and chore@2's code,
-    // rendered for a place each hold the way to stop short and, after it,
-    // the one way to ask, and ask nothing the earlier versions' may not, as
-    // change@4's three do rendered at change@4; no prompt of change@3,
-    // fix@1 or chore@1 holds that sentence.
+    // The newest versions a bare name runs, change@5's construct, code and
+    // verify and fix@2's and chore@2's code, rendered for a place each hold
+    // the way to stop short and, after it, the one way to ask, and ask
+    // nothing the earlier versions' may not, as change@4's three do
+    // rendered at change@4; no prompt of change@3, fix@1 or chore@1 holds
+    // that sentence
+    // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let newest = rendered_own(&world_with_every_own_version());
     let named: Vec<&str> = newest.iter().map(|(named, _)| named.as_str()).collect();
     assert_eq!(
@@ -1316,12 +1321,12 @@ fn the_newest_own_prompts_say_their_one_way_to_ask() {
 
 #[test]
 fn flumes_newest_own_kinds_give_full_from_the_kind() {
-    // 22, 32, 154, 162; record 0064: with the profile's own kinds and the
-    // fake agent mapping `full`, a bare fix runs flume/fix@2, its agent's
-    // command carrying full's value, its start's settings giving `full`
-    // and its record that value, and status `full` from `kind`; the host's
-    // `[agents] mode = "edits"` comes first, from `host`; and fix@1 named
-    // starts with no mode.
+    // With the profile's own kinds and the fake agent mapping `full`, a
+    // bare fix runs flume/fix@2, its agent's command carrying full's value,
+    // its start's settings giving `full` and its record that value, and
+    // status `full` from `kind`; the host's `[agents] mode = "edits"` comes
+    // first, from `host`; and fix@1 named starts with no mode
+    // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let world = world_with_every_own_version();
     let id = fix_begun(&world, "one").expect("a fix begun");
     let code = World::identity("fix", "one", "code", 1);
@@ -1421,7 +1426,7 @@ fn sent_back_with_a_conflict(world: &World, kind: &str, name: &str) -> (String, 
 
 #[test]
 fn a_code_prompt_sent_back_with_a_conflict_merges_the_base_never_rebasing() {
-    // 112: fix@1's, chore@1's, change@2's, change@3's, fix@2's, chore@2's,
+    // fix@1's, chore@1's, change@2's, change@3's, fix@2's, chore@2's,
     // change@4's and change@5's code prompts sent back with a conflict's
     // words.
     let world = world_with_own_kinds(2);
@@ -1503,7 +1508,7 @@ fn a_code_prompt_sent_back_with_a_conflict_merges_the_base_never_rebasing() {
 }
 
 /// A change place carried to its verify by a flume holding change@3, and
-/// the prompts its construct, code and verify were opened with (22, C.2).
+/// the prompts its construct, code and verify were opened with.
 fn change_3_rendered() -> (World, PlaceId, [String; 3]) {
     let world = world_with_own_kinds(3);
     let id = change_at_verify(&world, "plan").expect("a change@3 at verify");
@@ -1533,9 +1538,10 @@ fn names_each(stage: &str, prompt: &str, named: &[&str]) {
 
 #[test]
 fn change_3s_construct_prompt_gives_each_task_its_own_check() {
-    // 22, C.2, S119: change@3's construct prompt rendered for a place asks
-    // each task for the narrowest check that shows it done, and rules out
-    // a task running the repository's whole checks or a task group's.
+    // change@3's construct prompt rendered for a place asks each task for
+    // the narrowest check that shows it done, and rules out a task running
+    // the repository's whole checks or a task group's
+    // (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify).
     let (_, _, [construct, _, _]) = change_3_rendered();
     names_each(
         "change@3's construct",
@@ -1553,10 +1559,11 @@ fn change_3s_construct_prompt_gives_each_task_its_own_check() {
 
 #[test]
 fn change_3s_code_prompt_runs_each_tasks_own_check_alone() {
-    // 22, C.2, S119: change@3's code prompt rendered for a place has its
-    // one agent build the whole change, run each task's own check before
-    // its tick, and rules out the repository's whole checks and a task
-    // group's; it names no group and no notes, as change@2's does.
+    // change@3's code prompt rendered for a place has its one agent build
+    // the whole change, run each task's own check before its tick, and
+    // rules out the repository's whole checks and a task group's
+    // (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify);
+    // it names no group and no notes, as change@2's does.
     let (_, _, [_, code, _]) = change_3_rendered();
     names_each(
         "change@3's code",
@@ -1585,10 +1592,10 @@ fn change_3s_code_prompt_runs_each_tasks_own_check_alone() {
 
 #[test]
 fn change_3s_code_prompt_puts_a_retrys_words_last() {
-    // 131, core.33: change@3's code prompt rendered for one place without
-    // words, and again with its verify's words: the two are equal up to
-    // the first character of the words' section, and the second holds the
-    // words and asks the fix be recorded as a task naming its own check.
+    // change@3's code prompt rendered for one place without words, and
+    // again with its verify's words: the two are equal up to the first
+    // character of the words' section, and the second holds the words and
+    // asks the fix be recorded as a task naming its own check.
     let (world, id, [_, first, _]) = change_3_rendered();
     let verify = world.held(&id).expect("the place").stages[2]
         .start
@@ -1621,11 +1628,12 @@ fn change_3s_code_prompt_puts_a_retrys_words_last() {
 
 #[test]
 fn change_3s_verify_prompt_runs_the_whole_checks_once_first() {
-    // 22, 131, C.2, S119: change@3's verify prompt rendered for a place
-    // runs the repository's whole checks once, as the repository's
-    // instructions name them, before it checks the specs and the tasks,
-    // names their outcome in `verify.md`, and archives the change only
-    // where both hold; it names no tool, serving any host's repository.
+    // change@3's verify prompt rendered for a place runs the repository's
+    // whole checks once, as the repository's instructions name them, before
+    // it checks the specs and the tasks, names their outcome in
+    // `verify.md`, and archives the change only where both hold
+    // (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify);
+    // it names no tool, serving any host's repository.
     let (_, _, [_, _, verify]) = change_3_rendered();
     names_each(
         "change@3's verify",
@@ -1653,7 +1661,7 @@ fn change_3s_verify_prompt_runs_the_whole_checks_once_first() {
 
 /// A change place named `plan` carried to its verify by a flume holding
 /// change@5, and the prompts its construct, code and verify were opened
-/// with (22, C.2, C.3).
+/// with.
 fn change_5_rendered() -> (World, PlaceId, [String; 3]) {
     let world = world_with_own_kinds(5);
     let id = change_at_verify(&world, "plan").expect("a change@5 at verify");
@@ -1672,11 +1680,10 @@ fn change_5_rendered() -> (World, PlaceId, [String; 3]) {
 
 #[test]
 fn change_5s_prompts_name_openspec_alone() {
-    // 158, C.3; record 0077: change@5's construct, code and verify
-    // rendered for a place named `plan` each name `openspec` and say to
-    // run it as the repository's instructions run its tools, and none
-    // names another tool, a runner or an agent program's command for
-    // OpenSpec.
+    // change@5's construct, code and verify rendered for a place named
+    // `plan` each name `openspec` and say to run it as the repository's
+    // instructions run its tools, and none names another tool, a runner or
+    // an agent program's command for OpenSpec.
     let (_, _, prompts) = change_5_rendered();
     for (stage, prompt) in ["construct", "code", "verify"].iter().zip(&prompts) {
         names_each(
@@ -1699,10 +1706,10 @@ fn change_5s_prompts_name_openspec_alone() {
 
 #[test]
 fn change_5s_prompts_say_their_one_way_to_ask() {
-    // 28; record 0064: change@5's construct, code and verify rendered for
-    // a place each hold, after `flume needs`, that an agent that needs an
-    // answer stops short with its words and never asks through anything
-    // else.
+    // change@5's construct, code and verify rendered for a place each
+    // hold, after `flume needs`, that an agent that needs an answer stops
+    // short with its words and never asks through anything else
+    // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     let (_, _, prompts) = change_5_rendered();
     for (stage, prompt) in ["construct", "code", "verify"].iter().zip(&prompts) {
         let needs = prompt
@@ -1720,11 +1727,12 @@ fn change_5s_prompts_say_their_one_way_to_ask() {
 
 #[test]
 fn change_5s_construct_prompt_writes_through_openspec() {
-    // 22, C.2, C.3: change@5's construct prompt rendered for a place named
-    // `plan` makes the change with OpenSpec, reads its status and writes
-    // each part from its instructions, asks each task for the narrowest
-    // check that shows it done, and rules out a task running the
-    // repository's whole checks or a task group's.
+    // change@5's construct prompt rendered for a place named `plan` makes
+    // the change with OpenSpec, reads its status and writes each part from
+    // its instructions, asks each task for the narrowest check that shows
+    // it done, and rules out a task running the repository's whole checks
+    // or a task group's
+    // (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify).
     let (_, _, [construct, _, _]) = change_5_rendered();
     names_each(
         "change@5's construct",
@@ -1753,10 +1761,10 @@ fn change_5s_construct_prompt_writes_through_openspec() {
 
 #[test]
 fn change_5s_construct_prompt_commits_once_the_strict_check_passes() {
-    // 22, C.2: change@5's construct prompt rendered for a place named
-    // `plan` names OpenSpec's strict check before the change's commit, and
-    // gives its deliverable as the change with its planning complete and
-    // passing that check.
+    // change@5's construct prompt rendered for a place named `plan` names
+    // OpenSpec's strict check before the change's commit, and gives its
+    // deliverable as the change with its planning complete and passing that
+    // check.
     let (_, _, [construct, _, _]) = change_5_rendered();
     names_each(
         "change@5's construct",
@@ -1781,12 +1789,12 @@ fn change_5s_construct_prompt_commits_once_the_strict_check_passes() {
 
 #[test]
 fn change_5s_code_prompt_works_through_the_apply_instructions() {
-    // 22, C.2, C.3: change@5's code prompt rendered for a place named
-    // `plan` takes its tasks from OpenSpec's apply instructions, runs each
-    // task's own check before its tick at the line the instructions give,
-    // holds any other write to the change to the strict check before its
-    // commit, and rules out the repository's whole checks and a task
-    // group's.
+    // change@5's code prompt rendered for a place named `plan` takes its
+    // tasks from OpenSpec's apply instructions, runs each task's own check
+    // before its tick at the line the instructions give, holds any other
+    // write to the change to the strict check before its commit, and rules
+    // out the repository's whole checks and a task group's
+    // (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify).
     let (_, _, [_, code, _]) = change_5_rendered();
     names_each(
         "change@5's code",
@@ -1830,7 +1838,7 @@ fn change_5s_code_prompt_works_through_the_apply_instructions() {
 }
 
 /// change@5's code prompt opened without words and then with a verify's
-/// `findings`, by the verify stopping short having found work (131).
+/// `findings`, by the verify stopping short having found work.
 fn change_5s_code_sent_back(findings: &str) -> (String, String) {
     let (world, id, [_, first, _]) = change_5_rendered();
     let verify = world.held(&id).expect("the place").stages[2]
@@ -1850,10 +1858,10 @@ fn change_5s_code_sent_back(findings: &str) -> (String, String) {
 
 #[test]
 fn change_5s_code_prompt_puts_a_retrys_words_last() {
-    // 131, core.33: change@5's code prompt rendered for one place without
-    // words, and again with its verify's words: the two are equal up to
-    // the first character of the words' section, and the second holds the
-    // words and asks the fix be recorded as a task naming its own check.
+    // change@5's code prompt rendered for one place without words, and
+    // again with its verify's words: the two are equal up to the first
+    // character of the words' section, and the second holds the words and
+    // asks the fix be recorded as a task naming its own check.
     let findings = "Task 2.1 is ticked and its test fails.";
     let (first, second) = change_5s_code_sent_back(findings);
     let words = second
@@ -1873,10 +1881,10 @@ fn change_5s_code_prompt_puts_a_retrys_words_last() {
 
 #[test]
 fn change_5s_code_prompt_undoes_an_archive_whole() {
-    // 22, 131: change@5's code prompt rendered for a place with a verify's
-    // words asks that a change archived on its branch have its archive
-    // undone first, in one commit, the change moved back to its directory
-    // and every spec the archive wrote returned to what it held before.
+    // change@5's code prompt rendered for a place with a verify's words
+    // asks that a change archived on its branch have its archive undone
+    // first, in one commit, the change moved back to its directory and
+    // every spec the archive wrote returned to what it held before.
     let (_, second) = change_5s_code_sent_back("The archive refused spec flume.");
     let words = second
         .find("This stage was started again with these words:")
@@ -1899,9 +1907,10 @@ fn change_5s_code_prompt_undoes_an_archive_whole() {
 
 #[test]
 fn change_5s_verify_prompt_archives_through_openspec() {
-    // 22, 131, C.2: change@5's verify prompt rendered for a place named
-    // `plan` runs the repository's whole checks once before it reads the
-    // tasks through OpenSpec's apply instructions and the strict check,
+    // change@5's verify prompt rendered for a place named `plan` runs the
+    // repository's whole checks once before it reads the tasks through
+    // OpenSpec's apply instructions and the strict check
+    // (one-agent-codes-a-change-and-its-whole-checks-run-once-at-verify),
     // names the whole checks' outcome and OpenSpec's in `verify.md`, and
     // archives by OpenSpec's own archive after the report, never by moving
     // the change or writing its specs itself.
@@ -1942,8 +1951,8 @@ fn change_5s_verify_prompt_archives_through_openspec() {
 
 #[test]
 fn change_5s_verify_prompt_archives_nothing_where_the_archive_refuses() {
-    // 131: change@5's verify prompt rendered for a place asks that where
-    // the whole checks fail, the work falls short or the archive refuses,
+    // change@5's verify prompt rendered for a place asks that where the
+    // whole checks fail, the work falls short or the archive refuses,
     // nothing be archived and the agent stop short having found work,
     // naming what fails.
     let (_, _, [_, _, verify]) = change_5_rendered();
@@ -1978,10 +1987,10 @@ fn change_code_begun(world: &World, name: &str) -> PlaceId {
 
 #[test]
 fn two_repetitions_prompts_are_equal_up_to_the_group() {
-    // 141, C.2, core.31: change@2's code prompt rendered for group 1 and,
-    // by a retry with an answer, for group 2: the texts are equal, byte
-    // for byte, up to the first character of the group, and the words
-    // come after it.
+    // change@2's code prompt rendered for group 1 and, by a retry with an
+    // answer, for group 2: the texts are equal, byte for byte, up to the
+    // first character of the group, and the words come after it
+    // (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
     let world = world_with_own_kinds(2);
     let id = change_code_begun(&world, "plan");
     let first = opened(&world, "change", "plan", "code", 1);
@@ -2000,7 +2009,8 @@ fn two_repetitions_prompts_are_equal_up_to_the_group() {
     assert!(stopped.refusal().is_none(), "the stop-short: {stopped:?}");
     world.settle(&id);
     // The asking agent stopped, so the retry starts a fresh agent rather
-    // than answering its session (51, 198).
+    // than answering its session
+    // (a-retry-runs-the-stage-it-names-afresh-with-its-words).
     let ended = world.engine.stop(&id, false);
     assert!(ended.refusal().is_none(), "the stop: {ended:?}");
     let retried = world.engine.retry(
@@ -2027,10 +2037,10 @@ fn two_repetitions_prompts_are_equal_up_to_the_group() {
 
 #[test]
 fn a_place_launched_at_change_1_keeps_it() {
-    // 21, 22: a place launched by a flume holding change@1 alone is
-    // settled by one holding change@1 and change@2; it keeps change@1's
-    // stages, its code stage one agent for the whole change, and status
-    // names change@1.
+    // A place launched by a flume holding change@1 alone is settled by one
+    // holding change@1 and change@2; it keeps change@1's stages, its code
+    // stage one agent for the whole change, and status names change@1
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     let world = world_with_own_kinds(1);
     let id = change_code_begun(&world, "old");
     world.kinds.set_own_packages(Weir.flumes_own());
@@ -2053,10 +2063,10 @@ fn a_place_launched_at_change_1_keeps_it() {
 
 #[test]
 fn a_place_launched_at_change_2_keeps_it() {
-    // 21, 22: a place launched by a flume holding change@1 and change@2
-    // alone is settled by one holding every version; it keeps change@2's
-    // stages, its code stage repeating per task group, and status names
-    // change@2.
+    // A place launched by a flume holding change@1 and change@2 alone is
+    // settled by one holding every version; it keeps change@2's stages, its
+    // code stage repeating per task group, and status names change@2
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     let world = World::new();
     world.kinds.set_own(
         own_kinds()
@@ -2094,10 +2104,11 @@ fn a_place_launched_at_change_2_keeps_it() {
 
 #[test]
 fn a_place_launched_at_change_3_keeps_it() {
-    // 21, 22: a place launched by a flume holding change@1, change@2 and
-    // change@3 alone is settled by one holding change@4 and change@5 too;
-    // it keeps change@3's stages and prompts as its launch read them, its
-    // kind giving its agents no mode, and status names change@3. The
+    // A place launched by a flume holding change@1, change@2 and change@3
+    // alone is settled by one holding change@4 and change@5 too; it keeps
+    // change@3's stages and prompts as its launch read them, its kind
+    // giving its agents no mode, and status names change@3
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them). The
     // world's fake agent maps no mode, so a start in change@4's or
     // change@5's `full` would be refused.
     let world = World::new();
@@ -2178,7 +2189,7 @@ fn package_refused(kinds_dir: &Path, name: &str, version: u32) -> String {
 }
 
 /// A statechart kind `<name>` at `version`, its one stage `build` naming
-/// `deliverable` and the prompt `prompts/build.md` (175; weir 94).
+/// `deliverable` and the prompt `prompts/build.md`.
 fn charting(name: &str, version: u32, deliverable: &str) -> String {
     format!(
         "[kinds.{name}]\nversion = {version}\ntitle = \"Chart\"\nbranch = \"{name}\"\nlands = true\n\n\
@@ -2246,9 +2257,9 @@ fn a_plan_deliverable_is_read_as_one_flume_cannot_read() {
 
 #[test]
 fn a_packages_hash_wherever_it_lies() {
-    // 156; weir 90: one package copied to two directories, one reached
-    // through a link, reads the same kind at the same hash, and a byte of
-    // one prompt moves its hash.
+    // One package copied to two directories, one reached through a link,
+    // reads the same kind at the same hash, and a byte of one prompt moves
+    // its hash (a-packages-content-hash-is-one-function).
     let scratch = Scratch::new("hash-wherever");
     let here = scratch.path("here/kinds");
     let there = scratch.path("there/kinds");
@@ -2289,9 +2300,9 @@ fn a_packages_hash_wherever_it_lies() {
 
 #[test]
 fn a_packages_kind_names_its_landing_fix() {
-    // The kinds-profile spec's "A package's landing fix": the package's
-    // kind is mapped by the same reader as a repository's, naming the kind
-    // of its fixes and its bound (157; weir 89; weir record 0005).
+    // A package's landing fix: the package's kind is mapped by the same
+    // reader as a repository's, naming the kind of its fixes and its bound
+    // (a-kind-that-lands-names-its-landing-fix-by-identity-in-both-formats).
     let scratch = Scratch::new("package-landing-fix");
     let kinds_dir = scratch.path("kinds");
     write_package(
@@ -2312,8 +2323,8 @@ fn a_packages_kind_names_its_landing_fix() {
 
 #[test]
 fn a_sources_listing() {
-    // 159, 192: the directories holding a `kind.toml` under a name weir
-    // reads as `<name>@<version>`, and no other entry.
+    // The directories holding a `kind.toml` under a name weir reads as
+    // `<name>@<version>`, and no other entry.
     let scratch = Scratch::new("listing");
     let kinds_dir = scratch.path("kinds/acme");
     for version in [2, 1] {
@@ -2353,8 +2364,8 @@ fn a_sources_listing() {
 
 #[test]
 fn the_repositorys_lock_at_a_revision() {
-    // 20, 155: `.config/flume.lock` at each revision as git gives it, none
-    // at a revision that holds none.
+    // `.config/flume.lock` at each revision as git gives it, none at a
+    // revision that holds none.
     let change = Weir
         .flumes_own()
         .into_iter()
@@ -2382,9 +2393,10 @@ fn the_repositorys_lock_at_a_revision() {
 
 #[test]
 fn a_lock_written_and_read_back() {
-    // 155; weir 91: a lock of acme/review@1 and acme/review@2 written and
-    // read as written, a lock beside nothing left, and a write that fails
-    // leaving the file as it was.
+    // A lock of acme/review@1 and acme/review@2 written and read as
+    // written, a lock beside nothing left, and a write that fails leaving
+    // the file as it was
+    // (a-lock-of-kinds-records-each-identity-once-with-its-hash).
     let scratch = Scratch::new("lock-written");
     let path = scratch.path("flume/flume.lock");
     let file = path.to_string_lossy().into_owned();
@@ -2437,8 +2449,8 @@ fn a_lock_written_and_read_back() {
 
 #[test]
 fn flumes_own_as_packages() {
-    // 156, 157: each version of flume's own a package at its identity,
-    // with its hash.
+    // Each version of flume's own a package at its identity, with its
+    // hash.
     let own: Vec<(String, usize)> = Weir
         .flumes_own()
         .into_iter()
@@ -2466,7 +2478,7 @@ fn flumes_own_as_packages() {
 
 #[test]
 fn a_package_at_another_identity_is_refused_naming_both_versions() {
-    // 157: acme's `review@2/kind.toml` declaring review at version 1.
+    // acme's `review@2/kind.toml` declaring review at version 1.
     let scratch = Scratch::new("another-identity");
     let kinds_dir = scratch.path("kinds/acme");
     write_package(
@@ -2488,9 +2500,11 @@ fn a_package_at_another_identity_is_refused_naming_both_versions() {
 
 #[test]
 fn a_part_outside_the_package_an_environment_and_a_program_by_a_location() {
-    // S63, 157, 158: standing instructions at `../shared/standing.md`, an
-    // agents table's `env`, and a program named by its path, each refusing
-    // the package naming the field.
+    // Standing instructions at `../shared/standing.md`, an agents table's
+    // `env`, and a program named by its path, each refusing the package
+    // naming the field
+    // (a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself,
+    // a-kind-names-nothing-a-host-owns).
     let scratch = Scratch::new("outside");
     let kinds_dir = scratch.path("kinds/acme");
     std::fs::create_dir_all(kinds_dir.join("shared")).unwrap();
@@ -2542,8 +2556,10 @@ fn a_part_outside_the_package_an_environment_and_a_program_by_a_location() {
 
 #[test]
 fn a_packages_settings_file_is_read_within_it_and_never_outside() {
-    // 157, 195; core.34, core.50: a host's source's package names its
-    // program's settings file by a path within it, read there; one by
+    // A host's source's package names its program's settings file by a
+    // path within it, read there
+    // (a-package-holds-one-kind-whole-and-refers-to-nothing-outside-itself);
+    // one by
     // `..` or by an absolute path refuses the package naming the field and
     // the path, and one through a link is refused by weir's reader, which
     // takes no link into a package.
@@ -2603,9 +2619,9 @@ fn a_packages_settings_file_is_read_within_it_and_never_outside() {
     );
 }
 
-/// weir C.4's persona, its test stage's rule flume's `every-file`, with a
-/// prompt beside each stage's parameters under `prompts/` (175, S76; weir
-/// C.4).
+/// The persona kind of weir's kind format, its test stage's rule flume's
+/// `every-file`, with a prompt beside each stage's parameters under
+/// `prompts/`.
 const PERSONA: &str = r#"[kinds.persona]
 version = 1
 title = "Persona test"
@@ -2647,7 +2663,8 @@ final = true
 "#;
 
 /// A scratch repository declaring persona beside a simple kind, `bump`,
-/// with each prompt beside the declaration (175, 177).
+/// with each prompt beside the declaration
+/// (flume-reads-and-runs-both-kind-formats-side-by-side).
 fn declaring_persona(name: &str) -> (Repository, Revision) {
     let repository = Repository::new(name);
     repository.write(
@@ -2666,7 +2683,8 @@ fn declaring_persona(name: &str) -> (Repository, Revision) {
 fn the_stage_template_names_the_atoms_flume_binds() {
     // The stage template is a statechart kind in weir's format, `stage`,
     // final at passed, sent-back and stopped, which reads and runs only
-    // the template's atoms flume binds (175, 178, C.2).
+    // the template's atoms flume binds
+    // (a-statechart-kind-composes-the-templates-rules-and-atoms-flume-binds).
     use flume_core::atoms;
     let declaration =
         weir_kinds::read_kinds(atoms::STAGE_TEMPLATE).expect("the stage template reads");
@@ -2707,13 +2725,13 @@ fn the_stage_template_names_the_atoms_flume_binds() {
 
 #[test]
 fn a_held_statechart_reads_back_the_same() {
-    // The kinds-profile spec's "Read back twice": persona's held text and
-    // the templates' text read back give the same statechart each time,
-    // the one read-kinds gave at the launch, and the templates `stage` and
-    // `command`; and "The stage template's text alone": a place held
-    // before flume bound `command` reads back with the template `stage`
-    // alone, and the same statechart. A text holding no statechart kind is
-    // refused naming why (21, 85, 176, 223).
+    // Read back twice: persona's held text and the templates' text read
+    // back give the same statechart each time, the one read-kinds gave at
+    // the launch, and the templates `stage` and `command`. The stage
+    // template's text alone: a place held before flume bound `command`
+    // reads back with the template `stage` alone, and the same statechart.
+    // A text holding no statechart kind is refused naming why
+    // (a-place-keeps-its-kind-and-binding-as-its-launch-resolved-them).
     let (repository, revision) = declaring_persona("persona-back");
     let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &revision) else {
         panic!("persona did not read");
@@ -2754,7 +2772,7 @@ fn a_held_statechart_reads_back_the_same() {
 
 /// update@1's declaration: its state `main.move` runs the command
 /// template with `command`, as written, and its `main.fix` the stage
-/// template with one agent (223, 224).
+/// template with one agent.
 fn updating(command: &str) -> String {
     format!(
         "[kinds.update]\nversion = 1\ntitle = \"An update's move\"\nbranch = \"update\"\nlands = true\n\n\
@@ -2771,8 +2789,9 @@ fn updating(command: &str) -> String {
 
 #[test]
 fn a_command_stages_program_is_read_beside_its_declaration() {
-    // The kinds-profile spec's "A command stage's command read through
-    // weir's crate" (223).
+    // A command stage's command read through weir's crate, beside its
+    // declaration
+    // (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
     let path = "kinds.update.regions.main.states.move.params.command";
 
     // A program in the repository: found at the base's revision, given by

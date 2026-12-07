@@ -1,19 +1,17 @@
-//! The walkthroughs (design 18): flume's built binary under the printed
-//! command, on a scratch repository bound to `git-worktree`, `openspec`
-//! and `sluice`, landing on a local bare remote, each agent the stand-in
-//! for Claude Code run as a person runs the printed command, and the test
-//! settling as a caller would between its commands. Each proves that the
-//! seams and the binary carry a whole run with the pinned tools; the
-//! conformance scenarios prove each behaviour of the core over the fakes.
-//! A fix lands through flume's own submission (S1); a failed submission
-//! goes back to code with sluice's words and lands on the second (112); a
-//! bare `change` runs flume's newest through construct, code and verify
-//! (S2, S35, S119, 162); a standing agent under herdr takes a fix's end
-//! (43, 132, C.5); a question for east's ops is answered once by its
-//! woken run (S93); a fix on a stream under Rex lands (190, S91); a
-//! person reaches a fix's agent under herdr through `flume relay` (107,
-//! 221, 222, C.5); and flume's store agrees with status at each step of a
-//! fix's life until it lands
+//! The walkthroughs: flume's built binary under the printed command, on a
+//! scratch repository bound to `git-worktree`, `openspec` and `sluice`,
+//! landing on a local bare remote, each agent the stand-in for Claude Code
+//! run as a person runs the printed command, and the test settling as a
+//! caller would between its commands. Each proves that the seams and the
+//! binary carry a whole run with the pinned tools; the conformance scenarios
+//! prove each behaviour of the core over the fakes. A fix lands through
+//! flume's own submission; a failed submission goes back to code with
+//! sluice's words and lands on the second; a bare `change` runs flume's
+//! newest through construct, code and verify; a standing agent under herdr
+//! takes a fix's end; a question for east's ops is answered once by its woken
+//! run; a fix on a stream under Rex lands; a person reaches a fix's agent
+//! under herdr through `flume relay`; and flume's store agrees with status at
+//! each step of a fix's life until it lands
 //! (a-place-is-named-in-flumes-store-by-its-trace).
 
 use super::walk::*;
@@ -75,9 +73,10 @@ fn verify_archives(name: &str, archive: &str) -> Value {
 
 #[test]
 fn a_fix_lands_through_flumes_own_submission() {
-    // S1: the fix's agent commits, tries to push and to submit, both
-    // refused; flume submits the place, sluice lands it on the remote, and
-    // flume tidies the place and its branch.
+    // The fix's agent commits, tries to push and to submit, both refused
+    // (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
+    // flume submits the place, sluice lands it on the remote, and flume
+    // tidies the place and its branch.
     let walk = Walk::new("walk-fix");
     let place = walk.launch("fix", "one", &["--brief", "fix the parser"]);
     let out = walk.agent(
@@ -114,9 +113,10 @@ fn a_fix_lands_through_flumes_own_submission() {
 
 #[test]
 fn a_failed_submission_goes_back_to_code_and_lands_on_the_second() {
-    // 112: the gate fails the first submission; the code stage starts
-    // again with sluice's notice in its prompt, its agent fixes it, and
-    // the second submission lands.
+    // The gate fails the first submission. The code stage starts again
+    // with sluice's notice in its prompt, its agent fixes it, and the
+    // second submission lands
+    // (a-failed-submission-sends-the-place-back-to-its-kinds-fix-stage-within-its-bound).
     let walk = Walk::new("walk-failed");
     let place = walk.launch("fix", "two", &["--brief", "fix the parser"]);
     walk.agent(
@@ -132,7 +132,8 @@ fn a_failed_submission_goes_back_to_code_and_lands_on_the_second() {
     });
     assert_eq!(status["submission"]["send_backs"], 1, "{status}");
     // The failure flume acted on is confirmed, so the next settle is
-    // handed nothing and sends nothing back again (133).
+    // handed nothing and sends nothing back again
+    // (flume-confirms-an-outcome-only-once-it-acted-on-it).
     let first = walk.submissions();
     assert_eq!(first.len(), 1, "{first:?}");
     let delivery = walk.delivery(&first[0]["id"]);
@@ -165,9 +166,10 @@ fn a_failed_submission_goes_back_to_code_and_lands_on_the_second() {
     assert!(!walk.has_branch("fix/two"));
 }
 
-/// Asserts the agent `status` gives runs in `full`, given by the kind, its
-/// start passing Claude Code's `bypassPermissions` (162, 169; record
-/// 0064).
+/// Asserts the agent `status` gives runs in `full`, given by the kind
+/// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask), its start
+/// passing Claude Code's `bypassPermissions`
+/// (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
 fn in_full_from_the_kind(status: &Value) {
     let agent = &status["agent"];
     assert_eq!(
@@ -180,12 +182,13 @@ fn in_full_from_the_kind(status: &Value) {
 
 #[test]
 fn a_change_runs_construct_code_and_verify() {
-    // S2, S35, S119, 162: a bare `change` runs flume's newest, change@5,
-    // each stage's agent started in `full` from the kind (records 0064,
-    // 0077); construct writes the change, code's one agent ticks its tasks,
-    // status showing them ticked along the way, and verify commits its
-    // report and archives the change, the code stage started once; the place
-    // lands with the report in the archive.
+    // A bare `change` runs flume's newest, change@5, each stage's agent
+    // started in `full` from the kind
+    // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
+    // Construct writes the change. Code's one agent ticks its tasks, status
+    // showing them ticked along the way. Verify commits its report and
+    // archives the change, the code stage started once. The place lands
+    // with the report in the archive.
     let walk = Walk::new("walk-change");
     let place = walk.launch("change", "add-parser", &["--brief", "add a parser"]);
     let status = walk.until(&place, "its construct's agent", |status| {
@@ -291,7 +294,7 @@ done
 /// headless, a workspace of its own whose shell reads no startup file and
 /// finds [`STANDING`] as `claude`, and `herdr agent start <name>` there;
 /// its pane, `herdr:<pane>@<socket>`, once herdr lists it, and the file it
-/// keeps what it takes in (132, C.5).
+/// keeps what it takes in.
 fn standing_under_herdr(host: &UnderHerdr, session: &str, name: &str) -> (String, PathBuf) {
     standing_under_herdr_running(host, session, name, STANDING, &[])
 }
@@ -373,7 +376,7 @@ fn standing_under_herdr_running(
 /// The session `session` of the host's herdr started headless in `dir`,
 /// its panes' shell `shell`, as a person keeps one: its socket, once
 /// herdr lists it running. It stops through its socket when the host is
-/// dropped (C.5; core.29).
+/// dropped.
 fn scratch_session(host: &UnderHerdr, session: &str, dir: &Path, shell: &Path) -> String {
     let mut server = host.walk.command("herdr", dir);
     server
@@ -397,12 +400,12 @@ fn scratch_session(host: &UnderHerdr, session: &str, dir: &Path, shell: &Path) -
 
 #[test]
 fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
-    // The end-delivery spec's "A standing agent under herdr through the
-    // binary" (43, 132, 193, C.5): the stream `w`'s terminal is the host's,
-    // herdr, where the source acme's roles file gives `w/planner` the
-    // agent `w-planner` in the session `w`; the fix runs in `t` under the
-    // printed command, its submission held so one end is pending for the
-    // planner.
+    // A standing agent under herdr takes a fix's end through the binary
+    // (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
+    // The stream `w`'s terminal is the host's, herdr, where the source acme's
+    // roles file gives `w/planner` the agent `w-planner` in the session `w`;
+    // the fix runs in `t` under the printed command, its submission held so
+    // one end is pending for the planner.
     let host = UnderHerdr::new(Walk::new("walk-standing"), "w");
     host.walk.configure_whole(&format!(
         "[host]\nmultiplexer = \"herdr\"\n\n[streams.w]\n\n[streams.t]\nmultiplexer = \"printed\"\npool = \"stand-in\"\n\n\
@@ -453,7 +456,8 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
         });
     // The submission is held, so the place waits on its caller's move and
     // the notice points at the inbox, and names the recipient and the key
-    // that confirm the end's delivery (43; design 4, 9).
+    // that confirm the end's delivery
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     let delivery = host.walk.everything()["places"][0]["ends"]
         .as_array()
         .into_iter()
@@ -485,7 +489,8 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
         .unwrap_or_else(|| panic!("status gives no w/planner: {everything}"));
     assert_eq!(planner["run"], Value::Null, "{planner}");
     // Handed over by its notice, the end stays pending for the address
-    // until the agent confirms it (43; weir 103).
+    // until the agent confirms it
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     assert_eq!(
         planner["pending"].as_array().map(|pending| pending
             .iter()
@@ -522,7 +527,7 @@ fn a_standing_agent_under_herdr_takes_a_fixs_end_through_the_binary() {
 
 /// The kind `name@1` of the host's source acme, whose one stage `stage`
 /// delivers commits and which lands nothing: a role's run of the
-/// walkthrough's own (114, 132, 157).
+/// walkthrough's own.
 fn role_package(kinds_dir: &Path, name: &str, stage: &str) {
     let dir = kinds_dir.join(format!("{name}@1"));
     std::fs::create_dir_all(dir.join("prompts")).expect("the package's folder");
@@ -546,7 +551,8 @@ fn role_package(kinds_dir: &Path, name: &str, stage: &str) {
 /// pool, and the source acme, its kinds `door@1` and `ops@1` locked on the
 /// host, whose roles file declares runs of the walkthrough's repository
 /// for `east/operator`, the answerer behind `east`, and `east/ops`, each
-/// with the words of what it answers (132, 143, 191, 193; design 2, 5).
+/// with the words of what it answers
+/// (the-answerer-behind-a-stream-gets-each-stall-of-its-places).
 fn east_with_its_roles(host: &UnderHerdr) {
     host.configure("", "[streams.east]\npool = \"stand-in\"\n");
     let config = host.walk.config_dir();
@@ -611,7 +617,7 @@ fn json_in(path: &Path) -> Value {
 }
 
 /// Where the place `<kind>--<name>` of the walkthrough's repository is
-/// made (C.1).
+/// made.
 fn location(host: &UnderHerdr, place: &str) -> String {
     flume::profiles::place::git_worktree::location(
         &host.walk.repository.name(),
@@ -625,7 +631,8 @@ fn location(host: &UnderHerdr, place: &str) -> String {
 /// settle's notice and the recipient's own inbox may meet: at least once,
 /// by a notice at most once, and by no notice later than a hand-over by
 /// another way, which may follow a notice since an inbox gives an end
-/// again until its recipient confirms it (43; core.25).
+/// again until its recipient confirms it
+/// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
 fn handed_with_one_notice(deliveries: &[&Value], recipient: &str) -> bool {
     let to: Vec<&Value> = deliveries
         .iter()
@@ -646,26 +653,28 @@ fn handed_with_one_notice(deliveries: &[&Value], recipient: &str) -> bool {
             .all(|notice| others.iter().all(|other| notice <= other))
 }
 
-/// The question construct asks east's ops in S93.
+/// The question construct asks east's ops in the walkthrough of a question
+/// for east's ops.
 const ASKED_OPS: &str = "Which queue's settings are live in east?";
 
 /// The answer east's ops gives it.
 const OPS_READ: &str = "east runs the queue at 2.4, as deployed.";
 
-/// The key of construct's first stop-short, as callers name it (42, 43).
+/// The key of construct's first stop-short, as callers name it.
 const CONSTRUCT_KEY: &str = "stage/construct/1/ended-short";
 
 #[test]
 fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
-    // S93; 41, 42, 43, 130, 132, 191, 193, 198: a change launched from no
-    // session in `east` takes the answerer behind east, `east/operator`,
-    // as its recipient. Its construct stops short naming `ops`, so the end
-    // goes to `east/ops` alone, whose run is woken in east. The run
-    // collects the question with its key, holds the waiting move and
-    // retries naming the key, which reaches construct's stand-in, kept
-    // open for its answer, in its session. A second retry naming the key
-    // is refused. No run of `east/operator` is launched, and the run of
-    // `east/ops` delivers and is tidied with no caller's word.
+    // A change launched from no session in `east` takes the answerer behind
+    // east, `east/operator`, as its recipient
+    // (the-answerer-behind-a-stream-gets-each-stall-of-its-places). Its
+    // construct stops short naming `ops`, so the end goes to `east/ops`
+    // alone, whose run is woken in east. The run collects the question with
+    // its key, holds the waiting move and retries naming the key, which
+    // reaches construct's stand-in, kept open for its answer, in its session.
+    // A second retry naming the key is refused. No run of `east/operator` is
+    // launched, and the run of `east/ops` delivers and is tidied with no
+    // caller's word.
     let host = Walk::under_herdr("walk-s93");
     east_with_its_roles(&host);
     let out = host.walk.repository.scratch.path("ops");
@@ -737,7 +746,8 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
     // The run's inbox gives the place waiting on it with the question by
     // its key; the end itself reached the run once, delivered as a notice
     // into its session by the settle its inbox runs first, or by the inbox
-    // where no settle delivered it before (43, 132; design 9).
+    // where no settle delivered it before
+    // (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     let inbox = json_in(&inbox);
     assert_eq!(inbox["inbox"]["recipient"], "east/ops", "{inbox}");
     let waiting = inbox["inbox"]["waiting"]
@@ -795,7 +805,7 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
         .flat_map(|end| end["deliveries"].as_array().into_iter().flatten())
         .collect();
     // Handed to east/ops alone: by its run's inbox, by a notice into its
-    // run, or by a notice its inbox then gives again (43, 132).
+    // run, or by a notice its inbox then gives again.
     assert!(
         deliveries
             .iter()
@@ -850,18 +860,19 @@ fn s93_a_question_for_easts_ops_is_answered_once_by_its_woken_run() {
 
 #[test]
 fn a_fix_on_a_stream_under_rex_lands_through_the_binary() {
-    // 190, S91, C.5: the stream-terminals scenario "A fix on a stream under
-    // Rex": the host's `[streams.trial]` names `multiplexer = "rex"`, and a
-    // fix launched on `trial` through the binary, with the stand-in for
-    // Claude Code: its agent opens in a block of the Rex server at
+    // A fix on a stream under Rex
+    // (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened):
+    // the host's `[streams.trial]` names `multiplexer = "rex"`, and a fix
+    // launched on `trial` through the binary, with the stand-in for Claude
+    // Code: its agent opens in a block of the Rex server at
     // <state>/terminal/rex/trial.sock, in its base's Rex session and the
-    // window made for `fix--one`; while it works, a settle labels the
-    // window `fix--one · ` and the place's short line, and the Rex session
+    // window made for `fix--one`; while it works, a settle labels the window
+    // `fix--one · ` and the place's short line, and the Rex session
     // `<repository> main · 1 running · 0 asking · 0 waiting on caller · 0
-    // stalled` (139); it takes its prompt, delivers, and the fix lands;
-    // status gives the agent's terminal `rex` from `stream`, and once the
-    // place is tidied its window and its Rex session are gone and the
-    // server still runs.
+    // stalled`; it takes its prompt, delivers, and the fix lands; status
+    // gives the agent's terminal `rex` from `stream`, and once the place is
+    // tidied its window and its Rex session are gone and the server still
+    // runs.
     let host = Walk::under_rex("walk-rex");
     let signal = host.signal("commit");
     host.script(
@@ -1005,11 +1016,11 @@ fn files_holding(folder: &Path, text: &str) -> Vec<PathBuf> {
 
 #[test]
 fn a_person_reaches_a_fixs_agent_through_a_relay() {
-    // The place-relay scenario "Through the binary under herdr" (107, 221,
-    // 222, C.5): a fix's code agent, the stand-in in a pane of flume's own
-    // herdr session, its terminal echoing what is typed as Claude Code's
-    // input shows it, relayed through the binary as
-    // `relayed_through_the_binary` says.
+    // A person reaches a fix's agent under herdr through the binary
+    // (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing): a fix's
+    // code agent, the stand-in in a pane of flume's own herdr session, its
+    // terminal echoing what is typed as Claude Code's input shows it, relayed
+    // through the binary as `relayed_through_the_binary` says.
     let host = Walk::under_herdr("walk-relay");
     let echoing = host.signal("echoing");
     host.script(
@@ -1035,7 +1046,8 @@ fn a_person_reaches_a_fixs_agent_through_a_relay() {
 /// a screen holding it, and, its input closed, ends by its caller with
 /// exit 0, its last line the relayed answer naming code's first start;
 /// the place's held state stands at its version, and no file of flume's
-/// state holds what was typed (107, 221, 222).
+/// state holds what was typed
+/// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 fn relayed_through_the_binary(host: &Walk, place: &str) {
     use std::io::{BufRead, BufReader, Write};
     use std::process::Stdio;
@@ -1205,12 +1217,11 @@ fn agree(walk: &Walk, step: &str) {
 
 #[test]
 fn a_fixs_store_agrees_with_status_as_it_lands() {
-    // The drive-stores spec's "Through a fix's life on a real host": after
-    // each step of a fix until it lands, `flume store --json` and `flume
-    // status --json` give the same places by their store_id with the same
-    // facts, each stage's runs and their ends among them, and each
-    // question, the wait on its held submission's among them
-    // (a-place-is-named-in-flumes-store-by-its-trace,
+    // Through a fix's life on a real host: after each step of a fix until it
+    // lands, `flume store --json` and `flume status --json` give the same
+    // places by their store_id with the same facts, each stage's runs and
+    // their ends among them, and each question, the wait on its held
+    // submission's among them (a-place-is-named-in-flumes-store-by-its-trace,
     // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone,
     // each-wait-of-a-place-on-its-caller-is-one-question).
     let walk = Walk::new("walk-store");

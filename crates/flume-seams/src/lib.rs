@@ -1,10 +1,9 @@
-//! The nine seams of Part B of flume's statement, the drive store among
-//! them, one trait each, the
-//! types they pass, and git's history, the host's facts and the
-//! telemetry the core hands its signals to beside them (section 9, 216).
-//! A profile depends on this crate alone, so it implements its interface
-//! and nothing of the core (core.2), and no type or trait here names a
-//! tool (core.1).
+//! The nine seams, the drive store among them, one trait each; the types
+//! they pass; and beside them git's history, the host's facts and the
+//! telemetry that the core hands its signals to. A profile depends on
+//! this crate alone, so it implements its interface and nothing of the
+//! core (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
+//! No type or trait here names a tool (code-outside-a-profile-names-no-tool).
 
 mod agent;
 mod change;
@@ -62,8 +61,8 @@ impl fmt::Display for Revision {
     }
 }
 
-/// A place, by the location the place profile made it at (C.1), which
-/// names one place on the host.
+/// A place, by the location the place profile made it at, which names
+/// one place on the host.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct PlaceId(pub String);
@@ -100,8 +99,8 @@ pub fn is_local_drive(drive: &str) -> bool {
 
 /// A span of time as a person writes it, `<n>`, `<n>s`, `<n>m` or `<n>h`,
 /// `<n>` digits, in seconds: a launch's stall bound and an agent's time
-/// kept open for an answer are written so (130, 198). Any other form is
-/// refused in words naming the four.
+/// kept open for an answer are written so. Any other form is refused in
+/// words naming the four.
 pub fn read_span(given: &str) -> Result<Seconds, String> {
     let (number, scale) = match given.as_bytes().last() {
         Some(b's') => (&given[..given.len() - 1], 1),
@@ -148,7 +147,7 @@ mod tests {
 
     /// A stage and its start held before stages kept their count read as
     /// counting nothing earlier: the stage has no count, so its next start
-    /// begins one, and the start counts from its own point (25, 129).
+    /// begins one, and the start counts from its own point.
     #[test]
     fn a_start_written_before_counts_from_itself() {
         let stage: StageHeld = serde_json::from_value(serde_json::json!({

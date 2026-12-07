@@ -10,39 +10,40 @@ use std::sync::{Arc, Mutex};
 /// The agent seam: each agent's own record by identity. An agent says
 /// it started once the fake terminal it opened in has opened it, unless
 /// set otherwise, and receives a prompt once that terminal has sent it,
-/// or opened it carried, as many times as it is set to need, and says nothing of its
-/// start where it is set to have begun without its settings; every other answer is
-/// set, unknowns among them. A record kept in a place's folder is read
-/// there alone: a reading handed another folder is unknown (128). It maps
-/// no mode until its map is scripted, and reads none back until set to,
-/// in its word that it started or at its start's first prompt; its
-/// command passes the value mapped as `--mode <value>` (169). It carries
+/// or opened it carried, as many times as it is set to need, and says
+/// nothing of its start where it is set to have begun without its
+/// settings; every other answer is set, unknowns among them. A record
+/// kept in a place's folder is read there alone: a reading handed
+/// another folder is unknown
+/// (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
+/// It maps no mode until its map is scripted, and reads none back until
+/// set to, in its word that it started or at its start's first prompt;
+/// its command passes the value mapped as `--mode <value>`. It carries
 /// no conversation until its carry is scripted, by each account's
 /// [`FakeAgent::HOME`]; its command passes the session a start resumes as
 /// `--resume <session>`, and a start's word that it started names the
-/// session it resumes unless scripted otherwise (179). Its live answers,
-/// by the session a start's word names, the processes or the words
-/// scripted for that session, and none otherwise, unless set to read no
-/// running session (207). Its agents open in the terminal it is made
-/// over, or in any other it is told of (190). It reserves no key of its
-/// settings and takes no own settings until scripted to; once it takes
-/// them, its command lists them as one JSON object in a file under the
-/// place's own folder, [`FakeAgent::own_file`], and names it by `--own
-/// <file>`, and every command given own settings logs their keys (195,
-/// 196). It takes no effort until the words it takes are scripted,
-/// refusing every word in the seam's default words, and names no
-/// variable read over the effort until scripted to; its command passes
-/// the effort its settings give as `--effort <word>`, and each effort
-/// asked of it is logged (197). An agent scripted to end its session
-/// after a stop-short reads stopped and ended once a test says it
-/// stopped short (96, 134). Its program reports the windows a test
-/// scripts for a start, read in the folder the start's record is kept in
-/// with the session its word names, the later of two reports standing,
-/// each read logged `windows`, until it is scripted to report none, after
-/// which its profile builds no windows (171, 211).
+/// session it resumes unless scripted otherwise. Its live answers, by
+/// the session a start's word names, the processes or the words scripted
+/// for that session, and none otherwise, unless set to read no running
+/// session. Its agents open in the terminal it is made over, or in any
+/// other it is told of. It reserves no key of its settings and takes no
+/// own settings until scripted to; once it takes them, its command lists
+/// them as one JSON object in a file under the place's own folder,
+/// [`FakeAgent::own_file`], and names it by `--own <file>`, and every
+/// command given own settings logs their keys. It takes no effort until
+/// the words it takes are scripted, refusing every word in the seam's
+/// default words, and names no variable read over the effort until
+/// scripted to; its command passes the effort its settings give as
+/// `--effort <word>`, and each effort asked of it is logged. An agent
+/// scripted to end its session after a stop-short reads stopped and
+/// ended once a test says it stopped short. Its program reports the
+/// windows a test scripts for a start, read in the folder the start's
+/// record is kept in with the session its word names, the later of two
+/// reports standing, each read logged `windows`, until it is scripted to
+/// report none, after which its profile builds no windows.
 pub struct FakeAgent {
     terminal: Arc<FakeTerminal>,
-    /// The other terminals its agents may open in, a stream's (190).
+    /// The other terminals its agents may open in, a stream's.
     others: Mutex<Vec<Arc<FakeTerminal>>>,
     state: Mutex<AgentModel>,
     pub log: Log,
@@ -55,43 +56,41 @@ struct AgentModel {
     no_on_quiet: bool,
     no_guard: bool,
     withheld: Vec<String>,
-    /// The value each of flume's four maps to, as scripted (169).
+    /// The value each of flume's four maps to, as scripted.
     modes: BTreeMap<Mode, String>,
-    /// The own values the program names, each passed as written (169).
+    /// The own values the program names, each passed as written.
     own_modes: Vec<String>,
     mode_read_back: bool,
     deliver: bool,
     /// The mode is named at the start's first prompt, never in the word
-    /// that it started (161).
+    /// that it started.
     mode_at_prompt: bool,
-    /// The answer of carry to each account, by its [`FakeAgent::HOME`]
-    /// (179).
+    /// The answer of carry to each account, by its [`FakeAgent::HOME`].
     carries: BTreeMap<String, Carry>,
     /// Each start whose command resumes a session ends before its word
-    /// that it started (S79).
+    /// that it started.
     carried_starts_end: bool,
-    /// What live answers for each session, as scripted (207).
+    /// What live answers for each session, as scripted.
     lives: BTreeMap<String, Live>,
     /// Live answers the seam's default, as a profile that reads no
-    /// running session (171, 207).
+    /// running session.
     live_not_read: bool,
-    /// The program takes its own settings, by a file its command names
-    /// (195, 196).
+    /// The program takes its own settings, by a file its command names.
     takes_own: bool,
     /// The keys of its settings the program reserves, each with its
-    /// owner, a nested key by its path (195, 196).
+    /// owner, a nested key by its path.
     reserved: Vec<Reserved>,
     /// The file its command lists its own settings in where scripted
-    /// apart from its own under the place's folder (196).
+    /// apart from its own under the place's folder.
     own_at: Option<String>,
-    /// The words the program takes as its effort, as scripted (197).
+    /// The words the program takes as its effort, as scripted.
     efforts: Vec<String>,
-    /// The variable the program reads over its effort, as scripted (197).
+    /// The variable the program reads over its effort, as scripted.
     effort_variable: Option<&'static str>,
     /// The variable of an account's environment whose value is the
-    /// program's configuration home, as scripted (56, C.4).
+    /// program's configuration home, as scripted.
     home_variable: Option<&'static str>,
-    /// The profile builds no windows, as scripted (171, 211).
+    /// The profile builds no windows, as scripted.
     no_windows: bool,
 }
 
@@ -109,22 +108,20 @@ struct Record {
     last_words: Option<String>,
     spent: Spent,
     started_without: Option<Unsettled>,
-    /// The mode the agent's word says it began in, as scripted (161).
+    /// The mode the agent's word says it began in, as scripted.
     began_in: Option<String>,
-    /// The session the agent's word that it started names, as scripted
-    /// (161, 179).
+    /// The session the agent's word that it started names, as scripted.
     session: Option<String>,
-    /// Its session ends once it stops short, as scripted (96, 134).
+    /// Its session ends once it stops short, as scripted.
     ends_after_stop_short: bool,
     /// Each text its program's own channel submitted, as a deliver part
-    /// submits what the take gave it, each counted as a sending (215).
+    /// submits what the take gave it, each counted as a sending.
     submitted: Vec<String>,
     /// The windows its program last reported, with when they were taken,
-    /// as scripted (211).
+    /// as scripted.
     windows: Option<(Seconds, Vec<UsageWindow>)>,
     /// The conversation it runs, as the seam reads it for a start's span,
-    /// as scripted; else the session its word that it started names
-    /// (217).
+    /// as scripted; else the session its word that it started names.
     conversation: Option<String>,
 }
 
@@ -155,12 +152,12 @@ impl Default for Record {
 
 impl FakeAgent {
     /// The variable of an account's environment by which the fake knows
-    /// the account, as a program knows its configuration home (179).
+    /// the account, as a program knows its configuration home.
     pub const HOME: &'static str = "AGENT_HOME";
 
     /// What [`FakeAgent::carry_to`] scripts for an environment that names
     /// no [`FakeAgent::HOME`], the login environment's under no pool, as a
-    /// program reads its own configuration home there (49, 179).
+    /// program reads its own configuration home there.
     pub const LOGIN: &'static str = "no home";
 
     pub fn new(terminal: Arc<FakeTerminal>) -> FakeAgent {
@@ -173,7 +170,7 @@ impl FakeAgent {
     }
 
     /// Its agents may open in `terminal` too, each read in the terminal
-    /// that opened it (190).
+    /// that opened it.
     pub fn also_on(&self, terminal: Arc<FakeTerminal>) {
         lock(&self.others).push(terminal);
     }
@@ -213,7 +210,7 @@ impl FakeAgent {
     /// The agent receives a prompt at its `sending`th sending, or never.
     /// The agent's program submits `text` by its own channel, as a
     /// deliver part submits what its take gave it: a sending it may read
-    /// received (215).
+    /// received.
     pub fn submits(&self, agent: &Identity, text: &str) {
         let text = text.to_string();
         self.with(agent, |record| record.submitted.push(text));
@@ -233,7 +230,7 @@ impl FakeAgent {
         self.with(agent, |record| record.refused.push(act));
     }
 
-    /// Whether the agent's record shows its session ended (134).
+    /// Whether the agent's record shows its session ended.
     pub fn set_ended(&self, agent: &Identity, reading: Reading) {
         self.with(agent, |record| record.ended = reading);
     }
@@ -241,8 +238,7 @@ impl FakeAgent {
     /// The agent's session ends once it stops short, as a program's does
     /// that runs nothing after its stop-short, or whose host restarted
     /// while it waited for its answer: from [`FakeAgent::stopped_short`]
-    /// on, its terminal reads it stopped and its record its session ended
-    /// (96, 134).
+    /// on, its terminal reads it stopped and its record its session ended.
     pub fn ends_after_stop_short(&self, agent: &Identity) {
         self.with(agent, |record| record.ends_after_stop_short = true);
     }
@@ -250,7 +246,7 @@ impl FakeAgent {
     /// The agent stopped short, as a test says once flume took its words:
     /// where it is scripted to end its session after, its terminal reads
     /// it stopped and its record its session ended from now on, logged
-    /// `session ended <agent>`; otherwise nothing changes (96, 134).
+    /// `session ended <agent>`; otherwise nothing changes.
     pub fn stopped_short(&self, agent: &Identity) {
         if !self.record(agent).ends_after_stop_short {
             return;
@@ -260,34 +256,33 @@ impl FakeAgent {
         self.set_ended(agent, Reading::Yes);
     }
 
-    /// Whether the agent says it started, in place of its word once opened
-    /// (135).
+    /// Whether the agent says it started, in place of its word once opened.
     pub fn set_started(&self, agent: &Identity, reading: Reading) {
         self.with(agent, |record| record.started = Some(reading));
     }
 
-    /// The agent's last words as its record holds them (43).
+    /// The agent's last words as its record holds them.
     pub fn set_last_words(&self, agent: &Identity, words: &str) {
         let words = words.to_string();
         self.with(agent, |record| record.last_words = Some(words));
     }
 
     /// Whether the agent's record shows its account reached a usage
-    /// limit, and the reset it names (151): a usage limit scripted with
-    /// words a test writes.
+    /// limit, and the reset it names: a usage limit scripted with words a
+    /// test writes.
     pub fn set_spent(&self, agent: &Identity, spent: Spent) {
         self.with(agent, |record| record.spent = spent);
     }
 
     /// The agent began without the settings its start recorded, as its
-    /// own word shows, which then says it started nothing (135, 161).
+    /// own word shows, which then says it started nothing.
     pub fn set_started_without(&self, agent: &Identity, unsettled: Unsettled) {
         self.with(agent, |record| record.started_without = Some(unsettled));
     }
 
     /// The agent's word that it started names `mode` as the mode it began
     /// in, which is read where the fake reads the mode back and its
-    /// command passed another (161, 162).
+    /// command passed another.
     pub fn set_began_in(&self, agent: &Identity, mode: &str) {
         let mode = mode.to_string();
         self.with(agent, |record| record.began_in = Some(mode));
@@ -295,7 +290,7 @@ impl FakeAgent {
 
     /// The agent's word that it started names `session`, which is
     /// compared with the session its command resumes, where it resumes
-    /// one (161, 179).
+    /// one.
     pub fn set_session(&self, agent: &Identity, session: &str) {
         let session = session.to_string();
         self.with(agent, |record| record.session = Some(session));
@@ -305,7 +300,7 @@ impl FakeAgent {
     /// `taken_at`, kept with its record, in the folder its start recorded;
     /// a report taken before the one kept leaves it standing. Logged
     /// `reported windows <agent> at <taken_at>`, which no read of the
-    /// windows is (211).
+    /// windows is.
     pub fn report_windows(&self, agent: &Identity, taken_at: Seconds, windows: &[UsageWindow]) {
         self.log
             .push(format!("reported windows {agent} at {taken_at}"));
@@ -322,13 +317,13 @@ impl FakeAgent {
     }
 
     /// The program's profile builds no windows: `reports_windows` answers
-    /// not offered and `windows` unknown for every start (171, 174).
+    /// not offered and `windows` unknown for every start.
     pub fn reports_no_windows(&self) {
         lock(&self.state).no_windows = true;
     }
 
     /// The conversation the seam reads `agent` running, for its start's
-    /// span, none where `conversation` is none (217).
+    /// span, none where `conversation` is none.
     pub fn set_conversation(&self, agent: &Identity, conversation: Option<&str>) {
         let conversation = conversation.map(str::to_string);
         self.with(agent, |record| record.conversation = conversation);
@@ -337,15 +332,14 @@ impl FakeAgent {
     /// The program carries a stopped or lost start's conversation to the
     /// account whose [`FakeAgent::HOME`] is `home`, or to the login
     /// environment's where `home` is [`FakeAgent::LOGIN`], as `carry`
-    /// says: yes with the session it resumes, or no with the words (49,
-    /// 179).
+    /// says: yes with the session it resumes, or no with the words.
     pub fn carry_to(&self, home: &str, carry: Carry) {
         lock(&self.state).carries.insert(home.to_string(), carry);
     }
 
     /// The terminal brought `agent` back bare, as a terminal's restore
     /// does: its pane holds an agent again, waiting, whose word that it
-    /// started reads no, logged `bring back bare <agent>` (77, 106). The
+    /// started reads no, logged `bring back bare <agent>`. The
     /// test scripts its state after, by the terminal's `set_state`.
     pub fn bring_back_bare(&self, agent: &Identity) {
         self.log.push(format!("bring back bare {agent}"));
@@ -353,7 +347,7 @@ impl FakeAgent {
         self.set_started(agent, Reading::No);
     }
 
-    /// Processes `processes` run the conversation `session`, logged (207).
+    /// Processes `processes` run the conversation `session`, logged.
     pub fn live_runs(&self, session: &str, processes: &[LiveProcess]) {
         self.log
             .push(format!("live_runs {session}: {}", pids(processes)));
@@ -363,7 +357,7 @@ impl FakeAgent {
     }
 
     /// Whether a process runs the conversation `session` cannot be read,
-    /// for `what`, logged (207).
+    /// for `what`, logged.
     pub fn live_unknown(&self, session: &str, what: &str) {
         self.log.push(format!("live_unknown {session}: {what}"));
         lock(&self.state).lives.insert(
@@ -374,28 +368,27 @@ impl FakeAgent {
         );
     }
 
-    /// No process runs the conversation `session` any longer, logged
-    /// (207).
+    /// No process runs the conversation `session` any longer, logged.
     pub fn live_ended(&self, session: &str) {
         self.log.push(format!("live_ended {session}"));
         lock(&self.state).lives.remove(session);
     }
 
     /// Live answers the seam's default, as a profile that reads no
-    /// running session (171, 207).
+    /// running session.
     pub fn live_not_read(&self) {
         lock(&self.state).live_not_read = true;
     }
 
     /// Each start whose command resumes a session finds no such
     /// conversation and ends before its word that it started, as a program
-    /// does whose account cannot reach it (146, S79).
+    /// does whose account cannot reach it.
     pub fn carried_starts_end(&self) {
         lock(&self.state).carried_starts_end = true;
     }
 
     /// The agent's record is kept in `folder`, as the agent's program
-    /// records its session in the place's own folder (128).
+    /// records its session in the place's own folder.
     pub fn keep_record_in(&self, agent: &Identity, folder: &str) {
         let folder = folder.to_string();
         self.with(agent, |record| record.folder = Some(folder));
@@ -414,25 +407,23 @@ impl FakeAgent {
     }
 
     /// The program's setting `value` means `mode`, which the fake maps to
-    /// it (169).
+    /// it.
     pub fn map_mode(&self, mode: Mode, value: &str) {
         lock(&self.state).modes.insert(mode, value.to_string());
     }
 
-    /// The program names `value` among its own modes, passed as written
-    /// (169).
+    /// The program names `value` among its own modes, passed as written.
     pub fn own_mode(&self, value: &str) {
         lock(&self.state).own_modes.push(value.to_string());
     }
 
     /// The program takes words by its own channel at its agent's wait:
-    /// its profile offers deliver (215).
+    /// its profile offers deliver.
     pub fn offer_deliver(&self) {
         lock(&self.state).deliver = true;
     }
 
-    /// The program's word that it started names the mode it began in
-    /// (161, 169).
+    /// The program's word that it started names the mode it began in.
     pub fn read_mode_back(&self) {
         lock(&self.state).mode_read_back = true;
     }
@@ -440,7 +431,7 @@ impl FakeAgent {
     /// The program names the mode it began in only at its start's first
     /// prompt: its word that it started names none, and where it began in
     /// another, its word names the mode once a prompt reached it, which it
-    /// does not receive (161, 169).
+    /// does not receive.
     pub fn read_mode_at_prompt(&self) {
         let mut state = lock(&self.state);
         state.mode_read_back = true;
@@ -448,15 +439,13 @@ impl FakeAgent {
     }
 
     /// The program takes its own settings, by a file under the place's
-    /// own folder its command lists and names by `--own <file>` (195,
-    /// 196).
+    /// own folder its command lists and names by `--own <file>`.
     pub fn take_own(&self) {
         lock(&self.state).takes_own = true;
     }
 
     /// The program's setting `key`, a nested key by its path as
-    /// `permissions.default`, is `owner`'s, so the fake reserves it (195,
-    /// 196).
+    /// `permissions.default`, is `owner`'s, so the fake reserves it.
     pub fn reserve(&self, key: &str, owner: &str) {
         lock(&self.state).reserved.push(Reserved {
             key: key.to_string(),
@@ -466,13 +455,13 @@ impl FakeAgent {
 
     /// The program's own settings go to the file at `path`, wherever it
     /// lies, as a profile that lists a file outside the place's folder
-    /// would (196).
+    /// would.
     pub fn own_file_at(&self, path: &str) {
         lock(&self.state).own_at = Some(path.to_string());
     }
 
     /// The file under the place's own `folder` that a command for `agent`
-    /// lists its own settings in (196).
+    /// lists its own settings in.
     pub fn own_file(folder: &str, agent: &Identity) -> String {
         format!(
             "{folder}/agent/{}/own.json",
@@ -481,25 +470,25 @@ impl FakeAgent {
     }
 
     /// The program takes `words` as its effort, each passed as written,
-    /// and refuses any other naming it and them (197).
+    /// and refuses any other naming it and them.
     pub fn take_efforts(&self, words: &[&str]) {
         lock(&self.state).efforts = words.iter().map(|word| word.to_string()).collect();
     }
 
     /// The program reads the variable `name` of its environment over the
-    /// effort its command passes (197).
+    /// effort its command passes.
     pub fn read_effort_over(&self, name: &'static str) {
         lock(&self.state).effort_variable = Some(name);
     }
 
     /// The program reads its configuration home from the variable `name`
     /// of an account's environment, which status gives each account read
-    /// against the login environment (56, C.4).
+    /// against the login environment.
     pub fn read_home_from(&self, name: &'static str) {
         lock(&self.state).home_variable = Some(name);
     }
 
-    /// The program keeps `names` from every process it starts (161).
+    /// The program keeps `names` from every process it starts.
     pub fn withhold(&self, names: &[&str]) {
         lock(&self.state).withheld = names.iter().map(|name| name.to_string()).collect();
     }
@@ -515,7 +504,7 @@ impl FakeAgent {
     /// How the agent began otherwise than its start, as scripted: the
     /// variables set, another session than its command resumes, and its
     /// mode where it began in another, once a prompt reached it where it
-    /// names its mode only then (161, 162, 179).
+    /// names its mode only then.
     fn unsettled(&self, agent: &Identity, record: &Record) -> Option<Unsettled> {
         let at_prompt = lock(&self.state).mode_at_prompt;
         let mode = self
@@ -536,7 +525,7 @@ impl FakeAgent {
 
     /// Whether its word that it started shows it began otherwise: the
     /// variables set, another session than its command resumes, or its
-    /// mode where that word names it (161, 179).
+    /// mode where that word names it.
     fn unsettled_at_start(&self, agent: &Identity, record: &Record) -> bool {
         let at_prompt = lock(&self.state).mode_at_prompt;
         record.started_without.is_some()
@@ -545,7 +534,7 @@ impl FakeAgent {
     }
 
     /// The session the agent's command resumes, none where it resumes
-    /// none (179).
+    /// none.
     fn resumed(&self, agent: &Identity) -> Option<String> {
         let (command, _) = self.on(agent).opened(agent)?;
         command
@@ -557,8 +546,7 @@ impl FakeAgent {
     }
 
     /// Whether its word that it started names another session than the
-    /// one its command resumes; none is compared where it resumes none
-    /// (161, 179).
+    /// one its command resumes; none is compared where it resumes none.
     fn in_another_session(&self, agent: &Identity, record: &Record) -> bool {
         match (self.resumed(agent), &record.session) {
             (Some(resumed), Some(session)) => resumed != *session,
@@ -567,14 +555,14 @@ impl FakeAgent {
     }
 
     /// Whether the agent resumes a session where carried starts are
-    /// scripted to end before their word that they started (S79).
+    /// scripted to end before their word that they started.
     fn ends_unfound(&self, agent: &Identity) -> bool {
         let end = lock(&self.state).carried_starts_end;
         end && self.resumed(agent).is_some()
     }
 
     /// Whether its start's first prompt was held back, its program naming
-    /// another mode than its command passed only then (161).
+    /// another mode than its command passed only then.
     fn held_back(&self, agent: &Identity, record: &Record) -> bool {
         let at_prompt = lock(&self.state).mode_at_prompt;
         at_prompt && self.began_otherwise(agent, record).is_some()
@@ -592,7 +580,7 @@ impl FakeAgent {
 
     /// The mode the agent began in and the one its command passed, where
     /// the fake reads the mode back and they differ; none where its
-    /// command passed none, since the start then compares none (161, 162).
+    /// command passed none, since the start then compares none.
     fn began_otherwise(&self, agent: &Identity, record: &Record) -> Option<ModeBegan> {
         if !lock(&self.state).mode_read_back {
             return None;
@@ -613,7 +601,7 @@ impl FakeAgent {
 
     /// The agent's record as read in `folder`: none where it is kept in
     /// another. A start scripted to end before its word has ended by the
-    /// first reading, its terminal reading it stopped (S79).
+    /// first reading, its terminal reading it stopped.
     fn read_in(&self, operation: &str, folder: &str, agent: &Identity) -> Option<Record> {
         self.log.push(format!("{operation} {agent} in {folder}"));
         if self.ends_unfound(agent) {
@@ -787,7 +775,7 @@ impl Agent for FakeAgent {
     /// The windows scripted for the start, with the session its word
     /// names, read in the folder its record is kept in; none yet where none
     /// is scripted, unknown in another folder or where its profile is
-    /// scripted to build none (171, 211).
+    /// scripted to build none.
     fn windows(&self, folder: &str, agent: &Identity) -> Windows {
         let record = self.read_in("windows", folder, agent);
         if lock(&self.state).no_windows {
@@ -823,7 +811,7 @@ impl Agent for FakeAgent {
 
     /// The conversation scripted, else the session its word that it
     /// started names; logged by no line, so a settle's calls read as
-    /// before (217).
+    /// before.
     fn conversation(&self, folder: &str, agent: &Identity) -> Option<String> {
         let record = self.record(agent);
         if record.folder.as_deref().is_some_and(|kept| kept != folder) {
@@ -836,7 +824,7 @@ impl Agent for FakeAgent {
     /// each logged with its answer: not offered where no account's is
     /// scripted, as the seam's default; otherwise no, naming the variable,
     /// to an account none is scripted for, or for a stopped start whose
-    /// record is kept in another folder (128, 179).
+    /// record is kept in another folder.
     fn carry(&self, folder: &str, earlier: &Identity, env: &BTreeMap<String, String>) -> Carry {
         let home = env.get(Self::HOME);
         let known = self
@@ -882,7 +870,7 @@ impl Agent for FakeAgent {
     /// scripted or as its command resumes it, each logged with its answer:
     /// none where no session is scripted live, where the start names none,
     /// or where its record is kept in another folder, so its word is not
-    /// read there; the seam's default where set to read none (128, 207).
+    /// read there; the seam's default where set to read none.
     fn live(&self, folder: &str, start: &Identity, envs: &[BTreeMap<String, String>]) -> Live {
         let record = self.record(start);
         let session = record
@@ -925,7 +913,7 @@ impl Agent for FakeAgent {
     }
 
     /// The value scripted for `entry`, or words naming it, each mapping
-    /// logged (169).
+    /// logged.
     fn mode(&self, entry: &ModeEntry) -> Result<String, String> {
         self.log.push(format!("mode {entry}"));
         let state = lock(&self.state);
@@ -949,7 +937,7 @@ impl Agent for FakeAgent {
 
     /// Each word scripted taken, any other refused naming it and the
     /// words taken, and every word refused in the seam's default words
-    /// where none is scripted, each asking logged (197).
+    /// where none is scripted, each asking logged.
     fn effort(&self, word: &str) -> Result<(), String> {
         self.log.push(format!("effort {word}"));
         let state = lock(&self.state);
@@ -998,8 +986,7 @@ impl Agent for FakeAgent {
     }
 
     /// Every entry where the fake is scripted to take own settings; a
-    /// non-empty one refused in the seam's default words otherwise (170,
-    /// 195).
+    /// non-empty one refused in the seam's default words otherwise.
     fn own(&self, given: &BTreeMap<String, serde_json::Value>) -> Result<(), String> {
         if given.is_empty() || lock(&self.state).takes_own {
             Ok(())
@@ -1009,7 +996,8 @@ impl Agent for FakeAgent {
     }
 
     /// Both ways to stop short, a found being work a stage before this
-    /// one must do again, the same for every start (41, 92; core.31).
+    /// one must do again, the same for every start
+    /// (each-prompt-gives-its-agent-the-one-way-to-stop-short).
     fn stop_short(&self, _agent: &Identity) -> String {
         "to stop short needing an answer, run `flume needs \"<what you need>\"`; having found work a stage before this one must do again, run `flume needs --found \"<the work you found>\"`".into()
     }

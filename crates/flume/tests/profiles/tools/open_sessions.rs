@@ -1,16 +1,16 @@
 //! The agent kept open for its answer, through the built binary under the
-//! pinned herdr (design 10; S4, S104, S105; 42, 49, 50, 53 to 55, 70, 96,
-//! 146, 198): each walkthrough a fix on a host under herdr, its code
-//! agents the stand-in for Claude Code in panes of flume's own herdr
-//! session, each start acting its own script, and the test settling as a
-//! caller would. An answer within the hour, by a retry and then by a message,
-//! reaches the same session, each recorded, code started once and the
-//! place landed (S4); an agent's time passing lets it go and ends it, its
-//! room taken by the place waiting, a message then refused naming the retry,
-//! and the late retry's fresh agent carries the question and the answer
-//! (S104); and an agent whose session ended, and one whose account was
-//! spent, within the hour, are each let go and answered by a retry whose
-//! fresh agent carries the question and the answer (S105).
+//! pinned herdr (an-agent-that-needs-an-answer-is-kept-open-for-a-time):
+//! each walkthrough a fix on a host under herdr, its code agents the
+//! stand-in for Claude Code in panes of flume's own herdr session, each
+//! start acting its own script, and the test settling as a caller would.
+//! An answer within the hour, by a retry and then by a message, reaches
+//! the same session, each recorded, code started once and the place
+//! landed; an agent's time passing lets it go and ends it, its room taken
+//! by the place waiting, a message then refused naming the retry, and the
+//! late retry's fresh agent carries the question and the answer; and an
+//! agent whose session ended, and one whose account was spent, within the
+//! hour, are each let go and answered by a retry whose fresh agent
+//! carries the question and the answer.
 
 use super::walk::*;
 use flume::profiles::store::state_dir::StateDir;
@@ -54,8 +54,8 @@ fn until_landed(host: &UnderHerdr, place: &str) {
     host.until(place, "landed and tidied", Value::is_null);
 }
 
-/// Settles every place, as a caller keeping watch over the host does
-/// (208), and reads the place's status until `holds` holds of it, with no
+/// Settles every place, as a caller keeping watch over the host does,
+/// and reads the place's status until `holds` holds of it, with no
 /// bound on the time it waits (a-gate-test-asserts-no-real-time-bound);
 /// that status. `what` names the state awaited, for the reader.
 fn watching(host: &UnderHerdr, place: &str, _what: &str, holds: impl Fn(&Value) -> bool) -> Value {
@@ -78,14 +78,15 @@ fn refused(host: &UnderHerdr, words: &[&str]) -> String {
 
 #[test]
 fn s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_session() {
-    // S4; 42, 49, 53 to 55, 198: code's first start stops short needing
-    // an answer; status gives the move as a retry of code, its agent kept
-    // open until an hour after the stop-short, and `keep_open` from flume's
-    // own default. A retry with the words `notes.md` reaches the same
-    // session, which takes the question and the answer as its next prompt
-    // and stops short again, an end of its own; a message reaches the same
-    // session too, and its last run commits. Code started once, status
-    // gave both answers with their questions and acts, and the place lands.
+    // Code's first start stops short needing an answer; status gives the
+    // move as a retry of code, its agent kept open until an hour after the
+    // stop-short, and `keep_open` from flume's own default. A retry with
+    // the words `notes.md` reaches the same session, which takes the
+    // question and the answer as its next prompt and stops short again, an
+    // end of its own; a message reaches the same session too, and its last
+    // run commits. Code started once, status gave both answers with their
+    // questions and acts, and the place lands
+    // (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
     let host = Walk::under_herdr("open-s4");
     host.script(
         "code",
@@ -133,7 +134,7 @@ fn s4_an_answer_within_the_hour_by_a_retry_and_a_message_reaches_the_same_sessio
     // The gate's check is held while flume reads the answers the session
     // took, since sluice's host process, which the submission after the
     // message's commit starts, decides it and lands the place at once
-    // otherwise (42, 124; sluice 135).
+    // otherwise.
     host.hold();
     host.flume(&["message", "fix--one", "Hello."]);
     let status = host.status(&place);
@@ -189,16 +190,15 @@ fn let_go(status: &Value, by: &str) -> bool {
 
 #[test]
 fn s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one() {
-    // S104; 42, 49, 53, 70, 198: the host keeps an asking agent open five
-    // seconds and runs one agent at once. While code works, a second fix
-    // waits for room; code then stops short. Once five seconds have
-    // passed, a settle records
-    // the agent let go by its time and ends it, its pane closed; status
-    // says the place waits on an answer, its agent ended, and the second
-    // fix's code starts in the room it freed. A message is refused, naming
-    // the retry. A retry with the answer starts code's second start, whose
-    // prompt carries the question then the answer; it commits and the
-    // place lands.
+    // The host keeps an asking agent open five seconds and runs one agent
+    // at once. While code works, a second fix waits for room; code then
+    // stops short. Once five seconds have passed, a settle records the
+    // agent let go by its time and ends it, its pane closed; status says
+    // the place waits on an answer, its agent ended, and the second fix's
+    // code starts in the room it freed. A message is refused, naming the
+    // retry (a-message-reaches-a-waiting-agent-or-nothing-at-all). A retry
+    // with the answer starts code's second start, whose prompt carries the
+    // question then the answer; it commits and the place lands.
     let host = Walk::under_herdr("open-s104");
     host.configure("agents = 1\n", "[agents]\nkeep_open = \"5s\"\n");
     // Code stops short once the test says go, so its five seconds kept
@@ -280,10 +280,10 @@ fn s104_the_time_passing_lets_the_agent_go_and_a_late_answer_starts_a_fresh_one(
 
 #[test]
 fn s105_the_agents_session_ended_within_the_hour_and_a_retry_answers() {
-    // S105; 42, 96, 198: code stops short and its script holds no later
-    // run, so its session ends. The next settle records the agent let go,
-    // ended. A retry with the answer starts a fresh agent with the
-    // question and the answer, and the place lands.
+    // Code stops short and its script holds no later run, so its session
+    // ends. The next settle records the agent let go, ended. A retry with
+    // the answer starts a fresh agent with the question and the answer, and
+    // the place lands.
     let host = Walk::under_herdr("open-s105-ended");
     host.script("code", 1, json!([[needs(WHICH)]]));
     host.script("code", 2, commits("notes.md\n"));
@@ -310,15 +310,17 @@ fn s105_the_agents_session_ended_within_the_hour_and_a_retry_answers() {
 
 #[test]
 fn s105_the_agents_account_spent_within_the_hour_and_a_retry_answers() {
-    // S105; 42, 146, 198: on a pool of two accounts, code's first start
-    // stops short under the first, and the walkthrough writes that account
-    // spent into the host's documents, as another agent reaching its limit
-    // leaves it. The settle records the agent let go by its account and
-    // ends it. A retry with the answer starts code on the pool's second
-    // account with the question and the answer, and the place lands. Code's
-    // second start waits on a signal before it commits, so the test reads
-    // its agent's account while the agent is live: run straight through,
-    // it delivers and the place lands between two of the test's reads.
+    // On a pool of two accounts, code's first start stops short under the
+    // first, and the walkthrough writes that account spent into the host's
+    // documents, as another agent reaching its limit leaves it. The settle
+    // records the agent let go by its account and ends it. A retry with the
+    // answer starts code on the pool's second account with the question and
+    // the answer, and the place lands
+    // (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    // Code's second start waits on a signal before it commits, so the test
+    // reads its agent's account while the agent is live: run straight
+    // through, it delivers and the place lands between two of the test's
+    // reads.
     let host = Walk::under_herdr("open-s105-spent");
     let second = host.account_folder("account-2");
     host.configure_whole(&format!(

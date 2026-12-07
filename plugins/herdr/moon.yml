@@ -1,9 +1,9 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
-# flume's herdr plugin (C.5): POSIX sh scripts with jq, its startup on
-# herdr's server and its popup. Each check is one task
-# (core.21): the manifest, the lint and the tests in the fast layer; the
-# plugin linked into the pinned herdr in the tools layer.
+# flume's herdr plugin: POSIX sh scripts with jq, its startup on herdr's
+# server and its popup. Each check is one task (one-task-per-check): the
+# manifest, the lint and the tests in the fast layer; the plugin linked
+# into the pinned herdr in the tools layer.
 language: 'bash'
 layer: 'application'
 
@@ -11,7 +11,8 @@ tasks:
   # herdr-plugin.toml as herdr reads it, every script it names present and
   # parsing under sh, its version the cargo workspace's, its places action
   # describing the key's entry. No task reads the README, which its
-  # writers keep (core.21; record 0074).
+  # writers keep
+  # (flumes-tasks-read-no-markdown-and-its-writers-keep-what-a-page-says).
   manifest:
     command: 'sh tests/manifest.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/manifest.sh', '/Cargo.toml', '/devenv.nix', '/devenv.lock', '/.prototools']

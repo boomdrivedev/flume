@@ -1,11 +1,13 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 # The workspace as a whole: what spans the tree, each check one task
-# (core.21). A candidate is held to what the commit hooks hold a commit to.
+# (one-task-per-check). A candidate is held to what the commit hooks hold
+# a commit to.
 tasks:
   # Every formatter treefmt.nix configures, writing nothing it would change
   # and keeping no cache outside the tree. It reads every tracked file: one
-  # that no formatter claims and no exclude names fails it (core.21).
+  # that no formatter claims and no exclude names fails it
+  # (each-tracked-file-has-a-formatter).
   # Its inputs are the files the commit holds, so a key names no file git
   # ignores (boomdrive-design's ruling of 2026-11-19): moon 2.6.1 walks the
   # file system for a root task's globs whatever hasher.walkStrategy says,
@@ -45,8 +47,9 @@ tasks:
     options: {runFromWorkspaceRoot: true}
   # rustc, cargo, clippy and rustfmt are the build .prototools pins, and
   # Claude Code, OpenSpec, herdr, sluice, nix, nixfmt, statix and deadnix
-  # the releases devenv.nix pins, on whichever host runs the gate (core.22). It reads the tools it checks
-  # from outside the tree, so it never replays.
+  # the releases devenv.nix pins, on whichever host runs the gate
+  # (tools-at-their-pinned-versions). It reads the tools it checks from
+  # outside the tree, so it never replays.
   toolchain:
     command: 'sh check-toolchain.sh'
     tags: [check-fast]
@@ -68,7 +71,8 @@ tasks:
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Every spec under openspec/specs passes openspec validate --strict, which
-  # fails a warning as an error, by the openspec devenv.nix pins (core.22).
+  # fails a warning as an error, by the openspec devenv.nix pins
+  # (the-gate-validates-specs-strictly).
   # It sends no usage statistics and asks for no newer release.
   specs:
     command: 'openspec validate --specs --strict --no-interactive'
@@ -77,20 +81,20 @@ tasks:
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # Every open change under openspec/changes is validated as it would
-  # archive (record 0073, core.59): it passes openspec validate --strict,
-  # and archived alone into a scratch copy of the specs it writes specs
-  # that pass openspec validate --strict, so a change archive would refuse,
-  # or one that would archive into specs root:specs fails, fails its own
-  # checks and not first at its merge (check-changes.sh). The specs it is
-  # applied to are inputs too; the archived changes are not.
+  # archive (open-changes-archive-cleanly): it passes openspec validate
+  # --strict, and archived alone into a scratch copy of the specs it writes
+  # specs that pass openspec validate --strict, so a change archive would
+  # refuse, or one that would archive into specs root:specs fails, fails its
+  # own checks and not first at its merge (check-changes.sh). The specs it
+  # is applied to are inputs too; the archived changes are not.
   changes:
     command: 'sh check-changes.sh'
     inputs: ['/openspec/changes/**/*', '!/openspec/changes/archive/**/*', '/openspec/specs/**/*', '/openspec/config.yaml', '/check-changes.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
-  # check-changes.sh says what core.59 asks of each open change: its cases,
-  # each a scratch tree of its own holding the changes the-gate's scenarios
-  # name, check its exit and its words (record 0073, core.59).
+  # check-changes.sh's cases, each a scratch tree of its own holding open
+  # changes that archive cleanly or do not, check its exit and its words
+  # (open-changes-archive-cleanly).
   changes-cases:
     command: 'sh check-changes-cases.sh'
     inputs: ['/check-changes.sh', '/check-changes-cases.sh', '/devenv.nix', '/devenv.lock']
@@ -109,7 +113,7 @@ tasks:
   # laid out as the releases lay out flume's: a second push computed once
   # the first's tag is pushed is the next version, a run its release
   # already holds releases nothing (check-next-version.sh). git-cliff is
-  # devenv's (core.22).
+  # devenv's (tools-at-their-pinned-versions).
   next-version:
     command: 'sh check-next-version.sh'
     inputs: ['/next-version.sh', '/check-next-version.sh', '/cliff.toml', '/devenv.nix', '/devenv.lock']

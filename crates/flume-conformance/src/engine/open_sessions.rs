@@ -1,12 +1,13 @@
-//! An agent kept open for its answer (42, 131, 198): a stage that ends
-//! short needing an answer, found work 131 takes as needing one among it,
-//! from a stage before the kind's last or from a last stage that is its
-//! kind's own fix round, keeps its agent live for that answer until its stop-short's
-//! time and its `keep_open`, where its terminal hands a running agent
-//! words; a settle reads the agent let go once its time has passed, its
-//! caller stopped it, it is read stopped or brought back bare, or its
-//! account is spent, records when and why, and ends it once quiet, the
-//! stage waiting on its answer still (31, 70, 77, 96, 130, 134, 146).
+//! An agent kept open for its answer
+//! (an-agent-that-needs-an-answer-is-kept-open-for-a-time): a stage that
+//! ends short needing an answer, found work a kind running through takes
+//! as needing one among it, from a stage before the kind's last or from a
+//! last stage that is its kind's own fix round, keeps its agent live for
+//! that answer until its stop-short's time and its `keep_open`, where its
+//! terminal hands a running agent words. A settle reads the agent let go
+//! once its time has passed, its caller stopped it, it is read stopped or
+//! brought back bare, or its account is spent, records when and why, and
+//! ends it once quiet, the stage waiting on its answer still.
 
 use super::account_pools::{account, account_of, fill_first_at_homes};
 use super::account_pools::{fix_in, on, pool, pool_at, reads, stops_at_limit, window};
@@ -211,7 +212,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 pub(super) const QUESTION: &str = "Which file holds the log?";
 
 /// The question and `answer` as a retry's prompt and an answer handed to
-/// a session give them (42, 49).
+/// a session give them.
 fn asked(answer: &str) -> String {
     format!("The question: {QUESTION}\n\nThe answer: {answer}")
 }
@@ -260,7 +261,7 @@ fn short_end(world: &World, id: &PlaceId, stage: &str, start: u32) -> Result<End
 /// kept open for it, by `act` at `at`: the question then the answer its
 /// last words, code begun again under that start and started once, no
 /// agent opened or closed for it, the stop-short's end holding the answer,
-/// and the place waiting on its caller no more (42, 48, 49, 53).
+/// and the place waiting on its caller no more.
 fn answered_in_session(
     world: &World,
     id: &PlaceId,
@@ -417,11 +418,10 @@ fn words_of(end: &EndHeld) -> Option<String> {
     }
 }
 
-/// flume's words for a fresh start after a spent account (146).
+/// flume's words for a fresh start after a spent account.
 const SPENT: &str = "The stage's earlier agent stopped at its account's usage limit, and this agent starts the stage afresh. What it committed is on the place's branch and what it left is in the place: read them and carry the stage on from there.";
 
-/// flume's words for a fresh start after one begun without its settings
-/// (161).
+/// flume's words for a fresh start after one begun without its settings.
 const UNSETTLED: &str = "The stage's earlier agent began without the settings its start recorded and was ended, and this agent starts the stage afresh. Anything it committed is on the place's branch and anything it left is in the place: read them and carry the stage on from there.";
 
 /// The end the place's stage `stage` holds.
@@ -524,7 +524,7 @@ fn kept_open_for_no_time(_: &()) -> Outcome {
     let who = code("one", 1);
     let at = stops_short(&world, &id, 0, &who, QUESTION, StopKind::NeedsAnswer)?;
     // The agent goes quiet once it stopped short, and its going quiet
-    // settles the place (121).
+    // settles the place.
     world.settle(&id);
     let end = end_of(&world, &id, "code")?;
     ensure_eq!(

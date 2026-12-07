@@ -1,11 +1,12 @@
-//! What flume sends of its telemetry, and how (216 to 220; design 4, 8,
-//! 10, 11): chosen once as a command begins, from the managed layer's
-//! `[telemetry]` and OpenTelemetry's own variables, which only turn a
-//! signal off; kept in memory while the command runs; and sent once,
-//! after its answer, to the table's collector alone, within what remains
-//! of three seconds, a failure silent and nothing kept to send again.
-//! The core hands its signals across `flume_seams::Telemetry` and names
-//! no crate of these (core.2, core.13, core.56).
+//! What flume sends of its telemetry, and how: chosen once as a command
+//! begins, from the managed layer's `[telemetry]` and OpenTelemetry's own
+//! variables, which only turn a signal off; kept in memory while the
+//! command runs; and sent once, after its answer, to the table's collector
+//! alone, within what remains of three seconds, a failure silent and
+//! nothing kept to send again
+//! (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says). The
+//! core hands its signals across `flume_seams::Telemetry` and names no
+//! crate of these (a-profile-implements-its-seams-interface-and-nothing-of-the-core).
 
 use flume_seams::telemetry::{self as keys, Value, METRIC_KEYS};
 use flume_seams::{Attributes, Sends, Signal, Telemetry, TelemetryTable, TELEMETRY_SERVICE};
@@ -25,7 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How long after its answer a command sends what it holds; what is not
-/// sent by then is lost (216).
+/// sent by then is lost (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 pub const BOUND: Duration = Duration::from_secs(3);
 
 /// The signals OpenTelemetry's own variables in `env` leave on, as its
@@ -33,7 +34,8 @@ pub const BOUND: Duration = Duration::from_secs(3);
 /// `true` turns every signal off, and `OTEL_TRACES_EXPORTER`,
 /// `OTEL_METRICS_EXPORTER` or `OTEL_LOGS_EXPORTER` at `none` that one,
 /// each value read trimmed and in any case; no other variable is read,
-/// and none turns a signal on (216; core.56).
+/// and none turns a signal on
+/// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 fn left_on(env: &[(String, String)]) -> Sends {
     let mut on = Sends::ALL;
     let mut disabled = false;
@@ -54,10 +56,10 @@ fn left_on(env: &[(String, String)]) -> Sends {
     }
 }
 
-/// What a command sends, chosen once as it begins (216; design 4): the
-/// signals both the table and OpenTelemetry's variables leave on, none
-/// where the table is absent or does not send; the table's collector; and
-/// the resource it sends as.
+/// What a command sends, chosen once as it begins: the signals both the
+/// table and OpenTelemetry's variables leave on, none where the table is
+/// absent or does not send; the table's collector; and the resource it
+/// sends as.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chosen {
     sends: Sends,
@@ -70,7 +72,7 @@ impl Chosen {
     /// process's environment, leave a command on the host named `host` to
     /// send: `service.name`, `service.version` and `host.name`, unless the
     /// table's attributes name one, then those attributes; no variable of
-    /// the caller's read into the resource (216).
+    /// the caller's read into the resource.
     pub fn choose(table: Option<&TelemetryTable>, host: &str, env: &[(String, String)]) -> Chosen {
         let Some(table) = table.filter(|table| table.send && table.collector.is_some()) else {
             return Chosen {
@@ -136,7 +138,7 @@ impl Chosen {
 
 /// The binary's telemetry: what it sends, and every signal the core
 /// handed it while the command runs, kept in memory until [`finish`]
-/// sends them (216; design 11).
+/// sends them.
 #[derive(Debug)]
 pub struct Held {
     chosen: Chosen,
@@ -184,7 +186,7 @@ static HELD: OnceLock<Arc<Held>> = OnceLock::new();
 
 /// The command's telemetry, chosen at its first asking from `table` and
 /// this process's environment as it stands then, and the same at every
-/// later asking (216; design 4).
+/// later asking.
 pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
     HELD.get_or_init(|| {
         let env: Vec<(String, String)> = std::env::vars().collect();
@@ -201,7 +203,8 @@ pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
 /// written: every `OTEL_EXPORTER_OTLP_*` taken out of this process's
 /// environment first, so no caller's collector, header or timeout reaches
 /// an exporter; each signal within what remains of [`BOUND`]; a failure
-/// silent and nothing kept (216; core.13).
+/// silent and nothing kept
+/// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 pub fn finish() {
     let Some(held) = HELD.get() else {
         return;
@@ -276,8 +279,10 @@ pub struct Exporters<S, L, M> {
 /// `deadline`: the spans in one batch with the held ids, parents and
 /// times; the records and warnings in one, each record under its span;
 /// the metrics derived from them by one flush, delta and named by
-/// [`METRIC_KEYS`] alone. What the deadline leaves no time for is
-/// dropped, and a failure is silent (216 to 218, 220; design 10, 11).
+/// [`METRIC_KEYS`] alone
+/// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
+/// What the deadline leaves no time for is dropped, and a failure is
+/// silent (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 pub fn export<S, L, M>(
     signals: &[Signal],
     chosen: &Chosen,
@@ -362,7 +367,7 @@ pub fn export<S, L, M>(
     }
 }
 
-/// Whether `signal` makes a metric (220; design 10).
+/// Whether `signal` makes a metric.
 fn measured(signal: &Signal) -> bool {
     match signal {
         Signal::Span { attributes, .. } => {
@@ -378,8 +383,8 @@ fn measured(signal: &Signal) -> bool {
 /// time in `flume.start.duration` and a wait's in `flume.wait.duration`,
 /// each in seconds; the stalls and stuck stages counted; and, from the
 /// host's reading, `flume.places`, `flume.stream.agents` and
-/// `flume.stream.room`; each named by [`METRIC_KEYS`] alone (220; design
-/// 8, 10; core.56).
+/// `flume.stream.room`; each named by [`METRIC_KEYS`] alone
+/// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 fn measure(provider: &SdkMeterProvider, signals: &[Signal]) {
     let meter = provider.meter("flume");
     let starts = meter
@@ -460,7 +465,8 @@ fn measure(provider: &SdkMeterProvider, signals: &[Signal]) {
 }
 
 /// The attributes of `attributes` a metric may carry, [`METRIC_KEYS`]
-/// alone (220; core.56).
+/// alone, so no metric names a place, intent, mark, conversation or
+/// account (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 fn metric_attributes(attributes: &Attributes) -> Vec<KeyValue> {
     attributes
         .iter()
@@ -536,7 +542,7 @@ fn any_value(value: &Value) -> AnyValue {
 
 /// `words`, a line of flume's own log, with each word that begins `/` or
 /// `~/` replaced by `<path>` and each shaped as a credential by `<set>`
-/// (218; core.50, core.56).
+/// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 pub fn scrub(words: &str) -> String {
     let mut scrubbed = String::with_capacity(words.len());
     let mut rest = words;
@@ -615,9 +621,9 @@ mod tests {
 
     #[test]
     fn the_signals_the_table_and_otels_variables_leave_on() {
-        // 216: a signal goes only while the table sends it and
-        // OpenTelemetry's variables leave it on; no variable turns one on,
-        // and nothing goes without a table that sends.
+        // A signal goes only while the table sends it and OpenTelemetry's
+        // variables leave it on; no variable turns one on, and nothing goes
+        // without a table that sends.
         let none = Sends::default();
         assert_eq!(sends(None, &[]), none);
         assert_eq!(
@@ -688,10 +694,10 @@ mod tests {
 
     #[test]
     fn the_resource_reads_no_variable_of_the_callers() {
-        // 216: the resource is flume's service, its
-        // version and the host's name, unless the table's attributes name
-        // one, then those attributes; the caller's OTEL_RESOURCE_ATTRIBUTES
-        // and OTEL_SERVICE_NAME are not read.
+        // The resource is flume's service, its version and the host's name,
+        // unless the table's attributes name one, then those attributes; the
+        // caller's OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME are not
+        // read.
         let caller = env(&[
             ("OTEL_RESOURCE_ATTRIBUTES", "team=ops,host.name=elsewhere"),
             ("OTEL_SERVICE_NAME", "someone-else"),
@@ -861,9 +867,9 @@ mod tests {
 
     #[test]
     fn spans_go_with_the_held_ids_and_times() {
-        // 217: each span goes with the trace, span and parent the held
-        // state named and the times it kept, the place's with no parent;
-        // each record under its span with its event as its body.
+        // Each span goes with the trace, span and parent the held state
+        // named and the times it kept, the place's with no parent; each
+        // record under its span with its event as its body.
         let (spans, logs, _) = exported(&signals());
         let spans = spans.get_finished_spans().expect("the spans");
         assert_eq!(spans.len(), 3);
@@ -946,9 +952,9 @@ mod tests {
 
     #[test]
     fn metrics_name_no_place_intent_mark_conversation_or_account() {
-        // 220; core.56: each start's and wait's time, the stalls counted
-        // and the host's reading, delta, each named by the metric keys
-        // alone: none names a place, intent, mark, conversation or account.
+        // Each start's and wait's time, the stalls counted and the host's
+        // reading, delta, each named by the metric keys alone: none names a
+        // place, intent, mark, conversation or account.
         let (_, _, metrics) = exported(&signals());
         let found = metric_keys(&metrics);
         assert_eq!(
@@ -998,9 +1004,8 @@ mod tests {
 
     #[test]
     fn a_warning_is_scrubbed_of_paths_and_credentials() {
-        // 218; core.50: a warning goes in flume's words, each word that
-        // begins `/` or `~/` replaced by <path> and each shaped as a
-        // credential by <set>.
+        // A warning goes in flume's words, each word that begins `/` or
+        // `~/` replaced by <path> and each shaped as a credential by <set>.
         assert_eq!(
             scrub("the place /home/someone/places/fix--one was not tidied: ~/notes at  ghp_0123456789abcdefghijABCDEFGHIJ012345 kept"),
             "the place <path> was not tidied: <path> at  <set> kept"

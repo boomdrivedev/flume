@@ -1,17 +1,19 @@
-// The account's usage windows (184, 211, C.4): in a session flume started,
-// its environment naming FLUME_PLACE and FLUME_AGENT, flume's plugin passes
-// each report of the rate-limit windows the engine measures to `flume hook
-// usage`, which keeps them beside the start's record and has the core take
-// them as the reading of the account the start runs under. A report goes
-// only where the measurement's `changed` names `rateLimits` and its
-// `rateLimits` holds a window: the engine's first measurement names every
-// unit it has a figure for, and an empty list is the engine having no
-// reading, off a subscription or before the first response, which would
-// replace a reading kept with nothing. The module waits on no run, so the
-// engine's measuring is never held, and a run that fails changes nothing
-// and throws nothing into the engine. It computes nothing, decides nothing
-// and writes nothing of flume's; each run is one command of flume's that
-// ends (core.13). Outside a session flume started it runs nothing.
+// The account's usage windows
+// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started):
+// in a session flume started, its environment naming FLUME_PLACE and
+// FLUME_AGENT, flume's plugin passes each report of the rate-limit windows
+// the engine measures to `flume hook usage`, which keeps them beside the
+// start's record and has the core take them as the reading of the account
+// the start runs under. A report goes only where the measurement's
+// `changed` names `rateLimits` and its `rateLimits` holds a window: the
+// engine's first measurement names every unit it has a figure for, and an
+// empty list is the engine having no reading, off a subscription or before
+// the first response, which would replace a reading kept with nothing. The
+// module waits on no run, so the engine's measuring is never held, and a
+// run that fails changes nothing and throws nothing into the engine. It
+// computes nothing, decides nothing and writes nothing of flume's; each run
+// is one command of flume's that ends. Outside a session flume started it
+// runs nothing.
 
 import type { EngineInterface, Register, SessionMeasureInput } from "claude-code";
 

@@ -1,10 +1,11 @@
-//! An agent's effort (197; record 0044): its program's own word for how
-//! hard its model works on each turn, given by any of the eight layers
-//! and taken whole from the first, a stage's own before every stage's, as
-//! the model is; asked of the agent's profile, which takes its program's
-//! words or refuses, the launch or the stage refused naming the effort,
-//! the program, the stage and the layer; and nothing asked or passed
-//! where no layer gives one (4, 8, 21, 27, 32, 88).
+//! An agent's effort: its program's own word for how hard its model
+//! works on each turn, given by any of the eight layers and taken
+//! whole from the first, a stage's own before every stage's, as the
+//! model is; asked of the agent's profile, which takes its program's
+//! words or refuses, the launch or the stage refused naming the
+//! effort, the program, the stage and the layer; and nothing asked or
+//! passed where no layer gives one
+//! (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
 
 use super::agent_modes::{change_kind, fix_kind, nothing_made};
 use super::agent_settings::{for_every_stage, for_stage, opened, to_code, to_verify};
@@ -347,7 +348,7 @@ fn a_word_taken_and_one_refused(_: &()) -> Outcome {
         "the effort passed"
     );
     // Asked of the profile at the launch, before anything is made, and
-    // again at the start, before its command is built (197).
+    // again at the start, before its command is built.
     ensure_eq!(
         world.agent.log.of("effort"),
         vec!["effort high".to_string(); 2],

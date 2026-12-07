@@ -1,9 +1,10 @@
-//! One scriptable fake for each of flume's nine seams, and for git's
-//! history, the host and the telemetry the core hands its signals to: a test sets what each answers, its refusals and
-//! unknowns among them, and reads back every call made of it, in order.
-//! The fake clock moves only when a test advances it or a command sleeps
-//! on it. Each fake passes its seam's scenarios in the conformance suite,
-//! the same ones a profile runs (106).
+//! One scriptable fake for each of flume's nine seams, and for git's history,
+//! the host and the telemetry the core hands its signals to: a test sets what
+//! each answers, its refusals and unknowns among them, and reads back every
+//! call made of it, in order. The fake clock moves only when a test advances
+//! it or a command sleeps on it. Each fake passes its seam's scenarios in the
+//! conformance suite, the same ones a profile runs
+//! (a-fake-is-proved-by-its-seams-suite-alone).
 
 mod agent;
 mod change;

@@ -1,9 +1,12 @@
-//! A stage's prompt, filled before it is sent (27 to 29): every part it
-//! asks for filled, `{{#words}}…{{/words}}` only when there are words,
-//! and the one way to stop short always given, saying it is the agent's
-//! one way to ask, with the roles a stop-short may name after every part
-//! the stage's repetitions share. The parts are flume's own prompt
-//! vocabulary (design 6), not fields of the kind format (core.4).
+//! A stage's prompt, filled before it is sent
+//! (a-prompt-is-filled-whole-and-never-sent-with-a-blank). Every part it
+//! asks for is filled, and `{{#words}}…{{/words}}` only when there are
+//! words. The one way to stop short is always given, saying it is the
+//! agent's one way to ask, with the roles a stop-short may name after
+//! every part the stage's repetitions share
+//! (each-prompt-gives-its-agent-the-one-way-to-stop-short). The parts are
+//! flume's own prompt vocabulary, not fields of the kind format
+//! (flume-defines-no-field-of-the-kind-format).
 
 use flume_seams::{Agent, AnsweringRole, ChartSession, GroupHeld, Identity, PromptPart};
 use std::collections::BTreeMap;
@@ -14,12 +17,14 @@ const CLOSE: &str = "{{/words}}";
 /// What the way to stop short says after the agent profile's words: that
 /// it is the agent's one way to ask for what its stage needs, and that the
 /// agent writes no card and no message to a person, since whoever answers
-/// decides whether a question is a person's (28, 41, 69, 72).
+/// decides whether a question is a person's
+/// (flume-tells-no-person-anything-by-itself).
 pub const ONE_WAY_TO_ASK: &str = "Stopping short is your one way to ask for what your stage needs: write no card and no message to a person yourself, since whoever answers your question decides whether it is a person's.";
 
 /// The way to stop short as every prompt gives it: `agent`'s, filled in
-/// for `identity`'s place and stage, then [`ONE_WAY_TO_ASK`]; the same for
-/// every start of the stage (28, 92; core.31).
+/// for `identity`'s place and stage, then [`ONE_WAY_TO_ASK`]. It is the
+/// same for every start of the stage
+/// (each-prompt-gives-its-agent-the-one-way-to-stop-short).
 pub fn way_to_stop_short(agent: &dyn Agent, identity: &Identity) -> String {
     format!("{} {ONE_WAY_TO_ASK}", agent.stop_short(identity))
 }
@@ -28,7 +33,7 @@ pub fn way_to_stop_short(agent: &dyn Agent, identity: &Identity) -> String {
 /// `answering` gives, the host's sources' roles declared with words of
 /// what they answer: all but `own`, the place's own address where it is a
 /// role's run; `stream`'s first, then every other stream's, each in its
-/// addresses' order (28, 41, 132, 193).
+/// addresses' order (each-prompt-gives-its-agent-the-one-way-to-stop-short).
 pub(crate) fn may_name(
     answering: Vec<AnsweringRole>,
     stream: &str,
@@ -43,7 +48,8 @@ pub(crate) fn may_name(
 }
 
 /// The address a stop-short of a place in `stream` names by `to`: a role
-/// alone that role of `stream`, an address as written (41, 132).
+/// alone that role of `stream`, an address as written
+/// (an-agent-stops-short-only-through-flume-with-its-starts-secret).
 pub(crate) fn addressed(to: &str, stream: &str) -> String {
     if to.contains('/') {
         to.to_string()
@@ -54,7 +60,7 @@ pub(crate) fn addressed(to: &str, stream: &str) -> String {
 
 /// The names `listed`, each a role's address whole, gives a stop-short of
 /// a place in `stream`, as its prompt listed them, joined as a refusal
-/// names them (41).
+/// names them.
 pub(crate) fn listed_names(listed: &[String], stream: &str) -> String {
     let names: Vec<String> = listed
         .iter()
@@ -68,7 +74,8 @@ pub(crate) fn listed_names(listed: &[String], stream: &str) -> String {
 }
 
 /// A role's address as a prompt of a place in `stream` lists it: a role
-/// of `stream` by the role alone, any other stream's whole (28, 41, 132).
+/// of `stream` by the role alone, any other stream's whole
+/// (each-prompt-gives-its-agent-the-one-way-to-stop-short).
 pub(crate) fn listed_name<'a>(address: &'a str, stream: &str) -> &'a str {
     match address.split_once('/') {
         Some((of, role)) if of == stream => role,
@@ -79,7 +86,8 @@ pub(crate) fn listed_name<'a>(address: &'a str, stream: &str) -> &'a str {
 /// The roles a stop-short may name, as the prompt of a place in `stream`
 /// gives them after every part its repetitions share: `agent`'s way of
 /// naming one, then each name as listed with its source's words; none
-/// where it lists none (28, 41, 193; core.31).
+/// where it lists none
+/// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
 pub(crate) fn roles_text(
     listed: &[AnsweringRole],
     stream: &str,
@@ -107,13 +115,13 @@ pub(crate) fn roles_text(
 
 /// What a role's place's prompt says of the kinds its entry names before
 /// listing them: how to launch one so its ends come back. It names
-/// `flume` alone, and no program (193; core.1).
+/// `flume` alone, and no program (code-outside-a-profile-names-no-tool).
 pub const KINDS_WORDS: &str = "Work that must be committed, or that runs past one turn, launch as a place of one of these kinds, by `flume launch` in the repository the work is in, naming no recipient, so its ends come back to you here:";
 
 /// The kinds a role's entry names as its prompt gives them after the
 /// roles a stop-short may name: [`KINDS_WORDS`], then each kind with the
 /// words of when it serves, in the kinds' order; none where it names
-/// none (28, 193; core.31).
+/// none (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
 pub(crate) fn kinds_text(kinds: &BTreeMap<String, String>) -> Option<String> {
     if kinds.is_empty() {
         return None;
@@ -134,8 +142,8 @@ pub(crate) fn kinds_text(kinds: &BTreeMap<String, String>) -> Option<String> {
 
 /// What a prompt gives after every part its starts share: the roles a
 /// stop-short of a place in `stream` may name, then the kinds a role's
-/// entry names, each where there is any, joined by one blank line (28,
-/// 193; core.31).
+/// entry names, each where there is any, joined by one blank line
+/// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
 pub(crate) fn after_roles(
     listed: &[AnsweringRole],
     kinds: &BTreeMap<String, String>,
@@ -154,7 +162,8 @@ pub(crate) fn after_roles(
 /// them; for the tasks above every heading, a group with neither, words
 /// naming them so; and for a repetition with no group, words saying every
 /// task is ticked, that the words below say what to fix, and that the
-/// fix is recorded as a new task ticked (140, 141).
+/// fix is recorded as a new task ticked
+/// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
 pub(crate) fn group_text(group: Option<&GroupHeld>) -> String {
     let Some(group) = group else {
         return "There is no task group for you: every task of the change is ticked. The words below say what to fix; record the fix as a new task in the change, ticked.".into();
@@ -171,7 +180,7 @@ pub(crate) fn group_text(group: Option<&GroupHeld>) -> String {
 
 /// A task group named in a line, as status, an end's notice and a
 /// person's form give it: `group <n>. <title>`, or for the tasks above
-/// every heading words naming them so (142).
+/// every heading words naming them so.
 pub fn group_name(number: Option<&str>, title: Option<&str>) -> String {
     match (number, title) {
         (Some(number), Some(title)) => format!("group {number}. {title}"),
@@ -182,8 +191,9 @@ pub fn group_name(number: Option<&str>, title: Option<&str>) -> String {
 }
 
 /// The path of a repeating stage's notes in the place's own folder,
-/// which `{{notes}}` renders: flume names it and never creates, reads or
-/// removes what is there; it goes with the folder (62, 141; core.31).
+/// which `{{notes}}` renders. flume names it and never creates, reads or
+/// removes what is there, and it goes with the folder
+/// (a-repetitions-prompt-differs-from-the-others-only-in-its-last-parts).
 pub(crate) fn notes_path(folder: &str, stage: &str) -> String {
     format!("{folder}/notes/{stage}.md")
 }
@@ -192,7 +202,8 @@ pub(crate) fn notes_path(folder: &str, stage: &str) -> String {
 /// kind's stage: its number within its entry, and the file its rule gave
 /// it; nothing for a simple kind's stage, or for a session given no file,
 /// so a prompt or a path naming either there is refused as asking for a
-/// part with nothing to fill it (27, 175, C.2).
+/// part with nothing to fill it
+/// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
 pub(crate) fn session_part(part: PromptPart, session: Option<&ChartSession>) -> Option<String> {
     let session = session?;
     match part {
@@ -208,7 +219,8 @@ pub(crate) fn asks(template: &str, part: PromptPart) -> bool {
 }
 
 /// The template with every part filled by `fill`, or the first part it
-/// asks for with nothing to fill it (27).
+/// asks for with nothing to fill it
+/// (a-prompt-is-filled-whole-and-never-sent-with-a-blank).
 pub(crate) fn render(
     template: &str,
     fill: impl Fn(PromptPart) -> Option<String>,
@@ -269,7 +281,7 @@ mod tests {
     fn a_sessions_parts() {
         // A session's number and its rule's file fill a prompt that names
         // both; a simple kind's stage, which has no session, refuses it as
-        // asking for a part with nothing to fill it (27, 175, C.2).
+        // asking for a part with nothing to fill it.
         let session = ChartSession {
             command: vec![],
             stage: "stages.test".into(),

@@ -1,5 +1,8 @@
-//! The agent seam's scenarios (B.4, 88 to 93, 115, 116, 121, 128, 134,
-//! 135, 151, 161, 162, 169, 171, 174, 179, 196, 197, 207, 211).
+//! The agent seam's scenarios: how an agent is started and what its own
+//! record says of it, its guard, stop check and quiet, its account's usage
+//! limit and windows, its mode, its own settings and effort, whether its
+//! conversation runs, and the carry of a stopped start's conversation
+//! (the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -13,7 +16,7 @@ pub trait AgentHarness {
     fn place(&self) -> PlaceRef;
 
     /// The place's own folder beside its held state, where the agent's
-    /// program records its session (128).
+    /// program records its session.
     fn folder(&self) -> String;
 
     /// The agent run with `command` under `identity`, as a terminal runs
@@ -42,65 +45,63 @@ pub trait AgentHarness {
     fn say_last(&self, identity: &Identity, words: &str);
 
     /// The agent's turn fails at its account's usage limit, with words the
-    /// harness writes naming a reset; the reset by the host's clock (151).
+    /// harness writes naming a reset; the reset by the host's clock.
     fn hit_usage_limit(&self, identity: &Identity) -> Seconds;
 
     /// The agent begins without the variable `variable` its start
-    /// recorded, as the program's own word at its start shows it (161).
+    /// recorded, as the program's own word at its start shows it.
     fn begin_without(&self, identity: &Identity, variable: &str);
 
     /// The profile's map of modes, as its program's release has it or the
-    /// harness scripted it (169).
+    /// harness scripted it.
     fn modes(&self) -> Modes;
 
     /// The agent begins in the mode `began` where its start asked
-    /// `asked`, as the program's own word at its start shows it (161,
-    /// 162).
+    /// `asked`, as the program's own word at its start shows it.
     fn begin_in(&self, identity: &Identity, asked: &str, began: &str);
 
     /// The accounts the profile's carry is read against for `earlier`, a
     /// start the harness started whose agent stopped at its account's
     /// usage limit, as the program's release has them or the harness
-    /// scripted them; none where the profile offers no carry (179).
+    /// scripted them; none where the profile offers no carry.
     fn carry_accounts(&self, earlier: &Identity) -> Option<CarryAccounts>;
 
     /// What the profile's live is read against for two starts the harness
     /// started: `runs`, whose conversation the harness has processes run,
     /// and `unknown`, whose conversation is read where what live reads
     /// cannot be read, as the program's release has them or the harness
-    /// scripted them; none where the profile reads no running session
-    /// (207).
+    /// scripted them; none where the profile reads no running session.
     fn live_sessions(&self, runs: &Identity, unknown: &Identity) -> Option<LiveSessions>;
 
     /// How the profile takes its program's own settings, as its program's
-    /// release has it or the harness scripted it (195, 196).
+    /// release has it or the harness scripted it.
     fn own_way(&self) -> OwnWay;
 
     /// The own settings `command` passes its program, read as the program
     /// reads them, from a file the command lists, its arguments or its
-    /// environment; none where it passes none (195, 196).
+    /// environment; none where it passes none.
     fn own_passed(&self, command: &AgentCommand) -> Option<BTreeMap<String, serde_json::Value>>;
 
     /// The words the profile takes as its program's effort and the
     /// variable its program reads over it, as its program's release has
     /// them or the harness scripted them; none of either where it keeps
-    /// the seam's defaults (197).
+    /// the seam's defaults.
     fn efforts(&self) -> Efforts;
 
     /// The agent's program reports `windows` for its account, taken at
     /// `taken_at` by the host's clock, kept as flume's own part of the
-    /// program keeps them (184, 211).
+    /// program keeps them.
     fn report_windows(&self, identity: &Identity, taken_at: Seconds, windows: &[UsageWindow]);
 
     /// Where the profile builds the windows' part, as its program's
     /// release has it or the harness scripted it, the session `identity`,
     /// a start the harness started, reads its windows with; none where the
-    /// profile builds no windows (171, 174, 211).
+    /// profile builds no windows.
     fn windows_from(&self, identity: &Identity) -> Option<WindowsFrom>;
 }
 
 /// What a profile's windows are read with for an agent: the session its
-/// own record names, none where it names none (211).
+/// own record names, none where it names none.
 #[derive(Clone, Debug, Default)]
 pub struct WindowsFrom {
     pub session: Option<String>,
@@ -108,7 +109,7 @@ pub struct WindowsFrom {
 
 /// The words a profile takes as its program's effort, each passed as
 /// written, none where it names no way to give one, and the variable its
-/// program reads over the effort, none where it names none (197).
+/// program reads over the effort, none where it names none.
 #[derive(Clone, Debug, Default)]
 pub struct Efforts {
     pub words: Vec<String>,
@@ -117,7 +118,7 @@ pub struct Efforts {
 
 /// What a profile's live is read against: the environments under which
 /// a start's conversation runs, with the processes that run it, and the
-/// environments under which another's cannot be read (207).
+/// environments under which another's cannot be read.
 #[derive(Clone, Debug, Default)]
 pub struct LiveSessions {
     pub envs: Vec<BTreeMap<String, String>>,
@@ -127,7 +128,7 @@ pub struct LiveSessions {
 
 /// How a profile takes its program's own settings: whether it passes
 /// them, none by the seam's default, and the keys of its program's
-/// settings it reserves, each with its owner (195, 196).
+/// settings it reserves, each with its owner.
 #[derive(Clone, Debug, Default)]
 pub struct OwnWay {
     pub takes: bool,
@@ -136,7 +137,7 @@ pub struct OwnWay {
 
 /// The accounts a profile's carry is read against: one whose environment
 /// reaches a stopped start's conversation, with the session it resumes
-/// there, and one whose environment reaches none of it (179).
+/// there, and one whose environment reaches none of it.
 #[derive(Clone, Debug, Default)]
 pub struct CarryAccounts {
     pub reaches: BTreeMap<String, String>,
@@ -146,7 +147,7 @@ pub struct CarryAccounts {
 
 /// A profile's map of modes: the value each of flume's four it maps to,
 /// none for one its program has no setting for, and its program's own
-/// values, each passed as written (169).
+/// values, each passed as written.
 #[derive(Clone, Debug, Default)]
 pub struct Modes {
     pub four: BTreeMap<Mode, String>,
@@ -399,7 +400,7 @@ fn the_command_passes_the_effort<H: AgentHarness>(harness: &H) -> Outcome {
     };
     let none = command(None);
     // A profile that names no way to give an effort is never given one:
-    // the core asks the effort first (197).
+    // the core asks the effort first.
     for word in &efforts.words {
         ensure!(
             passes(&command(Some(word)), word),
@@ -483,7 +484,7 @@ fn live_reads_the_processes<H: AgentHarness>(harness: &H) -> Outcome {
 }
 
 /// A program's own settings as the seam's scenarios give them, one key
-/// inline (195).
+/// inline.
 fn a_line() -> BTreeMap<String, serde_json::Value> {
     BTreeMap::from([("line".to_string(), serde_json::json!("a"))])
 }
@@ -570,7 +571,7 @@ fn the_command_passes_own_settings<H: AgentHarness>(harness: &H) -> Outcome {
         "own settings passed by a command given none"
     );
     // A profile that passes none is never given any: the core asks own
-    // first (196).
+    // first.
     if !harness.own_way().takes {
         return Ok(());
     }
@@ -761,7 +762,7 @@ fn the_command_passes_the_mode<H: AgentHarness>(harness: &H) -> Outcome {
 
 fn started_without_names_the_mode<H: AgentHarness>(harness: &H) -> Outcome {
     // A profile that reads no mode back compares none, so its agent
-    // never reads begun in another (169).
+    // never reads begun in another.
     if harness.seam().mode_read_back() == Offered::NotOffered {
         return Ok(());
     }
@@ -902,7 +903,7 @@ const AT_1402: Seconds = 1_793_887_320;
 
 /// The windows a program reports at 14:02: its 5-hour window `used`
 /// hundredths used, resetting at 17:00, and its 7-day window 18% with no
-/// reset (211).
+/// reset.
 fn reported(used: u32) -> Vec<UsageWindow> {
     vec![
         UsageWindow {
@@ -918,8 +919,10 @@ fn reported(used: u32) -> Vec<UsageWindow> {
     ]
 }
 
-/// The seam-contracts spec's scenario "Windows over the seam's
-/// scenarios" (211).
+/// Windows reads none yet before a report, then each report its program
+/// made with the agent's session, the later of two standing, and unknown
+/// in another folder, where its profile reports windows
+/// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 fn windows_reads_each_report<H: AgentHarness>(harness: &H) -> Outcome {
     let who = started(harness, "code");
     // A profile that builds no windows answers by the scenario after.
@@ -974,9 +977,10 @@ fn windows_reads_each_report<H: AgentHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// The seam-contracts spec's scenario "A profile that reports no
-/// windows" (171, 174, 211). It cites 211 alone: the list leaves 171 and
-/// 174, a degraded part of the agent seam, to record 0026's change.
+/// A profile that builds no windows answers not offered, and windows
+/// reads unknown for any agent. Its scenario cites only the windows
+/// operation's clause: the suite leaves a degraded part of the agent seam
+/// to the change that builds the common profile.
 fn windows_not_offered<H: AgentHarness>(harness: &H) -> Outcome {
     let who = started(harness, "code");
     // A profile that builds windows answers by the scenario before.

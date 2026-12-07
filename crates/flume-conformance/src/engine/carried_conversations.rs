@@ -1,12 +1,13 @@
-//! Carried conversations (146, 179): where an agent stopped at its
-//! account's usage limit, the stage's next start carries that agent's
-//! own conversation where the agent profile answers, under the room lock
-//! once an account is chosen, that its program can carry it there; its
-//! prompt is flume's words and the way to stop short alone, and its
+//! Carried conversations: where an agent stopped at its account's usage
+//! limit, the stage's next start carries that agent's own conversation
+//! where the agent profile answers, under the room lock once an account
+//! is chosen, that its program can carry it there
+//! (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+//! Its prompt is flume's words and the way to stop short alone, and its
 //! record names the session it resumes. Where the profile answers no, or
 //! offers no carry, the stage starts afresh as before, saying why. No
 //! other start carries a conversation: a retry's, a fix round's and
-//! another stage's carry none (30).
+//! another stage's carry none.
 
 use super::account_pools::*;
 use super::world::*;
@@ -200,7 +201,7 @@ pub fn carries_to(world: &World, name: &str) {
 
 /// The words a carried start's agent is sent: flume's, then the way to
 /// stop short as the fake agent gives it, saying it is the agent's one way
-/// to ask (28).
+/// to ask (each-prompt-gives-its-agent-the-one-way-to-stop-short).
 fn carried_prompt(world: &World, identity: &Identity) -> String {
     format!(
         "Your last turn stopped at your account's usage limit. This session now goes on under an account of the pool, with its conversation as it stood: carry on from where you stopped.\n\n{}",
@@ -936,7 +937,7 @@ fn by_the_limit_and_not_received(_: &()) -> Outcome {
 
 /// A carried start read not begun at the stage's limit while its agent
 /// works: recorded once, and its agent, which then says it started and
-/// goes quiet, sent nothing before it is ended (35, 146).
+/// goes quiet, sent nothing before it is ended.
 fn working_past_the_limit() -> Outcome {
     let world = World::new();
     fill_first_at_homes(&world);
@@ -1100,7 +1101,7 @@ pub fn by_hand() -> LiveProcess {
 
 /// The words a lost conversation's carried start's agent is sent:
 /// flume's, then `words` where the retry gave any, then the way to stop
-/// short as the fake agent gives it (28, 49).
+/// short as the fake agent gives it.
 pub fn resumed_prompt(world: &World, identity: &Identity, words: Option<&str>) -> String {
     let resumed = "Your session was lost and goes on here, with its conversation as it stood. Anything you had running then has stopped: read the place again before you carry on.";
     match words {
@@ -1115,11 +1116,11 @@ pub fn resumed_prompt(world: &World, identity: &Identity, words: Option<&str>) -
     }
 }
 
-/// flume's words for a lost conversation's fresh start (49).
+/// flume's words for a lost conversation's fresh start.
 pub const LOST_WORDS: &str = "The stage's earlier agent was lost, and its conversation could not be carried, so this agent starts the stage afresh. What it committed is on the place's branch and what it left is in the place: read them and carry the stage on from there.";
 
 /// A profile's words where a lost start's transcript cannot be read,
-/// naming the variable and no path (179, S115; core.30).
+/// naming the variable and no path.
 const UNREADABLE: &str =
     "the lost start's transcript cannot be read under its configuration home (`CLAUDE_CONFIG_DIR`)";
 
@@ -1548,7 +1549,7 @@ fn a_stopped_conversations_retry_carries_nothing(_: &()) -> Outcome {
 
 /// The research place `one`, its talk lost with the host under work-1,
 /// its session `s-1` run by hand as process 4242, retried and settled
-/// twice (49, 207, S117).
+/// twice.
 fn resumed_by_hand(world: &World) -> Result<PlaceId, String> {
     fill_first_at_homes(world);
     carries_to(world, "work-1");

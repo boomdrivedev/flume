@@ -149,7 +149,8 @@ const queued = (w: Work) => w.launched + 2.3;
 const leaves = (w: Work) => (w.run ? w.run.start - 1.4 : END);
 const delivered = (r: Run) => r.stages[r.stages.length - 1].b;
 // An agent runs and its points are in flight from the first start until
-// the last stage delivers (165).
+// the last stage delivers
+// (a-places-points-are-its-callers-and-bound-a-streams-first-starts).
 const running = (w: Work, t: number) => !!w.run && w.run.start <= t && t < delivered(w.run);
 const waiting = (w: Work, t: number) => !!w.waits && queued(w) <= t && t < leaves(w);
 
@@ -191,7 +192,7 @@ const agents = (k: number) => (t: number) =>
 const inFlight = (k: number) => (t: number) =>
   WORK.filter((w) => w.stream === k && running(w, t)).reduce((n, w) => n + w.points, 0);
 // A pace charges a place's points at its first start, and the charge
-// stands (167).
+// stands (a-places-points-are-its-callers-and-bound-a-streams-first-starts).
 const charged = (k: number) => (t: number) =>
   WORK.filter((w) => w.stream === k && !!w.run && w.run.start <= t).reduce(
     (n, w) => n + w.points,
@@ -199,7 +200,8 @@ const charged = (k: number) => (t: number) =>
   );
 const onHost = (t: number) => STREAMS.reduce((n, _, k) => n + agents(k)(t), 0);
 // The places waiting for room in the order they would start: streams of
-// higher priority first, then in the order they came (70).
+// higher priority first, then in the order they came
+// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
 const queue = (t: number) =>
   WORK.filter((w) => waiting(w, t))
     .sort((x, y) => STREAMS[y.stream].priority - STREAMS[x.stream].priority)

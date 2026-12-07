@@ -10,8 +10,9 @@
 # range is empty and git-cliff gives that tag. The version job runs it
 # in the workflow's one release group, after the release before it pushed
 # its tag, so two pushes never compute one tag (.github/workflows/ci.yml).
-# git-cliff is the one devenv.nix pins (core.22). root:next-version runs
-# it on scratch repositories (check-next-version.sh), as sluice's does.
+# git-cliff is the one devenv.nix pins (tools-at-their-pinned-versions).
+# root:next-version runs it on scratch repositories
+# (check-next-version.sh), as sluice's does.
 #
 #   sh next-version.sh
 set -eu

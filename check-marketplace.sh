@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The marketplace validates by the pinned Claude Code, and every plugin it
 # lists has a manifest. Each plugin's own manifest is validated by its
-# project's `validate` task (core.21).
+# project's `validate` task (one-task-per-check).
 
 set -u
 root=$(cd "$(dirname "$0")" && pwd)
