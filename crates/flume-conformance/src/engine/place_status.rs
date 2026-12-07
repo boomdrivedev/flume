@@ -454,6 +454,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["61", "212"],
             run: take_left_out_of_other_places,
         },
+        Scenario {
+            name: "status: A review on the account's program: status of a place whose review names no program and started on other-1 from the strategy gives its program other from account, its account other-1 from the strategy, in the JSON form",
+            cites: &["56", "173"],
+            run: a_review_on_the_accounts_program,
+        },
     ]
 }
 
@@ -4084,5 +4089,56 @@ fn take_left_out_of_other_places(_: &()) -> Outcome {
         ensure!(json.get("take").is_none(), "{place} gives take: {json}");
         ensure!(world.status(place)?.take.is_none(), "{place} gives a take");
     }
+    Ok(())
+}
+
+/// The place-status spec's scenario "A review on the account's program":
+/// a fill-first pool of other-1, of `other`, and agent-1, and the kind
+/// `look`, whose one stage, review, names no program, so its review starts
+/// on other-1 from the strategy and its account names its program.
+fn a_review_on_the_accounts_program(_: &()) -> Outcome {
+    let world = World::new();
+    world.resolver.bind_agent("other", world.agent.clone());
+    pool(
+        &world,
+        "work",
+        Strategy::FillFirst,
+        vec![
+            Account {
+                program: "other".into(),
+                ..account("other-1", None)
+            },
+            account("agent-1", None),
+        ],
+    );
+    world.host.set_host_pool(Some("work"));
+    world.kinds.set_kinds(
+        REPOSITORY,
+        vec![kind(
+            "look",
+            false,
+            vec![stage("review", Some(Deliverable::Commits), "{{brief}}")],
+        )],
+    );
+    let id = of_the_surfaces(&world, "look", "a", None)?;
+    let status = world.status(&id)?;
+    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+    ensure_eq!(
+        (
+            json["agent"]["stage"].as_str(),
+            json["agent"]["program"].as_str(),
+            json["agent"]["settings"]["from"]["program"].clone(),
+            json["agent"]["account"]["name"].as_str(),
+            json["agent"]["account"]["from"].as_str(),
+        ),
+        (
+            Some("review"),
+            Some("other"),
+            serde_json::json!({"layer": "account", "value": "other"}),
+            Some("other-1"),
+            Some("strategy")
+        ),
+        "the review's agent, its program and its account in the JSON form"
+    );
     Ok(())
 }

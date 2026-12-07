@@ -13,7 +13,7 @@ use flume_core::{
 use flume_seams::{
     AccountFrom, Act, AnswerHeld, BaseFrom, BindingHeld, CarryCause, ClosedBy, ConfigLayer,
     ConfigValue, Conversation, EndOf, FixEnded, Forecast, Given, HeldFrom, Hold, HoldOn,
-    HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, LiveProcess, LocalLayer, Made,
+    HostConfiguration, IntentKey, Kept, KindFrom, LabelHeld, Layer, LiveProcess, LocalLayer, Made,
     NamedBy, NamedSession, Phase, PlaceRead, ProfileHeld, Readiness, RecipientsFrom, Seconds,
     SessionFrom, SessionHeld, StopKind, StreamAnswerer, StreamHeld, SubmissionRead, UncarriedStart,
     UnsettledStart, WaitingOn, Waits, Watch, LAUNCH_SOURCE, OWN_SOURCE, REPO_SOURCE,
@@ -1413,7 +1413,8 @@ fn own_lines(own: &OwnStatus) -> Vec<String> {
     lines
 }
 
-/// The current agent's line: its identity, program, account and state,
+/// The current agent's line: its identity, program, said to come from its
+/// account where its account named it, account and state,
 /// the account from the intent's affinity for the agent's program, the
 /// strategy, or the account a lost conversation's start ran under, its
 /// conversation's, its mode as written with its layer, the entry it took of
@@ -1425,7 +1426,19 @@ fn own_lines(own: &OwnStatus) -> Vec<String> {
 /// gave one
 /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
 fn agent_line(agent: &AgentStatus) -> String {
-    let mut line = format!("  agent {} ({})", agent.identity, agent.program);
+    let named_by_account = agent
+        .settings
+        .from
+        .get("program")
+        .is_some_and(|given| given.layer == Layer::Account);
+    let mut line = if named_by_account {
+        format!(
+            "  agent {} ({}, from its account)",
+            agent.identity, agent.program
+        )
+    } else {
+        format!("  agent {} ({})", agent.identity, agent.program)
+    };
     if let Some(account) = &agent.account {
         let from = match account.from {
             AccountFrom::Affinity => format!("from the affinity for {}", agent.program),
@@ -2914,6 +2927,45 @@ mod tests {
                 "closed the tab pair--one of /r/places/pair--one in the terminal other",
                 "kept the workspace r main, held by the pane w1:p3 of /r/places/pair--one in the host's own terminal",
             ]
+        );
+    }
+
+    /// The place-status spec's person's form of "A review on the
+    /// account's program": the program `other`, from the layer `account`,
+    /// said to come from its account.
+    #[test]
+    fn an_agent_whose_account_names_its_program() {
+        let mut agent = in_mode(
+            "edits",
+            Layer::Launch,
+            ModeStatus {
+                passed: "edit-files".into(),
+                entry: None,
+                read_back: true,
+            },
+        );
+        agent.settings.from = BTreeMap::from([(
+            "program".to_string(),
+            Given {
+                layer: Layer::Account,
+                value: "other".into(),
+                file: None,
+            },
+        )]);
+        agent.program = "other".into();
+        agent.mode = None;
+        agent.account = Some(AccountHeld {
+            pool: "work".into(),
+            name: "other-1".into(),
+            from: AccountFrom::Strategy,
+        });
+        assert_eq!(
+            agent_line(&agent),
+            "  agent flume:r:fix--one:code:1 (other, from its account) on the account other-1 of work (from the strategy): working"
+        );
+        assert_eq!(
+            setting_line("program", &agent.settings.from["program"]),
+            "    program = other (from account)"
         );
     }
 
