@@ -2892,3 +2892,71 @@ fn a_command_stages_program_is_read_beside_its_declaration() {
         Some(&CommandProgram::Named("move".into()))
     );
 }
+
+/// The kinds-profile spec's "A model for every stage and a table for
+/// one" and "A model that is neither": a kind's agents table gives a model
+/// for every stage, and a stage's agents a table of programs, each kept as
+/// written; a number, a table naming no program and a table whose entry
+/// is no string each fail the read, naming the table's `model`.
+#[test]
+fn a_declaration_gives_a_model_or_a_table_of_programs() {
+    let repository = Repository::new("declared-model");
+    repository.write(
+        DECLARATION,
+        r#"[kinds.bump.agents]
+model = "sonnet"
+
+[[kinds.bump.stages]]
+name = "code"
+prompt = "prompts/bump-code.md"
+deliverables = ["commits"]
+agents = [{ model = { claude = "opus", codex = "gpt-5.5" } }]
+"#,
+    );
+    repository.write(".config/prompts/bump-code.md", "{{brief}}");
+    let revision = Revision::new(repository.commit("a model for bump and a table for its code"));
+    let KindsRead::Read { kinds, .. } = Weir.read_kinds(&repository.name(), &revision) else {
+        panic!("the declaration did not read");
+    };
+    let bump = &kinds[0];
+    assert_eq!(bump.agents.every_stage.model, Some("sonnet".into()));
+    assert_eq!(
+        bump.stages[0].agents[0].model,
+        Some(PerProgram::Programs(std::collections::BTreeMap::from([
+            ("claude".to_string(), "opus".to_string()),
+            ("codex".to_string(), "gpt-5.5".to_string()),
+        ])))
+    );
+
+    let repository = Repository::new("declared-bad-model");
+    repository.write(
+        DECLARATION,
+        r#"[agents]
+model = 3
+
+[kinds.change.agents]
+model = {}
+
+[[kinds.bump.stages]]
+name = "code"
+prompt = "prompts/bump-code.md"
+deliverables = ["commits"]
+agents = [{ model = { claude = 3 } }]
+"#,
+    );
+    repository.write(".config/prompts/bump-code.md", "{{brief}}");
+    let revision = Revision::new(repository.commit("models that are neither"));
+    let KindsRead::CouldNotRead { reason } = Weir.read_kinds(&repository.name(), &revision) else {
+        panic!("models that are neither were read");
+    };
+    for field in [
+        "agents.model:",
+        "kinds.change.agents.model",
+        "kinds.bump.stages[0].agents[0].model",
+    ] {
+        assert!(
+            reason.contains(field),
+            "the read names not {field}: {reason}"
+        );
+    }
+}

@@ -103,8 +103,8 @@ use crate::own::{self, Reader};
 use flume_seams::{
     Binding, BindingHeld, BindingRead, ChartAgents, ChartStage, Charts, CommandProgram,
     Deliverable, HeldFrom, Join, Kind, KindIdentity, KindNamed, KindSettings, KindStatechart,
-    Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged, PerProgram, Revision, Settings,
-    SourceRead, Stage, StageCommand,
+    Kinds, KindsRead, LockEntry, LockRead, PackageRead, Packaged, Revision, Settings, SourceRead,
+    Stage, StageCommand,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -1404,10 +1404,17 @@ fn map_agent(agent: &Table, at: &str, beside: Reader, problems: &mut Vec<String>
         }
     };
     let program = text("program");
-    let model = text("model").map(PerProgram::One);
-    let effort = text("effort").map(PerProgram::One);
     let instructions = text("instructions");
     let pane = text("beside");
+    let mut per_program = |name: &str| {
+        agent.get(name).and_then(|value| {
+            crate::per_program::read(value)
+                .map_err(|reason| problems.push(format!("{at}.{name}: {reason}")))
+                .ok()
+        })
+    };
+    let model = per_program("model");
+    let effort = per_program("effort");
     let mode = agent.get("mode").and_then(|mode| {
         crate::mode::read(mode)
             .map_err(|reason| problems.push(format!("{at}.mode: {reason}")))
@@ -1623,7 +1630,7 @@ final = true
     #[test]
     fn an_effort_for_every_kind_of_a_repository() {
         // The repository's `[agents]` gives an effort for every kind, apart
-        // from its table for fix, which gives its own.
+        // from its table for fix, which gives its own, a table of programs.
         let repository = Tree::new("every-kind-effort");
         repository.write(
             DECLARATION,
@@ -1631,7 +1638,7 @@ final = true
 effort = "medium"
 
 [kinds.fix.agents]
-effort = "high"
+effort = { claude = "high" }
 "#,
         );
         repository.commit("the repository's efforts");
@@ -1649,12 +1656,10 @@ effort = "high"
             Some("medium")
         );
         assert_eq!(
-            settings["fix"]
-                .every_stage
-                .effort
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("high")
+            settings["fix"].every_stage.effort,
+            Some(flume_seams::PerProgram::Programs(
+                std::collections::BTreeMap::from([("claude".to_string(), "high".to_string())])
+            ))
         );
     }
 
@@ -1804,21 +1809,22 @@ agents = [{ programs = { claude = { tui = "fullscreen" } } }]
 
     #[test]
     fn an_effort_that_is_no_word_refuses_the_launch_naming_the_field() {
-        // A number and a table of programs each fail the read, naming the
-        // table's `effort`, in a repository's table for every kind, in its
-        // table for a kind it does not declare, in a stage's of a kind's
-        // own and in its agents; the launch is refused with nothing made.
+        // A number, a table naming no program and a table whose entry is
+        // no string each fail the read, naming the table's `effort`, in a
+        // repository's table for every kind, in its table for a kind it
+        // does not declare, in a stage's of a kind's own and in its agents;
+        // the launch is refused with nothing made.
         let repository = Tree::new("declared-bad-effort");
         repository.write(
             DECLARATION,
             r#"[agents]
-effort = { claude = "high" }
+effort = {}
 
 [kinds.change.agents]
 effort = 3
 
 [kinds.bump.agents.stages.code]
-effort = { claude = "high" }
+effort = { claude = 3 }
 
 [[kinds.bump.stages]]
 name = "code"

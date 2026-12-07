@@ -100,8 +100,8 @@
 use crate::profiles::kinds::weir::source_fault;
 use flume_seams::{
     read_span, Account, ConfigLayer, ConfigValue, HostConfiguration, HostSource, HostSourceRead,
-    KindSessions, KindSettings, LabelFrom, LabelHeld, LocalLayer, NamedBy, PerProgram, PinnedKey,
-    Pool, PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, Settings, Share, StageSession,
+    KindSessions, KindSettings, LabelFrom, LabelHeld, LocalLayer, NamedBy, PinnedKey, Pool,
+    PoolFrom, PoolNamed, ProfileHeld, RepositoryName, Seconds, Settings, Share, StageSession,
     Strategy, Stream, StreamDisplay, StreamFrom, StreamHeld, TelemetryTable, View, ViewHeld,
     DEFAULT_STREAM, ENDS_EXPIRE, SET,
 };
@@ -1601,8 +1601,9 @@ fn refuse(table: &Table, at: &str, whose: &str, names: &[&str]) -> Result<(), St
 
 /// One agents table's `model`, `effort`, `instructions`, `mode`,
 /// `keep_open`, `hibernate_after` and `programs`, each as written. The
-/// effort is a string, its program's own word, which the agent's profile
-/// takes or refuses
+/// model and the effort are each a string, its program's own name or
+/// word, or a table of programs, read by [`crate::per_program::read`],
+/// which the agent's profile takes or refuses
 /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
 /// The mode is read as a declaration's is
 /// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
@@ -1616,6 +1617,13 @@ fn agent_settings(table: &Table, at: &str, directory: &Path) -> Result<Settings,
         Some(Value::String(value)) => Ok(Some(value.clone())),
         Some(_) => Err(format!("[{at}] {name} is not a string")),
     };
+    let per_program = |name: &str| {
+        table
+            .get(name)
+            .map(crate::per_program::read)
+            .transpose()
+            .map_err(|reason| format!("[{at}] {name}: {reason}"))
+    };
     let mode = table
         .get("mode")
         .map(crate::mode::read)
@@ -1627,8 +1635,8 @@ fn agent_settings(table: &Table, at: &str, directory: &Path) -> Result<Settings,
         .transpose()?
         .unwrap_or_default();
     Ok(Settings {
-        model: text("model")?.map(PerProgram::One),
-        effort: text("effort")?.map(PerProgram::One),
+        model: per_program("model")?,
+        effort: per_program("effort")?,
         instructions: text("instructions")?,
         mode,
         programs,
@@ -2035,15 +2043,19 @@ mod tests {
 
     #[test]
     fn an_effort_for_a_kind_and_one_for_a_repositorys_stage() {
-        // An effort for a kind at the host-kind layer, and one for a
-        // repository's stage at the host-repository layer, each its
-        // program's own word kept as written
+        // An effort for a kind at the host-kind layer, and a table of
+        // programs for a repository's stage at the host-repository layer,
+        // each its program's own word kept as written
         // (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
         let config = HostConfig::parse(
             "[kinds.fix.agents]\neffort = \"high\"\n\
-             [repos.\"/r\".kinds.fix.agents.stages.code]\neffort = \"xhigh\"\n",
+             [repos.\"/r\".kinds.fix.agents.stages.code]\neffort = { claude = \"xhigh\" }\n",
         )
         .unwrap();
+        let xhigh = Some(flume_seams::PerProgram::Programs(BTreeMap::from([(
+            "claude".to_string(),
+            "xhigh".to_string(),
+        )])));
         assert_eq!(
             config.kinds["fix"]
                 .every_stage
@@ -2054,13 +2066,7 @@ mod tests {
         );
         let repository = &config.repos["/r"]["fix"];
         assert_eq!(repository.every_stage, Settings::default());
-        assert_eq!(
-            repository.stages["code"]
-                .effort
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("xhigh")
-        );
+        assert_eq!(repository.stages["code"].effort, xhigh);
         let scratch = Scratch::new("effort-layers");
         let host = super::super::RealHost::new(scratch.0.join("state"), config, None);
         let settings = flume_seams::Host::settings(&host, &folder("/r"), "fix", "default");
@@ -2075,24 +2081,60 @@ mod tests {
             "the host-kind layer"
         );
         assert_eq!(
-            settings
-                .repository
-                .for_stage("code")
-                .effort
-                .as_ref()
-                .and_then(flume_seams::PerProgram::one),
-            Some("xhigh"),
+            settings.repository.for_stage("code").effort,
+            xhigh,
             "the host-repository layer"
         );
     }
 
+    /// The store-profile spec's "A model for a kind and a table for a
+    /// repository's stage" and "A model that is neither".
+    #[test]
+    fn the_hosts_tables_give_a_model_or_a_table_of_programs() {
+        let config = HostConfig::parse(
+            "[kinds.fix.agents]\nmodel = \"sonnet\"\n\
+             [repos.\"/r\".kinds.fix.agents.stages.code]\n\
+             model = { claude = \"opus\", codex = \"gpt-5.5\" }\n",
+        )
+        .unwrap();
+        let table = Some(flume_seams::PerProgram::Programs(BTreeMap::from([
+            ("claude".to_string(), "opus".to_string()),
+            ("codex".to_string(), "gpt-5.5".to_string()),
+        ])));
+        let scratch = Scratch::new("model-layers");
+        let host = super::super::RealHost::new(scratch.0.join("state"), config, None);
+        let settings = flume_seams::Host::settings(&host, &folder("/r"), "fix", "default");
+        assert_eq!(
+            settings.kind.every_stage.model,
+            Some("sonnet".into()),
+            "the host-kind layer"
+        );
+        assert_eq!(
+            settings.repository.for_stage("code").model,
+            table,
+            "the host-repository layer"
+        );
+        for text in [
+            "[kinds.fix.agents]\nmodel = 4\n",
+            "[kinds.fix.agents]\nmodel = {}\n",
+            "[kinds.fix.agents]\nmodel = { claude = 4 }\n",
+        ] {
+            let refused = HostConfig::parse(text).unwrap_err();
+            assert!(
+                refused.contains("kinds.fix.agents") && refused.contains("model"),
+                "{text}: {refused}"
+            );
+        }
+    }
+
     #[test]
     fn an_effort_that_is_no_word_is_refused_naming_the_table_and_effort() {
-        // A number, and a table of programs until the model's is built
-        // with it, in a kind's table and every other.
+        // A number, a table naming no program and a table whose entry is
+        // no string, in a kind's table and every other.
         for text in [
             "[kinds.fix.agents]\neffort = 3\n",
-            "[kinds.fix.agents]\neffort = { agent = \"high\" }\n",
+            "[kinds.fix.agents]\neffort = {}\n",
+            "[kinds.fix.agents]\neffort = { agent = 3 }\n",
         ] {
             let refused = HostConfig::parse(text).unwrap_err();
             assert!(

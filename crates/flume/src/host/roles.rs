@@ -47,7 +47,7 @@
 use super::config::{home, quoted};
 use flume_seams::{
     checkout_folder, is_address, role_of, stream_of, CarriedRole, HostRoles, HostSource,
-    HostSourceRead, PerProgram, RoleAgents, RoleEntry, RoleRefused, RoleRun, RolesUnread, Settings,
+    HostSourceRead, RoleAgents, RoleEntry, RoleRefused, RoleRun, RolesUnread, Settings,
     StandingAgent, Stream,
 };
 use std::collections::BTreeMap;
@@ -460,6 +460,13 @@ fn settings_of(
         return Err(format!("[{at}] {key} is no setting of a role's run: {why}"));
     }
     let entry = Entry { table, at };
+    let per_program = |name: &str| {
+        table
+            .get(name)
+            .map(crate::per_program::read)
+            .transpose()
+            .map_err(|reason| format!("[{at}] {name}: {reason}"))
+    };
     let mode = table
         .get("mode")
         .map(crate::mode::read)
@@ -480,8 +487,8 @@ fn settings_of(
         .unwrap_or_default();
     Ok(Settings {
         program: entry.name("program")?,
-        model: entry.text("model")?.map(PerProgram::One),
-        effort: entry.text("effort")?.map(PerProgram::One),
+        model: per_program("model")?,
+        effort: per_program("effort")?,
         instructions: entry.text("instructions")?,
         beside: entry.name("beside")?,
         session: entry.name("session")?,
