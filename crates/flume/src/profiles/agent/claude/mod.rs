@@ -33,8 +33,8 @@ pub mod withheld;
 pub mod wrapper;
 
 use flume_seams::{
-    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, Offered, PlaceRef,
-    Reading, Received, Reserved, Secret, Settings, Spent, Unsettled, Windows,
+    Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, ModeEntry, Offered, Part,
+    Parts, PlaceRef, Reading, Received, Reserved, Secret, Settings, Spent, Unsettled, Windows,
 };
 use record::Record;
 use sha2::{Digest, Sha256};
@@ -623,18 +623,46 @@ impl Agent for Claude {
         }
     }
 
+    /// Every part, each from Claude Code's own record or its plugin's
+    /// hooks, named in turn so a part added later is built here only by
+    /// the change that builds it
+    /// (flume-runs-every-program-its-terminal-can-start-under-a-profile):
+    /// the plugin's module passes each report of the windows to `flume hook
+    /// usage`, the start's first prompt's UserPromptSubmit input names the
+    /// mode the session runs in, and deliver is [`DELIVER`] at the pinned
+    /// release, so the module takes every batch and message while its
+    /// session waits.
+    fn parts(&self) -> Parts {
+        let parts = Parts::of(&[
+            Part::Started,
+            Part::Received,
+            Part::Asking,
+            Part::OwnWork,
+            Part::Ended,
+            Part::LastWords,
+            Part::Spent,
+            Part::Windows,
+            Part::SendBack,
+            Part::Guard,
+            Part::OnQuiet,
+            Part::Deliver,
+            Part::Mode,
+            Part::Instructions,
+            Part::Carry,
+            Part::OwnSettings,
+        ]);
+        match self.deliver {
+            Offered::Offered => parts,
+            Offered::NotOffered => parts.without(Part::Deliver),
+        }
+    }
+
     /// The windows `flume hook usage` kept beside the start's record, with
     /// the session its started ack names; none yet where the record holds
     /// none; unknown where it cannot be read ([`windows`];
     /// an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     fn windows(&self, folder: &str, agent: &Identity) -> Windows {
         windows::windows(folder, agent)
-    }
-
-    /// The plugin's module passes each report of the windows to `flume
-    /// hook usage`.
-    fn reports_windows(&self) -> Offered {
-        Offered::Offered
     }
 
     /// Yes with the stopped start's session where the chosen account's
@@ -703,18 +731,6 @@ impl Agent for Claude {
         Some(carry::CONFIG_DIR)
     }
 
-    /// The start's first prompt's UserPromptSubmit input names the mode
-    /// the session runs in.
-    fn mode_read_back(&self) -> Offered {
-        Offered::Offered
-    }
-
-    /// [`DELIVER`] at the pinned release: offered, so the plugin's module
-    /// takes every batch and message while its session waits.
-    fn deliver(&self) -> Offered {
-        self.deliver
-    }
-
     /// 2.1.322's keys that another of flume's settings, the account or a
     /// person owns, each with its owner ([`settings::reserved`]).
     fn reserved(&self) -> Vec<Reserved> {
@@ -771,20 +787,12 @@ impl Agent for Claude {
         "name it with `--to`, as `flume needs --to <name> \"<words>\"` or `flume needs --found --to <name> \"<words>\"`, the name written as listed here".into()
     }
 
-    fn send_back(&self) -> Offered {
-        Offered::Offered
-    }
-
     /// Each act the PreToolUse hook refused
     /// (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
     fn guard(&self, folder: &str, agent: &Identity) -> Guarded {
         Guarded::Refused {
             acts: Record::at(folder, agent).refused(),
         }
-    }
-
-    fn on_quiet(&self) -> Offered {
-        Offered::Offered
     }
 }
 

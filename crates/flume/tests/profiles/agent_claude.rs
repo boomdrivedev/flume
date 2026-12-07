@@ -609,6 +609,28 @@ fn the_profile_passes_the_agent_scenarios() {
     pass_all("agent", &agent::scenarios(), Harness::new);
 }
 
+/// The agent-profile spec's scenario "Claude Code's parts".
+#[test]
+fn claude_code_builds_every_part() {
+    let harness = Harness::new();
+    let seam = &harness.seam;
+    let parts = seam.parts();
+    assert_eq!(Part::ALL.len(), 16);
+    for part in Part::ALL {
+        assert!(
+            parts.builds(part),
+            "Claude Code's profile degrades {}",
+            part.name()
+        );
+    }
+    assert_eq!(parts.degraded(), vec![]);
+    assert_eq!(seam.send_back(), Offered::Offered);
+    assert_eq!(seam.on_quiet(), Offered::Offered);
+    assert_eq!(seam.deliver(), Offered::Offered);
+    assert_eq!(seam.reports_windows(), Offered::Offered);
+    assert_eq!(seam.mode_read_back(), Offered::Offered);
+}
+
 fn identity(stage: &str) -> Identity {
     Identity {
         repository: "/repository".into(),
