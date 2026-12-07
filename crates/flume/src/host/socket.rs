@@ -26,7 +26,8 @@
 //! (an-unreachable-control-plane-is-tried-again-on-a-bounded-backoff,
 //! no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit). A refusal
 //! stops the account's socket until its `host.toml` is written again by
-//! other than flume host's own write of its drives. One
+//! other than flume host's own write of its drives or their registered
+//! repositories. One
 //! line says when the cloud goes and one when it returns, each starting
 //! with its time
 //! (a-tool-says-one-line-when-the-cloud-goes-and-one-when-it-returns,
@@ -34,12 +35,24 @@
 //!
 //! Each frame the cloud sends is checked against its version before it is
 //! read (each-stores-schema-is-closed-json-schema-one-folder-per-version),
-//! and flume host takes one message of it, `v2.Drives`, the account's
-//! drives whole: it keeps them in the account's `host.toml`, where they
-//! differ from the file's, every other key as written, and leaves as it is
-//! a `host.toml` that a person wrote
-//! (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
-//! flume-host-attach-writes-only-host-toml). Any other frame is left unread
+//! and flume host takes two messages of it. `v2.Drives` gives the account's
+//! drives whole: flume host keeps them in the account's `host.toml`, where
+//! they differ from the file's, every other key as written, and drops the
+//! registered repositories of each drive they leave out
+//! (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts).
+//! `v3.DriveRepositories` gives one drive's registered repositories whole:
+//! flume host keeps them in the same file, beside its drives, in the
+//! top-level table [`REGISTERED_REPOSITORIES`] keyed by the drive's id, each
+//! drive's names once and sorted, where they differ from the file's and
+//! only for a drive that the file names, so that each tool of the host
+//! reads them there through weir's attachment crate and the runner clones
+//! them
+//! (a-connected-host-clones-each-repository-registered-to-its-drives,
+//! flume-hosts-socket-version-3-carries-each-drives-registered-repositories,
+//! flume-host-keeps-each-drives-registered-repositories-in-host-toml,
+//! flume-host-keeps-only-the-repositories-its-drives-name). It leaves as it
+//! is a `host.toml` that a person wrote, at either message
+//! (flume-host-attach-writes-only-host-toml). Any other frame is left unread
 //! and said in one line, and the socket stays open. Once the cloud has
 //! sent a `v2.Drives` on a connection, and only then, the connection sends
 //! each drive that the account's `host.toml` names the repositories a
@@ -62,7 +75,7 @@ use crate::commands::Build;
 use crate::resident::Say;
 use backon::{BackoffBuilder, ExponentialBackoff, ExponentialBuilder};
 use flume_core::HostCapacity;
-use flume_host_socket::{v1, v2};
+use flume_host_socket::{v1, v2, v3};
 use futures::{SinkExt as _, StreamExt as _};
 use livestore_schema::Event as _;
 use serde_json::Value;
@@ -206,13 +219,32 @@ pub fn repositories_frame(id: &str, drive: &str, repositories: &[String]) -> Str
     .unwrap_or_else(|error| unreachable!("repositories always write as JSON: {error}"))
 }
 
-/// The account's drives that a frame of the cloud's gives, where flume host
-/// takes it: text holding one JSON object with exactly `id`, `name` and
-/// `args`, its id a string of 1 to 128 characters, its name `v2.Drives`,
-/// and its args passing version 2's `Drives.schema.json`. Else the words of
-/// the check it failed, which hold none of the frame's text but its
-/// message's name.
-pub fn drives_of(text: &str) -> Result<Vec<weir_attach::Drive>, String> {
+/// The top-level key of `host.toml` under which flume host keeps each
+/// drive's registered repositories, keyed by the drive's id
+/// (flume-host-keeps-each-drives-registered-repositories-in-host-toml,
+/// each-key-of-host-toml-names-what-it-holds).
+pub const REGISTERED_REPOSITORIES: &str = "registered_repositories";
+
+/// What a frame of the cloud's that flume host takes tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Told {
+    /// `v2.Drives`: the account's drives whole, in the account's order.
+    Drives(Vec<weir_attach::Drive>),
+    /// `v3.DriveRepositories`: one drive's registered repositories whole,
+    /// taken as a set.
+    Registered {
+        drive: String,
+        repositories: BTreeSet<String>,
+    },
+}
+
+/// What a frame of the cloud's tells, where flume host takes it: text
+/// holding one JSON object with exactly `id`, `name` and `args`, its id a
+/// string of 1 to 128 characters, its name `v2.Drives` or
+/// `v3.DriveRepositories`, and its args passing its version's file. Else
+/// the words of the check it failed, which hold none of the frame's text
+/// but its message's name.
+pub fn told_of(text: &str) -> Result<Told, String> {
     let value: Value =
         serde_json::from_str(text).map_err(|_| "it is not one JSON object".to_string())?;
     let object = value
@@ -231,23 +263,66 @@ pub fn drives_of(text: &str) -> Result<Vec<weir_attach::Drive>, String> {
     let name = object["name"]
         .as_str()
         .ok_or_else(|| "its name is no string".to_string())?;
-    if name != v2::Drives::NAME {
+    if name != v2::Drives::NAME && name != v3::DriveRepositories::NAME {
         return Err(format!(
-            "it names {name}, and flume host takes only {} from the cloud",
-            v2::Drives::NAME
+            "it names {name}, and flume host takes only {} and {} from the cloud",
+            v2::Drives::NAME,
+            v3::DriveRepositories::NAME
         ));
     }
     flume_host_socket::check(name, &object["args"]).map_err(|refused| refused.to_string())?;
-    let drives: v2::Drives = serde_json::from_value(object["args"].clone())
-        .map_err(|error| format!("its {name} does not read: {error}"))?;
-    Ok(drives
-        .drives
-        .into_iter()
-        .map(|drive| weir_attach::Drive {
-            id: drive.id.0,
-            name: drive.name,
-        })
-        .collect())
+    let unread = |error: serde_json::Error| format!("its {name} does not read: {error}");
+    if name == v3::DriveRepositories::NAME {
+        let registered: v3::DriveRepositories =
+            serde_json::from_value(object["args"].clone()).map_err(unread)?;
+        return Ok(Told::Registered {
+            drive: registered.drive.0,
+            repositories: registered
+                .repositories
+                .into_iter()
+                .map(|name| name.0)
+                .collect(),
+        });
+    }
+    let drives: v2::Drives = serde_json::from_value(object["args"].clone()).map_err(unread)?;
+    Ok(Told::Drives(
+        drives
+            .drives
+            .into_iter()
+            .map(|drive| weir_attach::Drive {
+                id: drive.id.0,
+                name: drive.name,
+            })
+            .collect(),
+    ))
+}
+
+/// The tools' own keys `tools` with each key of
+/// [`REGISTERED_REPOSITORIES`] whose drive `named` leaves out dropped, and
+/// the table itself where none is left; none where no such key stands. A
+/// value of the key that is no table is left as it is.
+fn dropping_unnamed(tools: &toml::Table, named: &BTreeSet<&str>) -> Option<toml::Table> {
+    let toml::Value::Table(registered) = tools.get(REGISTERED_REPOSITORIES)? else {
+        return None;
+    };
+    if registered
+        .keys()
+        .all(|drive| named.contains(drive.as_str()))
+    {
+        return None;
+    }
+    let kept: toml::Table = registered
+        .iter()
+        .filter(|(drive, _)| named.contains(drive.as_str()))
+        .map(|(drive, names)| (drive.clone(), names.clone()))
+        .collect();
+    let mut tools = tools.clone();
+    if kept.is_empty() {
+        tools.remove(REGISTERED_REPOSITORIES);
+    } else {
+        tools.insert(REGISTERED_REPOSITORIES.into(), toml::Value::Table(kept));
+    }
+    Some(tools)
 }
 
 /// What a `v2.Drives` left the account's `host.toml` naming.
@@ -264,12 +339,15 @@ pub struct Kept {
 }
 
 /// Keeps `drives`, the account's, in the `host.toml` at `path`: nothing
-/// written where the file's drives are alike in id, name and order, or
-/// where the file is a person's; else the file written by weir's
-/// attachment crate, its drives replaced and every other key as read, and
-/// the modification time the write left
-/// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts). No
-/// file is no attachment, and nothing is written.
+/// written where the file's drives are alike in id, name and order and its
+/// registered repositories name no drive that `drives` leaves out, or where
+/// the file is a person's; else the file written by weir's attachment
+/// crate, its drives replaced, the registered repositories of each drive
+/// that `drives` leaves out dropped, and every other key as read, and the
+/// modification time the write left
+/// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
+/// flume-host-keeps-only-the-repositories-its-drives-name). No file is no
+/// attachment, and nothing is written.
 pub fn keep_drives(path: &Path, drives: Vec<weir_attach::Drive>) -> Result<Kept, String> {
     let ids = |drives: &[weir_attach::Drive]| -> Vec<String> {
         drives.iter().map(|drive| drive.id.clone()).collect()
@@ -283,35 +361,127 @@ pub fn keep_drives(path: &Path, drives: Vec<weir_attach::Drive>) -> Result<Kept,
             written: None,
         });
     };
-    if attachment.drives == drives {
+    let named: BTreeSet<&str> = drives.iter().map(|drive| drive.id.as_str()).collect();
+    let tools = dropping_unnamed(&attachment.tools, &named);
+    if attachment.drives == drives && tools.is_none() {
         return Ok(Kept {
             drives: ids(&drives),
             person_wrote: false,
             written: None,
         });
     }
-    let person = |attachment: &weir_attach::Attachment| Kept {
-        drives: ids(&attachment.drives),
+    let person = |file: &[weir_attach::Drive]| Kept {
+        drives: ids(file),
         person_wrote: true,
         written: None,
     };
     match weir_attach::can_write_attachment(path) {
         Ok(()) => {}
-        Err(AttachmentError::NotTheAttachs { .. }) => return Ok(person(&attachment)),
+        Err(AttachmentError::NotTheAttachs { .. }) => return Ok(person(&attachment.drives)),
         Err(error) => return Err(error.to_string()),
     }
-    let file = attachment.drives.clone();
-    attachment.drives = drives;
+    let file = std::mem::replace(&mut attachment.drives, drives);
+    if let Some(tools) = tools {
+        attachment.tools = tools;
+    }
     match weir_attach::write_attachment(path, &attachment) {
         Ok(()) => Ok(Kept {
             drives: ids(&attachment.drives),
             person_wrote: false,
             written: written(path),
         }),
-        Err(AttachmentError::NotTheAttachs { .. }) => {
-            attachment.drives = file;
-            Ok(person(&attachment))
-        }
+        Err(AttachmentError::NotTheAttachs { .. }) => Ok(person(&file)),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// What a `v3.DriveRepositories` left in the account's `host.toml`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Registered {
+    /// No file is no attachment, and nothing was written.
+    NoAttachment,
+    /// The file names no such drive, and nothing was written.
+    Unnamed,
+    /// A person wrote the file, which was left as it is.
+    PersonWrote,
+    /// The file already gave the drive those repositories, and nothing was
+    /// written.
+    Alike,
+    /// The file was written, and had this modification time after.
+    Written(Option<SystemTime>),
+}
+
+/// The registered repositories that the tools' own keys `tools` give
+/// `drive`, as a set; none where they give none, or not as an array of
+/// strings.
+fn registered_to(tools: &toml::Table, drive: &str) -> Option<BTreeSet<String>> {
+    tools
+        .get(REGISTERED_REPOSITORIES)?
+        .get(drive)?
+        .as_array()?
+        .iter()
+        .map(|name| name.as_str().map(str::to_string))
+        .collect()
+}
+
+/// Whether `table` holds an array of strings, and nothing else, at each
+/// key: the form of [`REGISTERED_REPOSITORIES`].
+fn holds_names(table: &toml::Table) -> bool {
+    table.values().all(|names| {
+        names
+            .as_array()
+            .is_some_and(|names| names.iter().all(toml::Value::is_str))
+    })
+}
+
+/// Keeps `repositories`, those registered to `drive`, in the `host.toml` at
+/// `path`, under [`REGISTERED_REPOSITORIES`]: nothing written where the
+/// file names no such drive, where it already gives the drive those
+/// repositories as a set, or where the file is a person's; else the file
+/// written by weir's attachment crate, the drive's key given its names,
+/// each once and sorted, and every other key as read. A value of the key
+/// that is not a table of arrays of strings is replaced by a table that
+/// holds `drive` alone
+/// (flume-host-keeps-each-drives-registered-repositories-in-host-toml,
+/// flume-host-keeps-only-the-repositories-its-drives-name). No file is no
+/// attachment, and nothing is written.
+pub fn keep_registered(
+    path: &Path,
+    drive: &str,
+    repositories: &BTreeSet<String>,
+) -> Result<Registered, String> {
+    let Some(mut attachment) =
+        weir_attach::read_attachment(path).map_err(|error| error.to_string())?
+    else {
+        return Ok(Registered::NoAttachment);
+    };
+    if !attachment.drives.iter().any(|named| named.id == drive) {
+        return Ok(Registered::Unnamed);
+    }
+    if registered_to(&attachment.tools, drive).as_ref() == Some(repositories) {
+        return Ok(Registered::Alike);
+    }
+    match weir_attach::can_write_attachment(path) {
+        Ok(()) => {}
+        Err(AttachmentError::NotTheAttachs { .. }) => return Ok(Registered::PersonWrote),
+        Err(error) => return Err(error.to_string()),
+    }
+    let mut registered = match attachment.tools.remove(REGISTERED_REPOSITORIES) {
+        Some(toml::Value::Table(table)) if holds_names(&table) => table,
+        _ => toml::Table::new(),
+    };
+    let names = repositories
+        .iter()
+        .map(|name| toml::Value::from(name.as_str()))
+        .collect();
+    registered.insert(drive.to_string(), toml::Value::Array(names));
+    attachment.tools.insert(
+        REGISTERED_REPOSITORIES.into(),
+        toml::Value::Table(registered),
+    );
+    match weir_attach::write_attachment(path, &attachment) {
+        Ok(()) => Ok(Registered::Written(written(path))),
+        Err(AttachmentError::NotTheAttachs { .. }) => Ok(Registered::PersonWrote),
         Err(error) => Err(error.to_string()),
     }
 }
@@ -658,28 +828,57 @@ impl Talk<'_> {
         }
     }
 
-    /// Reads one frame of the cloud's: a `v2.Drives` kept in the account's
-    /// `host.toml` through the core's calls, the time a write left known as
-    /// flume host's own, after which `reported` names the file's drives;
-    /// any other frame left unread and said in one line.
+    /// Says `words` in a line, where `reported` has said nothing under
+    /// `said` on this connection.
+    fn once_as(&self, reported: &mut Reported, said: &str, words: &str) {
+        if reported.first(said) {
+            (self.say)(&line(self.clock, words));
+        }
+    }
+
+    /// Says, once for each connection, whichever message met it first, that
+    /// a person wrote the account's `host.toml`, which flume host leaves as
+    /// it is (flume-host-attach-writes-only-host-toml).
+    fn person_wrote(&self, reported: &mut Reported) {
+        self.once(
+            reported,
+            &format!(
+                "{} does not begin with the attach's line, so a person wrote it: flume host leaves it as it is and keeps none of the account {}'s drives or their registered repositories in it",
+                self.attached.host_toml.display(),
+                self.attached.account
+            ),
+        );
+    }
+
+    /// Reads one frame of the cloud's: a `v2.Drives` or a
+    /// `v3.DriveRepositories` kept in the account's `host.toml` through the
+    /// core's calls, the time a write left known as flume host's own; any
+    /// other frame left unread and said in one line.
     async fn read(&self, reported: &mut Reported, frame: &Message) {
-        let account = &self.attached.account;
-        let drives = match frame {
-            Message::Text(text) => drives_of(text.as_str()),
+        let told = match frame {
+            Message::Text(text) => told_of(text.as_str()),
             _ => Err("it is not text".into()),
         };
-        let drives = match drives {
-            Ok(drives) => drives,
-            Err(why) => {
-                (self.say)(&line(
-                    self.clock,
-                    &format!(
-                        "the cloud's frame on the socket of the account {account} is left unread: {why}"
-                    ),
-                ));
-                return;
-            }
-        };
+        match told {
+            Ok(Told::Drives(drives)) => self.drives(reported, drives).await,
+            Ok(Told::Registered {
+                drive,
+                repositories,
+            }) => self.registered(reported, drive, repositories).await,
+            Err(why) => (self.say)(&line(
+                self.clock,
+                &format!(
+                    "the cloud's frame on the socket of the account {} is left unread: {why}",
+                    self.attached.account
+                ),
+            )),
+        }
+    }
+
+    /// Keeps the account's drives of a `v2.Drives`, after which `reported`
+    /// names the file's drives.
+    async fn drives(&self, reported: &mut Reported, drives: Vec<weir_attach::Drive>) {
+        let account = &self.attached.account;
         let path = self.attached.host_toml.clone();
         let kept = crate::resident::core(self.tasks, move || keep_drives(&path, drives))
             .await
@@ -690,19 +889,57 @@ impl Talk<'_> {
                     self.attached.written.set(at);
                 }
                 if kept.person_wrote {
-                    self.once(
-                        reported,
-                        &format!(
-                            "{} does not begin with the attach's line, so a person wrote it: flume host leaves it as it is and keeps none of the account {account}'s drives in it",
-                            self.attached.host_toml.display()
-                        ),
-                    );
+                    self.person_wrote(reported);
                 }
                 reported.spoke(kept.drives);
             }
             Err(why) => self.once(
                 reported,
                 &format!("the drives of the account {account} are not kept: {why}"),
+            ),
+        }
+    }
+
+    /// Keeps the registered repositories of `drive` of a
+    /// `v3.DriveRepositories`. A drive that the file does not name is said
+    /// once for each drive on each connection, and a write that fails once
+    /// for each drive on each connection, whatever its words; neither ends
+    /// the connection (flume-host-keeps-only-the-repositories-its-drives-name,
+    /// no-drive-delays-another-drives-work).
+    async fn registered(
+        &self,
+        reported: &mut Reported,
+        drive: String,
+        repositories: BTreeSet<String>,
+    ) {
+        let account = &self.attached.account;
+        let path = self.attached.host_toml.clone();
+        let asked = drive.clone();
+        let kept = crate::resident::core(self.tasks, move || {
+            keep_registered(&path, &asked, &repositories)
+        })
+        .await
+        .and_then(|kept| kept);
+        match kept {
+            Ok(Registered::Written(at)) => {
+                if let Some(at) = at {
+                    self.attached.written.set(at);
+                }
+            }
+            Ok(Registered::PersonWrote) => self.person_wrote(reported),
+            Ok(Registered::Unnamed) => self.once(
+                reported,
+                &format!(
+                    "the registered repositories of the drive {drive} are kept nowhere: the account {account}'s host.toml does not name it"
+                ),
+            ),
+            Ok(Registered::NoAttachment | Registered::Alike) => {}
+            Err(why) => self.once_as(
+                reported,
+                &format!("the registered repositories of the drive {drive} are not kept"),
+                &format!(
+                    "the registered repositories of the drive {drive} of the account {account} are not kept: {why}"
+                ),
             ),
         }
     }
@@ -835,8 +1072,9 @@ async fn connection(
 /// One line says when the socket drops or its first open does not reach
 /// the cloud, and one when it opens again, none for each try between, each
 /// through `say` and starting with its time. Each connection reads the
-/// cloud's frames, keeps its drives in the account's `host.toml` through
-/// the core's calls of `tasks`, and sends the repositories that
+/// cloud's frames, keeps its drives and their registered repositories in
+/// the account's `host.toml` through the core's calls of `tasks`, and sends
+/// the repositories that
 /// `repositories` holds once the cloud has spoken version 2.
 pub async fn hold(
     attached: Attached,
@@ -955,8 +1193,9 @@ fn written(path: &Path) -> Option<SystemTime> {
 /// of `tasks`, each carrying the same capacity and following the same
 /// `repositories`. A file that goes stops its socket's scope; a file
 /// written again, by its modification time, starts its socket again where a
-/// refusal stopped it, and flume host's own write of its drives, whose time
-/// its socket keeps ([`Written`]), starts nothing. Whether a socket ended
+/// refusal stopped it, and flume host's own write of its drives or their
+/// registered repositories, whose time its socket keeps ([`Written`]),
+/// starts nothing. Whether a socket ended
 /// is read before the files' times, so a time read is never older than its
 /// socket's last write. With no folder or no file, no socket runs and
 /// nothing reads a key. Each capacity that leaves a stream out is said in
