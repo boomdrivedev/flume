@@ -2,8 +2,8 @@ use crate::{lock, FakeHost, Log};
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, Host, Identity, KeyName,
     NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Seconds, Sent,
-    SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View, ViewCommand,
-    NO_PROCESS,
+    SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View,
+    ViewCommand, NO_PROCESS,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -57,7 +57,11 @@ use std::time::Duration;
 /// by the environment's variables by name alone, never a value. It reads,
 /// for each agent a test scripts, the process its program runs in, that
 /// nothing runs it or unknown with words, and unknown with [`NO_PROCESS`]
-/// for every other, logging each asking as `process <identity>`
+/// for every other, logging each asking as `process <identity>`. Its
+/// watched send delivers as its send does and refuses where its send
+/// refuses, logging each asking as `send-watching <identity>` and no
+/// `send`, and answers that it saw the turn begin unless a test scripted
+/// another answer for that agent
 /// (a-fake-is-proved-by-its-seams-suite-alone).
 pub struct FakeTerminal {
     host: Arc<FakeHost>,
@@ -131,6 +135,9 @@ struct TerminalState {
     /// The process each agent's program runs in, by its identity, as
     /// scripted.
     processes: BTreeMap<String, ProgramProcess>,
+    /// What a watched send to each agent answers once it delivered, by
+    /// its identity, as scripted; the turn seen where none is.
+    watched: BTreeMap<String, SentWatching>,
 }
 
 /// A named agent in a part, its own named `own`, by its name and the
@@ -292,6 +299,7 @@ impl FakeTerminal {
                 relay_reads: VecDeque::new(),
                 kinds_refused: BTreeMap::new(),
                 processes: BTreeMap::new(),
+                watched: BTreeMap::new(),
                 typed_refused: None,
             }),
             before_open: Mutex::default(),
@@ -672,6 +680,42 @@ impl FakeTerminal {
         lock(&self.state).kinds_refused.remove(kind);
     }
 
+    /// Each watched send to `agent` answers `watched` from now on where it
+    /// would answer that it saw the turn begin: a turn not seen with words
+    /// once it delivered, or a refusal with words and nothing delivered.
+    pub fn watch_as(&self, agent: &Identity, watched: SentWatching) {
+        lock(&self.state).watched.insert(agent.to_string(), watched);
+    }
+
+    /// `text` delivered to `agent` as a send delivers it, any text it holds
+    /// typed cleared first, or refused with nothing typed.
+    fn deliver(&self, agent: &Identity, text: &str) -> Sent {
+        let key = agent.to_string();
+        let live = self.read(&key) != AgentState::Stopped;
+        let mut state = lock(&self.state);
+        if !state.sends {
+            return Sent::Refused {
+                reason: "this terminal cannot send to a running agent".into(),
+            };
+        }
+        if !live {
+            return Sent::Refused {
+                reason: format!("no agent runs under {key}"),
+            };
+        }
+        if let Some(running) = state.agents.get_mut(&key) {
+            if !running.typed.is_empty() {
+                running.typed.clear();
+                running.cleared += 1;
+            }
+            if std::mem::take(&mut running.leaves_typed) {
+                running.typed.push_str(text);
+            }
+        }
+        state.sent.push((key, text.into()));
+        Sent::Sent
+    }
+
     /// The terminal reads `agent`'s program as `process` from now on, as
     /// `program_process` answers it.
     pub fn process_of(&self, agent: &Identity, process: ProgramProcess) {
@@ -932,30 +976,23 @@ impl Terminal for FakeTerminal {
 
     fn send(&self, agent: &Identity, text: &str) -> Sent {
         self.log.push(format!("send {agent}"));
-        let key = agent.to_string();
-        let live = self.read(&key) != AgentState::Stopped;
-        let mut state = lock(&self.state);
-        if !state.sends {
-            return Sent::Refused {
-                reason: "this terminal cannot send to a running agent".into(),
-            };
+        self.deliver(agent, text)
+    }
+
+    /// Delivered and refused as `send` is, logged `send-watching
+    /// <identity>`, answering as [`FakeTerminal::watch_as`] scripted for
+    /// the agent once delivered, a refusal scripted with nothing delivered,
+    /// and the turn seen where nothing was.
+    fn send_watching(&self, agent: &Identity, text: &str, _within: Duration) -> SentWatching {
+        self.log.push(format!("send-watching {agent}"));
+        let scripted = lock(&self.state).watched.get(&agent.to_string()).cloned();
+        if let Some(refused @ SentWatching::Refused { .. }) = scripted {
+            return refused;
         }
-        if !live {
-            return Sent::Refused {
-                reason: format!("no agent runs under {key}"),
-            };
+        match self.deliver(agent, text) {
+            Sent::Refused { reason } => SentWatching::Refused { reason },
+            Sent::Sent => scripted.unwrap_or(SentWatching::Began),
         }
-        if let Some(running) = state.agents.get_mut(&key) {
-            if !running.typed.is_empty() {
-                running.typed.clear();
-                running.cleared += 1;
-            }
-            if std::mem::take(&mut running.leaves_typed) {
-                running.typed.push_str(text);
-            }
-        }
-        state.sent.push((key, text.into()));
-        Sent::Sent
     }
 
     /// Whether it sends, as scripted: true until [`FakeTerminal::cannot_send`],

@@ -3813,3 +3813,52 @@ fn the_fake_terminal_scripts_the_process_it_reads() {
         ]
     );
 }
+
+/// The seam-fakes spec's scenario "A turn seen, then not".
+#[test]
+fn the_fake_terminal_scripts_a_watched_sends_turn() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host);
+    let who = identity("code", 1);
+    terminal.open(
+        &place_ref(),
+        "/state/fix--one",
+        &AgentCommand::default(),
+        &who,
+        &OpenIn::Own,
+        None,
+    );
+    let within = std::time::Duration::from_secs(60);
+    assert_eq!(
+        terminal.send_watching(&who, "go", within),
+        SentWatching::Began
+    );
+    terminal.watch_as(
+        &who,
+        SentWatching::NotSeen {
+            why: "the agent showed no turn".into(),
+        },
+    );
+    assert_eq!(
+        terminal.send_watching(&who, "again", within),
+        SentWatching::NotSeen {
+            why: "the agent showed no turn".into()
+        }
+    );
+    assert_eq!(terminal.sent_to(&who), vec!["go", "again"]);
+    let stopped = identity("verify", 1);
+    assert!(matches!(
+        terminal.send_watching(&stopped, "nothing", within),
+        SentWatching::Refused { .. }
+    ));
+    assert!(terminal.sent_to(&stopped).is_empty());
+    assert_eq!(
+        terminal.log.of("send-watching"),
+        vec![
+            format!("send-watching {who}"),
+            format!("send-watching {who}"),
+            format!("send-watching {stopped}"),
+        ]
+    );
+    assert!(terminal.log.of("send ").is_empty(), "a send logged");
+}
