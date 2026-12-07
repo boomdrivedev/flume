@@ -775,7 +775,7 @@ and answer the take, or the refusal, as every act answers (61, 212).
 
 ### Requirement: ack launched checks a command's start and becomes its command
 
-`flume ack launched -- <program> [<argument>...]` SHALL take the start's identity and secret from its environment, compare the start's record with its environment, and write its word in `ran/<identity>/launched.json`. Where they agree it SHALL become the program with `FLUME_AGENT` and `FLUME_SECRET` unset; else it SHALL run nothing and exit non-zero, its word naming each variable that differed by name alone (`flume-runs-every-program-its-terminal-can-start-under-a-profile`).
+`flume ack launched -- <program> [<argument>...]` SHALL take the start's identity and secret from its environment, compare the start's record with its environment, and write its word once in `ran/<identity>/launched.json`. Where they agree it SHALL become the program, unsetting `FLUME_AGENT` and `FLUME_SECRET` for a command; else it SHALL run nothing and exit non-zero, its word naming each variable that differed by name alone (`flume-runs-every-program-its-terminal-can-start-under-a-profile`).
 
 #### Scenario: The launcher becomes the command
 
@@ -786,6 +786,11 @@ and answer the take, or the refusal, as every act answers (61, 212).
 
 - **WHEN** the same test runs the printed line again for a second place, with a variable of the start's record changed in its environment
 - **THEN** no program runs, the launcher exits non-zero, and its word names the variable and holds none of its value
+
+#### Scenario: launched from outside a start
+
+- **WHEN** the end-to-end test `launched_outside_a_start_runs_nothing` runs `flume ack launched -- /bin/echo hello` with no `FLUME_AGENT`
+- **THEN** it is refused naming `FLUME_AGENT`, nothing prints `hello`, and the exit is non-zero
 
 ### Requirement: ack exited records a command's exit
 
@@ -847,3 +852,17 @@ Each command that asks the host's `flume host` on its socket SHALL wait while th
 
 - **WHEN** the unit test `a_socket_that_fails_is_refused_with_its_error` sends its hello after flume host's end of the socket has closed
 - **THEN** the client refuses with the socket's error, and names no bound
+
+### Requirement: launch gives a model and an effort per program by --agent
+
+`flume launch --agent [<stage>.]model.<program>=<name>` SHALL give one entry of a model's table of programs, and `--agent [<stage>.]effort.<program>=<word>` one entry of an effort's; the entries for one stage, or for every stage, SHALL build one table. A name and a table for one stage's model or effort SHALL be refused naming both, and an entry naming no program SHALL be refused naming the form (`an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order`).
+
+#### Scenario: A model's table and an effort's at the launch
+
+- **WHEN** the unit test `agent_settings_build_a_models_table_and_an_efforts` reads `--agent model.claude=opus --agent model.codex=gpt-5.5 --agent code.effort.claude=xhigh`
+- **THEN** the launch's settings give every stage the model `{ claude = "opus", codex = "gpt-5.5" }` and code the effort `{ claude = "xhigh" }`
+
+#### Scenario: A name and a table for one stage
+
+- **WHEN** the same test reads `--agent code.model=opus --agent code.model.claude=sonnet`, then `--agent effort=high --agent effort.claude=max`, then `--agent model.=opus`
+- **THEN** the first two are each refused naming both, and the third is refused naming the form

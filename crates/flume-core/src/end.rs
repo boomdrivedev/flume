@@ -60,6 +60,18 @@ impl Engine {
             }
             return self.end_foreign(id, &start, &reading);
         }
+        // A start through flume's launcher whose program the terminal reads
+        // in another process than the launcher became is begun otherwise,
+        // not lost: once quiet it is ended and its stage started afresh
+        // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
+        if let Some(agent) = self.agent(&start.program) {
+            if let Some(unsettled) = self
+                .began_otherwise(agent.as_ref(), id, &start)
+                .filter(|unsettled| unsettled.process)
+            {
+                return self.read_unsettled(id, index, &start, unsettled);
+            }
+        }
         let foreign = reading.started == Reading::No || reading.own_record == Reading::No;
         let gone = reading.state == AgentState::Stopped || foreign;
         if gone && !declared.conversation {

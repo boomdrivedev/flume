@@ -8,6 +8,7 @@
 mod common;
 
 mod agent_claude;
+mod agent_common;
 mod built_in;
 mod change_openspec;
 mod drive_livestore;

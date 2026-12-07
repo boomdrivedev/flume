@@ -376,6 +376,53 @@ impl Store for StateDir {
         written.map_err(|error| format!("{path} could not be written: {error}"))
     }
 
+    /// Written beside and linked to its path, which fails where a file
+    /// stands, so the file is never half written and two writers never
+    /// both write; the text that stands given where one does.
+    fn create_file(
+        &self,
+        place: &PlaceId,
+        path: &str,
+        text: &str,
+    ) -> Result<Option<String>, String> {
+        let folder = self.folder_path(place);
+        let file = Path::new(path);
+        let under = file.starts_with(&folder)
+            && file != folder
+            && !file
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir));
+        let (Some(directory), Some(name), true) = (file.parent(), file.file_name(), under) else {
+            return Err(format!("{path} lies outside the place's folder"));
+        };
+        let could_not = |error: std::io::Error| format!("{path} could not be written: {error}");
+        fs::create_dir_all(directory).map_err(could_not)?;
+        let temporary = directory.join(format!(
+            ".{}.{}-{}.tmp",
+            name.to_string_lossy(),
+            std::process::id(),
+            TEMPORARY.fetch_add(1, Ordering::Relaxed)
+        ));
+        let written = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
+            .and_then(|mut open| {
+                open.write_all(text.as_bytes())
+                    .and_then(|()| open.sync_all())
+            });
+        let linked = written.and_then(|()| fs::hard_link(&temporary, file));
+        let _ = fs::remove_file(&temporary);
+        match linked {
+            Ok(()) => Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                fs::read_to_string(file).map(Some).map_err(could_not)
+            }
+            Err(error) => Err(could_not(error)),
+        }
+    }
+
     /// The text of a file under the place's folder, none where it is
     /// absent, is no text, or lies outside the folder: a path through
     /// `..`, or one a link leads out of, reads none.

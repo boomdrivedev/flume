@@ -442,6 +442,9 @@ pub struct FakeAgentHarness {
     /// Whether the harness left the fake reporting windows, or scripted
     /// it to build none, as a profile that keeps the seam's defaults.
     windows: bool,
+    /// Whether the harness left the fake taking every model, or scripted
+    /// it to take none.
+    models: bool,
 }
 
 impl FakeAgentHarness {
@@ -467,6 +470,76 @@ impl FakeAgentHarness {
         harness
     }
 
+    /// The fake scripted to offer no hooks: send-back, guard and on-quiet
+    /// degraded, as a profile whose program gives no hook for them.
+    pub fn offering_no_hooks() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness.agent.no_send_back();
+        harness.agent.no_guard();
+        harness.agent.no_on_quiet();
+        harness
+    }
+
+    /// The fake scripted to start through flume's launcher, which degrades
+    /// started.
+    pub fn starting_through_the_launcher() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness.agent.start_through_the_launcher();
+        harness
+    }
+
+    /// The fake scripted to read received, asking, own work, ended and last
+    /// words from its terminal, each degraded.
+    pub fn reading_from_its_terminal() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness
+            .agent
+            .reads_from_its_terminal(&FakeAgent::FROM_TERMINAL);
+        harness
+    }
+
+    /// The fake scripted to read asking alone from its terminal.
+    pub fn reading_asking_from_its_terminal() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness
+            .agent
+            .reads_from_its_terminal(&[flume_seams::Part::Asking]);
+        harness
+    }
+
+    /// The fake scripted to take no model, refusing every name in the
+    /// seam's default words.
+    pub fn taking_no_model() -> Self {
+        let harness = FakeAgentHarness {
+            models: false,
+            ..FakeAgentHarness::default()
+        };
+        harness.agent.take_no_model();
+        harness
+    }
+
+    /// The fake scripted to pass no instructions, which degrades its
+    /// instructions' part.
+    pub fn passing_no_instructions() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness.agent.pass_no_instructions();
+        harness
+    }
+
+    /// The parts the fake degrades once scripted as the agent seam's
+    /// scenarios script it, carry among them.
+    pub fn degraded_once_scripted(&self) -> Vec<Part> {
+        let earlier = Identity {
+            repository: REPOSITORY.into(),
+            place: "fix--one".into(),
+            stage: "code".into(),
+            start: 1,
+            resume: 0,
+        };
+        self.carry_accounts(&earlier);
+        self.agent.parts().degraded()
+    }
+
     /// The session the harness gives `identity`'s word that it started
     /// where it reports windows.
     fn session_of(identity: &Identity) -> String {
@@ -490,6 +563,7 @@ impl FakeAgentHarness {
             own: OwnWay::default(),
             efforts: fake_efforts(),
             windows: true,
+            models: true,
         }
     }
 
@@ -507,6 +581,7 @@ impl FakeAgentHarness {
             own,
             efforts: Efforts::default(),
             windows: true,
+            models: true,
         }
     }
 }
@@ -539,9 +614,12 @@ pub fn fake_own() -> OwnWay {
     }
 }
 
-/// `agent` scripted with [`fake_modes`], reading the mode back, taking
-/// own settings as `own` says, and taking the efforts `efforts` gives.
+/// `agent` scripted with [`fake_modes`], reading the mode back, offering
+/// to deliver, taking own settings as `own` says, and taking the efforts
+/// `efforts` gives, so that with carry, which a scenario scripts, it
+/// builds every part.
 fn scripted(agent: FakeAgent, own: &OwnWay, efforts: &Efforts) -> FakeAgent {
+    agent.offer_deliver();
     let modes = fake_modes();
     for (mode, value) in &modes.four {
         agent.map_mode(*mode, value);
@@ -582,7 +660,8 @@ pub fn fake_modes() -> Modes {
 
 impl Default for FakeAgentHarness {
     /// The fake agent scripted with [`fake_modes`], reading the mode
-    /// back, with [`fake_own`] and with [`fake_efforts`].
+    /// back, offering to deliver, with [`fake_own`] and with
+    /// [`fake_efforts`].
     fn default() -> Self {
         let host = Arc::new(FakeHost::default());
         let terminal = Arc::new(FakeTerminal::new(host.clone()));
@@ -595,6 +674,7 @@ impl Default for FakeAgentHarness {
             own,
             efforts: fake_efforts(),
             windows: true,
+            models: true,
         }
     }
 }
@@ -775,6 +855,10 @@ impl AgentHarness for FakeAgentHarness {
     /// and none where it names none.
     fn efforts(&self) -> Efforts {
         self.efforts.clone()
+    }
+
+    fn models(&self) -> bool {
+        self.models
     }
 
     fn own_passed(&self, command: &AgentCommand) -> Option<BTreeMap<String, serde_json::Value>> {

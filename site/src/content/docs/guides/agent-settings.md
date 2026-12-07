@@ -15,9 +15,9 @@ with the layer it came from, and the account with what chose it.
 
 | Setting | What it is |
 |---|---|
-| `program` | the agent program: `claude`, or a path to Claude Code |
-| `model` | the model, passed as `--model` |
-| `effort` | how hard the model works on each turn, in its program's own word, passed as `--effort` ([the effort](#the-effort)) |
+| `program` | the agent program: any program herdr starts, by its name or a path to it, such as `claude`, `codex` or `amp` ([programs herdr starts](/flume/guides/places-and-herdr/#programs-herdr-starts)) |
+| `model` | the model, in its program's own name, or a table of programs ([the model](#the-model)) |
+| `effort` | how hard the model works on each turn, in its program's own word, or a table of programs ([the effort](#the-effort)) |
 | `instructions` | text appended to the agent's system prompt, written to a file of the start's own and passed as `--append-system-prompt-file`, so it may hold newlines |
 | `beside` | a pane the agent's pane opens beside, under herdr |
 | `mode` | how far the agent may act in its place without asking a person: one of flume's four modes, or a table of programs ([the mode](#the-mode)) |
@@ -25,8 +25,11 @@ with the layer it came from, and the account with what chose it.
 | `hibernate_after` | how long a conversation whose kind hibernates it may idle before flume hibernates it, in the same form ([how long a conversation idles](#how-long-a-conversation-idles)) |
 | `programs` | each program's own settings, in that program's words: a settings file and keys given inline ([a program's own settings](#a-programs-own-settings)) |
 
-`program` defaults to `claude`, and `keep_open` and `hibernate_after`
-to `1h`. Every other setting is empty unless a layer gives it.
+`program` defaults to `claude` only for an agent with no pool. Where
+the agent has a pool and no layer names its program, the account chosen
+names it ([a pool chooses the program](#a-pool-chooses-the-program)).
+`keep_open` and `hibernate_after` default to `1h`. Every other setting
+is empty unless a layer gives it.
 
 ## The eight layers
 
@@ -41,7 +44,7 @@ Each setting comes from the first of these layers that gives it:
 | the host, for every agent | `host` | the host's `[agents]` |
 | the repository | `repository` | the repository's `[kinds.<kind>.agents]`, for a kind it does not declare, then its `[agents]` for every kind |
 | the kind | `kind` | the kind's own `agents` table and its stage's agent table |
-| flume's default | `default` | the program `claude`, a `keep_open` of `1h` and a `hibernate_after` of `1h`, and nothing else |
+| flume's default | `default` | the program `claude` for an agent with no pool, a `keep_open` of `1h` and a `hibernate_after` of `1h`, and nothing else. For an agent with a pool, the account chosen names the program in the default's place, and status names its layer `account` |
 
 Within a layer, a stage's own setting, in a further `.stages.<stage>`
 table, or `--agent <stage>.<field>=<value>` at the launch, comes before
@@ -106,6 +109,23 @@ gives one entry of a table of programs, and several such entries build
 one table: `--agent mode.claude=auto`. A mode word and a table for the
 same stage, or for every stage, refuse the launch naming both, since a
 mode is one word or one table.
+
+`model.<program>=<name>` and `effort.<program>=<word>` each give one
+entry of a table of programs, and several entries for one stage, or for
+every stage, build one table:
+
+```sh
+flume launch --kind fix --name parser --brief "Fix the parser." \
+  --agent model.claude=opus \
+  --agent model.codex=gpt-5.5 \
+  --agent code.effort.claude=xhigh
+```
+
+Every stage's model here is `{ claude = "opus", codex = "gpt-5.5" }`,
+and code's effort `{ claude = "xhigh" }`, each from the `launch` layer
+([the model](#the-model)). A name and a table for one stage's model, or
+a word and a table for its effort, refuse the launch naming both, and
+so does an entry that names no program, as `model.=opus`.
 
 `keep_open=<time>` gives how long the agent is kept open for an answer,
 as `<n>`, `<n>s`, `<n>m` or `<n>h`: `--agent keep_open=3h` for an
@@ -371,14 +391,58 @@ a table of programs refuses the host's configuration or the launch.
 Each start resolves it and keeps it, a resume's among them, and status
 gives it with its layer, as `hibernates once idle 1h (from default)`.
 
+## The model
+
+`model` names the model the agent runs on, in its program's own name,
+passed as written: flume maps no name from one program to another.
+Claude Code takes every name, passed as `--model <name>`. Where no
+layer gives a model, flume passes none, and the account's own
+configuration decides.
+
+A layer may give a table of programs instead, each entry a model in
+that program's own name, so a host whose agents run more than one
+program gives each its own:
+
+```toml
+[kinds.change.agents]
+model = { claude = "opus", codex = "gpt-5.5" }
+```
+
+The table is taken whole from its layer, and the agent's entry is its
+program's: a `claude` agent here runs on `opus`. A table that names no
+entry for the agent's program refuses the stage, naming the table as
+written, the program, the stage and the layer: the model never passes
+to a later layer.
+
+```text
+the stage `code`'s model `{ codex = "gpt-5.5" }`, from the layer `host-kind`, names no entry for `claude`
+```
+
+A table that names no program, an entry that is not a string, or any
+other value refuses its table, naming it and `model`. A model given for
+a program whose profile names no way to give one refuses, naming the
+program.
+
+`flume status` gives the model on the agent's line with the layer it
+came from, and for a table the entry its agent took and the name
+passed:
+
+```text
+  agent flume:f5f5e14159a8:change--csv-export:code:1 (claude): working, on the model { claude = "opus", codex = "gpt-5.5" } (from host-kind), the entry claude, passed as opus
+```
+
 ## The effort
 
 `effort` says how hard the agent's model works on each turn. It is one
-word, its program's own, given in any layer beside the model and taken
-whole from the first layer that gives it, a stage's own before every
-stage's. flume has no scale of its own and maps no word from one
-program to another. A table, a number or any other value refuses its
-table, naming it and `effort`.
+word, its program's own, or a table of programs as a model's is
+([the model](#the-model)), given in any layer beside the model and
+taken whole from the first layer that gives it, a stage's own before
+every stage's. The agent's entry of a table is its program's, and a
+table that names no entry for it refuses the stage, naming the table,
+the program, the stage and the layer. flume has no scale of its own and
+maps no word from one program to another. A number, a table that names
+no program, an entry that is not a string, or any other value refuses
+its table, naming it and `effort`.
 
 Claude Code takes the five words of the release flume pins, `low`,
 `medium`, `high`, `xhigh` and `max`, each passed as `--effort <word>`.
@@ -455,6 +519,10 @@ next start in the same words, starting no agent until a retry. Every
 other program's agent profile names no way to give an effort until its
 way is built and checked against the release flume pins, so an effort
 for a stage that runs one refuses it, naming the program.
+
+Status gives the effort on the agent's line with the layer it came
+from, and for a table the entry its agent took: `at the effort { claude
+= "xhigh" } (from kind), the entry claude, passed as xhigh`.
 
 ## The mode
 
@@ -1171,7 +1239,9 @@ chooses no account, and agents run under the login environment alone.
 
 An account is **usable** for a start while it is unspent, is not past
 its pool's threshold ([a threshold](#a-threshold)) and is under its own
-bound, and runs the stage's program. At each start flume chooses an
+bound, and runs the stage's program, or, for a stage whose layers name
+no program, a program that can run it ([a pool chooses the
+program](#a-pool-chooses-the-program)). At each start flume chooses an
 account under the host's room lock, so two starts never take one
 account's last room:
 
@@ -1192,6 +1262,44 @@ account has used, your own sessions' use among it.
 Sign each account's configuration home in once, by running
 `CLAUDE_CONFIG_DIR=~/.claude-work-1 claude` yourself, since flume
 answers no sign-in on an agent's behalf.
+
+### A pool chooses the program
+
+Where no layer above flume's default names a stage's program and its
+agent has a pool, the account chosen names the program. flume reads the
+stage for each program of the pool's accounts and takes only the
+accounts whose program can run it. A program can run the stage when an
+agent profile binds it, it maps the stage's mode, and it takes the
+stage's model, effort, instructions and own settings, or the stage
+gives none of them. The pool's strategy then chooses among those
+accounts as it always does, and the start passes that program's
+entries: its value for the mode, its entry of a table of models or
+efforts, and its own settings. Status gives the program from `account`:
+
+```text
+  agent flume:r:look--a:review:1 (codex, from its account) on the account codex-1 of work (from the strategy): working
+    program = codex (from account)
+```
+
+So a stage that gives `mode = { claude = "auto" }` and names no program
+runs only on the pool's `claude` accounts, since the table names no
+entry for any other program. A stage that names no program and gives no
+setting a program could refuse runs on whichever account the strategy
+chooses, of any program the pool holds. With no pool, the stage runs
+flume's default, `claude`.
+
+The intent keeps to the program its last agent ran
+([affinity](#an-intent-keeps-an-account-per-program)). A stage whose
+layers name no program takes the intent's account for that program
+while that program can run the stage and the account is usable, and
+otherwise goes where the strategy chooses.
+
+A conversation goes to no other program. A start that carries a lost or
+hibernated conversation takes the account its earlier start ran under
+first, while that account is usable and can run the stage. A spent
+agent's stage may move to an account of another program, and then
+starts afresh, its status saying the conversation stayed because the
+account chosen runs another program.
 
 ### An account's reading
 
@@ -1316,6 +1424,23 @@ when it comes to start. A stage already waiting for room is refused at
 the next settle, whatever room the host has. A stage so refused
 starts no agent, and its place waits for your retry: put an account of
 the program back in the pool, then run `flume retry <place>`.
+
+A stage whose layers name no program waits for room only while its pool
+holds an account of a program that can run it, spent, past its
+threshold or at its bound, and its want counts only those accounts. A
+pool that holds no account of a program that can run it refuses the
+stage, naming the stage, the pool and each of its programs with why it
+cannot:
+
+```text
+the stage `code` names no program, and no account of the pool `work` can run it: `codex` cannot, as the stage `code`'s mode `{ claude = "auto" }`, from the layer `kind`, names no entry for `codex`; so no room it gives could start it
+```
+
+flume reads it so at the launch, from the pool as the host's
+configuration declares it then, and asks the stream's terminal of such a
+stage only at its start, under the chosen account's environment. It
+reads it again at each later start, and the refusal waits for your
+retry as above.
 
 ## The environment
 
@@ -1486,7 +1611,9 @@ one stream, which a later place of the intent takes. For each program
 its agents run, it keeps the account the first of them on that program
 started on. Its agents on that program keep to that account while it is
 usable, so they read what they share from its prompt cache. An intent
-whose stages run two programs keeps one account for each.
+whose stages run two programs keeps one account for each. It keeps too
+the program its last agent ran, which a stage whose layers name no
+program keeps to while that program can run it.
 
 A start takes the intent's account for its stage's program. It leaves
 every other program's account as it was, so a start on one program is
@@ -1551,7 +1678,7 @@ program differed and the modes asked and begun, never a value.
 
 ```text
   stream work (from host-repository), label construction (from host-kind), intent of /home/you/src/acme on main
-  agent flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 (claude) on the account work-1 of work (from the strategy): working, in the mode edits (from host-kind) passed as acceptEdits, at the effort high (from host-kind) passed as high, not read back
+  agent flume:f5f5e14159a8:fix--the-parser-reads-tabs:code:1 (claude) on the account work-1 of work (from the strategy): working, on the model sonnet (from host-kind), in the mode edits (from host-kind) passed as acceptEdits, at the effort high (from host-kind) passed as high, not read back
     in the session work, the stream's name
     its terminal herdr, the host's
     effort = high (from host-kind)
@@ -1570,9 +1697,11 @@ which, as `in the session work-design (stream work, kind research)` or
 `(stream work, stage release.review)`. Its
 current agent gives its account, with `from` saying whether the
 intent's affinity for the agent's program or the pool's strategy chose
-it, and each variable `env.<NAME>` from `account` as `<set>`, and its
-`mode` with the value passed and whether it was read back. Its `effort`
-gives the word passed, which nothing reads back, and the account's
+it, and each variable `env.<NAME>` from `account` as `<set>`, its
+`model` with its layer, and for a table the entry it took and the name
+passed, and its `mode` with the value passed and whether it was read
+back. Its `effort` gives the word passed, and for a table the entry it
+took, which nothing reads back, and the account's
 variable that outranks it where its account's `env` names one ([give it
 in the layers](#give-it-in-the-layers-not-the-account)), and its
 `keep_open` gives its time with its layer. It gives its
