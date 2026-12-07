@@ -137,9 +137,12 @@ impl Engine {
     /// the profile builds started. Otherwise read from flume's launcher: no
     /// where no word stands or it names a difference; else yes where the
     /// terminal reads the program running in the process the word names
-    /// and the agent waiting, no where it reads it running in no process,
-    /// in another or not yet waiting, and unknown where it cannot read the
-    /// process (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    /// and, until the start's prompt is first sent, the agent waiting; no
+    /// where it reads it running in no process, in another, or not yet
+    /// waiting before its first prompt; and unknown where it cannot read
+    /// the process (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    /// Once its prompt is sent the agent works, and working is no sign of
+    /// another agent, so a settle never reads it foreign for that.
     pub(crate) fn started(&self, agent: &dyn Agent, id: &PlaceId, start: &StartHeld) -> Reading {
         let folder = self.store.folder(id);
         if agent.parts().builds(Part::Started) {
@@ -157,7 +160,10 @@ impl Engine {
         match self.agent_on(start).program_process() {
             ProgramProcess::Unknown { .. } => Reading::Unknown,
             ProgramProcess::Runs { pid: runs } if runs == pid => {
-                if self.state_of(Some(agent), &folder, start) == AgentState::Waiting {
+                let prompted = !start.prompt.sendings.is_empty()
+                    || start.prompt.carried
+                    || start.prompt.received_at.is_some();
+                if prompted || self.state_of(Some(agent), &folder, start) == AgentState::Waiting {
                     Reading::Yes
                 } else {
                     Reading::No

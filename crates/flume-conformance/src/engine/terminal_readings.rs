@@ -87,7 +87,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: nothing_of_the_five_asked,
         },
         Scenario {
-            name: "S73: a fix over an agent that starts through the launcher, reads the five from its terminal and offers no hooks, its program read in the launcher's process 41 and its prompt's turn seen, starts and begins, status naming the nine parts degraded with how each is read, and once it commits and is read waiting at two settles a minute apart code delivers and the place is submitted",
+            name: "S73: a fix over an agent that starts through the launcher, reads the five from its terminal and offers no hooks, its program read in the launcher's process 41 and its prompt's turn seen, starts and begins, status naming the nine parts degraded with how each is read, a settle while it works with its commit made leaving code begun and its agent open, and once it is read waiting at two settles a minute apart code delivers and the place is submitted",
             cites: &["35", "38", "171", "S73"],
             run: s73_over_the_fakes,
         },
@@ -709,6 +709,18 @@ fn s73_over_the_fakes(_: &()) -> Outcome {
         "the agent's degraded parts"
     );
     world.commit("fix/one", &["fix.rs"]);
+    world.terminal.set_state(&code, AgentState::Working);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, its agent working in the launcher's process with its commit made"
+    );
+    ensure_eq!(
+        world.terminal.log.count("close"),
+        0,
+        "agents closed while it works"
+    );
     world.terminal.set_state(&code, AgentState::Waiting);
     for after in [0, OWN_WORK_AFTER] {
         world.host.advance(after);
