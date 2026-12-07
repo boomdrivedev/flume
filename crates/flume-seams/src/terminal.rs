@@ -659,6 +659,16 @@ pub trait Terminal: Send + Sync {
     fn relay(&self, _agent: &crate::Identity) -> Result<Box<dyn Relay + '_>, String> {
         Err(NO_RELAY.into())
     }
+
+    /// Whether the terminal can start a program of `kind` now, under the
+    /// login environment with `env` over it, or why not in its tool's
+    /// words; every kind by default, which `open` refuses as it does now
+    /// where it cannot (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
+    /// It reads only, so it is safe to ask at every launch and start
+    /// (every-act-of-flume-is-safe-to-repeat).
+    fn starts(&self, _kind: &str, _env: &BTreeMap<String, String>) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -863,5 +873,20 @@ mod tests {
             0,
             "nothing is opened"
         );
+    }
+
+    /// The seam-contracts scenario "A terminal that keeps the seam's
+    /// default".
+    #[test]
+    fn a_terminal_that_keeps_the_seams_default_starts_every_kind() {
+        let env = BTreeMap::from([("AGENT_HOME".to_string(), "/scratch/work-2".to_string())]);
+        for kind in ["agent", "amp"] {
+            assert_eq!(
+                NoRelay::default().starts(kind, &BTreeMap::new()),
+                Ok(()),
+                "{kind}"
+            );
+            assert_eq!(NoRelay::default().starts(kind, &env), Ok(()), "{kind}");
+        }
     }
 }
