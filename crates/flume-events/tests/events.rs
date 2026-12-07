@@ -1,7 +1,7 @@
 //! Each event reads back from its name and its arguments, and a name that
 //! is no event's is refused, named.
 
-use flume_events::{Event, Refused};
+use flume_events::{Event, Failure, Refused};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -72,6 +72,76 @@ fn each_event_reads_back_from_its_name_and_its_json() {
         let refused = Event::read(name, serde_json::json!({})).unwrap_err();
         assert_eq!(refused, Refused::Unknown { name: name.into() });
         assert!(refused.to_string().contains(name), "{refused}");
+    }
+}
+
+/// drive-store-schema's "Arguments past a limit are refused at the read":
+/// a question's words of 8001 characters, past the 8000 its schema allows,
+/// and a move made `soon`, which is no date-time, are each refused naming
+/// the event, the place and the keyword that fails, and neither refusal
+/// holds the value it refuses
+/// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+#[test]
+fn an_event_past_its_schema_is_refused_at_its_read() {
+    let words = "w".repeat(8001);
+    let cases = [
+        (
+            "v1.QuestionAsked",
+            serde_json::json!({
+                "id": "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91",
+                "place": "0af7651916cd43dd8448eb211c80319c",
+                "lease": null,
+                "question": "code#1",
+                "stage": "code",
+                "words": words,
+                "addressee": null,
+                "asked_at": "2026-11-30T09:20:00Z",
+                "moves": [],
+            }),
+            "/words",
+            "maxLength",
+            words.as_str(),
+        ),
+        (
+            "v1.MoveMade",
+            serde_json::json!({
+                "id": "019ad3b0-1a00-7b11-8c22-3d44e55f6071",
+                "place": "0af7651916cd43dd8448eb211c80319c",
+                "lease": null,
+                "question": "019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91",
+                "move": "retry",
+                "words": null,
+                "by": "member-7f3a",
+                "made_at": "soon",
+            }),
+            "/made_at",
+            "format",
+            "soon",
+        ),
+    ];
+    for (name, args, at, keyword, value) in cases {
+        let refused = Event::read(name, args).expect_err(name);
+        assert_eq!(
+            refused,
+            Refused::Failed {
+                name: name.into(),
+                failures: vec![Failure {
+                    at: at.into(),
+                    keyword: keyword.into(),
+                }],
+            },
+            "{name}"
+        );
+        let words = refused.to_string();
+        assert!(
+            words.contains(name) && words.contains(at) && words.contains(keyword),
+            "{words}"
+        );
+        assert!(!words.contains(value), "{name}'s refusal holds its value");
+        assert!(
+            !format!("{refused:?}").contains(value),
+            "{name}'s refusal holds its value"
+        );
     }
 }
 
