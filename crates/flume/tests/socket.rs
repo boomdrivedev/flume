@@ -2251,6 +2251,54 @@ async fn the_registered_repositories_read_through_weirs_attachment_crate() {
     host.stop().await;
 }
 
+/// registered-repositories' "A drive the file does not name": the
+/// registered repositories of a drive that the account's `host.toml` does
+/// not name are kept nowhere, said in one line for the drive on the
+/// connection, starting with its time and naming the account and the
+/// drive, and the socket stays open
+/// (flume-host-keeps-only-the-repositories-its-drives-name).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_repositories_of_a_drive_host_toml_does_not_name_are_kept_nowhere() {
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("registered-unnamed");
+    let path = host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("drv-a", Some("atlas"))],
+        toml::Table::new(),
+    );
+    let written = files_under(&host.root);
+    cloud.greet(vec![
+        registered_frame("drv-x", &["madswan/tools"]),
+        registered_frame("drv-x", &["madswan/tools", "madswan/web"]),
+    ]);
+    let (_capacities, follow) = read_once(running(1));
+    let (_, held) = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    assert_eq!(files_under(&host.root), written, "a file written");
+    let unnamed: Vec<String> = host
+        .said_of("acct-1")
+        .into_iter()
+        .filter(|line| line.contains("drv-x"))
+        .collect();
+    assert_eq!(unnamed.len(), 1, "{:?}", host.said());
+    assert!(
+        starts_with_its_time(&unnamed[0]) && unnamed[0].contains("does not name"),
+        "{unnamed:?}"
+    );
+    assert_eq!(registered_in(&path), BTreeMap::new());
+    pass(Duration::from_secs(1)).await;
+    assert!(
+        cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
+        "the socket stays open"
+    );
+    host.stop().await;
+}
+
 impl ScratchHost {
     /// A client gives the host `drives`, each with its repositories, as the
     /// `repositories` ask gives them.
