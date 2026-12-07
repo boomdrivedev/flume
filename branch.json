@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-gives-each-agent-its-places-drive",
+  "log": "sluice/log@1",
+  "base": "98f12a6d058364240cd48ed285df5bb04fbdd07e",
+  "verified": true,
+  "covered_by": {
+    "at": "98f12a6d058364240cd48ed285df5bb04fbdd07e",
+    "result": "passed",
+    "ran": 11,
+    "replayed": 22
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "98f12a6d058364240cd48ed285df5bb04fbdd07e",
+  "kept": "2026-12-07T22:14:45Z"
+}

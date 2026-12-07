@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 16,
+  "branch": "bolt/flume-gives-each-agent-its-places-drive",
+  "head": "60d387784ca6001b5e49674930bbde5a17b4d8d4",
+  "from": {
+    "agent": "change/an-agents-settings-give-it-its-places-drive",
+    "worktree": "change/an-agents-settings-give-it-its-places-drive",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--an-agents-settings-give-it-its-places-drive",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-07T22:11:06Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "765fbfd7b206c2888e5f4f36299e7451f341c23a",
+    "on": "8c321c43fdb2b6867bc7253526d08f76a47b95cc",
+    "submissions": [
+      16
+    ]
+  },
+  "result": "passed",
+  "landed_as": "98f12a6d058364240cd48ed285df5bb04fbdd07e",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 119000
+}
