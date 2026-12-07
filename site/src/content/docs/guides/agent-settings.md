@@ -23,6 +23,7 @@ with the layer it came from, and the account with what chose it.
 | `mode` | how far the agent may act in its place without asking a person: one of flume's four modes, or a table of programs ([the mode](#the-mode)) |
 | `keep_open` | how long the agent is kept open for an answer once it stops short needing one, as `<n>`, `<n>s`, `<n>m` or `<n>h` ([how long an agent is kept open](#how-long-an-agent-is-kept-open)) |
 | `hibernate_after` | how long a conversation whose kind hibernates it may idle before flume hibernates it, in the same form ([how long a conversation idles](#how-long-a-conversation-idles)) |
+| `drive_variables` | the names of variables flume sets in the agent's environment, each to the id of its place's drive, for a tool that reads its drive from a variable; only the host gives them ([the place's drive](#the-places-drive)) |
 | `programs` | each program's own settings, in that program's words: a settings file and keys given inline ([a program's own settings](#a-programs-own-settings)) |
 
 `program` defaults to `claude` only for an agent with no pool. Where
@@ -55,7 +56,7 @@ Each setting is taken whole from the first layer that gives it, and a
 program's own settings key by key ([key by key](#key-by-key)).
 
 The host's layers give `model`, `effort`, `instructions`, `mode`,
-`keep_open`, `hibernate_after` and `programs`, and never a program, since the host chooses a program by the accounts
+`keep_open`, `hibernate_after`, `drive_variables` and `programs`, and never a program, since the host chooses a program by the accounts
 it pools. flume reads no other key of a host's kind tables. Its tables
 for a stream, for every agent and for all of a repository's kinds name
 no stage, since a stage's name is its kind's. Each refuses a `program`,
@@ -63,8 +64,10 @@ an `env`, a `beside` or a `stages` table, naming the table and the key
 ([what refuses](/flume/reference/configuration/#what-refuses)).
 `beside` comes only from the launch and the kind, since where a pane
 opens is the caller's to say or the kind's to need. No layer gives an
-environment: an agent's environment is its account's ([the
-environment](#the-environment)).
+environment: an agent's environment is its account's, beside flume's
+own variables and the variables of its place's drive that the host's
+layers name ([the environment](#the-environment)). `drive_variables`
+comes only from the host's layers.
 
 The host's layers come before the repository's and the kind's, so a
 host that gives a setting has the last word on its agents. Among them,
@@ -79,8 +82,8 @@ table.
 The host's layers are read from its configuration as it stands at each
 agent's start, and so is every file they name. Change a model in the
 host's file and retry a stage, and the next agent runs on the new model,
-with no new launch. A mode, a `keep_open`, a `hibernate_after` or a
-program's own setting changed the same way reaches the next agent's
+with no new launch. A mode, a `keep_open`, a `hibernate_after`, a
+`drive_variables` or a program's own setting changed the same way reaches the next agent's
 start the same way, a resume's among them, and
 an agent already started keeps its own. Every other layer is
 what the launch read: a place keeps its launch's settings, its
@@ -139,6 +142,11 @@ hibernates it may idle before flume hibernates it, in the same form:
 `--agent talk.hibernate_after=20m`, or `--agent hibernate_after=0` for a
 conversation that should idle in its pane all day. Any other value
 refuses the launch, and so does `hibernate_after.<program>`.
+
+`drive_variables=<value>`, for every stage or for one, refuses the
+launch, naming it and saying that the host's configuration gives it:
+the variables name tools of the host, which a caller on another host
+does not know ([the place's drive](#the-places-drive)).
 
 `programs.<program>.settings.<key>=<value>` gives one of a program's
 own settings ([a program's own settings](#a-programs-own-settings)).
@@ -279,8 +287,10 @@ instructions = "Check every scenario of the change's specs, not only its tasks."
 A declaration gives no environment: an `env` in any agents table of a
 repository's file or a launch's declaration refuses the launch, naming
 the field. What a host's agents run under is that host's to say. A
-`keep_open` or a `hibernate_after` refuses the launch the same way
-([how long an agent is kept open](#how-long-an-agent-is-kept-open)).
+`keep_open`, a `hibernate_after` or a `drive_variables` refuses the
+launch the same way
+([how long an agent is kept open](#how-long-an-agent-is-kept-open),
+[the place's drive](#the-places-drive)).
 
 The repository's `[agents]`, flume's own table beside `[profiles]` and
 no part of any kind, gives settings to every agent of every kind the
@@ -301,8 +311,9 @@ kind comes before its table for every kind. `[agents]` gives `program`,
 the repository declares, as the repository's layer comes before the
 kind's. A repository whose own kind should differ on a key leaves the
 key out of `[agents]` and gives it in each kind's table. A `stages`, a
-`streams`, an `env`, a `keep_open`, a `hibernate_after` or a `beside`
-in `[agents]` refuses the launch, naming the field. A launch's declaration is not read for it.
+`streams`, an `env`, a `keep_open`, a `hibernate_after`, a
+`drive_variables` or a `beside` in `[agents]` refuses the launch, naming
+the field. A launch's declaration is not read for it.
 
 ## How long an agent is kept open
 
@@ -390,6 +401,46 @@ naming the table and the field. It is one time for every program, and
 a table of programs refuses the host's configuration or the launch.
 Each start resolves it and keeps it, a resume's among them, and status
 gives it with its layer, as `hibernates once idle 1h (from default)`.
+
+## The place's drive
+
+Each place keeps the drive its launch named, or `local`. A tool an
+agent runs may read its drive from a variable of its environment, and
+then reads that drive's records only where the variable holds the
+place's drive. An account's `env` cannot give it, since an account
+serves the places of every drive. The host names the variables instead,
+by `drive_variables`, and flume sets each, at each start, to the id of
+the place's drive:
+
+```toml
+[agents]
+drive_variables = ["TOOL_DRIVE"]
+```
+
+Here every agent on the host starts with `TOOL_DRIVE` set to its
+place's drive: `drv-a` for a place launched in the drive `drv-a`, and
+`local` for a place of `local`, under an account or under no pool
+alike. flume names no tool's variable of its own and sets none where no
+layer gives `drive_variables`, so you name each variable your tools
+read.
+
+Only the host's agents tables give it, a stage's own first in each, and
+the list is taken whole from the first table that gives it, so
+`drive_variables = []` in a nearer table gives none where a farther one
+gives some. A repository's `.config/flume.toml`, a kind's declaration
+and a launch's `--agent` that give it refuse the launch, naming the
+field. A name that is not a variable's, a name given twice, and a name
+flume or the terminal sets for every agent, one that starts `FLUME_`,
+and `PATH`, `SHELL`, `OTEL_RESOURCE_ATTRIBUTES` and `TRACEPARENT`,
+refuse the host's configuration, naming the table, the key and the
+name. An account whose `env` gives one of the names refuses the stage
+at its start, naming the variable, the account, the stage and the
+layer, until a retry after you mend one or the other
+([what refuses](/flume/reference/configuration/#what-refuses)).
+
+Each start resolves it and keeps it. Status gives it with its layer, as
+`drive_variables = ["TOOL_DRIVE"] (from host)`, beside the place's
+drive, and never among the account's variables.
 
 ## The model
 
@@ -1445,8 +1496,10 @@ retry as above.
 ## The environment
 
 An agent's environment is your login environment with its account's
-`env` over it, and nothing else gives one: not the launch, not the
-host's agents tables, not the repository or the kind. Nor do a
+`env` over it, and with each variable of its place's drive that the
+host's agents tables name ([the place's drive](#the-places-drive)).
+Nothing else gives one: not the launch, not the host's agents tables
+beyond those names, not the repository or the kind. Nor do a
 program's own settings: flume refuses or leaves out their `env` ([keys
 another setting owns](#keys-another-setting-owns)). A launch from a
 session signed in to another account changes nothing, since the agent's
@@ -1462,6 +1515,7 @@ The agent starts with:
 - `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR` and `LANG` as they stand
   for your user, and the `PATH` your login shell sets;
 - its account's `env`, where it runs under an account;
+- each of its `drive_variables`, set to the id of its place's drive;
 - flume's own `FLUME_AGENT`, `FLUME_SECRET`, `FLUME_PLACE` and
   `FLUME_STAGE` ([the Claude Code plugin](/flume/guides/claude-code/)).
 
@@ -1634,7 +1688,8 @@ the account.
 
 At each start flume records what the agent is to run under: its
 program, its account, and a digest of each variable of its account's
-environment and of `FLUME_AGENT`, `FLUME_PLACE` and `FLUME_STAGE`.
+environment, of each of its drive variables and of `FLUME_AGENT`,
+`FLUME_PLACE` and `FLUME_STAGE`.
 Where a layer gives a mode, the record holds it as passed. The
 start's secret keys each digest, so the record holds no value and
 tests no guess. `PATH`, `SHELL` and the rest of the login environment

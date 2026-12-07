@@ -343,6 +343,15 @@ pub struct Settings {
     /// (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hibernate_after: Option<String>,
+    /// The names of the variables of the agent's environment that flume
+    /// sets, each, to the id of its place's drive, so a tool the agent
+    /// runs reads that drive's records, in the order its layer wrote
+    /// them. Only the host's agents tables give them, and an empty list
+    /// gives none over a farther layer's
+    /// (an-agents-settings-give-it-its-places-drive). None when the layer
+    /// gives none, and in settings written before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive_variables: Option<Vec<String>>,
 }
 
 /// One program's own settings as one table of a layer gives them, each
@@ -671,6 +680,10 @@ impl Settings {
                 .hibernate_after
                 .clone()
                 .or_else(|| self.hibernate_after.clone()),
+            drive_variables: over
+                .drive_variables
+                .clone()
+                .or_else(|| self.drive_variables.clone()),
         }
     }
 }

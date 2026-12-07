@@ -13,7 +13,7 @@ use super::account_pools::{
 use super::agent_effort::{effort, efforts};
 use super::agent_model::{model, models};
 use super::agent_modes::{in_mode, in_programs, the_fakes_map};
-use super::agent_settings::{for_every_stage, kept_open};
+use super::agent_settings::{drive_variables, for_every_stage, kept_open, names_gave};
 use super::base_places::{forecast_conflict, mend_fix, spring, spring_mended};
 use super::carried_conversations::{by_hand, lost_with_host, retry_talk, talk, talking};
 use super::open_sessions::{asking, code, stops_short, taken, QUESTION};
@@ -445,6 +445,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             run: a_place_of_an_attached_drive,
         },
         Scenario {
+            name: "status: From the host's kind: a fix of drv-a whose host gives its kind TOOL_DRIVE and OTHER_DRIVE gives its code agent's drive_variables from host-kind, the place's drive drv-a, and no value of either among its account's variables; a fix given none gives no drive_variables",
+            cites: &["56", "32"],
+            run: drive_variables_from_the_hosts_kind,
+        },
+        Scenario {
             name: "status: A take open, then landed: a base place's take held under test gives take 1, its submission, the base's revision it took, when it was asked and open, in its JSON too; once it lands, landed with the commit its branch stands at",
             cites: &["56", "212"],
             run: a_take_open_then_landed,
@@ -516,6 +521,87 @@ fn a_place_of_an_attached_drive(_: &()) -> Outcome {
     ensure!(
         world.drive.place(&store_id)?.is_none(),
         "local's store holds the place {store_id}"
+    );
+    Ok(())
+}
+
+/// place-status' "From the host's kind" of an agent's drive variables,
+/// in the JSON form, and a place whose layers give none
+/// (an-agents-settings-give-it-its-places-drive).
+fn drive_variables_from_the_hosts_kind(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_attached_drives(&["drv-a"]);
+    world.drives.open("drv-a");
+    let mut work_1 = account("work-1", None);
+    work_1.env = std::collections::BTreeMap::from([("ACCOUNT_HOME".into(), "/s/work-1".into())]);
+    pool(&world, "work", Strategy::FillFirst, vec![work_1]);
+    world.host.set_host_pool(Some("work"));
+    world.host.set_settings(
+        None,
+        "fix",
+        for_every_stage(drive_variables(&["TOOL_DRIVE", "OTHER_DRIVE"])),
+    );
+    let id = World::id("fix", "one");
+    launched(&world.engine.launch(&Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    world.settle(&id);
+    let status = world.status(&id)?;
+    ensure_eq!(status.drive, "drv-a", "the place's drive");
+    let agent = status.agent.clone().ok_or("status gives no agent")?;
+    ensure_eq!(
+        agent.settings.from.get("drive_variables").cloned(),
+        names_gave(Layer::HostKind, &["TOOL_DRIVE", "OTHER_DRIVE"]),
+        "the agent's drive variables with their layer"
+    );
+    ensure_eq!(
+        agent
+            .settings
+            .env
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        vec!["ACCOUNT_HOME"],
+        "the agent's variables, its account's alone"
+    );
+    ensure!(
+        !agent.settings.from.contains_key("env.TOOL_DRIVE")
+            && !agent.settings.from.contains_key("env.OTHER_DRIVE"),
+        "a drive variable among the agent's variables: {:?}",
+        agent.settings.from
+    );
+    let json = serde_json::to_value(&status).map_err(|error| error.to_string())?;
+    let settings = &json["agent"]["settings"];
+    ensure_eq!(
+        (
+            settings["drive_variables"].clone(),
+            settings["from"]["drive_variables"]["layer"].clone(),
+            json["drive"].clone(),
+        ),
+        (
+            serde_json::json!(["TOOL_DRIVE", "OTHER_DRIVE"]),
+            serde_json::json!("host-kind"),
+            serde_json::json!("drv-a"),
+        ),
+        "the drive variables, their layer and the drive the JSON form gives"
+    );
+    ensure!(
+        settings["env"].get("TOOL_DRIVE").is_none() && settings["env"].get("OTHER_DRIVE").is_none(),
+        "the JSON form gives a drive variable's value: {settings}"
+    );
+    world
+        .host
+        .set_settings(None, "fix", KindSettings::default());
+    launched(&world.engine.launch(&launch("fix", "two", Some("x"))))?;
+    let two = World::id("fix", "two");
+    world.settle(&two);
+    let json = serde_json::to_value(world.status(&two)?).map_err(|error| error.to_string())?;
+    let settings = &json["agent"]["settings"];
+    ensure!(
+        settings.get("drive_variables").is_none()
+            && settings["from"].get("drive_variables").is_none(),
+        "status gives drive variables no layer gives: {settings}"
     );
     Ok(())
 }
