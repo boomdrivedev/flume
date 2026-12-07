@@ -1,15 +1,17 @@
-//! The host's queue (70, 75): a stage starts only under the host's bound,
-//! every caller's agents counted together, and under its stream's (143),
-//! and otherwise waits for room; every settle starts what waits by its
-//! stream's priority, then its place's, then the order it came to wait,
-//! passing over a stage whose stream is full and ending no agent for one
-//! (31, 46; core.26); priority is the caller's (7); status gives the
-//! host's agents running, bound, room and queue, and each stream's (56,
-//! 130); a host with no bound of its own and no stream's bound has no
+//! The host's queue
+//! (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it):
+//! a stage starts only under the host's bound, every caller's agents
+//! counted together, and under its stream's, and otherwise waits for room;
+//! every settle starts what waits by its stream's priority, then its
+//! place's, then the order it came to wait, passing over a stage whose
+//! stream is full and ending no agent for one; priority is the caller's;
+//! status gives the host's agents running, bound, room and queue, and each
+//! stream's; a host with no bound of its own and no stream's bound has no
 //! queue, and a stream's bound holds on a host that states none of its
 //! own. Within a stream, a stage of a label below what it is owed starts
 //! first, and a stage starts only while its stream's room passes what the
-//! stream's other labels hold reserved and do not use (181).
+//! stream's other labels hold reserved and do not use
+//! (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
 
 use super::account_pools::{account, account_of, pool, spent, stream_on};
 use super::labels::{end, labelled_kinds, placed, running, shared, waiting};

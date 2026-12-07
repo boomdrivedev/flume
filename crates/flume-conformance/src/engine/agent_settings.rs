@@ -1,14 +1,14 @@
-//! An agent's settings, resolved at each start from six layers (32, 162;
-//! records 0017, 0020, 0024): the launch's, the host's for the repository
-//! and kind, the host's for the kind, the repository's for a kind it does
-//! not declare, the kind's declaration and flume's default, the host's two
-//! giving a model, a mode and instructions alone; the environment its
-//! account's alone, each value read against the login environment (29,
-//! 144); the host's configuration read at every start; the launch
-//! refused for settings flume cannot run; and how long an agent is kept
-//! open for an answer, given by the launch's and the host's layers alone,
-//! else flume's own hour (32, 198), and how long a conversation whose kind
-//! hibernates it may idle, given the same way (212).
+//! An agent's settings, resolved at each start from six layers
+//! (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order):
+//! the launch's, the host's for the repository and kind, the host's for
+//! the kind, the repository's for a kind it does not declare, the kind's
+//! declaration and flume's default, the host's two giving a model, a mode
+//! and instructions alone; the environment its account's alone, each value
+//! read against the login environment; the host's configuration read at
+//! every start; the launch refused for settings flume cannot run; and how
+//! long an agent is kept open for an answer, given by the launch's and the
+//! host's layers alone, else flume's own hour, and how long a
+//! conversation whose kind hibernates it may idle, given the same way.
 
 use super::account_pools::{account, fix_in, pool};
 use super::agent_modes::{in_mode, mode_from, passed, the_fakes_map};
@@ -124,7 +124,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     ]
 }
 
-/// Settings hibernating a conversation idle `hibernate_after` (212).
+/// Settings hibernating a conversation idle `hibernate_after`.
 pub(super) fn hibernates_after(hibernate_after: &str) -> Settings {
     Settings {
         hibernate_after: Some(hibernate_after.into()),
@@ -133,8 +133,7 @@ pub(super) fn hibernates_after(hibernate_after: &str) -> Settings {
 }
 
 /// Where the place `id`'s agent's `hibernate_after` came from, as status
-/// gives it, and the value its start keeps in its held settings (56,
-/// 212).
+/// gives it, and the value its start keeps in its held settings.
 pub(super) fn hibernate_after_of(
     world: &World,
     id: &PlaceId,

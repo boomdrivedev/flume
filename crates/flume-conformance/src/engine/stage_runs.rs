@@ -1,6 +1,7 @@
-//! A stage's run (24 to 45, 107 to 110, 118): one fresh agent, its prompt
-//! filled and delivered, and its end read from its deliverable, its
-//! agent's stop-short or a conversation's finish.
+//! A stage's run: one fresh agent, its prompt filled and delivered, and
+//! its end read from its deliverable, its agent's stop-short or a
+//! conversation's finish
+//! (a-stage-ends-only-when-its-deliverable-exists-or-its-agent-stops-short).
 
 use super::account_pools::{account, account_of, on, pool};
 use super::settling::{construct_begun, fix_begun, write_change};
@@ -741,7 +742,7 @@ fn working_past_its_limit(_: &()) -> Outcome {
     let agent = world.status(&id)?.agent.ok_or("no agent")?;
     ensure!(agent.past_limit, "the agent is not reported past its limit");
     ensure_eq!(closes(&world.terminal.log), 0, "agents ended");
-    // A working agent is never ended short, however long it works (44).
+    // A working agent is never ended short, however long it works.
     world.host.advance(30 * 60);
     world.settle(&id);
     ensure_eq!(
@@ -865,7 +866,7 @@ fn the_six_forms(_: &()) -> Outcome {
 }
 
 /// The words a fix's code agent stops short with once its fix is
-/// committed, and its caller's answer (S131).
+/// committed, and its caller's answer.
 const COMMITTED_ASKS: &str = "The fix is committed. Should the old flag stay as an alias?";
 const COMMITTED_ANSWER: &str = "Keep it as an alias for one release.";
 
@@ -912,7 +913,7 @@ fn asks(world: &World, id: &PlaceId, at: &Identity, index: usize, words: &str) -
 }
 
 /// The caller's retry of `stage` with `words`, once the agent that asked
-/// is no longer kept open, so a fresh agent takes them (49, 198).
+/// is no longer kept open, so a fresh agent takes them.
 fn retried(world: &World, id: &PlaceId, stage: &str, words: &str) -> Outcome {
     world.host.advance(flume_core::KEEP_OPEN);
     let retried = world
@@ -927,8 +928,7 @@ fn retried(world: &World, id: &PlaceId, stage: &str, words: &str) -> Outcome {
 
 /// The fix `one`, its submissions' outcomes `plans`, whose code agent
 /// commits its fix and then stops short needing an answer, its caller
-/// retrying code with the answer: the head the commit reached (25, 49,
-/// S131).
+/// retrying code with the answer: the head the commit reached.
 fn a_fix_answered_after_its_commit(
     world: &World,
     plans: Vec<Plan>,
@@ -1152,7 +1152,7 @@ fn the_start_after_a_spent_account(_: &()) -> Outcome {
     world.host.set_host_pool(Some("work"));
     world.queue.plan_submits(vec![Plan::Hold]);
     // A stage that makes a preview besides its commits, so the spent
-    // agent's commit alone does not deliver it (129).
+    // agent's commit alone does not deliver it.
     let mut code = stage(
         "code",
         Some(Deliverable::Commits),
@@ -1447,8 +1447,7 @@ fn another_starts_secret(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The roles acme declares, each with its words of what it answers (28,
-/// 193).
+/// The roles acme declares, each with its words of what it answers.
 const ROLES: [(&str, &str); 4] = [
     ("east/design", "a decision the design has not made"),
     ("east/ops", "a reading of east's live systems"),
@@ -1456,12 +1455,12 @@ const ROLES: [(&str, &str); 4] = [
     ("west/ops", "a reading of west's live systems"),
 ];
 
-/// The words that open the list of roles a stop-short may name (28).
+/// The words that open the list of roles a stop-short may name.
 const LISTED: &str = "Where your words are for one of these roles";
 
 /// The scratch host declares the streams `east` and `west`, and acme,
 /// its kind `turn` locked, declares a run of it for each of [`ROLES`]
-/// with its words (132, 193).
+/// with its words.
 pub fn east_and_west(world: &World) {
     let run = |answers: &str| RoleRun {
         answers: Some(answers.into()),
@@ -1503,11 +1502,11 @@ fn listed_in_order(text: &str, names: &[(&str, &str)]) -> Outcome {
     Ok(())
 }
 
-/// The stage-runs spec's "A place of the stream's work": a fix in `east`
-/// naming `east/planner` lists `design`, `ops` and `planner` by the role
-/// alone, then `west/ops` whole, each with its words, last in its prompt,
-/// after the way to stop short; its start records the four addresses
-/// whole (28, 41, 132, 193; core.31).
+/// A place of the stream's work: a fix in `east` naming `east/planner`
+/// lists `design`, `ops` and `planner` by the role alone, then `west/ops`
+/// whole, each with its words, last in its prompt, after the way to stop
+/// short. Its start records the four addresses whole
+/// (each-prompt-gives-its-agent-the-one-way-to-stop-short).
 fn the_roles_a_place_may_name(_: &()) -> Outcome {
     let world = World::new();
     east_and_west(&world);
@@ -1564,9 +1563,8 @@ fn the_roles_a_place_may_name(_: &()) -> Outcome {
     )
 }
 
-/// The stage-runs spec's "A role's own run": the run of `east/ops`,
-/// woken, lists `design` and `planner`, then `west/ops`, and not `ops`
-/// (28, 41, 132, 193).
+/// A role's own run: the run of `east/ops`, woken, lists `design` and
+/// `planner`, then `west/ops`, and not `ops`.
 fn a_roles_own_run_lists_the_others(_: &()) -> Outcome {
     let world = World::new();
     east_and_west(&world);
@@ -1601,10 +1599,9 @@ fn a_roles_own_run_lists_the_others(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The stage-runs spec's "No roles": a fix whose recipient is the
-/// caller's pane, where the one role a source declares gives no words of
-/// what it answers, lists no role, and its start records none (28, 41,
-/// 193).
+/// No roles: a fix whose recipient is the caller's pane, where the one
+/// role a source declares gives no words of what it answers, lists no
+/// role, and its start records none.
 fn no_roles_listed(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_role(
@@ -1624,9 +1621,9 @@ fn no_roles_listed(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The stage-runs spec's "A change's construct": its way to stop short
-/// says the agent asks by it alone and writes no card and no message to a
-/// person, with roles listed or none (28, 41, 69, 72).
+/// A change's construct: its way to stop short says the agent asks by it
+/// alone and writes no card and no message to a person, with roles listed
+/// or none (flume-tells-no-person-anything-by-itself).
 fn the_one_way_to_ask(_: &()) -> Outcome {
     for listed in [false, true] {
         let world = World::new();
@@ -1656,13 +1653,13 @@ fn the_one_way_to_ask(_: &()) -> Outcome {
 
 /// A change `plan` launched in `east` for `east/operator`, standing
 /// behind the stream, under [`east_and_west`]'s roles, and begun: the
-/// place, and its construct's identity and secret (7, 41, 193).
+/// place, and its construct's identity and secret.
 fn construct_in_east(world: &World) -> Result<(PlaceId, String, String), String> {
     construct_in_east_kept(world, None)
 }
 
 /// As [`construct_in_east`], construct's agent kept open for an answer
-/// for the launch's `keep_open` where one is given (198).
+/// for the launch's `keep_open` where one is given.
 pub fn construct_in_east_kept(
     world: &World,
     keep_open: Option<&str>,
@@ -1712,13 +1709,11 @@ fn role_runs(world: &World) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The stage-runs spec's "A question for its own stream's ops", and the
-/// end-delivery spec's "A stop-short that named a role": the
-/// construct of a place in `east`, whose recipient is `east/operator`,
-/// stops short naming `ops`; the stage ends short, its end stands
-/// pending for `east/ops` alone, status gives that address, the settle
-/// wakes `east/ops`, and no run of `east/operator` is launched (41, 43,
-/// 132, 193, S93).
+/// A question for its own stream's ops: the construct of a place in
+/// `east`, whose recipient is `east/operator`, stops short naming `ops`.
+/// The stage ends short, its end stands pending for `east/ops` alone,
+/// status gives that address, the settle wakes `east/ops`, and no run of
+/// `east/operator` is launched.
 fn a_question_for_its_own_streams_ops(_: &()) -> Outcome {
     let world = World::new();
     let (id, construct, secret) = construct_in_east(&world)?;
@@ -1764,11 +1759,10 @@ fn a_question_for_its_own_streams_ops(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The stage-runs spec's "A question for another stream's role": the
-/// construct of a place in `east` stops short naming `west/ops`, which
-/// its list gave; its end stands pending for `west/ops` alone, and the
-/// settle wakes `west/ops`, whose run runs in `west` (41, 43, 132, 143,
-/// 193).
+/// A question for another stream's role: the construct of a place in
+/// `east` stops short naming `west/ops`, which its list gave. Its end
+/// stands pending for `west/ops` alone, and the settle wakes `west/ops`,
+/// whose run runs in `west`.
 fn a_question_for_another_streams_role(_: &()) -> Outcome {
     let world = World::new();
     let (id, construct, secret) = construct_in_east(&world)?;
@@ -1797,10 +1791,10 @@ fn a_question_for_another_streams_role(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The stage-runs spec's "A name outside the list": a stop-short naming
-/// `south/ops` or `reviewer`, neither listed, is refused naming the roles
-/// and addresses it may name, and the stage goes on; one naming `ops`
-/// where its prompt listed no role is refused saying so (41, 132).
+/// A name outside the list: a stop-short naming `south/ops` or
+/// `reviewer`, neither listed, is refused naming the roles and addresses
+/// it may name, and the stage goes on. One naming `ops` where its prompt
+/// listed no role is refused saying so.
 fn a_name_outside_the_list(_: &()) -> Outcome {
     let world = World::new();
     let (id, construct, secret) = construct_in_east(&world)?;
@@ -1852,9 +1846,8 @@ fn a_name_outside_the_list(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The stage-runs spec's "No address named": the construct stops short
-/// naming none, and its end stands pending for the place's recipient,
-/// `east/operator`, as before (41, 43).
+/// No address named: the construct stops short naming none, and its end
+/// stands pending for the place's recipient, `east/operator`, as before.
 fn no_address_named(_: &()) -> Outcome {
     let world = World::new();
     let (id, construct, secret) = construct_in_east(&world)?;

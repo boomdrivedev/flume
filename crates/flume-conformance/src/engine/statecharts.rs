@@ -1,7 +1,8 @@
-//! Statechart kinds (4, 175 to 178, C.2, S76, S77): a launch of one taken
-//! or refused for what flume does not bind or run, its stage template's
-//! sessions, one tick a settle over evidence read at one head, a stage's
-//! end, the run's end and its submission, and a decision answered once.
+//! Statechart kinds: a launch of one taken or refused for what flume does
+//! not bind or run, its stage template's sessions, one tick a settle over
+//! evidence read at one head, a stage's end, the run's end and its
+//! submission, and a decision answered once
+//! (flume-runs-a-statechart-kind-on-the-familys-engine-and-decides-no-transition).
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -207,7 +208,8 @@ pub fn one(text: &str, agents: ChartAgents) -> Kind {
 }
 
 /// A launch of `one` refused, its words, and nothing made: no place, no
-/// held state, no agent opened (4; core.8).
+/// held state, no agent opened
+/// (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 fn refused_whole(world: &World, kind: Kind) -> Result<String, String> {
     world.kinds.set_kinds(REPOSITORY, vec![kind]);
     let reason = refused(&world.engine.launch(&launch("one", "a", Some("the work"))))?;
@@ -595,7 +597,7 @@ final = true
 "#;
 
 /// `persona`, its `stages.test` a stage of `every-file` over
-/// `personas/*.md`, each session committing `results/{{file}}` (175).
+/// `personas/*.md`, each session committing `results/{{file}}`.
 pub fn persona() -> Kind {
     chart_kind(
         "persona",
@@ -749,7 +751,7 @@ pub fn settles(world: &World, id: &PlaceId, n: usize) {
 }
 
 /// The session `session` of the place `<kind>--<name>` stops short with
-/// `words`, as `kind` says (41, 131).
+/// `words`, as `kind` says.
 pub fn stops_short(
     world: &World,
     (kind_name, name): (&str, &str),
@@ -863,7 +865,7 @@ fn the_templates_ends(_: &()) -> Outcome {
 }
 
 /// One region `main` whose stage `work` runs three sessions, each
-/// committing its own file, joined as `join` (175).
+/// committing its own file, joined as `join`.
 fn three_sessions(join: Join) -> Kind {
     let mut stage = chart_stage(
         listed(3),
@@ -948,7 +950,7 @@ final = true
 final = true
 "#;
 
-/// `bt`, its test stage sent back up to `bound` times (112, 175).
+/// `bt`, its test stage sent back up to `bound` times.
 pub fn build_test(text: &str, bound: u32, lands: bool) -> Kind {
     let build = chart_stage(
         listed(1),
@@ -979,7 +981,7 @@ pub fn to_test(world: &World, entry: u32) -> Result<PlaceId, String> {
     world.settle(&id);
     world.commit("bt/a", &[&format!("build-{entry}.rs")]);
     // The build stage's end, the move to test, and test's sessions started
-    // and begun: a stage boundary takes three settles (176).
+    // and begun: a stage boundary takes three settles.
     settles(world, &id, 4);
     let test = format!("main.test#{entry}/1");
     ensure_eq!(
@@ -1109,7 +1111,7 @@ fn a_rule_that_matches_no_file(_: &()) -> Outcome {
 }
 
 /// `one`, its `main.work` a stage of `n` listed sessions, each committing
-/// `out/<n>.md` (175).
+/// `out/<n>.md`.
 fn listed_sessions(n: usize) -> Kind {
     let stage = chart_stage(
         listed(n),
@@ -1357,7 +1359,7 @@ fn a_hold_on_a_stages_path(_: &()) -> Outcome {
 }
 
 /// `bt` landing, its final state `passed` taking a failed submission back
-/// to `build` where `back` (111, 112, 176).
+/// to `build` where `back`.
 fn landing(back: bool) -> Kind {
     let mut text = BUILD_TEST.replace(
         "title = \"Build and test\"\n",
@@ -1531,7 +1533,7 @@ fn a_failure_nothing_takes(_: &()) -> Outcome {
 }
 
 /// One region `main` whose stage `work`, stopped, stands at a decision
-/// answered `retry`, back to `work`, or `drop` (130, 176).
+/// answered `retry`, back to `work`, or `drop`.
 const DECIDE: &str = r#"[kinds.decide]
 title = "A stopped stage's decision"
 
@@ -1559,7 +1561,7 @@ final = true
 final = true
 "#;
 
-/// `decide`, its one stage stopped by the first work it finds (175).
+/// `decide`, its one stage stopped by the first work it finds.
 pub fn decide() -> Kind {
     let mut stage = chart_stage(listed(1), Deliverable::Commits, "Work.");
     stage.send_back_limit = Some(0);

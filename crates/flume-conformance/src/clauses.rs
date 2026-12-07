@@ -6,7 +6,7 @@
 /// the list was read at.
 pub const REVISION: &str = "3a3b287";
 
-/// Part A: what flume decides.
+/// The numbers of the statement's clauses that say what flume decides.
 pub fn part_a() -> Vec<u32> {
     (1..=77)
         .chain(107..=114)
@@ -29,7 +29,8 @@ pub fn part_a() -> Vec<u32> {
         .collect()
 }
 
-/// Part B: the contracts across the seams.
+/// The numbers of the statement's clauses that say the contracts across
+/// the seams.
 pub fn part_b() -> Vec<u32> {
     (78..=99)
         .chain(101..=106)
@@ -64,43 +65,44 @@ pub fn all() -> Vec<String> {
     all
 }
 
-/// The last scenario of section 11.
+/// The number of the statement's last scenario.
 pub const SCENARIOS: u32 = 131;
 
-/// The numbers section 11 skips at the revision, which designs the
-/// statement does not hold yet keep for their own scenarios: none at
-/// this revision.
+/// The scenario numbers the statement skips at the revision, which
+/// designs the statement does not hold yet keep for their own scenarios:
+/// none at this revision.
 pub const SKIPPED: &[u32] = &[];
 
-/// The change that builds record 0021: the standing prompt in layers and
-/// cache use in status.
+/// The change that builds the standing prompt in layers and cache use in
+/// status.
 pub const STANDING: &str = "record 0021's change, the standing prompt, once its plan is approved";
 
-/// The change that builds record 0024's plan stage, after its mode.
+/// The change that builds the plan stage, after the agent's mode.
 pub const PLAN: &str = "record 0024's plan stage's change, built after the mode";
 
-/// The change that builds record 0025's points, a stream's points bound
-/// and its pace.
+/// The change that builds a place's points, a stream's bound on its
+/// points and its pace.
 pub const POINTS: &str = "record 0025's change, points, built after the mode";
 
-/// The change that builds record 0026's common profile and the degraded
-/// parts of the agent seam.
+/// The change that builds the common profile and the degraded parts of
+/// the agent seam.
 pub const PROFILES: &str = "record 0026's change, every program the terminal starts, once accepted";
 
-/// What builds clause 183, an MCP server naming the labels whose places
-/// may have it: the answer to section 10's question on how a host's
-/// servers reach an agent.
+/// What builds an MCP server naming the labels whose places may have it:
+/// the answer to the statement's open question on how a host's servers
+/// reach an agent.
 pub const MCP_SERVERS: &str =
     "the answer to section 10's question on how a host's MCP servers reach an agent";
 
-/// The change that builds record 0065: a stage counts what any of its
-/// starts made since it last delivered.
+/// The change that builds a stage counting what any of its starts made
+/// since it last delivered.
 pub const MADE_SINCE: &str =
     "record 0065's change, a stage counting what any start made since it last delivered";
 
-/// The changes that built records 0060 and 0061, the caller one more
-/// recipient and a place's ends weir's deliveries, which landed before
-/// the list held S121 to S123: no scenario cites them as data yet.
+/// The changes that built the caller as one more recipient and a place's
+/// ends as weir's deliveries. They landed before the list held the
+/// statement's scenarios of those deliveries, so no scenario cites them as
+/// data yet.
 pub const DELIVERIES: &str =
     "records 0060 and 0061's changes, the caller one more recipient and ends as weir's deliveries, landed before the list held S121 to S123";
 
@@ -194,7 +196,7 @@ mod tests {
             assert!(part_b().contains(&clause), "{clause} is not in Part B");
         }
         assert!(!part_b().contains(&225), "225 is in Part B");
-        // The command stages' scenarios build 223, 224 and S130.
+        // The command stages' scenarios build these, so none is unbuilt.
         for built in ["223", "224", "S130"] {
             assert!(
                 unbuilt().iter().all(|(clause, _)| clause != built),

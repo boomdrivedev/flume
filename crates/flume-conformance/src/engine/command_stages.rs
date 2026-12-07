@@ -1,10 +1,11 @@
-//! Command stages (223, 224, S130): a statechart kind's state that runs
-//! the command template runs one declared command in place of an agent,
-//! filled from the launch's parameters, through the stream's terminal by
-//! flume's launcher, ended by its recorded exit and the place's branch,
-//! its failure taken on as the kind says or waited on, and run again by a
-//! retry. Each scenario runs update@1, the update ladder's kind: its move
-//! a command, and its fix a stage of one agent.
+//! Command stages: a statechart kind's state that runs the command
+//! template runs one declared command in place of an agent, filled from
+//! the launch's parameters, through the stream's terminal by flume's
+//! launcher, ended by its recorded exit and the place's branch, its
+//! failure taken on as the kind says or waited on, and run again by a
+//! retry (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
+//! Each scenario runs update@1, the update ladder's kind: its move a
+//! command, and its fix a stage of one agent.
 
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -12,7 +13,7 @@ use flume_seams::*;
 
 /// update@1's statechart: `main.move` runs the command template, on to
 /// `passed` once it passes and to `main.fix` once it fails; `main.fix` a
-/// stage of agents, on to `passed` once it passes; landing (223, 224).
+/// stage of agents, on to `passed` once it passes; landing.
 pub const UPDATE: &str = r#"[kinds.update]
 title = "An update's move"
 lands = true
@@ -36,12 +37,11 @@ final = true
 "#;
 
 /// The program update@1's move runs, as the kinds profile finds `bin/move`
-/// beside the repository's declaration (223).
+/// beside the repository's declaration.
 pub const MOVE: &str = ".config/bin/move";
 
 /// A command stage's parameters: `program` and then `arguments`, its
-/// failures taken on no more than `limit` times where it names one (223,
-/// 224).
+/// failures taken on no more than `limit` times where it names one.
 pub fn command_stage(
     program: CommandProgram,
     arguments: &[&str],
@@ -63,7 +63,7 @@ pub fn command_stage(
 
 /// update@1 of the statechart `text`, its `main.move` the command stage
 /// `moves` and its `main.fix` a stage of one agent delivering commits,
-/// prompted with the brief (223, 224).
+/// prompted with the brief.
 pub fn update_of(text: &str, moves: ChartStage) -> Kind {
     chart_kind(
         "update",
@@ -84,7 +84,7 @@ pub fn update_of(text: &str, moves: ChartStage) -> Kind {
 
 /// update@1, its move `bin/move --level {{params}}` beside the
 /// repository's declaration, its failures taken on as flume's default
-/// bound allows (223).
+/// bound allows.
 pub fn update() -> Kind {
     update_of(
         UPDATE,
@@ -358,7 +358,7 @@ fn a_stop_and_a_retry(_: &()) -> Outcome {
 }
 
 /// update@1 whose fix, once it passes, moves again: `max_send_backs = 1`
-/// on its move (224).
+/// on its move.
 const UPDATE_AGAIN: &str = r#"[kinds.update]
 title = "An update's move, again after its fix"
 lands = true
@@ -1242,8 +1242,8 @@ fn no_parameters_for_a_command_that_asks_for_them(_: &()) -> Outcome {
 }
 
 /// A launch of `kind` with parameters refused, its words, and nothing
-/// made: no place, no held state, no agent opened and no command run (4;
-/// core.8).
+/// made: no place, no held state, no agent opened and no command run
+/// (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
 fn refused_whole(world: &World, kind: Kind) -> Result<String, String> {
     world.kinds.set_kinds(REPOSITORY, vec![kind]);
     let reason = refused(&world.engine.launch(&update_launch("a", Some(PARAMS))))?;
@@ -1252,7 +1252,7 @@ fn refused_whole(world: &World, kind: Kind) -> Result<String, String> {
 }
 
 /// Nothing made of a refused launch: no place, no held state, no agent
-/// opened and no command run (4; core.8).
+/// opened and no command run.
 fn nothing_made(world: &World) -> Outcome {
     ensure_eq!(world.place.log.count("make"), 0, "places made");
     ensure_eq!(world.store.log.count("write"), 0, "held states written");

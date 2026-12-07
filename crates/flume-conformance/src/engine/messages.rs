@@ -1,12 +1,13 @@
-//! A message to a role's address (53, 132, 193, 214; record 0069), a
-//! delivery pending at the address: recorded at once in the host's
-//! deliveries under `message/<stream>/<role>/<token>`, its one
-//! reader the address, its words after a first line naming who sent it,
-//! expiring after `[host] ends_expire`; its run woken where its source
-//! gives it one and none stands; refused, recording nothing, for an
-//! address no source declares and with a bound or an answer's key; and
-//! answered at once with its key, the address and what it found (43, 53,
-//! 132, 193).
+//! A message to a role's address, a delivery pending at the address
+//! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch):
+//! recorded at once in the host's deliveries under
+//! `message/<stream>/<role>/<token>`, its one reader the address, its
+//! words after a first line naming who sent it, expiring after
+//! `[host] ends_expire`; its run woken where its source gives it one and
+//! none stands; refused, recording nothing, for an address no source
+//! declares and with a bound or an answer's key; and answered at once
+//! with its key, the address and what it found
+//! (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 
 use super::role_waking::{
     address_of, asks, configure, configure_at, fix_for, planner_id, planner_run, runs, PLANNER,
@@ -141,7 +142,8 @@ pub(crate) fn messages(world: &World) -> Result<Vec<Recorded>, String> {
         .collect())
 }
 
-/// Whether `key` is `message/<address>/` and eight hex characters (C.7).
+/// Whether `key` is `message/<address>/` and eight hex characters, the
+/// key a message is recorded under in the host's deliveries.
 pub(crate) fn keyed_for(key: &str, address: &str) -> bool {
     key.strip_prefix(&format!("message/{address}/"))
         .is_some_and(|token| token.len() == 8 && token.chars().all(|c| c.is_ascii_hexdigit()))
@@ -442,7 +444,8 @@ fn a_message_collected(_: &()) -> Outcome {
 }
 
 /// acme declares a standing agent for east/planner, so a message to it
-/// wakes no run (132).
+/// wakes no run
+/// (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
 fn planner_stands(world: &World) {
     world.host.set_stream("east", Some(Stream::default()));
     world.host.set_standing(
@@ -489,11 +492,11 @@ fn confirmed_then_let_go_of(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The deliveries delta's "Passed by a later confirm": a message at
-/// `east/planner` handed to the address and not confirmed, and the address
-/// confirming an end recorded after it; the next settle lets go of the
-/// message, its log naming `east/planner` (43;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// A message passed by a later confirm: a message at `east/planner`
+/// handed to the address and not confirmed, and the address confirming an
+/// end recorded after it. The next settle lets go of the message, its log
+/// naming `east/planner`
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn passed_by_a_later_confirm(_: &()) -> Outcome {
     let world = World::new();
     planner_stands(&world);

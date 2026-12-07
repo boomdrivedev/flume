@@ -11,8 +11,9 @@ use std::sync::Arc;
 pub const REPOSITORY: &str = "/repository";
 
 /// The recipient the calling command's environment names in every
-/// world, so a launch that names none takes it (7, 193): the session no
-/// terminal holds until a scenario adds it, its ends left pending.
+/// world, so a launch that names none takes it: the session no terminal
+/// holds until a scenario adds it, its ends left pending
+/// (a-launch-carries-its-callers-settings-holds-recipients-and-mark).
 pub const CALLER: &str = "caller";
 
 /// Every fake, the resolver over them, and an engine for one command.
@@ -43,7 +44,7 @@ pub struct World {
     pub resolver: Arc<FakeResolver>,
     pub defaults: Defaults,
     /// The telemetry every engine of the world hands its signals to,
-    /// sending nothing until a scenario sets what it sends (216).
+    /// sending nothing until a scenario sets what it sends.
     pub telemetry: Arc<FakeTelemetry>,
     pub engine: Engine,
 }
@@ -70,9 +71,11 @@ impl World {
         // The newest versions give their agents `full`, which the fake
         // agent maps to nothing until a scenario scripts it, so with them a
         // bare fix, chore or change would be refused for a mode the fake
-        // cannot honour (core.39). A world holds the five versions before
-        // them, and a scenario about the newest takes
-        // `with_every_own_version` (162; records 0064, 0077).
+        // cannot honour
+        // (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
+        // A world holds the five versions before them, and a scenario about
+        // the newest takes `with_every_own_version`
+        // (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
         kinds.set_own(
             flumes_own()
                 .into_iter()
@@ -151,7 +154,7 @@ impl World {
     /// A world as `new` makes it holding every version of flume's own
     /// kinds, change@4, change@5, chore@2 and fix@2 among them, its fake agent
     /// mapping `full`, which those give each stage's agent, to `full`
-    /// (22, 154, 162, 169; records 0064, 0077).
+    /// (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask).
     pub fn with_every_own_version() -> World {
         let world = World::new();
         world.kinds.set_own(flumes_own());
@@ -246,7 +249,7 @@ impl World {
     }
 
     /// A fake terminal of its own, which the resolver gives by `name` and
-    /// the fake agent reads its agents in (190).
+    /// the fake agent reads its agents in.
     pub fn other_terminal(&self, name: &str) -> Arc<FakeTerminal> {
         let terminal = Arc::new(FakeTerminal::new(self.host.clone()));
         self.resolver.with_terminal(name, terminal.clone());
@@ -262,7 +265,7 @@ impl World {
 
     /// Every item handed to the session named `name`, in order: each text
     /// sent to it split at its blank lines, since a batch joins its items
-    /// by one (43, 214).
+    /// by one (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
     pub fn notice_items(&self, name: &str) -> Vec<String> {
         self.terminal
             .notices(name)
@@ -282,8 +285,7 @@ impl World {
         Some(self.drive.place(trace).ok()??.ended?.outcome)
     }
 
-    /// The host's deliveries as the store holds them, in the order added
-    /// (C.7; weir 112).
+    /// The host's deliveries as the store holds them, in the order added.
     pub fn deliveries(&self) -> Vec<weir_delivery::Record> {
         match self.store.host_document(&HostKey::Deliveries) {
             Some(HostDocument::Deliveries(deliveries)) => deliveries
@@ -296,14 +298,14 @@ impl World {
     }
 
     /// The end `end` of `held` as status gives it, its delivery read from
-    /// the host's deliveries now (43).
+    /// the host's deliveries now.
     pub fn end_status(&self, held: &HeldState, end: &EndHeld) -> flume_core::EndStatus {
         flume_core::EndStatus::of(end, &held.place, &self.owing())
     }
 
     /// What the host's deliveries hold of each end's delivery now, as an
     /// engine reads them, the host's readers with storage of their own kept
-    /// apart (43; weir 111; a-reader-keeps-its-own-position).
+    /// apart (a-reader-keeps-its-own-position).
     pub fn owing(&self) -> Owing {
         flume_core::deliveries::owing(
             &self.deliveries(),
@@ -313,8 +315,7 @@ impl World {
     }
 
     /// The key of the newest delivery recorded of the end `end_key` of the
-    /// place `short`, `<kind>--<name>`, as its launch's token keys it (43;
-    /// weir 101).
+    /// place `short`, `<kind>--<name>`, as its launch's token keys it.
     pub fn delivery_key(&self, short: &str, end_key: &str) -> Option<String> {
         let prefix = format!("{short}/");
         let suffix = format!("/{end_key}");
@@ -335,7 +336,8 @@ impl World {
 
     /// `recipient` confirming the newest delivery of each end of the place
     /// `short`, `<kind>--<name>`, that `end_keys` name, by `flume confirm`,
-    /// as a recipient that acts on an end does (43; weir 102).
+    /// as a recipient that acts on an end does
+    /// (each-end-is-a-delivery-owed-to-each-recipient-until-it-confirms-it).
     pub fn confirm(&self, recipient: &str, short: &str, end_keys: &[&str]) -> Result<(), String> {
         let keys = end_keys
             .iter()
@@ -352,13 +354,13 @@ impl World {
 
     /// `recipient` confirming every end pending for it, by its inbox
     /// confirming on receipt, as a recipient that acts on what it collects
-    /// does (43; weir 103).
+    /// does.
     pub fn confirm_every(&self, recipient: &str) {
         self.engine().inbox(recipient, None, true);
     }
 
     /// Every recipient of every document on the host confirming every end
-    /// pending for it, by its inbox confirming on receipt (43; weir 103).
+    /// pending for it, by its inbox confirming on receipt.
     pub fn confirm_all(&self) {
         let mut recipients: Vec<String> = vec![];
         for read in self.store.every_versioned() {
@@ -377,8 +379,7 @@ impl World {
 
     /// A notice as it was sent to `recipient`, `flume: <kind>--<name> …
     /// [<end key>]; read: …`, with the way that recipient confirms its
-    /// end's delivery after it, by its name and the key recorded for it
-    /// (43; core.11).
+    /// end's delivery after it, by its name and the key recorded for it.
     pub fn confirming(&self, notice: &str, recipient: &str) -> String {
         let short = notice
             .strip_prefix("flume: ")
@@ -435,7 +436,7 @@ pub fn kind(name: &str, lands: bool, stages: Vec<Stage>) -> Kind {
 /// kinds profile gives it: `text` its table spelled alone, which the fake
 /// kinds reads back through weir's crate, landing where `text` says
 /// `lands = true`, and `stages` each stage-template state's parameters by
-/// its path (175).
+/// its path.
 pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Kind {
     Kind {
         name: name.into(),
@@ -460,7 +461,7 @@ pub fn chart_kind(name: &str, text: &str, stages: Vec<(&str, ChartStage)>) -> Ki
 }
 
 /// A stage template's parameters: `agents`, joined by all, delivering
-/// `deliverable`, its sessions' prompt `prompt` (175, C.2).
+/// `deliverable`, its sessions' prompt `prompt`.
 pub fn chart_stage(agents: ChartAgents, deliverable: Deliverable, prompt: &str) -> ChartStage {
     ChartStage {
         command: None,
@@ -473,14 +474,14 @@ pub fn chart_stage(agents: ChartAgents, deliverable: Deliverable, prompt: &str) 
     }
 }
 
-/// `n` agents listed, each of the layers' settings alone (175).
+/// `n` agents listed, each of the layers' settings alone.
 pub fn listed(n: usize) -> ChartAgents {
     ChartAgents::Entries(vec![Settings::default(); n])
 }
 
 /// The repository's kind `research`, landing nothing, its one stage
 /// `talk` a conversation its kind hibernates, whose prompt asks for the
-/// words a retry gives (109, 212).
+/// words a retry gives.
 pub fn research_that_hibernates() -> Kind {
     let mut talk = stage(
         "talk",
@@ -492,7 +493,7 @@ pub fn research_that_hibernates() -> Kind {
 }
 
 /// The repository's kind `patch`, landing nothing, its one stage `code`
-/// delivering commits, which its kind hibernates (212).
+/// delivering commits, which its kind hibernates.
 pub fn patch_that_hibernates() -> Kind {
     let mut code = stage(
         "code",
@@ -504,17 +505,16 @@ pub fn patch_that_hibernates() -> Kind {
 }
 
 /// The source that declares a standing role, and where its packages
-/// lie (132, 193).
+/// lie.
 pub const ACME: &str = "acme";
 pub const ACME_KINDS: &str = "/kinds/acme";
 
 /// The world's second repository, which a standing role reads beside
-/// the world's own (193).
+/// the world's own.
 pub const BLUEPRINTS: &str = "/blueprints";
 
 /// acme's source's kind `desk`, landing nothing, its one stage `talk` a
-/// conversation its kind hibernates, as a standing role's kind is (193,
-/// 212).
+/// conversation its kind hibernates, as a standing role's kind is.
 pub fn desk() -> Kind {
     let mut talk = stage(
         "talk",
@@ -527,8 +527,8 @@ pub fn desk() -> Kind {
 
 impl World {
     /// acme holds each of `kinds` at its version, each locked in the
-    /// host's lock, the host declaring acme as a source (155, 193;
-    /// core.34).
+    /// host's lock, the host declaring acme as a source
+    /// (nothing-from-outside-runs-unlocked).
     pub fn acme_holds(&self, kinds: Vec<Kind>) {
         use crate::seams::kinds::{entry, hash_of};
         self.host.set_source(ACME, ACME_KINDS);
@@ -541,7 +541,7 @@ impl World {
     }
 
     /// The world's second repository, `/blueprints`, on `main` in the fake
-    /// history, made where it was not: its `main`'s head (193).
+    /// history, made where it was not: its `main`'s head.
     pub fn blueprints(&self) -> Revision {
         self.git
             .branch_head(BLUEPRINTS, "main")
@@ -579,7 +579,7 @@ pub fn refused(answer: &flume_core::Answer) -> Result<String, String> {
 
 impl World {
     /// The identity the engine gives a start in the repository, named by
-    /// its id from the fake git's common directory (33, C.4).
+    /// its id from the fake git's common directory.
     pub fn identity(kind: &str, name: &str, stage: &str, start: u32) -> Identity {
         Identity {
             repository: flume_core::repository_id(&format!("{REPOSITORY}/.git")),
@@ -644,7 +644,7 @@ impl World {
 
     /// A commit on `branch` to the change `name`, its planning complete,
     /// written as task groups, each `(number, title, tasks)`, with the
-    /// first `ticked` of its tasks ticked (86).
+    /// first `ticked` of its tasks ticked.
     pub fn tick_groups(
         &self,
         branch: &str,
@@ -665,8 +665,7 @@ impl World {
 
     /// Holds a caller's watch over the host from now for longer than any
     /// scenario's clock runs, settling nothing, so a command that acts on
-    /// places settles none first and a scenario settles them itself (119,
-    /// 208).
+    /// places settles none first and a scenario settles them itself.
     pub fn keep_watch(&self) {
         let watched = Watched {
             began: self.host.now(),
@@ -698,8 +697,7 @@ impl World {
     }
 
     /// The research place `name`, of the kind whose talk hibernates,
-    /// launched as `given` launches it and settled once, its talk begun
-    /// (212).
+    /// launched as `given` launches it and settled once, its talk begun.
     pub fn researching(&self, given: Launch) -> Result<PlaceId, String> {
         self.kinds.set_kinds(
             REPOSITORY,
@@ -715,7 +713,7 @@ impl World {
     }
 
     /// The patch place `name`, of the kind whose code hibernates,
-    /// launched and settled once, its code begun (212).
+    /// launched and settled once, its code begun.
     pub fn patching(&self, name: &str) -> Result<PlaceId, String> {
         self.kinds.set_kinds(
             REPOSITORY,

@@ -1,7 +1,7 @@
-//! The window seam's scenarios (B.8, 188, 189): a window running a
-//! view's command under a title, the line a person runs where no window
-//! is opened, or a refusal in the window program's words, within the
-//! bound the profile states.
+//! The window seam's scenarios: a window running a view's command under a
+//! title, the line a person runs where no window is opened, or a refusal
+//! in the window program's words, within the bound the profile states
+//! (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -17,7 +17,7 @@ pub trait WindowHarness {
     fn command(&self) -> ViewCommand;
 
     /// Whether the profile opens a window at all, rather than giving the
-    /// line a person runs (188).
+    /// line a person runs.
     fn opens(&self) -> bool;
 
     /// The windows opened, in order, each with the command it runs and
@@ -26,15 +26,15 @@ pub trait WindowHarness {
 
     /// The next show answers the line a person runs, where the harness
     /// can make it so; whether it did. A profile that opens no window
-    /// gives the line at every show (188).
+    /// gives the line at every show.
     fn will_print(&self) -> bool;
 
     /// The window program refuses the next show, saying the words given;
-    /// none where the harness cannot make it refuse (188).
+    /// none where the harness cannot make it refuse.
     fn will_refuse(&self) -> Option<String>;
 
     /// The window program does not answer the next show; the bound the
-    /// profile states, or none where the harness cannot hold it (189).
+    /// profile states, or none where the harness cannot hold it.
     fn will_hang(&self) -> Option<Duration>;
 }
 

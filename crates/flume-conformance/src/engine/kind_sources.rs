@@ -1,10 +1,12 @@
-//! Kinds from a host's sources (4, 19 to 22, 154 to 160, 191, 192): a
-//! kind named by its identity and read through the kinds seam, a source
-//! the host declares searched alone where it is named, a bare name never
-//! reaching one, the versions side by side, and nothing from outside run
-//! but as a lock records its content; a source's fault refuses only the
-//! launches naming it, and a place keeps the kind its launch read; and
-//! `flume kinds lock` recording a kind's content, or removing it (74, 155).
+//! Kinds from a host's sources: a kind named by its identity and read
+//! through the kinds seam, a source the host declares searched alone
+//! where it is named, a bare name never reaching one, the versions side
+//! by side, and nothing from outside run but as a lock records its
+//! content; a source's fault refuses only the launches naming it, and a
+//! place keeps the kind its launch read; and `flume kinds lock` recording
+//! a kind's content, or removing it
+//! (a-hosts-sources-declare-where-its-packages-lie-and-holding-one-runs-nothing,
+//! nothing-from-outside-runs-unlocked).
 
 use super::world::*;
 use crate::seams::kinds::{entry, hash_of};

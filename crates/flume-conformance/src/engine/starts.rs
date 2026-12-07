@@ -1,9 +1,10 @@
-//! A start (34, 35, 37, 38, 43, 77, 90, 134 to 136; record 0016): it is
-//! starting until its agent says it started under its start's identity,
-//! no prompt is sent before that word, a start that never says it is
-//! reported never begun with what the terminal shows, and what a terminal
-//! reads of an agent is taken only as far as the agent's own record bears
-//! it out. A dialog its program shows a person before it takes its prompt
+//! A start: it is starting until its agent says it started under its
+//! start's identity, no prompt is sent before that word, a start that
+//! never says it is reported never begun with what the terminal shows,
+//! and what a terminal reads of an agent is taken only as far as the
+//! agent's own record bears it out
+//! (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+//! A dialog its program shows a person before it takes its prompt
 //! holds the start, the place waiting on a person with the dialog's
 //! words, and a start read never begun whose agent says it started, or
 //! received its prompt, after all goes on as begun.
@@ -778,11 +779,12 @@ fn s49_clues_follow_the_stage(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The stage-runs spec's "The line alone changes": a change place's code
-/// stage keeps working while the change at its head goes from 2 tasks
-/// ticked of 5 to 3, a settle at each; show is called once more, its
-/// title the same and its line's short form ending `tasks 3/5 ·
-/// working`, and not again at a settle that changes nothing (139).
+/// The line alone changes: a change place's code stage keeps working
+/// while the change at its head goes from 2 tasks ticked of 5 to 3, a
+/// settle at each. The terminal's show is called once more, its title the
+/// same and its line's short form ending `tasks 3/5 · working`, and not
+/// again at a settle that changes nothing, since a settle shows the clues
+/// only when it changes one of them.
 fn the_line_alone_changes(_: &()) -> Outcome {
     const FIVE: &[(&str, &str, usize)] = &[("1", "One", 4), ("2", "Two", 1)];
     let world = World::new();

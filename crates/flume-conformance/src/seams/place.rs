@@ -1,4 +1,6 @@
-//! The place seam's scenarios (B.1, 78 to 83).
+//! The place seam's scenarios: a worktree made, readied, read and
+//! removed, all or nothing, never touching a branch or a location that
+//! exists (the-place-seam-makes-and-removes-a-worktree-all-or-nothing).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -44,13 +46,12 @@ pub trait PlaceHarness {
     fn apply_to_base(&self, repository: &str, base: &str, commit: &Revision);
 
     /// A second repository, beside [`PlaceHarness::repository`], with its
-    /// base branch and the base's head, for a standing role's checkouts
-    /// (193).
+    /// base branch and the base's head, for a standing role's checkouts.
     fn second_repository(&self) -> (String, String, Revision);
 
     /// The checkout `checkout` holds an uncommitted change to a file its
     /// repository's base then changes by a commit of its own: the base's
-    /// new head, which a move there would overwrite the change by (193).
+    /// new head, which a move there would overwrite the change by.
     fn in_the_way(&self, checkout: &PlaceRef) -> Revision;
 
     /// Whether anything stands at `location`.

@@ -1,5 +1,6 @@
-//! Git's history, which the core reads beside the seams (section 9,
-//! design 3): what a head holds since a stage's start (24, 25).
+//! Git's history, which the core reads beside the seams: what a head
+//! holds since a stage's start
+//! (a-deliverable-counts-only-when-made-since-its-stage-started).
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -23,18 +24,17 @@ pub trait HistoryHarness {
     fn made_default(&self) -> String;
 
     /// The repository given a remote `origin` holding `branch` two commits
-    /// past the repository's own, which nothing moves: origin's head (9,
-    /// C.1).
+    /// past the repository's own, which nothing moves: origin's head.
     fn origin_ahead(&self, repository: &str, branch: &str) -> Revision;
 
     /// The repository's `origin` out of reach, so a fetch from it fails.
     fn origin_gone(&self, repository: &str);
 
     /// The repository's remote `origin` named by `url`, as written, added
-    /// or its URL set where one stands (143).
+    /// or its URL set where one stands.
     fn origin_named(&self, repository: &str, url: &str);
 
-    /// The repository's remote `origin` removed (143).
+    /// The repository's remote `origin` removed.
     fn origin_removed(&self, repository: &str);
 }
 
@@ -93,7 +93,7 @@ pub fn scenarios<H: HistoryHarness>() -> Vec<Scenario<H>> {
 
 /// The files of two revisions, the second adding one to the first's, read
 /// as every-file reads them at a settle's head; a revision the repository
-/// does not hold gives none (178, section 9).
+/// does not hold gives none (each-atom-is-bound-to-one-operation-of-one-seam).
 fn a_revisions_files<H: HistoryHarness>(harness: &H) -> Outcome {
     let (repository, branch, _) = harness.branch();
     let first = harness.commit(&repository, &branch, "personas/a.md");
@@ -125,7 +125,7 @@ fn a_revisions_files<H: HistoryHarness>(harness: &H) -> Outcome {
 
 /// The origin's URL read as `remote.origin.url` holds it, a user and a
 /// token in it kept as written, for the core to read its address from
-/// and drop; none where the repository has no origin (143, C.7).
+/// and drop; none where the repository has no origin.
 fn the_origin_url_as_written<H: HistoryHarness>(harness: &H) -> Outcome {
     let (repository, _, _) = harness.branch();
     ensure_eq!(

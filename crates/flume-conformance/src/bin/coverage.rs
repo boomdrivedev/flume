@@ -2,7 +2,8 @@
 //! it fails naming every clause, invariant or scenario of the statement
 //! no scenario cites but those no change has built yet, every scenario
 //! citing one of those, every scenario citing nothing, and every
-//! citation of no clause (106, section 12).
+//! citation of no clause. So a clause that no scenario exercises fails
+//! the check (one-conformance-suite-holds-every-profile-to-flumes-contracts).
 
 use flume_conformance::{clauses, coverage, suite};
 use std::process::ExitCode;

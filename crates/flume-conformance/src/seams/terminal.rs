@@ -1,9 +1,11 @@
-//! The terminal seam's scenarios (B.5, 94 to 98, 122, 136 to 139, 7),
-//! a recipient's session reached by its name (43, 132), a part's agents
-//! given by their names (132, C.5), a part shown to a person in each
-//! view the terminal offers (187), whether a part runs (201), whether
-//! the terminal hands a running agent words (95), and its relay of an
-//! agent's screen and a person's keys, or its refusal of one (221, 222).
+//! The terminal seam's scenarios: open, send, state, close, screen, tidy
+//! and show, and that the terminal settles nothing
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound,
+//! no-terminal-settles-a-place); a recipient's session reached by its
+//! name, a part's agents given by their names, a part shown to a person in
+//! each view the terminal offers, whether a part runs, whether the
+//! terminal hands a running agent words, and its relay of an agent's
+//! screen and a person's keys, or its refusal of one.
 
 use crate::engine::world::World;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
@@ -24,7 +26,7 @@ pub trait TerminalHarness {
     fn place(&self) -> PlaceRef;
 
     /// The place's own folder, where the terminal keeps what it keeps of
-    /// a start (128).
+    /// a start.
     fn folder(&self) -> String;
 
     /// A command that runs an agent which waits for input.
@@ -34,7 +36,7 @@ pub trait TerminalHarness {
     fn sends(&self) -> bool;
 
     /// Whether the terminal ends an agent at all, rather than leaving its
-    /// end to a person (97, C.5).
+    /// end to a person.
     fn closes(&self) -> bool;
 
     /// The agent under `identity` will not end when closed.
@@ -44,7 +46,7 @@ pub trait TerminalHarness {
     /// names it, or none where it names none.
     fn session(&self) -> Option<String>;
 
-    /// Whether the terminal shows anything of an agent at all (136).
+    /// Whether the terminal shows anything of an agent at all.
     fn shows(&self) -> bool;
 
     /// `text` left typed in the agent's input and never submitted.
@@ -55,11 +57,11 @@ pub trait TerminalHarness {
 
     /// A command whose program stops at a question it asks before it
     /// starts, which flume does not answer; none where the terminal
-    /// cannot read a start held (35, 94).
+    /// cannot read a start held.
     fn held(&self) -> Option<AgentCommand>;
 
     /// A command whose program never comes up; none where the terminal
-    /// cannot read that it did not (35, 94).
+    /// cannot read that it did not.
     fn never_up(&self) -> Option<AgentCommand>;
 
     /// The seam [`TerminalHarness::never_up`]'s command is opened on: the
@@ -71,7 +73,7 @@ pub trait TerminalHarness {
     }
 
     /// Whether the terminal makes anything to hold a place's agents,
-    /// which its tidy closes (137, 138).
+    /// which its tidy closes.
     fn makes(&self) -> bool;
 
     /// A person opens a pane of their own in what the terminal made for
@@ -81,12 +83,12 @@ pub trait TerminalHarness {
     /// A person moves the agent's pane elsewhere in the terminal.
     fn move_pane(&self, identity: &Identity);
 
-    /// Whether the terminal shows clues at all (139).
+    /// Whether the terminal shows clues at all.
     fn shows_clues(&self) -> bool;
 
     /// A recipient's session the harness started, which is no agent of
     /// flume's, by the name the terminal gives it, waiting for input; none
-    /// where the terminal reaches no session (43, 95).
+    /// where the terminal reaches no session.
     fn recipient(&self) -> Option<String>;
 
     /// Each input the recipient's session named `session` took as
@@ -97,7 +99,7 @@ pub trait TerminalHarness {
 
     /// A recipient's session the harness started, which is no agent of
     /// flume's, by the name the terminal gives it, reading working; none
-    /// where the terminal can make none, by default (54, 214).
+    /// where the terminal can make none, by default.
     fn working_recipient(&self) -> Option<String> {
         None
     }
@@ -106,22 +108,22 @@ pub trait TerminalHarness {
     fn no_session(&self) -> String;
 
     /// The views the terminal offers a person, each answered by attach;
-    /// every other is refused (187).
+    /// every other is refused.
     fn views(&self) -> Vec<View>;
 
     /// The parts attach is asked to show, a session by its name, started
     /// first where it does not run, or the terminal's own where none,
-    /// each one the terminal can show in the views it offers (187).
+    /// each one the terminal can show in the views it offers.
     fn parts(&self) -> Vec<Option<String>>;
 
     /// attach refuses `view` from now, where the harness can make it;
-    /// whether it did (187).
+    /// whether it did.
     fn refuse_attach(&self, view: View) -> bool;
 
     /// What the harness has the terminal's own configuration lack for
     /// flume's plugin, each in the profile's words, and so what setup is
     /// to give; none for a terminal with no plugin of flume's, as the
-    /// printed command, by default (122).
+    /// printed command, by default.
     fn setup(&self) -> Vec<String> {
         vec![]
     }
@@ -129,14 +131,14 @@ pub trait TerminalHarness {
     /// Each part runs is asked of, a session by its name or the
     /// terminal's own where none, with what runs is to answer of it, the
     /// harness scripting or starting each first; none where the profile's
-    /// own tests hold its runs (201).
+    /// own tests hold its runs.
     fn runs_parts(&self) -> Vec<(Option<String>, SessionRuns)> {
         vec![]
     }
 
     /// Every call the terminal logged, in order, where it logs them as
     /// the fakes do, each runs as `runs <part> <part>…`, its own part
-    /// `own`; none where it logs nothing (201).
+    /// `own`; none where it logs nothing.
     fn logged(&self) -> Option<Vec<String>> {
         None
     }
@@ -144,20 +146,19 @@ pub trait TerminalHarness {
     /// An agent the harness started under `name` in the part `session`,
     /// which is no agent of flume's, waiting for input; whether it
     /// started one, none by default, for a terminal that holds no agent
-    /// a name finds (132, C.5).
+    /// a name finds.
     fn named_agent(&self, _session: &str, _name: &str) -> bool {
         false
     }
 
     /// Whether the terminal relays an agent's screen and a person's
-    /// keys; none by default, for a terminal that offers no relay (221,
-    /// 222).
+    /// keys; none by default, for a terminal that offers no relay.
     fn relays(&self) -> bool {
         false
     }
 
     /// A command stage's run's command, a short script that runs until it
-    /// is ended: `/bin/sh` waiting half a minute by default (223).
+    /// is ended: `/bin/sh` waiting half a minute by default.
     fn run_command(&self) -> AgentCommand {
         AgentCommand {
             program: "/bin/sh".into(),
@@ -353,11 +354,11 @@ fn ran<H: TerminalHarness>(harness: &H, start: u32) -> Result<Identity, String> 
     }
 }
 
-/// The seam-contracts scenario "A run read and closed": a run under an
-/// identity, then a second under it while the first is live, refused;
-/// its state, stopped only once its program no longer runs; its close,
-/// and a close the terminal refuses, which reports no end (223, 96, 97,
-/// 98).
+/// A command stage's run read and closed: a run under an identity, then
+/// a second under it while the first is live, refused; its state, stopped
+/// only once its program no longer runs; its close, and a close the
+/// terminal refuses, which reports no end
+/// (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 fn a_run_read_and_closed<H: TerminalHarness>(harness: &H) -> Outcome {
     let who = ran(harness, 1)?;
     ensure!(
@@ -408,15 +409,14 @@ fn a_run_read_and_closed<H: TerminalHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// How long a relay's typing may take to show on its screen (222).
+/// How long a relay's typing may take to show on its screen.
 const RELAY_SHOWS_WITHIN: Duration = Duration::from_secs(10);
 
-/// The seam-contracts scenario "The relay among the terminal's
-/// scenarios": a relay of an open agent gives a screen; text typed onto
-/// what the agent holds typed clears nothing and shows on a screen read
-/// within ten seconds, and `enter` submits both together; dropping the
-/// handle ends nothing; and a read once the agent is closed answers that
-/// the terminal holds it no more (107, 136, 221, 222).
+/// A relay of an open agent gives a screen; text typed onto what the
+/// agent holds typed clears nothing and shows on a screen read within ten
+/// seconds, and `enter` submits both together; dropping the handle ends
+/// nothing; and a read once the agent is closed answers that the terminal
+/// holds it no more (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 fn relay_reads_and_types<H: TerminalHarness>(harness: &H) -> Outcome {
     if !harness.relays() {
         return Ok(());
@@ -486,9 +486,8 @@ fn relay_reads_and_types<H: TerminalHarness>(harness: &H) -> Outcome {
     }
 }
 
-/// The seam-contracts scenario "The relay refused among the terminal's
-/// scenarios": a terminal that offers no relay refuses the relay of an
-/// open agent, with words (4, 222).
+/// A terminal that offers no relay refuses the relay of an open agent,
+/// with words.
 fn relay_refused<H: TerminalHarness>(harness: &H) -> Outcome {
     if harness.relays() {
         return Ok(());
@@ -503,10 +502,10 @@ fn relay_refused<H: TerminalHarness>(harness: &H) -> Outcome {
     }
 }
 
-/// The seam-contracts spec's scenarios of whether a terminal hands a
-/// running agent words: it says so as the harness has it, the same each
-/// time asked, and one that does not refuses a send to an agent it
-/// opened, the agent taking nothing (53, 95, C.5).
+/// Whether a terminal hands a running agent words: it says so as the
+/// harness has it, the same each time asked, and one that does not
+/// refuses a send to an agent it opened, the agent taking nothing
+/// (a-message-reaches-a-waiting-agent-or-nothing-at-all).
 fn sends_says_whether_it_hands_words<H: TerminalHarness>(harness: &H) -> Outcome {
     let sends = harness.seam().sends();
     ensure_eq!(sends, harness.sends(), "whether it sends");
@@ -527,12 +526,11 @@ fn sends_says_whether_it_hands_words<H: TerminalHarness>(harness: &H) -> Outcome
     Ok(())
 }
 
-/// The seam-contracts spec's runs over the fake: each part answered as
-/// the harness has it, in words where it holds no part or could not
-/// read it; the parts asked together in one call answered each as alone,
-/// in the order asked; nothing logged but each asking, one for each call,
-/// so nothing opened; and each asked again answered the same, so nothing
-/// started (201).
+/// Whether each part runs: each part answered as the harness has it, in
+/// words where it holds no part or could not read it; the parts asked
+/// together in one call answered each as alone, in the order asked;
+/// nothing logged but each asking, one for each call, so nothing opened;
+/// and each asked again answered the same, so runs starts nothing.
 fn runs_reads_each_part<H: TerminalHarness>(harness: &H) -> Outcome {
     let parts = harness.runs_parts();
     if parts.is_empty() {
@@ -576,14 +574,14 @@ fn runs_reads_each_part<H: TerminalHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// The seam-contracts spec's "An agent by its name": an agent the harness
-/// started under `w-planner` in the part `w` is given there by that name,
-/// once, with a state that is not stopped and a session name whose state
-/// is read and to which a send goes, or is refused by a terminal that
-/// cannot send; no agent is given by a name none carries; and the part
-/// `idle`, which does not run, holds none and runs no more after it was
-/// asked. A terminal that holds no agent a name finds answers each part
-/// not read, in words (95, 96, 98, 132, C.5; core.13).
+/// An agent by its name: an agent the harness started under `w-planner`
+/// in the part `w` is given there by that name, once, with a state that
+/// is not stopped and a session name whose state is read and to which a
+/// send goes, or is refused by a terminal that cannot send; no agent is
+/// given by a name none carries; and the part `idle`, which does not run,
+/// holds none and runs no more after it was asked, since reading starts
+/// and settles nothing. A terminal that holds no agent a name finds
+/// answers each part not read, in words.
 fn an_agent_by_its_name<H: TerminalHarness>(harness: &H) -> Outcome {
     let (part, name, idle, nobody) = ("w", "w-planner", "idle", "w-nobody");
     if !harness.named_agent(part, name) {
@@ -1224,11 +1222,11 @@ fn readings(terminal: Arc<dyn Terminal>) -> (Vec<bool>, usize) {
     (read, calls.load(Ordering::SeqCst))
 }
 
-/// The seam-contracts spec's "The same reading under every terminal":
-/// the engine asked whether it runs attended under the fake terminal,
-/// then under this one, with the same host's watch held, answers the
-/// same, read from the host's watch alone, and no terminal operation is
-/// called to answer it (119, 122, 208).
+/// The same reading under every terminal: the engine asked whether it
+/// runs attended under the fake terminal, then under this one, with the
+/// same host's watch held, answers the same, read from the host's watch
+/// alone, and no terminal operation is called to answer it
+/// (no-terminal-settles-a-place).
 fn the_same_reading_under_every_terminal<H: TerminalHarness>(harness: &H) -> Outcome {
     let world = World::new();
     let (fake, fake_calls) = readings(world.terminal.clone());

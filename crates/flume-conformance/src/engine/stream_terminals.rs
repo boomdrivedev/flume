@@ -1,15 +1,16 @@
-//! A stream's terminal and the window it is viewed in, given by name
-//! (105, 190; core.49): the resolver gives a terminal profile and a
-//! window profile by name, none for a name it carries none for, and
-//! lists the names it carries, the one the host's multiplexer names
-//! being the very terminal the core is built with. A stage's agent opens
-//! in the terminal its stream's multiplexer names as the host's
-//! configuration stands at its start, else the host's, and records it;
-//! every later call on the agent goes to the terminal it recorded, the
-//! host's for a start written before that records none; and a stream
-//! whose multiplexer names a terminal profile the resolver does not
-//! carry refuses its launches and its starts, naming it, and nothing
-//! else (4, 32, 107, 190).
+//! A stream's terminal and the window it is viewed in, given by name: the
+//! resolver gives a terminal profile and a window profile by name, none
+//! for a name it carries none for, and lists the names it carries, the
+//! one the host's multiplexer names being the very terminal the core is
+//! built with. A stage's agent opens in the terminal its stream's
+//! multiplexer names as the host's configuration stands at its start,
+//! else the host's, and records it; every later call on the agent goes to
+//! the terminal it recorded, the host's for a start written before that
+//! records none
+//! (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
+//! A stream whose multiplexer names a terminal profile the resolver does
+//! not carry refuses its launches and its starts, naming it, and nothing
+//! else.
 
 use super::settling::{construct_begun, write_change};
 use super::world::*;
@@ -524,10 +525,10 @@ fn a_caller_under_a_streams_terminal(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The stream-terminals spec's "Two terminals and no watch": no caller
-/// keeps watch, the host's terminal is `fake` and `trial`'s `other`; a
-/// caller's act settles the places where something is pending first under
-/// either, and a wait drives its settles (119, 122, 190, 208, 225).
+/// Two terminals and no watch: no caller keeps watch, the host's terminal
+/// is `fake` and `trial`'s `other`. A caller's act settles the places
+/// where something is pending first under either, and a wait drives its
+/// settles (a-settle-reads-only-the-places-where-something-is-pending).
 fn two_terminals_and_no_watch(_: &()) -> Outcome {
     let world = World::new();
     let other = work_and_trial(&world);
@@ -784,11 +785,10 @@ fn a_stage_retried_in_another_terminal(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The stream-terminals spec's "One stream under another terminal": no
-/// terminal decides whether flume runs attended, so under a caller's
-/// watch a drop on `work` settles nothing first, and `trial`'s place,
-/// under `other`, moves at the caller's next settle (119, 122, 190, 208,
-/// S91).
+/// One stream under another terminal: no terminal decides whether flume
+/// runs attended, so under a caller's watch a drop on `work` settles
+/// nothing first, and `trial`'s place, under `other`, moves at the
+/// caller's next settle (no-terminal-settles-a-place).
 fn one_stream_under_another_terminal(_: &()) -> Outcome {
     let world = World::new();
     let other = work_and_trial(&world);

@@ -1,8 +1,11 @@
-//! A stage whose kind hibernates it (212, 213; record 0069): hibernated
-//! once its conversation idles past its hibernate time, at its caller's
-//! word or at the end of its keep-open wait, its agent ended and its
-//! session kept, its room and its account freed; and resumed in its own
-//! session by its caller's resume, a message or the answer it waits on.
+//! A stage whose kind hibernates it. It hibernates once its conversation
+//! idles past its hibernate time, at its caller's word or at the end of
+//! its keep-open wait. Its agent is ended and its session kept, and its
+//! room and its account go free
+//! (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
+//! It is resumed in its own session by its caller's resume, a message or
+//! the answer it waits on
+//! (a-resume-goes-on-with-the-hibernating-stages-own-session).
 
 use super::account_pools::{account, fill_first_at_homes, home, pool, stops_at_limit};
 use super::carried_conversations::{by_hand, resumed as resumes_session};
@@ -238,7 +241,7 @@ pub(super) fn taken(answer: &Answer) -> Outcome {
 }
 
 /// talk reads hibernating since `since` for `why`, its start not live and
-/// its end none, its starts still `starts` (48, 212).
+/// its end none, its starts still `starts`.
 pub(super) fn hibernating(
     world: &World,
     id: &PlaceId,
@@ -439,10 +442,10 @@ fn asking_own_work_a_tell_refuse_a_callers_hibernate(_: &()) -> Outcome {
     taken(&world.engine().hibernate(&id, false))
 }
 
-/// flume's own hibernate time, an hour (212).
+/// flume's own hibernate time, an hour.
 const HOUR: Seconds = flume_core::HIBERNATE_AFTER;
 
-/// The host's agents running, as status gives them (56, 70).
+/// The host's agents running, as status gives them.
 fn running(world: &World) -> Result<u32, String> {
     match world.engine().status(None) {
         Answer::Status { host, .. } => Ok(host.running),
@@ -655,7 +658,7 @@ fn two_settles_at_once(_: &()) -> Outcome {
 }
 
 /// The patch place `name` whose code stopped short needing an answer at
-/// the time given, settled, its agent kept open (42, 198).
+/// the time given, settled, its agent kept open.
 pub(super) fn patch_asking(world: &World, name: &str) -> Result<(PlaceId, Seconds), String> {
     let id = world.patching(name)?;
     let at = stops_short(
@@ -675,8 +678,7 @@ pub(super) fn patch_asking(world: &World, name: &str) -> Result<(PlaceId, Second
     Ok((id, at))
 }
 
-/// The place waits on its caller's answer to `stage`, since `since` (42,
-/// 130).
+/// The place waits on its caller's answer to `stage`, since `since`.
 pub(super) fn waits_on_its_answer(
     world: &World,
     id: &PlaceId,
@@ -781,7 +783,7 @@ fn let_go_otherwise_first(_: &()) -> Outcome {
     Ok(())
 }
 
-/// flume's words at a bare resume (213).
+/// flume's words at a bare resume.
 pub(super) const WOKEN: &str = "Your session hibernated and resumes here, with its conversation as it stood. Anything you had running in it then has stopped: read the place again before you carry on.";
 
 /// The research place `name`'s talk start `start`, its `resume`th resume.
@@ -794,8 +796,7 @@ pub(super) fn talk_resumed(name: &str, start: u32, resume: u32) -> Identity {
 
 /// The research place `name` begun, its talk's first start's word naming
 /// the session `s-1`, which the login environment's configuration home
-/// reaches, hibernated at its caller's word; the time it hibernated (179,
-/// 212).
+/// reaches, hibernated at its caller's word; the time it hibernated.
 pub(super) fn hibernated_talk(world: &World, name: &str) -> Result<(PlaceId, Seconds), String> {
     world.agent.set_session(&talk_of(name, 1), "s-1");
     world.agent.carry_to(
@@ -812,7 +813,7 @@ pub(super) fn hibernated_talk(world: &World, name: &str) -> Result<(PlaceId, Sec
 }
 
 /// The prompt a resume is sent: `words`, then the way to stop short as
-/// the fake agent gives it for `identity` (28, 213).
+/// the fake agent gives it for `identity`.
 pub(super) fn resume_prompt(world: &World, identity: &Identity, words: &str) -> String {
     format!(
         "{words}\n\n{}",
@@ -822,7 +823,7 @@ pub(super) fn resume_prompt(world: &World, identity: &Identity, words: &str) -> 
 
 /// talk's current start is `identity`, resumed by `by` with `words`, its
 /// stage's starts still `starts`, carrying the session `s-1` of its start
-/// `from` (213).
+/// `from`.
 pub(super) fn resumed_as(
     world: &World,
     id: &PlaceId,
@@ -1032,13 +1033,13 @@ fn a_process_runs_the_conversation(_: &()) -> Outcome {
 }
 
 /// flume's words for a fresh start after a resume that could not carry
-/// its conversation (213, S127).
+/// its conversation.
 pub(super) const HIBERNATED_WORDS: &str = "The stage's earlier agent hibernated, and its conversation could not be carried, so this agent starts the stage afresh. What it committed is on the place's branch and what it left is in the place: read them and carry the stage on from there.";
 
 /// talk's current start is its fresh start `n` after its start 1
 /// hibernated, its prompt talk's with flume's words then `words` where the
 /// resume gave any, resuming nothing, its conversation not carried for
-/// `why` (213).
+/// `why`.
 pub(super) fn afresh_after_hibernated(
     world: &World,
     id: &PlaceId,
@@ -1181,7 +1182,7 @@ fn a_message_next_morning(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The key of the patch place's code's first stop-short (42, 43).
+/// The key of the patch place's code's first stop-short.
 fn code_key() -> EndKey {
     EndKey::Stage {
         stage: "code".into(),
@@ -1194,7 +1195,7 @@ fn code_key() -> EndKey {
 /// The patch place `name`, its code's first start's word naming the
 /// session `s-1`, which the login environment's configuration home
 /// reaches, stopped short needing an answer and hibernated at the end of
-/// its keep-open time; the time it stopped short (198, 212).
+/// its keep-open time; the time it stopped short.
 pub(super) fn patch_hibernated(world: &World, name: &str) -> Result<(PlaceId, Seconds), String> {
     world.agent.set_session(&patch_code(name, 1), "s-1");
     world.agent.carry_to(
@@ -1216,7 +1217,7 @@ pub(super) fn patch_hibernated(world: &World, name: &str) -> Result<(PlaceId, Se
 
 /// code's current start is its first start's resume `1.<resume>`, given
 /// the question then `answer` as its words, the stage's starts still 1,
-/// resuming `s-1` (42, 213).
+/// resuming `s-1`.
 pub(super) fn code_resumed(world: &World, id: &PlaceId, resume: u32, answer: &str) -> Outcome {
     let resumed = Identity {
         resume,
@@ -1304,7 +1305,7 @@ fn the_answer_three_hours_later(_: &()) -> Outcome {
 
 /// The patch place `name` begun, its code's first start's word naming the
 /// session `s-1`, which the login environment's configuration home
-/// reaches (179).
+/// reaches.
 fn patch_carrying(world: &World, name: &str) -> Result<PlaceId, String> {
     world.agent.set_session(&patch_code(name, 1), "s-1");
     world.agent.carry_to(
@@ -1463,7 +1464,7 @@ fn spent_after_a_resume(_: &()) -> Outcome {
 
 /// A place whose talk hibernates waits on its caller's resume, a message
 /// or its answer alone, so nothing is pending on it: a watch's settle
-/// reads none of it (212, 225; core.62).
+/// reads none of it (a-settle-reads-only-the-places-where-something-is-pending).
 fn nothing_pending_while_asleep(_: &()) -> Outcome {
     let world = World::new();
     let (id, at) = hibernated_talk(&world, "one")?;
@@ -1507,7 +1508,7 @@ fn a_hibernating_research_place_done(_: &()) -> Outcome {
 }
 
 /// east/ops' talk hibernated, a fix for `recipients` holding the host's
-/// one room, so a resume waits for room: the fix (70, 213).
+/// one room, so a resume waits for room: the fix.
 fn the_room_held(world: &World, recipients: &[&str]) -> Result<PlaceId, String> {
     let busy = super::role_waking::fix_for(world, "busy", recipients)?;
     world.host.set_bound(Some(1));

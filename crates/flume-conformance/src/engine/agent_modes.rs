@@ -1,13 +1,15 @@
-//! An agent's mode (162, 169; record 0024): one of flume's four, plan,
-//! ask, edits and full, or a table of programs each giving its program's
-//! own value; given by any of the six layers and taken whole from the
-//! first, a stage's own before every stage's; mapped by the agent's
-//! profile to its program's setting that means it, or the launch or the
-//! stage refused naming the mode, the program, the stage and the layer;
-//! `plan` only on a conversation; none passed where no layer gives one;
-//! flume's own newest kinds giving `full` from the kind, after every
-//! other layer (22, 154; record 0064); and nothing answered for an agent
-//! in any mode (4, 8, 21, 27, 32, 34, 90, 109).
+//! An agent's mode
+//! (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly):
+//! one of flume's four, plan, ask, edits and full, or a table of programs
+//! each giving its program's own value; given by any of the six layers
+//! and taken whole from the first, a stage's own before every stage's;
+//! mapped by the agent's profile to its program's setting that means it,
+//! or the launch or the stage refused naming the mode, the program, the
+//! stage and the layer; `plan` only on a conversation; none passed where
+//! no layer gives one; flume's own newest kinds giving `full` from the
+//! kind, after every other layer
+//! (flumes-own-kinds-give-their-agents-full-and-one-way-to-ask); and
+//! nothing answered for an agent in any mode.
 
 use super::agent_settings::{for_every_stage, for_stage, opened, to_code, to_verify};
 use super::world::*;
@@ -109,7 +111,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
 
 /// The fake agent's map of flume's four, `plan`, `ask`, `edits` and
 /// `full` to `look`, `ask-each`, `edit-files` and `all`, and `careful` a
-/// value of its own (169).
+/// value of its own.
 pub(super) fn the_fakes_map(world: &World) {
     for (mode, value) in [
         (Mode::Plan, "look"),

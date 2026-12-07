@@ -1,17 +1,17 @@
-//! A place's label (180; core.46): the one the host's configuration
-//! gives its repository's kind, else its kind, else its kind's own, else
-//! none, read at each start and held on it, so an agent counts toward the
-//! label it started under until it ends (32). Status gives each place's
-//! label as it would resolve now, with where it came from (56). Within a
-//! stream that states a bound, a stage of a label running fewer agents
-//! than it is owed starts first, whatever the priorities, and a stage
-//! starts only while its stream's room passes what the stream's other
-//! labels hold reserved and do not use; no agent is ended for what a label
-//! is owed (31, 70, 181). A stream whose labels are owed more than its
-//! bound, whose label holds more reserved than it is owed, or whose
-//! label's table holds any key but `owed` and `reserved`, `reserve` and
-//! `keep_free` among them, starts no stage, each refused naming why (4,
-//! 181, 182).
+//! A place's label: the one the host's configuration gives its
+//! repository's kind, else its kind, else its kind's own, else none, read
+//! at each start and held on it, so an agent counts toward the label it
+//! started under until it ends. Status gives each place's label as it
+//! would resolve now, with where it came from. Within a stream that
+//! states a bound, a stage of a label running fewer agents than it is owed
+//! starts first, whatever the priorities, and a stage starts only while
+//! its stream's room passes what the stream's other labels hold reserved
+//! and do not use; no agent is ended for what a label is owed. A stream
+//! whose labels are owed more than its bound, whose label holds more
+//! reserved than it is owed, or whose label's table holds any key but
+//! `owed` and `reserved`, `reserve` and `keep_free` among them, starts no
+//! stage, each refused naming why
+//! (a-label-is-a-share-of-its-streams-agents-and-nothing-more).
 
 use super::settling::{construct_begun, write_change};
 use super::world::*;

@@ -1,12 +1,13 @@
-//! What a recipient takes at its next wait (43, 54, 75, 95, 121, 132,
-//! 214, 215; record 0069): a recipient's session is typed nothing while
-//! it works; at its wait it takes every delivery owed to it and handed
-//! to it by nothing, ends and messages alike, in the order recorded, as
-//! one prompt, each item with how to confirm it; each is claimed beside the
-//! host's deliveries before the send and recorded handed on its answer,
-//! so two settles hand it once; a send refused leaves nothing claimed or
-//! recorded; and a claim left sending holds its item out of later batches
-//! while the inbox still gives it.
+//! What a recipient takes at its next wait
+//! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch):
+//! a recipient's session is typed nothing while it works; at its wait it
+//! takes every delivery owed to it and handed to it by nothing, ends and
+//! messages alike, in the order recorded, as one prompt, each item with
+//! how to confirm it; each is claimed beside the host's deliveries before
+//! the send and recorded handed on its answer, so two settles hand it
+//! once; a send refused leaves nothing claimed or recorded; and a claim
+//! left sending holds its item out of later batches while the inbox still
+//! gives it.
 
 use super::messages::from;
 use super::open_sessions::stops_short;
@@ -162,7 +163,7 @@ fn delivered_for(world: &World, name: &str, recipient: &str) -> Result<(PlaceId,
 }
 
 /// acme declares the standing agent `agent` for `address`, in the
-/// session `madswan` of the stream `madswan` the host declares (132).
+/// session `madswan` of the stream `madswan` the host declares.
 fn stands(world: &World, address: &str, agent: &str) {
     world.host.set_stream("madswan", Some(Stream::default()));
     world.host.set_standing(
@@ -509,7 +510,7 @@ fn prompt_of(world: &World, id: &PlaceId, start: u32) -> String {
 }
 
 /// A message to `address` recorded beside the host's deliveries, as a
-/// message's act records it, waking nothing; its key (214, C.7).
+/// message's act records it, waking nothing; its key.
 fn recorded_message(world: &World, address: &str, words: &str) -> Result<String, String> {
     let key = format!("message/{address}/0a1b2c3d");
     let at = deliveries::time(world.host.now());
@@ -722,7 +723,7 @@ fn waiting_on(world: &World, id: &PlaceId) -> Vec<MessageHeld> {
 
 /// A take at each of the host's sleeps from now, as a deliver part asks
 /// at each turn's end and idle tick, each words it took kept in `took`
-/// and, where `submits`, submitted by the agent's program (215).
+/// and, where `submits`, submitted by the agent's program.
 pub(super) fn take_at_each_sleep(
     host: Arc<FakeHost>,
     engine: Arc<Engine>,

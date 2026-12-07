@@ -1,6 +1,8 @@
-//! The merge queue seam's scenarios (B.6, 99, 101, 117, 125, 126, 133),
-//! where the base lives (9), a base place's branch opened, closed and
-//! submitted by name (203, 205, 206), and its base taken into it (212).
+//! The merge queue seam's scenarios: submit, read, step and inbox
+//! (the-merge-queue-seam-submits-and-reads-and-holds-no-wait), where the
+//! base lives (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin),
+//! a base place's branch opened, closed and submitted by name, and its base
+//! taken into it.
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -44,7 +46,7 @@ pub trait MergeQueueHarness {
     fn fetch_fails(&self, repository: &str, base: &str);
 
     /// A branch of the repository the merge queue lands nothing on, as
-    /// one its policy names no table for: its name (126, C.6).
+    /// one its policy names no table for: its name.
     fn base_unlanded(&self, repository: &str) -> String;
 
     /// The merge queue cannot be read.
@@ -66,17 +68,17 @@ pub trait MergeQueueHarness {
 
     /// `base` moved with a change of its own to `file`, which `branch`
     /// also changed, so the branch's head would conflict with it were it
-    /// submitted: the base's new revision (210).
+    /// submitted: the base's new revision.
     fn move_base_against(&self, repository: &str, base: &str, branch: &str, file: &str)
         -> Revision;
 
     /// `base` moved with a change of its own to `file`, which no branch
-    /// opened from it changed: the base's new revision (212).
+    /// opened from it changed: the base's new revision.
     fn move_base(&self, repository: &str, base: &str, file: &str) -> Revision;
 
     /// Whatever the merge queue needs until the newest take of `base` into
     /// `branch` is decided, a take held open let go among it; nothing
-    /// where it is decided already (212).
+    /// where it is decided already.
     fn until_taken(&self, repository: &str, branch: &str, base: &str);
 }
 
@@ -149,7 +151,7 @@ fn decided<H: MergeQueueHarness>(harness: &H, place: &PlaceRef) -> Outcome {
 
 /// The one outcome the inbox gives, of `submission`: given again by
 /// every inbox while it is unconfirmed where it has a key, and once
-/// confirmed by it, or given with none, nothing (133).
+/// confirmed by it, or given with none, nothing.
 fn the_one_outcome<H: MergeQueueHarness>(
     harness: &H,
     place: &PlaceRef,
@@ -557,7 +559,7 @@ fn unreadable_says_so<H: MergeQueueHarness>(harness: &H) -> Outcome {
     );
     // A queue that moves only while driven says it could not read; one
     // that moves on its own runs nothing at step, and so has nothing it
-    // could fail to read (125).
+    // could fail to read.
     ensure!(
         !matches!(
             harness.seam().step(&place.repository, &place.base),
@@ -581,8 +583,8 @@ fn unreadable_says_so<H: MergeQueueHarness>(harness: &H) -> Outcome {
 // ---- a base place's branch: run over each profile that opens, closes and submits by name ----
 
 /// The scenarios of a base place's branch: opened at its base's revision
-/// and closed, an open refused, and a submission of it by name (203, 205,
-/// 206).
+/// and closed, an open refused, and a submission of it by name
+/// (a-base-places-branch-is-the-merge-queues-to-make-and-close).
 pub fn base_place_scenarios<H: MergeQueueHarness>() -> Vec<Scenario<H>> {
     vec![
         Scenario {
@@ -728,11 +730,11 @@ fn a_submit_by_name<H: MergeQueueHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// The seam-contracts spec's "Clear, then in conflict": a forecast of a
-/// branch that merges onto its base answers clear with its head and the
-/// base's revision, and once the base moves with a change to the file
-/// the branch changed, in conflict on that file at the base's new
-/// revision, meeting the base itself; neither creates an entry (210).
+/// Clear, then in conflict: a forecast of a branch that merges onto its
+/// base answers clear with its head and the base's revision, and once the
+/// base moves with a change to the file the branch changed, in conflict on
+/// that file at the base's new revision, meeting the base itself; neither
+/// creates an entry.
 fn clear_then_in_conflict<H: MergeQueueHarness>(harness: &H) -> Outcome {
     const FILE: &str = "README.md";
     let (place, _) = harness.place();
@@ -791,7 +793,7 @@ fn taken(answer: Submitted) -> Result<Submission, String> {
 }
 
 /// `OPENED` made from the place's base, the base moved on past it, and
-/// the base place on it: the base's new revision (212).
+/// the base place on it: the base's new revision.
 fn opened_and_behind<H: MergeQueueHarness>(
     harness: &H,
     place: &PlaceRef,
@@ -801,10 +803,10 @@ fn opened_and_behind<H: MergeQueueHarness>(
     Ok((base_place(place), moved))
 }
 
-/// The seam-contracts spec's "A take answered with no wait": the base
-/// taken at its revision into `OPENED` answers the submission it made,
-/// the base its branch and `OPENED` its target, while the merge queue
-/// holds it open (117, 212).
+/// A take answered with no wait: the base taken at its revision into
+/// `OPENED` answers the submission it made, the base its branch and
+/// `OPENED` its target, while the merge queue holds it open
+/// (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
 fn a_take_answered_with_no_wait<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let (bolt, moved) = opened_and_behind(harness, &place)?;
@@ -816,10 +818,10 @@ fn a_take_answered_with_no_wait<H: MergeQueueHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// The seam-contracts spec's "A take read until it lands": each read of
-/// the take gives that submission into `OPENED`, until it reads landed
-/// with the commit `OPENED` then stands at, holding the base's revision;
-/// read-submission of `OPENED` gives none of it (99, 212).
+/// A take read until it lands: each read of the take gives that
+/// submission into `OPENED`, until it reads landed with the commit
+/// `OPENED` then stands at, holding the base's revision; read-submission
+/// of `OPENED` gives none of it.
 fn a_take_read_until_it_lands<H: MergeQueueHarness>(harness: &H) -> Outcome {
     let (place, _) = harness.place();
     let repository = &place.repository;
@@ -861,9 +863,8 @@ fn a_take_read_until_it_lands<H: MergeQueueHarness>(harness: &H) -> Outcome {
     Ok(())
 }
 
-/// The seam-contracts spec's "Nothing taken": read-taken of a branch
-/// opened from the base, with nothing taken into it, gives none (99,
-/// 212).
+/// Nothing taken: read-taken of a branch opened from the base, with
+/// nothing taken into it, gives none.
 fn nothing_taken<H: MergeQueueHarness>(harness: &H) -> Outcome {
     const UNTAKEN: &str = "train/b";
     let (place, _) = harness.place();

@@ -1,19 +1,20 @@
 //! A person opens a session of a stream's terminal in its view, by the
-//! session's name and never a stream's (186 to 189, 199; core.48): the
-//! stream's own session, resolved as a start resolves its stream's own,
-//! or a session the stream names for a kind or a stage, shown through
-//! the stream's multiplexer in its view, the stream's else the host's:
-//! for a terminal view, the terminal's attach for a window run by the
-//! stream's terminal app, under the stream's title, else its name, for
-//! the stream's own session and under the session's name for one it
-//! names for a kind or a stage; for the app, the terminal's attach for
-//! its app alone. An open takes no lock, writes no held state and
-//! settles nothing, a second asking opens a second window, and no
-//! launch, settle, start or tidy asks for one; a name no stream's word
-//! gives, a session two streams' words give, a multiplexer or a
-//! terminal app naming no profile, and a terminal's or a window's
-//! refusal refuse it; and its answer names the command's variables,
-//! never their values (4, 107, 120, 186 to 190, 199; core.17, core.30).
+//! session's name and never a stream's
+//! (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
+//! The session is the stream's own, resolved as a start resolves its
+//! stream's own, or one the stream names for a kind or a stage. It is
+//! shown through the stream's multiplexer in its view, the stream's else
+//! the host's. For a terminal view, it is the terminal's attach for a
+//! window run by the stream's terminal app. That window is under the
+//! stream's title, else its name, for the stream's own session, and under
+//! the session's name for one it names for a kind or a stage. For the
+//! app, it is the terminal's attach for its app alone. An open takes no
+//! lock, writes no held state and settles nothing. A second asking opens
+//! a second window, and no launch, settle, start or tidy asks for one.
+//! These refuse an open: a name that no stream's word gives, a session
+//! that two streams' words give, a multiplexer or a terminal app that
+//! names no profile, and a terminal's or a window's refusal. Its answer
+//! names the command's variables, never their values.
 
 use super::sessions::named;
 use super::settling::{archive, construct_begun, fix_begun, write_change};
@@ -494,8 +495,8 @@ fn an_undeclared_stream(_: &()) -> Outcome {
     )
 }
 
-/// A named session's kinds and stages, each from the managed layer, the
-/// fake host giving no value's layer (56, 199).
+/// A named session's kinds and stages, each from the managed layer, since
+/// the fake host gives no value's layer.
 fn named_for(session: &str, kinds: &[&str], stages: &[&str]) -> Option<NamedSession> {
     let each = |names: &[&str]| {
         names
@@ -740,9 +741,8 @@ fn a_window_that_refuses(_: &()) -> Outcome {
     Ok(())
 }
 
-/// The seam-fakes spec's scripted window: the fake window scripted to
-/// answer printed with `attach work`, and the core asked to open `work`
-/// (106, 188).
+/// The fake window's scripted answer: the fake window scripted to answer
+/// printed with `attach work`, and the core asked to open `work`.
 fn a_scripted_window(_: &()) -> Outcome {
     let world = World::new();
     world.host.set_title("work", Some("Work Agents"));
@@ -770,18 +770,18 @@ fn a_scripted_window(_: &()) -> Outcome {
 }
 
 /// The value of the variable the command of [`a_variables_open`] needs,
-/// which no form of the open's answer holds (core.30).
+/// which no form of the open's answer holds.
 pub const VARIABLES_VALUE: &str = "/scratch/home";
 
 /// The line the fake window prints for the command of
 /// [`a_variables_open`].
 pub const VARIABLES_LINE: &str = "XDG_CONFIG_HOME=<set> /bin/fake-terminal attach work";
 
-/// The stream-views spec's command that needs a variable: the core's
-/// answer to an open of `work` where the fake terminal's attach needs
-/// `XDG_CONFIG_HOME` set to [`VARIABLES_VALUE`] and the fake window
-/// answers printed, for its scenario's JSON form and for the person's
-/// form, which flume's command reads (186; core.30).
+/// An open whose command needs a variable: the core's answer to an open
+/// of `work` where the fake terminal's attach needs `XDG_CONFIG_HOME` set
+/// to [`VARIABLES_VALUE`] and the fake window answers printed. The answer
+/// names the variable and never its value. Its scenario reads the JSON
+/// form, and flume's command reads the person's form.
 pub fn a_variables_open() -> Answer {
     let world = World::new();
     world.host.set_stream("work", Some(Stream::default()));
