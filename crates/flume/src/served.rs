@@ -1974,6 +1974,66 @@ mod tests {
         });
     }
 
+    /// The document of a `read` gives each open store's sync as the store
+    /// gives it: none for `local`'s, which has no backend, and each part of
+    /// the cloud's for `drv-a`'s.
+    #[test]
+    fn a_read_gives_each_stores_sync() {
+        kit::run(Setup::default(), |kit| async move {
+            let held = Arc::new(Held::default());
+            held.hold(
+                "local",
+                Arc::new(flume_fakes::FakeDriveStore::new("flume_local")),
+            );
+            let synced = Arc::new(flume_fakes::FakeDriveStore::new("flume_drv-a"));
+            synced.set_sync(flume_seams::StoreSync::Cloud(flume_seams::CloudSync {
+                connected: false,
+                waiting: 2,
+                last_error: Some(flume_seams::SyncFailure {
+                    words: "the cloud refused the push".into(),
+                    at: flume_seams::rfc3339_read("2026-12-07T10:00:00Z").unwrap(),
+                }),
+                token_refusal: Some("the store is not the host's".into()),
+            }));
+            held.hold("drv-a", synced);
+            let served = serving(
+                kit.state().join("host.sock"),
+                held,
+                kit.tasks().scope(),
+                quiet(),
+            );
+            let mut lines = client(&served.socket, r#"{"ask":"read"}"#).await;
+            line(&mut lines).await.unwrap();
+            let document = line(&mut lines).await.unwrap();
+            let syncs: Vec<(&Value, &Value)> = document["document"]["stores"]
+                .as_array()
+                .unwrap_or_else(|| panic!("no stores: {document}"))
+                .iter()
+                .map(|store| (&store["store"], &store["sync"]))
+                .collect();
+            assert_eq!(
+                syncs,
+                vec![
+                    (
+                        &json!("flume_drv-a"),
+                        &json!({
+                            "backend": "cloud",
+                            "connected": false,
+                            "waiting": 2,
+                            "last_error": {
+                                "words": "the cloud refused the push",
+                                "at": "2026-12-07T10:00:00Z",
+                            },
+                            "token_refusal": "the store is not the host's",
+                        })
+                    ),
+                    (&json!("flume_local"), &json!({"backend": "none"})),
+                ],
+                "{document}"
+            );
+        });
+    }
+
     /// A place launched on `branch`, as the store gives it.
     fn a_place(id: &str, branch: &str) -> PlaceFacts {
         PlaceFacts::launched(
