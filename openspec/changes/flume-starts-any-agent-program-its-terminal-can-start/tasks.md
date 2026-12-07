@@ -67,7 +67,7 @@ The bolt at 9aa0dff is the reference for each task: `git diff 967b4fc5b 9aa0dff 
 ## 8. The core reads a start through the launcher
 
 - [x] 8.1 `reading.rs` gains `Engine::started` and `Engine::began_otherwise` of design 11, and every read of `agent.started` and `agent.started_without` in `read_agent`, `deliver_reading`, `begun_after`, `hand` and `stop_words` goes through them. A profile that builds started is read as before. `engine/agent_launcher.rs` gains "The word and its process read", "The word alone", "A terminal that reads no process", "amp started again by hand" and "Before its prompt", citing 35, 161 and S74. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 8.2 The places-and-herdr guide says how a program with no profile of its own starts through flume's launcher, and that a program started by hand in its pane is not the stage's agent. Check: `sluice exec <base> -- moon run site:build`.
+- [x] 8.2 The places-and-herdr guide says how a program with no profile of its own starts through flume's launcher, and that a program started by hand in its pane is not the stage's agent. Check: `sluice exec <base> -- moon run site:build`.
 
 ## 9. The terminal sends and watches the turn
 
