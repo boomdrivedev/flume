@@ -1660,7 +1660,7 @@ mod tests {
         crate::host::attach::Accounts {
             folder: state.join("accounts"),
             keys: Arc::new(crate::host::attach::tests::MemoryKeys::default()),
-            words: crate::host::attach::words().expect("the calls' words"),
+            labels: crate::host::attach::labels().expect("the calls' labels"),
         }
     }
 

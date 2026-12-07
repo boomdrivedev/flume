@@ -9,7 +9,7 @@
 //! scratch host then holds its socket by the function `flume host` holds
 //! each account's socket with.
 
-use flume::host::attach::{attach, words, Accounts, TheCloud};
+use flume::host::attach::{attach, labels, Accounts, TheCloud};
 use flume::host::socket::{self, Attached, Capacities};
 use flume::resident::Say;
 use flume_core::{Answer, HostCapacity, StreamCapacity};
@@ -160,17 +160,23 @@ fn an_attach_to_a_running_cloud() {
     // crate's own proof asks: the cloud speaks flume's own store only once
     // its schema is pinned.
     let store_id = format!("test_{drive}");
-    let words = words().expect("the words of host calls version 1");
-    let token = sync_token(
-        &words,
-        Path::new(file),
-        &store,
-        &store_id,
-        None,
-        OffsetDateTime::now_utc(),
-        &Halt::default(),
-    )
-    .unwrap_or_else(|error| panic!("no sync token for {store_id}: {error}"));
+    let labels = labels().expect("the labels of host calls version 1");
+    // weir's ask is async on its caller's runtime, here one of one thread.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let token = runtime
+        .block_on(sync_token(
+            &labels,
+            Path::new(file),
+            &store,
+            &store_id,
+            None,
+            OffsetDateTime::now_utc(),
+            &Halt::default(),
+        ))
+        .unwrap_or_else(|error| panic!("no sync token for {store_id}: {error}"));
     assert_eq!(token.store(), store_id);
 }
 
@@ -204,7 +210,7 @@ fn the_host_alive_with_its_streams_at_a_running_cloud() {
     let accounts = Accounts {
         folder,
         keys: store,
-        words: words().expect("the words of host calls version 1"),
+        labels: labels().expect("the labels of host calls version 1"),
     };
     let mut capacities = Capacities::new();
     capacities.read(HostCapacity {
