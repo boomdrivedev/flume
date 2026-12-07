@@ -36,7 +36,7 @@
 use crate::own::{fold, Table};
 use crate::{Engine, HIBERNATE_AFTER, KEEP_OPEN};
 use flume_seams::{
-    Account, Agent, Deliverable, Given, Kind, KindSettings, Layer, Mode, ModeEntry, OwnFile,
+    Account, Agent, Deliverable, Given, Kind, KindSettings, Layer, Mode, ModeEntry, OwnFile, Part,
     PerProgram, PlaceRecord, ProgramSettings, Settings, Stage,
 };
 use serde_json::Value;
@@ -187,6 +187,27 @@ pub(crate) fn own_refused(
         .join(", ");
     Some(format!(
         "the stage `{stage}`'s own settings for `{program}`, {keys}, are refused: {words}"
+    ))
+}
+
+/// What refuses instructions given for a program whose profile does not
+/// build the instructions' part.
+pub(crate) const NO_INSTRUCTIONS: &str = "its agent profile passes no instructions to its program";
+
+/// Why `agent` refuses `stage`'s instructions as `resolved` gives them,
+/// naming the program, the stage and the layer in the words that refuse
+/// own settings, where its profile does not build the instructions' part
+/// (flume-refuses-a-launch-that-asks-for-more-than-it-runs); none where it
+/// builds it or no layer gives any.
+fn instructions_refused(resolved: &Resolved, agent: &dyn Agent, stage: &str) -> Option<String> {
+    resolved.settings.instructions.as_ref()?;
+    if agent.parts().builds(Part::Instructions) {
+        return None;
+    }
+    let layer = resolved.layer_of("instructions");
+    let program = program_name(resolved.settings.program.as_deref().unwrap_or_default());
+    Some(format!(
+        "the stage `{stage}`'s instructions for `{program}`, from the layer `{layer}`, are refused: {NO_INSTRUCTIONS}"
     ))
 }
 
@@ -598,9 +619,9 @@ impl Engine {
 
     /// The stage's agent at a start: its settings resolved, the agent
     /// profile that runs its program, the value it passes for its mode,
-    /// its model and its effort, which the profile takes, and its
-    /// program's own settings, which the profile takes; or why the stage
-    /// is refused.
+    /// its model and its effort, which the profile takes, its
+    /// instructions, which the profile passes, and its program's own
+    /// settings, which the profile takes; or why the stage is refused.
     pub(crate) fn resolution(
         &self,
         place: &PlaceRecord,
@@ -611,6 +632,9 @@ impl Engine {
         let model = model_taken(&resolved, agent.as_ref(), &stage.name)?;
         let mode = mode_for(&resolved, agent.as_ref(), stage)?;
         let effort = effort_taken(&resolved, agent.as_ref(), &stage.name)?;
+        if let Some(refused) = instructions_refused(&resolved, agent.as_ref(), &stage.name) {
+            return Err(refused);
+        }
         if let Some(own) = &resolved.own {
             let program = program_name(resolved.settings.program.as_deref().unwrap_or_default());
             if let Some(refused) = own_refused(agent.as_ref(), &stage.name, program, own) {
