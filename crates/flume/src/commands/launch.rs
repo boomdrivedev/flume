@@ -14,7 +14,9 @@
 //! flume's four, a mode, a model or an effort given both as one value and
 //! as a table, a `keep_open` that is no time or is given
 //! for a program, one of a program's own settings or its file given twice
-//! for one stage, and a file flume cannot read: the core refuses the
+//! for one stage, a file flume cannot read, and `drive_variables`, which
+//! the host's configuration alone gives
+//! (an-agents-settings-give-it-its-places-drive): the core refuses the
 //! rest, a value shaped as a credential among it
 //! (a-programs-own-settings-are-given-under-its-name-and-taken-whole-for-each-key).
 
@@ -36,6 +38,10 @@ const FIELDS: [&str; 10] = [
     "hibernate_after",
     "programs",
 ];
+
+/// The field the host's configuration alone gives, which `--agent` reads
+/// to refuse it, naming it (an-agents-settings-give-it-its-places-drive).
+const HOSTS_ALONE: &str = "drive_variables";
 
 /// The settings `--agent` gives, as its refusals name them.
 const SETTINGS: &str =
@@ -66,7 +72,7 @@ pub fn agent(
         ));
     };
     let (stage, field) = match key.split_once('.') {
-        Some((head, _)) if FIELDS.contains(&head) => (None, key),
+        Some((head, _)) if FIELDS.contains(&head) || head == HOSTS_ALONE => (None, key),
         Some((stage, field)) => (Some(stage), field),
         None => (None, key),
     };
@@ -114,6 +120,14 @@ pub fn agent(
                 )
             })?;
             settings.hibernate_after = text;
+        }
+        // The variables set to the place's drive name tools of the host,
+        // which the host knows and a caller on another host does not
+        // (an-agents-settings-give-it-its-places-drive).
+        _ if field.split('.').next() == Some(HOSTS_ALONE) => {
+            return Err(format!(
+                "--agent {given}: {prefix}{HOSTS_ALONE}, the variables set to the place's drive, is no setting a launch gives: the host's configuration gives it, in its agents tables; {SETTINGS}"
+            ))
         }
         _ if field.starts_with("keep_open.") => {
             return Err(format!(
@@ -579,6 +593,34 @@ mod tests {
         }
         let refused = given(&["colour=red"]).unwrap_err();
         assert!(refused.contains("hibernate_after"), "{refused}");
+    }
+
+    #[test]
+    fn a_launchs_drive_variables_are_refused() {
+        // command-line's "A launch that names a drive variable": for every
+        // stage and for `code`, refused naming the field and saying that
+        // the host's configuration gives it, and no refusal names it among
+        // what `--agent` gives
+        // (an-agents-settings-give-it-its-places-drive).
+        for words in [
+            "drive_variables=TOOL_DRIVE",
+            "code.drive_variables=TOOL_DRIVE",
+            "drive_variables=[\"TOOL_DRIVE\"]",
+            "drive_variables.agent=TOOL_DRIVE",
+        ] {
+            let refused = given(&[words]).unwrap_err();
+            assert!(
+                refused.contains(&format!("--agent {words}:"))
+                    && refused.contains("drive_variables")
+                    && refused.contains("the host's configuration gives it"),
+                "{refused}"
+            );
+        }
+        let refused = given(&["code.drive_variables=TOOL_DRIVE"]).unwrap_err();
+        assert!(refused.contains("code.drive_variables"), "{refused}");
+        assert!(!SETTINGS.contains("drive_variables"), "{SETTINGS}");
+        let refused = given(&["colour=red"]).unwrap_err();
+        assert!(!refused.contains("drive_variables"), "{refused}");
     }
 
     #[test]
