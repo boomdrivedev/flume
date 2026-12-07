@@ -515,3 +515,141 @@ fn version_two_is_closed() {
         );
     }
 }
+
+/// An instance of `DriveRepositories` of the drive `drive` naming `names`.
+fn registered(drive: &str, names: &[String]) -> Value {
+    json!({ "drive": drive, "repositories": names })
+}
+
+/// host-socket-schema's "Instances that read" and "Instances that do not
+/// read": version 3's drive and repositories take version 2's forms, held
+/// with version 3's own files alone and nothing fetched
+/// (flume-hosts-socket-version-3-carries-each-drives-registered-repositories).
+#[test]
+fn version_three_takes_version_twos_forms() {
+    for (case, drive, names) in [
+        (
+            "names that read",
+            "drv-a".to_string(),
+            vec![
+                "boomdrivedev/flume".to_string(),
+                "madswan-dev/website".into(),
+                "a/.github".into(),
+            ],
+        ),
+        ("512 names", "drv-a".into(), many(512)),
+        ("no name", "drv-a".into(), vec![]),
+        ("a drive's id of 128 characters", "d".repeat(128), vec![]),
+        // The schema says nothing of a name given twice: flume host takes
+        // the list as a set.
+        (
+            "a name given twice",
+            "drv-a".into(),
+            vec!["a/b".to_string(), "a/b".into()],
+        ),
+    ] {
+        let instance = registered(&drive, &names);
+        assert_eq!(
+            fails_in("v3", "DriveRepositories", &instance),
+            Vec::<Failure>::new(),
+            "{case}"
+        );
+        serde_json::from_value::<v3::DriveRepositories>(instance)
+            .unwrap_or_else(|error| panic!("v3.DriveRepositories refuses {case}: {error}"));
+    }
+
+    let mut too_many = many(512);
+    too_many.push("owner/one-more".into());
+    for (case, drive, names, at, keyword) in [
+        (
+            "a name of no owner",
+            "drv-a".to_string(),
+            vec!["flume".to_string()],
+            "/repositories/0",
+            "pattern",
+        ),
+        (
+            "an owner that begins with -",
+            "drv-a".into(),
+            vec!["-a/b".into()],
+            "/repositories/0",
+            "pattern",
+        ),
+        (
+            "a name of three parts",
+            "drv-a".into(),
+            vec!["a/b/c".into()],
+            "/repositories/0",
+            "pattern",
+        ),
+        (
+            "a name with a space",
+            "drv-a".into(),
+            vec!["a/b c".into()],
+            "/repositories/0",
+            "pattern",
+        ),
+        (
+            "an owner of 40 characters",
+            "drv-a".into(),
+            vec![format!("{}/b", "o".repeat(40))],
+            "/repositories/0",
+            "pattern",
+        ),
+        (
+            "a name of 101 characters",
+            "drv-a".into(),
+            vec![format!("a/{}", "n".repeat(101))],
+            "/repositories/0",
+            "pattern",
+        ),
+        (
+            "513 names",
+            "drv-a".into(),
+            too_many,
+            "/repositories",
+            "maxItems",
+        ),
+        (
+            "a drive that is empty",
+            String::new(),
+            vec![],
+            "/drive",
+            "minLength",
+        ),
+        (
+            "a drive's id of 129 characters",
+            "d".repeat(129),
+            vec![],
+            "/drive",
+            "maxLength",
+        ),
+    ] {
+        let failed = fails_in("v3", "DriveRepositories", &registered(&drive, &names));
+        assert_eq!(failed, [failure(at, keyword)], "{case}");
+    }
+}
+
+/// host-socket-schema's "A field beside the message's": version 3's message
+/// is closed, and refuses a message that lacks a field it requires.
+#[test]
+fn version_three_is_closed() {
+    let mut account = registered("drv-a", &["a/b".to_string()]);
+    account["account"] = "acct-1".into();
+    let no_drive = json!({ "repositories": ["a/b"] });
+    let no_repositories = json!({ "drive": "drv-a" });
+    for (case, instance) in [
+        ("a field `account` beside the message's", account),
+        ("a message that lacks `drive`", no_drive),
+        ("a message that lacks `repositories`", no_repositories),
+    ] {
+        assert!(
+            !fails_in("v3", "DriveRepositories", &instance).is_empty(),
+            "the schema takes {case}: {instance}"
+        );
+        assert!(
+            serde_json::from_value::<v3::DriveRepositories>(instance).is_err(),
+            "v3.DriveRepositories takes {case}"
+        );
+    }
+}
