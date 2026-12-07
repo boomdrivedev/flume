@@ -2637,6 +2637,20 @@ pub struct StartHeld {
     /// is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asking_since: Option<Seconds>,
+    /// When a settle first read its agent waiting and when one last did,
+    /// none while none has, or once a settle read it otherwise; the core
+    /// reads its own work from it where its profile does not build own
+    /// work (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_read: Option<WaitingRead>,
+}
+
+/// When settles read a start's agent waiting: `since`, the first that did
+/// in a row, and `at`, the last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingRead {
+    pub since: Seconds,
+    pub at: Seconds,
 }
 
 impl StartHeld {

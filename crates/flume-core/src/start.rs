@@ -1052,6 +1052,7 @@ impl Engine {
                 counts,
                 span: None,
                 asking_since: None,
+                waiting_read: None,
             });
             if !held
                 .terminals
@@ -1236,6 +1237,7 @@ impl Engine {
                 counts,
                 span: None,
                 asking_since: None,
+                waiting_read: None,
             });
             if !held
                 .terminals

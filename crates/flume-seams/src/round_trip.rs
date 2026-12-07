@@ -505,6 +505,7 @@ fn held() -> HeldState {
                 }),
                 span: None,
                 asking_since: None,
+                waiting_read: None,
             }),
             since: Some(120),
             session: None,
@@ -7257,6 +7258,39 @@ fn a_held_state_with_its_trace_and_waits() {
             serde_json::json!(party.word())
         );
     }
+}
+
+/// The seam-contracts spec's scenarios "A start read waiting" and "A start
+/// written before".
+#[test]
+fn a_start_read_waiting_reads_back() {
+    let mut held = held();
+    let start = held.stages[0].start.as_mut().expect("a start");
+    start.waiting_read = Some(WaitingRead {
+        since: 100,
+        at: 160,
+    });
+    round_trips(held.clone());
+    let json = serde_json::to_value(&held).expect("as JSON");
+    assert_eq!(
+        json["stages"][0]["start"]["waiting_read"],
+        serde_json::json!({"since": 100, "at": 160})
+    );
+    let before = serde_json::to_value(self::held()).expect("held state as JSON");
+    assert!(
+        before["stages"][0]["start"].get("waiting_read").is_none(),
+        "waiting_read written"
+    );
+    let read: HeldState = serde_json::from_value(before.clone()).expect("read from before");
+    assert_eq!(
+        read.stages[0].start.as_ref().expect("a start").waiting_read,
+        None
+    );
+    assert_eq!(
+        serde_json::to_value(&read).expect("written again"),
+        before,
+        "no waiting_read written where none is held"
+    );
 }
 
 #[test]
