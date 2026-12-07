@@ -1598,7 +1598,7 @@ fn a_readers_place_collected_through_the_binary() {
     // `over/dropped` among them, each handed to `boomdrive` by the inbox and
     // owed to it; a second, with `--confirm`, gives them again and moves
     // `boomdrive`'s position to the last one's number; a third gives nothing
-    // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     let host = Host::new("reader-place");
     let repository = repository("reader-place", None);
     let dir = &repository.dir;
@@ -1732,7 +1732,7 @@ fn a_read_after_a_position_through_the_binary() {
     // twice, each giving the end `over/dropped` with its number and the feed's
     // last number and exiting 0, and the host's deliveries holding no
     // hand-over to `runner`
-    // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
     // a-reader-keeps-its-own-position).
     let host = Host::new("read-after");
     host.configure("[host]\nreaders_with_storage = [\"runner\"]\n");
@@ -1841,7 +1841,7 @@ fn a_key_confirmed_through_the_binary() {
     // twice as `boomdrive`, each moving its position with when, then each at
     // the position, writing nothing, with the position and when it moved
     // there, and the next inbox gives nothing
-    // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     let host = Host::new("confirm-key");
     let repository = repository("confirm-key", None);
     let dir = &repository.dir;
