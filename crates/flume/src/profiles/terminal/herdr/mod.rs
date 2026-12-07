@@ -153,13 +153,14 @@
 //! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 
 use super::common::{
-    asks, base_label, digest, focused, quoted, read_json, runs_program, write_json, Running,
+    asks, base_label, digest, focused, program_process, quoted, read_json, runs_program,
+    write_json, Running,
 };
 use crate::host::process::program_path;
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, FolderTrust, Identity, Key,
-    KeyName, NamedAgent, OpenIn, Opened, PlaceRef, Relay, RelayScreen, Sent, SessionRuns, Shown,
-    ShownAt, Terminal, TerminalTidy, ToSession, Typed, View, ViewCommand,
+    KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Sent,
+    SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View, ViewCommand,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -445,7 +446,37 @@ struct Kept {
     /// Whether the pane runs a command stage's run, which herdr lists as
     /// no agent: it reads working while its shell is not foreground.
     ran: bool,
+    /// The program the open checked running in the pane, by its absolute
+    /// path; none in a record written before.
+    program: Option<PathBuf>,
 }
+
+/// The foreground processes `pane process-info` answered with.
+fn foreground(info: &Value) -> Vec<Running> {
+    info["process_info"]["foreground_processes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|process| {
+            Some(Running {
+                pid: u32::try_from(process["pid"].as_u64()?).ok()?,
+                args: process["argv"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|arg| arg.as_str().map(str::to_string))
+                    .collect(),
+                cwd: process["cwd"].as_str().map(PathBuf::from),
+                cmdline: process["cmdline"].as_str().map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+/// What [`Terminal::program_process`] answers for an agent whose record,
+/// written before herdr kept its program, names no program.
+pub const NO_PROGRAM_KEPT: &str =
+    "the agent's record, written before herdr kept its program, names no program";
 
 /// Where a pane was found: there, gone, or not readable now.
 enum Found {
@@ -836,6 +867,10 @@ impl Herdr {
                 .get("trust")
                 .and_then(|trust| serde_json::from_value(trust.clone()).ok()),
             ran: record.get("ran").and_then(Value::as_bool).unwrap_or(false),
+            program: record
+                .get("program")
+                .and_then(Value::as_str)
+                .map(PathBuf::from),
         })
     }
 
@@ -849,6 +884,7 @@ impl Herdr {
                 "place": kept.place,
                 "trust": kept.trust,
                 "ran": kept.ran,
+                "program": kept.program,
             }),
         )
     }
@@ -1508,25 +1544,7 @@ impl Herdr {
         let info = self
             .answered(&pane.socket, &["pane", "process-info", "--pane", &pane.id])
             .map_err(Ran::Other)?;
-        let processes: Vec<Running> = info["process_info"]["foreground_processes"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|process| {
-                Some(Running {
-                    pid: u32::try_from(process["pid"].as_u64()?).ok()?,
-                    args: process["argv"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|arg| arg.as_str().map(str::to_string))
-                        .collect(),
-                    cwd: process["cwd"].as_str().map(PathBuf::from),
-                    cmdline: process["cmdline"].as_str().map(str::to_string),
-                })
-            })
-            .collect();
-        match runs_program(&processes, program) {
+        match runs_program(&foreground(&info), program) {
             Ok(()) => Ok(()),
             Err(ran) if ran.is_empty() => Err(Ran::Nothing(format!(
                 "herdr shows nothing running in the pane {}, not {}",
@@ -2091,6 +2109,21 @@ impl Terminal for Herdr {
                 reason: format!("the program {} is on no folder of PATH", command.program),
             };
         };
+        // Where the command carries flume's launcher, the kind's name runs
+        // the launcher, given the program's absolute path, so it becomes
+        // the program in that process
+        // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+        let (linked_to, launcher_args) = match command.launcher.split_first() {
+            None => (program.clone(), &[][..]),
+            Some((launcher, args)) => match program_path(launcher, &path) {
+                Some(launcher) => (launcher, args),
+                None => {
+                    return Opened::Refused {
+                        reason: format!("flume's launcher {launcher} is on no folder of PATH"),
+                    }
+                }
+            },
+        };
         // A folder named by the identity's digest, since an identity's
         // `:` would split `PATH`.
         let start = Path::new(folder)
@@ -2103,7 +2136,7 @@ impl Terminal for Herdr {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
                 _ => Ok(()),
             })
-            .and_then(|()| std::os::unix::fs::symlink(&program, &link));
+            .and_then(|()| std::os::unix::fs::symlink(&linked_to, &link));
         if let Err(error) = linked {
             return Opened::Refused {
                 reason: format!("{}: {error}", link.display()),
@@ -2126,6 +2159,7 @@ impl Terminal for Herdr {
                 .clone()
                 .filter(|trust| !trust.question.is_empty()),
             ran: false,
+            program: Some(program.clone()),
         };
         if let Err(reason) = self.keep(identity, &kept) {
             self.abandon(identity, &pane, &bin);
@@ -2162,6 +2196,7 @@ impl Terminal for Herdr {
         // yet take the line, as the shell may draw its prompt, or say
         // something as it starts, before its line editor takes the
         // terminal; nothing was typed.
+        let program_word = program.to_string_lossy().into_owned();
         let started = loop {
             let left = deadline
                 .saturating_duration_since(Instant::now())
@@ -2179,6 +2214,10 @@ impl Terminal for Herdr {
                 &timeout,
                 "--",
             ];
+            if !command.launcher.is_empty() {
+                args.extend(launcher_args.iter().map(String::as_str));
+                args.push(&program_word);
+            }
             args.extend(command.args.iter().map(String::as_str));
             match self.call(&pane.socket, &args, left + PAST_TIMEOUT) {
                 Call::Refused { code, .. }
@@ -2343,6 +2382,7 @@ impl Terminal for Herdr {
             place: (!beside).then(|| place.location.clone()),
             trust: None,
             ran: true,
+            program: None,
         };
         if let Err(reason) = self.keep(identity, &kept) {
             self.abandon(identity, &pane, &bin);
@@ -2868,6 +2908,42 @@ impl Terminal for Herdr {
                     })
                 })
                 .collect(),
+        }
+    }
+
+    /// The process in the agent's pane's foreground that runs the program
+    /// its open checked, by its id, as the open's check reads it, by
+    /// `pane process-info` within the profile's bound: nothing where none
+    /// runs it or the pane is gone; unknown in herdr's words where herdr
+    /// does not answer, and where the agent's record, written before,
+    /// names no program
+    /// (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+    fn program_process(&self, agent: &Identity) -> ProgramProcess {
+        let program = self.kept(agent).and_then(|kept| kept.program);
+        let pane = match self.found(agent) {
+            Found::At(pane) => pane,
+            Found::Gone => return ProgramProcess::Nothing,
+            Found::Unknown(why) => return ProgramProcess::Unknown { why },
+        };
+        let Some(program) = program else {
+            return ProgramProcess::Unknown {
+                why: NO_PROGRAM_KEPT.into(),
+            };
+        };
+        match self.ask(&pane.socket, &["pane", "process-info", "--pane", &pane.id]) {
+            Call::Answered(info) => match program_process(&foreground(&info), &program) {
+                Ok(pid) => ProgramProcess::Runs { pid },
+                Err(_) => ProgramProcess::Nothing,
+            },
+            Call::Refused { code, .. }
+                if code == "pane_not_found" || code == "server_not_running" =>
+            {
+                ProgramProcess::Nothing
+            }
+            Call::Refused { code, words } => ProgramProcess::Unknown {
+                why: format!("herdr refused ({code}): {words}"),
+            },
+            Call::Unanswered(why) => ProgramProcess::Unknown { why },
         }
     }
 
@@ -3549,6 +3625,7 @@ mod tests {
                     place: Some(place().location),
                     trust: None,
                     ran: false,
+                    program: None,
                 },
             )
             .unwrap();

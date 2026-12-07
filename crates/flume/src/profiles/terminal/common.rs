@@ -47,6 +47,12 @@ pub struct Running {
 /// read in its folder; otherwise what each ran, in words a refusal
 /// carries (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
 pub fn runs_program(processes: &[Running], program: &Path) -> Result<(), Vec<String>> {
+    program_process(processes, program).map(|_| ())
+}
+
+/// The first of `processes` that runs `program`, by its id, read as
+/// [`runs_program`] reads it; otherwise what each ran.
+pub fn program_process(processes: &[Running], program: &Path) -> Result<u32, Vec<String>> {
     let mut wanted = vec![program.canonicalize().unwrap_or_else(|_| program.into())];
     wanted.extend(wrapped(program));
     let mut ran = vec![];
@@ -68,7 +74,7 @@ pub fn runs_program(processes: &[Running], program: &Path) -> Result<(), Vec<Str
             .filter_map(|path| path.canonicalize().ok())
             .any(|path| wanted.contains(&path))
         {
-            return Ok(());
+            return Ok(process.pid);
         }
         let cmdline = process
             .cmdline
