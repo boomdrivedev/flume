@@ -8,7 +8,7 @@
 //! - [`Places::admit`]: the guard that checks the launches, ends, runs and
 //!   ends of runs in a commit against the places that a store holds.
 
-use crate::{v1, Event};
+use crate::{v1, v2, Event};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -221,44 +221,35 @@ impl PlaceFacts {
     /// `PlaceLaunched` of the place's launch and lease.
     pub fn launched_event(&self) -> Event {
         let launch = &self.launch;
-        self.event(
-            "v1.PlaceLaunched",
-            json!({
-                "name": launch.name,
-                "kind": launch.kind,
-                "repository": launch.repository,
-                "branch": launch.branch,
-                "base": launch.base,
-                "launched_at": launch.launched_at,
-            }),
-        )
+        self.event::<v1::PlaceLaunched>(json!({
+            "name": launch.name,
+            "kind": launch.kind,
+            "repository": launch.repository,
+            "branch": launch.branch,
+            "base": launch.base,
+            "launched_at": launch.launched_at,
+        }))
     }
 
     /// `PlaceEnded` of the place's end. It is none when the place did not
     /// end.
     pub fn ended_event(&self) -> Option<Event> {
         let ended = self.ended.as_ref()?;
-        Some(self.event(
-            "v1.PlaceEnded",
-            json!({
-                "outcome": ended.outcome,
-                "commit": ended.commit,
-                "ended_at": ended.ended_at,
-            }),
-        ))
+        Some(self.event::<v1::PlaceEnded>(json!({
+            "outcome": ended.outcome,
+            "commit": ended.commit,
+            "ended_at": ended.ended_at,
+        })))
     }
 
     /// `StageStarted` of `run`, a run of the place's stage `stage`.
     pub fn started_event(&self, stage: &str, run: &RunFacts) -> Event {
-        self.event(
-            "v1.StageStarted",
-            json!({
-                "run_id": run.run_id,
-                "stage": stage,
-                "run": run.run,
-                "started_at": run.started_at,
-            }),
-        )
+        self.event::<v1::StageStarted>(json!({
+            "run_id": run.run_id,
+            "stage": stage,
+            "run": run.run,
+            "started_at": run.started_at,
+        }))
     }
 
     /// `StageEnded` of `end`, an end of the place's run `run`. The event
@@ -273,70 +264,57 @@ impl PlaceFacts {
             "ended_at": end.ended_at,
         });
         fields["lease"] = self.lease_json();
-        let name = if end.outcome == FAILED {
-            "v2.StageEnded"
+        if end.outcome == FAILED {
+            made::<v2::StageEnded>(fields)
         } else {
-            "v1.StageEnded"
-        };
-        Event::read(name, fields).unwrap_or_else(|why| panic!("a run's facts make {name}: {why}"))
+            made::<v1::StageEnded>(fields)
+        }
     }
 
     /// `QuestionAsked` of `question`.
     pub fn asked_event(&self, question: &QuestionFacts) -> Event {
-        self.event(
-            "v1.QuestionAsked",
-            json!({
-                "id": question.id,
-                "question": question.key,
-                "stage": question.stage,
-                "words": question.words,
-                "addressee": question.addressee,
-                "asked_at": question.asked_at,
-                "moves": question.moves,
-            }),
-        )
+        self.event::<v1::QuestionAsked>(json!({
+            "id": question.id,
+            "question": question.key,
+            "stage": question.stage,
+            "words": question.words,
+            "addressee": question.addressee,
+            "asked_at": question.asked_at,
+            "moves": question.moves,
+        }))
     }
 
     /// `QuestionAnswered` of the answer of `question`, by the question's
     /// id. It is none when the question has no answer.
     pub fn answered_event(&self, question: &QuestionFacts) -> Option<Event> {
         let answer = question.answer.as_ref()?;
-        Some(self.event(
-            "v1.QuestionAnswered",
-            json!({
-                "question": question.id,
-                "words": answer.words,
-                "by": answer.by,
-                "at": answer.at,
-            }),
-        ))
+        Some(self.event::<v1::QuestionAnswered>(json!({
+            "question": question.id,
+            "words": answer.words,
+            "by": answer.by,
+            "at": answer.at,
+        })))
     }
 
     /// `QuestionHeld` of the hold of `question`, by the question's id. It is
     /// none when the question has no hold.
     pub fn held_event(&self, question: &QuestionFacts) -> Option<Event> {
         let hold = question.hold.as_ref()?;
-        Some(self.event(
-            "v1.QuestionHeld",
-            json!({
-                "question": question.id,
-                "words": hold.words,
-                "by": hold.by,
-                "at": hold.at,
-            }),
-        ))
+        Some(self.event::<v1::QuestionHeld>(json!({
+            "question": question.id,
+            "words": hold.words,
+            "by": hold.by,
+            "at": hold.at,
+        })))
     }
 
     /// `QuestionHoldEnded` of `question`, by the question's id. It says
     /// that the hold stopped, as flume read at `at`.
     pub fn hold_ended_event(&self, question: &QuestionFacts, at: &str) -> Event {
-        self.event(
-            "v1.QuestionHoldEnded",
-            json!({
-                "question": question.id,
-                "at": at,
-            }),
-        )
+        self.event::<v1::QuestionHoldEnded>(json!({
+            "question": question.id,
+            "at": at,
+        }))
     }
 
     /// `QuestionWordsChanged` of `question`, by the question's id. It gives
@@ -344,64 +322,52 @@ impl PlaceFacts {
     /// words.
     pub fn words_changed_event(&self, question: &QuestionFacts, at: &str) -> Option<Event> {
         let words = question.words.as_ref()?;
-        Some(self.event(
-            "v1.QuestionWordsChanged",
-            json!({
-                "question": question.id,
-                "words": words,
-                "at": at,
-            }),
-        ))
+        Some(self.event::<v1::QuestionWordsChanged>(json!({
+            "question": question.id,
+            "words": words,
+            "at": at,
+        })))
     }
 
     /// `QuestionMovesChanged` of `question`, by the question's id. It gives
     /// the moves that the question takes now, read at `at`.
     pub fn moves_changed_event(&self, question: &QuestionFacts, at: &str) -> Event {
-        self.event(
-            "v1.QuestionMovesChanged",
-            json!({
-                "question": question.id,
-                "moves": question.moves,
-                "at": at,
-            }),
-        )
+        self.event::<v1::QuestionMovesChanged>(json!({
+            "question": question.id,
+            "moves": question.moves,
+            "at": at,
+        }))
     }
 
     /// `MoveMade` of `made`, a member's move on a question of the place.
     pub fn made_event(&self, made: &MoveFacts) -> Event {
-        self.event(
-            "v1.MoveMade",
-            json!({
-                "id": made.id,
-                "question": made.question,
-                "move": made.r#move,
-                "words": made.words,
-                "by": made.by,
-                "made_at": made.made_at,
-            }),
-        )
+        self.event::<v1::MoveMade>(json!({
+            "id": made.id,
+            "question": made.question,
+            "move": made.r#move,
+            "words": made.words,
+            "by": made.by,
+            "made_at": made.made_at,
+        }))
     }
 
     /// `MoveAnswered` of the move `id` of the place, with `answer`.
     pub fn move_answered_event(&self, id: &str, answer: &MoveAnswerFacts) -> Event {
-        self.event(
-            "v1.MoveAnswered",
-            json!({
-                "id": id,
-                "done": answer.done,
-                "words": answer.words,
-                "host": answer.host,
-                "at": answer.at,
-            }),
-        )
+        self.event::<v1::MoveAnswered>(json!({
+            "id": id,
+            "done": answer.done,
+            "words": answer.words,
+            "host": answer.host,
+            "at": answer.at,
+        }))
     }
 
-    /// The event `name` of the place: `fields` with the place's id and
-    /// lease added.
-    fn event(&self, name: &str, mut fields: Value) -> Event {
+    /// The event of the type `T` of the place: `fields` with the place's id
+    /// and lease added, made as [`made`] makes it.
+    fn event<T: livestore_schema::Event + Into<Event>>(&self, mut fields: Value) -> Event {
         fields["place"] = json!(self.id);
         fields["lease"] = self.lease_json();
-        Event::read(name, fields).unwrap_or_else(|why| panic!("a place's facts make {name}: {why}"))
+        made::<T>(fields)
     }
 
     /// The place's lease as an event writes it. It is null when the place
@@ -412,6 +378,17 @@ impl PlaceFacts {
             None => Value::Null,
         }
     }
+}
+
+/// The event of the type `T`, its version's type, read from `fields` and
+/// made with no check, so that an event past a limit of its schema is made
+/// here and refused at its commit, in words that hold none of its values.
+/// It panics only where the facts do not read into the type, a fault of
+/// flume's own.
+fn made<T: livestore_schema::Event + Into<Event>>(fields: Value) -> Event {
+    serde_json::from_value::<T>(fields)
+        .map(Into::into)
+        .unwrap_or_else(|why| panic!("a place's facts make no {}: {why}", T::NAME))
 }
 
 /// Each move of `places` that has no answer, in order of id
