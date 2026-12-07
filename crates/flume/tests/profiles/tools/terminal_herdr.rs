@@ -170,7 +170,8 @@ while :; do
           *) break ;;
         esac
       done
-      printf '%s\n' "$line" >> "$log/got" ;;
+      printf '%s\n' "$line" >> "$log/got"
+      if [ -n "$STAND_IN_WORKS" ]; then report working; fi ;;
     1) exit 0 ;;
   esac
 done
@@ -1169,6 +1170,56 @@ fn herdr_runs_the_launcher_in_the_programs_place() {
         server.kept(&pane.id, "argv").join(""),
         "x\0y\0",
         "amp's arguments"
+    );
+    assert_eq!(profile.close(&who), Closed::Closed);
+}
+
+/// The terminal-profiles spec's scenario "A turn seen": a stand-in
+/// reported to herdr as amp, opened through a scratch launcher, that tells
+/// herdr it works as soon as it reads a line.
+#[test]
+fn herdrs_watched_send_sees_the_turn() {
+    let server = TestServer::start("herdr-turn-seen");
+    let profile = server.profile();
+    let who = identity(1);
+    let command = through_a_launcher_with(&server, &[("STAND_IN_WORKS", "1")]);
+    let pane = opened(&server, &profile, &who, &command);
+    assert_eq!(
+        profile.send_watching(&who, "go", Duration::from_secs(60)),
+        SentWatching::Began,
+        "the watched send of `go`"
+    );
+    server.within("the stand-in did not read `go`", || {
+        server.kept(&pane.id, "got") == ["go"]
+    });
+    assert_eq!(profile.close(&who), Closed::Closed);
+}
+
+/// The terminal-profiles spec's scenario "No turn seen": a stand-in
+/// reported to herdr as amp, opened through a scratch launcher, that reads
+/// a line and tells herdr nothing.
+#[test]
+fn herdrs_watched_send_reads_no_turn() {
+    let server = TestServer::start("herdr-turn-unseen");
+    let profile = server.profile();
+    let who = identity(1);
+    let pane = opened_through_a_launcher(&server, &profile, &who);
+    for text in ["go", "again"] {
+        match profile.send_watching(&who, text, Duration::from_secs(60)) {
+            SentWatching::NotSeen { why } => assert!(
+                why.contains("agent_prompt_stalled"),
+                "the turn not seen of `{text}` names {why}"
+            ),
+            other => panic!("the watched send of `{text}` gave {other:?}"),
+        }
+    }
+    server.within("the stand-in did not read both", || {
+        server.kept(&pane.id, "got") == ["go", "again"]
+    });
+    assert_eq!(
+        server.kept(&pane.id, "events"),
+        ["cleared", "cleared"],
+        "the held input cleared before each sending"
     );
     assert_eq!(profile.close(&who), Closed::Closed);
 }

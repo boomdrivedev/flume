@@ -135,6 +135,17 @@
 //! of its repeat what was typed
 //! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
 //!
+//! send_watching finds the pane as send does, clears what the agent holds
+//! typed with `agent send-keys <pane> ctrl+c`, then submits the text with
+//! `agent prompt <pane> <text> --wait --until working --until blocked
+//! --timeout <ms>` within the bound it is given and past it: an answer is
+//! the turn seen; `agent_prompt_stalled`, which herdr answers where the
+//! agent shows neither working nor blocked within 5000 milliseconds of the
+//! submission, and `timeout` the turn not seen, in herdr's words; any
+//! other refusal, a pane gone, or no answer within the bound a refusal in
+//! herdr's words
+//! (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+//!
 //! starts starts every kind herdr 0.9.5 reads on its own with no call to
 //! herdr; for a kind of [`INTEGRATED`], whose state herdr reads only
 //! through its integration, it runs `herdr integration status` within
@@ -160,7 +171,8 @@ use crate::host::process::program_path;
 use flume_seams::{
     AgentCommand, AgentState, AgentsIn, Attached, Closed, Clues, FolderTrust, Identity, Key,
     KeyName, NamedAgent, OpenIn, Opened, PlaceRef, ProgramProcess, Relay, RelayScreen, Sent,
-    SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View, ViewCommand,
+    SentWatching, SessionRuns, Shown, ShownAt, Terminal, TerminalTidy, ToSession, Typed, View,
+    ViewCommand,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -245,6 +257,11 @@ const TRUST_REDRAW: Duration = Duration::from_secs(2);
 
 /// How far past the timeout it passes a call that states one is bounded.
 const PAST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// What herdr 0.9.5's `agent prompt --wait` answers where the agent shows
+/// neither working nor blocked within 5000 milliseconds of a submission
+/// from a state not working: no turn seen.
+const STALLED: &str = "agent_prompt_stalled";
 
 /// The kinds herdr 0.9.5's agent start takes, each its program's
 /// canonical name (`herdr agent`).
@@ -2440,6 +2457,54 @@ impl Terminal for Herdr {
         Opened::Opened {
             carried: false,
             printed: None,
+        }
+    }
+
+    /// As the module's doc says: the turn seen on herdr's answer, not seen
+    /// on `agent_prompt_stalled` or `timeout`, and refused otherwise.
+    fn send_watching(&self, agent: &Identity, text: &str, within: Duration) -> SentWatching {
+        let pane = match self.found(agent) {
+            Found::At(pane) => pane,
+            Found::Gone => {
+                return SentWatching::Refused {
+                    reason: format!("no agent runs under {agent}"),
+                }
+            }
+            Found::Unknown(reason) => return SentWatching::Refused { reason },
+        };
+        if let Err(reason) =
+            self.answered(&pane.socket, &["agent", "send-keys", &pane.id, "ctrl+c"])
+        {
+            return SentWatching::Refused { reason };
+        }
+        let timeout = within.as_millis().to_string();
+        match self.call(
+            &pane.socket,
+            &[
+                "agent",
+                "prompt",
+                &pane.id,
+                text,
+                "--wait",
+                "--until",
+                "working",
+                "--until",
+                "blocked",
+                "--timeout",
+                &timeout,
+            ],
+            within + PAST_TIMEOUT,
+        ) {
+            Call::Answered(_) => SentWatching::Began,
+            Call::Refused { code, words } if code == STALLED || code == "timeout" => {
+                SentWatching::NotSeen {
+                    why: format!("herdr answered ({code}): {words}"),
+                }
+            }
+            Call::Refused { code, words } => SentWatching::Refused {
+                reason: format!("herdr refused ({code}): {words}"),
+            },
+            Call::Unanswered(reason) => SentWatching::Refused { reason },
         }
     }
 
