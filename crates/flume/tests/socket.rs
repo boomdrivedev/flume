@@ -2100,10 +2100,11 @@ async fn a_host_toml_a_person_wrote_stays_as_written() {
 }
 
 /// A frame of the cloud's that flume host does not take, a binary frame, a
-/// message of a version it does not speak and a `v2.Drives` its schema
-/// refuses, is left unread in one line naming the account and the check,
-/// and no more of the frame than its message's name; the socket stays open,
-/// and a `v2.Drives` after them is read
+/// message it does not take, a `v2.Drives` its schema refuses and a
+/// `v3.DriveRepositories` its schema refuses, is left unread in one line
+/// naming the account and the check, and no more of the frame than its
+/// message's name; the socket stays open, and a `v2.Drives` and a
+/// `v3.DriveRepositories` after them are read
 /// (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_frame_flume_host_does_not_take_is_left_unread() {
@@ -2148,6 +2149,25 @@ async fn a_frame_flume_host_does_not_take_is_left_unread() {
     );
     assert!(
         unread[2].contains("`v2.Drives` is not of its schema: /drives/0/id fails `minLength`"),
+        "{unread:?}"
+    );
+
+    // A drive's repositories that do not read, then ones that do.
+    cloud.act(Act::Send(registered_frame("drv-a", &["flume"])));
+    cloud.act(Act::Send(registered_frame("drv-a", &["madswan/tools"])));
+    let tools = registry(&[("drv-a", &["madswan/tools"])]);
+    until("the repositories read", Duration::from_secs(5), || {
+        (registered_in(&path) == tools).then_some(())
+    })
+    .await;
+    let unread = host.unread();
+    assert_eq!(unread.len(), 4, "{unread:?}");
+    assert!(
+        unread[3].contains("the account acct-1")
+            && starts_with_its_time(&unread[3])
+            && unread[3].contains(
+                "`v3.DriveRepositories` is not of its schema: /repositories/0 fails `pattern`"
+            ),
         "{unread:?}"
     );
     assert!(
