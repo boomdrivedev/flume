@@ -10,7 +10,7 @@
 //! a-gate-test-asserts-no-real-time-bound).
 
 use flume::commands::Build;
-use flume::host::attach::{words, Accounts, SCHEME};
+use flume::host::attach::{labels, Accounts, AUTH_SCHEME};
 use flume::host::repositories::Repositories;
 use flume::host::socket::{self, Attached, Capacities, Ended};
 use flume::resident::Say;
@@ -388,7 +388,7 @@ impl ScratchHost {
             accounts: Accounts {
                 folder: root.join("accounts"),
                 keys: keys.clone(),
-                words: words().expect("the calls' words"),
+                labels: labels().expect("the calls' labels"),
             },
             root,
             keys,
@@ -904,7 +904,7 @@ async fn the_socket_opens_as_a_hosts_signed_upgrade() {
     let statement = |headers: &BTreeMap<String, String>| -> Vec<String> {
         let authorization = headers.get("authorization").expect("an Authorization");
         let (scheme, fields) = authorization.split_once(' ').expect("a scheme");
-        assert_eq!(scheme, SCHEME, "{authorization}");
+        assert_eq!(scheme, AUTH_SCHEME, "{authorization}");
         fields.split('.').map(str::to_string).collect()
     };
     let first = statement(&headers);
