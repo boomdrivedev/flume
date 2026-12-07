@@ -13,5 +13,5 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2, NAMES, VERSIONS};
+pub use generated::{check, v1, v2, v3, NAMES, VERSIONS};
 pub use weir_instance::{Failure, Refused};

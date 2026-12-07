@@ -19,7 +19,7 @@ fn versions() -> Vec<Version> {
         .iter()
         .map(|version| version.number)
         .collect();
-    assert_eq!(numbers, [1, 2], "the schema's versions");
+    assert_eq!(numbers, [1, 2, 3], "the schema's versions");
     schema.versions
 }
 
@@ -118,15 +118,42 @@ fn version_two_holds_the_drives_and_the_repositories() {
     );
 }
 
+/// host-socket-schema's "The message and its permission": version 3 holds
+/// one drive's registered repositories alone, which the cloud sends
+/// (flume-hosts-socket-version-3-carries-each-drives-registered-repositories).
+#[test]
+fn version_three_holds_the_drives_repositories() {
+    let version = version(3);
+    let names: Vec<String> = version.events.iter().map(Event::event_name).collect();
+    assert_eq!(names, ["v3.DriveRepositories"], "version 3's messages");
+
+    let repositories = message(&version, "DriveRepositories");
+    assert_eq!(
+        repositories.permission.as_deref(),
+        Some("boomdrive.account.write"),
+        "DriveRepositories' permission"
+    );
+    assert_eq!(
+        required(&repositories.schema),
+        ["drive", "repositories"],
+        "DriveRepositories' required fields"
+    );
+}
+
 /// host-socket-schema's "The socket's versions and names": the versions
 /// and the names that flume-host-socket gives are weir's generated ones,
 /// by version and then by name
 /// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
 fn the_sockets_versions_and_names_are_weirs() {
-    assert_eq!(flume_host_socket::VERSIONS, [1, 2]);
+    assert_eq!(flume_host_socket::VERSIONS, [1, 2, 3]);
     assert_eq!(
         flume_host_socket::NAMES,
-        ["v1.Capacity", "v2.Drives", "v2.Repositories"]
+        [
+            "v1.Capacity",
+            "v2.Drives",
+            "v2.Repositories",
+            "v3.DriveRepositories"
+        ]
     );
 }
