@@ -6,7 +6,10 @@
 //! launched`, with the command's words, which compares the start's record
 //! with its environment and becomes the command; keeps the command's
 //! output whole in the run's folder; and tells flume the command's exit
-//! by `flume ack exited`.
+//! by `flume ack exited`. The same launcher starts an agent whose profile
+//! does not build started, and its word is written once in the start's
+//! run folder as a command's is
+//! (flume-runs-every-program-its-terminal-can-start-under-a-profile).
 
 use crate::Engine;
 use flume_seams::{AgentState, Identity, PlaceId, Ran, StageEnd, StageState, StartHeld};
@@ -62,22 +65,66 @@ pub struct ExitWord {
     pub exit: i32,
 }
 
+/// The launcher's `word` of the start `identity`, written once by
+/// `create`, which writes its text where no word stands and gives the
+/// text that stands otherwise; a second word refused, naming the process
+/// the first launcher became, so nothing runs under it.
+fn word_once(
+    identity: &str,
+    word: &LaunchedWord,
+    create: impl FnOnce(&str) -> Result<Option<String>, String>,
+) -> Result<(), String> {
+    let text = serde_json::to_string(word).map_err(|error| error.to_string())?;
+    let Some(standing) = create(&format!("{text}\n"))? else {
+        return Ok(());
+    };
+    let first = serde_json::from_str::<LaunchedWord>(&standing)
+        .ok()
+        .and_then(|word| word.pid)
+        .map_or_else(
+            || "a process it did not name".to_string(),
+            |pid| format!("the process {pid}"),
+        );
+    Err(format!(
+        "a launcher already ran under {identity}, as {first}, so nothing was run"
+    ))
+}
+
+/// What the launcher's ask answered: its word, the place of its start,
+/// and whether the start is an agent's, not a command's run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    pub word: LaunchedWord,
+    pub place: PlaceId,
+    pub agent: bool,
+}
+
 impl Engine {
     /// The live command start `identity` names, its place and its folder,
     /// given only with that start's secret.
     fn run_start(&self, identity: &str, secret: &str) -> Result<(PlaceId, StartHeld), String> {
+        let (place, start) = self.live_start(identity, secret)?;
+        if !start.command {
+            return Err(format!("no live command's run is {identity}"));
+        }
+        Ok((place, start))
+    }
+
+    /// The live start `identity` names, a command's run or an agent's, its
+    /// place, given only with that start's secret.
+    fn live_start(&self, identity: &str, secret: &str) -> Result<(PlaceId, StartHeld), String> {
         let found = self.store.read_every().into_iter().find_map(|read| {
             let start = read
                 .state
                 .stages
                 .iter()
                 .filter_map(|stage| stage.start.as_ref())
-                .find(|start| start.live && start.command && start.identity.to_string() == identity)
+                .find(|start| start.live && start.identity.to_string() == identity)
                 .cloned()?;
             Some((read.state.place.id, start))
         });
         let Some((place, start)) = found else {
-            return Err(format!("no live command's run is {identity}"));
+            return Err(format!("no live start is {identity}"));
         };
         if start.secret.0 != secret {
             return Err(format!("the secret is not {identity}'s start's"));
@@ -87,23 +134,29 @@ impl Engine {
 
     /// flume's launcher's ask
     /// (flume-runs-every-program-its-terminal-can-start-under-a-profile):
-    /// the start of the command's run `identity` names, taken with its
-    /// secret, compared with `env`, the launcher's environment, as an
-    /// agent's started ack compares its own, each variable the start's
-    /// record names by its digest and the program by its path, `program`
-    /// being the one the launcher is to become; its word written to
-    /// `launched.json` of the run's folder: the time, whether it matched,
-    /// and each variable that differed by name alone. Refused, writing
-    /// nothing, for a secret that is not the start's or a run that is not
-    /// live.
+    /// the live start `identity` names, a command's run or an agent's,
+    /// taken with its secret, compared with `env`, the launcher's
+    /// environment, as an agent's started ack compares its own, each
+    /// variable the start's record names by its digest, and the program:
+    /// `program`, the one the launcher found and is to become, beside the
+    /// record's found by the launcher's own `find`, a path as given or the
+    /// first file of that name on its `PATH` that is not the launcher;
+    /// its word written once to `launched.json` of the start's run folder:
+    /// the time, whether it matched, each variable that differed by name
+    /// alone, and `pid`, the process the launcher becomes. Refused,
+    /// writing nothing, for a secret that is not the start's, a start that
+    /// is not live, or a start whose word stands, naming the process the
+    /// first launcher became (every-act-of-flume-is-safe-to-repeat).
     pub fn launched(
         &self,
         identity: &str,
         secret: &str,
         env: &BTreeMap<String, String>,
         program: &str,
-    ) -> Result<LaunchedWord, String> {
-        let (place, start) = self.run_start(identity, secret)?;
+        find: &dyn Fn(&str) -> Option<String>,
+        pid: u32,
+    ) -> Result<Launch, String> {
+        let (place, start) = self.live_start(identity, secret)?;
         let differed: Vec<String> = start
             .start_record
             .env
@@ -115,21 +168,28 @@ impl Engine {
             })
             .map(|(name, _)| name.clone())
             .collect();
-        let program = program != start.start_record.program;
+        let recorded =
+            find(&start.start_record.program).unwrap_or_else(|| start.start_record.program.clone());
+        let program = program != recorded;
         let word = LaunchedWord {
             at: self.host.now(),
             matched: differed.is_empty() && !program,
             differed,
             program,
-            pid: None,
+            pid: Some(pid),
         };
         let path = format!(
             "{}/{LAUNCHED}",
             run_folder(&self.store.folder(&place), &start.identity)
         );
-        let text = serde_json::to_string(&word).map_err(|error| error.to_string())?;
-        self.store.write_file(&place, &path, &format!("{text}\n"))?;
-        Ok(word)
+        word_once(identity, &word, |text| {
+            self.store.create_file(&place, &path, text)
+        })?;
+        Ok(Launch {
+            word,
+            place,
+            agent: !start.command,
+        })
     }
 
     /// A command's run's exit `code`, told by its script's `flume ack
@@ -316,6 +376,37 @@ pub fn run_script(launcher: &str, ran: &str, words: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_fakes::FakeStore;
+    use flume_seams::{PlaceId, Store};
+
+    /// A second launcher's word under one start writes nothing, naming the
+    /// process the first became, and the first word stands
+    /// (every-act-of-flume-is-safe-to-repeat).
+    #[test]
+    fn a_launchers_word_is_written_once() {
+        let store = FakeStore::default();
+        let place = PlaceId::new("/r/places/fix--one");
+        let identity = "flume:0a1b2c3d4e5f:fix--one:code:1";
+        let path = format!("{}/ran/{identity}/{LAUNCHED}", store.folder(&place));
+        let word = |pid| LaunchedWord {
+            at: 100,
+            matched: true,
+            differed: vec![],
+            program: false,
+            pid: Some(pid),
+        };
+        let create = |text: &str| store.create_file(&place, &path, text);
+        assert_eq!(word_once(identity, &word(41), create), Ok(()));
+        let refused = word_once(identity, &word(42), |text: &str| {
+            store.create_file(&place, &path, text)
+        })
+        .expect_err("a second word under one start");
+        assert!(refused.contains("the process 41"), "{refused}");
+        let standing: LaunchedWord =
+            serde_json::from_str(&store.read_file(&place, &path).expect("the word"))
+                .expect("the word's JSON");
+        assert_eq!(standing, word(41), "the first word stands");
+    }
 
     /// The words a run's script hands its launcher come back as given,
     /// each word's quotes, `$HOME`, backtick and `;` read by no shell,

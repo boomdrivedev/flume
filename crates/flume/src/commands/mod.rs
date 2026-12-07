@@ -1291,8 +1291,19 @@ fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>
         return refused("flume ack launched names no program".into());
     };
     let env: BTreeMap<String, String> = std::env::vars().collect();
-    let word = match build().and_then(|core| core.launched(&identity, &secret, &env, program)) {
-        Ok(word) => word,
+    let as_given = |program: &str| Some(program.to_string());
+    let launched = build().and_then(|core| {
+        core.launched(
+            &identity,
+            &secret,
+            &env,
+            program,
+            &as_given,
+            std::process::id(),
+        )
+    });
+    let word = match launched {
+        Ok(launch) => launch.word,
         Err(reason) => return refused(reason),
     };
     if !word.matched {
