@@ -634,6 +634,7 @@ fn unsettled() -> Unsettled {
             asked: "careful".into(),
             began: Some("ask-each".into()),
         }),
+        process: false,
     }
 }
 
@@ -3142,6 +3143,62 @@ fn a_profile_that_keeps_the_seams_defaults_takes_no_model() {
     assert!(words.contains("`large`"), "{words}");
     assert_eq!(words, no_model("large"));
     assert_eq!(Bare.kind(), None);
+}
+
+/// The seam-contracts spec's scenario "A command with the launcher's
+/// words and one without".
+#[test]
+fn a_command_carries_the_launchers_words() {
+    let launched = AgentCommand {
+        program: "amp".into(),
+        kind: Some("amp".into()),
+        launcher: ["/opt/flume/bin/flume", "ack", "launched", "--"]
+            .map(String::from)
+            .to_vec(),
+        ..AgentCommand::default()
+    };
+    round_trips(launched.clone());
+    let json = serde_json::to_value(&launched).expect("a command as JSON");
+    assert_eq!(
+        json["launcher"],
+        serde_json::json!(["/opt/flume/bin/flume", "ack", "launched", "--"])
+    );
+    let bare = AgentCommand {
+        program: "amp".into(),
+        ..AgentCommand::default()
+    };
+    round_trips(bare.clone());
+    let mut before = serde_json::to_value(&bare).expect("a command as JSON");
+    assert!(before.get("launcher").is_none(), "{before}");
+    before
+        .as_object_mut()
+        .expect("a command")
+        .remove("launcher");
+    let read: AgentCommand = serde_json::from_value(before).expect("a command written before");
+    assert!(read.launcher.is_empty());
+}
+
+/// The seam-contracts spec's scenarios "Begun in another process" and "A
+/// word written before".
+#[test]
+fn a_start_begun_in_another_process_says_so() {
+    let unsettled = Unsettled {
+        process: true,
+        ..Unsettled::default()
+    };
+    round_trips(unsettled.clone());
+    assert_eq!(
+        unsettled.words(),
+        "in another process than the one its start's launcher became"
+    );
+    let before: Unsettled =
+        serde_json::from_str(r#"{"missing":["AGENT_HOME"],"different":[],"program":false}"#)
+            .expect("a word written before");
+    assert!(!before.process);
+    assert!(serde_json::to_value(&before)
+        .expect("written again")
+        .get("process")
+        .is_none());
 }
 
 #[test]
@@ -6089,6 +6146,7 @@ fn the_agent_seams_answers() {
             "/state/fix--one/agent/own.json".into(),
             r#"{"line":"a"}"#.into(),
         )]),
+        launcher: vec![],
     });
     let before: AgentCommand =
         serde_json::from_str(r#"{"program":"agent","args":[],"env":{},"prompt_args":[]}"#).unwrap();

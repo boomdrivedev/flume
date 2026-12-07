@@ -42,7 +42,8 @@ pub const CODE: &str = "code";
 
 /// The launcher's word, `launched.json`: when it read the start, whether
 /// the start matched its record, the variables that differed, each by its
-/// name alone, and whether the program differed.
+/// name alone, whether the program differed, and the process the launcher
+/// becomes, none in a word written before.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchedWord {
     pub at: flume_seams::Seconds,
@@ -51,6 +52,8 @@ pub struct LaunchedWord {
     pub differed: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub program: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
 }
 
 /// The command's exit, `exit.json`, as `flume ack exited` records it.
@@ -118,6 +121,7 @@ impl Engine {
             matched: differed.is_empty() && !program,
             differed,
             program,
+            pid: None,
         };
         let path = format!(
             "{}/{LAUNCHED}",

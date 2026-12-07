@@ -95,6 +95,13 @@ pub struct AgentCommand {
     /// command needs none, and in a command written before.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, String>,
+    /// The words that run the program through flume's launcher, its
+    /// program by its absolute path and then its arguments, after which a
+    /// terminal puts the program and its arguments; none where the core
+    /// starts the program itself, and in a command written before
+    /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launcher: Vec<String>,
 }
 
 /// A key of its program's settings that another of flume's settings or
@@ -215,8 +222,11 @@ pub const READS_NO_SESSION: &str = "its agent profile reads no running session";
 /// both by name alone, whether it runs another program, whether it came
 /// up in another conversation than the one its start resumes, and the
 /// mode it began in when it is not the one its start asked, none in a
-/// word written before
-/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
+/// word written before, and whether its program runs in another process
+/// than the one its start's launcher became, false in a word written
+/// before
+/// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word,
+/// flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unsettled {
     #[serde(default)]
@@ -229,6 +239,8 @@ pub struct Unsettled {
     pub session: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<ModeBegan>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub process: bool,
 }
 
 /// The mode a start asked, as its profile passed it, and the one the
@@ -241,7 +253,8 @@ pub struct ModeBegan {
 
 impl Unsettled {
     /// How the agent began otherwise, naming each variable and never a
-    /// value, no session, and both modes when it began in another.
+    /// value, no session, both modes when it began in another, and no
+    /// process's id where it runs in another.
     pub fn words(&self) -> String {
         let mut words = vec![];
         if !self.missing.is_empty() {
@@ -261,6 +274,9 @@ impl Unsettled {
                 Some(began) => format!("in the mode `{began}`, where its start asked `{asked}`"),
                 None => format!("in a mode its word did not name, where its start asked `{asked}`"),
             });
+        }
+        if self.process {
+            words.push("in another process than the one its start's launcher became".to_string());
         }
         if words.is_empty() {
             return "otherwise than its start recorded".to_string();

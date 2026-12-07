@@ -455,6 +455,7 @@ impl Agent for Claude {
             }),
             kind: Some(KIND.into()),
             files,
+            launcher: vec![],
         }
     }
 
