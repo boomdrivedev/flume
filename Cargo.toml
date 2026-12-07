@@ -26,32 +26,34 @@ license = "MIT"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# weir's crates, taken at one revision of weir's main, 184d974, the one
-# where weirs-deliveries-are-owed-past-each-readers-position landed, which
-# gives the position form: each delivery numbered in its deliverer's log,
-# pending for a reader while it lies after the reader's position, and
-# read_after and prune over the log; and moved together when weir changes: the kind format, the engine that
-# ticks a statechart kind, the delivery form and the pack that holds a
-# store of deliveries to it; weir-attach, the
-# family's one crate for the host's attachment, its host.toml, its key and
-# the calls the key signs (a-host-has-no-runner); and weir-bounded, for
-# the Halt that the attach call takes.
-weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "184d97470ed344751c96bcb5b7b54b1f0d5c95dd" }
-weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "184d97470ed344751c96bcb5b7b54b1f0d5c95dd" }
-weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "184d97470ed344751c96bcb5b7b54b1f0d5c95dd" }
-weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "184d97470ed344751c96bcb5b7b54b1f0d5c95dd" }
-weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "184d97470ed344751c96bcb5b7b54b1f0d5c95dd" }
-weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "184d97470ed344751c96bcb5b7b54b1f0d5c95dd" }
+# weir's crates, taken at one revision of weir's main, ce09ce6, the one
+# where weir-attach's calls to the cloud became async on reqwest and its
+# token calls try again under weir's one policy
+# (weir-attach-calls-the-worker-with-reqwest-under-one-retry-policy,
+# weirs-retry-policy-is-the-familys-backon), and moved together when weir
+# changes: the kind format, the engine that ticks a statechart kind, the
+# delivery form and the pack that holds a store of deliveries to it, in
+# the position form (weirs-deliveries-are-owed-past-each-readers-position);
+# weir-attach, the family's one crate for the host's attachment, its
+# host.toml, its key and the calls the key signs, under the CallLabels
+# flume gives them (a-host-has-no-runner); and weir-bounded, for the Halt
+# that the attach call takes.
+weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "ce09ce64c9b60dffff90be10672421f97e9c8ab6" }
+weir-engine = { git = "https://github.com/boomdrivedev/weir", rev = "ce09ce64c9b60dffff90be10672421f97e9c8ab6" }
+weir-delivery = { git = "https://github.com/boomdrivedev/weir", rev = "ce09ce64c9b60dffff90be10672421f97e9c8ab6" }
+weir-pack = { git = "https://github.com/boomdrivedev/weir", rev = "ce09ce64c9b60dffff90be10672421f97e9c8ab6" }
+weir-attach = { git = "https://github.com/boomdrivedev/weir", rev = "ce09ce64c9b60dffff90be10672421f97e9c8ab6" }
+weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "ce09ce64c9b60dffff90be10672421f97e9c8ab6" }
 # weir's generator and check of a store's schema, at the revision of
 # weir's other crates: flume-events holds its committed Rust to what it
 # writes (each-stores-events-have-one-schema-and-one-generator).
-weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "184d97470ed344751c96bcb5b7b54b1f0d5c95dd" }
+weir-schema = { git = "https://github.com/boomdrivedev/weir", rev = "ce09ce64c9b60dffff90be10672421f97e9c8ab6" }
 # weir's skeleton of a resident, at the revision of weir's other crates:
 # the opening of a tool's store for a drive, its runtime and the tasks it
 # tracks, and the kit its tests run in
 # (one-weir-crate-holds-the-residents-skeleton-and-its-child-ownership,
 # a-tool-opens-its-store-for-a-drive-through-weir-resident).
-weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "184d97470ed344751c96bcb5b7b54b1f0d5c95dd" }
+weir-resident = { git = "https://github.com/boomdrivedev/weir", rev = "ce09ce64c9b60dffff90be10672421f97e9c8ab6" }
 # LiveStore's Rust client, at the source and revision weir takes it from,
 # afterthought's livestore-contrib at fc59cee, so that weir-resident's
 # store and flume's are one crate: no crate of it is on crates.io, so each

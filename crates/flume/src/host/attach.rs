@@ -16,7 +16,7 @@
 //! (a-tool-reaches-the-cloud-only-through-its-store-and-the-workers-calls),
 //! and its call dials out (every-connection-of-a-host-dials-out). The
 //! attachment crate keeps the file's form and the host's key; this module
-//! gives it the calls' words, the path and the machine's name
+//! gives it the calls' labels, the path and the machine's name
 //! (weir-attach-takes-the-calls-words-the-path-and-the-machine-from-its-caller).
 //! The core holds the answer's form alone, and the cloud is no seam.
 
@@ -27,17 +27,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use weir_attach::{
     can_write_attachment, key_of, read_attachment, write_attachment, Attachment, CallError,
-    Failure, HostKey, KeyError, KeyName, KeyStore, Origin, Words,
+    CallLabels, Failure, HostKey, KeyError, KeyName, KeyStore, Origin,
 };
 use weir_bounded::Halt;
 
-/// The statement's first word of host calls version 1, as the cloud's
+/// The prefix of each statement of host calls version 1, as the cloud's
 /// calls name it; in no help and no output.
-pub const WORD: &str = "boomdrive";
+pub const STATEMENT_PREFIX: &str = "boomdrive";
 
-/// The header's scheme of host calls version 1, as the cloud's calls name
-/// it; in no help and no output.
-pub const SCHEME: &str = "BoomdriveHost";
+/// The scheme of the `Authorization` header of host calls version 1, as
+/// the cloud's calls name it; in no help and no output.
+pub const AUTH_SCHEME: &str = "BoomdriveHost";
 
 /// The file that holds one account's attachment, in that account's folder.
 const FILE: &str = "host.toml";
@@ -95,19 +95,19 @@ fn account_of_code(code: &str) -> Result<&str, String> {
     }
 }
 
-/// The words of host calls version 1, the statement's first word and the
+/// The labels of host calls version 1, the statement's prefix and the
 /// header's scheme.
-pub fn words() -> Result<Words, String> {
-    Words::new(WORD, SCHEME).map_err(|error| error.to_string())
+pub fn labels() -> Result<CallLabels, String> {
+    CallLabels::new(STATEMENT_PREFIX, AUTH_SCHEME).map_err(|error| error.to_string())
 }
 
 /// The cloud as the attach calls it: one try of the attach, signed by a
-/// key of the host's, under the calls' words and with the machine's name,
+/// key of the host's, under the calls' labels and with the machine's name,
 /// whose answer is the attachment to write.
 pub trait Cloud {
     fn attach(
         &self,
-        words: &Words,
+        labels: &CallLabels,
         address: &str,
         code: &str,
         key: &HostKey,
@@ -115,21 +115,40 @@ pub trait Cloud {
     ) -> Result<Attachment, CallError>;
 }
 
-/// The cloud itself, reached by one try to the family's limit: a person
-/// runs the command and reads its answer, so it is not tried again.
+/// The cloud itself, reached by weir's attach, one try to the family's
+/// limit: its code works once, and a person runs the command again
+/// (weir-attach-calls-the-worker-with-reqwest-under-one-retry-policy).
 pub struct TheCloud;
 
 impl Cloud for TheCloud {
     fn attach(
         &self,
-        words: &Words,
+        labels: &CallLabels,
         address: &str,
         code: &str,
         key: &HostKey,
         machine: &str,
     ) -> Result<Attachment, CallError> {
-        // The command runs in the foreground, and nothing halts it.
-        weir_attach::attach(words, address, code, key, machine, &Halt::default())
+        // weir's attach is async and starts no runtime, so the command
+        // runs it on a runtime of one thread of its own, which ends with
+        // the call. The command runs in the foreground, and nothing halts
+        // it.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| {
+                CallError::Given(format!(
+                    "no runtime could be built for the attach, and nothing was sent: {error}"
+                ))
+            })?;
+        runtime.block_on(weir_attach::attach(
+            labels,
+            address,
+            code,
+            key,
+            machine,
+            &Halt::default(),
+        ))
     }
 }
 
@@ -232,13 +251,13 @@ impl Attach<'_> {
         if self.machine.is_empty() {
             return Err("the machine has no name to give the cloud, and nothing was sent".into());
         }
-        let words = words()?;
+        let labels = labels()?;
         let key = match kept {
             Some(key) => key,
             None => HostKey::make().map_err(|error| said(&error))?,
         };
         let attachment = cloud
-            .attach(&words, self.address, self.code, &key, self.machine)
+            .attach(&labels, self.address, self.code, &key, self.machine)
             .map_err(|error| call_words(&error))?;
         self.keep(account, &path, attachment, &key, &held, store)
     }
@@ -377,24 +396,24 @@ impl KeyStore for HostCredentials {
 
 /// Where the host's attachments lie, and what signs a store's sync tokens:
 /// flume's accounts folder, each account's `host.toml` in a folder of its
-/// own, the store that keeps each host's key, and the calls' words
+/// own, the store that keeps each host's key, and the calls' labels
 /// (a-hosts-attachment-lies-in-flumes-configuration-folder,
 /// a-hosts-key-is-kept-under-the-path-of-its-host-toml).
 #[derive(Clone)]
 pub struct Accounts {
     pub folder: PathBuf,
     pub keys: Arc<dyn KeyStore + Send + Sync>,
-    pub words: Words,
+    pub labels: CallLabels,
 }
 
 impl Accounts {
     /// The host's own: [`accounts`], the host's credential store reached
-    /// only when a sync asks a token ([`HostCredentials`]), and [`words`].
+    /// only when a sync asks a token ([`HostCredentials`]), and [`labels`].
     pub fn of_host() -> Result<Accounts, String> {
         Ok(Accounts {
             folder: accounts()?,
             keys: Arc::new(HostCredentials),
-            words: words()?,
+            labels: labels()?,
         })
     }
 
@@ -422,7 +441,7 @@ impl Accounts {
                 let tokens = weir_resident::sync::AttachedTokens::new(
                     &path,
                     self.keys.clone(),
-                    self.words.clone(),
+                    self.labels.clone(),
                 );
                 Attaching {
                     attached: Some(weir_resident::sync::Attached {
@@ -592,6 +611,7 @@ fn call_words(error: &CallError) -> String {
             call,
             origin,
             failure: Failure::Unreached(why),
+            ..
         } => format!(
             "{} with {origin} did not reach the cloud: {why}",
             call.words()
@@ -600,6 +620,7 @@ fn call_words(error: &CallError) -> String {
             call,
             origin,
             failure: Failure::Unreadable(why),
+            ..
         } => format!(
             "{} with {origin} gave an answer flume does not read: {why}",
             call.words()
@@ -613,6 +634,7 @@ pub(crate) mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
+    use std::sync::Mutex;
     use weir_attach::{credential_store_for, Call, Drive, ATTACH_LINE};
 
     const CLOUD: &str = "https://cloud.example/console/";
@@ -623,10 +645,11 @@ pub(crate) mod tests {
     pub(crate) const HOST_ID: &str = "hst-0123456789abcdef0123456789abcdef";
 
     /// A store in memory, each key kept under its name's account; one that
-    /// forgets keeps without error and gives back none.
+    /// forgets keeps without error and gives back none. weir's store is
+    /// `Send` and `Sync`, so its keys lie behind a mutex.
     #[derive(Default)]
     struct Memory {
-        keys: RefCell<BTreeMap<String, HostKey>>,
+        keys: Mutex<BTreeMap<String, HostKey>>,
         forgets: bool,
     }
 
@@ -634,20 +657,21 @@ pub(crate) mod tests {
         fn keep(&self, name: &KeyName, key: &HostKey) -> Result<(), KeyError> {
             if !self.forgets {
                 self.keys
-                    .borrow_mut()
+                    .lock()
+                    .unwrap()
                     .insert(name.account().to_string(), key.clone());
             }
             Ok(())
         }
 
         fn read(&self, name: &KeyName) -> Result<Option<HostKey>, KeyError> {
-            Ok(self.keys.borrow().get(name.account()).cloned())
+            Ok(self.keys.lock().unwrap().get(name.account()).cloned())
         }
     }
 
     impl Memory {
         fn kept(&self) -> Vec<HostKey> {
-            self.keys.borrow().values().cloned().collect()
+            self.keys.lock().unwrap().values().cloned().collect()
         }
 
         /// The key kept under the name of the `host.toml` at `path`.
@@ -660,8 +684,8 @@ pub(crate) mod tests {
     /// One call the fake took.
     #[derive(Debug)]
     struct Called {
-        word: String,
-        scheme: String,
+        statement_prefix: String,
+        auth_scheme: String,
         address: String,
         code: String,
         key: HostKey,
@@ -702,15 +726,15 @@ pub(crate) mod tests {
     impl Cloud for Fake {
         fn attach(
             &self,
-            words: &Words,
+            labels: &CallLabels,
             address: &str,
             code: &str,
             key: &HostKey,
             machine: &str,
         ) -> Result<Attachment, CallError> {
             self.calls.borrow_mut().push(Called {
-                word: words.word().to_string(),
-                scheme: words.scheme().to_string(),
+                statement_prefix: labels.statement_prefix().to_string(),
+                auth_scheme: labels.auth_scheme().to_string(),
                 address: address.to_string(),
                 code: code.to_string(),
                 key: key.clone(),
@@ -724,6 +748,7 @@ pub(crate) mod tests {
                 call: Call::Attach,
                 origin: origin.as_str().to_string(),
                 failure,
+                tries: 1,
             };
             let refused = |refused: &str, words: &str| {
                 failed(Failure::Refused {
@@ -964,7 +989,7 @@ pub(crate) mod tests {
         let accounts = Accounts {
             folder: host.accounts.clone(),
             keys: keys.clone(),
-            words: words().expect("the calls' words"),
+            labels: labels().expect("the calls' labels"),
         };
         write_account(&host.accounts, "acct-1", &["drv-b"]);
         let second = write_account(&host.accounts, "acct-2", &["drv-a", "drv-c"]);
@@ -1353,7 +1378,7 @@ pub(crate) mod tests {
         assert_ne!(calls[0].key, elsewhere);
     }
 
-    // The words and the machine.
+    // The words of host calls version 1, its labels, and the machine.
 
     #[test]
     fn calls_with_the_words_of_host_calls_version_1() {
@@ -1363,8 +1388,8 @@ pub(crate) mod tests {
         let [called] = &calls[..] else {
             panic!("one call, not {calls:?}");
         };
-        assert_eq!(called.word, "boomdrive");
-        assert_eq!(called.scheme, "BoomdriveHost");
+        assert_eq!(called.statement_prefix, "boomdrive");
+        assert_eq!(called.auth_scheme, "BoomdriveHost");
         assert_eq!(called.machine, "studio");
         assert_eq!(called.address, CLOUD);
         assert_eq!(called.code, CODE);

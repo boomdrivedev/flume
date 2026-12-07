@@ -229,7 +229,7 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
         let attached = flume::host::attach::Accounts {
             folder: accounts,
             keys: Arc::new(NoKeys),
-            words: flume::host::attach::words().expect("the calls' words"),
+            labels: flume::host::attach::labels().expect("the calls' labels"),
         }
         .attached(DRIVE)
         .expect("the file reads")

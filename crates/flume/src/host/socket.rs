@@ -80,7 +80,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
-use weir_attach::{AttachmentError, KeyStore, Words};
+use weir_attach::{AttachmentError, CallLabels, KeyStore};
 use weir_bounded::TRY_FOR;
 use weir_resident::tasks::{Clock, Tasks};
 
@@ -456,14 +456,14 @@ impl Written {
 
 /// One account's attachment, whose socket [`hold`] holds: the account's
 /// id, the path of its `host.toml`, the store that keeps its key, the
-/// calls' words, and the modification time of the file that flume host
+/// calls' labels, and the modification time of the file that flume host
 /// knows as its own.
 #[derive(Clone)]
 pub struct Attached {
     pub account: String,
     pub host_toml: PathBuf,
     pub keys: Arc<dyn KeyStore + Send + Sync>,
-    pub words: Words,
+    pub labels: CallLabels,
     pub written: Written,
 }
 
@@ -481,7 +481,7 @@ impl Attached {
             account,
             host_toml: path.to_path_buf(),
             keys: accounts.keys.clone(),
-            words: accounts.words.clone(),
+            labels: accounts.labels.clone(),
             written: Written::default(),
         }
     }
@@ -553,7 +553,7 @@ async fn open(attached: &Attached, clock: &Clock, tasks: &Tasks) -> Result<Socke
     let asked = attached.clone();
     let now = clock.now();
     let upgrade = crate::resident::core(tasks, move || {
-        weir_attach::socket_upgrade(&asked.words, &asked.host_toml, asked.keys.as_ref(), now)
+        weir_attach::socket_upgrade(&asked.labels, &asked.host_toml, asked.keys.as_ref(), now)
             .map_err(|error| error.to_string())
     })
     .await
