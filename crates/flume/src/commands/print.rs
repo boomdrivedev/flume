@@ -2969,6 +2969,58 @@ mod tests {
         );
     }
 
+    /// The place-status spec's "Status gives an agent's drive variables
+    /// with their layer" in the person's form: the names as written, in
+    /// their order, with their layer, as `keep_open` is printed, and
+    /// nothing for an agent whose layers give none
+    /// (an-agents-settings-give-it-its-places-drive).
+    #[test]
+    fn an_agents_drive_variables_with_their_layer() {
+        let mut agent = in_mode(
+            "edits",
+            Layer::Launch,
+            ModeStatus {
+                passed: "edit-files".into(),
+                entry: None,
+                read_back: true,
+            },
+        );
+        agent.settings.from.insert(
+            "drive_variables".to_string(),
+            Given {
+                layer: Layer::HostKind,
+                value: r#"["TOOL_DRIVE","OTHER_DRIVE"]"#.into(),
+                file: None,
+            },
+        );
+        agent.settings.from.insert(
+            "keep_open".to_string(),
+            Given {
+                layer: Layer::HostKind,
+                value: "10m".into(),
+                file: None,
+            },
+        );
+        let lines = agent_lines(&agent, "default", "fix");
+        assert!(
+            lines.contains(
+                &r#"    drive_variables = ["TOOL_DRIVE","OTHER_DRIVE"] (from host-kind)"#
+                    .to_string()
+            ),
+            "{lines:#?}"
+        );
+        assert!(
+            lines.contains(&"    keep_open = 10m (from host-kind)".to_string()),
+            "{lines:#?}"
+        );
+        agent.settings.from.remove("drive_variables");
+        let lines = agent_lines(&agent, "default", "fix");
+        assert!(
+            !lines.iter().any(|line| line.contains("drive_variables")),
+            "{lines:#?}"
+        );
+    }
+
     /// The place-status spec's "A model's table entry" and "An effort's
     /// table entry" in the person's form: the table as written with its
     /// layer, the entry taken and the name passed; a model given whole

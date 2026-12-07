@@ -17,7 +17,7 @@ The work is on `change/an-agents-settings-give-it-its-places-drive`, cut from `b
 ## 3. Status
 
 - [x] 3.1 Status's JSON form gives the current agent's `drive_variables` with its layer among its settings, as it gives `keep_open`, and none where no layer gives one (design 5). `crates/flume-conformance/src/engine/place_status.rs` holds place-status' "From the host's kind": `drive_variables` from `host-kind`, the place's drive `drv-a`, and no `env.TOOL_DRIVE` or `env.OTHER_DRIVE` among the agent's settings. Check: `devenv shell -- cargo test -p flume-conformance --test engine the_engine_passes_its_scenarios`.
-- [ ] 3.2 In `crates/flume/src/commands/print.rs`, the person's form prints an agent's drive variables with their layer, as it prints `keep_open`, and nothing for an agent with none. The new unit test `an_agents_drive_variables_with_their_layer` in `print.rs`'s tests holds both. Check: `devenv shell -- cargo test -p flume --lib an_agents_drive_variables_with_their_layer`.
+- [x] 3.2 In `crates/flume/src/commands/print.rs`, the person's form prints an agent's drive variables with their layer, as it prints `keep_open`, and nothing for an agent with none. The new unit test `an_agents_drive_variables_with_their_layer` in `print.rs`'s tests holds both. Check: `devenv shell -- cargo test -p flume --lib an_agents_drive_variables_with_their_layer`.
 
 ## 4. The layers that give none
 
