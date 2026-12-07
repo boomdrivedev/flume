@@ -847,6 +847,32 @@ other key of the file as it is. It writes no other file. A `host.toml`
 that does not begin with the attach's line is a person's: flume host
 leaves it as it is, and says so in one line on each connection.
 
+The cloud also sends the repositories registered to each drive, one
+drive at a time and whole, as
+`{"id": …, "name": "v3.DriveRepositories", "args": {"drive": …, "repositories": […]}}`,
+after the drives when the socket opens and again when a drive's
+repositories change. While the socket is open, flume host keeps the
+repositories registered to each drive that the account's `host.toml`
+names in that file's `registered_repositories` table, keyed by the
+drive's id, each drive's names once and sorted:
+
+```toml
+[registered_repositories]
+drv-atlas = ["owner/atlas", "owner/tools"]
+drv-boreas = []
+```
+
+It writes the file only where a drive's names differ from the file's.
+A drive with no key is one whose repositories the cloud has not sent,
+and an empty list is a drive with none registered. For a drive that the
+file does not name, flume host writes nothing and says so in one line,
+naming the account and the drive. A drive that the cloud's drives drop
+takes its registered repositories with it, in the same write. A
+`host.toml` that a person wrote stays as written. A write that fails is
+said in one line naming the account, the drive and why, and the socket
+stays open. Each tool of the host reads the table there, beside the
+drives.
+
 On each connection where the cloud has sent `v2.Drives`, flume host
 sends each drive that the account's `host.toml` names its repositories,
 those a client gave it or none, one frame for each drive,
@@ -860,8 +886,8 @@ repositories sends none. On a connection where the cloud sent no
 
 flume host leaves unread each frame of the cloud's that it does not
 take: one that is not text holding one JSON object with exactly `id`,
-`name` and `args`, one that names a message other than `v2.Drives`, or
-one whose `args` its schema refuses. It says one line for each, naming
+`name` and `args`, one that names a message other than `v2.Drives` or
+`v3.DriveRepositories`, or one whose `args` its schema refuses. It says one line for each, naming
 the account and the check it failed, and the socket stays open.
 
 flume host sends a WebSocket ping on each socket every 30 seconds, and
