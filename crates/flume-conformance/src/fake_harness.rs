@@ -526,6 +526,20 @@ impl FakeAgentHarness {
         harness
     }
 
+    /// The parts the fake degrades once scripted as the agent seam's
+    /// scenarios script it, carry among them.
+    pub fn degraded_once_scripted(&self) -> Vec<Part> {
+        let earlier = Identity {
+            repository: REPOSITORY.into(),
+            place: "fix--one".into(),
+            stage: "code".into(),
+            start: 1,
+            resume: 0,
+        };
+        self.carry_accounts(&earlier);
+        self.agent.parts().degraded()
+    }
+
     /// The session the harness gives `identity`'s word that it started
     /// where it reports windows.
     fn session_of(identity: &Identity) -> String {
@@ -600,9 +614,12 @@ pub fn fake_own() -> OwnWay {
     }
 }
 
-/// `agent` scripted with [`fake_modes`], reading the mode back, taking
-/// own settings as `own` says, and taking the efforts `efforts` gives.
+/// `agent` scripted with [`fake_modes`], reading the mode back, offering
+/// to deliver, taking own settings as `own` says, and taking the efforts
+/// `efforts` gives, so that with carry, which a scenario scripts, it
+/// builds every part.
 fn scripted(agent: FakeAgent, own: &OwnWay, efforts: &Efforts) -> FakeAgent {
+    agent.offer_deliver();
     let modes = fake_modes();
     for (mode, value) in &modes.four {
         agent.map_mode(*mode, value);
@@ -643,7 +660,8 @@ pub fn fake_modes() -> Modes {
 
 impl Default for FakeAgentHarness {
     /// The fake agent scripted with [`fake_modes`], reading the mode
-    /// back, with [`fake_own`] and with [`fake_efforts`].
+    /// back, offering to deliver, with [`fake_own`] and with
+    /// [`fake_efforts`].
     fn default() -> Self {
         let host = Arc::new(FakeHost::default());
         let terminal = Arc::new(FakeTerminal::new(host.clone()));
