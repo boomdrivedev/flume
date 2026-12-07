@@ -12,10 +12,10 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2};
+pub use generated::{check, v1, v2, VERSIONS};
 
 /// The versions of flume's store that the cloud speaks, as the cloud's pin
-/// of the store on its main marks them, each a version the schema holds. A
+/// of the store on its main marks them, each one of [`VERSIONS`]. A
 /// version that the tree holds is listed here only once the pin marks it,
 /// so flume commits no event that the cloud would refuse
 /// (a-tools-store-schema-is-spoken-once-the-clouds-pin-on-main-marks-it,

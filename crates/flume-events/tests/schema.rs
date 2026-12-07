@@ -168,6 +168,40 @@ fn version_two_holds_a_failed_runs_end_alone() {
     );
 }
 
+/// drive-store-schema's "The spoken versions and the maker of a move": the
+/// cloud speaks versions 1 and 2, each one of the schema's, and the one
+/// event that names its maker is `v1.MoveMade`, by its field `by`, which
+/// its schema requires
+/// (flume-events-lists-the-versions-the-cloud-speaks-apart-from-those-its-schema-holds,
+/// an-event-that-names-its-maker-is-pushed-by-its-maker).
+#[test]
+fn the_store_as_the_cloud_speaks_it() {
+    assert_eq!(flume_events::SPOKEN, [1, 2]);
+    for spoken in flume_events::SPOKEN {
+        assert!(
+            flume_events::VERSIONS.contains(spoken),
+            "the schema holds no version {spoken}"
+        );
+    }
+    assert_eq!(flume_events::MAKERS, [("v1.MoveMade", "by")]);
+    for (name, field) in flume_events::MAKERS {
+        let (number, event) = name
+            .strip_prefix('v')
+            .and_then(|rest| rest.split_once('.'))
+            .unwrap_or_else(|| panic!("{name} is no v<N>.<Name>"));
+        let number: u32 = number.parse().expect("a version's number");
+        let events = version(number);
+        let file = events
+            .iter()
+            .find(|held| held.name == event)
+            .unwrap_or_else(|| panic!("the schema holds no {name}"));
+        assert!(
+            required(file).contains(field),
+            "{name}'s schema requires no {field}"
+        );
+    }
+}
+
 #[test]
 fn each_file_of_the_schema_is_built_in() {
     let mut on_disk: Vec<(u32, String, String)> = vec![];
