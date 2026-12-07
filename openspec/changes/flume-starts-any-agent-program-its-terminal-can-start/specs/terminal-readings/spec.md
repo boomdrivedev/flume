@@ -62,12 +62,17 @@ Where the agent's profile does not build asking, the core SHALL read the agent a
 
 ### Requirement: Each settle records when it read the agent waiting
 
-Where the agent's profile does not build own work, each settle of a place SHALL record, for its live start, when it first and last read the agent waiting. It SHALL clear that record at any other reading and at every sending to the agent. Status, the list and a wait SHALL write nothing of it (`status-reads-each-fact-where-it-lives-and-changes-nothing`, `flumes-list-answers-at-once-from-the-held-state`).
+Where the agent's profile does not build own work, each settle of a place, a wait's while no caller keeps watch among them, SHALL record for its live start when it first and last read the agent waiting, clearing it at any other reading and every sending to the agent. Status, the list and a wait's own readings SHALL write nothing of it (`status-reads-each-fact-where-it-lives-and-changes-nothing`, `flumes-list-answers-at-once-from-the-held-state`).
 
 #### Scenario: Status counts no settle
 
 - **WHEN** a settle reads the agent waiting, and status is asked 90 seconds later with no settle between
 - **THEN** status reads its own work running, and the place's held state is unchanged by the ask
+
+#### Scenario: A wait records only by its settles
+
+- **WHEN** a fix's agent that reads the five from its terminal, its deliverable committed, is read waiting, and a wait on code runs, once while a caller keeps watch and once while none does
+- **THEN** the watched wait ends at its timeout with the place's held state unchanged, and the unwatched wait's settles record the reading, code delivering at the settle a minute after the first, which the wait answers
 
 ### Requirement: Own work is none once two settles a minute apart read the agent waiting
 

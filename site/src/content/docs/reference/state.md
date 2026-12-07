@@ -252,7 +252,9 @@ Every start after a spent agent or a lost conversation's retry records
 agent's profile does not build own work keeps `waiting_read`: `since`,
 when a settle first read its agent waiting, and `at`, when one last did,
 left out while none has, cleared at any other reading and at every
-sending to the agent; status, the list and a wait write nothing of it. A stage waiting
+sending to the agent; status, the list and a wait's own readings write
+nothing of it, and the settles a wait runs while no caller keeps watch
+record it as every settle does. A stage waiting
 to carry a conversation, or to start a lost one afresh, keeps in its
 `room` `carry`: `start`, the start whose conversation it carries,
 `cause`, `lost` for a conversation reported lost and left out for a

@@ -10,7 +10,7 @@ use super::agent_launcher::{through_the_launcher, PID};
 use super::place_status::building_every_part;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::{DegradedPart, OWN_WORK_AFTER};
+use flume_core::{Answer, DegradedPart, WaitFor, OWN_WORK_AFTER};
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 
@@ -45,6 +45,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "terminal readings: a begun fix's agent that reads the five from its terminal, its deliverable committed and the terminal reading it waiting, settled now and 30 seconds later reads its own work running, and is quiet and delivers at the settle 60 seconds later",
             cites: &["31", "91", "171"],
             run: quiet_after_a_minutes_waiting,
+        },
+        Scenario {
+            name: "terminal readings: a wait on a fix's code, its agent reading the five from its terminal and read waiting with its deliverable committed, writes nothing while a caller keeps watch, and while none does its settles record the reading and code delivers at the one a minute after the first, which the wait answers",
+            cites: &["31", "171", "225"],
+            run: a_wait_records_only_by_its_settles,
         },
         Scenario {
             name: "terminal readings: an agent read waiting at a settle, working at one 30 seconds later, and waiting at those 60, 90 and 120 seconds later delivers at the settle 120 seconds later and at none before it",
@@ -352,6 +357,73 @@ fn status_counts_no_settle(_: &()) -> Outcome {
         "code"
     );
     Ok(())
+}
+
+/// The fix `name` launched for the recipient `ops`, begun, its code agent
+/// then reading the five from its terminal, its deliverable committed and
+/// the terminal reading it waiting, no settle having read it so: its
+/// place and its code start's identity.
+fn waiting_for_ops(world: &World, name: &str) -> Result<(PlaceId, Identity), String> {
+    let mut given = launch("fix", name, Some("mend it"));
+    given.recipients = vec!["ops".into()];
+    launched(&world.engine.launch(&given))?;
+    let id = World::id("fix", name);
+    world.settle(&id);
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code"
+    );
+    let code = World::identity("fix", name, "code", 1);
+    world
+        .agent
+        .reads_from_its_terminal(&FakeAgent::FROM_TERMINAL);
+    world.commit(&format!("fix/{name}"), &["fix.rs"]);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    Ok((id, code))
+}
+
+/// The terminal-readings spec's scenario "A wait records only by its
+/// settles".
+fn a_wait_records_only_by_its_settles(_: &()) -> Outcome {
+    let watched = World::new();
+    let (id, _) = waiting_for_ops(&watched, "one")?;
+    watched.keep_watch();
+    let version = watched.store.read(&id).ok_or("no place")?.version;
+    let answer = watched
+        .engine()
+        .wait(&id, &WaitFor::Stage("code".into()), "ops", Some(90), false);
+    ensure!(
+        matches!(answer, Answer::Waited { end: None, .. }),
+        "the wait while a caller keeps watch: {answer:?}"
+    );
+    ensure_eq!(
+        (
+            watched.store.read(&id).ok_or("no place")?.version,
+            code_start(&watched, &id)?.waiting_read
+        ),
+        (version, None),
+        "the place's version and the reading of the agent waiting after the watched wait"
+    );
+
+    let world = World::new();
+    let (id, _) = waiting_for_ops(&world, "one")?;
+    let began = world.host.now();
+    let answer = world
+        .engine()
+        .wait(&id, &WaitFor::Stage("code".into()), "ops", Some(90), false);
+    ensure!(
+        matches!(answer, Answer::Waited { end: Some(_), .. }),
+        "the wait while no caller keeps watch: {answer:?}"
+    );
+    // Code delivers a minute after the wait's first settle read the agent
+    // waiting, so that settle recorded it.
+    ensure_eq!(
+        world.host.now() - began,
+        OWN_WORK_AFTER,
+        "how long the wait followed before code delivered"
+    );
+    delivered(&world, "code, under the wait's settles")
 }
 
 /// The terminal-readings spec's scenario "Quiet after a minute's
