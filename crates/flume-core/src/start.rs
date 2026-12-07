@@ -17,6 +17,7 @@ use crate::prompt::{
     after_roles, asks, group_text, may_name, notes_path, render, session_part, way_to_stop_short,
 };
 use crate::room::Admit;
+use crate::settings::kind_started;
 use crate::start_record::start_record;
 use crate::{repository_id, Engine, Step};
 use flume_seams::*;
@@ -592,6 +593,15 @@ impl Engine {
             _ => resolution,
         };
         let env = env.unwrap_or_default();
+        // The terminal the start records is asked whether it starts the
+        // agent's program's kind under the chosen account's environment,
+        // since an account's environment may move the program's home; a
+        // refusal leaves the stage refused until a retry
+        // (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
+        let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
+            kind_started(terminal.0.as_ref(), &resolution, stage_name, &env)?;
+            Ok((resolution, terminal, opens_in))
+        });
         // A lost conversation's start under no pool asks the profile of
         // the login environment's, an empty one; a spent agent always ran
         // under an account.

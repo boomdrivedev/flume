@@ -37,7 +37,7 @@ use crate::own::{fold, Table};
 use crate::{Engine, HIBERNATE_AFTER, KEEP_OPEN};
 use flume_seams::{
     Account, Agent, Deliverable, Given, Kind, KindSettings, Layer, Mode, ModeEntry, OwnFile, Part,
-    PerProgram, PlaceRecord, ProgramSettings, Settings, Stage,
+    PerProgram, PlaceRecord, ProgramSettings, Settings, Stage, Terminal,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -342,6 +342,33 @@ fn effort_taken(
         stage,
         |word| agent.effort(word),
     )
+}
+
+/// Whether `terminal` starts the kind of `resolution`'s agent's program
+/// under the login environment with `env` over it, asked only where its
+/// profile names a kind; or why not, naming the stage and the program,
+/// with the terminal's words
+/// (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
+pub(crate) fn kind_started(
+    terminal: &dyn Terminal,
+    resolution: &Resolution,
+    stage: &str,
+    env: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let Some(kind) = resolution.agent.kind() else {
+        return Ok(());
+    };
+    let program = program_name(
+        resolution
+            .resolved
+            .settings
+            .program
+            .as_deref()
+            .unwrap_or_default(),
+    );
+    terminal.starts(kind, env).map_err(|words| {
+        format!("the stage `{stage}`'s program `{program}` cannot start in its terminal: {words}")
+    })
 }
 
 /// Settings with `beside` and `session` taken away, for a layer that does
