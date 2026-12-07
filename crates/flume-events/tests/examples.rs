@@ -536,3 +536,120 @@ fn move_answered_holds_the_moves_answer() {
     asked["question"] = json!("019ad3a4-5b00-7a3c-9e21-4f0d6b7c8a91");
     assert!(!fails("MoveAnswered", &asked).is_empty(), "{asked}");
 }
+
+/// The greatest integer JavaScript holds exactly, 2^53 − 1, which each
+/// integer of the schema gives as its `maximum`
+/// (a-stores-schema-gives-only-limits-both-ends-check).
+const GREATEST: u64 = 9_007_199_254_740_991;
+
+/// Each integer of `schema`, at its JSON Pointer under `at`, with its
+/// `maximum`, examples left out.
+fn integers(schema: &Value, at: &str, found: &mut Vec<(String, Option<u64>)>) {
+    match schema {
+        Value::Object(object) => {
+            let integer = match object.get("type") {
+                Some(Value::String(kind)) => kind == "integer",
+                Some(Value::Array(kinds)) => kinds.contains(&json!("integer")),
+                _ => false,
+            };
+            if integer {
+                found.push((
+                    at.to_string(),
+                    object.get("maximum").and_then(Value::as_u64),
+                ));
+            }
+            for (key, value) in object {
+                if key != "examples" {
+                    integers(value, &format!("{at}/{key}"), found);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                integers(item, &format!("{at}/{index}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn each_integer_is_at_most_the_greatest_javascript_holds() {
+    // Each integer of each file of each version gives the maximum.
+    for (version, count) in [(1, 7), (2, 2)] {
+        let mut found = Vec::new();
+        let mut files = event_files(version);
+        files.push("shared".to_string());
+        for file in files {
+            let name = format!("{file}.schema.json");
+            integers(
+                &read_in(version, &name),
+                &format!("v{version}/{name}#"),
+                &mut found,
+            );
+        }
+        assert_eq!(
+            found.len(),
+            count,
+            "version {version}'s integers: {found:?}"
+        );
+        for (at, maximum) in &found {
+            assert_eq!(*maximum, Some(GREATEST), "{at}");
+        }
+    }
+
+    // The greatest lease is taken, and the next refused.
+    let example = &read("LeaseTaken.schema.json")["examples"][0];
+    let mut greatest = example.clone();
+    greatest["lease"] = json!(GREATEST);
+    assert_eq!(
+        fails("LeaseTaken", &greatest),
+        Vec::<String>::new(),
+        "{greatest}"
+    );
+
+    // A lease, a lease's number, a run and version 2's end past it are
+    // each refused where they stand.
+    let past = json!(GREATEST + 1);
+    let leased = |version: u32| {
+        read_in(version, "StageEnded.schema.json")["examples"]
+            .as_array()
+            .expect("StageEnded's examples")
+            .iter()
+            .find(|example| !example["lease"].is_null())
+            .expect("an example of StageEnded with a lease")
+            .clone()
+    };
+    let with = |instance: &Value, pointer: &str| {
+        let mut changed = instance.clone();
+        *changed
+            .pointer_mut(pointer)
+            .unwrap_or_else(|| panic!("{instance} holds nothing at {pointer}")) = past.clone();
+        changed
+    };
+    for (version, event, instance, at) in [
+        (1, "LeaseTaken", with(example, "/lease"), "/lease"),
+        (
+            1,
+            "StageEnded",
+            with(&leased(1), "/lease/number"),
+            "/lease/number",
+        ),
+        (
+            1,
+            "StageStarted",
+            with(&read("StageStarted.schema.json")["examples"][0], "/run"),
+            "/run",
+        ),
+        (2, "StageEnded", with(&leased(2), "/end"), "/end"),
+    ] {
+        let failed = fails_in(version, event, &instance);
+        assert!(
+            !failed.is_empty()
+                && failed
+                    .iter()
+                    .all(|failure| failure.ends_with(&format!(" at {at}"))),
+            "v{version}.{event} past the greatest at {at}: {failed:?}"
+        );
+    }
+}

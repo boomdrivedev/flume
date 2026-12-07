@@ -26,7 +26,7 @@
       "required": ["launch", "number"],
       "properties": {
         "launch": { "$ref": "#/$defs/launch_id" },
-        "number": { "type": "integer", "minimum": 1 }
+        "number": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
       }
     },
     "run_id": {
@@ -96,7 +96,7 @@
           "properties": {
             "act": { "const": "reprioritise" },
             "place": { "$ref": "#/$defs/place_id" },
-            "priority": { "type": "integer" }
+            "priority": { "type": "integer", "maximum": 9007199254740991 }
           }
         },
         {

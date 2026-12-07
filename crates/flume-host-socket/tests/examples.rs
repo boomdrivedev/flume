@@ -171,6 +171,24 @@ fn unbounded() -> Value {
     })
 }
 
+/// The greatest integer JavaScript holds exactly, 2^53 − 1, which each
+/// integer of the schema gives as its `maximum`
+/// (a-stores-schema-gives-only-limits-both-ends-check).
+const GREATEST: u64 = 9_007_199_254_740_991;
+
+/// A host whose every count, bound, room and priority is the greatest,
+/// its one stream's too.
+fn greatest() -> Value {
+    serde_json::json!({
+        "running": GREATEST,
+        "bound": GREATEST,
+        "room": GREATEST,
+        "streams": [
+            { "name": "default", "priority": GREATEST, "running": GREATEST, "bound": GREATEST, "room": GREATEST }
+        ]
+    })
+}
+
 /// A host of `count` streams, the first named in 64 characters.
 fn streams(count: usize) -> Value {
     let streams: Vec<Value> = (0..count)
@@ -201,6 +219,7 @@ fn the_schema_takes_each_range_and_refuses_beyond_it() {
     for (case, taken) in [
         ("a full host", full()),
         ("an unbounded host", unbounded()),
+        ("the greatest of each", greatest()),
         ("16 streams, one named in 64 characters", sixteen.clone()),
     ] {
         assert_eq!(fails("Capacity", &taken), Vec::<String>::new(), "{case}");
@@ -229,6 +248,16 @@ fn the_schema_takes_each_range_and_refuses_beyond_it() {
         (
             "a priority of 1.5",
             with(&unbounded(), "/streams/0/priority", 1.5.into()),
+            "/streams/0/priority",
+        ),
+        (
+            "a running of 2^53",
+            with(&full(), "/running", (GREATEST + 1).into()),
+            "/running",
+        ),
+        (
+            "a stream's priority of 2^53",
+            with(&full(), "/streams/0/priority", (GREATEST + 1).into()),
             "/streams/0/priority",
         ),
         ("17 streams", seventeen, "/streams"),
