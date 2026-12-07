@@ -202,8 +202,9 @@ pub fn held(table: Option<&TelemetryTable>) -> Arc<Held> {
 /// Sends what the command's telemetry holds, once, after its answer was
 /// written: every `OTEL_EXPORTER_OTLP_*` taken out of this process's
 /// environment first, so no caller's collector, header or timeout reaches
-/// an exporter; each signal within what remains of [`BOUND`]; a failure
-/// silent and nothing kept
+/// an exporter; through [`client`], so no caller's proxy reaches one
+/// either; each signal within what remains of [`BOUND`]; a failure silent
+/// and nothing kept
 /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
 pub fn finish() {
     let Some(held) = HELD.get() else {
@@ -225,12 +226,16 @@ pub fn finish() {
     }
     use opentelemetry_otlp::{
         LogExporter as OtlpLogs, MetricExporter, Protocol, SpanExporter as OtlpSpans,
-        WithExportConfig,
+        WithExportConfig, WithHttpConfig,
     };
     let left = || deadline.saturating_duration_since(Instant::now());
+    let Some(client) = client(left()) else {
+        return;
+    };
     let spans = chosen.sends.traces.then(|| {
         OtlpSpans::builder()
             .with_http()
+            .with_http_client(client.clone())
             .with_endpoint(format!("{collector}/v1/traces"))
             .with_protocol(Protocol::HttpBinary)
             .with_timeout(left())
@@ -240,6 +245,7 @@ pub fn finish() {
     let logs = chosen.sends.logs.then(|| {
         OtlpLogs::builder()
             .with_http()
+            .with_http_client(client.clone())
             .with_endpoint(format!("{collector}/v1/logs"))
             .with_protocol(Protocol::HttpBinary)
             .with_timeout(left())
@@ -249,6 +255,7 @@ pub fn finish() {
     let metrics = chosen.sends.metrics.then(|| {
         MetricExporter::builder()
             .with_http()
+            .with_http_client(client.clone())
             .with_endpoint(format!("{collector}/v1/metrics"))
             .with_protocol(Protocol::HttpBinary)
             .with_temporality(opentelemetry_sdk::metrics::Temporality::Delta)
@@ -266,6 +273,38 @@ pub fn finish() {
         },
         deadline,
     );
+}
+
+/// The one HTTP client a command's exporters send through, each request
+/// ended at `limit`. It uses no proxy that a variable names and follows no
+/// redirect, so a signal goes to the table's collector alone
+/// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says). It
+/// is given rustls on ring and no roots, in a configuration of its own:
+/// weir-attach turns on reqwest's rustls with no provider in this build,
+/// a client without TLS of its own panics as it is built, and the
+/// collector is plain HTTP on the loopback, so the TLS is never used. It
+/// is built on a thread of its own, as opentelemetry-otlp builds its own,
+/// so a runtime on the caller's thread never refuses it. None where it
+/// cannot be built, and the command then sends nothing.
+fn client(limit: Duration) -> Option<reqwest::blocking::Client> {
+    std::thread::spawn(move || {
+        let ring = Arc::new(rustls::crypto::ring::default_provider());
+        let tls = rustls::ClientConfig::builder_with_provider(ring)
+            .with_safe_default_protocol_versions()
+            .ok()?
+            .with_root_certificates(rustls::RootCertStore::empty())
+            .with_no_client_auth();
+        reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(limit)
+            .tls_backend_preconfigured(tls)
+            .build()
+            .ok()
+    })
+    .join()
+    .ok()
+    .flatten()
 }
 
 /// The exporters a command sends through, one per signal it sends.
@@ -690,6 +729,14 @@ mod tests {
             &env(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:9999")]),
         );
         assert_eq!(chosen.collector(), Some("http://localhost:4318"));
+    }
+
+    #[test]
+    fn the_exporters_client_builds_in_this_build() {
+        // The client is built with TLS of its own, so reqwest's rustls with
+        // no provider, which weir-attach turns on, never refuses it and
+        // drops every signal.
+        assert!(client(BOUND).is_some(), "no client for the exporters");
     }
 
     #[test]

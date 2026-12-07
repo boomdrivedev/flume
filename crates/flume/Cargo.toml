@@ -42,6 +42,16 @@ chrono-tz.workspace = true
 opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true
 opentelemetry-otlp.workspace = true
+# The blocking client the OTLP exporters send through, built by flume with
+# no proxy and no redirect, so a signal goes to the table's collector alone
+# (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says). weir-attach
+# turns on reqwest's rustls with no provider in this build, and a client
+# built without TLS of its own panics, so flume gives it rustls on ring
+# whole, as the socket's connects are given it.
+reqwest = { version = "0.13", default-features = false, features = [
+  "blocking",
+  "rustls-no-provider",
+] }
 # flume's events, which the drive store's profile commits and reads.
 flume-events = { path = "../flume-events" }
 # The schema of flume host's socket, whose message of version 1 carries
@@ -53,9 +63,10 @@ flume-host-socket = { path = "../flume-host-socket" }
 # sync, so one client is in the build; no socket is written by hand. It
 # opens `wss` over rustls with webpki's roots.
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
-# The TLS of that socket, with ring's provider, which each connect is
-# given in a configuration of its own, so flume sets no default of the
-# process; at the version tokio-tungstenite takes.
+# The TLS of that socket and of the telemetry's client, with ring's
+# provider, which each connect and the client are given in a configuration
+# of their own, so flume sets no default of the process; at the version
+# tokio-tungstenite takes.
 rustls = { version = "0.23", default-features = false, features = [
   "ring",
   "std",

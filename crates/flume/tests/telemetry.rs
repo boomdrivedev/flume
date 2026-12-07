@@ -16,11 +16,24 @@ use flume_seams::{PlaceId, Store};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 /// A phrase the place's brief holds, which no request carries.
 const PHRASE: &str = "heron-blue lantern";
+
+/// How long the test waits for a command to exit, or for a connection to
+/// come to its collector, before it fails and names what never came. A
+/// command sends within flume's own three seconds, so a minute leaves room
+/// for a loaded host and still ends a test whose command hangs or sends
+/// nothing (a-gate-test-asserts-no-real-time-bound).
+const WITHIN: Duration = Duration::from_secs(60);
+
+/// The proxy variables, cleared from the host's environment like the
+/// caller's flume, terminal and OpenTelemetry variables, so a test runs the
+/// same on every host. A test that names one names it on purpose.
+const PROXIES: [&str; 4] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
 
 /// How the test's collector answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,14 +113,16 @@ impl Collector {
     }
 
     /// What the watched file held as each connection came, once one has
-    /// come: a connection made before its command exited is taken from the
-    /// listener's queue even where this collector's thread is late, so the
-    /// wait has no bound but the gate's.
-    fn found(&self) -> Vec<String> {
+    /// come, or none where none came within [`WITHIN`]. A connection made
+    /// before its command exited waits in the listener's queue even where
+    /// this collector's thread is late, so only a command that sent
+    /// nothing reaches the bound.
+    fn found(&self) -> Option<Vec<String>> {
         let (found, came) = &*self.found;
-        came.wait_while(found.lock().unwrap(), |found| found.is_empty())
-            .unwrap()
-            .clone()
+        let (found, _) = came
+            .wait_timeout_while(found.lock().unwrap(), WITHIN, |found| found.is_empty())
+            .unwrap();
+        (!found.is_empty()).then(|| found.clone())
     }
 
     fn address(&self) -> String {
@@ -203,10 +218,34 @@ struct Host {
     user: PathBuf,
 }
 
-/// What a command printed and its exit status.
+/// What a command printed, what it said on its error stream and its exit
+/// status.
 struct Ran {
     text: String,
+    errors: String,
     code: i32,
+}
+
+/// `child`'s exit, once it exits within [`WITHIN`]. Past that bound the
+/// child is ended, and the test fails naming `what` and what the child
+/// wrote to `answer` and `errors`.
+fn exited(mut child: Child, what: &str, answer: &Path, errors: &Path) -> ExitStatus {
+    let until = Instant::now() + WITHIN;
+    loop {
+        if let Some(status) = child.try_wait().expect("the command's state") {
+            return status;
+        }
+        if Instant::now() > until {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!(
+                "{what} did not exit within {WITHIN:?}: it printed {:?} and said {:?}",
+                std::fs::read_to_string(answer).unwrap_or_default(),
+                std::fs::read_to_string(errors).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 impl Host {
@@ -257,21 +296,24 @@ impl Host {
     }
 
     /// flume's binary run in the repository with `words` and `env` over
-    /// nothing of the caller's flume, terminal or OpenTelemetry, until it
-    /// exits, its answer written to the file [`Host::answer`] names as it
-    /// runs.
+    /// nothing of the caller's flume, terminal, OpenTelemetry or proxy,
+    /// until it exits within [`WITHIN`], its answer written to the file
+    /// [`Host::answer`] names as it runs.
     fn flume(&self, words: &[&str], env: &[(&str, &str)]) -> Ran {
         self.flume_host();
         let answer = self.answer();
-        let status = self
+        let errors = self.scratch.path("errors");
+        let child = self
             .command(env)
             .args(words)
             .stdout(std::fs::File::create(&answer).expect("the answer's file"))
-            .stderr(Stdio::null())
-            .status()
+            .stderr(std::fs::File::create(&errors).expect("the errors' file"))
+            .spawn()
             .expect("flume runs");
+        let status = exited(child, &format!("flume {words:?}"), &answer, &errors);
         Ran {
             text: std::fs::read_to_string(&answer).expect("its answer"),
+            errors: std::fs::read_to_string(&errors).expect("its errors"),
             code: status.code().unwrap_or(-1),
         }
     }
@@ -296,16 +338,18 @@ impl Host {
     }
 
     /// flume's binary in the repository with `env` over nothing of the
-    /// caller's flume, terminal or OpenTelemetry.
+    /// caller's flume, terminal, OpenTelemetry or proxy.
     fn command(&self, env: &[(&str, &str)]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_flume"));
         command.current_dir(&self.repository.dir);
-        for (name, _) in std::env::vars() {
+        for (name, _) in std::env::vars_os() {
+            let text = name.to_string_lossy();
             if ["FLUME_", "HERDR_", "REX_", "OTEL_", "TRACEPARENT"]
                 .iter()
-                .any(|prefix| name.starts_with(prefix))
+                .any(|prefix| text.starts_with(prefix))
+                || PROXIES.contains(&text.to_ascii_uppercase().as_str())
             {
-                command.env_remove(name);
+                command.env_remove(&name);
             }
         }
         command
@@ -400,9 +444,9 @@ fn a_collector_that_never_answers_holds_no_answer() {
     // of its connections open and unanswered
     // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     // The collector reads the command's answer as each connection comes,
-    // so the order checked is the command's own and no clock of the
-    // test's is read; a command that waited on the collector would never
-    // exit, and the gate's limit would fail the test
+    // so the order checked is the command's own. A command that waited on
+    // the collector would not exit, and one that sent nothing would bring
+    // no connection: the test's own bound fails either, naming it
     // (a-gate-test-asserts-no-real-time-bound). Each command sends to a
     // collector of its own, so no connection of one is read as the
     // other's; flume host sends its own signals only at its stop, after
@@ -413,7 +457,12 @@ fn a_collector_that_never_answers_holds_no_answer() {
     host.sending_to(&launch, "");
     let ran = host.launch(&[]);
     assert!(ran.text.contains("\"launched\""), "{}", ran.text);
-    let found = launch.found();
+    let found = launch.found().unwrap_or_else(|| {
+        panic!(
+            "the launch sent nothing to its collector within {WITHIN:?}: {}",
+            ran.errors
+        )
+    });
     assert!(
         found.iter().all(|text| *text == ran.text),
         "a signal of the launch went before its answer: {found:?}"
@@ -423,7 +472,12 @@ fn a_collector_that_never_answers_holds_no_answer() {
     retry.watch(host.answer());
     host.sending_to(&retry, "");
     let retried = host.retry(&place, &[]);
-    let found = retry.found();
+    let found = retry.found().unwrap_or_else(|| {
+        panic!(
+            "the retry sent nothing to its collector within {WITHIN:?}: {}",
+            retried.errors
+        )
+    });
     assert!(
         found.iter().all(|text| *text == retried.text),
         "a signal of the retry went before its answer: {found:?}"
@@ -454,11 +508,13 @@ fn nothing_is_sent_without_a_table() {
 
 #[test]
 fn a_callers_collector_is_never_flumes() {
-    // A caller's collector is never flume's. Every signal reaches the
-    // table's collector with no header of the caller's, and the caller's
-    // receives nothing. The agent is given the place's facts and its
-    // start's context. No request holds the brief's, the hold's or the
-    // retry's words, or a path
+    // A caller's collector is never flume's, and neither is a caller's
+    // proxy. Every signal reaches the table's collector with no header of
+    // the caller's, and the caller's collector receives nothing, whether
+    // OpenTelemetry's variables name it or a proxy variable does
+    // (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says). The
+    // agent is given the place's facts and its start's context. No request
+    // holds the brief's, the hold's or the retry's words, or a path
     // (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     let host = Host::new("telemetry-caller");
     let ours = Collector::new(Answers::Takes);
@@ -469,10 +525,13 @@ fn a_callers_collector_is_never_flumes() {
         ("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint.as_str()),
         ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", endpoint.as_str()),
         ("OTEL_EXPORTER_OTLP_HEADERS", "x-callers-secret=yes"),
+        ("HTTP_PROXY", endpoint.as_str()),
+        ("http_proxy", endpoint.as_str()),
+        ("ALL_PROXY", endpoint.as_str()),
     ];
-    host.launch(&env);
+    let launched = host.launch(&env);
     let place = host.place();
-    host.retry(&place, &env);
+    let retried = host.retry(&place, &env);
     let printed = host.printed_env(&place);
     assert!(
         printed.contains("OTEL_RESOURCE_ATTRIBUTES") && printed.contains("flume.place=one"),
@@ -482,7 +541,9 @@ fn a_callers_collector_is_never_flumes() {
     assert_eq!(
         ours.paths(),
         ["/v1/logs", "/v1/metrics", "/v1/traces"],
-        "every signal at the table's collector"
+        "every signal at the table's collector; flume said {:?} and {:?}",
+        launched.errors,
+        retried.errors
     );
     for request in ours.requests() {
         assert!(
