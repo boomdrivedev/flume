@@ -53,7 +53,17 @@
 //! (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 //!
 //! send clears what the agent holds typed with one ctrl+c, then hands the
-//! text to herdr's agent prompt. state reads herdr's working as working,
+//! text to herdr's agent prompt. Each of the two calls that herdr refuses
+//! with `agent_not_ready`, which it answers before it types anything, is
+//! no sending: while the agent still runs in its pane, the pane found
+//! again first, the call is made again a second later, within the start's
+//! bound from the hand-off's first call, the time a start gives its agent
+//! to come up. Past that bound, or once the agent has ended, the hand-off
+//! is refused in herdr's words, naming which. The ctrl+c is sent once in a
+//! hand-off, never again after herdr took it, as a program may read a
+//! second ctrl+c as its exit
+//! (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
+//! state reads herdr's working as working,
 //! idle and done as waiting, blocked as asking, which the core takes as
 //! asking only with the agent's mark, and herdr's unknown as unknown;
 //! stopped only when the pane is gone, herdr lists it with a
@@ -141,9 +151,9 @@
 //! --timeout <ms>` within the bound it is given and past it: an answer is
 //! the turn seen; `agent_prompt_stalled`, which herdr answers where the
 //! agent shows neither working nor blocked within 5000 milliseconds of the
-//! submission, and `timeout` the turn not seen, in herdr's words; any
-//! other refusal, a pane gone, or no answer within the bound a refusal in
-//! herdr's words
+//! submission, and `timeout` the turn not seen, in herdr's words; an
+//! `agent_not_ready` made again as send makes it; any other refusal, a
+//! pane gone, or no answer within the bound a refusal in herdr's words
 //! (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
 //!
 //! starts starts every kind herdr 0.9.5 reads on its own with no call to
@@ -262,6 +272,14 @@ const PAST_TIMEOUT: Duration = Duration::from_secs(10);
 /// neither working nor blocked within 5000 milliseconds of a submission
 /// from a state not working: no turn seen.
 const STALLED: &str = "agent_prompt_stalled";
+
+/// What herdr 0.9.5 answers an agent call where it reads the agent not
+/// ready for input, before it types anything.
+const NOT_READY: &str = "agent_not_ready";
+
+/// How long apart a hand-off's call that herdr answered not ready is made
+/// again.
+const READY_BEAT: Duration = Duration::from_secs(1);
 
 /// The kinds herdr 0.9.5's agent start takes, each its program's
 /// canonical name (`herdr agent`).
@@ -1233,6 +1251,74 @@ impl Herdr {
     fn answered(&self, socket: &Path, args: &[&str]) -> Result<Value, String> {
         match self.ask(socket, args) {
             Call::Answered(result) => Ok(result),
+            Call::Refused { code, words } => Err(format!("herdr refused ({code}): {words}")),
+            Call::Unanswered(words) => Err(words),
+        }
+    }
+
+    /// A hand-off's call to `agent`, its words `args` gives for the pane's
+    /// id, under `bound`: herdr's answer, made again while herdr answers
+    /// that the agent is not ready and the agent still runs in its pane,
+    /// found again first, until `deadline`. Past it, or once the agent has
+    /// ended, herdr's refusal with what ended it. `pane` is the pane found
+    /// last.
+    fn when_ready(
+        &self,
+        agent: &Identity,
+        pane: &mut Pane,
+        deadline: Instant,
+        bound: Duration,
+        args: impl Fn(&str) -> Vec<String>,
+    ) -> Call {
+        loop {
+            let words = args(&pane.id);
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            let (code, words) = match self.call(&pane.socket, &words, bound) {
+                Call::Refused { code, words } if code == NOT_READY => (code, words),
+                answer => return answer,
+            };
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Call::Refused {
+                    words: format!(
+                        "{words}; handed off again for {:?}, the time a start gives its agent to come up",
+                        self.start_timeout
+                    ),
+                    code,
+                };
+            }
+            std::thread::sleep(READY_BEAT.min(left));
+            match self.found(agent) {
+                Found::At(found) if self.pane_state(&found) != AgentState::Stopped => *pane = found,
+                Found::At(_) | Found::Gone => {
+                    return Call::Refused {
+                        words: format!("{words}; the agent has since ended"),
+                        code,
+                    }
+                }
+                Found::Unknown(reason) => return Call::Unanswered(reason),
+            }
+        }
+    }
+
+    /// The agent's pane with its held input cleared, made again while herdr
+    /// reads the agent not ready, within the start's bound from now, which
+    /// the hand-off's prompt is then made within; or herdr's refusal in its
+    /// words, nothing typed.
+    fn cleared(&self, agent: &Identity) -> Result<(Pane, Instant), String> {
+        let mut pane = match self.found(agent) {
+            Found::At(pane) => pane,
+            Found::Gone => return Err(format!("no agent runs under {agent}")),
+            Found::Unknown(reason) => return Err(reason),
+        };
+        let deadline = Instant::now() + self.start_timeout;
+        let cleared = self.when_ready(agent, &mut pane, deadline, self.bound, |id| {
+            ["agent", "send-keys", id, "ctrl+c"]
+                .map(String::from)
+                .into()
+        });
+        match cleared {
+            Call::Answered(_) => Ok((pane, deadline)),
             Call::Refused { code, words } => Err(format!("herdr refused ({code}): {words}")),
             Call::Unanswered(words) => Err(words),
         }
@@ -2261,7 +2347,7 @@ impl Terminal for Herdr {
                     }
                 }
             }
-            Call::Refused { code, .. } if code == "agent_not_ready" => {
+            Call::Refused { code, .. } if code == NOT_READY => {
                 let Some(trust) = trust else {
                     return Opened::Held {
                         screen: self.visible(&pane),
@@ -2461,29 +2547,19 @@ impl Terminal for Herdr {
     }
 
     /// As the module's doc says: the turn seen on herdr's answer, not seen
-    /// on `agent_prompt_stalled` or `timeout`, and refused otherwise.
+    /// on `agent_prompt_stalled` or `timeout`, made again on
+    /// `agent_not_ready`, and refused otherwise.
     fn send_watching(&self, agent: &Identity, text: &str, within: Duration) -> SentWatching {
-        let pane = match self.found(agent) {
-            Found::At(pane) => pane,
-            Found::Gone => {
-                return SentWatching::Refused {
-                    reason: format!("no agent runs under {agent}"),
-                }
-            }
-            Found::Unknown(reason) => return SentWatching::Refused { reason },
+        let (mut pane, deadline) = match self.cleared(agent) {
+            Ok(cleared) => cleared,
+            Err(reason) => return SentWatching::Refused { reason },
         };
-        if let Err(reason) =
-            self.answered(&pane.socket, &["agent", "send-keys", &pane.id, "ctrl+c"])
-        {
-            return SentWatching::Refused { reason };
-        }
         let timeout = within.as_millis().to_string();
-        match self.call(
-            &pane.socket,
-            &[
+        let prompted = self.when_ready(agent, &mut pane, deadline, within + PAST_TIMEOUT, |id| {
+            [
                 "agent",
                 "prompt",
-                &pane.id,
+                id,
                 text,
                 "--wait",
                 "--until",
@@ -2492,9 +2568,11 @@ impl Terminal for Herdr {
                 "blocked",
                 "--timeout",
                 &timeout,
-            ],
-            within + PAST_TIMEOUT,
-        ) {
+            ]
+            .map(String::from)
+            .into()
+        });
+        match prompted {
             Call::Answered(_) => SentWatching::Began,
             Call::Refused { code, words } if code == STALLED || code == "timeout" => {
                 SentWatching::NotSeen {
@@ -2509,24 +2587,20 @@ impl Terminal for Herdr {
     }
 
     fn send(&self, agent: &Identity, text: &str) -> Sent {
-        let pane = match self.found(agent) {
-            Found::At(pane) => pane,
-            Found::Gone => {
-                return Sent::Refused {
-                    reason: format!("no agent runs under {agent}"),
-                }
-            }
-            Found::Unknown(reason) => return Sent::Refused { reason },
+        let (mut pane, deadline) = match self.cleared(agent) {
+            Ok(cleared) => cleared,
+            Err(reason) => return Sent::Refused { reason },
         };
-        for args in [
-            vec!["agent", "send-keys", pane.id.as_str(), "ctrl+c"],
-            vec!["agent", "prompt", pane.id.as_str(), text],
-        ] {
-            if let Err(reason) = self.answered(&pane.socket, &args) {
-                return Sent::Refused { reason };
-            }
+        let prompted = self.when_ready(agent, &mut pane, deadline, self.bound, |id| {
+            ["agent", "prompt", id, text].map(String::from).into()
+        });
+        match prompted {
+            Call::Answered(_) => Sent::Sent,
+            Call::Refused { code, words } => Sent::Refused {
+                reason: format!("herdr refused ({code}): {words}"),
+            },
+            Call::Unanswered(reason) => Sent::Refused { reason },
         }
-        Sent::Sent
     }
 
     /// herdr types into a running agent's pane by `agent prompt`, so an
@@ -3178,6 +3252,8 @@ impl Runs for Process {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod hand_off;
 
     #[test]
     fn the_callers_pane_is_named_by_herdrs_environment() {
