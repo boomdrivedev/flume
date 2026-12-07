@@ -1858,6 +1858,20 @@ pub struct AgentStatus {
     /// account's variable that outranks it; none where no layer gave one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<EffortStatus>,
+    /// Each part of the agent seam its program's profile does not build,
+    /// in the parts' order, with how flume reads it; none where its profile
+    /// builds every part or no profile binds its program
+    /// (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub degraded: Vec<DegradedPart>,
+}
+
+/// A part of the agent seam an agent's profile does not build: the part,
+/// by its word, and how flume reads it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DegradedPart {
+    pub part: Part,
+    pub read: String,
 }
 
 /// An agent's effort at its start: `word`, as its layer wrote it, and

@@ -18,9 +18,9 @@ use crate::settings::program_name;
 use crate::start::Starts;
 use crate::{
     side_by_side, Act, AgentSettings, AgentStatus, Answer, AnswerStatus, Bound, ChartStageStatus,
-    ChartStatus, CheckoutStatus, EffortStatus, EndStatus, Engine, ExpiredEnd, GroupStatus,
-    ModeStatus, MoveStatus, OwnFileStatus, OwnStatus, PlaceStatus, RegionStatus, SessionAnswer,
-    SessionWait, SourceStatus, StageStatus, SubmissionStatus, WaitingOn, Waits,
+    ChartStatus, CheckoutStatus, DegradedPart, EffortStatus, EndStatus, Engine, ExpiredEnd,
+    GroupStatus, ModeStatus, MoveStatus, OwnFileStatus, OwnStatus, PlaceStatus, RegionStatus,
+    SessionAnswer, SessionWait, SourceStatus, StageStatus, SubmissionStatus, WaitingOn, Waits,
 };
 use flume_seams::*;
 use std::collections::BTreeMap;
@@ -264,6 +264,7 @@ impl Engine {
                 let mut read_back = false;
                 let mut reserved = vec![];
                 let mut effort_variable = None;
+                let mut degraded = vec![];
                 if let Some(agent) = self.agent(&start.program) {
                     if let Guarded::Refused { acts } = agent.guard(&folder, &start.identity) {
                         refused_acts.extend(acts);
@@ -273,6 +274,15 @@ impl Engine {
                     read_back = agent.mode_read_back() == Offered::Offered;
                     reserved = agent.reserved();
                     effort_variable = agent.effort_variable();
+                    degraded = agent
+                        .parts()
+                        .degraded()
+                        .into_iter()
+                        .map(|part| DegradedPart {
+                            part,
+                            read: part.read().to_string(),
+                        })
+                        .collect();
                 }
                 let own = start.own.as_ref().map(|own| OwnStatus {
                     passed: own.passed.clone(),
@@ -344,6 +354,7 @@ impl Engine {
                         .is_some_and(|end| end.left_in_pane),
                     own,
                     effort,
+                    degraded,
                 }
             })
             .collect();

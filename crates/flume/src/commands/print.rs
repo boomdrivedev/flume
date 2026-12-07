@@ -1349,6 +1349,13 @@ fn agent_lines(agent: &AgentStatus, stream: &str, kind: &str) -> Vec<String> {
     for note in &agent.notes {
         lines.push(format!("    note: {note}"));
     }
+    for degraded in &agent.degraded {
+        lines.push(format!(
+            "    {} degraded: {}",
+            degraded.part.name(),
+            degraded.read
+        ));
+    }
     lines
 }
 
@@ -2436,6 +2443,7 @@ mod tests {
             terminal: None,
             own: None,
             effort: None,
+            degraded: vec![],
         };
         assert_eq!(
             agent_line(&agent),
@@ -2926,6 +2934,7 @@ mod tests {
             terminal: None,
             own: None,
             effort: None,
+            degraded: vec![],
         }
     }
 

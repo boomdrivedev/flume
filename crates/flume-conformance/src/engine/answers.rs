@@ -344,6 +344,10 @@ fn place_status() -> PlaceStatus {
                 read_back: false,
                 outranked_by: Some("KEY".into()),
             }),
+            degraded: vec![DegradedPart {
+                part: Part::SendBack,
+                read: Part::SendBack.read().into(),
+            }],
         }),
         head: Some(Revision::new("c3")),
         delivered: Some(false),
