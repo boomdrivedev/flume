@@ -3131,6 +3131,19 @@ fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
     );
 }
 
+/// The seam-contracts spec's scenario "A profile that keeps the seam's
+/// defaults" of "The agent seam takes a model or refuses it, and names
+/// its program's kind".
+#[test]
+fn a_profile_that_keeps_the_seams_defaults_takes_no_model() {
+    let words = Bare
+        .model("large")
+        .expect_err("a profile that names no way to give a model took large");
+    assert!(words.contains("`large`"), "{words}");
+    assert_eq!(words, no_model("large"));
+    assert_eq!(Bare.kind(), None);
+}
+
 #[test]
 fn a_profile_that_names_no_deliver_offers_none() {
     // An agent profile that says nothing of deliver offers none.
