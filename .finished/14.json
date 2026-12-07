@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 14,
+  "branch": "bolt/flumes-event-list-comes-from-weir",
+  "head": "8966c56a1f9925592907d357dba1f5884cf12d80",
+  "from": {
+    "agent": "change/flume-takes-its-event-list-from-weir",
+    "worktree": "change/flume-takes-its-event-list-from-weir",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/change--flume-takes-its-event-list-from-weir",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-07T17:23:01Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "87a5faa209e2569239773bf6f1a5ea9c441f0b6a",
+    "on": "6296c78129524129e9cb2c402dbe2a55c5eefbf8",
+    "submissions": [
+      14
+    ]
+  },
+  "result": "passed",
+  "landed_as": "21ccbecadadc60a05d4aa6db0804bb42b0fa4c67",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 124000
+}

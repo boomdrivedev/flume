@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flumes-event-list-comes-from-weir",
+  "log": "sluice/log@1",
+  "base": "a074463476777edf18d8cf2001a44dd5836b253a",
+  "verified": true,
+  "covered_by": {
+    "at": "a074463476777edf18d8cf2001a44dd5836b253a",
+    "result": "passed",
+    "ran": 0,
+    "replayed": 11
+  },
+  "window": 4,
+  "next_place": 4,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "a074463476777edf18d8cf2001a44dd5836b253a",
+  "kept": "2026-12-07T17:37:00Z"
+}

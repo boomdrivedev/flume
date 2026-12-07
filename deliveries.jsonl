@@ -1,0 +1,2 @@
+{"format": "weir-known/1", "reader": "change/flume-takes-its-event-list-from-weir", "known_at": "2026-12-07T17:25:45Z"}
+{"format": "weir-delivery/1", "key": "33:landed", "readers": ["fix/flumes-event-list-comes-from-weir-1"], "message": "[sluice] #33 landed on bolt/flumes-event-list-comes-from-weir as a074463.", "recorded_at": "2026-12-07T17:36:59Z", "expires_at": "2026-12-14T17:36:59Z"}
