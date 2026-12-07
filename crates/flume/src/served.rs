@@ -17,6 +17,11 @@
 //! connection after its hello, it asked nothing. It reached flume host, and
 //! flume host says nothing of it.
 //!
+//! A client waits while flume host is busy. Where its socket would block,
+//! the client waits until the socket is ready, at most [`WITHIN`] for each
+//! line. It refuses only where that bound passes, and its words name the
+//! bound, or where the socket fails.
+//!
 //! The client asks for status in one of two ways:
 //!
 //! - `{"ask":"status"}`: flume host answers one `{"document": <answer>}`
@@ -91,11 +96,14 @@ use crate::resident::LeadAsk;
 use crate::resident::{Say, GATHER};
 use flume_core::{Answer, Engine};
 use flume_seams::{DriveStore, DriveStores, Event, PlaceFacts, PlaceId};
+use nix::errno::Errno;
+use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::future::Future;
+use std::os::fd::AsFd as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -120,7 +128,8 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 pub const PROTOCOL: u32 = 4;
 
 /// How long each side waits for the other's hello or ask. A client also
-/// waits this long for its answer.
+/// waits this long for its answer, and for flume host to take each line
+/// that the client sends.
 pub const WITHIN: Duration = Duration::from_secs(60);
 
 /// What a client asks after its hello.
@@ -429,38 +438,25 @@ pub fn reach() -> Result<(), String> {
 /// nothing. Otherwise it gives the words that say why no answer came, or
 /// flume host's refusal.
 fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
-    use std::io::{BufRead, Write};
     let stream =
         std::os::unix::net::UnixStream::connect(socket).map_err(|e| unanswered(socket, e))?;
-    stream
-        .set_read_timeout(Some(WITHIN))
-        .and_then(|()| stream.set_write_timeout(Some(WITHIN)))
-        .map_err(|error| format!("bounding the ask of flume host: {error}"))?;
-    let mut writer = stream
-        .try_clone()
-        .map_err(|error| format!("asking flume host: {error}"))?;
-    let mut lines = std::io::BufReader::new(stream).lines();
-    let mut send = |line: &Value| {
-        writeln!(writer, "{line}").map_err(|error| format!("writing to flume host: {error}"))
-    };
-    let mut next = |what: &str| -> Result<Value, String> {
-        let line = lines
-            .next()
-            .ok_or_else(|| format!("flume host closed the connection before {what}"))?
-            .map_err(|error| format!("reading {what} from flume host: {error}"))?;
-        serde_json::from_str(&line)
-            .map_err(|error| format!("flume host's {what}, {line}, is not JSON: {error}"))
-    };
-    send(&json!({ "hello": format!("flume/{}", crate::VERSION) }))?;
-    let named = next("its hello")?;
+    let mut host = Asking::on(stream, WITHIN)?;
+    host.send(
+        &json!({ "hello": format!("flume/{}", crate::VERSION) }),
+        "the hello",
+    )?;
+    let named = host.line("its hello")?;
     if named.get("version").and_then(Value::as_str).is_none() {
         return Err(format!("flume host's hello names no version: {named}"));
     }
     let Some(ask) = ask else {
         return Ok(named);
     };
-    send(&serde_json::to_value(ask).map_err(|e| e.to_string())?)?;
-    let answer = next("its answer")?;
+    host.send(
+        &serde_json::to_value(ask).map_err(|e| e.to_string())?,
+        "the ask",
+    )?;
+    let answer = host.line("its answer")?;
     if let Some(words) = answer.get("error") {
         let words = words
             .as_str()
@@ -468,6 +464,123 @@ fn ask_at(socket: &Path, ask: Option<&Ask>) -> Result<Value, String> {
         return Err(format!("flume host refused the ask: {words}"));
     }
     Ok(answer)
+}
+
+/// A client's connection to flume host. Its socket does not block. A read
+/// or a write that would block (`EAGAIN`, `EWOULDBLOCK`) means that flume
+/// host is busy, so the client waits until the socket is ready and tries
+/// again. It waits at most `within` for each line that it sends or reads.
+/// It refuses the ask only where that bound passes, and its words name the
+/// bound, or where the socket fails.
+struct Asking {
+    stream: std::os::unix::net::UnixStream,
+    within: Duration,
+    /// The bytes read after the last whole line.
+    kept: Vec<u8>,
+}
+
+impl Asking {
+    /// The connection on `stream`, which waits at most `within` for each line.
+    fn on(stream: std::os::unix::net::UnixStream, within: Duration) -> Result<Asking, String> {
+        stream
+            .set_nonblocking(true)
+            .map_err(|error| format!("asking flume host: {error}"))?;
+        Ok(Asking {
+            stream,
+            within,
+            kept: Vec::new(),
+        })
+    }
+
+    /// Sends `line` and its newline. `what` names the line in the words of a
+    /// refusal.
+    fn send(&mut self, line: &Value, what: &str) -> Result<(), String> {
+        use std::io::Write as _;
+        let bytes = format!("{line}\n").into_bytes();
+        let until = std::time::Instant::now() + self.within;
+        let mut sent = 0;
+        while sent < bytes.len() {
+            match (&self.stream).write(&bytes[sent..]) {
+                Ok(0) => return Err(format!("writing to flume host: it took none of {what}")),
+                Ok(written) => sent += written,
+                Err(error) => match self.wait(error, PollFlags::POLLOUT, until) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return Err(format!(
+                            "flume host did not take {what} within {}, the most a client waits on its socket",
+                            weir_bounded::span(self.within)
+                        ))
+                    }
+                    Err(error) => return Err(format!("writing to flume host: {error}")),
+                },
+            }
+        }
+        Ok(())
+    }
+
+    /// The next line that flume host sends, as JSON. `what` names the line in
+    /// the words of a refusal.
+    fn line(&mut self, what: &str) -> Result<Value, String> {
+        use std::io::Read as _;
+        let until = std::time::Instant::now() + self.within;
+        let mut chunk = [0; 8192];
+        let mut searched = 0;
+        loop {
+            if let Some(at) = self.kept[searched..].iter().position(|&byte| byte == b'\n') {
+                let end = searched + at;
+                let line: Vec<u8> = self.kept.drain(..=end).collect();
+                let line = &line[..end];
+                return serde_json::from_slice(line).map_err(|error| {
+                    let line = String::from_utf8_lossy(line);
+                    format!("flume host's {what}, {line}, is not JSON: {error}")
+                });
+            }
+            searched = self.kept.len();
+            match (&self.stream).read(&mut chunk) {
+                Ok(0) => return Err(format!("flume host closed the connection before {what}")),
+                Ok(read) => self.kept.extend_from_slice(&chunk[..read]),
+                Err(error) => match self.wait(error, PollFlags::POLLIN, until) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        return Err(format!(
+                            "flume host did not give {what} within {}, the most a client waits on its socket",
+                            weir_bounded::span(self.within)
+                        ))
+                    }
+                    Err(error) => return Err(format!("reading {what} from flume host: {error}")),
+                },
+            }
+        }
+    }
+
+    /// Waits after a read or a write that gave `error`. Where the socket
+    /// would block, it waits until the socket is ready for `ready`, but not
+    /// after `until`. Where a signal cut the call short, it waits for nothing.
+    /// It gives true to try the call again, and false once `until` has
+    /// passed. Any other error is the socket's failure, and it gives that.
+    fn wait(
+        &self,
+        error: std::io::Error,
+        ready: PollFlags,
+        until: std::time::Instant,
+    ) -> std::io::Result<bool> {
+        match error.kind() {
+            std::io::ErrorKind::Interrupted => return Ok(true),
+            std::io::ErrorKind::WouldBlock => {}
+            _ => return Err(error),
+        }
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Ok(false);
+        }
+        // poll counts whole milliseconds. The wait rounds up, so that the
+        // last part of a millisecond is waited and not spun.
+        let timeout = PollTimeout::try_from(left.as_millis() + 1).unwrap_or(PollTimeout::MAX);
+        match poll(&mut [PollFd::new(self.stream.as_fd(), ready)], timeout) {
+            Ok(_) | Err(Errno::EINTR) => Ok(true),
+            Err(errno) => Err(errno.into()),
+        }
+    }
 }
 
 /// The status that `asked` names, from this host's flume host. Where no
@@ -1458,6 +1571,83 @@ mod tests {
         assert_eq!(read.unwrap(), r#"{"status":{"n":1}}"#);
         served.stop.cancel();
         served.handle.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_busy_flume_host_gives_its_whole_answer() {
+        // flume host holds its read until the test lets it go. So for a
+        // moment after the ask, a read of the client's socket would block.
+        let served = served("busy");
+        let gate = Arc::new(tokio::sync::Notify::new());
+        *served.held.gate.lock().unwrap() = Some(gate.clone());
+        let socket = served.socket.clone();
+        let read = tokio::task::spawn_blocking(move || status_at(&socket, &Asked::default()));
+        while served.held.reads.lock().unwrap().is_empty() && !read.is_finished() {
+            sleep(Duration::from_millis(10)).await;
+        }
+        sleep(Duration::from_millis(100)).await;
+        gate.notify_one();
+        assert_eq!(read.await.unwrap().unwrap(), r#"{"status":{"n":1}}"#);
+        served.stop.cancel();
+        served.handle.await.unwrap();
+    }
+
+    /// A client's connection on one end of a pair of sockets, which waits at
+    /// most `within` for each line, and flume host's end of the pair.
+    fn paired(within: Duration) -> (Asking, std::os::unix::net::UnixStream) {
+        let (client, host) = std::os::unix::net::UnixStream::pair().expect("a pair of sockets");
+        (Asking::on(client, within).expect("the client's end"), host)
+    }
+
+    #[test]
+    fn an_answer_in_parts_is_read_whole() {
+        let (mut asking, mut host) = paired(WITHIN);
+        let host = std::thread::spawn(move || {
+            use std::io::Write as _;
+            host.write_all(br#"{"document":"#).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            host.write_all(b"{\"status\":{\"n\":1}}}\n").unwrap();
+            host
+        });
+        assert_eq!(
+            asking.line("its answer").unwrap(),
+            json!({"document": {"status": {"n": 1}}})
+        );
+        host.join().unwrap();
+    }
+
+    #[test]
+    fn no_answer_within_the_bound_is_refused_naming_it() {
+        use std::io::Write as _;
+        let (mut asking, mut host) = paired(Duration::from_millis(50));
+        host.write_all(br#"{"document":"#).unwrap();
+        assert_eq!(
+            asking.line("its answer").unwrap_err(),
+            "flume host did not give its answer within 50ms, the most a client waits on its socket"
+        );
+    }
+
+    #[test]
+    fn a_host_that_takes_no_ask_within_the_bound_is_refused_naming_it() {
+        // The ask is larger than the pair's buffers, and flume host reads none
+        // of it.
+        let (mut asking, _host) = paired(Duration::from_millis(50));
+        let ask = json!({ "ask": "commit", "events": "x".repeat(4 << 20) });
+        assert_eq!(
+            asking.send(&ask, "the ask").unwrap_err(),
+            "flume host did not take the ask within 50ms, the most a client waits on its socket"
+        );
+    }
+
+    #[test]
+    fn a_socket_that_fails_is_refused_with_its_error() {
+        let (mut asking, host) = paired(WITHIN);
+        drop(host);
+        let words = asking
+            .send(&json!({ "hello": "test/1" }), "the hello")
+            .unwrap_err();
+        assert!(words.starts_with("writing to flume host: "), "{words}");
+        assert!(!words.contains("within"), "{words}");
     }
 
     #[test]

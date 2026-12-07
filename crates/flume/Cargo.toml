@@ -93,8 +93,9 @@ uuid = { version = "1", features = ["v4"] }
 livestore.workspace = true
 livestore-schema.workspace = true
 # The machine's name, which an attach gives the cloud and telemetry gives as
-# `host.name`, through nix's own gethostname.
-nix = { version = "0.31", features = ["hostname"] }
+# `host.name`, through nix's own gethostname; and nix's poll, on which a
+# client of flume host's socket waits until its socket is ready.
+nix = { version = "0.31", features = ["hostname", "poll"] }
 
 [features]
 # The profiles' tests against the tools the tree pins, the check-tools
