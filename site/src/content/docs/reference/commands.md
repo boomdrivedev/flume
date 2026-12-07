@@ -738,9 +738,10 @@ host serves, which every process of flume's but flume host reaches
 through these asks:
 
 - `{"ask":"read"}`: flume host brings each store into line, answers one
-  `{"document": {"stores": [{"store": …, "drive": …, "places": […]}, …], "closed": [{"store": …, "drive": …, "why": …}, …]}}`
-  line, each open store in order of its drive's id and each store that
-  is not open with why, and closes the connection;
+  `{"document": {"stores": [{"store": …, "drive": …, "places": […], "sync": {…}}, …], "closed": [{"store": …, "drive": …, "why": …}, …]}}`
+  line, each open store in order of its drive's id with its `sync` read
+  at the ask, as [`flume store`](#flume-store) gives it, and each store
+  that is not open with why, and closes the connection;
 - `{"ask":"place","drive":<id>,"place":<id>}`: that place's facts alone,
   read from the store of that drive with no run of the lead, as
   `{"place": {…}}`, or `{"place": null}` where the store does not hold
@@ -963,15 +964,16 @@ flume store [--json]
 ```
 
 Asks flume host to read flume's stores: for each drive it serves, in
-order of the drive's id, its store's id, `flume_<drive>`, the drive and
-each place the store holds, or, for a store that is not open, why. flume host brings each store into line
+order of the drive's id, its store's id, `flume_<drive>`, the drive,
+each place the store holds and the store's sync, or, for a store that is
+not open, why. flume host brings each store into line
 before it reads it, and does no member's move for the read. It answers
 only after each run that a change heard before the read calls for, and
 that run does the members' moves. With or without `--json`, it prints
 the document:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}]}], "closed": []}
+{"stores": [{"store": "flume_local", "drive": "local", "places": [{"id": "0af7…", "launch": {"name": "parser", "kind": "flume/fix@2", "repository": "madswan/atlas", "branch": "fix/parser", "base": "main", "launched_at": "…"}, "ended": {"outcome": "landed", "commit": "3213e81e", "ended_at": "…"}, "stages": […], "questions": […], "moves": […]}], "sync": {"backend": "none"}}], "closed": []}
 ```
 
 A host that is not attached serves `local` alone, so its document holds
@@ -979,8 +981,33 @@ one store, `flume_local`. A store that is not open is in `closed`, with
 its id, its drive and why, and the open stores answer as ever:
 
 ```json
-{"stores": [{"store": "flume_local", "drive": "local", "places": […]}], "closed": [{"store": "flume_drv-a", "drive": "drv-a", "why": "…/accounts/acct-1/host.toml does not read: …"}]}
+{"stores": [{"store": "flume_local", "drive": "local", "places": […], "sync": {"backend": "none"}}], "closed": [{"store": "flume_drv-a", "drive": "drv-a", "why": "…/accounts/acct-1/host.toml does not read: …"}]}
 ```
+
+Each open store's `sync` says whether anything of the store leaves the
+host, read at each ask with no call to the network. A store whose drive
+no account's `host.toml` names has no backend, and its sync is
+`{"backend": "none"}`. A store whose drive an account's `host.toml`
+names syncs with the cloud, and its sync gives each of its parts:
+
+```json
+{"backend": "cloud", "connected": false, "waiting": 2, "last_error": {"words": "…", "at": "2026-12-07T10:00:00Z"}, "token_refusal": null}
+```
+
+- `connected`: whether the store's socket to the cloud is open.
+- `waiting`: how many of the store's events wait on the host for the
+  cloud to take them.
+- `last_error`: the sync's last failure, of a token ask, a connection, a
+  push or a pull, in its own words, and when it happened, in UTC. A
+  later failure replaces it, and nothing else clears it while the store
+  is open. So an error older than a sync that is `connected` and has
+  nothing `waiting` is past. It is `null` where the sync has not failed
+  since the store opened.
+- `token_refusal`: the cloud's refusal of the sync's token, in its
+  words, which stops the sync's asks for a token for an hour, or `null`.
+
+The command reads the sync when asked, and flume host says nothing of a
+sync by itself.
 
 Each place's `id` is its id in the store, the `store_id` that
 `flume status` gives it: its trace's 32 hexadecimal digits. Its

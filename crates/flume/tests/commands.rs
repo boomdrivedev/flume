@@ -2217,7 +2217,9 @@ fn store_asks_flume_host() {
     // Asked through the resident, a place launched on a scratch host whose
     // flume host runs is in flume's store `flume_local` under the store_id
     // status gives it, the store brought into line before the answer
-    // (each-tool-keeps-its-own-store-for-each-drive).
+    // (each-tool-keeps-its-own-store-for-each-drive). The store has no
+    // backend, so its sync is none
+    // (flume-store-gives-each-open-stores-sync-read-at-the-ask).
     let host = Host::new("store-asked");
     let repository = repository("store-asked", None);
     let kinds = kinds_file(&host, false);
@@ -2246,6 +2248,7 @@ fn store_asks_flume_host() {
     );
     let document = local_store(&stores);
     assert_eq!(document["store"], json!("flume_local"), "{document}");
+    assert_eq!(document["sync"], json!({"backend": "none"}), "{document}");
     let places = document["places"].as_array().expect("the store's places");
     assert_eq!(places.len(), 1, "{document}");
     assert_eq!(places[0]["id"], json!(store_id), "{document}");
