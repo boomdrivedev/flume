@@ -1,19 +1,21 @@
 # Verify: flume-starts-any-agent-program-its-terminal-can-start
 
 Verified on `change/flume-starts-any-agent-program-its-terminal-can-start`
-at `61d523d`, cut from `bolt/flume-runs-any-agent-program`, on
+at `ee1bedc`, cut from `bolt/flume-runs-any-agent-program`, on
 2026-12-07.
 
-**Outcome: not archived.** The whole checks pass and OpenSpec's checks
-pass, but the work falls short in four places, listed under "What
-fails". The change goes back to its code stage.
+**Outcome: archived.** The whole checks pass, OpenSpec's checks pass,
+and every requirement and scenario of the change's specs is met by the
+work. The fast layer's one failure, in `crates/flume/tests/telemetry.rs`,
+fails the same way on the base at `9450be8`, so it does not count
+against the change (see "The tests beside the checks").
 
 ## The whole checks
 
 `devenv shell -- sluice exec bolt/flume-runs-any-agent-program` ran the
 gate's checks, `#check-static`, for the projects the branch's changes
 since `9450be8` affect. Its outcome: **passed: 12 tasks**, exit 0, and
-sluice recorded the 12 results under their keys for `61d523d`.
+sluice recorded the 12 results under their keys for `ee1bedc`.
 
 | task | outcome |
 |---|---|
@@ -28,129 +30,105 @@ sluice recorded the 12 results under their keys for `61d523d`.
 ## OpenSpec
 
 - `openspec instructions apply --change flume-starts-any-agent-program-its-terminal-can-start --json`:
-  `state` is `all_done`, the 61 tasks of `tasks.md` each `done: true`.
+  `state` is `all_done`. All 66 tasks of `tasks.md` are `done: true`.
 - `openspec validate flume-starts-any-agent-program-its-terminal-can-start --strict`:
   `Change 'flume-starts-any-agent-program-its-terminal-can-start' is valid`.
 
 ## The tests beside the checks
 
-To show each scenario holds, the fast layer and flume's tools layer ran
-beside the whole checks, through sluice.
+The fast layer ran beside the whole checks, through sluice, to show that
+each scenario holds.
 
 `devenv shell -- sluice exec bolt/flume-runs-any-agent-program -- moon run :#check-fast`:
-exit 1, **`conformance:test` failed**. moon then stopped `flume:test`
-before it finished. Every other task of the layer that ran passed:
+exit 1. **`flume:test` failed** in `tests/telemetry.rs`, and sluice
+stopped the run at its 25-minute limit while that file's
+`a_collector_that_never_answers_holds_no_answer` was still running.
+Every other task of the layer passed, run or replayed from its cache:
 `seams:test` (161 passed), `core:test` (131), `fakes:test` (83),
-`events:test` (31), `host-socket:test` (10), `nix:test`,
-`plugin-claude:test`, `plugin-herdr:test`, `site:build`,
-`conformance:coverage` and each root task. In `conformance:test`, the
-lib's 10 tests and `the_engine_passes_its_scenarios` passed, and
-`no_tool_is_named_outside_a_profile` failed. cargo then stopped, so
-`tests/seams.rs` did not run.
+`events:test`, `host-socket:test`, `conformance:test`,
+`conformance:coverage`, `nix:test`, `plugin-claude:test`,
+`plugin-herdr:test`, `site:build` and each root task (`root:specs`: 63
+passed). Before `tests/telemetry.rs`, `flume:test`'s other test binaries
+passed 864 tests, with 2 ignored.
+
+In `tests/telemetry.rs`, `nothing_is_sent_without_a_table` passed. Four
+tests failed because no signal reached the table's collector:
+
+- `a_callers_collector_is_never_flumes`, at `telemetry.rs:482`: `left: []`, `right: ["/v1/logs", "/v1/metrics", "/v1/traces"]`
+- `otels_variables_turn_signals_off_and_never_on`, at `telemetry.rs:528`: `left: []`, `right: ["/v1/logs", "/v1/metrics"]`
+- `status_and_the_list_send_nothing`, at `telemetry.rs:638`
+- `a_refusing_collector_changes_nothing`, at `telemetry.rs:608`
+
+Its sixth test, `a_collector_that_never_answers_holds_no_answer`, waited
+for a connection that did not come and never ended.
+
+This failure does not count against the change:
+
+- `cargo test -p flume --test telemetry -- --skip a_collector_that_never_answers_holds_no_answer`,
+  run on the base's tree at `9450be8` (from `git archive`, in a scratch
+  folder with its own target), gives the same result: 1 passed and 4
+  failed, with the same assertions at the same lines.
+- With the shell's sandbox off, `sluice exec bolt/flume-runs-any-agent-program -- moon run flume:test-files -- --test telemetry`
+  at `ee1bedc` fails the same four tests. The never-answering test again
+  ran until sluice's limit.
+- The branch's only change to telemetry is in a test fixture in
+  `crates/flume-core/src/telemetry.rs`, which adds `waiting_read: None`.
+  The branch does not touch `crates/flume/src/telemetry.rs` or the
+  telemetry tests.
+
+The tools layer was not run again. Since `61d523d`, where it last ran,
+the branch has changed only tests, one doc comment
+(`PerProgram::written`), the change's design and its `terminal-readings`
+delta, and the state reference. The tools tests that the tasks name
+passed at `61d523d`:
+
+- `herdr_starts_omp_once_its_integration_is_installed`
+- `herdr_runs_the_launcher_in_the_programs_place`
+- `herdr_reads_the_process_its_program_runs_in`
+- `herdrs_watched_send_sees_the_turn`
+- `herdrs_watched_send_reads_no_turn`
+- the walkthrough `a_fix_runs_through_on_amp`
+
+That run's one failure,
+`merge_queue_sluice::a_base_taken_into_a_base_places_branch_over_a_scratch_repository`,
+is in a test and a profile that this branch does not touch.
 
 `conformance:coverage`: every clause of Parts A and B, I1 to I8 and S1
-to S131 at `3a3b287` is cited by the suite's 1401 scenarios. 170 to
-174, S71 and S73 to S75 are cited, and S72 is left to the plan stage's
-change.
+to S131 at `3a3b287` is cited by the suite's 1404 scenarios. 170 to
+174, S71 and S73 to S75 are cited. S72 is left to the plan stage's
+change, beside 163, 164 and S68.
 
-`devenv shell -- sluice exec bolt/flume-runs-any-agent-program -- moon run flume:test flume:tools`:
-exit 1, **`flume:test` failed**: 832 passed, 1 failed, 2 ignored. moon
-stopped `flume:tools` while it was building.
+## The tasks of section 13
 
-`devenv shell -- sluice exec bolt/flume-runs-any-agent-program -- moon run flume:tools`:
-exit 101, 164 passed and 1 failed. The failure is
-`merge_queue_sluice::a_base_taken_into_a_base_places_branch_over_a_scratch_repository`,
-which panicked at `crates/flume/tests/profiles/tools/merge_queue_sluice.rs:1130`
-with "main's revision unread". This branch touches neither that test nor
-the sluice profile, so this report does not count it against the change.
-Every tools test that a task of this change names passed:
-`herdr_starts_omp_once_its_integration_is_installed`,
-`herdr_runs_the_launcher_in_the_programs_place`,
-`herdr_reads_the_process_its_program_runs_in`,
-`herdrs_watched_send_sees_the_turn`, `herdrs_watched_send_reads_no_turn`
-and the walkthrough `a_fix_runs_through_on_amp`.
-
-The end-to-end tests that the tasks name passed:
-`a_launch_naming_amp_is_taken_and_refused_a_model`,
-`a_launch_naming_a_program_with_no_entry_is_refused`,
-`amp_runs_in_the_launchers_process`,
-`a_launcher_that_finds_its_start_otherwise_runs_nothing`,
-`launched_outside_a_start_runs_nothing`,
-`the_launcher_becomes_the_command_once_its_start_matches`, and the
-three `agent_common` tests.
-
-## What fails
-
-1. **A tool is named outside a profile** (`code-outside-a-profile-names-no-tool`).
-   `crates/flume-conformance/tests/no_tool.rs`'s
-   `no_tool_is_named_outside_a_profile` fails with "a tool is named
-   outside a profile (core.1)". It names `claude` at:
-   - `crates/flume/src/commands/launch.rs` lines 332, 334, 340, 347, 356, 360, 363, 364 and 372, in the unit test `agent_settings_build_a_models_table_and_an_efforts` (commit `30337ebbf`);
-   - `crates/flume/src/host/config.rs` lines 2052, 2056, 2097, 2101 and 2120, in the unit tests of the host's model and effort tables (commit `8fad7cf0c`);
-   - `crates/flume-seams/src/kinds.rs` line 622, the doc comment of `PerProgram::written` (commit `17a4690d0`).
-
-   The base names `claude` in none of these files. The search reads every
-   Rust source outside a profile, tests and comments among them.
-2. **A test of the base still says the resolver binds no other
-   program.** `crates/flume/tests/profiles/agent_claude.rs:1493`,
-   `the_resolver_binds_the_program_by_name_or_path`, asserts
-   `resolver.agent("codex").is_none()`. That test fails. `codex` is now
-   an entry bound to the common profile, which `agent-programs`' "The
-   resolver binds every entry and nothing else" requires. The test must
-   change with the change.
-3. **Two scenarios of `account-pools` are held by no test.**
-   `crates/flume-conformance/src/engine/account_pools.rs` holds none of
-   these two, and nothing in the tree asserts the words of
-   `another_program` (`crates/flume-core/src/start.rs:227`):
-   - "A spent agent's stage moves to another program": a stage that names no program has its agent on other-1 of `other` spent. Its stage starts afresh on agent-1, its program `agent` from `account`. Status says it moved from other-1 to agent-1 because other-1 was spent, and that its conversation stayed because agent-1 runs another program.
-   - "A lost conversation's retry": its retry while other-1 is usable takes other-1 for its conversation, its program `other` from `account`, and no affinity moves.
-
-   The code is in place (`start.rs:680-694`, `accounts.rs:487-492`), but
-   no scenario runs this path across two programs.
-4. **The fake's default harness does not build every part.**
-   `seam-fakes`' "The fake scripted as each harness scripts it" says the
-   fake's parts "build every part by default, and each script degrades
-   its own parts alone". `FakeAgentHarness::default()` and `scripted()`
-   in `crates/flume-conformance/src/fake_harness.rs` never call
-   `offer_deliver()`. The fake under its default harness therefore
-   builds 15 of the 16 parts, with deliver degraded. No test checks
-   which parts each harness builds:
-   `answers_agree_with_the_parts` (`crates/flume-conformance/src/seams/agent.rs:426`)
-   holds the answers to whatever `parts()` gives. A script that
-   degraded an extra part would pass.
-
-### A point to settle
-
-- `terminal-readings`' "Each settle records when it read the agent
-  waiting" says "Status, the list and a wait SHALL write nothing of it".
-  A wait with no host watching runs `settle_pending`
-  (`crates/flume-core/src/wait.rs:91`). That is a full settle, which
-  writes `waiting_read` through `settle_place`'s `read_waiting`
-  (`crates/flume-core/src/settle.rs:287`). Either this settle counts as
-  a settle, in which case the requirement's words should say so, or the
-  wait must not record. No scenario covers it.
+| task | held by |
+|---|---|
+| 13.1 no source outside a profile names a tool | `no_tool_is_named_outside_a_profile` passed. `agent_settings_build_a_models_table_and_an_efforts`, `an_effort_for_a_kind_and_one_for_a_repositorys_stage` and `the_hosts_tables_give_a_model_or_a_table_of_programs` passed, with their tables of programs for `agent` and `other` |
+| 13.2 the resolver binds every entry | `agent_claude::the_resolver_binds_the_program_by_name_or_path` passed: it binds Claude Code by its name and by a path, building every part; `codex` to the common profile of its own kind; and `nonesuch`, by its name or a path, to nothing |
+| 13.3 a pool's program across a spent agent and a lost conversation | `the_engine_passes_its_scenarios` passed, with `a_spent_agents_stage_moves_to_another_program` and `a_lost_conversations_retry` in `engine/account_pools.rs`, which hold `account-pools`' two scenarios word for word |
+| 13.4 the fake's default harness builds every part | `the_fake_agent_passes_the_agent_scenarios` passed. It holds each of the 11 harnesses to the parts it degrades, none under the default, and runs the agent seam's scenarios under each |
+| 13.5 a wait records only by its settles | `the_engine_passes_its_scenarios` passed, with `a_wait_records_only_by_its_settles` in `engine/terminal_readings.rs`. `Engine::wait` (`crates/flume-core/src/wait.rs`) runs `settle_pending` between its readings only while no caller keeps watch, as the requirement's words say. `site:build` passed |
 
 ## The specs against the work
 
-Each delta was read against the code and the test that holds each
-scenario. Every requirement not named under "What fails" holds.
+Each delta was read against the code and against the test that holds
+each scenario. Every requirement holds.
 
 | spec | outcome |
 |---|---|
-| `agent-programs` | every scenario holds: `programs.rs`' `every_kind_herdr_starts_has_its_entry`, `built_in.rs`' `the_built_in_resolver_binds_every_entry`, the three `agent_common` tests, `engine/agent_programs.rs`, and the launches in `tests/commands.rs`. A stale test contradicts "Every entry bound" (failure 2) |
+| `agent-programs` | holds: `programs.rs`' `every_kind_herdr_starts_has_its_entry`, `built_in.rs`' `the_built_in_resolver_binds_every_entry`, `agent_claude.rs`' `the_resolver_binds_the_program_by_name_or_path`, the `agent_common` tests, `engine/agent_programs.rs`, and the launches in `tests/commands.rs` |
 | `agent-profile` | holds: `claude_code_builds_every_part`, `the_profile_passes_the_agent_scenarios`, `the_command_passes_a_models_entry` |
-| `agent-model` | holds: `engine/agent_model.rs`' six scenarios, citing 172 |
-| `agent-effort` | holds: `engine/agent_effort.rs`' four scenarios |
+| `agent-model` | holds: the six scenarios of `engine/agent_model.rs`, citing 172 |
+| `agent-effort` | holds: the four scenarios of `engine/agent_effort.rs` |
 | `launching` | holds: "flume's default and a pool" in `engine/account_pools.rs` |
 | `command-line` | holds: `agent_settings_build_a_models_table_and_an_efforts`, and the launcher's end-to-end tests |
 | `kinds-profile` | holds: `a_declaration_gives_a_model_or_a_table_of_programs` and the weir profile's effort tests |
 | `store-profile` | holds: `host::config`'s model and effort tests |
-| `agent-launcher` | holds: `engine/agent_launcher.rs`, `the_launcher_finds_the_program_past_itself`, `a_launchers_word_is_written_once`, and the end-to-end tests |
+| `agent-launcher` | holds: `engine/agent_launcher.rs`, `the_launcher_finds_the_program_past_itself`, `a_launchers_word_is_written_once`, `the_launcher_becomes_the_command_once_its_start_matches`, `a_launcher_that_finds_its_start_otherwise_runs_nothing` and `amp_runs_in_the_launchers_process` |
 | `terminal-profiles` | holds: herdr's integration, launcher, process and watched-send tests under the pinned herdr, `the_printed_command_prints_the_launchers_line`, and the walkthrough's "Blocked for a profile that does not build asking" |
-| `terminal-readings` | holds: `engine/terminal_readings.rs`, S73 over the fakes, and `a_fix_runs_through_on_amp`. One point to settle (above) |
+| `terminal-readings` | holds: `engine/terminal_readings.rs` with "A wait records only by its settles", S73 over the fakes, and `a_fix_runs_through_on_amp` |
 | `place-line` | holds: "An agent whose terminal reads it asking" in `engine/place_line.rs` |
-| `place-status` | holds: `engine/place_status.rs`' model, effort, degraded and account's-program scenarios, and `a_degraded_part_is_printed_on_its_own_line` |
-| `account-pools` | falls short: two scenarios untested (failure 3). The other twelve hold in `engine/account_pools.rs` |
-| `seam-contracts` | holds: `round_trip.rs`' and `terminal.rs`' unit tests, and the agent and store scenarios |
-| `seam-fakes` | falls short: the default harness does not build deliver (failure 4). The other six scenarios hold in `crates/flume-fakes/tests/fakes.rs` and `engine/agent_model.rs` |
+| `place-status` | holds: the model, effort, degraded and account's-program scenarios of `engine/place_status.rs`, and `a_degraded_part_is_printed_on_its_own_line` |
+| `account-pools` | holds: its fourteen scenarios in `engine/account_pools.rs` |
+| `seam-contracts` | holds: the unit tests of `round_trip.rs` and `terminal.rs`, and the agent and store scenarios |
+| `seam-fakes` | holds: `the_fake_agent_passes_the_agent_scenarios`, `crates/flume-fakes/tests/fakes.rs` and `engine/agent_model.rs` |
 | `clause-coverage` | holds: `the_clauses_listed` and `conformance:coverage` |
