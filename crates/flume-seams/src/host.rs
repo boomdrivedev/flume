@@ -407,7 +407,7 @@ pub fn rfc3339_read(written: &str) -> Option<Seconds> {
 }
 
 /// A time written as RFC 3339's.
-mod rfc3339 {
+pub(crate) mod rfc3339 {
     use crate::Seconds;
     use serde::{Deserialize, Deserializer, Serializer};
 

@@ -53,9 +53,13 @@
 //!
 //! - `{"ask":"read"}`: flume host brings each store into line. Then it
 //!   answers one line and closes the connection:
-//!   `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...]}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...]}}`.
-//!   `stores` holds each open store, in order of its drive's id. `closed`
-//!   holds each store that is not open, with why.
+//!   `{"document": {"stores": [{"store": <id>, "drive": <id>, "places": [...], "sync": <sync>}, ...], "closed": [{"store": <id>, "drive": <id>, "why": <words>}, ...]}}`.
+//!   `stores` holds each open store, in order of its drive's id, with its
+//!   `sync` read at the ask: `{"backend": "none"}`, or `{"backend":
+//!   "cloud", "connected", "waiting", "last_error": {"words", "at"} | null,
+//!   "token_refusal": <words> | null}`. `closed` holds each store that is
+//!   not open, with why
+//!   (flume-store-gives-each-open-stores-sync-read-at-the-ask).
 //! - `{"ask":"place","drive":<id>,"place":<id>}`: flume host answers
 //!   `{"place": <facts>}`, the facts of that one place from the store of that
 //!   drive. It answers `{"place": null}` where the store does not hold the
@@ -125,6 +129,9 @@ pub const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
 /// `repositories` ask came after version 4. That ask changes no answer
 /// that an older client reads, so the protocol stays at 4
 /// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
+/// Each open store's `sync` in the document of a `read` came after it too.
+/// The document only gains that field, so the protocol stays at 4
+/// (flume-store-gives-each-open-stores-sync-read-at-the-ask).
 pub const PROTOCOL: u32 = 4;
 
 /// How long each side waits for the other's hello or ask. A client also
@@ -307,6 +314,8 @@ pub fn socket_of(state: &Path) -> Result<PathBuf, String> {
 /// ask reads one place. Neither ask runs the lead. A `commit` ask commits
 /// events. Each ask names the drive
 /// (reads-go-through-the-resident, each-command-of-flume-asks-flume-host).
+/// A store's sync is read through flume host's `read` ask, in the stores'
+/// document, and no store of this seam gives it.
 pub struct SocketDrive {
     socket: Result<PathBuf, String>,
     id: String,
@@ -398,6 +407,15 @@ impl DriveStore for SocketDrive {
             .get("committed")
             .and_then(Value::as_u64)
             .ok_or_else(|| format!("flume host gave no count of the events it took: {answer}"))
+    }
+
+    /// No command builds its core to read a store's sync: flume host's
+    /// `read` ask gives each open store's sync in the stores' document.
+    fn sync(&self) -> Result<flume_seams::StoreSync, String> {
+        Err(format!(
+            "flume's store {} gives its sync through flume host's read ask, as `flume store` prints it",
+            self.id
+        ))
     }
 }
 
@@ -623,8 +641,10 @@ pub trait Settles: Send + Sync + 'static {
 /// `commit` and `drives`. It answers through the lead of flume's stores of
 /// its drives, and through each open store.
 pub trait Drives: Send + Sync + 'static {
-    /// Brings flume's stores into line, then gives the JSON of their document.
-    /// Where it gives none, it gives the words that say why.
+    /// Brings flume's stores into line, then gives the JSON of their document,
+    /// as [`crate::resident::stores_document`] builds it: each open store
+    /// with its places and its sync, read now, and each store that is not
+    /// open with why. Where it gives none, it gives the words that say why.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
     /// Every place of the store of `drive`, read from the open store with no run
     /// of the lead. Where it gives none, it gives the words that say why.
@@ -1294,20 +1314,13 @@ mod tests {
     }
 
     /// The stand-in for flume host's lead of its stores. It gives the document
-    /// of the stores that it holds, as `DriveLead` gives it.
+    /// of the stores that it holds, each open, through the builder that
+    /// `DriveLead` gives it through.
     impl Drives for Held {
         async fn document(&self) -> Result<String, String> {
             *self.led.lock().unwrap() += 1;
-            let mut stores = vec![];
             let held = self.stores.lock().unwrap().clone();
-            for (drive, store) in held {
-                stores.push(json!({
-                    "store": store.id(),
-                    "drive": drive,
-                    "places": store.places()?,
-                }));
-            }
-            Ok(json!({ "stores": stores }).to_string())
+            crate::resident::stores_document(held.into_iter().collect(), vec![])
         }
 
         async fn places(&self, drive: &str) -> Result<Vec<PlaceFacts>, String> {
@@ -1939,12 +1952,85 @@ mod tests {
             assert_eq!(named["protocol"], PROTOCOL);
             assert_eq!(
                 line(&mut lines).await.unwrap(),
-                json!({"document": {"stores": [
-                    {"store": "flume_drv-a", "drive": "drv-a", "places": []},
-                    {"store": "flume_local", "drive": "local", "places": [place]},
-                ]}})
+                json!({"document": {
+                    "stores": [
+                        {
+                            "store": "flume_drv-a",
+                            "drive": "drv-a",
+                            "places": [],
+                            "sync": {"backend": "none"},
+                        },
+                        {
+                            "store": "flume_local",
+                            "drive": "local",
+                            "places": [place],
+                            "sync": {"backend": "none"},
+                        },
+                    ],
+                    "closed": [],
+                }})
             );
             assert_eq!(line(&mut lines).await, None, "flume host closed it");
+        });
+    }
+
+    /// The document of a `read` gives each open store's sync as the store
+    /// gives it: none for `local`'s, which has no backend, and each part of
+    /// the cloud's for `drv-a`'s.
+    #[test]
+    fn a_read_gives_each_stores_sync() {
+        kit::run(Setup::default(), |kit| async move {
+            let held = Arc::new(Held::default());
+            held.hold(
+                "local",
+                Arc::new(flume_fakes::FakeDriveStore::new("flume_local")),
+            );
+            let synced = Arc::new(flume_fakes::FakeDriveStore::new("flume_drv-a"));
+            synced.set_sync(flume_seams::StoreSync::Cloud(flume_seams::CloudSync {
+                connected: false,
+                waiting: 2,
+                last_error: Some(flume_seams::SyncFailure {
+                    words: "the cloud refused the push".into(),
+                    at: flume_seams::rfc3339_read("2026-12-07T10:00:00Z").unwrap(),
+                }),
+                token_refusal: Some("the store is not the host's".into()),
+            }));
+            held.hold("drv-a", synced);
+            let served = serving(
+                kit.state().join("host.sock"),
+                held,
+                kit.tasks().scope(),
+                quiet(),
+            );
+            let mut lines = client(&served.socket, r#"{"ask":"read"}"#).await;
+            line(&mut lines).await.unwrap();
+            let document = line(&mut lines).await.unwrap();
+            let syncs: Vec<(&Value, &Value)> = document["document"]["stores"]
+                .as_array()
+                .unwrap_or_else(|| panic!("no stores: {document}"))
+                .iter()
+                .map(|store| (&store["store"], &store["sync"]))
+                .collect();
+            assert_eq!(
+                syncs,
+                vec![
+                    (
+                        &json!("flume_drv-a"),
+                        &json!({
+                            "backend": "cloud",
+                            "connected": false,
+                            "waiting": 2,
+                            "last_error": {
+                                "words": "the cloud refused the push",
+                                "at": "2026-12-07T10:00:00Z",
+                            },
+                            "token_refusal": "the store is not the host's",
+                        })
+                    ),
+                    (&json!("flume_local"), &json!({"backend": "none"})),
+                ],
+                "{document}"
+            );
         });
     }
 

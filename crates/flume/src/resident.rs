@@ -255,9 +255,10 @@ impl Settles for Watch {
 /// What flume host's socket asks of the lead of its stores.
 pub enum LeadAsk {
     /// A `read` ask. The lead brings each store into line, then answers the
-    /// stores' document as JSON: `{"stores": [{"store", "drive", "places"},
-    /// ...], "closed": [{"store", "drive", "why"}, ...]}`. Otherwise it
-    /// answers the words that say why it gives none.
+    /// stores' document as JSON, as [`stores_document`] builds it:
+    /// `{"stores": [{"store", "drive", "places", "sync"}, ...], "closed":
+    /// [{"store", "drive", "why"}, ...]}`, each open store's `sync` read at
+    /// the ask. Otherwise it answers the words that say why it gives none.
     Read(oneshot::Sender<Result<String, String>>),
     /// An ask that names a drive. The lead opens the store of the drive
     /// where it is not open, or answers the words that say why it does not.
@@ -289,9 +290,10 @@ pub trait Keeps: Send + Sync + 'static {
     /// of each refusal: one for each place that a store refused, and one
     /// where the run could not be made.
     fn keep(&self) -> impl Future<Output = Result<usize, Vec<String>>> + Send;
-    /// The stores' document, as the answer to a `read` ask gives it. It
-    /// holds each open store with its places, and each store that is not
-    /// open with why.
+    /// The stores' document, as the answer to a `read` ask gives it and
+    /// [`stores_document`] builds it. It holds each open store with its
+    /// places and its sync, read now, and each store that is not open with
+    /// why.
     fn document(&self) -> impl Future<Output = Result<String, String>> + Send;
     /// Returns at the first of these:
     /// - A commit in an open store changed its moves with no answer since
@@ -589,10 +591,15 @@ impl DriveStore for Moving {
         }
         Ok(taken)
     }
+
+    fn sync(&self) -> Result<flume_seams::StoreSync, String> {
+        self.drive.sync()
+    }
 }
 
 /// flume's store of a drive while flume host does not have it open. It
-/// refuses each read and each commit, and names the drive and why.
+/// refuses each read, its sync's among them, and each commit, and names the
+/// drive and why.
 pub struct Shut {
     id: String,
     drive: String,
@@ -637,6 +644,45 @@ impl DriveStore for Shut {
     fn commit(&self, _: &[flume_seams::Event]) -> Result<u64, String> {
         self.refused()
     }
+
+    fn sync(&self) -> Result<flume_seams::StoreSync, String> {
+        self.refused()
+    }
+}
+
+/// The stores' document that flume host answers a `read` ask with, as JSON:
+/// `{"stores": [{"store", "drive", "places", "sync"}, ...], "closed":
+/// [{"store", "drive", "why"}, ...]}`. `stores` holds each store of `open`,
+/// by its drive, with its places and its sync, each read now. `closed`
+/// holds each drive of `closed` whose store is not open, with why. A store
+/// whose places or sync cannot be read refuses the document, in its words
+/// (flume-store-gives-each-open-stores-sync-read-at-the-ask). Its reads are
+/// the stores', so it runs where they may block.
+pub fn stores_document(
+    open: Vec<(String, Arc<dyn DriveStore>)>,
+    closed: Vec<(String, String)>,
+) -> Result<String, String> {
+    let mut stores = vec![];
+    for (drive, store) in open {
+        stores.push(serde_json::json!({
+            "store": store.id(),
+            "drive": drive,
+            "places": store.places()?,
+            "sync": store.sync()?,
+        }));
+    }
+    let closed: Vec<serde_json::Value> = closed
+        .into_iter()
+        .map(|(drive, why)| {
+            serde_json::json!({
+                "store": flume_core::drive::store_id_of(&drive),
+                "drive": drive,
+                "why": why,
+            })
+        })
+        .collect();
+    serde_json::to_string(&serde_json::json!({ "stores": stores, "closed": closed }))
+        .map_err(|error| error.to_string())
 }
 
 /// flume host's lead of flume's stores, one for each drive it serves.
@@ -997,31 +1043,8 @@ impl Keeps for DriveLead {
 
     async fn document(&self) -> Result<String, String> {
         let open = self.opened.open_stores();
-        let closed: Vec<serde_json::Value> = self
-            .opened
-            .closed()
-            .into_iter()
-            .map(|(drive, why)| {
-                serde_json::json!({
-                    "store": flume_core::drive::store_id_of(&drive),
-                    "drive": drive,
-                    "why": why,
-                })
-            })
-            .collect();
-        core(&self.tasks, move || {
-            let mut stores = vec![];
-            for (drive, store) in open {
-                stores.push(serde_json::json!({
-                    "store": store.id(),
-                    "drive": drive,
-                    "places": store.places()?,
-                }));
-            }
-            serde_json::to_string(&serde_json::json!({ "stores": stores, "closed": closed }))
-                .map_err(|error| error.to_string())
-        })
-        .await?
+        let closed = self.opened.closed();
+        core(&self.tasks, move || stores_document(open, closed)).await?
     }
 
     async fn moved(&self, stop: &CancellationToken) {
@@ -1650,6 +1673,10 @@ mod tests {
         }
 
         fn commit(&self, _: &[flume_seams::Event]) -> Result<u64, String> {
+            panic!("a store that panics")
+        }
+
+        fn sync(&self) -> Result<flume_seams::StoreSync, String> {
             panic!("a store that panics")
         }
     }
@@ -2590,6 +2617,10 @@ mod tests {
 
         fn commit(&self, events: &[flume_seams::Event]) -> Result<u64, String> {
             self.drive.commit(events)
+        }
+
+        fn sync(&self) -> Result<flume_seams::StoreSync, String> {
+            self.drive.sync()
         }
     }
 
