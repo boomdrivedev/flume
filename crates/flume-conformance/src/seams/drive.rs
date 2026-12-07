@@ -5,10 +5,11 @@
 //! an end that contradicts the store's, a run and an end out of turn, a
 //! move and its answer read back, a move answered twice and an answer of
 //! no move, a question asked under two ids, a question and a move under
-//! another place's ids, and the places read back
-//! after the store is opened again. A place's facts in the store are
-//! its held state's, so each scenario cites the clauses of a place's held
-//! state.
+//! another place's ids, the places read back
+//! after the store is opened again, and a store with no backend that syncs
+//! with nothing, before a commit and after it. A place's facts in the store
+//! are its held state's, so each scenario cites the clauses of a place's
+//! held state.
 
 use crate::{ensure, ensure_eq, Outcome, Scenario};
 use flume_seams::*;
@@ -220,6 +221,11 @@ pub fn scenarios<H: DriveStoreHarness>() -> Vec<Scenario<H>> {
             name: "drive store: a store opened again gives the places its events made",
             cites: &["102", "103"],
             run: opened_again::<H>,
+        },
+        Scenario {
+            name: "drive store: a store with no backend syncs with nothing",
+            cites: &["102", "103"],
+            run: a_store_with_no_backend::<H>,
         },
     ]
 }
@@ -472,6 +478,25 @@ fn opened_again<H: DriveStoreHarness>(harness: &H) -> Outcome {
             .collect::<Vec<_>>(),
         vec![PLACE, OTHER],
         "the places in order of their ids"
+    );
+    Ok(())
+}
+
+/// The harness opens its store with no backend, so the store's sync is none
+/// before a commit and after it.
+fn a_store_with_no_backend<H: DriveStoreHarness>(harness: &H) -> Outcome {
+    let store = harness.seam();
+    ensure_eq!(
+        store.sync()?,
+        StoreSync::NoBackend,
+        "the sync of a store with no backend"
+    );
+    let launched = place(PLACE, "fix/store-drives");
+    store.commit(&[launched.launched_event()])?;
+    ensure_eq!(
+        store.sync()?,
+        StoreSync::NoBackend,
+        "the sync of a store with no backend after a commit"
     );
     Ok(())
 }

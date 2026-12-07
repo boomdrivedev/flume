@@ -2,7 +2,8 @@
 //! (each-tool-keeps-its-own-store-for-each-drive): the drive store seam's
 //! scenarios against it, a store's folder with no backend, an attached
 //! drive's store synced at its `host.toml`'s origin as its host and
-//! refusing a move that another made, a store opened
+//! refusing a move that another made, that store's sync once it reaches
+//! no cloud, a store opened
 //! again, a second leader refused, the store ended by its token, its
 //! tables held to the fold of the same events, one place read by its id,
 //! a launch, an end of a run and an answer of a move committed again, and
@@ -244,6 +245,24 @@ fn attached_by_a_scratch_host_toml(
     (origin, attached)
 }
 
+/// The drive that the attached drive's tests attach.
+const ATTACHED: &str = "drv-a";
+
+/// flume's store of [`ATTACHED`] in the kit's state folder, opened on tasks
+/// of its own with a scratch `host.toml` that attaches the drive as
+/// [`HOST`] at an origin where nothing answers, and a key store that holds
+/// no key; with the file's origin.
+async fn attached_store(kit: &kit::Kit) -> (Arc<LiveStoreDrive>, Tasks, weir_attach::Origin) {
+    let (origin, attached) = attached_by_a_scratch_host_toml(kit.state(), ATTACHED);
+    let tasks = Tasks::new();
+    let drive = Arc::new(
+        drive_store(kit.state(), ATTACHED, Some(attached), &tasks)
+            .await
+            .expect("the store opens"),
+    );
+    (drive, tasks, origin)
+}
+
 /// An attached drive's store: the store of a drive that a scratch
 /// `host.toml` names at an origin where nothing answers, opened with that
 /// file and a key store that holds no key, syncs with the cloud at the
@@ -252,15 +271,8 @@ fn attached_by_a_scratch_host_toml(
 /// (a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it).
 #[test]
 fn an_attached_drives_store_syncs_at_its_files_origin() {
-    const DRIVE: &str = "drv-a";
     kit::run(Setup::default(), |kit| async move {
-        let (origin, attached) = attached_by_a_scratch_host_toml(kit.state(), DRIVE);
-        let tasks = Tasks::new();
-        let drive = Arc::new(
-            drive_store(kit.state(), DRIVE, Some(attached), &tasks)
-                .await
-                .expect("the store opens"),
-        );
+        let (drive, tasks, origin) = attached_store(&kit).await;
         assert_eq!(
             drive.backend(),
             &Backend::Cloud {
@@ -299,15 +311,8 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
 /// an-event-that-names-its-maker-is-pushed-by-its-maker).
 #[test]
 fn a_move_made_by_another_is_refused_at_the_commit() {
-    const DRIVE: &str = "drv-a";
     kit::run(Setup::default(), |kit| async move {
-        let (origin, attached) = attached_by_a_scratch_host_toml(kit.state(), DRIVE);
-        let tasks = Tasks::new();
-        let drive = Arc::new(
-            drive_store(kit.state(), DRIVE, Some(attached), &tasks)
-                .await
-                .expect("the store opens"),
-        );
+        let (drive, tasks, origin) = attached_store(&kit).await;
         assert_eq!(
             drive.backend(),
             &Backend::Cloud {
@@ -355,6 +360,60 @@ fn a_move_made_by_another_is_refused_at_the_commit() {
             "{refused}"
         );
         assert_eq!(unanswered, Ok(vec![]), "the store holds a move");
+        drop(drive);
+        tasks.stop().await;
+    });
+}
+
+/// An attached drive's store that reaches no cloud: once it commits one
+/// event, its sync is the cloud's, not connected, with the event waiting,
+/// a last error in its own words and no refusal of its token, since no
+/// cloud answered (a-stores-sync-health-is-read-from-livestore-and-a-watch-on-its-backend).
+/// The test reads the sync through the seam on the kit's blocking pool
+/// every 100 ms of the paused clock, which LiveStore's backoff advances,
+/// for at most a minute of it.
+#[test]
+fn an_attached_drives_store_gives_its_sync() {
+    const WAITS: std::time::Duration = std::time::Duration::from_secs(60);
+    kit::run(Setup::default(), |kit| async move {
+        let (drive, tasks, _) = attached_store(&kit).await;
+        let committing = drive.clone();
+        let taken = kit
+            .tasks()
+            .core(move || committing.commit(&[a_place(PLACE).launched_event()]))
+            .await;
+        assert_eq!(taken, Ok(1), "the commit returns with no network");
+        let read = || {
+            let reading = drive.clone();
+            kit.tasks().core(move || reading.sync())
+        };
+        let mut seen = read().await;
+        let errs = tokio::time::timeout(WAITS, async {
+            loop {
+                if let Ok(StoreSync::Cloud(CloudSync {
+                    last_error: Some(_),
+                    ..
+                })) = &seen
+                {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                seen = read().await;
+            }
+        })
+        .await;
+        assert!(
+            errs.is_ok(),
+            "the store's sync held no last error within {WAITS:?}: {seen:?}"
+        );
+        let Ok(StoreSync::Cloud(cloud)) = &seen else {
+            panic!("the sync is not the cloud's: {seen:?}");
+        };
+        assert!(!cloud.connected, "{seen:?}");
+        assert_eq!(cloud.waiting, 1, "{seen:?}");
+        let failure = cloud.last_error.as_ref().expect("a last error");
+        assert!(!failure.words.trim().is_empty(), "{seen:?}");
+        assert_eq!(cloud.token_refusal, None, "{seen:?}");
         drop(drive);
         tasks.stop().await;
     });
