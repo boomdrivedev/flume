@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-host-shows-each-stores-sync-health",
+  "log": "sluice/log@1",
+  "base": "de5523b44ec97e7d0b17682f6b3a4e1a43e5dda3",
+  "verified": true,
+  "covered_by": {
+    "at": "de5523b44ec97e7d0b17682f6b3a4e1a43e5dda3",
+    "result": "passed",
+    "ran": 1,
+    "replayed": 18
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 3,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "de5523b44ec97e7d0b17682f6b3a4e1a43e5dda3",
+  "kept": "2026-12-07T16:39:46Z"
+}
