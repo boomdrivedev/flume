@@ -1,38 +1,39 @@
-//! The merge-queue profile over sluice (C.6; design 13) against the
-//! pinned sluice, on scratch repositories gated by a command and, where a
-//! base lands on a remote, a local bare remote: nothing reaches a forge,
-//! a credential or the host's own sluice state, sluice's checkouts keep
-//! their scratch in the test's own folder, and no multiplexer's session
-//! reaches sluice. Each test's queues are moved by the host process of
-//! its own state folder, which its first submit starts, and no test or
-//! settle steps them; a check waits while the test holds it, so a test
-//! reads a submission open for as long as it needs (124, 125, C.6;
-//! sluice 135). The merge-queue seam's scenarios run against
-//! it; then a submission from a herdr pane's hook, a failed entry
-//! collected once, a queue the settles never step decided by sluice's
-//! host process, a conflict's base revision, a conflict sluice answers at the submit
-//! itself, through the stand-in for sluice, and a settle beside that
-//! submit, which the inbox gives nothing, a pull request answered with
-//! no entry and the entry taken in from it read to its landing, through
-//! the stand-in for sluice on a base that takes pull requests, a branch
-//! whose records sluice cannot read passed over by the inbox and
-//! read-submission while the place's landing is collected, every branch
-//! asked at once read from one overview and one status of each base, a
-//! fetch that fails, and what the policy says of a place, its readiness
-//! asked of the pinned sluice's equip and its answer read. A base place's
-//! branch is opened and closed by the seam's scenarios, an open of a
-//! branch the policy names no table for refused and a close of a branch a
-//! submission is queued on kept, each in sluice's words (205, 206), and
+//! The merge-queue profile over sluice against the pinned sluice, on
+//! scratch repositories gated by a command and, where a base lands on a
+//! remote, a local bare remote: nothing reaches a forge, a credential or
+//! the host's own sluice state, sluice's checkouts keep their scratch in
+//! the test's own folder, and no multiplexer's session reaches sluice.
+//! Each test's queues are moved by the host process of its own state
+//! folder, which its first submit starts, and no test or settle steps
+//! them; a check waits while the test holds it, so a test reads a
+//! submission open for as long as it needs
+//! (the-merge-queue-seam-submits-and-reads-and-holds-no-wait). The
+//! merge-queue seam's scenarios run against it; then a submission from a
+//! herdr pane's hook, a failed entry collected once, a queue the settles
+//! never step decided by sluice's host process, a conflict's base
+//! revision, a conflict sluice answers at the submit itself, through the
+//! stand-in for sluice, and a settle beside that submit, which the inbox
+//! gives nothing, a pull request answered with no entry and the entry
+//! taken in from it read to its landing, through the stand-in for sluice
+//! on a base that takes pull requests, a branch whose records sluice
+//! cannot read passed over by the inbox and read-submission while the
+//! place's landing is collected, every branch asked at once read from one
+//! overview and one status of each base, a fetch that fails, and what the
+//! policy says of a place, its readiness asked of the pinned sluice's
+//! equip and its answer read. A base place's branch is opened and closed
+//! by the seam's scenarios, an open of a branch the policy names no table
+//! for refused and a close of a branch a submission is queued on kept,
+//! each in sluice's words
+//! (a-base-places-branch-is-the-merge-queues-to-make-and-close), and
 //! submitted by name from the repository; over a stand-in origin, a base
 //! place's branch is made there, a fix lands on it, it lands on main by
 //! name, its landing read from sluice's status with no inbox run, and it
-//! is closed on the origin and the host (203, S110). A chore submitted
-//! with no agent in it lands by sluice's host process and is read and
-//! tidied by the settles of a caller keeping watch alone, `flume settle
-//! --every 1m`, none of which runs a round of the queue, with no `sluice
-//! run` live; and where that host process ended with the chore's check
-//! waiting, a settle's read starts another, which lands it (124, 125,
-//! 208, S109; sluice 135).
+//! is closed on the origin and the host. A chore submitted with no agent
+//! in it lands by sluice's host process and is read and tidied by the
+//! settles of a caller keeping watch alone, `flume settle --every 1m`,
+//! none of which runs a round of the queue, with no `sluice run` live;
+//! and where that host process ended with the chore's check waiting, a
+//! settle's read starts another, which lands it.
 
 use super::walk::{stage, unlink_user_scratch, user_scratch, Walk, USER_SCRATCH};
 use crate::common::*;
@@ -299,7 +300,7 @@ impl Harness {
 
     /// The check released, and main's status read until `branch`'s
     /// newest submission is decided by sluice's host process, which the
-    /// submit started; nothing steps main (124, 125, C.6; sluice 135).
+    /// submit started; nothing steps main.
     fn decide(&self, branch: &str) {
         self.release();
         let deadline = Instant::now() + Duration::from_secs(90);
@@ -320,7 +321,7 @@ impl Harness {
     }
 
     /// The newest record sluice holds of `base` submitted by name into
-    /// `branch`, a take (212).
+    /// `branch`, a take.
     fn take_record(&self, branch: &str, base: &str) -> Option<Value> {
         let (_, status) =
             self.sluice_ran(&self.repository.dir, &["status", branch, "--all", "--json"]);
@@ -334,7 +335,7 @@ impl Harness {
 
     /// The check released, and `branch`'s status read until the newest
     /// take of `base` into it is decided by sluice's host process, which
-    /// the take's submit started; nothing steps `branch` (124, 125, 212).
+    /// the take's submit started; nothing steps `branch`.
     fn taken_decided(&self, branch: &str, base: &str) {
         self.release();
         let deadline = Instant::now() + Duration::from_secs(90);
@@ -406,8 +407,7 @@ impl Harness {
 
 /// `branch`'s newest submission to `base`, read through `seam` by
 /// read-submission alone until sluice's host process decides it, the
-/// profile's step answering once that `base`'s queue moves on its own
-/// (124, 125, C.6; sluice 135).
+/// profile's step answering once that `base`'s queue moves on its own.
 fn read_until_decided(seam: &Sluice, repository: &str, base: &str, branch: &str) -> Submission {
     assert_eq!(
         seam.step(repository, base),
@@ -547,7 +547,7 @@ impl MergeQueueHarness for Harness {
     }
 
     /// `trial`, made from main, whose policy names a table for main
-    /// alone, so sluice lands nothing on it (126, C.6).
+    /// alone, so sluice lands nothing on it.
     fn base_unlanded(&self, _repository: &str) -> String {
         self.repository.git(&["branch", "trial", "main"]);
         "trial".into()
@@ -568,7 +568,7 @@ impl MergeQueueHarness for Harness {
     /// `sluice status bolt/x` refuses it, read until it does within 30
     /// seconds; it and the inbox refuse the branch from then on, as sluice
     /// refused one whose policy it could no longer read on deneb on
-    /// 2026-11-04 (133).
+    /// 2026-11-04.
     fn refuse_another(&self, _place: &PlaceRef) -> String {
         let other = "bolt/x";
         let at = self.repository.dir.join("places/bolt--x");
@@ -673,7 +673,8 @@ fn the_sluice_profile_passes_the_merge_queue_scenarios() {
 fn the_sluice_profile_passes_the_base_place_scenarios() {
     // The seam's base-place scenarios, over a policy that names
     // `train/*`: a branch opened and closed, and submitted by name from
-    // the repository (203, 205, 206).
+    // the repository
+    // (a-base-places-branch-is-the-merge-queues-to-make-and-close).
     pass_all(
         "merge queue's base place",
         &merge_queue::base_place_scenarios(),
@@ -691,8 +692,8 @@ fn a_base_places_branch_over_a_scratch_repository() {
     // on main the same way, no settle stepping either queue, its landing
     // read from sluice's status with no inbox run, and its close removes
     // it on the origin and the host. The profile runs sluice and a fetch
-    // alone, so nothing of flume's pushes or moves a branch (14, 124,
-    // 125, 202 to 206, S110).
+    // alone, so nothing of flume's pushes or moves a branch
+    // (flume-never-commits-merges-rebases-or-lands).
     let harness = Harness::with_policy(TRAINS_ON_ORIGIN);
     // Nothing here is read open, so every check passes as it runs.
     harness.release();
@@ -820,9 +821,9 @@ fn a_base_places_branch_over_a_scratch_repository() {
         "fix/a",
         "train/a's work on main"
     );
-    // The merge-queue-profile scenario "The pinned sluice is handed the
-    // work": its version read first, then the submit by name (203, C.6;
-    // core.22).
+    // The pinned sluice is handed the work: its version is read first,
+    // then the submit by name
+    // (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
     let asked = fs::read_to_string(&asked).expect("sluice was asked");
     let mut commands = asked.lines();
     assert_eq!(
@@ -864,15 +865,16 @@ fn a_base_places_branch_over_a_scratch_repository() {
 
 #[test]
 fn a_base_places_branch_forecast_over_a_scratch_repository() {
-    // The merge-queue-profile spec's "A base place's branch forecast over
-    // a scratch repository": sluice lands main and `train/*` on a stand-in
-    // origin; flume opens `train/a`, a fix lands a change to README.md on
-    // it, and the forecast of `train/a` onto main is clear at main's
-    // revision; a change to README.md lands on main, and the next is in
-    // conflict on README.md at main's new revision, meeting main itself.
-    // Neither leaves an entry of `train/a` in main's records. Each
+    // A base place's branch forecast over a scratch repository: sluice
+    // lands main and `train/*` on a stand-in origin; flume opens `train/a`,
+    // a fix lands a change to README.md on it, and the forecast of
+    // `train/a` onto main is clear at main's revision; a change to
+    // README.md lands on main, and the next is in conflict on README.md at
+    // main's new revision, meeting main itself. Neither leaves an entry of
+    // `train/a` in main's records
+    // (a-forecast-forms-what-a-submit-would-and-changes-nothing). Each
     // landing is sluice's host process's, which its submit started, no
-    // settle stepping its queue (124, 125, 203, 210; sluice 64, 135).
+    // settle stepping its queue.
     let harness = Harness::with_policy(TRAINS_ON_ORIGIN);
     // Nothing here is read open, so every check passes as it runs.
     harness.release();
@@ -987,7 +989,7 @@ fn a_base_places_branch_forecast_over_a_scratch_repository() {
 
 /// The take of `base` into `branch` read through `seam` by read-taken
 /// alone until sluice's host process decides it, nothing stepping
-/// `branch`'s queue (124, 125, 212; sluice 135).
+/// `branch`'s queue.
 fn read_until_taken(seam: &Sluice, repository: &str, branch: &str, base: &str) -> Submission {
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
@@ -1110,17 +1112,16 @@ fn train_a(harness: &Harness) -> PlaceRef {
 
 #[test]
 fn a_base_taken_into_a_base_places_branch_over_a_scratch_repository() {
-    // The merge-queue-profile spec's "A base taken into a base place's
-    // branch over a scratch repository": the pinned sluice lands main and
-    // `train/*` on a stand-in origin; flume opens `train/a` from main, a
-    // change lands on main, and flume takes main into `train/a` and reads
-    // it until it is decided, no sluice command of the test's or flume's
-    // stepping the queue. sluice's host process lands the take on
-    // `train/a` with no worktree on it anywhere, `train/a` on the origin
-    // holds main's new revision, flume reads the landing from sluice's
-    // records of `train/a` with no `sluice inbox` run for it, and
-    // read-submission of `train/a` gives no submission (14, 124, 125, 202,
-    // 212; sluice 124, 135).
+    // A base taken into a base place's branch over a scratch repository:
+    // the pinned sluice lands main and `train/*` on a stand-in origin;
+    // flume opens `train/a` from main, a change lands on main, and flume
+    // takes main into `train/a` and reads it until it is decided, no sluice
+    // command of the test's or flume's stepping the queue. sluice's host
+    // process lands the take on `train/a` with no worktree on it anywhere,
+    // `train/a` on the origin holds main's new revision, flume reads the
+    // landing from sluice's records of `train/a` with no `sluice inbox` run
+    // for it, and read-submission of `train/a` gives no submission
+    // (a-base-place-takes-its-base-in-through-the-merge-queue-at-its-callers-ask).
     let (harness, remote) = train_on_origin();
     let repository = harness.repository.name();
     lands(&harness, "fix-m", "main", "m.rs", "fix-m\n");
@@ -1203,12 +1204,11 @@ fn a_base_taken_into_a_base_places_branch_over_a_scratch_repository() {
 
 #[test]
 fn a_take_in_conflict_over_a_scratch_repository() {
-    // The merge-queue-profile spec's "A take in conflict over a scratch
-    // repository": a fix lands a change to README.md on `train/a`,
+    // A take in conflict over a scratch repository: a fix lands a change to README.md on `train/a`,
     // another change to README.md lands on main, and flume takes main
     // into `train/a` and reads it until it is decided: read-taken gives it
     // in conflict on README.md at main's revision, the entry's head, with
-    // sluice's words, and `train/a` stands where it stood (112, 212).
+    // sluice's words, and `train/a` stands where it stood.
     let (harness, remote) = train_on_origin();
     let repository = harness.repository.name();
     lands(
@@ -1358,11 +1358,11 @@ fn a_submission_from_a_herdr_panes_hook_names_the_place_and_no_session() {
 
 #[test]
 fn a_submission_from_a_rex_block_names_no_session() {
-    // C.6; core.6: the merge-queue-profile scenario "A submission from a
-    // Rex block": a submission from a process whose environment carries
-    // REX_SERVER, REX_SESSION and REX_BLOCK, as a hook's in a Rex block
-    // does, names the place's worktree as its submitter and no session, and
-    // answers before any verdict.
+    // A submission from a process whose environment carries REX_SERVER,
+    // REX_SESSION and REX_BLOCK, as a hook's in a Rex block does, names
+    // the place's worktree as its submitter and no session, and answers
+    // before any verdict
+    // (the-merge-queue-seam-submits-and-reads-and-holds-no-wait).
     let harness = Harness::new();
     let (place, head) = harness.place();
     let seam = harness
@@ -1405,9 +1405,11 @@ fn a_submission_from_a_rex_block_names_no_session() {
 #[test]
 fn a_failed_entry_is_given_with_sluices_notice_until_it_is_confirmed() {
     // sluice hands an outcome over at every inbox until its reader
-    // confirms it, which flume does by its key once it has acted on it;
-    // a second confirm of the key is taken as the first (133; sluice 51;
-    // sluice record 0102).
+    // confirms it
+    // (an-outcome-is-owed-to-the-entrys-work-until-its-reader-confirms).
+    // flume confirms it by its key once it has acted on it
+    // (flume-confirms-an-outcome-only-once-it-acted-on-it), and a second
+    // confirm of the key is taken as the first.
     let harness = Harness::new();
     let (place, head) = harness.place();
     harness.will_fail("test x failed");
@@ -1528,15 +1530,15 @@ fn every_branch_asked_at_once_is_read_from_sluice_hosts_socket_with_no_sluice_co
 
 #[test]
 fn a_queue_the_settles_never_step_is_decided_by_sluices_host_process() {
-    // The merge-queue-profile scenarios "A queue the settles never step"
-    // and "A queue nothing drives": with sluice's host process run as
-    // `sluice daemon` and no `sluice run` live, the place's entry, its
+    // A queue the settles never step, which nothing drives: with sluice's
+    // host process run as `sluice daemon` and no `sluice run` live, the place's entry, its
     // check held, is read open; once the hold goes, the profile's step,
     // read-submission and inbox, asked as a settle asks them, find it
     // landed by sluice's host process, each step answering that main's
     // queue moves on its own, and every sluice command the profile ran
     // after the submit the inbox or a confirm, read-submission asking
-    // sluice host's socket (124, 125, C.6; sluice 135).
+    // sluice host's socket
+    // (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
     let harness = Harness::new();
     let (place, head) = harness.place();
     let (seam, asked) = harness.counting();
@@ -1581,7 +1583,7 @@ fn a_queue_the_settles_never_step_is_decided_by_sluices_host_process() {
         "the entry came to {decided:?}"
     );
     // The version is read before the submit, and every command after it is
-    // a read (C.6; record 0080).
+    // a read (flume-hands-no-work-to-a-merge-queue-too-old-to-merge-it-by-itself).
     let asked = fs::read_to_string(&asked).expect("sluice was asked");
     let mut commands = asked.lines();
     assert_eq!(
@@ -1643,8 +1645,8 @@ fn a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal() {
     // sluice answers the submit with the entry's record, in conflict with
     // the one queued ahead of it, exiting as a conflict does: submit
     // answers the outcome with its delivery's key, the inbox gives it
-    // too until flume confirms it by that key, and nothing after (133;
-    // sluice 51; sluice record 0102).
+    // too until flume confirms it by that key, and nothing after
+    // (an-outcome-is-owed-to-the-entrys-work-until-its-reader-confirms).
     let harness = Harness::new();
     let (place, head) = harness.place();
     let other = Harness::worktree(&harness.repository, "other", "other", "work.rs");
@@ -1717,14 +1719,13 @@ fn a_conflict_sluice_answers_at_the_submit_is_its_outcome_never_a_refusal() {
 fn a_settle_beside_the_stand_ins_submit_collects_at_most_the_outcome_its_answer_gives() {
     // While the stand-in's first submit waits on sluice's host process,
     // which decides it, a settle beside it collects the place's inbox, as
-    // the agent's Stop hook and a caller's settle do, stepping nothing
-    // (124, 125). The conflict
-    // reaches flume in the submit's answer with its own words. sluice
-    // keeps it owed until flume confirms it once it has acted on it, so
-    // an inbox in between may hand it over too, as the same entry's
+    // the agent's Stop hook and a caller's settle do, stepping nothing.
+    // The conflict reaches flume in the submit's answer with its own
+    // words. sluice keeps it owed until flume confirms it once it has
+    // acted on it (flume-confirms-an-outcome-only-once-it-acted-on-it),
+    // so an inbox in between may hand it over too, as the same entry's
     // conflict under the same key; the core acts on it once whichever
-    // gives it first (112, 133; sluice 51; sluice record 0102).
-    // Once it is confirmed, the inbox gives nothing.
+    // gives it first. Once it is confirmed, the inbox gives nothing.
     let harness = Harness::new();
     let (place, head) = harness.place();
     harness.on_main("work.rs", "the base's own\n");
@@ -1896,7 +1897,8 @@ fn a_branch_whose_records_sluice_cannot_read_is_passed_over_and_the_landing_coll
     // sluice answers the inbox with every other branch's outcomes and the
     // branch it could not read in its `unread`, exiting as a failure:
     // the inbox passes that branch over with sluice's words, and the
-    // place's landing on main is collected until it is confirmed (133).
+    // place's landing on main is collected until it is confirmed
+    // (a-branch-that-cannot-be-read-is-refused-alone).
     let harness = Harness::new();
     let (place, head) = harness.place();
     harness.seam.submit(&place, &from_worktree(&head));
@@ -2028,7 +2030,7 @@ fn what_the_policy_says_of_a_place() {
     // The login environment gives the harness's state folder and user
     // scratch, as a walk's login shell's sluice does, so the step's sluice
     // reaches the harness's host process, its socket in the test's scratch
-    // (core.51).
+    // (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
     let path = std::env::var("PATH").unwrap_or_default();
     let profile = GitWorktree::with_login(
         data,
@@ -2085,7 +2087,7 @@ fn asked(at: &Path) -> Vec<(i32, String)> {
 }
 
 /// Waits until flume host, which the agent's Stop hook asked to settle
-/// the place once its agent was quiet (121), has recorded the merge
+/// the place once its agent was quiet, has recorded the merge
 /// queue's answer to its submit of main, with no bound on the time it
 /// waits; so nothing but the test's own commands submits the place after
 /// it (a-session-in-a-herdr-pane-is-herdrs-child-and-flume-owns-its-place).
@@ -2108,15 +2110,15 @@ fn until_the_quiet_settle_submitted(walk: &Walk, place: &str, log: &Path) {
 
 #[test]
 fn s109_a_submitted_chore_with_no_agent_lands_by_a_watchs_settles_alone() {
-    // S109: a chore's agent commits and ends, and the settle its quiet
-    // asks of flume host submits it; from then on the test runs nothing but a
+    // A chore's agent commits and ends, and the settle its quiet asks of
+    // flume host submits it; from then on the test runs nothing but a
     // caller's watch, `flume settle --every 1m`, and no `sluice run` or
     // `sluice daemon` is live. The chore's check is held until the
     // watch's first settle has read its submission open; sluice's host
     // process, which the submit started, then lands it, no settle running
     // a round of the queue, with no agent started after its code stage,
-    // and the settle that reads the landing tidies it (46, 121, 124, 125,
-    // 208, C.6; sluice 135).
+    // and the settle that reads the landing tidies it
+    // (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
     let walk = Walk::new("watch-chore");
     let log = counting_sluice(&walk);
     walk.hold();
@@ -2213,16 +2215,16 @@ fn host_pid(walk: &Walk) -> Option<i32> {
 
 #[test]
 fn s109_a_host_process_ended_with_work_in_play_is_started_again_by_a_settles_inbox() {
-    // S109 and sluice 135: the chore's check is held, and sluice's host
-    // process is ended while the check waits, its run outliving it. The
-    // hold then goes, and the watch's first settle collects the inbox,
-    // which finds no sluice host on its socket and runs `sluice inbox`, a
-    // sluice command, which starts a host process again, as sluice's own
-    // commands do on a bare install; flume's other reads ask its socket
-    // and start none (flume-reads-sluices-records-on-sluice-hosts-socket;
-    // the-service-manager-starts-each-resident). That host
-    // process lands the chore, and a settle reads the landing and tidies
-    // it, no settle running a round of the queue (124, 208, S109).
+    // The chore's check is held, and sluice's host process is ended while
+    // the check waits, its run outliving it. The hold then goes, and the
+    // watch's first settle collects the inbox, which finds no sluice host
+    // on its socket and runs `sluice inbox`, a sluice command, which
+    // starts a host process again, as sluice's own commands do on a bare
+    // install; flume's other reads ask its socket and start none
+    // (flume-reads-sluices-records-on-sluice-hosts-socket;
+    // the-service-manager-starts-each-resident). That host process lands
+    // the chore, and a settle reads the landing and tidies it, no settle
+    // running a round of the queue.
     let walk = Walk::new("watch-restart");
     let log = counting_sluice(&walk);
     walk.hold();

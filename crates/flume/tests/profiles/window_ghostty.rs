@@ -1,11 +1,11 @@
-//! The window profile through Ghostty (C.8; design 10): the window seam's
-//! scenarios against it, built for macOS over a stand-in `open` and built
+//! The window profile through Ghostty: the window seam's scenarios
+//! against it, built for macOS over a stand-in `open` and built
 //! for another system over a stand-in `ghostty`, on any host; the words
 //! `open` is given, each variable by `--env` and the title one word; a
 //! Ghostty not installed and an `open` that never answers refused; and,
 //! elsewhere, the words and the environment `ghostty` is given, its
 //! process group its own, the answer given before it ends, and a
-//! `ghostty` that cannot be run refused (120, 188, 189).
+//! `ghostty` that cannot be run refused.
 
 use crate::common::window::{Run, StandIn};
 use crate::common::*;
@@ -220,7 +220,7 @@ fn ghostty_elsewhere_slow_to_start_passes_the_window_scenarios() {
 
 #[test]
 fn the_words_open_is_given() {
-    // 188, C.8: each variable by --env, the title one word, no shell.
+    // Each variable by --env, the title one word, no shell.
     let harness = Harness::new(System::MacOs);
     let answer = harness.seam.show(&command("/scratch/home"), "Work Herdr");
     assert_eq!(answer, WindowShown::Opened);
@@ -246,7 +246,7 @@ fn the_words_open_is_given() {
 
 #[test]
 fn ghostty_not_installed() {
-    // 188: refused in open's words.
+    // Refused in open's words.
     let harness = Harness::new(System::MacOs);
     let words = "Unable to find application named 'Ghostty.app'";
     harness.stand_in.refuse_next(words);
@@ -261,7 +261,7 @@ fn ghostty_not_installed() {
 
 #[test]
 fn an_open_that_never_answers() {
-    // 189: refused naming the bound, nothing waiting on it.
+    // Refused naming the bound, nothing waiting on it.
     let harness = Harness::new(System::MacOs);
     harness.stand_in.hang_next();
     let asked = Instant::now();
@@ -275,9 +275,11 @@ fn an_open_that_never_answers() {
 
 #[test]
 fn the_words_and_environment_ghostty_is_given() {
-    // 120, 188: the login environment with the command's over it and
-    // nothing of the calling command's, a process group of its own, and
-    // the answer before it ends.
+    // The login environment with the command's over it and nothing of
+    // the calling command's, a process group of its own, and the answer
+    // before it ends: the window is the person's and no process of
+    // flume's
+    // (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
     std::env::set_var("HERDR_ENV", "1");
     let harness = Harness::new(System::Other);
     harness.stand_in.hold();
@@ -315,7 +317,7 @@ fn the_words_and_environment_ghostty_is_given() {
 
 #[test]
 fn no_ghostty_to_run() {
-    // 188: refused naming it.
+    // Refused naming it.
     let seam = Ghostty::for_system(System::Other)
         .with_programs("open", "/no/such/ghostty")
         .with_login(&LOGIN);

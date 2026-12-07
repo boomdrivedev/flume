@@ -1,24 +1,24 @@
-//! The stand-in for Claude Code driven through one stage (design 18): the
-//! command the printed terminal gives run as a person runs it, the
-//! stand-in first on `PATH` as `claude`. Its session acks its start and
-//! its prompt through the plugin's hooks, its transcript is written as
-//! the pinned Claude Code writes one, a push it tries is refused by the
-//! guard, and its stop starts the settle that moves the place on to the
-//! next stage once its session ended, with no settle of the test's (35,
-//! 89, 108, 116, 121, S29); while its session runs it names it in its
-//! home's `sessions/<pid>.json`, as the pinned Claude Code does, and
-//! removes the record at its exit (207). A session it is told to resume
-//! and finds no transcript of ends it as the pinned Claude Code ends
-//! (design 8; C.4). It begins at the effort `--effort` passes, and, for a
-//! word outside the pinned Claude Code's five, warns as that release warns
-//! and begins at its default (197, C.4). In a pane of a herdr server of
+//! The stand-in for Claude Code driven through one stage: the command the
+//! printed terminal gives run as a person runs it, the stand-in first on
+//! `PATH` as `claude`. Its session acks its start and its prompt through
+//! the plugin's hooks, its transcript is written as the pinned Claude Code
+//! writes one, a push it tries is refused by the guard
+//! (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try),
+//! and its stop starts the settle that moves the place on to the next stage
+//! once its session ended, with no settle of the test's. While its session
+//! runs it names it in its home's `sessions/<pid>.json`, as the pinned
+//! Claude Code does, and removes the record at its exit. A session it is
+//! told to resume and finds no transcript of ends it as the pinned Claude
+//! Code ends. It begins at the effort `--effort` passes, and, for a word
+//! outside the pinned Claude Code's five, warns as that release warns and
+//! begins at its default. In a pane of a herdr server of
 //! the test's own, started by herdr's agent start, it takes each prompt as
 //! the pinned herdr's `agent prompt` types it, its session kept open
 //! between a script's two runs, and shows its state by its title, herdr
 //! reading it working while a turn runs and idle once it ends, and no
 //! agent in the pane once its session ended; and each start reads its own
 //! script by its stage and number from the folder `STAND_IN_SCRIPTS`
-//! names, keeping its log beside it (design 10; 37, 38, 53, 54; core.29).
+//! names, keeping its log beside it.
 
 use super::walk::*;
 use flume::host::process::listed;
@@ -194,10 +194,10 @@ fn the_stand_in_drives_one_stage() {
 
 #[test]
 fn the_stand_in_refuses_a_session_it_finds_no_transcript_of() {
-    // Design 8, C.4: `--resume <session>` where its home's `projects`
-    // holds no transcript of the session ends the stand-in as the pinned
-    // Claude Code ends, with its words and exit status 1, before any hook
-    // and with no session begun or transcript written.
+    // `--resume <session>` where its home's `projects` holds no transcript
+    // of the session ends the stand-in as the pinned Claude Code ends, with
+    // its words and exit status 1, before any hook and with no session
+    // begun or transcript written.
     let walk = Walk::new("stand-in-resume");
     let output = walk
         .command(env!("CARGO_BIN_EXE_flume-stand-in"), &walk.repository.dir)
@@ -267,17 +267,18 @@ fn within_the_limit(state: &str, holds: impl Fn() -> bool, seen: impl Fn() -> St
 
 #[test]
 fn the_stand_in_under_herdr_takes_its_later_prompt_and_reports_its_state() {
-    // Design 10; 37, 38, 53, 54; core.29: started in a herdr pane by
-    // herdr's agent start with no prompt, as flume's herdr profile starts
-    // it, the stand-in shows itself idle by its title, and herdr, which
-    // finds its process, reads it so; the first prompt, typed as flume's
-    // herdr profile sends one, a newline within it, makes the first run's
-    // acts, herdr reading it working while the run waits; once the turn
-    // ends herdr reads it idle and its session stays open for the second
-    // run; the second prompt makes the second run's acts, and the session
-    // then ends, herdr listing no agent in the pane. The stand-in reports
-    // nothing by herdr's commands, as the pinned Claude Code reports
-    // nothing, so no report of its last moment keeps it in the pane.
+    // Started in a herdr pane by herdr's agent start with no prompt, as
+    // flume's herdr profile starts it, the stand-in shows itself idle by
+    // its title, and herdr, which finds its process, reads it so. The first
+    // prompt, typed as flume's herdr profile sends one, a newline within
+    // it, makes the first run's acts, herdr reading it working while the
+    // run waits. Once the turn ends herdr reads it idle, and its session
+    // stays open for the second run. The second prompt makes the second
+    // run's acts, and the session then ends, herdr listing no agent in the
+    // pane. The stand-in reports nothing by herdr's commands, as the pinned
+    // Claude Code reports nothing, so no report of its last moment keeps it
+    // in the pane
+    // (the-stand-in-shows-its-state-to-herdr-by-its-title-and-reports-nothing).
     let server = HerdrServer::start("stand-in-herdr");
     let work = server.scratch.path("work");
     let home = server.scratch.path("account");
@@ -405,7 +406,7 @@ fn the_stand_in_under_herdr_takes_its_later_prompt_and_reports_its_state() {
 
 #[test]
 fn each_start_reads_its_own_script_from_the_scripts_folder() {
-    // Design 10: where `STAND_IN_SCRIPTS` names a folder, each start reads
+    // Where `STAND_IN_SCRIPTS` names a folder, each start reads
     // `<stage>-<n>.json` there by its `FLUME_STAGE` and the number its
     // `FLUME_AGENT` ends in, over the file `STAND_IN_SCRIPT` names, and
     // keeps its log beside it as `<stage>-<n>.log`, each prompt it took
@@ -475,7 +476,7 @@ fn each_start_reads_its_own_script_from_the_scripts_folder() {
 
 #[test]
 fn the_stand_in_begins_at_the_effort_passed_and_at_its_default_for_a_word_it_does_not_know() {
-    // 197, C.4: `--effort xhigh` begins the stand-in at `xhigh`, which it
+    // `--effort xhigh` begins the stand-in at `xhigh`, which it
     // names in its log; `--effort hard`, a word outside the pinned Claude
     // Code's five, is warned of on standard error in that release's words
     // and the session runs on at its default, as that release's does.

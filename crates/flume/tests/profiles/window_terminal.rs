@@ -1,10 +1,9 @@
-//! The window profile through Terminal.app (C.8; design 11): the window
-//! seam's scenarios against it built for macOS over a stand-in
-//! `osascript`, on any host; the script's lines each after an `-e`, then
-//! the line and the title, each one argument; the line's `/usr/bin/env`
-//! and its quoting; automation not allowed refused in `osascript`'s words;
-//! and, built for another system, every show refused with nothing run
-//! (188, 189).
+//! The window profile through Terminal.app: the window seam's scenarios
+//! against it built for macOS over a stand-in `osascript`, on any host;
+//! the script's lines each after an `-e`, then the line and the title,
+//! each one argument; the line's `/usr/bin/env` and its quoting;
+//! automation not allowed refused in `osascript`'s words; and, built for
+//! another system, every show refused with nothing run.
 
 use crate::common::window::{shell_words, Run, StandIn};
 use crate::common::*;
@@ -142,8 +141,8 @@ fn terminal_on_macos_passes_the_window_scenarios() {
 
 #[test]
 fn the_words_osascript_is_given() {
-    // 188, C.8: the script's lines each after an -e, then the line and
-    // the title, each one argument.
+    // The script's lines each after an -e, then the line and the title,
+    // each one argument.
     let harness = Harness::new(System::MacOs);
     assert_eq!(
         harness.seam.show(&command(None), "Office Herdr"),
@@ -165,7 +164,7 @@ fn the_words_osascript_is_given() {
 
 #[test]
 fn a_command_that_needs_a_variable() {
-    // 188; core.30: the home quoted, and no answer naming its value.
+    // The home quoted, and no answer naming its value.
     let command = command(Some("/scratch/a home"));
     assert_eq!(
         line(&command),
@@ -186,7 +185,7 @@ fn a_command_that_needs_a_variable() {
 
 #[test]
 fn terminals_automation_not_allowed() {
-    // 188: refused in osascript's words.
+    // Refused in osascript's words.
     let harness = Harness::new(System::MacOs);
     let words = "Not authorized to send Apple events to Terminal.";
     harness.stand_in.refuse_next(words);
@@ -201,7 +200,7 @@ fn terminals_automation_not_allowed() {
 
 #[test]
 fn not_macos() {
-    // 188: refused, saying Terminal.app runs only on macOS, nothing run.
+    // Refused, saying Terminal.app runs only on macOS, nothing run.
     let harness = Harness::new(System::Other);
     let WindowShown::Refused { reason } = harness.seam.show(&command(None), "Office Herdr") else {
         panic!("Terminal.app opened a window off macOS");

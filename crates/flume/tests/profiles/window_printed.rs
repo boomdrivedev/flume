@@ -1,6 +1,6 @@
-//! The window profile that prints the line (design 12): the window seam's
-//! scenarios against it, and the line a person runs, each variable by its
-//! name alone (105, 188; core.30).
+//! The window profile that prints the line: the window seam's scenarios
+//! against it, and the line a person runs, each variable by its name
+//! alone and never by its value.
 
 use flume::profiles::window::printed::PrintedWindow;
 use flume_conformance::scenario::pass_all;
@@ -66,7 +66,8 @@ fn the_printed_window_passes_the_window_scenarios() {
 
 #[test]
 fn a_line_a_person_runs() {
-    // 188; core.30.
+    // The line a person runs, and a variable it needs named as `<set>`,
+    // its value not shown.
     assert_eq!(
         PrintedWindow.show(&command(None), "Work Herdr"),
         WindowShown::Printed {

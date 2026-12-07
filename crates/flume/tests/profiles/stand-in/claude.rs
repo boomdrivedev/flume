@@ -1,16 +1,16 @@
-//! The stand-in for Claude Code in the walkthroughs (design 18): the
-//! program the printed command, or herdr's agent start, runs as `claude`,
-//! first on the walkthrough's `PATH`, in the place. It acts as the pinned Claude Code, 2.1.322, acts
-//! for flume's plugin: it writes a transcript in that release's shape, runs
-//! the hooks the plugin's `hooks/hooks.json` names under `--plugin-dir`, as
-//! that release runs them (the exec form with no shell, the hook's input on
-//! standard input, `CLAUDE_PLUGIN_ROOT`, `CLAUDE_PROJECT_DIR` and
-//! `CLAUDE_CODE_SESSION_ID` over the command's own environment less the
-//! credentials that release keeps from every process it starts, a refusal
-//! read from `permissionDecision` or exit 2, a prompt or a stop blocked by
-//! `decision` or exit 2), and in place of a model acts the script `STAND_IN_SCRIPT`
-//! names, one run's acts as a JSON array, or several runs as an array of
-//! such arrays, each act a tool call:
+//! The stand-in for Claude Code in the walkthroughs: the program the
+//! printed command, or herdr's agent start, runs as `claude`, first on the
+//! walkthrough's `PATH`, in the place. It acts as the pinned Claude Code,
+//! 2.1.322, acts for flume's plugin: it writes a transcript in that
+//! release's shape, runs the hooks the plugin's `hooks/hooks.json` names
+//! under `--plugin-dir`, as that release runs them (the exec form with no
+//! shell, the hook's input on standard input, `CLAUDE_PLUGIN_ROOT`,
+//! `CLAUDE_PROJECT_DIR` and `CLAUDE_CODE_SESSION_ID` over the command's own
+//! environment less the credentials that release keeps from every process
+//! it starts, a refusal read from `permissionDecision` or exit 2, a prompt
+//! or a stop blocked by `decision` or exit 2), and in place of a model acts
+//! the script `STAND_IN_SCRIPT` names, one run's acts as a JSON array, or
+//! several runs as an array of such arrays, each act a tool call:
 //!
 //! - `{"bash": "<line>"}`: Bash, the line run by `sh -c` in the place
 //!   with the prompt in `STAND_IN_PROMPT`, unless PreToolUse refuses it;
@@ -45,7 +45,7 @@
 //! level it began at; any other word outside that release's five, `low`,
 //! `medium`, `high`, `xhigh` and `max`, it warns of on standard error in
 //! that release's words and begins at its default, printing `effort
-//! default` (197, C.4).
+//! default`.
 //!
 //! Before its session starts it reads its settings as that release reads
 //! them: the `settings.json` of its configuration home, then the place's
@@ -55,7 +55,7 @@
 //! key by key, two lists joined with a repeated value kept once, and
 //! anything else taken from the later source. It writes the settings so
 //! merged to the file `STAND_IN_SETTINGS` names, where one is named, so a
-//! walkthrough reads what the program read (195; design 14). Where the
+//! walkthrough reads what the program read. Where the
 //! settings `--settings` passes cannot be read, or are not JSON, it says so
 //! and exits 1 before any hook.
 //!
@@ -90,7 +90,7 @@
 //! Where `STAND_IN_SCRIPTS` names a directory, the stand-in reads its
 //! script from `<stage>-<n>.json` there in place of `STAND_IN_SCRIPT`'s,
 //! `<stage>` its `FLUME_STAGE` and `<n>` the start's number, the last word
-//! of its `FLUME_AGENT`, so each start acts its own (design 10); a start
+//! of its `FLUME_AGENT`, so each start acts its own; a start
 //! the directory holds no script of acts none. It then keeps its log at
 //! `<stage>-<n>.log` beside the script: each line it prints, each prompt
 //! it took among them, as `took the prompt: <the prompt as JSON>`, so a
@@ -102,7 +102,7 @@
 //! `hookSpecificOutput.additionalContext`, it prints as `given at its
 //! start: <the context as JSON>`, as that release hands it to the model
 //! before the first prompt, so a walkthrough reads what a session was
-//! given at its start (C.4; design 9).
+//! given at its start.
 //!
 //! The first run's prompt is the command's argument, as the printed
 //! command passes it; where the command passes none, as a terminal that
@@ -118,7 +118,7 @@
 //! next prompt makes that release's next turn. Where no run follows, or
 //! no prompt comes, its input ended, the session ends; under the printed
 //! command no prompt is typed into it, so a script of one run acts as a
-//! single prompt does (37, 38, 53, 54).
+//! single prompt does.
 //!
 //! Where it runs in a herdr pane, `HERDR_PANE_ID` in its environment, it
 //! shows its state as that release shows it to herdr, by its terminal's
@@ -126,16 +126,17 @@
 //! it finds the `claude` process in the pane: `✳ Claude Code` once its
 //! session started and waits for its prompt, a half circle, `◐ Claude
 //! Code`, from the moment it takes a prompt until the turn ends, and `✳
-//! Claude Code` once it has (core.29). It reports nothing by herdr's own
-//! commands, as that release reports nothing: herdr 0.9.5 can keep an
-//! agent reported just before its process exits in the pane for good.
+//! Claude Code` once it has. It reports nothing by herdr's own commands,
+//! as that release reports nothing: herdr 0.9.5 can keep an agent
+//! reported just before its process exits in the pane for good
+//! (the-stand-in-shows-its-state-to-herdr-by-its-title-and-reports-nothing).
 //!
 //! Where it runs in a Rex block, `REX_BLOCK` in its environment, it reports
 //! its state to Rex in place of herdr, as Claude Code 2.1.322 reports its
 //! own: OSC 7501 written to its terminal, `app=claude-code`, `idle` once its
 //! session started and waits for its prompt, `working` from the moment it
 //! takes a prompt, and `done` at its turn's end, kept until the next, in the
-//! states the pinned Rex, 0.1.0-preview.14, names (C.5; core.29).
+//! states the pinned Rex, 0.1.0-preview.14, names.
 //!
 //! Where its session's environment names `FLUME_PLACE`, `FLUME_AGENT` and
 //! `FLUME_DELIVER` and its plugin holds the hooks module, it runs the
@@ -145,8 +146,8 @@
 //! it waits for a prompt in its terminal, each run bounded at ten seconds;
 //! what a run that exits 0 prints is the next run's prompt, the person's
 //! own words and no paste, and what was typed into its terminal and not
-//! yet submitted stays there, as that release's prompt box keeps a draft
-//! (54, 215, C.4). It logs each such prompt as `took the prompt`, after
+//! yet submitted stays there, as that release's prompt box keeps a draft.
+//! It logs each such prompt as `took the prompt`, after
 //! `the plugin's module submitted what flume hook deliver printed` and,
 //! where its input holds a draft, `its input still holds: <the draft as
 //! JSON>`.
@@ -536,7 +537,7 @@ fn config_home() -> PathBuf {
 /// `--settings`: the user's `settings.json` in its configuration home, the
 /// project's `.claude/settings.json` and its `.claude/settings.local.json`,
 /// then the flag's, a JSON object as written or the file it names, each
-/// merged over those before it (195; design 14). A source that is not there
+/// merged over those before it. A source that is not there
 /// gives nothing; the flag's that cannot be read or is not JSON gives the
 /// words the session ends with.
 fn settings(cwd: &Path, flag: Option<&str>) -> Result<Value, String> {

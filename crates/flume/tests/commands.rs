@@ -1,16 +1,16 @@
 //! The commands against the built binary on scratch repositories bound to
-//! `git-worktree` and no merge queue (section 9; design 16; command-line
-//! spec). Each command runs in a process of its own, its state and the
-//! host's configuration under the test's scratch directories, nothing of
-//! the caller's session in its environment.
+//! `git-worktree` and no merge queue. Each command runs in a process of
+//! its own, its state and the host's configuration under the test's
+//! scratch directories, nothing of the caller's session in its
+//! environment.
 //!
 //! The launches run through this test binary re-run as flume: the same
 //! commands over the profiles built in, beside a stand-in agent program
 //! bound by its name, which reads its start and its end from marks the
 //! test writes in the place's folder, and stand-in merge queues for the
 //! scenarios that need a kind that lands, one of them holding each
-//! submission and recording each step for a caller's watch. Every answer read back is
-//! read through flume's own binary where the scenario allows.
+//! submission and recording each step for a caller's watch. Every answer
+//! read back is read through flume's own binary where the scenario allows.
 
 mod common;
 
@@ -35,7 +35,7 @@ const STAND_IN: &str = "stand-in";
 
 /// The recipient a launch's environment names, `$FLUME_RECIPIENT`, where
 /// the test gives none of its own: a launch from no session that names
-/// none and finds no role behind its stream is refused (7, 193).
+/// none and finds no role behind its stream is refused.
 const CALLER: &str = "caller";
 
 /// `env` for the command `words`: a launch's names `$FLUME_RECIPIENT` as
@@ -64,7 +64,8 @@ const QUEUE_LOG: &str = "FLUME_TEST_QUEUE_LOG";
 const AS_FLUME: &str = "FLUME_TEST_AS_FLUME";
 
 /// The stand-in agent's name that never says it started, as a program
-/// the printed command gives a person to run reads until it runs (35).
+/// the printed command gives a person to run reads until it runs
+/// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
 const UNSTARTED: &str = "stand-in-unstarted";
 
 /// The stand-in agent: it says it started, where it is `stand-in`, and
@@ -72,8 +73,8 @@ const UNSTARTED: &str = "stand-in-unstarted";
 /// its session ended once the test writes the mark
 /// `stand-in/<stage>-<start>` in the place's folder. It maps each mode to
 /// its own word and reads none back, takes its program's own settings,
-/// passing them nowhere (195), and takes every effort, passing it as
-/// `--effort <word>` (197).
+/// passing them nowhere, and takes every effort, passing it as
+/// `--effort <word>`.
 struct StandInAgent {
     says_started: bool,
 }
@@ -313,8 +314,9 @@ impl MergeQueue for HoldingQueue {
 
 /// The variable that has the stand-in flume make its places at
 /// `<repository>/places/<kind>--<name>`, inside a clone's main worktree
-/// or beside a bare repository's worktrees, as flume made them before
-/// record 0027.
+/// or beside a bare repository's worktrees, as flume made them before it
+/// made each place under its own data directory
+/// (a-place-is-a-git-worktree-under-flumes-own-data-directory).
 const PLACES_INSIDE: &str = "FLUME_TEST_PLACES_INSIDE";
 
 /// The place profile built in, its places made in the repository's
@@ -544,7 +546,7 @@ impl Host {
     }
 
     /// Where flume makes the place `<kind>--<name>` of `repository` on
-    /// this host (C.1; record 0027).
+    /// this host (a-place-is-a-git-worktree-under-flumes-own-data-directory).
     fn place_of(&self, repository: &Repository, place: &str) -> String {
         self.place_in(&repository.name(), place)
     }
@@ -561,7 +563,7 @@ impl Host {
             .expect("the configuration");
     }
 
-    /// Writes the host's local layer, `config.local.toml` (C.7).
+    /// Writes the host's local layer, `config.local.toml`.
     fn configure_local(&self, text: &str) {
         std::fs::write(self.scratch.path("config/flume/config.local.toml"), text)
             .expect("the local layer");
@@ -728,7 +730,8 @@ fn commit_in(place: &str, file: &str) {
 
 #[test]
 fn the_same_answer_through_the_command_line_and_the_core() {
-    // S14, 60: status through flume's binary is the core's own answer.
+    // Status through flume's binary is the core's own answer
+    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
     let host = Host::new("same-answer");
     let repository = repository("same-answer", None);
     let kinds = kinds_file(&host, false);
@@ -769,11 +772,11 @@ fn the_same_answer_through_the_command_line_and_the_core() {
 
 #[test]
 fn a_watch_over_a_scratch_repository() {
-    // The command-line spec's "A watch over a scratch repository": a
-    // caller's settle with a bound steps the submitted place's base once,
-    // and status gives the host's watch with its bound, when that settle
-    // began and when it ended, and says the places where something is
-    // pending settle (56, 208, 225).
+    // Over a scratch repository, a caller's settle with a bound steps the
+    // submitted place's base once, and status gives the host's watch with
+    // its bound, when that settle began and when it ended, and says the
+    // places where something is pending settle
+    // (a-settle-reads-only-the-places-where-something-is-pending).
     let host = Host::new("settle-every");
     let repository = repository("settle-every", Some(HOLDING_QUEUE));
     let kinds = kinds_file(&host, true);
@@ -849,8 +852,8 @@ fn a_watch_over_a_scratch_repository() {
 
 #[test]
 fn a_hold_after_the_launch_and_a_stall_bound() {
-    // 7, 47, 130: `flume hold` with its words, refused naming why; a
-    // launch's stall bound kept on the place.
+    // `flume hold` with its words, refused naming why; a launch's stall
+    // bound kept on the place.
     let host = Host::new("hold");
     let repository = repository("hold", None);
     let kinds = kinds_file(&host, false);
@@ -973,7 +976,8 @@ fn files_under(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 fn status_over_mcp() {
     // A scripted MCP session initializes `flume mcp`, lists its tools and
     // calls `status`: the tool's result is the JSON `flume status --json`
-    // gives over the same state, and nothing is written (57, 60).
+    // gives over the same state, and nothing is written
+    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
     let host = Host::new("mcp");
     let repository = repository("mcp", None);
     let kinds = kinds_file(&host, false);
@@ -1065,8 +1069,8 @@ fn one_unstarted_fix(label: &str) -> (Host, Repository, String) {
 
 #[test]
 fn the_list_through_the_command_line_and_the_core() {
-    // 60, 200: `flume list --json` is the core's own list over the same
-    // state.
+    // `flume list --json` is the core's own list over the same state
+    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
     let (host, repository, _) = one_unstarted_fix("list-same");
     let ran = host.flume(&repository.dir, &["list", "--json"], &[]);
     assert_eq!(ran.code, 0, "{}", ran.text);
@@ -1100,8 +1104,8 @@ fn answered(ran: &Ran, code: i32) -> Value {
 
 #[test]
 fn a_wait_exits_by_its_outcome() {
-    // 43, design 9: 3 still waiting, 0 delivered and read again, 2 ended
-    // short, 1 refused.
+    // A wait exits 3 while still waiting, 0 once delivered and read
+    // again, 2 when ended short, and 1 when refused.
     let host = Host::new("wait-exits");
     let repository = repository("wait-exits", None);
     let kinds = kinds_file(&host, false);
@@ -1145,7 +1149,7 @@ fn a_wait_exits_by_its_outcome() {
     assert_eq!(waiting["waited"]["recipient"], "ops");
 
     deliver(&host, &repository.dir, &place, "construct");
-    // Confirmed on receipt, so the next wait reads it (43; weir 103).
+    // Confirmed on receipt, so the next wait reads it.
     let delivered = answered(&wait("construct", true), 0);
     assert_eq!(delivered["waited"]["delivered"], true, "{delivered}");
     assert_eq!(delivered["waited"]["end"]["state"], "delivered");
@@ -1233,12 +1237,11 @@ fn a_wait_exits_by_its_outcome() {
 
 #[test]
 fn a_wake_of_a_roles_address() {
-    // 132, 193, C.7: the host's source acme declares the planner's run in
-    // its roles file, of its own kind `planner`, locked; `flume wake`
-    // launches it once in its address's stream, named `<stream>-<role>`,
-    // answers the run that stands after, refuses an address no source
-    // declares and a name that is no address, each saying why, and the
-    // run's inbox collects for its address.
+    // The host's source acme declares the planner's run in its roles file, of
+    // its own kind `planner`, locked; `flume wake` launches it once in its
+    // address's stream, named `<stream>-<role>`, answers the run that stands
+    // after, refuses an address no source declares and a name that is no
+    // address, each saying why, and the run's inbox collects for its address.
     let host = Host::new("wake");
     let repository = Repository::new("wake");
     repository.write(
@@ -1349,18 +1352,18 @@ fn kinds_dir_of(host: &Host, source: &str) -> PathBuf {
     host.scratch.path(&format!("packages/{source}"))
 }
 
-/// The host's sources directory, beside its configuration (191, C.7).
+/// The host's sources directory, beside its configuration.
 fn sources_of(host: &Host) -> PathBuf {
     host.scratch.path("config/flume/sources")
 }
 
-/// The host's lock of kinds, beside its configuration (155, C.7).
+/// The host's lock of kinds, beside its configuration.
 fn host_lock(host: &Host) -> PathBuf {
     host.scratch.path("config/flume/flume.lock")
 }
 
 /// Declares the host's source `source` by its file, `kinds_dir` its
-/// directory (191, C.7).
+/// directory.
 fn declare_source(host: &Host, source: &str, kinds_dir: &Path) {
     std::fs::create_dir_all(sources_of(host)).expect("the sources directory");
     std::fs::write(
@@ -1372,7 +1375,7 @@ fn declare_source(host: &Host, source: &str, kinds_dir: &Path) {
 
 /// Writes the package `<name>@<version>` in `kinds_dir`: a one-stage
 /// kind whose agent is the stand-in and whose deliverable commits, its
-/// prompt saying `says`; it lands where `lands` (157, 159).
+/// prompt saying `says`; it lands where `lands`.
 fn write_package(kinds_dir: &Path, name: &str, version: u32, lands: bool, says: &str) {
     let dir = kinds_dir.join(format!("{name}@{version}"));
     std::fs::create_dir_all(dir.join("prompts")).expect("the package's directory");
@@ -1393,7 +1396,7 @@ fn write_package(kinds_dir: &Path, name: &str, version: u32, lands: bool, says: 
 }
 
 /// The hash of the package `<name>@<version>` of `source` in `kinds_dir`,
-/// as the kinds profile reads it (156).
+/// as the kinds profile reads it.
 fn hash_of(source: &str, kinds_dir: &Path, name: &str, version: u32) -> String {
     match Weir.read_package(source, &kinds_dir.to_string_lossy(), name, version) {
         PackageRead::Read { package } => package.hash,
@@ -1432,10 +1435,10 @@ fn acme_host(label: &str) -> (Host, PathBuf) {
 
 #[test]
 fn kinds_lock_two_writers_at_once_and_a_removal() {
-    // 74, 155: two `flume kinds lock --host` run at once as two
-    // processes, each recording one kind, and both are recorded; then
-    // `--remove` twice leaves acme/review@1 alone, the second changing
-    // nothing.
+    // Two `flume kinds lock --host` run at once as two processes, each
+    // recording one kind, and both are recorded; then `--remove` twice
+    // leaves acme/review@1 alone, the second changing nothing
+    // (every-act-of-flume-is-safe-to-repeat).
     let (host, acme) = acme_host("lock-writers");
     let repository = repository("lock-writers", None);
     let flume = Path::new(env!("CARGO_BIN_EXE_flume"));
@@ -1519,9 +1522,9 @@ fn kinds_lock_two_writers_at_once_and_a_removal() {
 
 #[test]
 fn flume_writes_neither_configuration_file() {
-    // C.7, core.16, core.45: a launch, its settles, status and its tidy
-    // leave both layers' files as they were, their content and their
-    // write time.
+    // A launch, its settles, status and its tidy leave both layers' files
+    // as they were, their content and their write time
+    // (the-hosts-configuration-is-a-managed-layer-with-a-local-layer-over-it).
     let host = Host::new("neither-file");
     host.configure("[streams.work]\nagents = 4\n");
     host.configure_local("[streams.work]\npriority = 30\n");
@@ -1571,8 +1574,8 @@ fn flume_writes_neither_configuration_file() {
 
 #[test]
 fn open_under_the_printed_command() {
-    // 187: the printed command holds no session a person can be shown,
-    // refused in its JSON, needing no repository.
+    // The printed command holds no session a person can be shown, refused
+    // in its JSON, needing no repository.
     let host = Host::new("open-printed");
     host.configure("[streams.work]\nagents = 1\n");
     let ran = host.flume(&host.home(), &["open", "work", "--json"], &[]);
@@ -1590,12 +1593,11 @@ fn open_under_the_printed_command() {
 
 #[test]
 fn a_readers_place_collected_through_the_binary() {
-    // 7, 43, 52: the command-line delta's "A reader's place collected": a
-    // fix launched for `boomdrive` and `ops`, dropped; an inbox naming it
-    // as `boomdrive` gives its ends, `over/dropped` among them, each handed
-    // to `boomdrive` by the inbox and owed to it; a second, with
-    // `--confirm`, gives them again and moves `boomdrive`'s position to the
-    // last one's number; a third gives nothing
+    // A reader's place collected: a fix launched for `boomdrive` and `ops`,
+    // dropped; an inbox naming it as `boomdrive` gives its ends,
+    // `over/dropped` among them, each handed to `boomdrive` by the inbox and
+    // owed to it; a second, with `--confirm`, gives them again and moves
+    // `boomdrive`'s position to the last one's number; a third gives nothing
     // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     let host = Host::new("reader-place");
     let repository = repository("reader-place", None);
@@ -1724,12 +1726,12 @@ fn a_readers_place_collected_through_the_binary() {
 
 #[test]
 fn a_read_after_a_position_through_the_binary() {
-    // The command-line delta's "A read after a position through the
-    // binary": the managed layer naming `runner` a reader with storage of
-    // its own, a fix launched for `runner` dropped, and `flume inbox
-    // --recipient runner --after 0 --json` run twice, each giving the end
-    // `over/dropped` with its number and the feed's last number and
-    // exiting 0, and the host's deliveries holding no hand-over to `runner`
+    // A read after a position through the binary: the managed layer naming
+    // `runner` a reader with storage of its own, a fix launched for `runner`
+    // dropped, and `flume inbox --recipient runner --after 0 --json` run
+    // twice, each giving the end `over/dropped` with its number and the feed's
+    // last number and exiting 0, and the host's deliveries holding no
+    // hand-over to `runner`
     // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
     // a-reader-keeps-its-own-position).
     let host = Host::new("read-after");
@@ -1814,8 +1816,8 @@ fn a_read_after_a_position_through_the_binary() {
 
 #[test]
 fn after_is_refused_beside_a_place_or_confirm() {
-    // The command-line delta's "--after refused beside a place or
-    // --confirm": each refused naming `--after`, exiting non-zero.
+    // `--after` beside a place or beside `--confirm` is refused naming
+    // `--after`, exiting non-zero.
     let host = Host::new("after-refused");
     let repository = repository("after-refused", None);
     let dir = &repository.dir;
@@ -1835,11 +1837,10 @@ fn after_is_refused_beside_a_place_or_confirm() {
 
 #[test]
 fn a_key_confirmed_through_the_binary() {
-    // 43; weir 102: the command-line delta's "A key confirmed through the
-    // binary": the keys the inbox gives, confirmed twice as `boomdrive`,
-    // each moving its position with when, then each at the position,
-    // writing nothing, with the position and when it moved there, and the
-    // next inbox gives nothing
+    // A key confirmed through the binary: the keys the inbox gives, confirmed
+    // twice as `boomdrive`, each moving its position with when, then each at
+    // the position, writing nothing, with the position and when it moved
+    // there, and the next inbox gives nothing
     // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
     let host = Host::new("confirm-key");
     let repository = repository("confirm-key", None);
@@ -1947,11 +1948,9 @@ fn a_key_confirmed_through_the_binary() {
 
 #[test]
 fn an_answer_naming_no_decision() {
-    // 176, section 9: a statechart kind launched over a scratch
-    // repository, `flume answer` naming a region whose state carries no
-    // decision exits non-zero naming it, and status of the place gives no
-    // answer: the command-line spec's "An answer over a scratch
-    // repository".
+    // A statechart kind launched over a scratch repository: `flume
+    // answer` naming a region whose state carries no decision exits
+    // non-zero naming it, and status of the place gives no answer.
     let host = Host::new("answer");
     let repository = repository("answer", None);
     let dir = host.scratch.path("statechart");
@@ -2011,12 +2010,12 @@ final = true
 
 #[test]
 fn a_callers_acts_reach_the_core_through_the_binary() {
-    // 7, 52, 61, 63: a caller's priority, and a done refused, each a
-    // command of its own process, the stand-in flume whose core runs the
-    // stand-in's agents, over a change it launched: the priority acted in
-    // its JSON, exiting 0, and the done refused naming the place, exiting
-    // 1, as the printed command ends no agent a person runs. What each act
-    // does is its scenarios' and its words command_line's.
+    // A caller's priority, and a done refused, each a command of its own
+    // process, the stand-in flume whose core runs the stand-in's agents, over
+    // a change it launched: the priority acted in its JSON, exiting 0, and the
+    // done refused naming the place, exiting 1, as the printed command ends no
+    // agent a person runs. What each act does is its scenarios' and its words
+    // command_line's.
     let host = Host::new("acts");
     let repository = repository("acts", None);
     let kinds = kinds_file(&host, false);
@@ -2116,10 +2115,10 @@ fn local_store(document: &Value) -> Value {
 
 #[test]
 fn store_asks_flume_host() {
-    // The command-line spec's "Asked through the resident": a place
-    // launched on a scratch host whose flume host runs is in flume's store
-    // `flume_local` under the store_id status gives it, the store brought
-    // into line before the answer (each-tool-keeps-its-own-store-for-each-drive).
+    // Asked through the resident, a place launched on a scratch host whose
+    // flume host runs is in flume's store `flume_local` under the store_id
+    // status gives it, the store brought into line before the answer
+    // (each-tool-keeps-its-own-store-for-each-drive).
     let host = Host::new("store-asked");
     let repository = repository("store-asked", None);
     let kinds = kinds_file(&host, false);
@@ -2204,14 +2203,13 @@ fn place_ids(store: &Value) -> Vec<String> {
 
 #[test]
 fn two_drives_places_go_to_their_own_stores() {
-    // The drive-stores spec's "Two drives end to end": on a scratch host
-    // whose one account's host.toml names drv-a, at an origin where
-    // nothing answers, the binary launches one place with --drive drv-a
-    // and one with no drive. flume host serves each store, and
-    // `flume store --json` and `flume status --json` give each place in
-    // the store of its own drive. The store of drv-a asks its sync's token
-    // of the key kept under the scratch file's path, which no store keeps,
-    // so nothing leaves the host
+    // Two drives end to end: on a scratch host whose one account's host.toml
+    // names drv-a, at an origin where nothing answers, the binary launches one
+    // place with --drive drv-a and one with no drive. flume host serves each
+    // store, and `flume store --json` and `flume status --json` give each
+    // place in the store of its own drive. The store of drv-a asks its sync's
+    // token of the key kept under the scratch file's path, which no store
+    // keeps, so nothing leaves the host
     // (a-places-drive-is-the-one-its-launch-names,
     // flume-host-serves-each-drive-an-attachment-or-a-held-place-names).
     let host = Host::new("two-drives");
@@ -2272,10 +2270,9 @@ fn two_drives_places_go_to_their_own_stores() {
 
 #[test]
 fn a_place_launches_and_ends_from_its_own_events() {
-    // The command-line spec's "A launch and a drop through flume host": the
-    // place's launch, its end, its code stage's run and the run's end are
-    // flume's store's, committed through flume host, and its document holds
-    // none of them while it stands
+    // A launch and a drop through flume host: the place's launch, its end, its
+    // code stage's run and the run's end are flume's store's, committed
+    // through flume host, and its document holds none of them while it stands
     // (each-event-of-a-place-holds-its-own-facts,
     // each-command-of-flume-asks-flume-host,
     // a-stages-runs-and-their-ends-are-facts-of-flumes-store-alone).
@@ -2378,8 +2375,8 @@ fn a_place_launches_and_ends_from_its_own_events() {
 
 #[test]
 fn store_with_no_flume_host_is_refused() {
-    // The command-line spec's "No flume host": refused, its words naming
-    // the socket and the host's service manager, and no store's folder
+    // With no flume host, `flume store` is refused, its words naming the
+    // socket and the host's service manager, and no store's folder is
     // made (reads-go-through-the-resident). The folder of flume host's
     // socket is the kit's state folder, which goes at the kit's end, and
     // the command runs on the kit's blocking pool.
@@ -2417,13 +2414,12 @@ fn store_with_no_flume_host_is_refused() {
 
 #[test]
 fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
-    // The command-line spec's "A launch with no flume host": a command
-    // that builds the core reaches flume host first, so where nothing
-    // answers on its socket the launch is refused, naming the socket and
-    // the host's service manager, and makes no place, worktree or branch
+    // A command that builds the core reaches flume host first, so where
+    // nothing answers on its socket the launch is refused, naming the socket
+    // and the host's service manager, and makes no place, worktree or branch
     // (each-command-of-flume-asks-flume-host). The folder of flume host's
-    // socket is the kit's state folder, which goes at the kit's end, and
-    // the commands run on the kit's blocking pool.
+    // socket is the kit's state folder, which goes at the kit's end, and the
+    // commands run on the kit's blocking pool.
     weir_resident::kit::run(weir_resident::kit::Setup::default(), |kit| async move {
         let user = kit.state().to_path_buf();
         kit.tasks()
@@ -2472,9 +2468,9 @@ fn a_launch_with_no_flume_host_is_refused_before_it_acts() {
 
 #[test]
 fn a_members_answer_moves_a_stop_short_through_flume_host() {
-    // The question-moves spec's "End to end": a member's answer that
-    // flume's store holds reaches the stop-short it answers through flume
-    // host alone, with no command of flume's asked
+    // End to end, a member's answer that flume's store holds reaches the
+    // stop-short it answers through flume host alone, with no command of
+    // flume's asked
     // (flume-host-does-a-members-move-once-while-its-question-takes-it,
     // a-members-move-on-a-places-question-is-an-event-in-flumes-store).
     let host = Host::new("member-moves");
@@ -2590,7 +2586,7 @@ fn a_members_answer_moves_a_stop_short_through_flume_host() {
 /// `bin/move` holding `script` and the fix's prompt: its move runs
 /// `bin/move {{params}}` by the command template, on to `done` once it
 /// passes and to its fix once it fails, its fix a stage of the stand-in;
-/// it lands nowhere (223, 224).
+/// it lands nowhere.
 fn update_kinds(host: &Host, script: &str) -> String {
     let dir = host.scratch.path("update");
     std::fs::create_dir_all(dir.join("prompts")).expect("the kinds' folder");
@@ -2641,10 +2637,10 @@ final = true
 
 #[test]
 fn a_launch_keeps_its_params_file_whole() {
-    // The command-line spec's "A parameters file kept whole": update@1
-    // launched with a file of JSON with a trailing line keeps its bytes in
-    // the place's own `params`, and a launch naming a file that does not
-    // exist is refused naming it, no place, worktree or branch made (223).
+    // A parameters file is kept whole: update@1 launched with a file of
+    // JSON with a trailing line keeps its bytes in the place's own
+    // `params`, and a launch naming a file that does not exist is refused
+    // naming it, no place, worktree or branch made.
     let host = Host::new("params-file");
     let repository = repository("params-file", None);
     let kinds = update_kinds(&host, "#!/bin/sh\nexit 0\n");
@@ -2720,7 +2716,7 @@ fn a_launch_keeps_its_params_file_whole() {
 /// A declaration the launch carries of `moving`, beside its program
 /// `bin/move` holding `script`: its one state `move` runs `bin/move
 /// {{params}}` by the command template, on to `done` once it passes; it
-/// takes no failure and lands nowhere (223).
+/// takes no failure and lands nowhere.
 fn moving_kinds(host: &Host, script: &str) -> String {
     let dir = host.scratch.path("moving");
     std::fs::create_dir_all(dir.join("bin")).expect("the programs' folder");
@@ -2806,8 +2802,9 @@ fn run_as_a_person(host: &Host, dir: &Path, line: &str) -> Ran {
 
 #[test]
 fn the_launcher_becomes_the_command_once_its_start_matches() {
-    // The command-line spec's "The launcher becomes the command" and "A
-    // start that differs" (223).
+    // The launcher becomes the command once its start matches, and a
+    // start that differs runs no program
+    // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
     let host = Host::new("launcher");
     let repository = repository("launcher", None);
     let seen = host.scratch.path("seen");
@@ -2950,11 +2947,11 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
 
 #[test]
 fn an_exit_is_recorded_and_the_place_settled() {
-    // The command-line spec's "An exit recorded": the printed line of a
-    // command's run whose program commits on the place's branch and exits
-    // 0 keeps its output whole and records its exit, and flume host,
-    // asked to settle the place, reads the run delivered; an exit told
-    // with another secret is refused and writes nothing (223).
+    // An exit recorded: the printed line of a command's run whose program
+    // commits on the place's branch and exits 0 keeps its output whole and
+    // records its exit, and flume host, asked to settle the place, reads
+    // the run delivered; an exit told with another secret is refused and
+    // writes nothing.
     let host = Host::new("exited");
     let repository = repository("exited", None);
     let kinds = moving_kinds(

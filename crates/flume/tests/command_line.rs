@@ -1,10 +1,10 @@
 //! A caller's hold and keyed answers through the command line over the
-//! fakes (command-line spec, "needs --to, hold --waiting, retry --answers
-//! and message --answers"): each command's words parsed as flume's binary
-//! parses them and asked of one core built over the conformance world,
-//! whose change `plan` in `east` waits on construct's stop-short naming
-//! `ops`. The fakes keep construct's agent open for its answer, which the
-//! printed command cannot (41, 42, 49, 53, 61, 130, 198).
+//! fakes: `needs --to`, `hold --waiting`, `retry --answers` and `message
+//! --answers`. Each command's words are parsed as flume's binary parses
+//! them and asked of one core built over the conformance world, whose
+//! change `plan` in `east` waits on construct's stop-short naming `ops`.
+//! The fakes keep construct's agent open for its answer, which the
+//! printed command cannot (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 
 use flume::commands;
 use flume_conformance::engine::caller_acts::asks_ops;
@@ -15,7 +15,7 @@ use flume_seams::*;
 use serde_json::Value;
 
 /// The key of construct's first stop-short, as the inbox and status give
-/// it (42, 43).
+/// it.
 const KEY: &str = "stage/construct/1/ended-short";
 
 /// What flume printed for `words`, asked of a core built over `world`
@@ -96,9 +96,9 @@ fn closes(world: &World) -> usize {
 
 #[test]
 fn a_hold_on_the_waiting_move_then_a_retry_naming_its_key() {
-    // The spec's "The forms" (41, 42, 49, 130): the hold answers with its
-    // words and bound, and the retry with the place's status, its answer
-    // recorded on the stop-short with its key and the hold ended.
+    // The hold answers with its words and bound, and the retry with the
+    // place's status, its answer recorded on the stop-short with its key
+    // and the hold ended.
     let world = World::new();
     let (id, _) = asks_ops(&world, None).expect("construct asks ops");
     let place = &id.to_string();
@@ -191,21 +191,21 @@ fn answers_naming_its_key(verb: &str) {
 
 #[test]
 fn a_tell_naming_its_key() {
-    // The spec's "A tell's key" (42, 53, 198): `tell`, message's alias,
-    // answers as `flume message` does, its act `message`.
+    // `tell`, message's alias, answers as `flume message` does, its act
+    // `message`.
     answers_naming_its_key("tell");
 }
 
 #[test]
 fn a_message_naming_its_key() {
-    // The spec's "A message's key" (42, 53, 198): its act `message`, the
-    // message delivered as the answer to that stop-short.
+    // A message naming the key: its act `message`, the message delivered
+    // as the answer to that stop-short.
     answers_naming_its_key("message");
 }
 
 #[test]
 fn a_command_that_does_not_reach_flume_host_acts_on_nothing() {
-    // The spec's "A command reaches flume host before it acts"
+    // A command reaches flume host before it acts
     // (each-command-of-flume-asks-flume-host): where the reach is
     // refused, the message is refused with its words, the core is never
     // built and the agent receives nothing.
@@ -242,10 +242,10 @@ fn a_command_that_does_not_reach_flume_host_acts_on_nothing() {
 
 #[test]
 fn tell_runs_as_message() {
-    // The spec's "A caller not yet moved" (53; record 0069): `flume tell`
-    // runs as `flume message`, the agent receives the words, the answer
-    // is the one `flume message` gives, its act `message`, and the help
-    // lists `message` alone.
+    // For a caller not yet moved to `message`, `flume tell` runs as
+    // `flume message`: the agent receives the words, the answer is the one
+    // `flume message` gives, its act `message`, and the help lists
+    // `message` alone.
     let world = World::new();
     let id = world
         .begun("build", Some(Deliverable::Commits), "one")
@@ -275,9 +275,8 @@ fn tell_runs_as_message() {
 
 #[test]
 fn a_bound_and_a_key_in_a_wrong_form() {
-    // The spec's "A hold's bound in a wrong form" and "A key in a wrong
-    // form" (42, 130): each refused naming the forms, nothing held and no
-    // agent ended.
+    // A hold's bound in a wrong form and a key in a wrong form are each
+    // refused naming the forms, nothing held and no agent ended.
     let world = World::new();
     let (id, _) = asks_ops(&world, None).expect("construct asks ops");
     let place = &id.to_string();
@@ -319,8 +318,8 @@ fn a_bound_and_a_key_in_a_wrong_form() {
 
 #[test]
 fn a_bound_on_a_stage_hold() {
-    // 130: a bound is the waiting move's alone, refused on a stage's hold
-    // by the core, nothing held.
+    // A bound is the waiting move's alone, refused on a stage's hold by
+    // the core, nothing held.
     let world = World::new();
     let (id, _) = asks_ops(&world, None).expect("construct asks ops");
     let reason = refused(
@@ -342,11 +341,10 @@ fn a_bound_on_a_stage_hold() {
 
 #[test]
 fn settle_on_quiet_starts_a_conversations_quiet_again() {
-    // 121, 212: a research place's talk, read quiet at t, takes a turn no
-    // settle reads and is quiet again at t plus 50 minutes, when its own
-    // quiet runs `flume settle <place> --on-quiet`; a settle at t plus 70
-    // minutes does not hibernate it, its quiet running from the on-quiet
-    // settle.
+    // A research place's talk, read quiet at t, takes a turn no settle reads
+    // and is quiet again at t plus 50 minutes, when its own quiet runs `flume
+    // settle <place> --on-quiet`; a settle at t plus 70 minutes does not
+    // hibernate it, its quiet running from the on-quiet settle.
     let world = World::new();
     let id = world
         .researching(launch("research", "one", Some("weigh it")))
@@ -406,10 +404,10 @@ fn message_keys(world: &World) -> Vec<String> {
 
 #[test]
 fn a_message_to_an_address_answers_with_its_key() {
-    // The command-line spec's "Through the binary" (53, 61, 214): the
-    // address's run live and working, the JSON gives the key
-    // `message/east/planner/<token>`, the address and its run live, and
-    // the exit is 0; the person's form gives the key under the address.
+    // Through the binary, with the address's run live and working, the
+    // JSON gives the key `message/east/planner/<token>`, the address and
+    // its run live, and the exit is 0; the person's form gives the key
+    // under the address.
     let world = World::new();
     configure_at(
         &world,
@@ -458,8 +456,7 @@ fn a_message_to_an_address_answers_with_its_key() {
 
 #[test]
 fn a_target_names_an_address_or_a_place() {
-    // The caller-acts spec's "An address and a place" (53, 132): an
-    // address is a delivery at it; a place, named here by the location
+    // An address is a delivery at it; a place, named here by the location
     // the fakes' world holds it at, is messaged its agent; and
     // `./east/planner` is a place's location, never the address.
     let world = World::new();
@@ -534,9 +531,9 @@ fn a_live_fix(world: &World) -> String {
 
 #[test]
 fn relay_writes_screens_and_types_each_line_of_input() {
-    // The spec's "Lines out and in" (221, 222): the agent's screen first,
-    // the text and the keys typed through the fake's relay, and the
-    // relayed answer last, ended by the caller.
+    // Lines out and in: the agent's screen first, the text and the keys
+    // typed through the fake's relay, and the relayed answer last, ended
+    // by the caller.
     let world = World::new();
     let place = a_live_fix(&world);
     world.terminal.log.clear();
@@ -578,9 +575,9 @@ fn relay_writes_screens_and_types_each_line_of_input() {
 
 #[test]
 fn relay_gives_back_what_it_cannot_type_and_a_refusal_alone() {
-    // The spec's "Input flume cannot read" (222): an untyped line for each
-    // line flume cannot read, the key's naming it and flume's names,
-    // nothing for an empty line, and the text after typed.
+    // Input flume cannot read: an untyped line for each line flume cannot
+    // read, the key's naming it and flume's names, nothing for an empty
+    // line, and the text after typed.
     let world = World::new();
     let place = a_live_fix(&world);
     let (lines, code) = relay(
@@ -607,8 +604,8 @@ fn relay_gives_back_what_it_cannot_type_and_a_refusal_alone() {
             .map(|(typed, _)| typed),
         Some("ok".to_string())
     );
-    // The spec's "A refusal is the only line" (4, 221): a place whose
-    // first stage waits for room.
+    // A refusal is the only line: a place whose first stage waits for
+    // room.
     let world = World::new();
     world.host.set_bound(Some(1));
     a_live_fix(&world);
@@ -635,7 +632,8 @@ fn relay_gives_back_what_it_cannot_type_and_a_refusal_alone() {
 
 #[test]
 fn relays_help_names_its_lines_and_no_caller() {
-    // The spec's "The help" (221; core.35).
+    // The relay's help names its lines and no caller
+    // (flumes-pages-and-help-speak-to-any-hosts-operator).
     let world = World::new();
     let (text, code) = run(&world, &["relay", "--help"]);
     assert_eq!(code, 0, "{text}");
@@ -650,8 +648,9 @@ fn relays_help_names_its_lines_and_no_caller() {
     ] {
         assert!(words.contains(named), "the help names no {named}: {text}");
     }
-    // A terminal's name in the help's source is core.1's own check's to
-    // find (conformance:test), so this test names no terminal.
+    // A terminal's name in the help's source is the no-tool check's to
+    // find (conformance:test), so this test names no terminal
+    // (code-outside-a-profile-names-no-tool).
     for caller in ["Boomdrive", "boomdrive", "runner", "crew"] {
         assert!(!words.contains(caller), "the help names {caller}: {text}");
     }
@@ -666,29 +665,25 @@ fn help(world: &World, command: &str) -> String {
 
 #[test]
 fn each_commands_help_says_its_words() {
-    // The command-line spec's "The helps" and "The helps of confirm and
-    // wait": needs --to's says a role alone is the place's own stream's,
-    // hold's names the waiting move and its bound, retry's and message's
-    // the key an answer names, launch --recipient's a role's address of
-    // any stream, a name no pane holds collecting its ends and the
-    // answerer behind the place's stream, inbox's the place it may be
-    // given, `--confirm` and `--after`, that an end it gives stays owed
-    // until its recipient confirms it or a later delivery and that
-    // `--after` reads past a reader's own position recording nothing,
-    // confirm's the keys and `--recipient`, wait's `--confirm`, each of
-    // confirm's and wait's that a hand-over delivers nothing and a confirm
-    // delivers each delivery up to the key's,
-    // list's that status gives a place's every fact, wake's that an
+    // Each command's help says its words: needs --to's says a role alone is
+    // the place's own stream's, hold's names the waiting move and its bound,
+    // retry's and message's the key an answer names, launch --recipient's a
+    // role's address of any stream, a name no pane holds collecting its ends
+    // and the answerer behind the place's stream, inbox's the place it may be
+    // given, `--confirm` and `--after`, that an end it gives stays owed until
+    // its recipient confirms it or a later delivery and that `--after` reads
+    // past a reader's own position recording nothing, confirm's the keys and
+    // `--recipient`, wait's `--confirm`, each of confirm's and wait's that a
+    // hand-over delivers nothing and a confirm delivers each delivery up to
+    // the key's, list's that status gives a place's every fact, wake's that an
     // address is a role a source declares for a stream the host declares,
-    // take's that the base place takes its base in through the merge
-    // queue with its checks and no agent, only a conflict or a failure
-    // launching its fix (212), and host's that it holds a socket to the
-    // cloud of each account the host is attached to and a host attached to
-    // none opens none, citing no claim and naming no hosting
-    // (host-socket spec);
-    // none names a word of ours, launch's names no `--caller`, and needs'
-    // never says "cannot deliver past" (7, 41, 42, 43, 49, 53, 61, 130,
-    // 132, 143, 193, 200; core.35).
+    // take's that the base place takes its base in through the merge queue
+    // with its checks and no agent, only a conflict or a failure launching its
+    // fix, and host's that it holds a socket to the cloud of each account the
+    // host is attached to and a host attached to none opens none, citing no
+    // claim and naming no hosting; none names a word of ours, launch's names
+    // no `--caller`, and needs' never says "cannot deliver past"
+    // (flumes-pages-and-help-speak-to-any-hosts-operator).
     let world = World::new();
     for (command, said) in [
         ("needs", "--to <ROLE OR ADDRESS>"),
@@ -767,8 +762,8 @@ fn each_commands_help_says_its_words() {
 
 #[test]
 fn a_key_no_end_is_under_is_refused_naming_it() {
-    // The command-line spec's "A key refused": a key no end is under is
-    // refused naming it, in the JSON form, exiting 1 (43; weir 102).
+    // A key no end is under is refused naming it, in the JSON form,
+    // exiting 1.
     let world = World::new();
     let reason = refused(
         &world,
@@ -786,10 +781,10 @@ fn a_key_no_end_is_under_is_refused_naming_it() {
 
 #[test]
 fn a_refused_act_exits_1_in_either_form() {
-    // S26, 61, 212, 213: done of a fix, a hibernate of a fix, forced or
-    // not, and a resume of a fix that hibernates nothing are each refused
-    // naming the place, exiting 1, the person's form beginning
-    // `refused: `; the core's refusals are the scenarios' own.
+    // Done of a fix, a hibernate of a fix, forced or not, and a resume of
+    // a fix that hibernates nothing are each refused naming the place,
+    // exiting 1, the person's form beginning `refused: `; the core's
+    // refusals are the scenarios' own.
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x")))).expect("the fix");
     world.settle(&World::id("fix", "one"));
@@ -813,10 +808,9 @@ fn a_refused_act_exits_1_in_either_form() {
 
 #[test]
 fn a_take_of_a_change_is_refused_through_the_command_line() {
-    // The command-line spec's "A take refused through the command line":
     // `flume take <place> --json` naming a change place is a refusal
     // naming the place and that only a base place takes its base in,
-    // exiting 1, and the merge queue is asked no take (61, 212).
+    // exiting 1, and the merge queue is asked no take.
     let world = World::new();
     launched(
         &world
@@ -835,10 +829,9 @@ fn a_take_of_a_change_is_refused_through_the_command_line() {
 
 #[test]
 fn a_watch_with_a_place_named_or_no_bound_is_refused_settling_nothing() {
-    // The command-line spec's "A watch with a place named": refused naming
-    // `--every`, the places it settles and the place, nothing settled and
-    // no watch recorded; a bound that is no positive duration refused the
-    // same (208, 225).
+    // A watch with a place named is refused naming `--every`, the places
+    // it settles and the place, nothing settled and no watch recorded; a
+    // bound that is no positive duration is refused the same.
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x")))).expect("the fix");
     let id = World::id("fix", "one");
@@ -864,10 +857,10 @@ fn a_watch_with_a_place_named_or_no_bound_is_refused_settling_nothing() {
 
 #[test]
 fn the_recipient_an_inbox_defaults_to() {
-    // 7, 132, design 7: an inbox naming no recipient where none is read
-    // is refused naming each way to name one; $FLUME_PLACE naming a
-    // role's run collects as its address; and the recipient the host
-    // reads from the command's environment, $FLUME_RECIPIENT, before it.
+    // An inbox naming no recipient where none is read is refused naming
+    // each way to name one; $FLUME_PLACE naming a role's run collects as
+    // its address; and the recipient the host reads from the command's
+    // environment, $FLUME_RECIPIENT, before it.
     // Which recipient the core reads is the role-waking scenarios' own.
     let world = World::new();
     configure_at(
@@ -959,9 +952,8 @@ fn over_mcp(world: &World, tool: &str, arguments: Value) -> (Value, bool) {
 
 #[test]
 fn the_mcp_tools_listed() {
-    // The agent program's plugin spec's "The tools listed" (section 9;
-    // design 12): status, message, launch, wake, hibernate and resume,
-    // each with its input schema, status alone read-only (212, 213).
+    // The MCP tools listed: status, message, launch, wake, hibernate and
+    // resume, each with its input schema, status alone read-only.
     let replies = mcp(
         &World::new(),
         &[],
@@ -1000,11 +992,11 @@ fn the_mcp_tools_listed() {
 
 #[test]
 fn an_act_over_mcp_answers_as_the_command_line_answers() {
-    // The agent program's plugin spec's "A hibernate refused as the
-    // command line refuses it", "A resume of nothing hibernating" and
-    // "message over MCP" (53, 60, 212, 213, 214, C.2): each tool's result
-    // is the JSON the command line gives for the same words, a refusal
-    // marked an error, and a refused resume starts nothing.
+    // A hibernate refused, a resume of nothing hibernating and a message,
+    // each over MCP: each tool's result is the JSON the command line gives
+    // for the same words, a refusal marked an error, and a refused resume
+    // starts nothing
+    // (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
     let world = World::new();
     launched(&world.engine.launch(&launch("fix", "one", Some("x")))).expect("the fix");
     let id = World::id("fix", "one");
@@ -1076,11 +1068,10 @@ fn an_act_over_mcp_answers_as_the_command_line_answers() {
 
 #[test]
 fn flume_host_reads_a_repositorys_binding_beside_the_places_and_no_line() {
-    // 20, 105: the status flume host serves gives each repository asked
-    // by its folder beside the places, its binding read; one asked with
-    // no repository gives none; and a status of lines naming one is
-    // refused. What the binding gives is the core's repository report's
-    // own tests'.
+    // The status flume host serves gives each repository asked by its folder
+    // beside the places, its binding read; one asked with no repository gives
+    // none; and a status of lines naming one is refused. What the binding
+    // gives is the core's repository report's own tests'.
     use flume::served::{read_core, Asked};
     use flume_conformance::engine::world::REPOSITORY;
     let world = World::new();

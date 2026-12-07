@@ -1,12 +1,11 @@
-//! The terminal profile that prints the command (C.5; design 12): the
-//! terminal seam's scenarios against it, its refusals among them, a message
-//! refused with nothing typed, its saying it hands a running agent no
-//! words (198), the command status gives, the same command printed
-//! whatever session its stream names (107), an agent read stopped once
-//! its record says its session ended (134), attach refused for either
-//! view with nothing run (187), runs holding no part, in attach's words,
-//! with nothing run (201), and agents in a part not read, in the seam's
-//! words, with nothing run (132, C.5).
+//! The terminal profile that prints the command: the terminal seam's
+//! scenarios against it, its refusals among them, a message refused with
+//! nothing typed, its saying it hands a running agent no words, the
+//! command status gives, the same command printed whatever session its
+//! stream names, an agent read stopped once its record says its session
+//! ended, attach refused for either view with nothing run, runs holding no
+//! part, in attach's words, with nothing run, and agents in a part not
+//! read, in the seam's words, with nothing run.
 
 use crate::common::window::StandIn;
 use crate::common::*;
@@ -123,7 +122,7 @@ impl TerminalHarness for Harness {
     }
 
     /// The printed command holds no session a person can be shown, and
-    /// refuses both views (187).
+    /// refuses both views.
     fn views(&self) -> Vec<View> {
         vec![]
     }
@@ -136,12 +135,12 @@ impl TerminalHarness for Harness {
         false
     }
 
-    /// The printed command offers no relay (222, C.5).
+    /// The printed command offers no relay.
     fn relays(&self) -> bool {
         false
     }
 
-    /// The printed command holds no part, `work` or its own (201).
+    /// The printed command holds no part, `work` or its own.
     fn runs_parts(&self) -> Vec<(Option<String>, SessionRuns)> {
         [Some("work".to_string()), None]
             .into_iter()
@@ -157,7 +156,7 @@ impl TerminalHarness for Harness {
     }
 }
 
-/// Why the printed command attaches nothing and holds no part (187, 201).
+/// Why the printed command attaches nothing and holds no part.
 const NO_SESSION: &str =
     "the printed command holds no session a person can be shown; its agents run in the commands \
      it printed";
@@ -172,11 +171,11 @@ fn the_printed_command_passes_the_terminal_scenarios() {
 
 #[test]
 fn the_printed_command_prints_a_run() {
-    // terminal-profiles' "A run printed": a command start's run is
-    // answered with a line a person runs in the place, which names its
-    // environment's file and holds no value of it; the file holds the
-    // start's identity and secret; run as printed, it runs the script in
-    // the place under that environment; and its state reads unknown (223).
+    // A run printed: a command start's run is answered with a line a
+    // person runs in the place, which names its environment's file and
+    // holds no value of it; the file holds the start's identity and
+    // secret; run as printed, it runs the script in the place under that
+    // environment; and its state reads unknown.
     let scratch = Scratch::new("printed-run");
     let place = Harness {
         scratch: Scratch::new("printed-run-place"),
@@ -278,8 +277,8 @@ fn the_printed_command_prints_a_run() {
 
 #[test]
 fn relay_under_the_printed_command_is_refused_and_runs_nothing() {
-    // 222, C.5: it holds no part of a terminal a person can be shown; the
-    // agent's command printed first, relay writes nothing beside it.
+    // It holds no part of a terminal a person can be shown; the agent's
+    // command printed first, relay writes nothing beside it.
     let scratch = Scratch::new("printed-relay");
     let harness = Harness {
         scratch,
@@ -315,7 +314,7 @@ fn relay_under_the_printed_command_is_refused_and_runs_nothing() {
 
 #[test]
 fn attach_under_the_printed_command_is_refused_for_either_view() {
-    // 187, S91: no session a person can be shown, for a window or an app.
+    // No session a person can be shown, for a window or an app.
     for view in [View::Terminal, View::App] {
         for part in [Some("work"), None] {
             assert_eq!(
@@ -354,11 +353,11 @@ fn files_under(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 #[test]
 fn attach_under_the_printed_command_runs_nothing() {
-    // 187, S91: `work` under the printed command opened through the core
-    // for a window and then for its app, each refused in the printed
-    // command's words, and nothing run: Terminal.app's `osascript`, the
-    // stream's terminal app, asked for no window, and nothing written
-    // where the printed command keeps the commands it prints.
+    // `work` under the printed command opened through the core for a
+    // window and then for its app, each refused in the printed command's
+    // words, and nothing run: Terminal.app's `osascript`, the stream's
+    // terminal app, asked for no window, and nothing written where the
+    // printed command keeps the commands it prints.
     let scratch = Scratch::new("printed-attach");
     let world = World::new();
     let osascript = StandIn::new(&scratch.path("stand-in"), "osascript");
@@ -392,11 +391,11 @@ fn attach_under_the_printed_command_runs_nothing() {
 
 #[test]
 fn runs_under_the_printed_command_holds_no_part_and_runs_nothing() {
-    // 187, 201: `work` and its own part each answered that it holds no
-    // part, in attach's words; and the list over the printed command
-    // gives each stream `no session`, its window program asked for
-    // nothing and nothing written where the printed command keeps the
-    // commands it prints.
+    // `work` and its own part each answered that it holds no part, in
+    // attach's words; and the list over the printed command gives each
+    // stream `no session`, its window program asked for nothing and
+    // nothing written where the printed command keeps the commands it
+    // prints.
     for part in [Some("work"), None] {
         assert_eq!(
             Printed.runs(&[part]),
@@ -406,7 +405,7 @@ fn runs_under_the_printed_command_holds_no_part_and_runs_nothing() {
             "runs of {part:?}"
         );
     }
-    // 201: several parts in one call each hold no part, in that order.
+    // Several parts in one call each hold no part, in that order.
     assert_eq!(
         Printed.runs(&[Some("work"), Some("work-design"), None]),
         vec![
@@ -459,11 +458,10 @@ fn runs_under_the_printed_command_holds_no_part_and_runs_nothing() {
 
 #[test]
 fn agents_under_the_printed_command_are_not_read_and_nothing_is_run() {
-    // The terminal-profiles spec's "Agents under the printed command"
-    // (132, C.5): `madswan` and its own part each answered not read, in
-    // the seam's words; and a standing agent in `madswan` found so by
-    // status, nothing written where the printed command keeps the
-    // commands it prints.
+    // Agents under the printed command: `madswan` and its own part each
+    // answered not read, in the seam's words; and a standing agent in
+    // `madswan` found so by status, nothing written where the printed
+    // command keeps the commands it prints.
     for part in [Some("madswan"), None] {
         assert_eq!(
             Printed.agents_in(part),
@@ -511,7 +509,8 @@ fn agents_under_the_printed_command_are_not_read_and_nothing_is_run() {
 /// An engine over `world`'s fakes with the printed command for its
 /// terminal, the host's multiplexer and the resolver's `printed`, and the
 /// store in `scratch`'s state directory, where the printed command keeps
-/// its marks (190).
+/// its marks
+/// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 fn printed(world: &World, scratch: &Scratch) -> Engine {
     let printed: Arc<dyn Terminal> = Arc::new(Printed);
     world.resolver.with_terminal("printed", printed.clone());
@@ -549,9 +548,9 @@ fn the_command_status_gives_carries_the_prompt() {
 
 #[test]
 fn a_session_names_nothing_in_the_printed_command() {
-    // 107, C.5, design 3: the command printed for an agent of a stream
-    // naming its session is the one printed for the default stream's,
-    // and status still gives the session as resolved.
+    // The command printed for an agent of a stream naming its session is
+    // the one printed for the default stream's, and status still gives the
+    // session as resolved.
     let commands: Vec<(String, Option<SessionHeld>)> = [None, Some("office")]
         .into_iter()
         .map(|session| {
@@ -587,9 +586,9 @@ fn a_session_names_nothing_in_the_printed_command() {
 
 #[test]
 fn the_printed_command_hands_a_running_agent_no_words() {
-    // The seam-contracts spec's printed command scenario: it says it
-    // cannot, and its send to an agent it printed a command for is refused
-    // with nothing typed and nothing written (53, 95, 198, C.5).
+    // The printed command says it sends nothing, and its send to an agent
+    // it printed a command for is refused with nothing typed and nothing
+    // written.
     let scratch = Scratch::new("printed-sends");
     let harness = Harness {
         scratch,
@@ -673,9 +672,9 @@ fn an_agent_whose_record_says_its_session_ended_reads_stopped() {
 
 #[test]
 fn an_agents_environment_is_kept_where_the_hosts_user_alone_reads_it() {
-    // 32, 56, 144: a token the agent's account gives it is in no word of
-    // the printed command, which names the environment's file, and that
-    // file, which the host's user alone may read, holds it.
+    // A token the agent's account gives it is in no word of the printed
+    // command, which names the environment's file, and that file, which
+    // the host's user alone may read, holds it.
     use std::os::unix::fs::PermissionsExt;
     let token = "sk-the-accounts-own-token";
     let harness = Harness {

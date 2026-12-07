@@ -1,29 +1,28 @@
 //! The walkthroughs with the pinned Claude Code under herdr, the
-//! check-live layer (flume:live; design 18): flume's built binary with
+//! check-live layer (flume:live): flume's built binary with
 //! `[host] terminal = "herdr"` on a scratch repository bound to
 //! `git-worktree`, `openspec` and `sluice` and landing on a local bare
 //! remote, its agents real Claude Code sessions in panes of flume's own
 //! herdr session, which flume starts on a server of the walkthrough's
 //! scratch home, never the host's, and a test settling as a caller would.
-//! A fix lands (S1); a change runs construct, code and verify (S2); a
-//! code stage whose agent ends its turn to wait on a suite it started, its
-//! pane quiet with no deliverable, is not ended until it delivers (39,
-//! S3); and a fix whose host gives the mode `ask` begins in it over the
-//! repository's own default, its started ack taken (162, S66); a fix
-//! whose code agent stops at its account's usage limit goes on in its own
-//! conversation under the pool's other account, whose `projects` is a
-//! link to the first's, and lands (S78); and a fix whose code agent's pane
-//! holds the place's line, pinned under the prompt by flume's plugin's
-//! module, while it works, and lands (56, 60, C.4); and a fix on a host
-//! that names its people's settings file for every agent and a fork's
-//! attribution for the repository, whose code agent's session runs the
-//! file's hook beside flume's plugin's and commits with no trailer, and
-//! lands (195, S100, S102, C.4); and a standing role's session, woken in
-//! its stream, words typed into its input and not submitted, takes two
-//! messages for its address through flume's plugin's deliver part, its
-//! hooks module submitting them by `$.prompt.submit` while the session
-//! waits, nothing typed into its pane by flume, and its input holds the
-//! words as typed once it answered (54, 193, 214, 215, C.4).
+//! A fix lands; a change runs construct, code and verify; a code stage
+//! whose agent ends its turn to wait on a suite it started, its pane quiet
+//! with no deliverable, is not ended until it delivers; and a fix whose
+//! host gives the mode `ask` begins in it over the repository's own
+//! default, its started ack taken; a fix whose code agent stops at its
+//! account's usage limit goes on in its own conversation under the pool's
+//! other account, whose `projects` is a link to the first's, and lands;
+//! and a fix whose code agent's pane holds the place's line, pinned under
+//! the prompt by flume's plugin's module, while it works, and lands; and a
+//! fix on a host that names its people's settings file for every agent and
+//! a fork's attribution for the repository, whose code agent's session
+//! runs the file's hook beside flume's plugin's and commits with no
+//! trailer, and lands; and a standing role's session, woken in its stream,
+//! words typed into its input and not submitted, takes two messages for
+//! its address through flume's plugin's deliver part, its hooks module
+//! submitting them by `$.prompt.submit` while the session waits, nothing
+//! typed into its pane by flume, and its input holds the words as typed
+//! once it answered.
 //!
 //! Run by hand, outside the gate, required by no branch, in the devenv
 //! shell, so the pinned Claude Code and herdr lead `PATH`:
@@ -35,7 +34,8 @@
 //! The token is a test account's, made by `claude setup-token` signed in
 //! to that account; the host's own sign-in, configuration and accounts are
 //! never read: each agent runs under the walkthrough's host's pool, whose
-//! accounts each give a scratch `CLAUDE_CONFIG_DIR` and that token (144).
+//! accounts each give a scratch `CLAUDE_CONFIG_DIR` and that token
+//! (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
 //! With no token the
 //! walkthroughs fail at once, naming it. `FLUME_LIVE_MODEL` names a model
 //! for the agents where the account's default is not wanted.
@@ -68,10 +68,11 @@ pub const MODEL: &str = "FLUME_LIVE_MODEL";
 /// The repository's Claude Code settings: edits and shell commands taken
 /// without a question, since no person answers one here, by the default
 /// mode and by allowing every tool a fix or a change uses, so an agent in
-/// `ask` asks nothing either; flume's own plugin still refuses a push or a
-/// submit (108). A session begins in `default`, the pinned release's word
-/// for `manual`, only where its start passed `--permission-mode manual`
-/// over this default (162).
+/// `ask` asks nothing either. flume's own plugin still refuses a push or a
+/// submit (an-agent-never-submits-merges-or-pushes-and-flume-refuses-each-try).
+/// A session begins in `default`, the pinned release's word for `manual`,
+/// only when its start passed `--permission-mode manual` over this default
+/// (claude-codes-profile-maps-flumes-modes-to-its-permission-modes).
 const SETTINGS: &str = r#"{
   "permissions": {
     "defaultMode": "acceptEdits",
@@ -107,14 +108,15 @@ impl Live {
     }
 
     /// A walkthrough as `new` makes it, the host's `[kinds.fix.agents]`
-    /// holding `lines` beside the operator's model, if any (32).
+    /// holding `lines` beside the operator's model, if any
+    /// (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
     pub fn with_fix_agents(label: &str, lines: &str) -> Live {
         Live::made(label, lines, 1, |_| String::new())
     }
 
     /// A walkthrough as `new` makes it, the host's configuration holding
     /// the tables `more` gives beside, from the walk, whose repository's
-    /// location and scratch it may name (32, 143).
+    /// location and scratch it may name.
     pub fn with_host(label: &str, more: impl FnOnce(&Walk) -> String) -> Live {
         Live::made(label, "", 1, more)
     }
@@ -122,7 +124,7 @@ impl Live {
     /// A walkthrough as `new` makes it on a fill-first pool of two
     /// accounts, each signed in by the operator's test token with a scratch
     /// configuration home of its own, the second's `projects` a link to the
-    /// first's, as a host shares one between its accounts (179).
+    /// first's, as a host shares one between its accounts.
     pub fn sharing_projects(label: &str) -> Live {
         Live::made(label, "", 2, |_| String::new())
     }
@@ -209,11 +211,12 @@ impl Live {
         // flume's own newest kinds give their agents `full`, which Claude
         // Code passes as `bypassPermissions`, and a scratch configuration
         // home has never accepted the warning Claude Code shows before an
-        // account's first such session, which flume never answers (34), so
-        // a bare fix would stall at it. The host gives `edits` in its own
+        // account's first such session, which flume never answers
+        // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place),
+        // so a bare fix would stall at it. The host gives `edits` in its own
         // layer, as a host that wants less does, and its agents start with
         // `acceptEdits`, the reach the repository's settings already give
-        // (32, 162; record 0064).
+        // (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
         text.push_str("\n[agents]\nmode = \"edits\"\n");
         text.push_str(&more(&walk));
         walk.configure(&text);
@@ -382,7 +385,9 @@ impl Live {
         loop {
             self.walk.settle(place);
             let status = self.walk.status(place);
-            // Checked before anything prints the status (32, 56).
+            // Checked before anything prints the status: status keeps the
+            // account's token masked
+            // (status-names-each-accounts-configuration-home).
             assert!(
                 !status.to_string().contains(&self.token),
                 "{place}'s status holds the value of the test account's token"
@@ -417,7 +422,7 @@ impl Live {
 
     /// The start of the place's live agent, as flume holds it: its
     /// identity and secret among it, which the agent's environment carries
-    /// to its hooks (30).
+    /// to its hooks.
     pub fn live_start(&self, place: &str) -> StartHeld {
         let document = self
             .store()
@@ -559,7 +564,7 @@ fn pinned_claude() {
 
 /// The top of the UTC hour two hours on from `at`, well clear of any
 /// walk's length, and the session limit naming it in the words the pinned
-/// Claude Code writes, a time of day in en-US's 12-hour form (151, C.4).
+/// Claude Code writes, a time of day in en-US's 12-hour form.
 pub fn session_limit_after(at: u64) -> (u64, String) {
     let reset = at - at % 3600 + 2 * 3600;
     let hour = reset % 86_400 / 3600;
@@ -576,14 +581,14 @@ pub fn session_limit_after(at: u64) -> (u64, String) {
 }
 
 /// The prompt of the talk of `desk@1`: the inbox read once, then a wait
-/// for what comes later (43, 214).
+/// for what comes later.
 pub const DESK_PROMPT: &str = "You are w's ops desk. Read what is pending for you with `flume inbox`, say in one line what it holds, and then wait: what comes for you later reaches you here, and you answer each in one line.\n";
 
 /// The source acme of the walk's host, its kind `desk@1`, whose one stage
 /// `talk` is a conversation that hibernates and lands nothing, and its
 /// roles file declaring `w/ops` the standing role of the walk's
 /// repository in the stream `w`, which the host's configuration declares
-/// and `desk@1` is locked for by the caller (132, 143, 191, 193, 212).
+/// and `desk@1` is locked for by the caller.
 pub fn desk_source(walk: &Walk) {
     let config = walk.config_dir();
     let kinds = config.join("kinds/acme");

@@ -1,8 +1,10 @@
-//! The change profile over OpenSpec (C.3; design 8): the change seam's
-//! scenarios against it on scratch repositories, planning complete read
-//! through the pinned `openspec status` for every schema, a change that
+//! The change profile over OpenSpec: the change seam's scenarios against
+//! it on scratch repositories, planning complete read through the pinned
+//! `openspec status` for every schema
+//! (a-changes-planning-is-complete-as-openspec-reads-it), a change that
 //! skips specs among them, and the other facts read from the files, all
-//! held to `openspec` at five revisions of one change (59).
+//! held to `openspec` at five revisions of one change
+//! (a-fact-of-a-change-agrees-with-the-changes-own-reader).
 
 use crate::common::*;
 use flume::git::Git;
@@ -18,7 +20,7 @@ use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 /// Held by every test here that reads a change through the profile,
 /// shared among them and alone by the one that looks for a checkout left:
 /// every read makes a checkout of its own in the temporary directory, so
-/// one read beside another would be counted as left (59).
+/// one read beside another would be counted as left.
 static READS: RwLock<()> = RwLock::new(());
 
 /// A read's share of `READS`, taken beside the other reads.

@@ -1,21 +1,21 @@
-//! `flume open` through the built binary under the pinned herdr (186 to
-//! 190, S90, S91), on a walkthrough's host whose home is a short link, so
-//! the sessions' sockets beneath its configuration home fit, whose
-//! `claude` is a stand-in that tells herdr it is ready and waits, and
-//! whose login shell is the walk's own, so a place's readiness and
-//! teardown run the sluice the tree pins (core.22). The
-//! window programs are stand-ins first on the binary's `PATH`: `open` and
-//! `ghostty` for the ghostty profile and `osascript` for Terminal.app's,
-//! each recording its words and environment and opening nothing. A
-//! stream's view is opened before its places run and again once a fix's
-//! agent runs in its session, another stream's under Terminal.app on
-//! macOS and refused elsewhere, and the line printed where no terminal app
-//! is named, nothing run (S90); a stream under the printed command
-//! beside one under herdr, status giving each agent's terminal and each
-//! stream's multiplexer (S91); and a stream naming a session for a kind,
-//! a research place's agent opening there and a fix's in the stream's
-//! own, each session opened by its name and each place tidied in its
-//! session (S106, S107).
+//! `flume open` through the built binary under the pinned herdr
+//! (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons),
+//! on a walkthrough's host whose home is a short link, so the sessions'
+//! sockets beneath its configuration home fit, whose `claude` is a stand-in
+//! that tells herdr it is ready and waits, and whose login shell is the
+//! walk's own, so a place's readiness and teardown run the sluice the tree
+//! pins (tools-at-their-pinned-versions). The window programs are stand-ins
+//! first on the binary's `PATH`: `open` and `ghostty` for the ghostty
+//! profile and `osascript` for Terminal.app's, each recording its words and
+//! environment and opening nothing. A stream's view is opened before its
+//! places run and again once a fix's agent runs in its session, another
+//! stream's under Terminal.app on macOS and refused elsewhere, and the line
+//! printed where no terminal app is named, nothing run; a stream under the
+//! printed command beside one under herdr, status giving each agent's
+//! terminal and each stream's multiplexer; and a stream naming a session
+//! for a kind, a research place's agent opening there and a fix's in the
+//! stream's own, each session opened by its name and each place tidied in
+//! its session.
 
 use super::walk::*;
 use crate::common::window::{shell_words, Run, StandIn};
@@ -141,10 +141,11 @@ fn place_status(host: &Host, place: &str) -> Value {
 
 #[test]
 fn s90_a_streams_view_through_the_binary() {
-    // 186 to 189, S90: `w`'s view opened before its places run and again
-    // once a fix's agent runs in its session, each a ghostty window under
-    // its title running the pinned herdr's attach; `o`'s under
-    // Terminal.app on macOS and refused elsewhere.
+    // `w`'s view opened before its places run and again once a fix's agent
+    // runs in its session, each a ghostty window under its title running
+    // the pinned herdr's attach; `o`'s under Terminal.app on macOS and
+    // refused elsewhere
+    // (a-person-opens-a-streams-session-by-its-name-and-the-window-is-the-persons).
     let host = Host::new("s90");
     host.walk.configure_whole(
         "[host]\nmultiplexer = \"herdr\"\nterminal_app = \"ghostty\"\n\
@@ -230,8 +231,8 @@ fn s90_a_streams_view_through_the_binary() {
 
 #[test]
 fn s90_the_printed_window_through_the_binary() {
-    // 188, S90: no terminal app named, the line printed on a line of its
-    // own, its variable by name, and nothing run.
+    // No terminal app named: the line printed on a line of its own, its
+    // variable by name, and nothing run.
     let host = Host::new("s90-printed");
     host.walk
         .configure_whole("[host]\nmultiplexer = \"herdr\"\n[streams.w]\nagents = 1\n");
@@ -253,9 +254,10 @@ fn s90_the_printed_window_through_the_binary() {
 
 #[test]
 fn s91_a_stream_under_the_printed_command_beside_one_under_herdr() {
-    // 190, S91: `w`'s fix's agent in herdr's session `w`, `t`'s fix's
-    // command printed, and status giving each agent's terminal and each
-    // stream's multiplexer with where it came from.
+    // `w`'s fix's agent in herdr's session `w`, `t`'s fix's command
+    // printed, and status giving each agent's terminal and each stream's
+    // multiplexer with where it came from
+    // (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
     let host = Host::new("s91");
     host.walk.configure_whole(
         "[host]\nmultiplexer = \"herdr\"\n[streams.w]\nagents = 1\n\
@@ -353,13 +355,15 @@ agents = [{}]
 
 #[test]
 fn s107_a_design_session_through_the_binary() {
-    // 107, 137, 138, 186, 190, 199, S106, S107: `w` names `w-design` for
-    // research; a research place's agent opens in herdr's session
-    // `w-design` and a fix's in `w`, each on its own server in its place's
-    // tab; `flume open w-design` attaches `w-design` under that title and
+    // `w` names `w-design` for research; a research place's agent opens
+    // in herdr's session `w-design` and a fix's in `w`, each on its own
+    // server in its place's tab
+    // (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place);
+    // `flume open w-design` attaches `w-design` under that title and
     // `flume open w` attaches `w` under the stream's; status gives each
     // agent's session with where it came from; and each place is tidied
-    // in its session, no server keeping a tab or a workspace of flume's.
+    // in its session, no server keeping a tab or a workspace of flume's
+    // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     let host = Host::for_session("s107", "w-design");
     host.walk.configure_whole(
         "[host]\nmultiplexer = \"herdr\"\nterminal_app = \"ghostty\"\n\

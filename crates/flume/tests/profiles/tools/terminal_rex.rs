@@ -1,9 +1,11 @@
-//! The terminal profile over Rex (C.5) against the pinned Rex, on servers
-//! each test starts under a state folder of its own, short enough that
-//! every socket under it fits the 104 bytes a socket's path holds, and
-//! stops at its end, Rex's runtime root under that folder too, so no Rex
-//! server or runtime root of the host's, the Rex app's among them, is
-//! touched and no `REX_*` of the caller's reaches one (core.29, core.51).
+//! The terminal profile over Rex against the pinned Rex, on servers each
+//! test starts under a state folder of its own, short enough that every
+//! socket under it fits the 104 bytes a socket's path holds, and stops at
+//! its end, Rex's runtime root under that folder too, so no Rex server or
+//! runtime root of the host's, the Rex app's among them, is touched and no
+//! `REX_*` of the caller's reaches one
+//! (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is,
+//! a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
 
 use flume::host::config::HostConfig;
 use flume::host::process::listed;
@@ -33,8 +35,9 @@ static FOLDERS: AtomicU32 = AtomicU32::new(0);
 
 /// The pinned Rex, by its own path: the first `rex` on the test's `PATH`,
 /// which the devenv shell leads with the release devenv.lock pins. A run
-/// with none fails naming it, and never passes without it (core.22,
-/// core.51).
+/// with none fails naming it, and never passes without it
+/// (tools-at-their-pinned-versions,
+/// a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
 fn rex_program() -> PathBuf {
     let path = std::env::var("PATH").unwrap_or_default();
     path.split(':')
@@ -56,7 +59,8 @@ const LONGEST_SESSION: usize = 16;
 /// socket's path on this host: in the temporary folder, which a sandboxed
 /// run may write and the merge queue keeps short, where it fits there,
 /// else in `/tmp` where the run may write there; the test fails naming
-/// what lacked room where neither holds it (core.51).
+/// what lacked room where neither holds it
+/// (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
 fn state_folder(named: &str) -> PathBuf {
     // SAFETY: an address of all zeros is a valid `sockaddr_un`.
     let address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
@@ -276,9 +280,9 @@ fn rex(socket: &Path, args: &[&str]) -> Value {
 
 #[test]
 fn the_pinned_rex_runs_at_api_revision_twelve_or_later() {
-    // core.22, C.5: the release the tree pins starts a server of the
-    // test's own on a socket under its state folder, restoring nothing,
-    // and answers its status at API revision 12 or later.
+    // The release the tree pins starts a server of the test's own on a
+    // socket under its state folder, restoring nothing, and answers its
+    // status at API revision 12 or later (tools-at-their-pinned-versions).
     let state = RexState::new();
     let socket = state.socket("flume");
     assert!(
@@ -809,9 +813,10 @@ fn opened(fixture: &Fixture, profile: &Rex, who: &Identity, command: &AgentComma
 
 #[test]
 fn a_rex_call_that_never_answers_is_refused_within_its_bound() {
-    // 98, C.5; core.29: an agent's server stopped so it answers nothing:
-    // the send is refused naming the bound and the state reads unknown,
-    // each within its bound, and nothing waits on Rex.
+    // An agent's server stopped so it answers nothing: the send is refused
+    // naming the bound and the state reads unknown, each within its bound,
+    // and nothing waits on Rex
+    // (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -839,9 +844,10 @@ fn a_rex_call_that_never_answers_is_refused_within_its_bound() {
 
 #[test]
 fn a_call_from_inside_another_servers_block_reaches_its_own_server_alone() {
-    // C.5; core.29: read from a process whose REX_SERVER, REX_SESSION and
-    // REX_BLOCK name a block of another server, the profile's calls reach
-    // the agent's server alone, and the other's block takes nothing.
+    // Read from a process whose REX_SERVER, REX_SESSION and REX_BLOCK name
+    // a block of another server, the profile's calls reach the agent's
+    // server alone, and the other's block takes nothing
+    // (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -878,9 +884,9 @@ fn a_call_from_inside_another_servers_block_reaches_its_own_server_alone() {
 
 #[test]
 fn a_sessions_server_is_started_where_none_answers() {
-    // 107, C.5: an agent opened in the session `work`, no server running
-    // at its socket: a server runs at <state>/terminal/rex/work.sock,
-    // started restoring nothing, and the agent's block is in it.
+    // An agent opened in the session `work`, no server running at its
+    // socket: a server runs at <state>/terminal/rex/work.sock, started
+    // restoring nothing, and the agent's block is in it.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let socket = fixture.state.socket("work");
@@ -920,10 +926,10 @@ fn a_sessions_server_is_started_where_none_answers() {
 
 #[test]
 fn a_server_started_again_restores_nothing() {
-    // 77, C.5: a session's server holding an agent stopped, then another
-    // agent opened in that session: the server is started again with none
-    // of the sessions it saved, the first agent reads stopped, and the
-    // second opens in a new Rex session of its base.
+    // A session's server holding an agent stopped, then another agent
+    // opened in that session: the server is started again with none of
+    // the sessions it saved, the first agent reads stopped, and the second
+    // opens in a new Rex session of its base.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let work = OpenIn::Session {
@@ -984,9 +990,10 @@ fn a_server_started_again_restores_nothing() {
 
 #[test]
 fn two_opens_of_one_identity_leave_one_block() {
-    // 98, C.5: an identity's agent live, another open under it refused
-    // naming it, and two opens at once leave one block of its Rex name;
-    // the record holds no variable's value.
+    // An identity's agent live, another open under it refused naming it,
+    // and two opens at once leave one block of its Rex name; the record
+    // holds no variable's value
+    // (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1057,11 +1064,10 @@ fn two_opens_of_one_identity_leave_one_block() {
 
 #[test]
 fn places_on_two_bases_open_in_two_rex_sessions() {
-    // 94, 107, C.5: places on main and bolt/the-surfaces of one
-    // repository, each opened in flume's own session: its server holds
-    // the Rex sessions `<repository> main` and `<repository>
-    // bolt/the-surfaces`, each with its place's window and its agent's
-    // block.
+    // Places on main and bolt/the-surfaces of one repository, each opened
+    // in flume's own session: its server holds the Rex sessions
+    // `<repository> main` and `<repository> bolt/the-surfaces`, each with
+    // its place's window and its agent's block.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let main = fixture.place_on("fix--one", "main");
@@ -1104,8 +1110,8 @@ fn places_on_two_bases_open_in_two_rex_sessions() {
 
 #[test]
 fn a_second_agent_of_a_place_splits_its_window() {
-    // 94, 107, C.5: a second agent of a place, opened while its first
-    // runs, a split of the place's window, no second window made.
+    // A second agent of a place, opened while its first runs, a split of
+    // the place's window, no second window made.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let place = fixture.place("fix--one");
@@ -1142,10 +1148,10 @@ fn a_second_agent_of_a_place_splits_its_window() {
 
 #[test]
 fn an_agent_opens_beside_a_named_block() {
-    // 107, C.5: a stage's settings naming the block rex:<block>@<socket>:
-    // the agent opens in a split beside it, in its Rex session, and no
-    // window is recorded; a block named in herdr's form refuses the open
-    // naming it.
+    // A stage's settings naming the block rex:<block>@<socket>: the agent
+    // opens in a split beside it, in its Rex session, and no window is
+    // recorded; a block named in herdr's form refuses the open naming it
+    // (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let (named, session) = fixture.own_block("w", "mine", &["/bin/sleep", "600"]);
@@ -1185,10 +1191,10 @@ fn an_agent_opens_beside_a_named_block() {
 
 #[test]
 fn no_variable_of_the_agent_stands_in_any_processs_arguments() {
-    // 29, 32, C.5; core.30: an agent given A_SECRET sees it and Rex's
-    // REX_BLOCK; no process of the host holds its value among its
-    // arguments, the block's and the server's among them, and the start's
-    // script is gone.
+    // An agent given A_SECRET sees it and Rex's REX_BLOCK; no process of
+    // the host holds its value among its arguments, the block's and the
+    // server's among them, and the start's script is gone
+    // (an-agent-gets-only-its-prompts-settings-identity-and-place-in-its-login-environment).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1222,9 +1228,10 @@ fn no_variable_of_the_agent_stands_in_any_processs_arguments() {
 
 #[test]
 fn a_program_that_never_reports_is_never_begun_with_the_screen() {
-    // 35, S45, C.5: a program that writes no Program Status report within
-    // the start's bound: the start never begun with the block's screen,
-    // the block closed and nothing of the start left.
+    // A program that writes no Program Status report within the start's
+    // bound: the start never begun with the block's screen, the block
+    // closed and nothing of the start left
+    // (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
     let fixture = Fixture::new();
     let profile = fixture.profile().with_start_timeout(Duration::from_secs(4));
     let who = identity(1);
@@ -1258,8 +1265,8 @@ fn a_program_that_never_reports_is_never_begun_with_the_screen() {
 
 #[test]
 fn a_program_that_exits_as_it_starts_is_never_begun_at_once() {
-    // 35, C.5: a program that exits before it reports: never begun with
-    // the screen at once, not at the bound.
+    // A program that exits before it reports: never begun with the screen
+    // at once, not at the bound.
     let fixture = Fixture::new();
     let profile = fixture
         .profile()
@@ -1284,9 +1291,9 @@ fn a_program_that_exits_as_it_starts_is_never_begun_at_once() {
 
 #[test]
 fn a_program_that_runs_another_in_its_place_is_refused_naming_it() {
-    // 32, C.5: the program the settings name execs another that reports
-    // Program Status: the block closed and the open refused naming what
-    // ran.
+    // The program the settings name execs another that reports Program
+    // Status: the block closed and the open refused naming what ran
+    // (a-start-opens-only-where-the-terminal-runs-the-program-the-settings-name).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1322,9 +1329,9 @@ fn a_program_that_runs_another_in_its_place_is_refused_naming_it() {
 
 #[test]
 fn s39_the_folder_trust_question_is_answered_and_the_agent_comes_up_under_rex() {
-    // 34, S39, C.5: the question on the screen before the program reports
-    // is answered yes from the screen, never "No, exit", and the agent
-    // comes up.
+    // The question on the screen before the program reports is answered
+    // yes from the screen, never "No, exit", and the agent comes up
+    // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let block = opened(
@@ -1342,8 +1349,9 @@ fn s39_the_folder_trust_question_is_answered_and_the_agent_comes_up_under_rex() 
 
 #[test]
 fn s39_a_folder_trust_question_drawn_after_the_open_is_answered_at_a_settle_under_rex() {
-    // 34, 35, S39: the question drawn only once open has returned, its
-    // agent not yet started: answer_trust answers it yes from the screen.
+    // The question drawn only once open has returned, its agent not yet
+    // started: answer_trust answers it yes from the screen
+    // (flume-answers-for-an-agent-only-whether-it-may-work-in-the-place).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1377,9 +1385,9 @@ fn s39_a_folder_trust_question_drawn_after_the_open_is_answered_at_a_settle_unde
 
 #[test]
 fn s43_a_prompt_left_typed_is_cleared_before_each_sending_under_rex() {
-    // 95, S43; core.11: text left typed in a waiting agent's block, then
-    // a prompt sent: the agent takes the prompt alone, what was typed
-    // cleared first.
+    // Text left typed in a waiting agent's block, then a prompt sent: the
+    // agent takes the prompt alone, what was typed cleared first
+    // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1409,8 +1417,8 @@ fn s43_a_prompt_left_typed_is_cleared_before_each_sending_under_rex() {
 
 #[test]
 fn a_working_agent_is_sent_a_tell_with_no_ctrl_c() {
-    // 95, C.5: a tell sent to an agent that reads working: no ctrl+c
-    // pressed, and the agent takes the tell as its next input.
+    // A tell sent to an agent that reads working: no ctrl+c pressed, and
+    // the agent takes the tell as its next input.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1443,9 +1451,9 @@ fn a_working_agent_is_sent_a_tell_with_no_ctrl_c() {
 
 #[test]
 fn a_text_past_sixty_thousand_bytes_arrives_whole() {
-    // 95, C.5: a prompt of 150,000 bytes, non-ASCII and line feeds among
-    // them, taken whole and in order as one prompt, though typed before
-    // the agent reads its terminal.
+    // A prompt of 150,000 bytes, non-ASCII and line feeds among them,
+    // taken whole and in order as one prompt, though typed before the
+    // agent reads its terminal.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1493,8 +1501,8 @@ fn typed(block: &Block, line: &str) {
 
 #[test]
 fn rexs_readings_as_the_profile_reads_them() {
-    // 96, C.5: an agent reporting idle, working, blocked, done and error,
-    // then exiting, read waiting, working, asking, waiting, waiting, then
+    // An agent reporting idle, working, blocked, done and error, then
+    // exiting, read waiting, working, asking, waiting, waiting, then
     // stopped.
     let fixture = Fixture::new();
     let profile = fixture.profile();
@@ -1521,8 +1529,8 @@ fn rexs_readings_as_the_profile_reads_them() {
 
 #[test]
 fn the_screen_is_the_blocks_last_rows() {
-    // 136, C.5: a block that printed more lines than it has rows: the
-    // screen is its last lines, as many as its rows.
+    // A block that printed more lines than it has rows: the screen is its
+    // last lines, as many as its rows.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1544,11 +1552,11 @@ fn the_screen_is_the_blocks_last_rows() {
 
 #[test]
 fn relay_gives_the_blocks_screen_and_not_its_scrollback() {
-    // The terminal-profiles scenario "A block's screen and not its
-    // scrollback against the pinned Rex" (136, 222, C.5's Rex relay row):
-    // a block of 24 rows that printed 60 numbered lines, each in colour: a
+    // A block's screen and not its scrollback, against the pinned Rex: a
+    // block of 24 rows that printed 60 numbered lines, each in colour: a
     // relay read holds line 60, no more lines than the block's rows and not
-    // line 1, and each line it holds keeps its colour.
+    // line 1, and each line it holds keeps its colour
+    // (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1640,20 +1648,21 @@ const KEY_BLOCKS: usize = 4;
 
 #[test]
 fn relay_types_each_of_flumes_key_names_into_a_block() {
-    // The terminal-profiles scenario "Every key name against the pinned
-    // Rex" (222, C.5's Rex relay row at blueprints bf9e16f; core.29): each
-    // of flume's named keys, f1 to f12, every printable character of ASCII
-    // and é, bare and under each of ctrl+, alt+ and shift+ and their
-    // pairs and all three, typed alone by the relay into blocks of the
-    // pinned Rex running `cat`, each block its share of them: each key
-    // the relay hands `send-key` types something, a bare character types
-    // itself, `alt+` types ESC before what the key without it types, and
-    // `shift+` and a small letter its capital; each key the relay refuses is named and types nothing. The
+    // Every key name against the pinned Rex: each of flume's named keys,
+    // f1 to f12, every printable character of ASCII and é, bare and under
+    // each of ctrl+, alt+ and shift+ and their pairs and all three, typed
+    // alone by the relay into blocks of the pinned Rex running `cat`, each
+    // block its share of them: each key the relay hands `send-key` types
+    // something, a bare character types itself, `alt+` types ESC before
+    // what the key without it types, and `shift+` and a small letter its
+    // capital; each key the relay refuses is named and types nothing. The
     // pinned Rex's own `send-key` still refuses the nineteen and é, types
     // each capital as its small letter, and types each other key the relay
     // refuses as nothing or as that key with a lead dropped. And `cat` reads
     // `a?b` of `a`, `?` and `b`, `ab` of `a`, `ctrl+?` and `b`, and `Ab`
-    // of `A`, `ctrl+shift+a` and `b`, each refused key named.
+    // of `A`, `ctrl+shift+a` and `b`, each refused key named
+    // (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing,
+    // rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let handed = |full: &str| {
@@ -1879,8 +1888,8 @@ fn relay_types_each_of_flumes_key_names_into_a_block() {
 
 #[test]
 fn a_close_rex_cannot_make_is_refused() {
-    // 97, 98, C.5: an agent's server stopped so its block cannot be
-    // closed, and the agent closed: the close refused, and not reported.
+    // An agent's server stopped so its block cannot be closed, and the
+    // agent closed: the close refused, and not reported.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1898,8 +1907,9 @@ fn a_close_rex_cannot_make_is_refused() {
 
 #[test]
 fn s47_the_last_place_on_a_base_closes_its_window_and_rex_session() {
-    // 137, 138, S47; core.18: the last place on a base tidied: its window
-    // and its base's Rex session closed, and the server still runs.
+    // The last place on a base tidied: its window and its base's Rex
+    // session closed, and the server still runs
+    // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1928,10 +1938,10 @@ fn s47_the_last_place_on_a_base_closes_its_window_and_rex_session() {
 
 #[test]
 fn s48_a_persons_block_keeps_the_rex_session_named() {
-    // 137, 138, S48; core.18: a person's block opened in a base's Rex
-    // session, and the base's last place tidied: the place's window
-    // closed, the Rex session kept, and kept naming it with the person's
-    // block.
+    // A person's block opened in a base's Rex session, and the base's last
+    // place tidied: the place's window closed, the Rex session kept, and
+    // kept naming it with the person's block
+    // (when-a-place-goes-what-the-terminal-made-for-it-goes-and-nothing-a-person-put-there).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -1973,11 +1983,12 @@ fn s48_a_persons_block_keeps_the_rex_session_named() {
 
 #[test]
 fn a_recipient_block_is_sent_to_and_read_by_its_name() {
-    // 43, 54, 95, 214, C.5: a block the test opened, no agent of
-    // flume's, sent to and read by rex:<block>@<socket>: waiting, it takes
-    // a notice, its held input cleared; working, it is refused with
-    // nothing typed, and takes the notice once it waits again; asking, it
-    // is refused with nothing typed; gone, it is not found.
+    // A block the test opened, no agent of flume's, sent to and read by
+    // rex:<block>@<socket>: waiting, it takes a notice, its held input
+    // cleared; working, it is refused with nothing typed, and takes the
+    // notice once it waits again; asking, it is refused with nothing typed;
+    // gone, it is not found
+    // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let block = fixture.stand_in_block("w", "recipient", &[("STAND_IN_WORK", "3")]);
@@ -2039,10 +2050,10 @@ fn a_recipient_block_is_sent_to_and_read_by_its_name() {
 
 #[test]
 fn a_recipient_block_at_work_is_typed_nothing() {
-    // The terminal-profiles spec's "A recipient's block at work" (54, 214,
-    // C.5): a block the test opened that reports working is refused,
-    // naming that the session works, and nothing is typed into it, no
-    // ctrl+c among it.
+    // A recipient's block at work: a block the test opened that reports
+    // working is refused, naming that the session works, and nothing is
+    // typed into it, no ctrl+c among it
+    // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let block = fixture.stand_in_block("w", "recipient", &[("STAND_IN_WORK", "30")]);
@@ -2067,9 +2078,10 @@ fn a_recipient_block_at_work_is_typed_nothing() {
 
 #[test]
 fn a_role_runs_address_reaches_its_block() {
-    // 132, C.5: a role run opened under the address east/ops: a notice to
-    // east/ops reaches its block, and no second open carries east/ops
-    // while it lives.
+    // A role run opened under the address east/ops: a notice to east/ops
+    // reaches its block, and no second open carries east/ops while it
+    // lives
+    // (a-role-is-a-recipient-at-its-address-woken-held-or-carried-as-its-source-declares).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -2103,10 +2115,10 @@ fn a_role_runs_address_reaches_its_block() {
 
 #[test]
 fn a_standing_agent_is_given_by_its_label() {
-    // 132, 193, C.5: a block labelled ops runs a program that reports idle
-    // in the server of the session east: the agents of east give ops
-    // waiting at rex:<block>@<socket>, which send_to reaches; a part whose
-    // server does not run gives none and starts nothing.
+    // A block labelled ops runs a program that reports idle in the server
+    // of the session east: the agents of east give ops waiting at
+    // rex:<block>@<socket>, which send_to reaches; a part whose server
+    // does not run gives none and starts nothing.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let block = fixture.stand_in_block("east", "ops", &[]);
@@ -2152,12 +2164,11 @@ fn rex_session_child() {
 
 #[test]
 fn a_command_in_a_labelled_block_is_named_as_its_agent_is_given() {
-    // The terminal-profiles spec's "A command in a labelled Rex block" (7,
-    // 132, C.5; core.29): a stand-in block labelled ops in east, and a
-    // profile built with the REX_BLOCK and REX_SERVER that block's program
-    // ran under names the session the profile's agents_in of east gives
-    // ops at, so a command in a standing agent's block names that agent's
-    // session.
+    // A command in a labelled Rex block: a stand-in block labelled ops in
+    // east, and a profile built with the REX_BLOCK and REX_SERVER that
+    // block's program ran under names the session the profile's agents_in
+    // of east gives ops at, so a command in a standing agent's block names
+    // that agent's session.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let block = fixture.stand_in_block("east", "ops", &[]);
@@ -2196,10 +2207,10 @@ fn a_command_in_a_labelled_block_is_named_as_its_agent_is_given() {
 
 #[test]
 fn runs_reads_three_parts_at_once_and_starts_none() {
-    // 200, 201, C.5: work's server runs, desk's does not, and the
-    // terminal's own is stopped so it answers nothing: runs gives work
-    // running, desk not running and flume not read within about a second,
-    // and no server is started at desk's socket.
+    // Work's server runs, desk's does not, and the terminal's own is
+    // stopped so it answers nothing: runs gives work running, desk not
+    // running and flume not read within about a second, and no server is
+    // started at desk's socket.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     fixture.server("work");
@@ -2289,11 +2300,10 @@ const ONE_RUNNING: &str = "1 running · 0 asking · 0 waiting on caller · 0 sta
 
 #[test]
 fn show_labels_the_places_window_and_its_bases_rex_session() {
-    // 139, C.5; core.18: the place's window labelled `fix--one · <line>`
-    // and its base's Rex session `<repository> main · <count>`, read back
-    // by session.view and session.list; its block keeps its Rex name, no
-    // record is written, and a label past 128 characters is set as its
-    // first 128.
+    // The place's window labelled `fix--one · <line>` and its base's Rex
+    // session `<repository> main · <count>`, read back by session.view and
+    // session.list; its block keeps its Rex name, no record is written, and
+    // a label past 128 characters is set as its first 128.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -2335,10 +2345,11 @@ fn show_labels_the_places_window_and_its_bases_rex_session() {
 
 #[test]
 fn show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_answer() {
-    // 139; core.29: the place's agent closed, so Rex closes its window
-    // with its last block: show passes over the window and labels the
-    // base's Rex session; the server stopped so it answers nothing: show
-    // fails within its bound, naming the window and the Rex session.
+    // The place's agent closed, so Rex closes its window with its last
+    // block: show passes over the window and labels the base's Rex
+    // session; the server stopped so it answers nothing: show fails within
+    // its bound, naming the window and the Rex session
+    // (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -2384,10 +2395,10 @@ fn show_passes_over_a_window_rex_closed_and_fails_naming_a_server_that_does_not_
 
 #[test]
 fn attach_for_the_app_names_the_socket_to_add_where_no_app_is_a_client() {
-    // 187, C.5; core.29: no server at w's socket and no app a client of
-    // it: attach for the app starts w's server and refuses, naming its
-    // socket and the Rex app's Remote Hosts; client.list there gives each
-    // of the command line's clients by client_id and info.kind, none app.
+    // No server at w's socket and no app a client of it: attach for the
+    // app starts w's server and refuses, naming its socket and the Rex
+    // app's Remote Hosts; client.list there gives each of the command
+    // line's clients by client_id and info.kind, none app.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let socket = fixture.state.socket("w");
@@ -2528,7 +2539,8 @@ impl Agent for StandIn {
 
 /// An engine over `world`'s fakes with the Rex profile for its terminal,
 /// the host's multiplexer and the resolver's `rex`, the store in the
-/// fixture's state and the host's own clock (190).
+/// fixture's state and the host's own clock
+/// (each-stream-runs-its-agents-in-its-own-terminal-and-an-agent-stays-where-it-opened).
 fn engine(fixture: &Fixture, world: &World) -> Engine {
     let state = fixture.path("flume");
     let rex: Arc<dyn Terminal> = Arc::new(fixture.profile());
@@ -2562,10 +2574,10 @@ fn stage_state(fixture: &Fixture, world: &World, place: &PlaceId, name: &str) ->
 
 #[test]
 fn a_done_agent_with_nothing_delivered_waits_and_no_settle_ends_it() {
-    // 39, I1; core.9: the terminal-profiles scenario "A quiet block with
-    // nothing delivered": a stage's agent under Rex reports done with no
-    // deliverable and no stop-short; its state reads waiting, and no
-    // settle ends the stage or its agent.
+    // A quiet block with nothing delivered: a stage's agent under Rex
+    // reports done with no deliverable and no stop-short; its state reads
+    // waiting, and no settle ends the stage or its agent
+    // (a-stage-ends-only-when-its-deliverable-exists-or-its-agent-stops-short).
     let fixture = Fixture::new();
     let world = World::new();
     let repository = fixture.path("repository").to_string_lossy().into_owned();
@@ -2658,7 +2670,7 @@ fn a_done_agent_with_nothing_delivered_waits_and_no_settle_ends_it() {
 /// from ending by stopping its server's process, no view offered and no
 /// start held, a block moved beside a person's in another window as the
 /// pinned Rex's `move` moves one, a person's block and a recipient's block
-/// opened by the test, and runs' parts started or not (98, C.5).
+/// opened by the test, and runs' parts started or not.
 struct Harness {
     fixture: Fixture,
     seam: Rex,
@@ -2764,7 +2776,7 @@ impl TerminalHarness for Harness {
         self.fixture.got(&block.id)
     }
 
-    /// Rex holds no start at a question it can read (35, C.5).
+    /// Rex holds no start at a question it can read.
     fn held(&self) -> Option<AgentCommand> {
         None
     }
@@ -2838,8 +2850,7 @@ impl TerminalHarness for Harness {
         );
     }
 
-    /// The profile labels the place's window and its base's Rex session
-    /// (139, C.5).
+    /// The profile labels the place's window and its base's Rex session.
     fn shows_clues(&self) -> bool {
         true
     }
@@ -2849,7 +2860,7 @@ impl TerminalHarness for Harness {
     }
 
     /// A stand-in block given a first input, at which it works for a
-    /// minute, as a session that began a turn does (54, 214).
+    /// minute, as a session that began a turn does.
     fn working_recipient(&self) -> Option<String> {
         let block = self
             .fixture
@@ -2878,7 +2889,7 @@ impl TerminalHarness for Harness {
 
     /// The pinned Rex has no terminal client, and no app runs on a gate's
     /// host, so attach for the app refuses there, naming the socket to add
-    /// under the Rex app's Remote Hosts (187, C.5).
+    /// under the Rex app's Remote Hosts.
     fn views(&self) -> Vec<View> {
         vec![]
     }
@@ -2892,7 +2903,7 @@ impl TerminalHarness for Harness {
     }
 
     /// The session `w`, whose server does not run, and the terminal's own,
-    /// whose server the harness starts (201).
+    /// whose server the harness starts.
     fn runs_parts(&self) -> Vec<(Option<String>, SessionRuns)> {
         self.fixture.server("flume");
         vec![
@@ -2914,8 +2925,8 @@ impl TerminalHarness for Harness {
         true
     }
 
-    /// Rex relays a block's screen and a person's keys, as C.5's Rex relay
-    /// row at blueprints e28b901 says (221, 222).
+    /// Rex relays a block's screen and a person's keys
+    /// (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing).
     fn relays(&self) -> bool {
         true
     }
@@ -2937,10 +2948,10 @@ fn the_rex_profile_passes_the_terminal_scenarios() {
 
 #[test]
 fn the_stand_in_reports_its_state_to_rex() {
-    // C.5; design 16: the stand-in for Claude Code opened under the
-    // profile reports to Rex by OSC 7501 as Claude Code does: read waiting
-    // once up, working from a prompt's first moment while its turn holds,
-    // then waiting once the turn is done.
+    // The stand-in for Claude Code opened under the profile reports to Rex
+    // by OSC 7501 as Claude Code does: read waiting once up, working from a
+    // prompt's first moment while its turn holds, then waiting once the
+    // turn is done.
     let fixture = Fixture::new();
     let profile = fixture.profile();
     let who = identity(1);
@@ -2978,11 +2989,11 @@ fn the_stand_in_reports_its_state_to_rex() {
     assert!(log.contains("took the prompt: \"the prompt\""), "{log}");
 }
 
-/// terminal-profiles' "A command in a block": a run's script that prints
-/// a line, waits, and exits 3 runs in a block of the place under the
-/// run's environment, read working while it waits and stopped once it
-/// ended, and Rex was asked for no agent: no kind was linked, and the
-/// block reports no Program Status (223).
+/// A command in a block: a run's script that prints a line, waits, and
+/// exits 3 runs in a block of the place under the run's environment, read
+/// working while it waits and stopped once it ended, and Rex was asked for
+/// no agent: no kind was linked, and the block reports no Program Status
+/// (a-command-stage-runs-one-declared-command-in-place-of-an-agent).
 #[test]
 fn a_command_runs_in_a_rex_block() {
     let fixture = Fixture::new();

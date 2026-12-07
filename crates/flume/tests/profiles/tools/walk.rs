@@ -1,42 +1,43 @@
-//! A walkthrough's host (design 18): flume's built binary under the
-//! printed command, on a scratch repository bound to `git-worktree`,
-//! `openspec` and `sluice`, its base landing on a local bare remote, and
-//! the stand-in for Claude Code first on `PATH` as `claude`, its agents
-//! signed in by a pool of one account whose `CLAUDE_CONFIG_DIR` is a
-//! scratch folder and whose `CLAUDE_CODE_OAUTH_TOKEN` is a word of the
-//! walk's own, which the stand-in keeps from its hooks as the release
-//! does and sends nowhere (144, 161); or, for the check-live layer, no stand-in and the
-//! host's terminal and account as its configuration names them. Where a
-//! walkthrough asks, the stand-in for sluice is first on `PATH` too, the
-//! pinned sluice answering its first submit decided, or each submit a
-//! pull request that waits for the walkthrough to take it in. With the
-//! stand-in, and on a tools walk whose test writes its own agent program,
-//! the host user's login shell is the walk's own, which gives the walk's
-//! `PATH`, so a place's steps, sluice's equip and release, run the sluice
-//! the tree pins and never the host's (core.22), through one of the
+//! A walkthrough's host: flume's built binary under the printed command, on a
+//! scratch repository bound to `git-worktree`, `openspec` and `sluice`, its
+//! base landing on a local bare remote, and the stand-in for Claude Code
+//! first on `PATH` as `claude`. Its agents are signed in by a pool of one
+//! account, whose `CLAUDE_CONFIG_DIR` is a scratch folder and whose
+//! `CLAUDE_CODE_OAUTH_TOKEN` is a word of the walk's own. The stand-in keeps
+//! that word from its hooks, as the release does, and sends it nowhere
+//! (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one). For the
+//! check-live layer, there is no stand-in, and the host's terminal and
+//! account are as its configuration names them. When a walkthrough asks, the
+//! stand-in for sluice is first on `PATH` too, the pinned sluice answering
+//! its first submit decided, or each submit a pull request that waits for the
+//! walkthrough to take it in. With the stand-in, and on a tools walk whose
+//! test writes its own agent program, the host user's login shell is the
+//! walk's own, which gives the walk's `PATH`. So a place's steps, sluice's
+//! equip and release, run the sluice the tree pins and never the host's
+//! (tools-at-their-pinned-versions). They run it through a `sluice` of the
 //! walk's that gives it the walk's state folder and user scratch, which a
-//! place's steps' login environment does not carry (29); and every sluice
-//! keeps its state in the walk's home and its scratch and its host
-//! process's socket in the test's scratch, which the gate's sandbox lets
-//! it write (core.51). Every process
-//! the walkthrough starts, flume, sluice, git and the stand-in, runs in the
-//! scratch home with no multiplexer's session, no flume, sluice or Claude
-//! Code session of the caller's, no credential and no forge (core.6,
-//! core.22, core.29): the remote is a directory, and sluice's checkouts
-//! keep their scratch in the walkthrough's own folder. A walkthrough may
-//! run under the pinned herdr instead (design 10): its agents in panes of
-//! flume's own herdr session, started headless on the walkthrough's
-//! scratch home, which it keeps behind a short link so the sockets of its
-//! sessions fit, each start of the stand-in acting its own script, and
-//! its sessions' servers stopped when it ends; and a test may start a
-//! herdr server of its own, on a scratch socket and home, to run the
-//! stand-in in one of its panes. Every herdr call a test makes is bounded
-//! (core.29). A walkthrough may run a stream under the pinned Rex instead:
-//! its agents in blocks of the Rex server flume's Rex profile starts for
-//! the stream's session under flume's state, which it keeps behind a short
-//! link so the servers' sockets fit, each start of the stand-in acting its
-//! own script, and every Rex server under that state stopped when it ends,
-//! every Rex call it makes bounded.
+//! place's steps' login environment does not carry. Every sluice keeps its
+//! state in the walk's home and its scratch, and its host process's socket in
+//! the test's scratch, which the gate's sandbox lets it write
+//! (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
+//! Every process the walkthrough starts, flume, sluice, git and the stand-in,
+//! runs in the scratch home with no multiplexer's session, no flume, sluice
+//! or Claude Code session of the caller's, no credential and no forge: the
+//! remote is a directory, and sluice's checkouts keep their scratch in the
+//! walkthrough's own folder. A walkthrough may run under the pinned herdr
+//! instead: its agents in panes of flume's own herdr session, started
+//! headless on the walkthrough's scratch home, which it keeps behind a short
+//! link so the sockets of its sessions fit, each start of the stand-in acting
+//! its own script, and its sessions' servers stopped when it ends; and a test
+//! may start a herdr server of its own, on a scratch socket and home, to run
+//! the stand-in in one of its panes. Every herdr call a test makes is bounded
+//! (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
+//! A walkthrough may run a stream under the pinned Rex instead: its agents in
+//! blocks of the Rex server flume's Rex profile starts for the stream's
+//! session under flume's state, which it keeps behind a short link so the
+//! servers' sockets fit, each start of the stand-in acting its own script,
+//! and every Rex server under that state stopped when it ends, every Rex call
+//! it makes bounded.
 
 use crate::common::resident;
 use crate::common::*;
@@ -69,7 +70,8 @@ const HOLD: &str = "hold";
 const POLICY: &str =
     "[tests]\nrunner = \"command\"\ncommand = \"sh check.sh\"\n\n[branches.main]\nremote = \"origin\"\n";
 
-/// The repository's binding (105, C.1 to C.3, C.6).
+/// The repository's binding: a profile for the place, the change and the
+/// merge queue (each-seam-is-bound-by-naming-one-profile-and-none-is-guessed).
 const BINDING: &str =
     "[profiles]\nplace = \"git-worktree\"\nchange = \"openspec\"\nmerge_queue = \"sluice\"\n";
 
@@ -93,8 +95,7 @@ fn a_callers(name: &str) -> bool {
 /// The variable naming the folder that stands for the host user's own,
 /// under which the pinned sluice keeps a checkout's scratch rather than
 /// under `/tmp/sluice-<uid>`, which the gate's sandbox refuses a process
-/// a check starts; sluice's own tests name theirs by it (sluice record
-/// 0063).
+/// a check starts. sluice's own tests name theirs by it.
 pub const USER_SCRATCH: &str = "SLUICE_USER_SCRATCH";
 
 /// The socket the pinned sluice's host process binds in the folder that
@@ -109,8 +110,9 @@ static USER_LINKS: std::sync::Mutex<Vec<(PathBuf, PathBuf)>> = std::sync::Mutex:
 /// for `repository`, and for the socket of its state folder's host
 /// process: the scratch's `sluice`, through a short link to the scratch
 /// where the socket would not fit beneath it, as a run whose temporary
-/// folder is long needs, `cargo test` by hand on macOS among them; the
-/// test fails naming what lacked room where no link holds it (core.51).
+/// folder is long needs, `cargo test` by hand on macOS among them. When no
+/// link holds it, the test fails and names what lacked room
+/// (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
 pub fn user_scratch(repository: &Repository) -> PathBuf {
     // SAFETY: an address of all zeros is a valid `sockaddr_un`.
     let address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
@@ -221,7 +223,8 @@ impl Walk {
     /// its test writing its own agent program into the walk's `bin`, and
     /// the host user's login shell the walk's own: a place's steps run the
     /// sluice the tree pins, as a walk with the stand-in's do, and never
-    /// the one the host's own login shell finds (core.22).
+    /// the one the host's own login shell finds
+    /// (tools-at-their-pinned-versions).
     // The tools layer's, which the check-live layer does not use.
     #[allow(dead_code)]
     pub fn with_its_own_agent(label: &str) -> Walk {
@@ -399,7 +402,8 @@ impl Walk {
 
     /// The host's configuration, `[host]` and beside it, with the
     /// stand-in's pool of one account, which the `default` stream takes
-    /// its accounts from (144, C.7).
+    /// its accounts from
+    /// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
     pub fn configure(&self, text: &str) {
         let mut text = text.to_string();
         if let Some(account) = &self.account {
@@ -412,7 +416,7 @@ impl Walk {
     }
 
     /// The host's configuration folder, `$XDG_CONFIG_HOME/flume`, which
-    /// holds `config.toml` and `sources/` (191, C.7).
+    /// holds `config.toml` and `sources/`.
     pub fn config_dir(&self) -> PathBuf {
         self.home.join("config/flume")
     }
@@ -420,7 +424,8 @@ impl Walk {
     /// The stand-in's account `name` as a pool's `accounts` lists it: its
     /// program `claude`, its `CLAUDE_CONFIG_DIR` the folder `home` and its
     /// `CLAUDE_CODE_OAUTH_TOKEN` the walk's word, and, on a host under
-    /// herdr, `STAND_IN_SCRIPTS` the walk's folder of scripts (144).
+    /// herdr, `STAND_IN_SCRIPTS` the walk's folder of scripts
+    /// (accounts-exist-only-in-the-hosts-pools-and-no-kind-names-one).
     pub fn stand_in_account(&self, name: &str, home: &Path) -> String {
         let scripts = self
             .scripts
@@ -483,10 +488,10 @@ impl Walk {
     }
 
     /// flume's binary with the walkthrough's environment in its
-    /// repository, for `words`: a launch's environment names
-    /// `$FLUME_RECIPIENT` as `caller`, since a launch from no session that
-    /// names no recipient and finds no role behind its stream is refused
-    /// (7, 193).
+    /// repository, for `words`. A launch's environment names
+    /// `$FLUME_RECIPIENT` as `caller`, because flume refuses a launch from
+    /// no session that names no recipient and finds no role behind its
+    /// stream.
     fn flume_command(&self, words: &[&str]) -> Command {
         self.flume_host();
         let mut command = self.command(env!("CARGO_BIN_EXE_flume"), &self.repository.dir);
@@ -524,8 +529,7 @@ impl Walk {
 
     /// flume's answer to `words` as [`Walk::flume_ran`] gives it, run with
     /// `env` beside the walkthrough's and no `$FLUME_RECIPIENT`: a launch
-    /// from the session `env` names, or from none where it names none (7,
-    /// 193).
+    /// from the session `env` names, or from none when it names none.
     pub fn flume_ran_from(&self, words: &[&str], env: &[(&str, &str)]) -> (Value, bool) {
         self.flume_host();
         let mut command = self.command(env!("CARGO_BIN_EXE_flume"), &self.repository.dir);
@@ -775,8 +779,7 @@ impl Walk {
     }
 
     /// Where sluice holds submission `id`'s delivery: its `delivery` as
-    /// `sluice status <id> --json` gives it (sluice 51; sluice record
-    /// 0102).
+    /// `sluice status <id> --json` gives it.
     pub fn delivery(&self, id: &Value) -> Value {
         let id = id.to_string();
         let output = self
@@ -795,19 +798,19 @@ impl Walk {
     }
 }
 
-/// The stand-in for sluice written into `bin` as `sluice`: the pinned
-/// sluice, as the test's own `PATH` finds it, with its first submit's
-/// `--no-wait` dropped, so it answers as the pinned sluice answers a
-/// no-wait submit on a base that takes pull requests where it finds the
-/// submission decided as it takes it in: with the entry's record and
-/// its `delivery`, owed to the worktree, exiting as the outcome does; flume
-/// confirms it by its key once it has acted on it, so no later inbox gives
-/// it (112, 133; sluice 51; sluice record 0102). While that submit waits on the rounds
-/// that decide it, its inbox gives no outcome, as the pinned sluice's
-/// place inbox gives none of a submission it decided as it took it in,
-/// whose record names the pull request: a settle beside the submit, the
-/// Stop hook's or a caller's, collects nothing until the answer comes.
-/// Every other command, and every later submit, is the pinned sluice's
+/// The stand-in for sluice written into `bin` as `sluice`: the pinned sluice,
+/// as the test's own `PATH` finds it, with its first submit's `--no-wait`
+/// dropped, so it answers as the pinned sluice answers a no-wait submit on a
+/// base that takes pull requests where it finds the submission decided as it
+/// takes it in: with the entry's record and its `delivery`, owed to the
+/// worktree, exiting as the outcome does. flume confirms it by its key once
+/// it has acted on it, so no later inbox gives it
+/// (flume-confirms-an-outcome-only-once-it-acted-on-it). While that submit
+/// waits on the rounds that decide it, its inbox gives no outcome, as the
+/// pinned sluice's place inbox gives none of a submission it decided as it
+/// took it in, whose record names the pull request: a settle beside the
+/// submit, the Stop hook's or a caller's, collects nothing until the answer
+/// comes. Every other command, and every later submit, is the pinned sluice's
 /// own, each given `scratch` as [`pinned_sluice`] gives it.
 pub fn stand_in_sluice(bin: &Path, scratch: &Path) {
     sluice_script(
@@ -838,12 +841,13 @@ exec "$pinned" "$@"
 }
 
 /// The pinned sluice written into `bin` as `sluice`, run with `scratch`
-/// for its `SLUICE_USER_SCRATCH`: a place's equip and release run in the
-/// login environment alone (11, 29, 79), which names no variable of
-/// sluice's, and the pinned sluice's release of a worktree it holds
-/// nothing for makes `/tmp/sluice-<uid>/<key>`, which the gate's sandbox
-/// refuses, so the walk's `sluice` gives it the test's own folder in the
-/// gate's scratch, standing for the host user's own (core.51).
+/// for its `SLUICE_USER_SCRATCH`. A place's equip and release run in the
+/// login environment alone, which names no variable of sluice's. The
+/// pinned sluice's release of a worktree it holds nothing for makes
+/// `/tmp/sluice-<uid>/<key>`, which the gate's sandbox refuses. So the
+/// walk's `sluice` gives it the test's own folder in the gate's scratch,
+/// standing for the host user's own
+/// (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
 fn pinned_sluice(bin: &Path, scratch: &Path) {
     sluice_script(bin, scratch, "exec \"$pinned\" \"$@\"\n");
 }
@@ -873,8 +877,8 @@ pub fn sluice_script(bin: &Path, scratch: &Path, body: &str) {
 /// `PATH`, the folder of the walk's [`login_sluice`] and then `path`, so
 /// the login environment a place's steps run in names the walk's tools,
 /// the pinned sluice among them, rather than whatever the host user's own
-/// login shell names (11, 79; core.22), and every sluice a step runs
-/// reaches the walk's state folder and `user_scratch` (core.51). Its
+/// login shell names (tools-at-their-pinned-versions); and every sluice a
+/// step runs reaches the walk's state folder and `user_scratch`. Its
 /// path.
 fn login_shell(dir: &Path, path: &str, user_scratch: &Path) -> PathBuf {
     let bin = dir.join("bin");
@@ -900,19 +904,19 @@ fn login_path(dir: &Path, path: &str) -> String {
     format!("{}:{path}", dir.join("bin").display())
 }
 
-/// The `sluice` first on the walk's login shell's `PATH`, written into
-/// `bin`: a place's steps, sluice's equip and its release, run under the
-/// login environment alone, which gives the walk's home and none of its
-/// `XDG_STATE_HOME` or `SLUICE_USER_SCRATCH` (11, 79), so it gives them
-/// where they are unset, the state folder the walk's home's `state` as
-/// [`Walk::command`] gives it and the user scratch `user_scratch`, and
-/// runs the `sluice` `path` finds first, a stand-in of the walk's or the
-/// pinned one. The pinned sluice reaches or starts the host process of
-/// the state folder it is given, its socket in the user scratch, so the
-/// teardown's release reaches the walk's own rather than starting one
-/// under the home's `.local/state` with its socket in the host user's
-/// `/tmp/sluice-<uid>`, which the gate's sandbox refuses (sluice 135;
-/// sluice record 0063; core.51).
+/// The `sluice` first on the walk's login shell's `PATH`, written into `bin`:
+/// a place's steps, sluice's equip and its release, run under the login
+/// environment alone, which gives the walk's home and none of its
+/// `XDG_STATE_HOME` or `SLUICE_USER_SCRATCH`, so it gives them where they are
+/// unset, the state folder the walk's home's `state` as [`Walk::command`]
+/// gives it and the user scratch `user_scratch`, and runs the `sluice` `path`
+/// finds first, a stand-in of the walk's or the pinned one. The pinned sluice
+/// reaches or starts the host process of the state folder it is given, its
+/// socket in the user scratch, so the teardown's release reaches the walk's
+/// own rather than starting one under the home's `.local/state` with its
+/// socket in the host user's `/tmp/sluice-<uid>`, which the gate's sandbox
+/// refuses
+/// (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
 fn login_sluice(bin: &Path, path: &str, user_scratch: &Path) {
     let program = bin.join("sluice");
     std::fs::write(
@@ -943,18 +947,17 @@ fn login_shell_exporting(shell: &Path, path: &str, exports: &[(&str, String)]) {
 /// requests answers with.
 pub const PULL_REQUEST: &str = "7";
 
-/// The stand-in for sluice written into `bin` as `sluice`, for a base
-/// that takes pull requests where the walkthrough has no forge: its
-/// submit answers as the pinned sluice answers a no-wait submit whose
-/// pull request intake has not taken in, `{pull_request, branch,
-/// state}` with no entry, and makes none (C.6); `sluice take-in` has
-/// the pinned sluice take the request in from the place that submitted
-/// it, as an intake on the host that takes the base's requests in does;
-/// status gives each entry of that place's branch as sluice records one
-/// intake took in from a pull request, `pull/<n>` its `from.worktree`
-/// and the branch its `from.head`; and inbox gives nothing, sluice having
-/// delivered each outcome to the request (133). Every other command is
-/// the pinned sluice's own, each given `scratch` as [`pinned_sluice`]
+/// The stand-in for sluice written into `bin` as `sluice`, for a base that
+/// takes pull requests where the walkthrough has no forge: its submit answers
+/// as the pinned sluice answers a no-wait submit whose pull request intake
+/// has not taken in, `{pull_request, branch, state}` with no entry, and makes
+/// none; `sluice take-in` has the pinned sluice take the request in from the
+/// place that submitted it, as an intake on the host that takes the base's
+/// requests in does; status gives each entry of that place's branch as sluice
+/// records one intake took in from a pull request, `pull/<n>` its
+/// `from.worktree` and the branch its `from.head`; and inbox gives nothing,
+/// sluice having delivered each outcome to the request. Every other command
+/// is the pinned sluice's own, each given `scratch` as [`pinned_sluice`]
 /// gives it.
 pub fn stand_in_pull_requests(bin: &Path, scratch: &Path) {
     let jq = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
@@ -1154,7 +1157,8 @@ pub fn stage<'a>(status: &'a Value, name: &str) -> &'a Value {
 
 /// The bound on each herdr call a test makes of its own: herdr answers a
 /// local call in milliseconds, and one that does not answer within this
-/// fails the test naming it (core.29).
+/// fails the test naming it
+/// (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 pub const HERDR_BOUND: Duration = Duration::from_secs(10);
 
 /// What the pinned herdr's call `command` answers within [`HERDR_BOUND`]:
@@ -1228,8 +1232,9 @@ static LINKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0
 
 /// A link to `target` short enough that `socket` beneath it fits a
 /// socket's path on this host: in the temporary folder where it fits
-/// there, else in `/tmp` where the run may write there; the test fails
-/// naming what lacked room where neither may hold it (core.51).
+/// there, else in `/tmp` where the run may write there. When neither may
+/// hold it, the test fails and names what lacked room
+/// (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
 pub fn short_link(target: &Path, socket: &str) -> PathBuf {
     // SAFETY: an address of all zeros is a valid `sockaddr_un`.
     let address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
@@ -1265,7 +1270,7 @@ pub fn short_link(target: &Path, socket: &str) -> PathBuf {
 /// scratch home, its panes' shell `/bin/sh` and its `PATH` herdr's own
 /// folder and the system's, so no herdr session of the host's is touched
 /// and no `HERDR_*` of the caller's reaches it; stopped, its panes with
-/// it, when dropped (core.29).
+/// it, when dropped.
 pub struct HerdrServer {
     pub scratch: Scratch,
     socket: PathBuf,
@@ -1365,9 +1370,9 @@ impl HerdrServer {
     /// The agent of `kind` started in `pane` by herdr's agent start under
     /// `name`, with no argument, as flume's herdr profile starts one: once
     /// the pane's shell shows its prompt, asked again while herdr answers
-    /// that the shell cannot yet take the line, and done once herdr finds
-    /// the program and reads it ready (95, 107). Each of the two waits is
-    /// held to `limit`, herdr's own waits within it by [`HERDR_BOUND`].
+    /// that the shell cannot yet take the line, and done once herdr finds the
+    /// program and reads it ready. Each of the two waits is held to `limit`,
+    /// herdr's own waits within it by [`HERDR_BOUND`].
     pub fn start_agent(&self, pane: &str, name: &str, kind: &str, limit: Duration) {
         let timeout = limit.saturating_sub(HERDR_BOUND).as_millis().to_string();
         self.try_herdr_for(
@@ -1415,7 +1420,7 @@ impl HerdrServer {
     }
 
     /// The text typed into the pane's agent as flume's herdr profile sends
-    /// it: ctrl+c, then `agent prompt` (95).
+    /// it: ctrl+c, then `agent prompt`.
     pub fn prompt(&self, pane: &str, text: &str) {
         self.herdr(&["agent", "send-keys", pane, "ctrl+c"]);
         self.herdr(&["agent", "prompt", pane, text]);
@@ -1437,19 +1442,20 @@ impl Drop for HerdrServer {
     }
 }
 
-/// A walkthrough's host under the pinned herdr (C.5; design 10): the
-/// walk, its home a short link so the sockets the pinned herdr binds for
-/// its sessions beneath its configuration home fit a socket's path, every
-/// herdr call it makes itself bounded and passing the session's socket
-/// (core.29), and each session's server running under its home stopped,
-/// its panes with it, and its link removed when it is dropped. Made by
+/// A walkthrough's host under the pinned herdr: the walk, its home a short
+/// link so the sockets the pinned herdr binds for its sessions beneath its
+/// configuration home fit a socket's path, every herdr call it makes itself
+/// bounded and passing the session's socket
+/// (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound),
+/// and each session's server running under its home stopped, its panes with
+/// it, and its link removed when it is dropped. Made by
 /// [`Walk::under_herdr`], it runs its agents in panes of flume's own herdr
 /// session, whose server flume's herdr profile starts headless on the
 /// walkthrough's scratch home, never the host's; the stand-in first on the
-/// panes' `PATH` as `claude`, through the login environment the walk's
-/// shell gives; and the walkthrough's account giving `STAND_IN_SCRIPTS`,
-/// the walk's folder of each start's script, beside its scratch
-/// `CLAUDE_CONFIG_DIR` and token.
+/// panes' `PATH` as `claude`, through the login environment the walk's shell
+/// gives; and the walkthrough's account giving `STAND_IN_SCRIPTS`, the walk's
+/// folder of each start's script, beside its scratch `CLAUDE_CONFIG_DIR` and
+/// token.
 pub struct UnderHerdr {
     pub walk: Walk,
     pub link: PathBuf,
@@ -1479,7 +1485,8 @@ impl Walk {
 
 impl UnderHerdr {
     /// `walk` under herdr, its home a short link whose sockets fit for the
-    /// session `longest`, the longest name it opens (core.51).
+    /// session `longest`, the longest name it opens
+    /// (a-check-finds-room-in-its-places-scratch-or-fails-naming-what-lacked-it).
     pub fn new(walk: Walk, longest: &str) -> UnderHerdr {
         // The longest socket the pinned herdr binds for a session,
         // beneath the configuration home.
@@ -1649,17 +1656,16 @@ impl Drop for UnderHerdr {
     }
 }
 
-/// A walkthrough's host whose stream `trial` runs its places under the
-/// pinned Rex (C.5; the change a-stream-runs-its-agents-in-rex): the walk,
-/// its home a short link so the sockets of the Rex servers flume's Rex
-/// profile starts for its sessions, under flume's state, fit a socket's
-/// path (core.51); the pinned `rex` on the walk's `PATH`, which the test's
-/// own leads with it; the stand-in for Claude Code first on the blocks'
-/// `PATH` as `claude`, reporting its state to Rex, through the login
-/// environment the walk's shell gives; and the walkthrough's account giving
-/// `STAND_IN_SCRIPTS` beside its scratch `CLAUDE_CONFIG_DIR` and token.
-/// Every Rex server under flume's state is stopped, and the link removed,
-/// when it is dropped.
+/// A walkthrough's host whose stream `trial` runs its places under the pinned
+/// Rex (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is): the
+/// walk, its home a short link so the sockets of the Rex servers flume's Rex
+/// profile starts for its sessions, under flume's state, fit a socket's path;
+/// the pinned `rex` on the walk's `PATH`, which the test's own leads with it;
+/// the stand-in for Claude Code first on the blocks' `PATH` as `claude`,
+/// reporting its state to Rex, through the login environment the walk's shell
+/// gives; and the walkthrough's account giving `STAND_IN_SCRIPTS` beside its
+/// scratch `CLAUDE_CONFIG_DIR` and token. Every Rex server under flume's
+/// state is stopped, and the link removed, when it is dropped.
 pub struct UnderRex {
     pub walk: Walk,
     pub link: PathBuf,
@@ -1684,10 +1690,10 @@ impl Walk {
         let link = short_link(walk.home(), "state/flume/terminal/rex/trial.sock");
         let walk = walk.with_home(link.clone());
         // A block's program runs under the login environment alone, none of
-        // the Rex server's (C.5), so the walk's login shell gives the
-        // walk's state, configuration and data, where flume's own commands
-        // run, and the tests' git environment, its identity among it, as a
-        // host user's login environment and configuration give theirs.
+        // the Rex server's, so the walk's login shell gives the walk's state,
+        // configuration and data, where flume's own commands run, and the
+        // tests' git environment, its identity among it, as a host user's
+        // login environment and configuration give theirs.
         let mut exports: Vec<(&str, String)> = ["state", "config", "data"]
             .iter()
             .map(|dir| {
@@ -1784,7 +1790,7 @@ impl Drop for UnderRex {
 /// What the pinned Rex's call `command` answers within ten seconds: its
 /// JSON, null where it printed nothing; its words where it refuses, or the
 /// bound named where it does not answer within it, the call then killed
-/// (core.29).
+/// (rex-is-flumes-second-terminal-bound-and-checked-as-herdr-is).
 pub fn rex_within(command: &mut Command) -> Result<Value, String> {
     let mut child = command
         .stdin(Stdio::null())
