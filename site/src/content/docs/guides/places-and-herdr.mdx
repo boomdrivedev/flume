@@ -270,6 +270,29 @@ flume's own variables, and passes it nothing else. `flume status` names
 each part of what flume reads of an agent that the common profile does
 not build, `degraded` in its JSON form, with how flume reads it.
 
+### Programs herdr reads through its integration
+
+herdr reads the state of OMP, `omp`, and MastraCode, `mastracode`, only
+through an integration of its own, installed under the program's home.
+Before a launch makes anything, and again at each start under the
+environment the agent's account gives, flume runs `herdr integration
+status` within its bound and reads the program's line. While herdr
+reports it not installed, the launch is refused, or the stage at a later
+start, naming the command that installs it:
+
+```text
+the stage `code`'s program `omp` cannot start in its terminal: herdr reports the integration for `omp` not installed, which it reads `omp` through: run `herdr integration install omp`
+```
+
+Run `herdr integration install omp`, or `herdr integration install
+mastracode`, under the account's home, as `HOME=/home/you/omp-work herdr
+integration install omp`, then launch again or retry the stage. herdr
+installs an integration only where the program's own folder already
+stands, such as `~/.omp/agent/extensions`, so run the program once under
+that home first. A status that does not answer in time, or names no line
+for the program, refuses in what herdr gave. Every other program starts
+with no call to herdr.
+
 ### An agent kept open
 
 An agent that stops short needing an answer stays in its pane, kept
