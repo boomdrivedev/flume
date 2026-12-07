@@ -414,6 +414,18 @@ fn stage_ended(run_id: &str, end: i64, outcome: SqlValue, ended_at: &str) -> Sql
     )
 }
 
+/// flume's store as the cloud speaks it: the versions that the cloud speaks,
+/// the generated check of an event against its version, and the field of
+/// each event that names its maker, all as flume-events gives them.
+/// weir-resident's commit holds each event to it before LiveStore takes
+/// any, so an event that the cloud would refuse is refused on the host
+/// (a-refused-push-waits-on-its-copy-and-is-shown).
+pub const SPOKEN: weir_resident::check::Spoken = weir_resident::check::Spoken {
+    versions: flume_events::SPOKEN,
+    check: flume_events::check,
+    makers: flume_events::MAKERS,
+};
+
 /// The schema of flume's store, as LiveStore keeps it. The schema holds
 /// the generated events of each version, with version 2's `StageEnded`
 /// beside version 1's events. It also holds the tables and the

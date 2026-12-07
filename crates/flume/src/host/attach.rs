@@ -432,7 +432,8 @@ impl Accounts {
     /// What attaches the store of `drive` as the files stand now, as
     /// [`Accounts::attached`] gives it, read once with the backend that it
     /// gives the store: the cloud's object at the origin of the file that
-    /// names the drive, and none where no file names it. flume host's lead
+    /// names the drive, synced as the host that the file attaches, and none
+    /// where no file names it. flume host's lead
     /// holds each open store's backend against it at each run
     /// (a-store-syncs-with-its-object-while-host-toml-names-its-drive).
     pub fn attaching(&self, drive: &str) -> Result<Attaching, String> {
@@ -450,6 +451,7 @@ impl Accounts {
                     }),
                     backend: weir_resident::sync::Backend::Cloud {
                         origin: attachment.cloud_origin,
+                        host: attachment.host_id,
                     },
                 }
             }

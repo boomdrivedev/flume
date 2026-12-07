@@ -213,10 +213,11 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
         let file = flume::host::attach::account_file(&accounts, "acct-1").expect("a file");
         std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
         let origin = weir_attach::Origin::of_address("http://127.0.0.1:9").expect("an origin");
+        let host = "hst-21fe31dfa154a261626bf854046fd227";
         weir_attach::write_attachment(
             &file,
             &weir_attach::Attachment {
-                host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
+                host_id: host.into(),
                 account_id: "acct-1".into(),
                 cloud_origin: origin.clone(),
                 drives: vec![weir_attach::Drive {
@@ -242,7 +243,13 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
                 .await
                 .expect("the store opens"),
         );
-        assert_eq!(drive.backend(), &Backend::Cloud { origin });
+        assert_eq!(
+            drive.backend(),
+            &Backend::Cloud {
+                origin,
+                host: host.into(),
+            }
+        );
         assert_eq!(drive.id(), "flume_drv-a");
         let committing = drive.clone();
         let taken = kit
