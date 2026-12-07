@@ -2397,6 +2397,7 @@ fn tidy_lines(tidy: &Tidied) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flume_core::DegradedPart;
     use flume_core::EndStatus;
     use flume_core::{
         AccountStatus, AddressStatus, AgentSettings, AnswerStatus, ChartStageStatus, EffortStatus,
@@ -2411,7 +2412,7 @@ mod tests {
         Reading, ReadyStep, Reserved, SessionClosed, SessionRuns, StageEnd, StageState,
         StopShortWaited, Strategy, StreamFrom, StreamHeld, Unsettled, View, ViewHeld,
     };
-    use flume_seams::{Binding, Revision};
+    use flume_seams::{Binding, Part, Revision};
     use std::collections::BTreeMap;
 
     #[test]
@@ -2895,6 +2896,42 @@ mod tests {
                 "closed the tab pair--one of /r/places/pair--one in the terminal other",
                 "kept the workspace r main, held by the pane w1:p3 of /r/places/pair--one in the host's own terminal",
             ]
+        );
+    }
+
+    /// The place-status spec's "A profile that offers no hooks" and "A
+    /// profile that builds every part" in the person's form: a line for
+    /// each degraded part after the agent's notes, and none where none is.
+    #[test]
+    fn a_degraded_part_is_printed_on_its_own_line() {
+        let mut agent = in_mode(
+            "edits",
+            Layer::Launch,
+            ModeStatus {
+                passed: "edit-files".into(),
+                entry: None,
+                read_back: true,
+            },
+        );
+        agent.notes = vec!["the agent's plugin is another version".into()];
+        agent.degraded = vec![DegradedPart {
+            part: Part::SendBack,
+            read: Part::SendBack.read().into(),
+        }];
+        let lines = agent_lines(&agent, "work", "fix");
+        assert_eq!(
+            lines[lines.len() - 2..],
+            [
+                "    note: the agent's plugin is another version",
+                "    send-back degraded: not offered, so it may go quiet with its deliverable missing",
+            ]
+        );
+        agent.degraded = vec![];
+        assert!(
+            !agent_lines(&agent, "work", "fix")
+                .iter()
+                .any(|line| line.contains("degraded")),
+            "a line names a part degraded"
         );
     }
 
