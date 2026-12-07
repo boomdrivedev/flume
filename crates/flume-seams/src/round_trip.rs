@@ -2888,17 +2888,154 @@ impl Agent for Bare {
         String::new()
     }
 
-    fn send_back(&self) -> Offered {
-        Offered::NotOffered
-    }
-
     fn guard(&self, _folder: &str, _agent: &Identity) -> Guarded {
         Guarded::NotOffered
     }
+}
 
-    fn on_quiet(&self) -> Offered {
-        Offered::NotOffered
+/// The seam-contracts spec's scenarios "Each part written and read" and
+/// "A part's name and its lesser reading".
+#[test]
+fn each_part_reads_back_from_its_word() {
+    let words = [
+        "started",
+        "received",
+        "asking",
+        "own_work",
+        "ended",
+        "last_words",
+        "spent",
+        "windows",
+        "send_back",
+        "guard",
+        "on_quiet",
+        "deliver",
+        "mode",
+        "instructions",
+        "carry",
+        "own_settings",
+    ];
+    assert_eq!(Part::ALL.len(), words.len());
+    for (part, word) in Part::ALL.into_iter().zip(words) {
+        assert_eq!(serde_json::to_value(part).unwrap(), serde_json::json!(word));
+        assert_eq!(
+            serde_json::from_value::<Part>(serde_json::json!(word)).unwrap(),
+            part
+        );
+        round_trips(part);
     }
+    let words = serde_json::from_value::<Part>(serde_json::json!("colour"))
+        .expect_err("`colour` was read as a part")
+        .to_string();
+    assert!(words.contains("`colour`"), "{words}");
+
+    assert_eq!(Part::SendBack.name(), "send-back");
+    assert_eq!(Part::OwnWork.name(), "own work");
+    assert_eq!(Part::OwnSettings.name(), "own settings");
+    assert_eq!(
+        Part::Carry.read(),
+        "not offered, so a stage whose agent stopped at its account's usage limit starts afresh"
+    );
+    assert!(
+        Part::OwnWork.read().starts_with(
+            "read from the terminal, none once two settles a minute or more apart read the agent waiting"
+        ),
+        "{}",
+        Part::OwnWork.read()
+    );
+    assert!(
+        Part::Started.read().starts_with(
+            "read from flume's launcher, started once the terminal reads the program running in the process its word names"
+        ),
+        "{}",
+        Part::Started.read()
+    );
+    let names: Vec<&str> = Part::ALL.into_iter().map(Part::name).collect();
+    assert_eq!(
+        names,
+        [
+            "started",
+            "received",
+            "asking",
+            "own work",
+            "ended",
+            "last words",
+            "spent",
+            "windows",
+            "send-back",
+            "guard",
+            "on-quiet",
+            "deliver",
+            "mode",
+            "instructions",
+            "carry",
+            "own settings"
+        ]
+    );
+}
+
+/// The seam-contracts spec's scenario "A profile that builds no part".
+#[test]
+fn a_profile_that_keeps_the_seams_defaults_builds_no_part() {
+    assert_eq!(Bare.parts(), Parts::none());
+    assert_eq!(Bare.parts().degraded(), Part::ALL.to_vec());
+    let reads: Vec<&str> = Bare
+        .parts()
+        .degraded()
+        .into_iter()
+        .map(Part::read)
+        .collect();
+    assert_eq!(
+        reads,
+        [
+            "read from flume's launcher, started once the terminal reads the program running in the process its word names, waiting",
+            "read from the terminal, received once it sees the turn the sending began, the agent working or asking, within 60 seconds",
+            "read from the terminal, asking while it reads the agent waiting on a question",
+            "read from the terminal, none once two settles a minute or more apart read the agent waiting, and running until then",
+            "read from the terminal, ended once it reads the agent stopped",
+            "read from the terminal, what it shows of the agent",
+            "unknown, so the account it runs under is never recorded spent",
+            "unknown, so the account it runs under has no reading",
+            "not offered, so it may go quiet with its deliverable missing",
+            "not offered, so nothing refuses its submitting, merging or pushing its place's branch",
+            "not offered, so the host's watch, or a command where none keeps watch, settles its place",
+            "not offered, so words reach it by the terminal's send while it waits",
+            "recorded and not compared with the mode it began in",
+            "not passed, so instructions given for its program are refused",
+            "not offered, so a stage whose agent stopped at its account's usage limit starts afresh",
+            "none reserved and none taken, so own settings given for its program are refused",
+        ]
+    );
+    assert_eq!(Bare.send_back(), Offered::NotOffered);
+    assert_eq!(Bare.on_quiet(), Offered::NotOffered);
+    assert_eq!(Bare.deliver(), Offered::NotOffered);
+    assert_eq!(Bare.reports_windows(), Offered::NotOffered);
+    assert_eq!(Bare.mode_read_back(), Offered::NotOffered);
+    // No part's lesser reading names a terminal, the names spelled in
+    // pieces so this file names none of them.
+    for part in Part::ALL {
+        for name in [
+            ["her", "dr"].concat(),
+            ["R", "ex"].concat(),
+            ["tm", "ux"].concat(),
+        ] {
+            assert!(!part.read().contains(&name), "{}", part.read());
+        }
+    }
+
+    // A profile naming some parts builds those alone, each named once
+    // however often it is given, and offers what it builds.
+    let parts = Parts::of(&[Part::OnQuiet, Part::SendBack, Part::SendBack]);
+    assert!(parts.builds(Part::SendBack) && parts.builds(Part::OnQuiet));
+    assert_eq!(parts.offered(Part::SendBack), Offered::Offered);
+    assert_eq!(parts.offered(Part::Deliver), Offered::NotOffered);
+    assert_eq!(parts.degraded().len(), 14);
+    assert!(!parts.degraded().contains(&Part::SendBack));
+    assert_eq!(Parts::all().degraded(), vec![]);
+    assert_eq!(
+        Parts::all().without(Part::Carry).degraded(),
+        vec![Part::Carry]
+    );
 }
 
 #[test]
