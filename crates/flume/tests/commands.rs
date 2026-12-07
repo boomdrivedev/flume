@@ -164,14 +164,24 @@ impl Agent for StandInAgent {
     fn effort(&self, _word: &str) -> Result<(), String> {
         Ok(())
     }
-    fn send_back(&self) -> Offered {
-        Offered::NotOffered
+    /// Started, received, asking, own work, ended and last words, read
+    /// from its own marks, so the core reads none of them from its
+    /// terminal; the instructions it passes and the own settings it takes;
+    /// and none of the rest.
+    fn parts(&self) -> Parts {
+        Parts::of(&[
+            Part::Started,
+            Part::Received,
+            Part::Asking,
+            Part::OwnWork,
+            Part::Ended,
+            Part::LastWords,
+            Part::Instructions,
+            Part::OwnSettings,
+        ])
     }
     fn guard(&self, _folder: &str, _agent: &Identity) -> Guarded {
         Guarded::NotOffered
-    }
-    fn on_quiet(&self) -> Offered {
-        Offered::NotOffered
     }
 }
 

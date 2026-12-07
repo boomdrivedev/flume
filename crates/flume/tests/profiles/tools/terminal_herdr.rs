@@ -2609,16 +2609,22 @@ impl Agent for StandIn {
         "name it by flume needs --to".into()
     }
 
-    fn send_back(&self) -> Offered {
-        Offered::NotOffered
+    /// Started, received, asking, own work, ended and last words, read
+    /// from its own marks, as the commands' stand-in reads them, so the
+    /// core reads none of them from its terminal; and none of the rest.
+    fn parts(&self) -> Parts {
+        Parts::of(&[
+            Part::Started,
+            Part::Received,
+            Part::Asking,
+            Part::OwnWork,
+            Part::Ended,
+            Part::LastWords,
+        ])
     }
 
     fn guard(&self, _folder: &str, _agent: &Identity) -> Guarded {
         Guarded::NotOffered
-    }
-
-    fn on_quiet(&self) -> Offered {
-        Offered::NotOffered
     }
 }
 
