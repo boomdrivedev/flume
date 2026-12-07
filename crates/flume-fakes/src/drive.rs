@@ -1,7 +1,8 @@
 use crate::{lock, Log};
 use flume_events::schema::check;
 use flume_seams::{
-    unanswered_of, DriveStore, DriveStores, Event, MoveFacts, PlaceFacts, Places, LOCAL_DRIVE,
+    unanswered_of, DriveStore, DriveStores, Event, MoveFacts, PlaceFacts, Places, StoreSync,
+    LOCAL_DRIVE,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -14,8 +15,9 @@ const LOCAL: &str = "flume_local";
 /// event held to its version's JSON Schema by flume-events' check, and the
 /// batch held against the places it names by the guard of a repeated
 /// commit, before a commit is taken. A test scripts the next commit's
-/// refusal, makes the store unreadable, and reads back every commit, those
-/// refused among them (each-tool-keeps-its-own-store-for-each-drive).
+/// refusal, makes the store unreadable, sets the store's sync, and reads
+/// back every commit, those refused among them
+/// (each-tool-keeps-its-own-store-for-each-drive).
 pub struct FakeDriveStore {
     id: String,
     state: Mutex<DriveState>,
@@ -35,6 +37,9 @@ struct DriveState {
     refuse_holding: Option<(String, String)>,
     /// Why the store cannot be read, where a test made it so.
     unreadable: Option<String>,
+    /// The store's sync, where a test set one; a store with no backend
+    /// otherwise.
+    sync: Option<StoreSync>,
     /// Each commit asked, with whether it was taken.
     commits: Vec<(Vec<Event>, bool)>,
 }
@@ -76,6 +81,12 @@ impl FakeDriveStore {
     /// The store cannot be read, for `reason`, or can again where none.
     pub fn unreadable(&self, reason: Option<&str>) {
         lock(&self.state).unreadable = reason.map(str::to_string);
+    }
+
+    /// The store's sync is `sync` from now; it has no backend until a test
+    /// sets one.
+    pub fn set_sync(&self, sync: StoreSync) {
+        lock(&self.state).sync = Some(sync);
     }
 
     /// Commits `events` as a place's act would have, so a test's place
@@ -166,6 +177,15 @@ impl DriveStore for FakeDriveStore {
         let count = taken.len() as u64;
         state.events.extend(taken);
         Ok(count)
+    }
+
+    fn sync(&self) -> Result<StoreSync, String> {
+        self.log.push("sync");
+        let state = lock(&self.state);
+        if let Some(reason) = &state.unreadable {
+            return Err(reason.clone());
+        }
+        Ok(state.sync.clone().unwrap_or(StoreSync::NoBackend))
     }
 }
 
@@ -273,6 +293,10 @@ impl DriveStore for Unopened {
     }
 
     fn commit(&self, _: &[Event]) -> Result<u64, String> {
+        self.refused()
+    }
+
+    fn sync(&self) -> Result<StoreSync, String> {
         self.refused()
     }
 }

@@ -1,7 +1,8 @@
 //! The drive store's profile through LiveStore's Rust client
 //! (each-tool-keeps-its-own-store-for-each-drive): the drive store seam's
 //! scenarios against it, a store's folder with no backend, an attached
-//! drive's store synced at its `host.toml`'s origin, a store opened
+//! drive's store synced at its `host.toml`'s origin, that store's sync
+//! once it reaches no cloud, a store opened
 //! again, a second leader refused, the store ended by its token, its
 //! tables held to the fold of the same events, one place read by its id,
 //! a launch, an end of a run and an answer of a move committed again, and
@@ -200,6 +201,50 @@ impl weir_attach::KeyStore for NoKeys {
     }
 }
 
+/// The drive that the attached drive's tests attach.
+const ATTACHED: &str = "drv-a";
+
+/// flume's store of [`ATTACHED`] in the kit's state folder, opened on tasks
+/// of its own with a scratch `host.toml` that names the drive at an origin
+/// where nothing answers, and a key store that holds no key; with the
+/// file's origin.
+async fn attached_store(kit: &kit::Kit) -> (Arc<LiveStoreDrive>, Tasks, weir_attach::Origin) {
+    let accounts = kit.state().join("accounts");
+    let file = flume::host::attach::account_file(&accounts, "acct-1").expect("a file");
+    std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
+    let origin = weir_attach::Origin::of_address("http://127.0.0.1:9").expect("an origin");
+    weir_attach::write_attachment(
+        &file,
+        &weir_attach::Attachment {
+            host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
+            account_id: "acct-1".into(),
+            cloud_origin: origin.clone(),
+            drives: vec![weir_attach::Drive {
+                id: ATTACHED.into(),
+                name: None,
+            }],
+            tools: Default::default(),
+        },
+    )
+    .expect("host.toml");
+    let attached = flume::host::attach::Accounts {
+        folder: accounts,
+        keys: Arc::new(NoKeys),
+        labels: flume::host::attach::labels().expect("the calls' labels"),
+    }
+    .attached(ATTACHED)
+    .expect("the file reads")
+    .expect("the file names the drive");
+    assert_eq!(attached.host_toml, file);
+    let tasks = Tasks::new();
+    let drive = Arc::new(
+        drive_store(kit.state(), ATTACHED, Some(attached), &tasks)
+            .await
+            .expect("the store opens"),
+    );
+    (drive, tasks, origin)
+}
+
 /// An attached drive's store: the store of a drive that a scratch
 /// `host.toml` names at an origin where nothing answers, opened with that
 /// file and a key store that holds no key, syncs with the cloud at the
@@ -207,41 +252,8 @@ impl weir_attach::KeyStore for NoKeys {
 /// (a-drives-store-syncs-through-the-first-accounts-host-toml-that-names-it).
 #[test]
 fn an_attached_drives_store_syncs_at_its_files_origin() {
-    const DRIVE: &str = "drv-a";
     kit::run(Setup::default(), |kit| async move {
-        let accounts = kit.state().join("accounts");
-        let file = flume::host::attach::account_file(&accounts, "acct-1").expect("a file");
-        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
-        let origin = weir_attach::Origin::of_address("http://127.0.0.1:9").expect("an origin");
-        weir_attach::write_attachment(
-            &file,
-            &weir_attach::Attachment {
-                host_id: "hst-21fe31dfa154a261626bf854046fd227".into(),
-                account_id: "acct-1".into(),
-                cloud_origin: origin.clone(),
-                drives: vec![weir_attach::Drive {
-                    id: DRIVE.into(),
-                    name: None,
-                }],
-                tools: Default::default(),
-            },
-        )
-        .expect("host.toml");
-        let attached = flume::host::attach::Accounts {
-            folder: accounts,
-            keys: Arc::new(NoKeys),
-            labels: flume::host::attach::labels().expect("the calls' labels"),
-        }
-        .attached(DRIVE)
-        .expect("the file reads")
-        .expect("the file names the drive");
-        assert_eq!(attached.host_toml, file);
-        let tasks = Tasks::new();
-        let drive = Arc::new(
-            drive_store(kit.state(), DRIVE, Some(attached), &tasks)
-                .await
-                .expect("the store opens"),
-        );
+        let (drive, tasks, origin) = attached_store(&kit).await;
         assert_eq!(drive.backend(), &Backend::Cloud { origin });
         assert_eq!(drive.id(), "flume_drv-a");
         let committing = drive.clone();
@@ -263,6 +275,60 @@ fn an_attached_drives_store_syncs_at_its_files_origin() {
             memchr::memmem::find(&log, b"v1.PlaceLaunched").is_some(),
             "the event log holds no PlaceLaunched"
         );
+    });
+}
+
+/// An attached drive's store that reaches no cloud: once it commits one
+/// event, its sync is the cloud's, not connected, with the event waiting,
+/// a last error in its own words and no refusal of its token, since no
+/// cloud answered (a-stores-sync-health-is-read-from-livestore-and-a-watch-on-its-backend).
+/// The test reads the sync through the seam on the kit's blocking pool
+/// every 100 ms of the paused clock, which LiveStore's backoff advances,
+/// for at most a minute of it.
+#[test]
+fn an_attached_drives_store_gives_its_sync() {
+    const WAITS: std::time::Duration = std::time::Duration::from_secs(60);
+    kit::run(Setup::default(), |kit| async move {
+        let (drive, tasks, _) = attached_store(&kit).await;
+        let committing = drive.clone();
+        let taken = kit
+            .tasks()
+            .core(move || committing.commit(&[a_place(PLACE).launched_event()]))
+            .await;
+        assert_eq!(taken, Ok(1), "the commit returns with no network");
+        let read = || {
+            let reading = drive.clone();
+            kit.tasks().core(move || reading.sync())
+        };
+        let mut seen = read().await;
+        let errs = tokio::time::timeout(WAITS, async {
+            loop {
+                if let Ok(StoreSync::Cloud(CloudSync {
+                    last_error: Some(_),
+                    ..
+                })) = &seen
+                {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                seen = read().await;
+            }
+        })
+        .await;
+        assert!(
+            errs.is_ok(),
+            "the store's sync held no last error within {WAITS:?}: {seen:?}"
+        );
+        let Ok(StoreSync::Cloud(cloud)) = &seen else {
+            panic!("the sync is not the cloud's: {seen:?}");
+        };
+        assert!(!cloud.connected, "{seen:?}");
+        assert_eq!(cloud.waiting, 1, "{seen:?}");
+        let failure = cloud.last_error.as_ref().expect("a last error");
+        assert!(!failure.words.trim().is_empty(), "{seen:?}");
+        assert_eq!(cloud.token_refusal, None, "{seen:?}");
+        drop(drive);
+        tasks.stop().await;
     });
 }
 
