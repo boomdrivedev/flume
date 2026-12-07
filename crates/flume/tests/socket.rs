@@ -2299,6 +2299,70 @@ async fn the_repositories_of_a_drive_host_toml_does_not_name_are_kept_nowhere() 
     host.stop().await;
 }
 
+/// registered-repositories' "A folder that takes no file": a write of the
+/// registered repositories that fails is said in one line for the drive on
+/// the connection, naming the account, the drive and why, and stops
+/// nothing: the socket stays open and carries the next capacity
+/// (no-drive-delays-another-drives-work).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_write_of_the_registered_repositories_that_fails_stops_nothing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let cloud = StandIn::start().await;
+    let host = ScratchHost::new("registered-unwritten");
+    let path = host.attach_with(
+        "acct-1",
+        &cloud.origin(),
+        &[("drv-a", Some("atlas"))],
+        toml::Table::new(),
+    );
+    let folder = path.parent().expect("the account's folder").to_path_buf();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555))
+        .expect("a folder that takes no file");
+    let written = files_under(&host.root);
+    cloud.greet(vec![
+        registered_frame("drv-a", &["madswan/tools"]),
+        registered_frame("drv-a", &["madswan/tools"]),
+    ]);
+    let (mut capacities, follow) = read_once(running(1));
+    let (_, held) = host.hold("acct-1", follow);
+    until("the socket", Duration::from_secs(5), || {
+        cloud.texts().first().cloned()
+    })
+    .await;
+    host.read_all(&cloud).await;
+    let unkept: Vec<String> = host
+        .said_of("acct-1")
+        .into_iter()
+        .filter(|line| line.contains("are not kept"))
+        .collect();
+    assert_eq!(unkept.len(), 1, "{:?}", host.said());
+    assert!(
+        starts_with_its_time(&unkept[0])
+            && unkept[0].contains("drv-a")
+            && unkept[0].contains(&path.display().to_string()),
+        "{unkept:?}"
+    );
+    assert_eq!(files_under(&host.root), written, "a file written");
+
+    // The host's room changes, and the socket carries it.
+    capacities.read(running(2));
+    until("one more capacity", Duration::from_secs(5), || {
+        let capacities = names_of(&cloud.texts_of(0))
+            .into_iter()
+            .filter(|name| name == "v1.Capacity")
+            .count();
+        (capacities == 2).then_some(())
+    })
+    .await;
+    assert!(
+        cloud.connections() == 1 && !cloud.ended(0) && !held.is_finished(),
+        "the socket stays open"
+    );
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755))
+        .expect("the account's folder");
+    host.stop().await;
+}
+
 impl ScratchHost {
     /// A client gives the host `drives`, each with its repositories, as the
     /// `repositories` ask gives them.
