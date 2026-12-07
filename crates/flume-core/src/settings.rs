@@ -23,11 +23,15 @@
 //! program's setting, or the stage refused naming the mode, the program,
 //! the stage and the layer
 //! (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly);
-//! its effort, where a layer gives one, taken whole as the model is, is
-//! asked of its profile, or the stage refused naming the effort, the
-//! program, the stage and the layer, and nothing is asked where no layer
-//! gives one; and its own settings are taken by its profile, or the stage
-//! refused naming each key with its layer and its file.
+//! its model, where a layer gives one, its program's own name or a table
+//! of programs taken whole, the agent's entry its program's, is asked of
+//! its profile, or the stage refused naming the model as written, the
+//! program, the stage and the layer, a table naming no entry for its
+//! program refused so, and nothing is asked where no layer gives one; its
+//! effort likewise, taken whole as the model is
+//! (a-model-and-an-effort-are-the-programs-own-words-passed-as-written);
+//! and its own settings are taken by its profile, or the stage refused
+//! naming each key with its layer and its file.
 
 use crate::own::{fold, Table};
 use crate::{Engine, HIBERNATE_AFTER, KEEP_OPEN};
@@ -120,15 +124,29 @@ impl Resolved {
 }
 
 /// A stage's agent at its start: its settings as written with their
-/// layers, the agent profile that runs its program, and the value that
-/// profile passes for its mode, none where no layer gives one.
+/// layers, the agent profile that runs its program, the value that
+/// profile passes for its mode, and its entries of its model and its
+/// effort, which that profile took, each none where no layer gives one.
 pub(crate) struct Resolution {
     pub resolved: Resolved,
     pub agent: Arc<dyn Agent>,
     pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl Resolution {
+    /// The settings the agent's command is given: those resolved, with
+    /// the model and the effort each the agent's entry, given whole, so a
+    /// profile reads one name and one word and never a table.
+    pub(crate) fn command_settings(&self) -> Settings {
+        Settings {
+            model: self.model.clone().map(PerProgram::One),
+            effort: self.effort.clone().map(PerProgram::One),
+            ..self.resolved.settings.clone()
+        }
+    }
+
     /// The agent's program's own settings as the layers resolved them,
     /// which its profile takes; none where they give none.
     pub(crate) fn own_keys(&self) -> BTreeMap<String, Value> {
@@ -240,26 +258,69 @@ fn mode_for(
     })
 }
 
-/// Whether `agent` takes `stage`'s effort as `resolved` gives it, asked
-/// only where a layer gives one; or why the stage cannot run at it,
-/// naming the effort as written, the program, the stage and the layer,
-/// with the profile's words
+/// The agent's entry of `stage`'s `key`, its model or its effort, as
+/// `resolved` gives it, which `ask` took of its profile, none where no
+/// layer gives one, so nothing is asked; or why the stage cannot run on
+/// it, naming the setting as written, the program, the stage and the
+/// layer: a table of programs naming no entry for its program, which no
+/// later layer's stands in for, or an entry its profile refuses, with the
+/// profile's words
 /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
-fn effort_taken(resolved: &Resolved, agent: &dyn Agent, stage: &str) -> Result<(), String> {
-    let Some(effort) = &resolved.settings.effort else {
-        return Ok(());
+fn entry_taken(
+    resolved: &Resolved,
+    key: &str,
+    setting: Option<&PerProgram>,
+    stage: &str,
+    ask: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<Option<String>, String> {
+    let Some(setting) = setting else {
+        return Ok(None);
     };
-    let layer = resolved.layer_of("effort");
+    let written = setting.written();
+    let layer = resolved.layer_of(key);
     let program = program_name(resolved.settings.program.as_deref().unwrap_or_default());
-    let Some(word) = effort.entry(program) else {
-        return Ok(());
-    };
-    agent.effort(word).map_err(|words| {
+    let entry = setting.entry(program).ok_or_else(|| {
         format!(
-            "the stage `{stage}`'s effort `{}`, from the layer `{layer}`, cannot run on `{program}`: {words}",
-            effort.written()
+            "the stage `{stage}`'s {key} `{written}`, from the layer `{layer}`, names no entry for `{program}`"
+        )
+    })?;
+    ask(entry).map(|()| Some(entry.to_string())).map_err(|words| {
+        format!(
+            "the stage `{stage}`'s {key} `{written}`, from the layer `{layer}`, cannot run on `{program}`: {words}"
         )
     })
+}
+
+/// The agent's entry of `stage`'s model, which `agent` took; see
+/// [`entry_taken`].
+fn model_taken(
+    resolved: &Resolved,
+    agent: &dyn Agent,
+    stage: &str,
+) -> Result<Option<String>, String> {
+    entry_taken(
+        resolved,
+        "model",
+        resolved.settings.model.as_ref(),
+        stage,
+        |name| agent.model(name),
+    )
+}
+
+/// The agent's entry of `stage`'s effort, which `agent` took; see
+/// [`entry_taken`].
+fn effort_taken(
+    resolved: &Resolved,
+    agent: &dyn Agent,
+    stage: &str,
+) -> Result<Option<String>, String> {
+    entry_taken(
+        resolved,
+        "effort",
+        resolved.settings.effort.as_ref(),
+        stage,
+        |word| agent.effort(word),
+    )
 }
 
 /// Settings with `beside` and `session` taken away, for a layer that does
@@ -537,8 +598,9 @@ impl Engine {
 
     /// The stage's agent at a start: its settings resolved, the agent
     /// profile that runs its program, the value it passes for its mode,
-    /// its effort, which the profile takes, and its program's own
-    /// settings, which the profile takes; or why the stage is refused.
+    /// its model and its effort, which the profile takes, and its
+    /// program's own settings, which the profile takes; or why the stage
+    /// is refused.
     pub(crate) fn resolution(
         &self,
         place: &PlaceRecord,
@@ -546,8 +608,9 @@ impl Engine {
     ) -> Result<Resolution, String> {
         let resolved = self.resolve(place, stage)?;
         let agent = self.agent_for(&resolved, &stage.name)?;
+        let model = model_taken(&resolved, agent.as_ref(), &stage.name)?;
         let mode = mode_for(&resolved, agent.as_ref(), stage)?;
-        effort_taken(&resolved, agent.as_ref(), &stage.name)?;
+        let effort = effort_taken(&resolved, agent.as_ref(), &stage.name)?;
         if let Some(own) = &resolved.own {
             let program = program_name(resolved.settings.program.as_deref().unwrap_or_default());
             if let Some(refused) = own_refused(agent.as_ref(), &stage.name, program, own) {
@@ -558,6 +621,8 @@ impl Engine {
             resolved,
             agent,
             mode,
+            model,
+            effort,
         })
     }
 }
