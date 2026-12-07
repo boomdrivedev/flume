@@ -1875,9 +1875,12 @@ impl ScratchHost {
 
 /// The account's drives that the cloud sends are kept in its `host.toml`:
 /// a drive made on the page, a drive renamed and a drive removed, each
-/// written with every other key as it was and no other file written; drives
-/// alike write nothing
+/// written with every other key as it was and no other file written; a
+/// drive removed takes its registered repositories, and so does a drive the
+/// file no longer names; drives alike, whose registered repositories name
+/// no other drive, write nothing
 /// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
+/// flume-host-keeps-only-the-repositories-its-drives-name,
 /// flume-host-attach-writes-only-host-toml).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_accounts_drives_are_kept_in_its_host_toml() {
@@ -1955,14 +1958,26 @@ async fn the_accounts_drives_are_kept_in_its_host_toml() {
         (drives_in(&path) == renamed).then_some(())
     })
     .await;
+    // Each drive given its registered repositories.
+    cloud.act(Act::Send(registered_frame("drv-a", &["madswan/atlas"])));
+    cloud.act(Act::Send(registered_frame("drv-b", &["madswan/web"])));
+    let each = registry(&[("drv-a", &["madswan/atlas"]), ("drv-b", &["madswan/web"])]);
+    until("the repositories kept", Duration::from_secs(5), || {
+        (registered_in(&path) == each).then_some(())
+    })
+    .await;
+    // A drive removed takes its registered repositories.
     cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
     let removed = owned(&[("drv-a", Some("Atlas"))]);
+    let atlas = registry(&[("drv-a", &["madswan/atlas"])]);
     until("the drive removed kept", Duration::from_secs(5), || {
         (drives_in(&path) == removed).then_some(())
     })
     .await;
+    assert_eq!(registered_in(&path), atlas, "boreas's repositories gone");
 
-    // Drives alike write nothing.
+    // Drives alike, whose registered repositories name no other drive,
+    // write nothing.
     let written = files_under(&host.root);
     std::thread::sleep(Duration::from_millis(20));
     cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
@@ -1971,6 +1986,46 @@ async fn the_accounts_drives_are_kept_in_its_host_toml() {
         files_under(&host.root).get(&path),
         written.get(&path),
         "host.toml written for drives alike"
+    );
+
+    // Registered repositories of a drive the file no longer names, as an
+    // attach again leaves them, go at the next `v2.Drives`, in one write.
+    let mut again = read_attachment(&path).unwrap().unwrap();
+    let left = toml::Table::from_iter([
+        (
+            "drv-a".to_string(),
+            toml::Value::Array(vec!["madswan/atlas".into()]),
+        ),
+        (
+            "drv-b".to_string(),
+            toml::Value::Array(vec!["madswan/web".into()]),
+        ),
+    ]);
+    again
+        .tools
+        .insert("registered_repositories".into(), toml::Value::Table(left));
+    write_attachment(&path, &again).expect("host.toml attached again");
+    let earlier = std::time::SystemTime::now() - Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(earlier))
+        .expect("host.toml's time");
+    cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
+    until("the drive's key gone", Duration::from_secs(5), || {
+        (registered_in(&path) == atlas).then_some(())
+    })
+    .await;
+    assert_eq!(drives_in(&path), removed, "the drives");
+    let once = files_under(&host.root);
+    assert!(once[&path].1 > earlier, "host.toml written");
+    std::thread::sleep(Duration::from_millis(20));
+    cloud.act(Act::Send(drives_frame(&[("drv-a", Some("Atlas"))])));
+    host.read_all(&cloud).await;
+    assert_eq!(
+        files_under(&host.root).get(&path),
+        once.get(&path),
+        "host.toml written again"
     );
     assert_eq!(cloud.connections(), 1, "the socket stays open");
     host.stop().await;
