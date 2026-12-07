@@ -1,7 +1,8 @@
 // The module that passes the account's usage windows (hooks/usage.ts), run
 // by the pinned engine's `plugin test` over a host whose `flume hook usage`
-// does what each test says: the claude-code-plugin spec's scenarios of the
-// module (184, 211, C.4; core.13).
+// does what each test says. Each test holds what the module passes to
+// flume, and when it passes nothing
+// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
 
 import type { On, SessionMeasureInput, SessionRateLimit, UsageUnit } from "claude-code";
 import { expect, mock, test } from "claude-code/testing";

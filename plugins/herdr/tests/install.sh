@@ -1,14 +1,13 @@
 #!/bin/sh
 # The plugin linked into the pinned herdr under a scratch configuration,
 # and herdr's own list of plugins read naming it at this directory and
-# version, so the manifest is proved against herdr itself (C.5; design
-# 10); and the popup's entry as lib/common.sh gives it and the sidebar's
-# rows (tests/config.sh), written into a scratch file HERDR_CONFIG_PATH
-# names, passed by the pinned herdr's own `config check` (122; design 8;
-# core.29). Nothing of
-# the user's herdr is read or written: the home, the configuration and the
-# state are scratch, and the socket herdr is given is a path no server
-# listens on, short enough for a socket's name.
+# version, so the manifest is proved against herdr itself; and the popup's
+# entry as lib/common.sh gives it and the sidebar's rows (tests/config.sh),
+# written into a scratch file HERDR_CONFIG_PATH names, passed by the
+# pinned herdr's own `config check`. Nothing of the user's herdr is read
+# or written: the home, the configuration and the state are scratch, and
+# the socket herdr is given is a path no server listens on, short enough
+# for a socket's name.
 set -u
 here=$(cd "$(dirname "$0")" && pwd -P)
 plugin=$(dirname "$here")

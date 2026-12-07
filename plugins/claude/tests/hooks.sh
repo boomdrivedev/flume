@@ -67,7 +67,8 @@ state() {
 cp "$fixtures/transcript.jsonl" "$scratch/transcript.jsonl"
 
 # The hook's parent is this script's shell, so the program a start's record
-# names, `claude`, is found on the hooks' PATH as that shell (161).
+# names, `claude`, is found on the hooks' PATH as that shell
+# (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 mkdir -p "$scratch/bin"
 ln -s "$BASH" "$scratch/bin/claude"
 hookpath=$scratch/bin:$PATH
@@ -100,7 +101,8 @@ resident
 (cd "$repo" && "$flume" launch --kind fix --name one --brief "fix the parser" \
   --kinds "$fixtures/kinds.toml" --recipient caller --json >/dev/null) || fail "the launch"
 # The place, named by its kind and name where flume made it: under its
-# data directory, as every place is (record 0027).
+# data directory, as every place is
+# (a-place-is-a-git-worktree-under-flumes-own-data-directory).
 located() {
   (cd "$repo" && "$flume" status "$1" --json) | jq -r '.status.places[0].place'
 }
@@ -113,7 +115,7 @@ status() {
 }
 printed=$(status | jq -r '.agent.printed')
 # The command's environment is in the file the line names, never in the
-# line (32, 56).
+# line.
 envfile=$(printf '%s\n' "$printed" | tr ' ' '\n' | tr -d "'" | grep '\.env$' | head -n 1)
 [ -f "$envfile" ] || fail "the printed command names no environment file: $printed"
 word() {
@@ -152,7 +154,8 @@ code=$?
 
 # The status line in the code agent's environment, as the plugin's module
 # runs it: the place's line as status gives it asked alone, one line, and
-# every file under flume's state as it was (56, 57; design 5).
+# every file under flume's state as it was
+# (status-reads-each-fact-where-it-lives-and-changes-nothing).
 before=$(state)
 line=$(cd "$repo" && "$flume" status "$place" --line)
 [ "$line" = "fix--one · fix@1 · code · run 1 · starting" ] || fail "status --line: $line"
@@ -284,8 +287,8 @@ jq -e '.program == true' "$(unsettled)" >/dev/null || fail "the record does not 
 # SessionStart's input names no mode, so the started ack is taken on the
 # program and the variables; the start's first prompt names `default`, so
 # it is blocked, no received ack is written, and the agent's record names
-# the mode asked and the mode begun, `default` read as `manual` (161, 162,
-# S67).
+# the mode asked and the mode begun, `default` read as `manual`
+# (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 (cd "$repo" && "$flume" launch --kind fix --name three --brief "fix the reader" \
   --kinds "$fixtures/kinds.toml" --recipient caller --agent mode=full --json >/dev/null) || fail "the launch in full"
 place=$(located fix--three)
@@ -314,7 +317,8 @@ jq -e '.mode == {"asked": "bypassPermissions", "began": "manual"} and .different
 # settle reads it spent and starts the stage under carry-2, resuming that
 # session. That start's SessionStart names another session: no started
 # ack, and the agent's record says it came up in another session, naming
-# neither (161, 179).
+# neither
+# (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
 mkdir -p "$scratch/home-1/projects/place" "$scratch/home-2"
 ln -s "$scratch/home-1/projects" "$scratch/home-2/projects"
 cat >"$XDG_CONFIG_HOME/flume/config.toml" <<TOML
@@ -374,8 +378,10 @@ grep -q 4e3c05c8-51c4-4449-8577-4f7038e394bf "${word_file:-/dev/null}" && fail "
 # recipient, and gives the agent, as the session's added context, the place
 # waiting on it with its stop-short's words, its key and the three ways on;
 # nothing where nothing waits on the session or flume cannot be reached;
-# and it always exits 0 (43, C.4; design 9). It runs on a state of its own,
-# so the places above are not settled under herdr.
+# and it always exits 0
+# (each-hook-calls-the-binary-that-started-the-agent-and-never-holds-it-up).
+# It runs on a state of its own, so the places above are not settled under
+# herdr.
 export XDG_STATE_HOME=$scratch/state-pane XDG_CONFIG_HOME=$scratch/config-pane \
   XDG_DATA_HOME=$scratch/data-pane
 mkdir -p "$XDG_STATE_HOME" "$XDG_CONFIG_HOME/flume" "$XDG_DATA_HOME"

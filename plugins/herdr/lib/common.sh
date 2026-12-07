@@ -11,7 +11,8 @@ root=$HERDR_PLUGIN_ROOT
 # the socket it names is present, and the startup's log.
 state=$HERDR_PLUGIN_STATE_DIR/servers/$(printf '%s' "${HERDR_SOCKET_PATH:-none}" | cksum | cut -d' ' -f1)
 mkdir -p "$state"
-# The bound on every herdr call, in seconds (core.29).
+# The bound on every herdr call, in seconds
+# (the-terminal-seam-opens-one-agent-per-identity-and-answers-within-its-bound).
 bound=${FLUME_HERDR_BOUND:-10}
 
 say() {
@@ -67,7 +68,7 @@ on_this_server() {
 
 # The popup's key, which herdr 0.9.5's manifest cannot declare: the
 # entry a host adds to herdr's configuration, as the README gives it and
-# tests/config.sh writes it (122, C.5).
+# tests/config.sh writes it.
 entry='[[keys.command]]
 key = "prefix+f"
 type = "plugin_action"
@@ -90,7 +91,7 @@ herdr_config() {
 # in words a person acts on, naming the file: a line that is not a
 # comment giving the popup's command, and one naming "$flume" in the
 # sidebar's rows. An absent file holds neither. Read by lines for display
-# alone, so it parses no TOML and nothing decides on it (72, 122, C.5).
+# alone, so it parses no TOML and nothing decides on it.
 lacking() {
   _read=$(grep -v '^[[:space:]]*#' "$1" 2>/dev/null)
   # The entry's keys on one line: `key = "prefix+f", type = ...`.

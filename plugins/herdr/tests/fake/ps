@@ -4,8 +4,7 @@
 # start: `-o lstart= -p <pid>` answers the start the test recorded for
 # that pid in $FAKE/starts/<pid>, and nothing for any other pid; a
 # listing of every process's command line and a parent answer nothing,
-# so a pid the test recorded no start for is known by its pid alone
-# (record 0016).
+# so a pid the test recorded no start for is known by its pid alone.
 pid=
 lstart=
 while [ "$#" -gt 0 ]; do

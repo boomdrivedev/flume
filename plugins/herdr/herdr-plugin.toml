@@ -6,13 +6,12 @@ description = "flume's places in flight in a popup that reads flume's status whe
 platforms = ["linux", "macos"]
 
 # Once per server, and gone: what herdr's configuration lacks for the
-# popup's key and the sidebar's rows, written for flume's status (122,
-# C.5).
+# popup's key and the sidebar's rows, written for flume's status.
 [[startup]]
 command = ["sh", "bin/startup.sh"]
 
 # herdr 0.9.5's action declares no key: the description names the
-# host's entry that binds one (122, C.5).
+# host's entry that binds one.
 [[actions]]
 id = "places"
 title = "flume: the places in flight"

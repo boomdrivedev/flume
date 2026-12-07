@@ -1,30 +1,32 @@
-// flume's hooks module (C.4), the one module hooks.json names, since the
-// pinned Claude Code takes one hooks module per plugin, each event's hook
-// once in it, and `$` into no function of another file. It does nothing
-// outside a session flume started, its environment naming FLUME_PLACE and
+// flume's hooks module, the one module hooks.json names, since the pinned
+// Claude Code takes one hooks module per plugin, each event's hook once in
+// it, and `$` into no function of another file. It does nothing outside a
+// session flume started, its environment naming FLUME_PLACE and
 // FLUME_AGENT, and registers no clock there. Its clocks run in the agent
 // program's own process and end with its session, each tick one command of
-// flume's that reads and ends (core.13). It has two parts, and registers a
-// third, a file of its own whose one event neither part hooks: the
-// account's usage windows passed to `flume hook usage` (usage.ts; 184,
-// 211).
+// flume's that reads and ends
+// (flumes-one-process-is-its-resident-and-no-other-command-waits-on-the-merge-queue).
+// It has two parts, and registers a third, a file of its own whose one
+// event neither part hooks: the account's usage windows passed to `flume
+// hook usage` (usage.ts).
 //
-// The place's line under the prompt (design 4): the plugin pins the line
+// The place's line under the prompt: the plugin pins the line
 // `flume hook status-line` prints as its own status line, at the session's
 // start, after each tool call, at each turn's end and every ten seconds, so
 // a hold, a stall or a stop-short shows while the session is idle. The
 // words are the core's; the module computes none, decides nothing and
-// writes nothing of flume's (core.14).
+// writes nothing of flume's
+// (each-surface-answers-from-one-core-in-one-form-that-only-gains-fields).
 //
-// The deliver part (215, C.4): where the environment also names
-// FLUME_DELIVER, which the profile sets only where it offers deliver, the
-// plugin runs `flume hook deliver` at the session's start and at each
-// turn's end, each after the engine's own, and every ten seconds while no
-// turn runs, one run at a time, and submits what a run that exits 0 prints
-// as the person's own words, a turn of its own once the session is idle,
-// leaving the prompt box as it stands. The words are the core's take: every
-// delivery pending for the agent, or a message waiting on its start,
-// recorded handed when taken.
+// The deliver part: where the environment also names FLUME_DELIVER, which
+// the profile sets only where it offers deliver, the plugin runs `flume hook
+// deliver` at the session's start and at each turn's end, each after the
+// engine's own, and every ten seconds while no turn runs, one run at a time,
+// and submits what a run that exits 0 prints as the person's own words, a
+// turn of its own once the session is idle, leaving the prompt box as it
+// stands. The words are the core's take: every delivery pending for the
+// agent, or a message waiting on its start, recorded handed when taken
+// (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
 
 import type { EngineInterface, Register } from "claude-code";
 import { register as usage } from "./usage";

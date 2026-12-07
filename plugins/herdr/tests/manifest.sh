@@ -1,14 +1,13 @@
 #!/bin/sh
-# herdr-plugin.toml as herdr 0.9.5 reads it (C.5; design 10): every line
-# parses, the top-level keys herdr requires are there, its least herdr
-# version among them, every command of [[startup]], [[events]],
-# [[actions]] and [[panes]] that runs a script names one that exists in
-# the plugin and parses under the system's sh, its version is the cargo
-# workspace's, so a tag installs the plugin of that flume, and its places
-# action's description names the entry that binds it a key (122; design
-# 8). $1 is the manifest (default: the plugin's own); the plugin's
-# directory is its, and $2 the workspace's Cargo.toml (default: the
-# repository's).
+# herdr-plugin.toml as herdr 0.9.5 reads it: every line parses, the
+# top-level keys herdr requires are there, its least herdr version among
+# them, every command of [[startup]], [[events]], [[actions]] and [[panes]]
+# that runs a script names one that exists in the plugin and parses under
+# the system's sh, its version is the cargo workspace's, so a tag installs
+# the plugin of that flume, and its places action's description names the
+# entry that binds it a key. $1 is the manifest (default: the plugin's own);
+# the plugin's directory is its, and $2 the workspace's Cargo.toml (default:
+# the repository's).
 set -u
 here=$(cd "$(dirname "$0")" && pwd -P)
 manifest=${1:-$(dirname "$here")/herdr-plugin.toml}
