@@ -1,14 +1,24 @@
-// Written by `weir schema gen` from versions 1 and 2 of the store's schema. Do not edit it by hand.
+// Written by `weir schema gen` from versions 1, 2 and 3 of the store's schema. Do not edit it by hand.
 #![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
 pub mod v1;
 pub mod v2;
+pub mod v3;
 /// The number of each version of the schema, in order.
-pub const VERSIONS: &[u32] = &[1, 2];
+pub const VERSIONS: &[u32] = &[1, 2, 3];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
-pub const NAMES: &[&str] = &["v1.Capacity", "v2.Drives", "v2.Repositories"];
+pub const NAMES: &[&str] = &[
+    "v1.Capacity",
+    "v2.Drives",
+    "v2.Repositories",
+    "v3.DriveRepositories",
+];
 /// The text of each version's files.
-const SCHEMA: &[::weir_instance::Version<'static>] = &[v1::SCHEMA, v2::SCHEMA];
+const SCHEMA: &[::weir_instance::Version<'static>] = &[
+    v1::SCHEMA,
+    v2::SCHEMA,
+    v3::SCHEMA,
+];
 /// Holds `args` to the file of `name`, `v<N>.<Name>`, as weir's one
 /// check does: every limit and format of the file, with the
 /// version's own shared definitions, fetching nothing.
@@ -25,6 +35,7 @@ pub enum Event {
     Capacity(v1::Capacity),
     Drives(v2::Drives),
     Repositories(v2::Repositories),
+    DriveRepositories(v3::DriveRepositories),
 }
 impl ::std::convert::From<v1::Capacity> for Event {
     fn from(event: v1::Capacity) -> Self {
@@ -41,6 +52,11 @@ impl ::std::convert::From<v2::Repositories> for Event {
         Event::Repositories(event)
     }
 }
+impl ::std::convert::From<v3::DriveRepositories> for Event {
+    fn from(event: v3::DriveRepositories) -> Self {
+        Event::DriveRepositories(event)
+    }
+}
 impl Event {
     /// The name `v<N>.<Name>` of each event, by version and then by
     /// name.
@@ -51,6 +67,7 @@ impl Event {
             Event::Capacity(_) => "v1.Capacity",
             Event::Drives(_) => "v2.Drives",
             Event::Repositories(_) => "v2.Repositories",
+            Event::DriveRepositories(_) => "v3.DriveRepositories",
         }
     }
     /// The number of the event's version.
@@ -59,6 +76,7 @@ impl Event {
             Event::Capacity(_) => 1,
             Event::Drives(_) => 2,
             Event::Repositories(_) => 2,
+            Event::DriveRepositories(_) => 3,
         }
     }
     /// The event's arguments, the JSON its type writes: null where
@@ -68,6 +86,7 @@ impl Event {
             Event::Capacity(event) => ::serde_json::to_value(event),
             Event::Drives(event) => ::serde_json::to_value(event),
             Event::Repositories(event) => ::serde_json::to_value(event),
+            Event::DriveRepositories(event) => ::serde_json::to_value(event),
         };
         written.unwrap_or(::serde_json::Value::Null)
     }
@@ -98,6 +117,11 @@ impl Event {
                     .map(Event::Repositories)
                     .map_err(|_| unread())
             }
+            "v3.DriveRepositories" => {
+                ::serde_json::from_value(args)
+                    .map(Event::DriveRepositories)
+                    .map_err(|_| unread())
+            }
             _ => {
                 Err(::weir_instance::Refused::Unknown {
                     name: name.to_string(),
@@ -122,6 +146,9 @@ impl Event {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
                 Event::Repositories(event) => {
+                    ::livestore_schema::EventInput::from(event.clone())
+                }
+                Event::DriveRepositories(event) => {
                     ::livestore_schema::EventInput::from(event.clone())
                 }
             },
