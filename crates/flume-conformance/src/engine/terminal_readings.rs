@@ -7,9 +7,10 @@
 //! the-agent-seam-answers-from-the-programs-own-record-or-says-unknown).
 
 use super::agent_launcher::{through_the_launcher, PID};
+use super::place_status::building_every_part;
 use super::world::*;
 use crate::{ensure, ensure_eq, Outcome, Scenario};
-use flume_core::OWN_WORK_AFTER;
+use flume_core::{DegradedPart, OWN_WORK_AFTER};
 use flume_fakes::FakeAgent;
 use flume_seams::*;
 
@@ -84,6 +85,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             name: "terminal readings: a fix over an agent that reads the five from its terminal, its prompt's turn seen, then read asking, then waiting at two settles a minute apart with its deliverable committed, status asked at each settle, delivers with none of the five read of its start from its profile",
             cites: &["93", "171"],
             run: nothing_of_the_five_asked,
+        },
+        Scenario {
+            name: "S73: a fix over an agent that starts through the launcher, reads the five from its terminal and offers no hooks, its program read in the launcher's process 41 and its prompt's turn seen, starts and begins, status naming the nine parts degraded with how each is read, and once it commits and is read waiting at two settles a minute apart code delivers and the place is submitted",
+            cites: &["35", "38", "171", "S73"],
+            run: s73_over_the_fakes,
         },
     ]
 }
@@ -657,4 +663,56 @@ fn nothing_of_the_five_asked(_: &()) -> Outcome {
         );
     }
     Ok(())
+}
+
+/// The terminal-readings spec's scenario "S73 over the fakes": the common
+/// profile's shape, a program read from its launcher and its terminal.
+fn s73_over_the_fakes(_: &()) -> Outcome {
+    let world = World::new();
+    building_every_part(&world);
+    world.agent.no_send_back();
+    world.agent.no_guard();
+    world.agent.no_on_quiet();
+    world
+        .agent
+        .reads_from_its_terminal(&FakeAgent::FROM_TERMINAL);
+    let (id, code) = through_the_launcher(&world, "one", Some(ProgramProcess::Runs { pid: PID }))?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code, its program read in the launcher's process and its prompt's turn seen"
+    );
+    ensure_eq!(
+        world.terminal.log.count("send-watching"),
+        1,
+        "watched sends"
+    );
+    let agent = agent_status(&world, &id)?;
+    let nine = [
+        Part::Started,
+        Part::Received,
+        Part::Asking,
+        Part::OwnWork,
+        Part::Ended,
+        Part::LastWords,
+        Part::SendBack,
+        Part::Guard,
+        Part::OnQuiet,
+    ];
+    ensure_eq!(
+        agent.degraded,
+        nine.map(|part| DegradedPart {
+            part,
+            read: part.read().into(),
+        })
+        .to_vec(),
+        "the agent's degraded parts"
+    );
+    world.commit("fix/one", &["fix.rs"]);
+    world.terminal.set_state(&code, AgentState::Waiting);
+    for after in [0, OWN_WORK_AFTER] {
+        world.host.advance(after);
+        world.settle(&id);
+    }
+    delivered(&world, "code")
 }
