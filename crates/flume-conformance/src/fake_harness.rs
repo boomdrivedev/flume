@@ -467,6 +467,24 @@ impl FakeAgentHarness {
         harness
     }
 
+    /// The fake scripted to offer no hooks: send-back, guard and on-quiet
+    /// degraded, as a profile whose program gives no hook for them.
+    pub fn offering_no_hooks() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness.agent.no_send_back();
+        harness.agent.no_guard();
+        harness.agent.no_on_quiet();
+        harness
+    }
+
+    /// The fake scripted to pass no instructions, which degrades its
+    /// instructions' part.
+    pub fn passing_no_instructions() -> Self {
+        let harness = FakeAgentHarness::default();
+        harness.agent.pass_no_instructions();
+        harness
+    }
+
     /// The session the harness gives `identity`'s word that it started
     /// where it reports windows.
     fn session_of(identity: &Identity) -> String {
