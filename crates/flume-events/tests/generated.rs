@@ -1,28 +1,12 @@
-//! The generated Rust is what weir's generator writes from the schema, held
-//! through weir's own check, so the gate needs no `weir` binary and no Node
+//! The generated Rust is what weir's generator writes from the schema,
+//! decided by the one check `events:schema-generated` runs in the gate,
+//! which this test takes from the example's own file
 //! (each-stores-events-have-one-schema-and-one-generator).
 
+#[path = "../examples/schema-generated/check.rs"]
+mod check;
+
 use std::path::{Path, PathBuf};
-use weir_schema::{check, Form, Outputs};
-
-fn crate_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-/// Each file of `rust` that differs from what weir writes from the schema,
-/// by its name, with how.
-fn differences(rust: &Path) -> Vec<String> {
-    let outputs = Outputs {
-        form: Form::Store,
-        rust: Some(rust),
-        typescript: None,
-    };
-    check(&crate_dir().join("schema"), &outputs)
-        .unwrap_or_else(|failure| panic!("weir could not check the schema: {failure}"))
-        .iter()
-        .map(ToString::to_string)
-        .collect()
-}
 
 /// A scratch folder of this test's own under the target folder, emptied.
 fn scratch(name: &str) -> PathBuf {
@@ -32,9 +16,13 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+fn differences(rust: &Path) -> Vec<String> {
+    check::differences(rust).unwrap_or_else(|why| panic!("{why}"))
+}
+
 #[test]
 fn the_generated_rust_is_what_weir_writes() {
-    let generated = crate_dir().join("src/generated");
+    let generated = check::generated();
     assert_eq!(differences(&generated), Vec::<String>::new());
 
     // weir writes both versions, each in a file of its own.

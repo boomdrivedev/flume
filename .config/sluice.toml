@@ -3,9 +3,11 @@
 # sluice app lands them. crew makes each bolt there with `sluice branch
 # create`.
 # Every branch requires the tasks tagged check-static alone, each
-# project's format, lint and typecheck, for the projects a candidate
-# affects: no test, and no cargo, nix or site build, runs in any gate of a
-# boomdrive kit. The user, 2026-12-03, through afterthought-design and
+# project's format, lint and typecheck, and events' schema-generated, for
+# the projects a candidate affects: no test, and no nix or site build, runs
+# in any gate of a boomdrive kit, and cargo builds no program there but the
+# one schema-generated runs, weir's check of flume-events' generated Rust.
+# The user, 2026-12-03, through afterthought-design and
 # boomdrive-design: "We still want Crew, Flume, and Sluice running but we
 # do not want the slow tests running anywhere." The layers' tags,
 # check-fast, check-tools and check-live (.moon/workspace.yml), stay on

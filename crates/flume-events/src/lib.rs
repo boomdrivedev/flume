@@ -6,8 +6,8 @@
 //! says what the events mean.
 
 // The Rust that `weir schema gen crates/flume-events/schema --rust
-// crates/flume-events/src/generated` writes. tests/generated.rs checks it
-// byte for byte, so neither rustfmt nor a person edits it.
+// crates/flume-events/src/generated` writes. events:schema-generated checks
+// it byte for byte, so neither rustfmt nor a person edits it.
 #[rustfmt::skip]
 #[path = "generated/mod.rs"]
 mod generated;
