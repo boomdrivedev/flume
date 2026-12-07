@@ -19,7 +19,7 @@ fn versions() -> Vec<Version> {
         .iter()
         .map(|version| version.number)
         .collect();
-    assert_eq!(numbers, [1, 2], "the schema's versions");
+    assert_eq!(numbers, [1, 2, 3], "the schema's versions");
     schema.versions
 }
 
@@ -115,6 +115,28 @@ fn version_two_holds_the_drives_and_the_repositories() {
         required(&repositories.schema),
         ["drive", "repositories"],
         "Repositories' required fields"
+    );
+}
+
+/// host-socket-schema's "The message and its permission": version 3 holds
+/// one drive's registered repositories alone, which the cloud sends
+/// (flume-hosts-socket-version-3-carries-each-drives-registered-repositories).
+#[test]
+fn version_three_holds_the_drives_repositories() {
+    let version = version(3);
+    let names: Vec<String> = version.events.iter().map(Event::event_name).collect();
+    assert_eq!(names, ["v3.DriveRepositories"], "version 3's messages");
+
+    let repositories = message(&version, "DriveRepositories");
+    assert_eq!(
+        repositories.permission.as_deref(),
+        Some("boomdrive.account.write"),
+        "DriveRepositories' permission"
+    );
+    assert_eq!(
+        required(&repositories.schema),
+        ["drive", "repositories"],
+        "DriveRepositories' required fields"
     );
 }
 

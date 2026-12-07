@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "The definitions that version 3's messages share, each as version 2 gives it.",
+  "$defs": {
+    "drive_id": {
+      "description": "A drive's id, as the account holds it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "repository": {
+      "description": "A repository, by its owner and its name: `<owner>/<name>`.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$"
+    }
+  }
+}

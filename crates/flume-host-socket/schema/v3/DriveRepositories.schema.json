@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One drive's registered repositories, whole, as the account's members registered them to the drive, which the cloud sends on the account's socket after the account's drives when it opens and at each change of them. An empty list registers none. flume host takes the list as a set.",
+  "x-permission": "boomdrive.account.write",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["drive", "repositories"],
+  "properties": {
+    "drive": {
+      "$ref": "shared.schema.json#/$defs/drive_id"
+    },
+    "repositories": {
+      "description": "Each repository registered to the drive.",
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "$ref": "shared.schema.json#/$defs/repository"
+      }
+    }
+  },
+  "examples": [
+    {
+      "drive": "drv-a",
+      "repositories": ["madswan/atlas", "madswan/tools"]
+    },
+    {
+      "drive": "drv-b",
+      "repositories": []
+    }
+  ]
+}
