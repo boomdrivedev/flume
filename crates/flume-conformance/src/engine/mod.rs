@@ -50,6 +50,7 @@ pub mod statecharts;
 pub mod stream_terminals;
 pub mod streams;
 pub mod telemetry;
+pub mod terminal_readings;
 pub mod tidying;
 pub mod world;
 
@@ -63,6 +64,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(settling::scenarios());
     every.extend(running_through::scenarios());
     every.extend(stage_runs::scenarios());
+    every.extend(terminal_readings::scenarios());
     every.extend(starts::scenarios());
     every.extend(caller_acts::scenarios());
     every.extend(place_status::scenarios());

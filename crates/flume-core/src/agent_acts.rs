@@ -274,8 +274,9 @@ impl Engine {
         {
             return None;
         }
-        if agent.own_work(&folder, &start.identity) != Reading::No
-            || agent.asking(&folder, &start.identity) != Reading::No
+        let state = self.state_of(Some(agent.as_ref()), &folder, start);
+        if self.read_own_work(agent.as_ref(), &folder, start, state) != Reading::No
+            || self.read_asking(agent.as_ref(), &folder, start) != Reading::No
         {
             return None;
         }

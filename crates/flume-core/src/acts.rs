@@ -1095,7 +1095,7 @@ impl Engine {
         }
         loop {
             let state = self.state_of(Some(agent.as_ref()), &folder, start);
-            let asking = agent.asking(&folder, identity);
+            let asking = self.read_asking(agent.as_ref(), &folder, start);
             if state == AgentState::Asking || asking == Reading::Yes {
                 return Err(format!(
                     "the agent {identity} is asking a person; nothing was typed"
@@ -1198,7 +1198,7 @@ impl Engine {
         let identity = &start.identity;
         let folder = self.store.folder(place);
         let state = self.state_of(Some(agent), &folder, start);
-        if state == AgentState::Asking || agent.asking(&folder, identity) == Reading::Yes {
+        if state == AgentState::Asking || self.read_asking(agent, &folder, start) == Reading::Yes {
             return Err(format!(
                 "the agent {identity} is asking a person; nothing was typed"
             ));

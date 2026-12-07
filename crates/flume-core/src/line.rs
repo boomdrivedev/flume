@@ -104,12 +104,20 @@ impl Engine {
         )
     }
 
-    /// Whether the live agent's profile reads it asking a person, from
-    /// its own record and the transcript it names alone.
+    /// Whether the live agent asks a person: as its profile reads it,
+    /// from its own record and the transcript it names alone, where the
+    /// profile builds asking; otherwise as the last settle that read its
+    /// stage's end read it, from the held state, so the line reads no
+    /// terminal (flumes-list-answers-at-once-from-the-held-state).
     pub(crate) fn asking(&self, held: &HeldState) -> bool {
         held.live_start().is_some_and(|(_, start)| {
             self.agent(&start.program).is_some_and(|agent| {
-                agent.asking(&self.store.folder(&held.place.id), &start.identity) == Reading::Yes
+                if agent.parts().builds(Part::Asking) {
+                    agent.asking(&self.store.folder(&held.place.id), &start.identity)
+                        == Reading::Yes
+                } else {
+                    start.asking_since.is_some()
+                }
             })
         })
     }
