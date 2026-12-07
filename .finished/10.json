@@ -1,0 +1,28 @@
+{
+  "schema": "sluice/submission@1",
+  "id": 10,
+  "branch": "bolt/flume-calls-the-cloud-under-weirs-retry-policy",
+  "head": "d5d9085f65472cb0a1322fa79107d65a3b1d963d",
+  "from": {
+    "agent": "chore/flume-takes-weirs-retrying-calls",
+    "worktree": "chore/flume-takes-weirs-retrying-calls",
+    "path": "/Users/chuck/.local/share/flume/places/6c61b9842ad5/chore--flume-takes-weirs-retrying-calls",
+    "host": "deneb"
+  },
+  "submitted": "2026-12-07T02:07:21Z",
+  "after": [],
+  "priority": 0,
+  "attempt": 1,
+  "state": "landed",
+  "tested": {
+    "combination": "3402fc779e16bc42005fd339c4ec90d5fdd98de4",
+    "on": "87d12f9f95cac97ff3c7867b64edebd907ff3c9f",
+    "submissions": [
+      10
+    ]
+  },
+  "result": "passed",
+  "landed_as": "486d1146b25030a4c592d47ad8c129a8f61995bb",
+  "drive": "32eaa027-ca86-8bc8-aaa8-f77481c0a7c1",
+  "under_test_ms": 82000
+}

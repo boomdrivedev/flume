@@ -1,0 +1,4 @@
+{"format": "weir-delivery/1", "key": "10:landed", "readers": ["chore/flume-takes-weirs-retrying-calls"], "message": "[sluice] #10 landed on bolt/flume-calls-the-cloud-under-weirs-retry-policy as 486d114.", "recorded_at": "2026-12-07T02:09:07Z", "expires_at": "2026-12-14T02:09:07Z"}
+{"format": "weir-handover/1", "key": "10:landed", "reader": "chore/flume-takes-weirs-retrying-calls", "by": "inbox", "at": "2026-12-07T02:09:30Z"}
+{"format": "weir-confirmation/1", "key": "10:landed", "reader": "chore/flume-takes-weirs-retrying-calls", "at": "2026-12-07T02:09:39Z"}
+{"format": "weir-known/1", "reader": "chore/flume-takes-weirs-retrying-calls", "known_at": "2026-12-07T02:09:39Z"}
