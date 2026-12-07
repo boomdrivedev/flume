@@ -14,7 +14,11 @@
 //! A start that carried its prompt counts its one sending from the
 //! agent's word that it started. A sending is written to held state
 //! before it is made, so two settles at once send it once
-//! (flume-host-decides-each-places-events-in-turn). While the command
+//! (flume-host-decides-each-places-events-in-turn). A plain sending's
+//! time is then the time the terminal answered that it took it, as the
+//! terminal may hand it off again while the agent is not ready, and its
+//! receipt is read within 60 seconds of then; a watched sending keeps the
+//! time it was made, as the terminal's watch reads its turn. While the command
 //! opening a start's agent lives, the terminal may still be bringing its
 //! program up, so nothing else is sent to it or answered in it. A start
 //! whose opener is gone is read as opened. A dialog that the agent's
@@ -241,7 +245,11 @@ impl Engine {
             // the terminal's word that it saw it
             // (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
             let answer = if agent.parts().builds(Part::Received) {
-                self.agent_on(&start).send(&prompt.text)
+                let answer = self.agent_on(&start).send(&prompt.text);
+                if answer == Sent::Sent {
+                    self.taken_at(id, identity, prompt.sendings.len(), self.host.now());
+                }
+                answer
             } else {
                 match self
                     .agent_on(&start)
@@ -486,5 +494,29 @@ impl Engine {
             Step::Write(true)
         })
         .unwrap_or(false)
+    }
+
+    /// Records the sending made after the start's first `made` as taken by
+    /// the terminal at `now`, where it is still the start's last: a plain
+    /// send answers once the terminal took the text, which it may have
+    /// handed off again while the agent was not ready to take it, and its
+    /// receipt is read within 60 seconds of then.
+    fn taken_at(&self, id: &PlaceId, identity: &Identity, made: usize, now: Seconds) {
+        self.update(id, |held| {
+            let Some(start) = held
+                .index_of(identity)
+                .and_then(|index| held.stages[index].start.as_mut())
+            else {
+                return Step::Keep(());
+            };
+            let sendings = &mut start.prompt.sendings;
+            if sendings.len() != made + 1 {
+                return Step::Keep(());
+            }
+            if let Some(last) = sendings.last_mut() {
+                *last = now;
+            }
+            Step::Write(())
+        });
     }
 }
