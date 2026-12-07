@@ -103,7 +103,7 @@ impl Engine {
             // which it then did not take: it is ended once quiet and its
             // stage started afresh
             // (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
-            let unsettled = agent.started_without(&folder, identity);
+            let unsettled = self.began_otherwise(agent.as_ref(), id, identity);
             if let Some(unsettled) = &unsettled {
                 if self.read_unsettled(id, index, &start, unsettled.clone()) {
                     return true;
@@ -343,7 +343,7 @@ impl Engine {
         };
         let folder = self.store.folder(id);
         let identity = &start.identity;
-        if agent.started_without(&folder, identity).is_some() {
+        if self.began_otherwise(agent.as_ref(), id, identity).is_some() {
             return false;
         }
         let received = match agent.received(&folder, identity, &start.prompt.text) {

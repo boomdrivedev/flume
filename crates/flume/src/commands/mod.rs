@@ -1342,22 +1342,8 @@ fn launch_command(command: &[String], build: &dyn Fn() -> Result<Engine, String>
         Ok(launch) => launch,
         Err(reason) => return refused(reason),
     };
-    let word = &launch.word;
-    if !word.matched {
-        let mut how: Vec<String> = word
-            .differed
-            .iter()
-            .map(|name| format!("{name} differed"))
-            .collect();
-        if word.program {
-            how.push(format!(
-                "the program {program} is not the one its start recorded"
-            ));
-        }
-        let mut reason = format!(
-            "{identity} began otherwise than its start recorded: {}, so nothing was run",
-            how.join(", ")
-        );
+    if let Some(unsettled) = flume_core::command::unsettled_of(&launch.word) {
+        let mut reason = format!("{identity} began {}, so nothing was run", unsettled.words());
         if launch.agent {
             if let Err(why) = crate::served::settle(&crate::served::Settling {
                 place: launch.place.0.clone(),

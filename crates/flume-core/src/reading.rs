@@ -110,6 +110,42 @@ pub(crate) fn reads_change(kind: &Kind) -> bool {
 }
 
 impl Engine {
+    /// The launcher's word of `start` in the place `id`, read from its run
+    /// folder; none before a word or where it cannot be read.
+    pub(crate) fn launched_word(
+        &self,
+        id: &PlaceId,
+        start: &Identity,
+    ) -> Option<crate::command::LaunchedWord> {
+        let path = format!(
+            "{}/{}",
+            crate::command::run_folder(&self.store.folder(id), start),
+            crate::command::LAUNCHED
+        );
+        self.store
+            .read_file(id, &path)
+            .and_then(|text| serde_json::from_str(&text).ok())
+    }
+
+    /// How `start`'s agent began otherwise than its start recorded: its
+    /// profile's answer where the profile builds started; otherwise the
+    /// launcher's word's differences, each variable by name alone and
+    /// whether the program differed, none before a word or where it
+    /// matched (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
+    pub(crate) fn began_otherwise(
+        &self,
+        agent: &dyn Agent,
+        id: &PlaceId,
+        start: &Identity,
+    ) -> Option<Unsettled> {
+        if agent.parts().builds(Part::Started) {
+            return agent.started_without(&self.store.folder(id), start);
+        }
+        crate::command::unsettled_of(&self.launched_word(id, start)?)
+    }
+}
+
+impl Engine {
     /// The place's head, the deliverable of the stage at `index` and the
     /// place's change, every fact read at one head: if the head moved by
     /// the end of the read, every fact is read again

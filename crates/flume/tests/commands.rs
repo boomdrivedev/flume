@@ -3044,6 +3044,247 @@ fn the_launcher_becomes_the_command_once_its_start_matches() {
     assert!(!word_text.contains("another-stage"), "{word_text}");
 }
 
+/// A scratch `amp` in `bin` that writes its arguments, its environment
+/// and, last, its process id into `seen`, then exits.
+fn scratch_amp(bin: &Path, seen: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(bin).expect("a folder of programs");
+    std::fs::create_dir_all(seen).expect("the seen folder");
+    let amp = bin.join("amp");
+    std::fs::write(
+        &amp,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{seen}/args'\nenv > '{seen}/env'\necho \"$$\" > '{seen}/pid.part' && mv '{seen}/pid.part' '{seen}/pid'\n",
+            seen = seen.display()
+        ),
+    )
+    .expect("the scratch amp");
+    std::fs::set_permissions(&amp, std::fs::Permissions::from_mode(0o755)).expect("its mode");
+}
+
+/// Runs `line` as a person would, in a shell of the host's environment
+/// with `bin` first on `PATH`: what it printed, both streams, and its
+/// exit status.
+fn run_with_bin(host: &Host, dir: &Path, bin: &Path, line: &str) -> Ran {
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let mut command = host.command(Path::new("/bin/sh"), dir, &[("PATH", &path)]);
+    command.arg("-c").arg(line);
+    let output = command.output().expect("the line runs");
+    Ran {
+        text: format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+        code: output.status.code().unwrap_or(-1),
+    }
+}
+
+/// The launcher's word of the place `place`'s first code start, none
+/// before one stands.
+fn launchers_word(host: &Host, repository: &Repository, place: &str) -> Option<Value> {
+    let ran_in = run_folder_of(host, repository, place, "code", 1);
+    std::fs::read_to_string(ran_in.join("launched.json"))
+        .ok()
+        .map(|text| serde_json::from_str(&text).expect("the word's JSON"))
+}
+
+#[test]
+fn amp_runs_in_the_launchers_process() {
+    // The agent-launcher spec's "amp becomes the start's": the printed
+    // line of a fix on amp runs amp, `x y` after it, in the launcher's own
+    // process, which sees its start's FLUME_AGENT and FLUME_SECRET, and the
+    // start's word names that process with nothing differing. Then "A
+    // second launcher under one start": the line run again runs nothing,
+    // exits non-zero naming the process the first became, and the word is
+    // still the first's.
+    let host = Host::new("amp-launched");
+    let repository = repository("amp-launched", None);
+    let (bin, seen) = (host.scratch.path("bin"), host.scratch.path("seen"));
+    scratch_amp(&bin, &seen);
+    let ran = launched_with(&host, &repository, "one", &["program=amp"]);
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    let place = host.place_of(&repository, "fix--one");
+    let line = printed_line(&host, &place, "code");
+    assert!(line.contains(" ack launched -- amp"), "{line}");
+    let first = run_with_bin(&host, &repository.dir, &bin, &format!("{line} x y"));
+    assert_eq!(first.code, 0, "{}", first.text);
+    let pid: u64 = std::fs::read_to_string(seen.join("pid"))
+        .expect("amp wrote its process id")
+        .trim()
+        .parse()
+        .expect("a process id");
+    assert_eq!(
+        std::fs::read_to_string(seen.join("args")).expect("amp's arguments"),
+        "x\ny\n"
+    );
+    let env = std::fs::read_to_string(seen.join("env")).expect("amp's environment");
+    for name in ["FLUME_AGENT=", "FLUME_SECRET="] {
+        assert!(
+            env.lines().any(|line| line.starts_with(name)),
+            "amp saw no {name}: {env}"
+        );
+    }
+    let word = launchers_word(&host, &repository, &place).expect("the launcher's word");
+    assert_eq!(word["matched"], json!(true), "{word}");
+    assert_eq!(word["pid"], json!(pid), "{word}");
+
+    std::fs::remove_file(seen.join("pid")).expect("amp's process id cleared");
+    let second = run_with_bin(&host, &repository.dir, &bin, &format!("{line} x y"));
+    assert_ne!(second.code, 0, "{}", second.text);
+    assert!(
+        second.text.contains(&format!("the process {pid}")),
+        "{}",
+        second.text
+    );
+    assert!(!seen.join("pid").exists(), "amp ran a second time");
+    assert_eq!(
+        launchers_word(&host, &repository, &place),
+        Some(word),
+        "the first word stands"
+    );
+}
+
+#[test]
+fn a_launcher_that_finds_its_start_otherwise_runs_nothing() {
+    // The agent-launcher spec's "A variable with another value", "Another
+    // program" and "No start under its identity and secret", each over a
+    // fix on amp under an account that gives AMP_HOME.
+    let host = Host::new("amp-otherwise");
+    let repository = repository("amp-otherwise", None);
+    let (bin, seen) = (host.scratch.path("bin"), host.scratch.path("seen"));
+    scratch_amp(&bin, &seen);
+    let home = host.scratch.path("amp-1");
+    host.configure(&format!(
+        "[host]\npool = \"work\"\n[pools.work]\nstrategy = \"fill-first\"\naccounts = [{{ name = \"amp-1\", program = \"amp\", env = {{ AMP_HOME = \"{}\" }} }}]\n",
+        home.display()
+    ));
+
+    // A variable with another value: amp does not run, the word names
+    // AMP_HOME and no value, the launcher says so, and status reads the
+    // start begun otherwise.
+    let ran = launched_with(&host, &repository, "one", &["program=amp"]);
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    let one = host.place_of(&repository, "fix--one");
+    let line = printed_line(&host, &one, "code");
+    let env_file = Path::new(&host.folder(&one))
+        .join("printed")
+        .read_dir()
+        .expect("the printed marks")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| path.to_string_lossy().ends_with(".env"))
+        .expect("the start's environment file");
+    let text = std::fs::read_to_string(&env_file).expect("the environment");
+    let changed: String = text
+        .lines()
+        .map(|line| {
+            if line.starts_with("AMP_HOME=") {
+                "AMP_HOME='/scratch/another-home'".to_string()
+            } else {
+                line.to_string()
+            }
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    std::fs::write(&env_file, changed).expect("the environment changed");
+    let refused = run_with_bin(&host, &repository.dir, &bin, &line);
+    assert_ne!(refused.code, 0, "{}", refused.text);
+    assert!(
+        refused.text.contains("with another AMP_HOME"),
+        "{}",
+        refused.text
+    );
+    assert!(!seen.join("pid").exists(), "amp ran");
+    let word = launchers_word(&host, &repository, &one).expect("the launcher's word");
+    assert_eq!(word["matched"], json!(false), "{word}");
+    assert_eq!(word["differed"], json!(["AMP_HOME"]), "{word}");
+    assert!(
+        !word.to_string().contains("another-home") && !word.to_string().contains("amp-1"),
+        "{word}"
+    );
+    let settled = host.flume(&repository.dir, &["settle", &one, "--json"], &[]);
+    assert_eq!(settled.code, 0, "{}", settled.text);
+    let status = host.flume(&repository.dir, &["status", &one, "--json"], &[]);
+    let json = status.json();
+    let unsettled = &json["status"]["places"][0]["unsettled"];
+    assert!(
+        unsettled.as_array().is_some_and(|read| read
+            .iter()
+            .any(|read| read["start"] == json!(1) && read["different"] == json!(["AMP_HOME"]))),
+        "status reads no start begun otherwise: {json}"
+    );
+
+    // Another program: the launcher given another amp than the one the
+    // record names, found first on PATH past the launcher; neither runs,
+    // and the word says the program differed.
+    let ran = launched_with(&host, &repository, "two", &["program=amp"]);
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    let two = host.place_of(&repository, "fix--two");
+    let other = host.scratch.path("other");
+    let other_seen = host.scratch.path("other-seen");
+    scratch_amp(&other, &other_seen);
+    let line = printed_line(&host, &two, "code").replace(
+        " ack launched -- amp",
+        &format!(" ack launched -- {}", other.join("amp").display()),
+    );
+    let refused = run_with_bin(&host, &repository.dir, &bin, &line);
+    assert_ne!(refused.code, 0, "{}", refused.text);
+    assert!(!seen.join("pid").exists(), "the record's amp ran");
+    assert!(!other_seen.join("pid").exists(), "the other amp ran");
+    let word = launchers_word(&host, &repository, &two).expect("the launcher's word");
+    assert_eq!(word["program"], json!(true), "{word}");
+
+    // No start under its identity and secret: nothing written, nothing
+    // run.
+    let ran = launched_with(&host, &repository, "three", &["program=amp"]);
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    let three = host.place_of(&repository, "fix--three");
+    let identity = held_of(&host, &three)["stages"][0]["start"]["identity"].clone();
+    let identity: Identity = serde_json::from_value(identity).expect("the start's identity");
+    let refused = run_with_bin(
+        &host,
+        &repository.dir,
+        &bin,
+        &format!(
+            "FLUME_AGENT='{identity}' FLUME_SECRET=not-its-secret {} ack launched -- amp",
+            env!("CARGO_BIN_EXE_flume")
+        ),
+    );
+    assert_ne!(refused.code, 0, "{}", refused.text);
+    assert!(
+        refused.text.contains("the secret is not"),
+        "{}",
+        refused.text
+    );
+    assert!(!seen.join("pid").exists(), "amp ran");
+    assert_eq!(
+        launchers_word(&host, &repository, &three),
+        None,
+        "a word written"
+    );
+}
+
+#[test]
+fn launched_outside_a_start_runs_nothing() {
+    // The command-line spec's "launched from outside a start": refused
+    // naming FLUME_AGENT, nothing prints hello, and the exit is non-zero.
+    let host = Host::new("launched-outside");
+    let repository = repository("launched-outside", None);
+    let ran = host.flume(
+        &repository.dir,
+        &["ack", "launched", "--", "/bin/echo", "hello"],
+        &[],
+    );
+    assert_ne!(ran.code, 0, "{}", ran.text);
+    assert!(ran.text.contains("FLUME_AGENT"), "{}", ran.text);
+    assert!(!ran.text.contains("hello\n"), "{}", ran.text);
+}
+
 #[test]
 fn an_exit_is_recorded_and_the_place_settled() {
     // An exit recorded: the printed line of a command's run whose program

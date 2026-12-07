@@ -65,6 +65,17 @@ pub struct ExitWord {
     pub exit: i32,
 }
 
+/// How the launcher's `word` says its start began otherwise than its
+/// record: each variable that differed by name alone and whether the
+/// program did; none where it matched.
+pub fn unsettled_of(word: &LaunchedWord) -> Option<flume_seams::Unsettled> {
+    (!word.matched).then(|| flume_seams::Unsettled {
+        different: word.differed.clone(),
+        program: word.program,
+        ..flume_seams::Unsettled::default()
+    })
+}
+
 /// The launcher's `word` of the start `identity`, written once by
 /// `create`, which writes its text where no word stands and gives the
 /// text that stands otherwise; a second word refused, naming the process
