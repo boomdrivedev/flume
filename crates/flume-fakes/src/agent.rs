@@ -1,7 +1,7 @@
 use crate::{lock, FakeTerminal, Log};
 use flume_seams::{
     no_effort, Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, LiveProcess, Mode,
-    ModeBegan, ModeEntry, Offered, PlaceRef, Reading, Received, Reserved, Seconds, Secret,
+    ModeBegan, ModeEntry, Part, Parts, PlaceRef, Reading, Received, Reserved, Seconds, Secret,
     Settings, Spent, Unsettled, UsageWindow, Windows, NO_OWN, READS_NO_SESSION,
 };
 use std::collections::BTreeMap;
@@ -40,7 +40,13 @@ use std::sync::{Arc, Mutex};
 /// windows a test scripts for a start, read in the folder the start's
 /// record is kept in with the session its word names, the later of two
 /// reports standing, each read logged `windows`, until it is scripted to
-/// report none, after which its profile builds no windows.
+/// report none, after which its profile builds no windows. Its parts
+/// follow its scripts: started, instructions, received, asking, own work,
+/// ended, last words, send-back, guard, on-quiet and windows built unless
+/// a script degrades them, spent always, and deliver, the mode, carry and
+/// own settings once scripted; the seam reads whether it offers
+/// send-back, on-quiet and deliver, reports windows and reads its mode
+/// back from them.
 pub struct FakeAgent {
     terminal: Arc<FakeTerminal>,
     /// The other terminals its agents may open in, a stream's.
@@ -92,6 +98,8 @@ struct AgentModel {
     home_variable: Option<&'static str>,
     /// The profile builds no windows, as scripted.
     no_windows: bool,
+    /// The profile passes no instructions, as scripted.
+    no_instructions: bool,
 }
 
 #[derive(Clone)]
@@ -404,6 +412,13 @@ impl FakeAgent {
 
     pub fn no_guard(&self) {
         lock(&self.state).no_guard = true;
+    }
+
+    /// The profile names no way to give its program the settings'
+    /// instructions: its parts degrade instructions, so the core refuses
+    /// instructions given for it.
+    pub fn pass_no_instructions(&self) {
+        lock(&self.state).no_instructions = true;
     }
 
     /// The program's setting `value` means `mode`, which the fake maps to
@@ -796,12 +811,34 @@ impl Agent for FakeAgent {
         }
     }
 
-    fn reports_windows(&self) -> Offered {
-        if lock(&self.state).no_windows {
-            Offered::NotOffered
-        } else {
-            Offered::Offered
-        }
+    /// Each part its scripts give it, every other degraded.
+    fn parts(&self) -> Parts {
+        let state = lock(&self.state);
+        let built: Vec<Part> = [
+            (Part::Started, true),
+            (Part::Received, true),
+            (Part::Asking, true),
+            (Part::OwnWork, true),
+            (Part::Ended, true),
+            (Part::LastWords, true),
+            (Part::Spent, true),
+            (Part::Windows, !state.no_windows),
+            (Part::SendBack, !state.no_send_back),
+            (Part::Guard, !state.no_guard),
+            (Part::OnQuiet, !state.no_on_quiet),
+            (Part::Deliver, state.deliver),
+            (Part::Mode, state.mode_read_back),
+            (Part::Instructions, !state.no_instructions),
+            (Part::Carry, !state.carries.is_empty()),
+            (
+                Part::OwnSettings,
+                state.takes_own || !state.reserved.is_empty(),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(part, built)| built.then_some(part))
+        .collect();
+        Parts::of(&built)
     }
 
     fn started_without(&self, folder: &str, agent: &Identity) -> Option<Unsettled> {
@@ -961,22 +998,6 @@ impl Agent for FakeAgent {
         lock(&self.state).home_variable
     }
 
-    fn mode_read_back(&self) -> Offered {
-        if lock(&self.state).mode_read_back {
-            Offered::Offered
-        } else {
-            Offered::NotOffered
-        }
-    }
-
-    fn deliver(&self) -> Offered {
-        if lock(&self.state).deliver {
-            Offered::Offered
-        } else {
-            Offered::NotOffered
-        }
-    }
-
     fn withheld(&self) -> Vec<String> {
         lock(&self.state).withheld.clone()
     }
@@ -1006,14 +1027,6 @@ impl Agent for FakeAgent {
         "add `--to <name>` to `flume needs`".into()
     }
 
-    fn send_back(&self) -> Offered {
-        if lock(&self.state).no_send_back {
-            Offered::NotOffered
-        } else {
-            Offered::Offered
-        }
-    }
-
     fn guard(&self, folder: &str, agent: &Identity) -> Guarded {
         let record = self.read_in("guard", folder, agent);
         if lock(&self.state).no_guard {
@@ -1021,14 +1034,6 @@ impl Agent for FakeAgent {
         }
         Guarded::Refused {
             acts: record.map(|record| record.refused).unwrap_or_default(),
-        }
-    }
-
-    fn on_quiet(&self) -> Offered {
-        if lock(&self.state).no_on_quiet {
-            Offered::NotOffered
-        } else {
-            Offered::Offered
         }
     }
 }

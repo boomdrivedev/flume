@@ -235,6 +235,41 @@ fn the_agents_answers_are_settable_unknowns_among_them() {
     );
 }
 
+/// The seam-fakes spec's scenario "The fake as a new fake makes it".
+#[test]
+fn a_new_fake_agent_builds_its_default_parts() {
+    let host = Arc::new(FakeHost::default());
+    let agent = FakeAgent::new(Arc::new(FakeTerminal::new(host)));
+    let parts = agent.parts();
+    for part in [
+        Part::Started,
+        Part::Instructions,
+        Part::Received,
+        Part::Asking,
+        Part::OwnWork,
+        Part::Ended,
+        Part::LastWords,
+        Part::SendBack,
+        Part::Guard,
+        Part::OnQuiet,
+        Part::Windows,
+        Part::Spent,
+    ] {
+        assert!(parts.builds(part), "a new fake degrades {}", part.name());
+    }
+    assert_eq!(
+        parts.degraded(),
+        vec![Part::Deliver, Part::Mode, Part::Carry, Part::OwnSettings]
+    );
+    assert_eq!(agent.send_back(), Offered::Offered);
+    assert_eq!(agent.on_quiet(), Offered::Offered);
+    assert_eq!(agent.reports_windows(), Offered::Offered);
+    assert_eq!(agent.deliver(), Offered::NotOffered);
+    assert_eq!(agent.mode_read_back(), Offered::NotOffered);
+    agent.pass_no_instructions();
+    assert!(!agent.parts().builds(Part::Instructions));
+}
+
 #[test]
 fn the_agents_record_is_read_in_its_folder_alone() {
     let host = Arc::new(FakeHost::default());
