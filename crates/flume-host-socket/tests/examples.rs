@@ -1,12 +1,11 @@
 //! Each example of each message of the socket's schema, in every version,
-//! passes its JSON Schema and reads through the message's generated Rust
-//! type back as the same JSON; and the schema takes each value in its range
-//! and refuses what no message may carry, with the version's files alone
-//! and nothing fetched
-//! (each-stores-schema-is-closed-json-schema-one-folder-per-version).
+//! passes the generated check of its version and reads through the
+//! message's generated Rust type back as the same JSON; and the check takes
+//! each value in its range and refuses what no message may carry, naming
+//! its place and keyword, with the version's files alone and nothing
+//! fetched (each-stores-schema-is-closed-json-schema-one-folder-per-version).
 
-use flume_host_socket::{v1, v2};
-use jsonschema::{Retrieve, Uri, Validator};
+use flume_host_socket::{check, v1, v2, Failure, Refused};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -24,42 +23,29 @@ fn read(version: &str, file: &str) -> Value {
     serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// Gives a version's `shared.schema.json` for the references to it, and
-/// fetches nothing.
-struct Shared(Value);
-
-impl Retrieve for Shared {
-    fn retrieve(
-        &self,
-        uri: &Uri<String>,
-    ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
-        if uri.path().as_str().ends_with("/shared.schema.json") {
-            Ok(self.0.clone())
-        } else {
-            Err(format!("{uri} is no file of the version").into())
-        }
+/// Each place and keyword at which `instance` fails the file of
+/// `version`'s `message`, through the socket's generated check, which every
+/// check of a message in flume is
+/// (each-stores-events-have-one-schema-and-one-generator).
+fn fails_in(version: &str, message: &str, instance: &Value) -> Vec<Failure> {
+    match check(&format!("{version}.{message}"), instance) {
+        Ok(()) => vec![],
+        Err(Refused::Failed { failures, .. }) => failures,
+        Err(refused) => panic!("{refused}"),
     }
 }
 
-/// The validator of a message's JSON Schema in its version.
-fn validator(version: &str, message: &str) -> Validator {
-    jsonschema::options()
-        .with_draft(jsonschema::Draft::Draft202012)
-        .with_retriever(Shared(read(version, "shared.schema.json")))
-        .build(&read(version, &format!("{message}.schema.json")))
-        .unwrap_or_else(|error| panic!("{version}.{message}'s schema: {error}"))
+/// A failure at `at` of the keyword `keyword`.
+fn failure(at: &str, keyword: &str) -> Failure {
+    Failure {
+        at: at.into(),
+        keyword: keyword.into(),
+    }
 }
 
-/// Each way `instance` fails the message's JSON Schema, by where.
-fn fails_in(version: &str, message: &str, instance: &Value) -> Vec<String> {
-    validator(version, message)
-        .iter_errors(instance)
-        .map(|error| format!("{} at {}", error, error.instance_path()))
-        .collect()
-}
-
-/// Each way `instance` fails the JSON Schema of version 1's `message`.
-fn fails(message: &str, instance: &Value) -> Vec<String> {
+/// Each place and keyword at which `instance` fails the file of version
+/// 1's `message`.
+fn fails(message: &str, instance: &Value) -> Vec<Failure> {
     fails_in("v1", message, instance)
 }
 
@@ -75,7 +61,7 @@ fn holds<T: Serialize + DeserializeOwned>(version: &str, name: &str) -> usize {
     for example in &examples {
         assert_eq!(
             fails_in(version, name, example),
-            Vec::<String>::new(),
+            Vec::<Failure>::new(),
             "{version}.{name}: {example}"
         );
         let read: T = serde_json::from_value(example.clone())
@@ -222,7 +208,7 @@ fn the_schema_takes_each_range_and_refuses_beyond_it() {
         ("the greatest of each", greatest()),
         ("16 streams, one named in 64 characters", sixteen.clone()),
     ] {
-        assert_eq!(fails("Capacity", &taken), Vec::<String>::new(), "{case}");
+        assert_eq!(fails("Capacity", &taken), Vec::<Failure>::new(), "{case}");
         serde_json::from_value::<v1::Capacity>(taken.clone())
             .unwrap_or_else(|error| panic!("v1.Capacity refuses {case}: {error}"));
     }
@@ -233,54 +219,65 @@ fn the_schema_takes_each_range_and_refuses_beyond_it() {
         .expect("the streams")
         .push(sixteen["streams"][1].clone());
     let refused = [
-        ("a bound of 0", with(&full(), "/bound", 0.into()), "/bound"),
-        ("a room of -1", with(&full(), "/room", (-1).into()), "/room"),
+        (
+            "a bound of 0",
+            with(&full(), "/bound", 0.into()),
+            "/bound",
+            "minimum",
+        ),
+        (
+            "a room of -1",
+            with(&full(), "/room", (-1).into()),
+            "/room",
+            "minimum",
+        ),
         (
             "a stream's running of -1",
             with(&full(), "/streams/0/running", (-1).into()),
             "/streams/0/running",
+            "minimum",
         ),
         (
             "a stream's bound of 0",
             with(&full(), "/streams/0/bound", 0.into()),
             "/streams/0/bound",
+            "minimum",
         ),
         (
             "a priority of 1.5",
             with(&unbounded(), "/streams/0/priority", 1.5.into()),
             "/streams/0/priority",
+            "type",
         ),
         (
             "a running of 2^53",
             with(&full(), "/running", (GREATEST + 1).into()),
             "/running",
+            "maximum",
         ),
         (
             "a stream's priority of 2^53",
             with(&full(), "/streams/0/priority", (GREATEST + 1).into()),
             "/streams/0/priority",
+            "maximum",
         ),
-        ("17 streams", seventeen, "/streams"),
+        ("17 streams", seventeen, "/streams", "maxItems"),
         (
             "a stream named in 65 characters",
             with(&sixteen, "/streams/0/name", "s".repeat(65).into()),
             "/streams/0/name",
+            "maxLength",
         ),
         (
             "a stream named by the empty string",
             with(&full(), "/streams/0/name", "".into()),
             "/streams/0/name",
+            "minLength",
         ),
     ];
-    for (case, instance, at) in refused {
+    for (case, instance, at, keyword) in refused {
         let failed = fails("Capacity", &instance);
-        assert!(!failed.is_empty(), "the schema takes {case}: {instance}");
-        assert!(
-            failed
-                .iter()
-                .all(|failure| failure.ends_with(&format!(" at {at}"))),
-            "{case} fails elsewhere than {at}: {failed:?}"
-        );
+        assert_eq!(failed, [failure(at, keyword)], "{case}");
     }
 }
 
@@ -341,53 +338,52 @@ fn a_drives_id_and_name_are_text_of_their_lengths() {
     let longest = drives(256);
     assert_eq!(
         fails_in("v2", "Drives", &longest),
-        Vec::<String>::new(),
+        Vec::<Failure>::new(),
         "256 drives, the longest id and name, and a drive with no name"
     );
     serde_json::from_value::<v2::Drives>(longest.clone())
         .unwrap_or_else(|error| panic!("v2.Drives refuses 256 drives: {error}"));
 
-    for (case, message, instance, at) in [
-        ("257 drives", "Drives", drives(257), "/drives"),
+    for (case, message, instance, at, keyword) in [
+        ("257 drives", "Drives", drives(257), "/drives", "maxItems"),
         (
             "a drive whose id is empty",
             "Drives",
             with(&longest, "/drives/0/id", "".into()),
             "/drives/0/id",
+            "minLength",
         ),
         (
             "a drive whose id is 129 characters",
             "Drives",
             with(&longest, "/drives/0/id", "d".repeat(129).into()),
             "/drives/0/id",
+            "maxLength",
         ),
         (
             "a drive whose name is empty",
             "Drives",
             with(&longest, "/drives/0/name", "".into()),
             "/drives/0/name",
+            "minLength",
         ),
         (
             "a drive whose name is 65 characters",
             "Drives",
             with(&longest, "/drives/0/name", "n".repeat(65).into()),
             "/drives/0/name",
+            "maxLength",
         ),
         (
             "repositories whose drive is empty",
             "Repositories",
             json!({ "drive": "", "repositories": [] }),
             "/drive",
+            "minLength",
         ),
     ] {
         let failed = fails_in("v2", message, &instance);
-        assert!(!failed.is_empty(), "the schema takes {case}");
-        assert!(
-            failed
-                .iter()
-                .all(|failure| failure.ends_with(&format!(" at {at}"))),
-            "{case} fails elsewhere than {at}: {failed:?}"
-        );
+        assert_eq!(failed, [failure(at, keyword)], "{case}");
     }
 }
 
@@ -411,7 +407,7 @@ fn a_drives_repositories_are_names_each_once() {
         let instance = repositories(&names);
         assert_eq!(
             fails_in("v2", "Repositories", &instance),
-            Vec::<String>::new(),
+            Vec::<Failure>::new(),
             "{case}"
         );
         serde_json::from_value::<v2::Repositories>(instance)
@@ -420,47 +416,47 @@ fn a_drives_repositories_are_names_each_once() {
 
     let mut too_many = many(512);
     too_many.push("owner/one-more".into());
-    for (case, names, at) in [
+    for (case, names, at, keyword) in [
         (
             "a name of no owner",
             vec!["flume".to_string()],
             "/repositories/0",
+            "pattern",
         ),
         (
             "an owner that begins with -",
             vec!["-a/b".into()],
             "/repositories/0",
+            "pattern",
         ),
         (
             "a name of three parts",
             vec!["a/b/c".into()],
             "/repositories/0",
+            "pattern",
         ),
         (
             "a name with a space",
             vec!["a/b c".into()],
             "/repositories/0",
+            "pattern",
         ),
         (
             "an owner of 40 characters",
             vec![format!("{}/b", "o".repeat(40))],
             "/repositories/0",
+            "pattern",
         ),
         (
             "a name of 101 characters",
             vec![format!("a/{}", "n".repeat(101))],
             "/repositories/0",
+            "pattern",
         ),
-        ("513 names", too_many, "/repositories"),
+        ("513 names", too_many, "/repositories", "maxItems"),
     ] {
         let failed = fails_in("v2", "Repositories", &repositories(&names));
-        assert!(!failed.is_empty(), "the schema takes {case}");
-        assert!(
-            failed
-                .iter()
-                .all(|failure| failure.ends_with(&format!(" at {at}"))),
-            "{case} fails elsewhere than {at}: {failed:?}"
-        );
+        assert_eq!(failed, [failure(at, keyword)], "{case}");
     }
 }
 
