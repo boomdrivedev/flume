@@ -1,13 +1,13 @@
-//! flume's store of weir's deliveries (C.7; weir 112): every record of
-//! C.8 for the ends of the host's places, in the order added, in the
-//! host's one deliveries document, written whole by compare-and-set at the
-//! version read (75; core.16, core.17). weir's crate spells and reads each
-//! record and answers every call over them; flume spells no field of one
-//! (core.4).
+//! flume's store of weir's deliveries: every record of weir's delivery
+//! form for the ends of the host's places, in the order added, in the
+//! host's one deliveries document, written whole by compare-and-set at
+//! the version read. weir's crate spells and reads each record and
+//! answers every call over them; flume spells no field of one
+//! (weir-delivery-alone-spells-a-deliverys-records).
 //!
 //! A record's time is the host clock's seconds written RFC 3339 in UTC,
 //! `2026-11-08T15:02:00Z`, and read back to seconds by its instant, so
-//! status gives every time in seconds as it gives every other (56).
+//! status gives every time in seconds as it gives every other.
 
 use crate::answer::and_list;
 use crate::ends::notice;
@@ -22,12 +22,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use weir_delivery::{Confirmed, Delivered, Record, Recorded};
 
-/// How many times a write of the host's deliveries reads again on a
-/// moved version before it says so (75).
+/// How many times a write of the host's deliveries reads again on a moved
+/// version before it says so.
 pub const TRIES: usize = 32;
 
 /// weir's store seam over flume's store: the host's deliveries document,
-/// read whole and added to at the version read (weir 112, 113).
+/// read whole and added to at the version read.
 pub struct HostDeliveries<'a> {
     store: &'a dyn Store,
 }
@@ -42,13 +42,13 @@ impl<'a> HostDeliveries<'a> {
 impl weir_delivery::Store for HostDeliveries<'_> {
     type Error = String;
 
-    /// The document's records alone, its claims flume's own (C.7).
+    /// The document's records alone, its claims flume's own.
     fn read(&self) -> Result<Vec<Record>, String> {
         read(self.store).map(|(_, records)| records)
     }
 
     /// `records` added after the others, the claims kept as they were
-    /// found (C.7; weir 113).
+    /// found.
     fn add(&mut self, records: &[Record]) -> Result<(), String> {
         let Whole {
             at,
@@ -66,15 +66,15 @@ impl weir_delivery::Store for HostDeliveries<'_> {
     }
 }
 
-/// The host's deliveries' records and the version they were read at;
-/// none and no version where the host holds no deliveries document (C.7).
+/// The host's deliveries' records and the version they were read at; none
+/// and no version where the host holds no deliveries document.
 pub fn read(store: &dyn Store) -> Result<(Option<u64>, Vec<Record>), String> {
     read_whole(store).map(|whole| (whole.at, whole.records))
 }
 
 /// The host's deliveries document whole, as read: the version it was read
 /// at, none where the host holds none, its records and the claims beside
-/// them (75, C.7).
+/// them.
 #[derive(Clone, Debug, Default)]
 pub struct Whole {
     pub at: Option<u64>,
@@ -82,24 +82,23 @@ pub struct Whole {
     pub claims: Vec<DeliveryClaim>,
 }
 
-/// The records and the claims a write of the host's deliveries leaves
-/// (75, C.7).
+/// The records and the claims a write of the host's deliveries leaves.
 pub type Next = (Vec<Record>, Vec<DeliveryClaim>);
 
 /// The host's deliveries as an engine last read or wrote them, and what
 /// they owed at a second of the host's clock. An engine reads the
-/// document whole again only once its version moved, so a settle of
-/// every pending place reads it once, and once more for each write of
-/// another process's it meets (43, 75; core.15).
+/// document whole again only once its version moved, so a settle of every
+/// pending place reads it once, and once more for each write of another
+/// process's it meets.
 #[derive(Debug, Default)]
 pub(crate) struct Reading {
     whole: Option<Arc<Whole>>,
     owing: Option<(Seconds, Arc<Owing>)>,
 }
 
-/// The host's deliveries whole, their records and the claims beside
-/// them, and the version they were read at; none and no version where the
-/// host holds no deliveries document (75, C.7).
+/// The host's deliveries whole, their records and the claims beside them,
+/// and the version they were read at; none and no version where the host
+/// holds no deliveries document.
 pub fn read_whole(store: &dyn Store) -> Result<Whole, String> {
     match store.read_host(&HostKey::Deliveries) {
         None => Ok(Whole::default()),
@@ -120,7 +119,7 @@ pub fn read_whole(store: &dyn Store) -> Result<Whole, String> {
 }
 
 /// The host's deliveries as `records` and `claims`, whole, only if still
-/// at `at` (75, 103).
+/// at `at`.
 fn write(
     store: &dyn Store,
     at: Option<u64>,
@@ -138,8 +137,7 @@ fn write(
 /// records that stand after this write, the whole of them, and writes
 /// them at that version with the claims as it read them, reading again
 /// where the version moved; `next` giving none writes nothing. Gives the
-/// records as they stand after it, or why they could not be written (75;
-/// core.17).
+/// records as they stand after it, or why they could not be written.
 pub fn rewrite(
     store: &dyn Store,
     mut next: impl FnMut(&[Record]) -> Option<Vec<Record>>,
@@ -154,7 +152,7 @@ pub fn rewrite(
 /// the records and the claims that stand after this write, and writes
 /// them at that version, reading again where the version moved; `next`
 /// giving none writes nothing. Gives the records and the claims as they
-/// stand after it, or why they could not be written (75, C.7; core.17).
+/// stand after it, or why they could not be written.
 pub fn rewrite_whole(
     store: &dyn Store,
     mut next: impl FnMut(&[Record], &[DeliveryClaim]) -> Option<Next>,
@@ -179,12 +177,12 @@ pub fn rewrite_whole(
 }
 
 /// The engine's one way to add a record: reads the host's deliveries and
-/// their version, asks `add` over them for the records one of weir's calls
-/// gives, and writes them after the others at that version, reading again
-/// where it moved, so no call of weir's answers over records another
-/// process has added to since; `add` giving none writes nothing. Gives the
-/// records as they stand after it, or why they could not be written (75;
-/// core.17).
+/// their version, asks `add` over them for the records one of weir's
+/// calls gives, and writes them after the others at that version, reading
+/// again where it moved, so no call of weir's answers over records
+/// another process has added to since; `add` giving none writes nothing.
+/// Gives the records as they stand after it, or why they could not be
+/// written.
 pub fn update(
     store: &dyn Store,
     mut add: impl FnMut(&[Record]) -> Vec<Record>,
@@ -195,8 +193,8 @@ pub fn update(
     })
 }
 
-/// The host's `seconds` as a record's time: RFC 3339 in UTC, to the second
-/// (C.8).
+/// The host's `seconds` as a record's time: RFC 3339 in UTC, to the
+/// second.
 pub fn time(seconds: Seconds) -> String {
     i64::try_from(seconds)
         .ok()
@@ -207,7 +205,7 @@ pub fn time(seconds: Seconds) -> String {
 
 /// A record's time read back to the host's seconds by its instant,
 /// whatever its offset; none where it is no RFC 3339 time at or after the
-/// host clock's start (C.8).
+/// host clock's start.
 pub fn seconds(time: &str) -> Option<Seconds> {
     DateTime::parse_from_rfc3339(time)
         .ok()
@@ -218,13 +216,13 @@ pub fn seconds(time: &str) -> Option<Seconds> {
 /// current majors, an earlier document numbered as weir's `upgrade` reads
 /// it: each delivery's number, readers, message and expiry, each
 /// hand-over in the order added, and each reader's position; through
-/// weir's `pending`, each reader with no storage of its own whose position
-/// lies before it, expired or not, its name known or not; each reader whose
-/// position stands at or past it, with the time of the confirm that first
-/// moved the position there; and each reader of `own`, the readers the
-/// host names with storage of their own, apart, owed nothing (43; weir 104
-/// to 106, 111;
-/// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+/// weir's `pending`, each reader with no storage of its own whose
+/// position lies before it, expired or not, its name known or not; each
+/// reader whose position stands at or past it, with the time of the
+/// confirm that first moved the position there; and each reader of `own`,
+/// the readers the host names with storage of their own, apart, owed
+/// nothing
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
 /// a-reader-keeps-its-own-position). A hand-over by a way flume records
 /// none by is passed over.
 pub fn owing(records: &[Record], now: Seconds, own: &[String]) -> Owing {
@@ -358,8 +356,7 @@ pub fn owing(records: &[Record], now: Seconds, own: &[String]) -> Owing {
 }
 
 /// A place's token, eight hex characters of `secret`, by which its ends'
-/// deliveries are keyed, so two launches of one place never share a key
-/// (43, C.7; weir 101).
+/// deliveries are keyed, so two launches of one place never share a key.
 pub(crate) fn token(secret: &Secret) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(secret.0.as_bytes())
@@ -372,7 +369,7 @@ pub(crate) fn token(secret: &Secret) -> String {
 impl Engine {
     /// The place's document holding a token, given one by this write
     /// where it held none, as a document written before; none where the
-    /// place has no document (43, C.7; weir 101).
+    /// place has no document.
     pub(crate) fn with_token(&self, id: &PlaceId) -> Option<HeldState> {
         let read = self.store.read(id)?;
         if read.state.place.token.is_some() {
@@ -391,20 +388,20 @@ impl Engine {
 
     /// Records, through weir's `record`, the delivery of each end of
     /// `documents` that has a recipient and no record, numbered next in
-    /// the host's feed: under its key, its
-    /// readers the end's recipients, its message the end's notice as the
-    /// document stands but the way to confirm it, which each notice adds
-    /// for its recipient ([`crate::ends::notice_to`]), at the time the end was read, expiring the host's
-    /// span after it. An end with no recipient records none, and an end
-    /// whose key is held records nothing again, so recording again is the
-    /// same act (43; weir 100, 101, 104; core.17; design 3, 4;
-    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position). An end the
-    /// old form delivered has, after its delivery, a hand-over by each old
-    /// delivery's way at its time, confirmed on receipt, since the old form
-    /// counted it delivered; once those records stand, its document's next
-    /// write empties its old list. True where it emptied one (43, 61;
-    /// core.17; design 11). flume's log names each delivery this write
-    /// recorded, its number, its place, its readers and its expiry.
+    /// the host's feed: under its key, its readers the end's recipients,
+    /// its message the end's notice as the document stands but the way to
+    /// confirm it, which each notice adds for its recipient
+    /// ([`crate::ends::notice_to`]), at the time the end was read,
+    /// expiring the host's span after it. An end with no recipient
+    /// records none, and an end whose key is held records nothing again,
+    /// so recording again is the same act
+    /// (a-delivery-is-recorded-once-per-key-and-never-changes). An end
+    /// the old form delivered has, after its delivery, a hand-over by
+    /// each old delivery's way at its time, confirmed on receipt, since
+    /// the old form counted it delivered; once those records stand, its
+    /// document's next write empties its old list. True where it emptied
+    /// one. flume's log names each delivery this write recorded, its
+    /// number, its place, its readers and its expiry.
     pub(crate) fn record_deliveries(&self, documents: &[HeldState]) -> bool {
         struct Wanted {
             place: PlaceId,
@@ -418,8 +415,8 @@ impl Engine {
             .iter()
             .flat_map(|held| {
                 held.ends.iter().filter_map(move |end| {
-                    // A stall an earlier flume recorded is recorded once a
-                    // settle has read whom it reaches (130, 193).
+                    // A stall an earlier flume recorded is recorded once
+                    // a settle has read whom it reaches.
                     if matches!(
                         end.of,
                         EndOf::Stall {
@@ -497,7 +494,7 @@ impl Engine {
                 }
                 for old in &wanted.old {
                     // A recipient the delivery does not name, or one that
-                    // confirmed it, adds nothing (weir 103).
+                    // confirmed it, adds nothing.
                     if let Ok(Delivered::Add(records)) = weir_delivery::deliver(
                         &all,
                         &wanted.key,
@@ -571,7 +568,7 @@ impl Engine {
 
     /// The documents, each holding a token, and every end of them with a
     /// recipient recorded as a delivery, as a settle, a wait or an inbox
-    /// reads them before it reads what is owed (43; design 3).
+    /// reads them before it reads what is owed.
     pub(crate) fn recorded(&self, documents: Vec<HeldState>) -> Vec<HeldState> {
         let documents: Vec<HeldState> = documents
             .into_iter()
@@ -590,8 +587,8 @@ impl Engine {
     }
 
     /// The host's deliveries whole as they stand: those this engine last
-    /// read or wrote while their version stands, else read again and held
-    /// (75, C.7; core.15).
+    /// read or wrote while their version stands, else read again and
+    /// held.
     pub(crate) fn deliveries(&self) -> Result<Arc<Whole>, String> {
         let standing = self.store.host_version(&HostKey::Deliveries);
         if let Some(whole) = &lock(&self.reading).whole {
@@ -614,8 +611,7 @@ impl Engine {
     }
 
     /// What the host's deliveries hold of each end's delivery now, read
-    /// once for each version of them and each second (43; weir 111;
-    /// core.15).
+    /// once for each version of them and each second.
     pub(crate) fn owing(&self) -> Arc<Owing> {
         match self.deliveries() {
             Ok(whole) => self.owing_of(&whole),
@@ -627,7 +623,7 @@ impl Engine {
     }
 
     /// What `whole`, the host's deliveries as read, owes now; worked out
-    /// once for the reading held and the second (43; weir 111).
+    /// once for the reading held and the second.
     pub(crate) fn owing_of(&self, whole: &Arc<Whole>) -> Arc<Owing> {
         let now = self.host.now();
         let held = |reading: &Reading| {
@@ -665,11 +661,11 @@ impl Engine {
     }
 
     /// [`rewrite_whole`] over the host's deliveries as this engine holds
-    /// them, the reading held after it the one it wrote: `next` asked over
-    /// the deliveries as they stand, and what it gives written at their
-    /// version, read again where it moved; `next` giving none writes
-    /// nothing. Gives the deliveries as they stand after it, or why they
-    /// could not be written (75, C.7; core.17).
+    /// them, the reading held after it the one it wrote: `next` asked
+    /// over the deliveries as they stand, and what it gives written at
+    /// their version, read again where it moved; `next` giving none
+    /// writes nothing. Gives the deliveries as they stand after it, or
+    /// why they could not be written.
     pub(crate) fn rewrite_deliveries_whole(
         &self,
         mut next: impl FnMut(&[Record], &[DeliveryClaim]) -> Option<Next>,
@@ -707,7 +703,7 @@ impl Engine {
     }
 
     /// [`update`] over the host's deliveries as this engine holds them:
-    /// the engine's one way to add a record (75; core.17).
+    /// the engine's one way to add a record.
     pub(crate) fn add_deliveries(
         &self,
         mut add: impl FnMut(&[Record]) -> Vec<Record>,
@@ -724,8 +720,8 @@ impl Engine {
     /// delivery with its hand-overs, each reader's position and the
     /// `weir-known/1` records staying, so the feed never gives its number
     /// again; a delivery owed to any reader, or naming a reader with
-    /// storage, is never let go of (62; weir 106, 107, I9;
-    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    /// storage, is never let go of
+    /// (a-prune-keeps-each-readers-position-and-the-logs-last-number,
     /// a-reader-keeps-its-own-position). flume's log names each delivery
     /// let go of, the readers whose positions passed it, and `why`.
     pub(crate) fn let_go_where(&self, mut of: impl FnMut(&str) -> bool, why: &str) {
@@ -767,7 +763,7 @@ impl Engine {
     }
 
     /// Lets go of the deliveries of every end of `held`, a document that
-    /// was removed, each that is done (62; weir 107).
+    /// was removed, each that is done.
     pub(crate) fn let_go_of(&self, held: &HeldState) {
         let keys: Vec<String> = held
             .ends
@@ -781,11 +777,11 @@ impl Engine {
     }
 
     /// Lets go of every done delivery whose place has no document on the
-    /// host, as after a removal whose let-go did not land (62; weir 107).
-    /// It reads the documents as the store seam keeps them, each by the
-    /// token its place holds, and never through their join with flume's
-    /// store: a document stands while it is kept, whether or not the store
-    /// of its drive can be read or holds its place. A done delivery is a
+    /// host, as after a removal whose let-go did not land. It reads the
+    /// documents as the store seam keeps them, each by the token its
+    /// place holds, and never through their join with flume's store: a
+    /// document stands while it is kept, whether or not the store of its
+    /// drive can be read or holds its place. A done delivery is a
     /// standing place's where its key's second segment, split at `/`, is
     /// the token of a standing document. A place's document is gone only
     /// where two reads of every document, the second begun once the first
@@ -796,8 +792,8 @@ impl Engine {
     /// the one kept. So no delivery of a place whose document stands is
     /// let go of, no restart of flume host records or notices a confirmed
     /// end again, and status never falls back to reading one of its ends
-    /// owed again (43, 62, 77; weir 107, I9;
-    /// a-read-document-gives-no-fact-of-flumes-store-before-its-join).
+    /// owed again
+    /// (a-read-document-gives-no-fact-of-flumes-store-before-its-join).
     pub(crate) fn let_go_of_the_gone(&self) {
         let standing = || -> Vec<String> {
             self.profile
@@ -820,16 +816,16 @@ impl Engine {
         );
     }
 
-    /// Confirms each of `keys` as `recipient`, through weir's `confirm`, in
-    /// one write, each moving the recipient's position forward to the
+    /// Confirms each of `keys` as `recipient`, through weir's `confirm`,
+    /// in one write, each moving the recipient's position forward to the
     /// key's number: each key with whether it moved the position, and
     /// when, a key at or before the position writing nothing and giving
-    /// when the position moved there; and the position after the call; or,
-    /// at the first key weir refuses, that refusal naming the key and its
-    /// field, the keys before it confirmed and none after it. A recipient
-    /// the host names a reader with storage of its own is refused, naming
-    /// it and `--after`, writing nothing (43; weir 102, 106, 110; core.25;
-    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position,
+    /// when the position moved there; and the position after the call;
+    /// or, at the first key weir refuses, that refusal naming the key and
+    /// its field, the keys before it confirmed and none after it. A
+    /// recipient the host names a reader with storage of its own is
+    /// refused, naming it and `--after`, writing nothing
+    /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position,
     /// a-reader-keeps-its-own-position).
     pub fn confirm(&self, recipient: &str, keys: &[String]) -> Answer {
         if self
@@ -903,21 +899,21 @@ impl Engine {
         }
     }
 
-    /// Hands the delivery under each of `keys` to `recipient` `by` a way at
-    /// `at`, through weir's `deliver`, in one write: for each key, whether
-    /// this call handed it over, false where the recipient's position
-    /// passed it or, `by` a notice, where a notice's hand-over to it is
-    /// recorded already, or the refusal weir gave. Where `confirms`, the
-    /// same write confirms, through weir's `confirm`, the delivery
-    /// [`confirmed_on_receipt`] gives: the last of the unbroken run of
-    /// deliveries it handed over just past the recipient's position, never
-    /// past a delivery owed to it that the call did not hand over. A
-    /// notice's hand-over is so recorded once in the write that reads the
-    /// records, however many settles record it: the settle that sent it on
-    /// the terminal's answer, and another that read its claim while the
-    /// send was in flight. A hand-over confirms nothing by itself (43, 75;
-    /// weir 103, 109; core.25;
-    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    /// Hands the delivery under each of `keys` to `recipient` `by` a way
+    /// at `at`, through weir's `deliver`, in one write: for each key,
+    /// whether this call handed it over, false where the recipient's
+    /// position passed it or, `by` a notice, where a notice's hand-over
+    /// to it is recorded already, or the refusal weir gave. Where
+    /// `confirms`, the same write confirms, through weir's `confirm`, the
+    /// delivery [`confirmed_on_receipt`] gives: the last of the unbroken
+    /// run of deliveries it handed over just past the recipient's
+    /// position, never past a delivery owed to it that the call did not
+    /// hand over. A notice's hand-over is so recorded once in the write
+    /// that reads the records, however many settles record it: the settle
+    /// that sent it on the terminal's answer, and another that read its
+    /// claim while the send was in flight. A hand-over confirms nothing
+    /// by itself
+    /// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
     pub(crate) fn hand_over(
         &self,
         keys: &[String],
@@ -980,7 +976,7 @@ impl Engine {
 /// unbroken run of given deliveries just past the position, or none where
 /// the first owed was not given. It never passes a delivery owed to the
 /// recipient that the call did not give
-/// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 pub fn confirmed_on_receipt<T: PartialEq + Copy>(owed: &[T], given: &[T]) -> Option<T> {
     owed.iter()
         .take_while(|delivery| given.contains(delivery))
@@ -1008,7 +1004,7 @@ fn run_given(records: &[Record], recipient: &str, given: &[&str], at: &str) -> O
 /// `reader`'s position as `records` hold it, through weir's `pending`:
 /// the delivery its furthest confirm named, and when the position moved
 /// there; none where it never confirmed
-/// (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+/// (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
 fn position_of(records: &[Record], reader: &str) -> Option<Position> {
     let pending = weir_delivery::pending(records, &time(0)).ok()?;
     pending
@@ -1022,9 +1018,9 @@ fn position_of(records: &[Record], reader: &str) -> Option<Position> {
         })
 }
 
-/// Whether `records` hold a notice's hand-over of the delivery under `key`
-/// to `recipient`, read as `owing` reads a hand-over, so a notice is
-/// recorded to a recipient once (43; weir 103; core.25).
+/// Whether `records` hold a notice's hand-over of the delivery under
+/// `key` to `recipient`, read as `owing` reads a hand-over, so a notice
+/// is recorded to a recipient once.
 fn noticed(records: &[Record], key: &str, recipient: &str) -> bool {
     records.iter().any(|record| {
         matches!(
@@ -1124,12 +1120,11 @@ mod tests {
 
     #[test]
     fn a_done_delivery_of_a_document_a_tidy_moves_during_the_read_is_kept() {
-        // 62; weir 107, I9: a host's let-go of the gone whose read of
-        // every place lists the place's own document, and then reads it
-        // once a tidy wrote the document it keeps and removed the place's
-        // own, lets go of nothing of the place's while that document
-        // stands; once no document of it stands, it lets go, and its log
-        // says so.
+        // A host's let-go of the gone whose read of every place lists the
+        // place's own document, and then reads it once a tidy wrote the
+        // document it keeps and removed the place's own, lets go of
+        // nothing of the place's while that document stands; once no
+        // document of it stands, it lets go, and its log says so.
         let (engine, store, drive, host) = engine();
         let own = PlaceId::new("/r/places/fix--one");
         let kept = PlaceId::new("/r/places/fix--one@5");
@@ -1186,10 +1181,10 @@ mod tests {
 
     #[test]
     fn a_done_delivery_of_a_place_whose_drive_store_cannot_be_read_is_kept() {
-        // 43, 62; weir 107, I9: a host's let-go of the gone, while the
-        // store of the place's drive cannot be read, reads the place's
-        // document as kept and lets go of nothing of it; once the document
-        // is removed, it lets go, and its log says so.
+        // A host's let-go of the gone, while the store of the place's
+        // drive cannot be read, reads the place's document as kept and
+        // lets go of nothing of it; once the document is removed, it lets
+        // go, and its log says so.
         let (engine, store, drive, host) = engine();
         let own = PlaceId::new("/r/places/fix--one");
         let held = crate::tests::seeded(
@@ -1229,10 +1224,10 @@ mod tests {
 
     #[test]
     fn a_done_delivery_of_a_place_the_drive_store_holds_no_launch_of_is_kept() {
-        // 43, 62; weir 107, I9: a host's let-go of the gone, while the
-        // store of the place's drive can be read and holds no launch of
-        // the place its document's trace names, reads the document as kept
-        // and lets go of nothing of it.
+        // A host's let-go of the gone, while the store of the place's
+        // drive can be read and holds no launch of the place its
+        // document's trace names, reads the document as kept and lets go
+        // of nothing of it.
         let (engine, store, drive, host) = engine();
         let own = PlaceId::new("/r/places/fix--one");
         let mut held = document(
@@ -1280,11 +1275,11 @@ mod tests {
 
     #[test]
     fn owing_gives_a_later_confirm_every_earlier_delivery() {
-        // The end-delivery delta's "A later key delivers the earlier": two
-        // ends numbered 3 and 5 owed to `ops`, and `ops` confirms the key
-        // of the one numbered 5; both read delivered to `ops`, neither
-        // owed to it, and its position stands at 5
-        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        // A confirm of a later key delivers the earlier: two ends
+        // numbered 3 and 5 owed to `ops`, and `ops` confirms the key of
+        // the one numbered 5; both read delivered to `ops`, neither owed
+        // to it, and its position stands at 5
+        // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         let at = "2026-11-08T15:02:00Z";
         let mut records = vec![];
         for (n, readers) in [
@@ -1398,11 +1393,11 @@ mod tests {
 
     #[test]
     fn deliveries_are_numbered_in_order() {
-        // The deliveries delta's "Numbered in order": on a host whose
-        // deliveries are empty, a fix's code end, a message to
-        // `east/planner` and the fix's landing are recorded in that order,
-        // and read the numbers 1, 2 and 3; the log names each number
-        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        // Deliveries are numbered in order: on a host whose deliveries
+        // are empty, a fix's code end, a message to `east/planner` and
+        // the fix's landing are recorded in that order, and read the
+        // numbers 1, 2 and 3; the log names each number
+        // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         let (engine, store, _, host) = engine();
         let mut held = document("/r/places/fix--one", Phase::Live);
         held.ends = vec![code()];
@@ -1440,11 +1435,11 @@ mod tests {
 
     #[test]
     fn a_number_after_a_let_go() {
-        // The deliveries delta's "A number after a let-go": the deliveries
-        // numbered 1 to 3 let go of, every reader's position past them and
-        // no document of their places standing, and a new end recorded,
-        // which takes the number 4
-        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        // A delivery recorded after a let-go takes the next number: the
+        // deliveries numbered 1 to 3 let go of, every reader's position
+        // past them and no document of their places standing, and a new
+        // end recorded, which takes the number 4
+        // (a-prune-keeps-each-readers-position-and-the-logs-last-number).
         let (engine, store, _, host) = engine();
         let mut held = document("/r/places/fix--one", Phase::Live);
         held.ends = vec![code(), landing(1)];
@@ -1469,11 +1464,11 @@ mod tests {
 
     #[test]
     fn a_position_moves_forward_only() {
-        // The deliveries delta's "A position moves forward only": `ops`
-        // confirms the delivery numbered 5, then the one numbered 3, both
-        // naming it; its position stands at 5 after each, and the second
-        // writes nothing and answers that the position stands at 5
-        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        // A position moves forward only: `ops` confirms the delivery
+        // numbered 5, then the one numbered 3, both naming it; its
+        // position stands at 5 after each, and the second writes nothing
+        // and answers that the position stands at 5
+        // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         let (engine, store, _, host) = engine();
         let at = time(host.now());
         let mut records = vec![];
@@ -1526,11 +1521,10 @@ mod tests {
 
     #[test]
     fn a_hand_over_moves_no_position() {
-        // The deliveries delta's "A hand-over moves nothing": an end
-        // numbered 2 handed to `ops` by notice, then by its inbox, then by
-        // a wait, none confirming it; `ops`'s position stays none, and the
-        // end stays owed to `ops`
-        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        // A hand-over moves nothing: an end numbered 2 handed to `ops` by
+        // notice, then by its inbox, then by a wait, none confirming it;
+        // `ops`'s position stays none, and the end stays owed to `ops`
+        // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         let (engine, store, _, host) = engine();
         engine
             .record_message("east/planner", None, "first")
@@ -1561,13 +1555,13 @@ mod tests {
 
     #[test]
     fn a_confirm_on_receipt_never_passes_a_delivery_it_did_not_give() {
-        // design.md, "A call that confirms on receipt confirms the run it
-        // gave": over every feed of up to 8 deliveries past one
-        // recipient's position, each not owed to it, owed and not given,
-        // or owed and given by a call, no delivery owed and not given lies
-        // at or before the number confirmed, and every given delivery
-        // before the first not given lies at or before it
-        // (a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        // A call that confirms on receipt confirms the run it gave: over
+        // every feed of up to 8 deliveries past one recipient's position,
+        // each not owed to it, owed and not given, or owed and given by a
+        // call, no delivery owed and not given lies at or before the
+        // number confirmed, and every given delivery before the first not
+        // given lies at or before it
+        // (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         let mut feeds = 0;
         for length in 0..=8u32 {
             for mut feed in 0..3u32.pow(length) {
@@ -1635,13 +1629,13 @@ mod tests {
 
     #[test]
     fn a_deliveries_document_of_the_earlier_form_loses_nothing_owed() {
-        // The deliveries delta's "A host's deliveries upgraded": a
-        // document of weir's earlier form, three deliveries for `ops`, the
-        // first and the third confirmed and the second handed by notice; a
-        // settle reads them numbered 1 to 3, the second owed to `ops`,
-        // sends `ops` no notice, and a second settle writes nothing (core.17;
-        // every-record-names-its-format-and-major,
-        // a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+        // A host's deliveries of weir's earlier form are upgraded: a
+        // document of weir's earlier form, three deliveries for `ops`,
+        // the first and the third confirmed and the second handed by
+        // notice; a settle reads them numbered 1 to 3, the second owed to
+        // `ops`, sends `ops` no notice, and a second settle writes
+        // nothing (every-record-names-its-format-and-major,
+        // a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
         let git = FakeGit::new();
         let host = Arc::new(FakeHost::default());
         let store = Arc::new(FakeStore::default());

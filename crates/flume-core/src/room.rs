@@ -1,21 +1,22 @@
-//! The host's queue (70, 75): a stage starts only while the agents
-//! running on the host, every caller's and every stream's counted
-//! together, are under the bound its configuration states, its stream's
-//! are under the stream's (143), and an account of its pool is usable
-//! (144, 145), and otherwise waits for room.
-//! Every settle starts the stages waiting, the streams of higher priority
-//! first, within them the places of higher priority, and equals in the
-//! order they came to wait, as many as there is room for, passing over a
+//! The host's queue. A stage starts only while the agents running on the
+//! host, every caller's and every stream's counted together, are under the
+//! bound that its configuration states, its stream's agents are under the
+//! stream's bound, and an account of its pool is usable. Otherwise it
+//! waits for room
+//! (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+//! Every settle starts the stages waiting, as many as there is room for:
+//! the streams of higher priority first, within them the places of higher
+//! priority, and equals in the order they came to wait. It passes over a
 //! stage whose stream has no room, or whose pool has no usable account,
-//! without holding the host's room for it,
-//! and ending no agent for one (31, 46; core.26). Within a stream, a
-//! stage of a label running fewer agents than it is owed starts first,
-//! and a stage starts only while its stream's room passes what the
-//! stream's other labels hold reserved and do not use; a stream whose
-//! labels are at fault starts no stage (180 to 182; core.46). A place's priority is
-//! its caller's, given at the launch and changed after (7), and a
-//! stream's the host's; a host that states no bound, in a stream that
-//! states none, has no queue.
+//! without holding the host's room for it, and ends no agent for one.
+//! Within a stream, a stage of a label running fewer agents than it is
+//! owed starts first. A stage starts only while its stream's room passes
+//! what the stream's other labels hold reserved and do not use. A stream
+//! whose labels are at fault starts no stage
+//! (a-label-is-a-share-of-its-streams-agents-and-nothing-more). A place's
+//! priority is its caller's, given at the launch and changed after, and a
+//! stream's priority is the host's. A host that states no bound, in a
+//! stream that states none, has no queue.
 
 use crate::accounts::{AccountRoom, PoolRoom, Reading, Usable, THRESHOLD};
 use crate::answer::and_list;
@@ -54,11 +55,11 @@ pub(crate) struct Queue {
     pub running: u32,
     pub bound: Option<u32>,
     pub streams: BTreeMap<String, StreamRoom>,
-    /// Each stream's pool, the stream's own or the host's, none where
-    /// neither names one (144).
+    /// Each stream's pool, the stream's own or the host's, none when
+    /// neither names one.
     pub stream_pools: BTreeMap<String, Option<String>>,
-    /// Each pool a stream takes its accounts from, by name, where the
-    /// host's configuration declares it (144).
+    /// Each pool a stream takes its accounts from, by name, when the
+    /// host's configuration declares it.
     pub pools: BTreeMap<String, PoolRoom>,
     pub waiting: Vec<Waiting>,
 }
@@ -66,9 +67,9 @@ pub(crate) struct Queue {
 /// A stream's agents running, its bound, its priority among streams, the
 /// session it names, the sessions it names for kinds and their stages,
 /// its labels' shares, whether what they are owed is held, and why its
-/// labels refuse its starts (107, 143, 181, 182, 199); a stream a live
-/// place runs in that the host's configuration no longer declares states
-/// no bound, ranks at zero, names no session and has no labels.
+/// labels refuse its starts. A stream that a live place runs in and that
+/// the host's configuration no longer declares states no bound, ranks at
+/// zero, names no session and has no labels.
 #[derive(Clone, Default)]
 pub(crate) struct StreamRoom {
     pub running: u32,
@@ -78,21 +79,20 @@ pub(crate) struct StreamRoom {
     pub kinds: BTreeMap<String, KindSessions>,
     pub labels: BTreeMap<String, LabelRoom>,
     /// What its labels are owed and hold reserved is held: it states a
-    /// bound and its labels are at no fault (70, 181).
+    /// bound and its labels are at no fault.
     pub held: bool,
-    /// Why its labels refuse every start of the stream, none where they
-    /// do not (4, 181, 182).
+    /// Why its labels refuse every start of the stream, none when they
+    /// do not.
     pub fault: Option<String>,
     /// Why its multiplexer runs no agent, a terminal profile the resolver
     /// does not carry, which refuses every start of the stream; none
-    /// where it runs them (4, 190).
+    /// when it runs them.
     pub uncarried: Option<String>,
 }
 
 /// A label's share of its stream as the queue reads it: the stream's
 /// agents it is owed, those of them it holds reserved, and its agents
-/// running, each counted toward the label it started under until it ends
-/// (180, 181).
+/// running, each counted toward the label it started under until it ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LabelRoom {
     pub owed: u32,
@@ -102,7 +102,7 @@ pub(crate) struct LabelRoom {
 
 impl LabelRoom {
     /// The stream's agents it holds reserved and does not use: what it
-    /// holds reserved less its agents running, from zero (181).
+    /// holds reserved less its agents running, from zero.
     pub fn reserved_unused(&self) -> u32 {
         self.reserved.saturating_sub(self.running)
     }
@@ -110,7 +110,7 @@ impl LabelRoom {
 
 impl StreamRoom {
     /// The stream `name` as the host's configuration declares it, its
-    /// labels running none yet (143, 181, 182).
+    /// labels running none yet.
     pub(crate) fn of(name: &str, stream: Stream) -> StreamRoom {
         let fault = fault_of(name, &stream);
         StreamRoom {
@@ -147,7 +147,7 @@ impl StreamRoom {
 
     /// Whether a stage of `label` starts before the stream's others: what
     /// its labels are owed is held and the label runs fewer agents than it
-    /// is owed (181).
+    /// is owed.
     pub fn below_owed(&self, label: Option<&str>) -> bool {
         self.held
             && label
@@ -156,8 +156,8 @@ impl StreamRoom {
     }
 
     /// The stream's agents its labels other than `label` hold reserved and
-    /// do not use, and those labels, where what its labels are owed is
-    /// held; a stage of no label counts every label's (181).
+    /// do not use, and those labels, when what its labels are owed is
+    /// held. A stage of no label counts every label's.
     pub fn reserved_for(&self, label: Option<&str>) -> (u32, Vec<String>) {
         if !self.held {
             return (0, vec![]);
@@ -185,7 +185,7 @@ impl StreamRoom {
 
     /// The stream `name`'s own session: the one it names, else the one
     /// named by its name, and, for the host's default stream naming none,
-    /// the terminal's own (107, 143).
+    /// the terminal's own.
     pub fn own_session(&self, name: &str) -> SessionHeld {
         match (&self.session, name) {
             (Some(session), _) => SessionHeld {
@@ -204,13 +204,14 @@ impl StreamRoom {
     }
 
     /// The session a stage `stage` of the kind `kind` opens in, in the
-    /// stream `name`, where its launch names none: the one the stream
-    /// names for the kind's stage, else for the kind, else its own (107,
-    /// 199). Refused naming the table and the key where the stream's table
-    /// for the kind, or for the stage, holds another key, and naming both
-    /// streams where the session it names is one another stream of
-    /// `others` gives by its word (4, 182, 199). A table for a kind or a
-    /// stage the place does not run is never read.
+    /// stream `name`, when its launch names none: the one the stream names
+    /// for the kind's stage, else for the kind, else its own
+    /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
+    /// It is refused naming the table and the key when the stream's table
+    /// for the kind, or for the stage, holds another key. It is refused
+    /// naming both streams when the session it names is one that another
+    /// stream of `others` gives by its word. A table for a kind or a stage
+    /// that the place does not run is never read.
     pub fn session_for(
         &self,
         name: &str,
@@ -249,7 +250,7 @@ impl StreamRoom {
 
     /// Each session the stream names for its kinds and their stages, by
     /// its name, with each kind and each `<kind>.<stage>` it names it for
-    /// and the layer of `configuration` that names it (56, 199, C.7).
+    /// and the layer of `configuration` that names it.
     pub fn named_sessions(
         &self,
         name: &str,
@@ -281,7 +282,7 @@ impl StreamRoom {
     /// Each fault of the stream's tables for its kinds and their stages,
     /// once by its table, with the refusal it causes every start that
     /// reads it: another key it holds, else a session it names that
-    /// another stream of `others` gives by its word (4, 56, 199).
+    /// another stream of `others` gives by its word.
     pub fn faults(&self, name: &str, others: &BTreeMap<String, StreamRoom>) -> Vec<TableFault> {
         let mut faults = vec![];
         for (kind, table) in &self.kinds {
@@ -308,8 +309,8 @@ impl StreamRoom {
     }
 
     /// Each session the stream `name`'s agents open in by its word, with
-    /// how it gives it: its own, by its name where it names none, and
-    /// each it names for a kind or a kind's stage (107, 199).
+    /// how it gives it: its own, by its name when it names none, and
+    /// each it names for a kind or a kind's stage.
     pub(crate) fn words(&self, name: &str) -> Vec<(String, String)> {
         let own = self.own_session(name);
         let mut words: Vec<(String, String)> = own
@@ -345,8 +346,7 @@ impl StreamRoom {
 
 /// Why the stream `name`'s table for the stage `stage` of `kind`
 /// refuses the stage's starts: another key it holds, else a session
-/// it names that another stream of `others` gives by its word (4,
-/// 182, 199).
+/// it names that another stream of `others` gives by its word.
 fn stage_fault(
     name: &str,
     kind: &str,
@@ -373,7 +373,7 @@ fn stage_fault(
 
 /// Why the session `session` the stream `name` names for `kind`
 /// refuses the starts that open there: it is one another stream of
-/// `others` gives by its word (4, 199).
+/// `others` gives by its word.
 fn kind_theirs(
     name: &str,
     kind: &str,
@@ -390,7 +390,7 @@ fn kind_theirs(
 }
 
 /// Why the stream `name`'s table for `kind` refuses every start of the
-/// kind: another key it holds (4, 182, 199).
+/// kind: another key it holds.
 fn kind_other_key(name: &str, kind: &str, table: &KindSessions) -> Option<String> {
     table.unknown.first().map(|key| {
         format!(
@@ -403,7 +403,7 @@ fn kind_other_key(name: &str, kind: &str, table: &KindSessions) -> Option<String
 /// Why the session `session` the stream `name` names for `named_for` in
 /// its table at `at` refuses the starts that open there: it is one
 /// another stream of `others` gives by its word, which names both
-/// streams; none where no other stream gives it (4, 199).
+/// streams; none when no other stream gives it.
 fn theirs(
     name: &str,
     session: &str,
@@ -444,7 +444,7 @@ fn named_session<'a>(
 
 /// The layer `configuration` gives the value at `path`, its dotted key
 /// as the host's configuration writes it, each part bare where TOML
-/// allows and quoted otherwise; managed where it gives none (56, C.7).
+/// allows and quoted otherwise; managed when it gives none.
 fn layer_at(configuration: &HostConfiguration, path: &[&str]) -> ConfigLayer {
     let key = path
         .iter()
@@ -470,8 +470,8 @@ fn layer_at(configuration: &HostConfiguration, path: &[&str]) -> ConfigLayer {
 
 /// Why the labels of the stream `name` refuse its starts: a label's table
 /// holding another key, then a label holding more reserved than it is
-/// owed, then what its labels are owed past the stream's bound; none where
-/// none of them holds (4, 181, 182).
+/// owed, then what its labels are owed past the stream's bound; none when
+/// none of them holds.
 fn fault_of(name: &str, stream: &Stream) -> Option<String> {
     let other = stream.labels.iter().find_map(|(label, share)| {
         share.unknown.first().map(|key| {
@@ -516,7 +516,7 @@ fn fault_of(name: &str, stream: &Stream) -> Option<String> {
 
 /// What places a stage among those waiting: its stream, its stream's
 /// priority then its place's, the order it came to wait, since when, and
-/// whether its label runs fewer agents than it is owed (70, 143, 181).
+/// whether its label runs fewer agents than it is owed.
 struct Standing<'a> {
     stream: &'a str,
     rank: (i64, i64),
@@ -529,7 +529,7 @@ struct Standing<'a> {
 /// their streams' priority, then their places', then the order they came
 /// to wait; then, within each stream, its stages in the positions its
 /// stages hold, a stage whose label runs fewer than it is owed first,
-/// each part in that order (70, 143, 181).
+/// each part in that order.
 fn start_order(standings: &[Standing<'_>]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..standings.len()).collect();
     order.sort_by(|&a, &b| {
@@ -556,14 +556,14 @@ fn start_order(standings: &[Standing<'_>]) -> Vec<usize> {
 }
 
 /// The order status gives the host's streams in: the higher priority
-/// first, then by name (56, 143).
+/// first, then by name.
 fn status_order(a: (i64, &str), b: (i64, &str)) -> std::cmp::Ordering {
     b.0.cmp(&a.0).then(a.1.cmp(b.1))
 }
 
 /// The host's capacity: its agents running, its bound and its room, and
 /// each of its streams in status's order, as one reading of the room
-/// queue gives them (56, 70, 143).
+/// queue gives them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostCapacity {
     pub running: u32,
@@ -573,8 +573,8 @@ pub struct HostCapacity {
 }
 
 /// One stream of the host's capacity: its name, its priority, its agents
-/// running, its bound and its room, none of the last two where it states
-/// no bound (143).
+/// running, its bound and its room, none of the last two when it states
+/// no bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamCapacity {
     pub name: String,
@@ -591,10 +591,10 @@ pub(crate) struct Waiting {
     pub stage: String,
     pub stream: String,
     pub stream_priority: i64,
-    /// The label its place resolves to as the queue reads it (180).
+    /// The label its place resolves to as the queue reads it.
     pub label: Option<String>,
     /// The program its agent resolves to, by which its pool's accounts
-    /// are usable (144).
+    /// are usable.
     pub program: Option<String>,
     pub priority: i64,
     pub order: u64,
@@ -602,15 +602,15 @@ pub(crate) struct Waiting {
     pub words: Option<String>,
     /// It waits while a process runs the conversation its start would
     /// carry, or flume could not read whether one does, as the last settle
-    /// read it: it starts only once a claim reads none (49, 207).
+    /// read it: it starts only once a claim reads none.
     pub session: bool,
     /// Whether its stream's word for where its kind or its stage opens
-    /// refuses it (4, 199).
+    /// refuses it.
     pub session_refused: bool,
 }
 
 impl Waiting {
-    /// Its rank: its stream's priority, then its place's (70, 143).
+    /// Its rank: its stream's priority, then its place's.
     fn rank(&self) -> (i64, i64) {
         (self.stream_priority, self.priority)
     }
@@ -618,7 +618,7 @@ impl Waiting {
     /// Whether the room its claim would refuse it for has no bearing: its
     /// pool holds an account of its program, its stream's labels are at
     /// no fault, its stream's word for where it opens refuses it not and
-    /// its stream's multiplexer runs agents (4, 145, 182, 190, 199).
+    /// its stream's multiplexer runs agents.
     fn runs(&self, queue: &Queue) -> bool {
         let stream = queue.stream(&self.stream);
         queue.runs(&self.stream, self.program.as_deref())
@@ -627,7 +627,7 @@ impl Waiting {
             && stream.uncarried.is_none()
     }
 
-    /// The room it is short of now, none where it could start (70).
+    /// The room it is short of now, none when it could start.
     fn wants(&self, queue: &Queue) -> Option<RoomWanted> {
         queue.wants(&self.stream, self.label.as_deref(), self.program.as_deref())
     }
@@ -649,9 +649,10 @@ impl Queue {
     /// `settings` opens: none beside the pane its settings name, else the
     /// session its launch names, else the one its stream names for the
     /// kind's stage, else for the kind, else the stream's own, as the
-    /// host's configuration stands now (32, 107, 143, 199); refused where
-    /// the stream's word for the kind or the stage that it reads is at
-    /// fault (4, 199).
+    /// host's configuration stands now
+    /// (an-agent-runs-in-its-streams-session-unless-its-settings-name-another-place).
+    /// It is refused when the stream's word for the kind or the stage that
+    /// it reads is at fault.
     pub fn session_of(
         &self,
         stream: &str,
@@ -674,8 +675,8 @@ impl Queue {
         }
     }
 
-    /// The pool a stage of `stream` takes its account from, none where
-    /// neither the stream nor the host names one (144).
+    /// The pool a stage of `stream` takes its account from, none when
+    /// neither the stream nor the host names one.
     pub fn pool_of(&self, stream: &str) -> Option<&str> {
         self.stream_pools.get(stream)?.as_deref()
     }
@@ -700,8 +701,7 @@ impl Queue {
     /// Whether a stage of `stream` whose agent runs `program` can start on
     /// its pool as the host's configuration declares it now: the pool
     /// holds an account of that program, spent, full or neither; a stream
-    /// with no pool, a pool the host does not declare, or no program, can
-    /// (145).
+    /// with no pool, a pool the host does not declare, or no program, can.
     pub fn runs(&self, stream: &str, program: Option<&str>) -> bool {
         let pool = self.pool_of(stream).and_then(|pool| self.pools.get(pool));
         match (pool, program) {
@@ -711,12 +711,12 @@ impl Queue {
     }
 
     /// The room a stage of `stream` and `label` whose agent runs
-    /// `program` is short of now, none where the host and the stream have
+    /// `program` is short of now, none when the host and the stream have
     /// room and an account of its pool is usable: its stream's bound
     /// first, then its stream's room past what its other labels hold
-    /// reserved, then its pool's accounts, then the host's (70, 143, 145, 181). A
-    /// pool that holds no account of `program` gives no want: no room
-    /// could start the stage, and its claim refuses it (4, 32).
+    /// reserved, then its pool's accounts, then the host's. A pool that
+    /// holds no account of `program` gives no want: no room could start
+    /// the stage, and its claim refuses it.
     pub fn wants(
         &self,
         stream: &str,
@@ -756,8 +756,7 @@ impl Queue {
     /// left, its pool has no usable account, or a stage of another place
     /// waits that stands before it in the order stages start and could
     /// start now, its pool holding an account of its program and no
-    /// process last read running the conversation it would carry (70, 143,
-    /// 145, 181, 207; core.26).
+    /// process last read running the conversation it would carry.
     pub fn must_wait(
         &self,
         place: &PlaceId,
@@ -794,7 +793,7 @@ impl Queue {
             })
     }
 
-    /// Where `waiting` stands among the stages waiting (70, 181).
+    /// Where `waiting` stands among the stages waiting.
     fn standing<'a>(&self, waiting: &'a Waiting) -> Standing<'a> {
         Standing {
             stream: &waiting.stream,
@@ -808,7 +807,7 @@ impl Queue {
     }
 
     /// `waiting` in the order its stages start, as the queue's agents
-    /// running stand now (70, 143, 181).
+    /// running stand now.
     pub fn ordered(&self, waiting: Vec<Waiting>) -> Vec<Waiting> {
         let order = start_order(
             &waiting
@@ -824,7 +823,7 @@ impl Queue {
     }
 
     /// One more agent running on the host and in `stream`, under `label`,
-    /// as a start the queue admits takes it (70, 180).
+    /// as a start the queue admits takes it.
     pub fn take(&mut self, stream: &str, label: Option<&str>) {
         self.running = self.running.saturating_add(1);
         self.streams
@@ -847,7 +846,7 @@ impl Engine {
     /// A place's label as it resolves now: the one the host's
     /// configuration gives its repository's kind, else its kind, else
     /// the label its kind declares, as the launch read the kind, else
-    /// none (21, 32, 180).
+    /// none.
     pub(crate) fn label_of(&self, place: &PlaceRecord) -> Option<LabelHeld> {
         self.host
             .label_for(&place.repository_name(), &place.kind.name)
@@ -861,8 +860,8 @@ impl Engine {
 
     /// The host's queue as the store holds it now, each account of each
     /// pool with its spent time and its reading as its own document holds
-    /// them now, one read, asking nothing of its program (153, 184;
-    /// core.32).
+    /// them now, one read, asking nothing of its program
+    /// (an-accounts-reading-is-what-its-program-last-reported-in-a-session-flume-started).
     pub(crate) fn queue(&self) -> Queue {
         let every = self.store.read_every();
         let mut streams: BTreeMap<String, StreamRoom> = self
@@ -881,8 +880,8 @@ impl Engine {
         let mut on_accounts: BTreeMap<(String, String), u32> = BTreeMap::new();
         for held in every.iter().map(|read| &read.state) {
             // A command stage's run is no agent: it counts against no bound
-            // of agents, and no agent's start waits for it (223;
-            // how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+            // of agents, and no agent's start waits for it
+            // (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
             let live: Vec<&StartHeld> = held
                 .stages
                 .iter()
@@ -1021,22 +1020,22 @@ impl Engine {
     }
 
     /// Starts the stages waiting for room on the host, in the queue's
-    /// order, as many as there is room for, passing over a stage whose
-    /// stream has no room or whose pool has no usable account and holding
-    /// none of the host's for it, each written live under the room lock
-    /// and opened after it is released; ends no agent (31, 46, 70, 143;
-    /// core.26). After each start it counts that agent toward the host,
-    /// its stream, its label and its account and orders what is left
-    /// again, so a label that reaches what it is owed goes back among its
-    /// stream's others (181). Ahead of the host's room, each stage waiting
-    /// whose pool holds no account of its program, whose stream's labels
-    /// are at fault, whose stream's word for where its kind or its stage
-    /// opens is at fault, or whose stream's multiplexer names a terminal
-    /// profile the resolver does not carry, is claimed, which refuses it,
-    /// whatever room the host has (4, 32, 145, 182, 190, 199); and each
-    /// stage waiting while a process runs the conversation its start would
-    /// carry has the agent profile's live asked again, passed over while it
-    /// runs and claimed, room allowing, once it reads none (49, 207).
+    /// order, as many as there is room for. It passes over a stage whose
+    /// stream has no room or whose pool has no usable account, and holds
+    /// none of the host's room for it. Each start is written live under the
+    /// room lock and opened after the lock is released. It ends no agent.
+    /// After each start it counts that agent toward the host, its stream,
+    /// its label and its account, and orders what is left again. So a
+    /// label that reaches what it is owed goes back among its stream's
+    /// others. Ahead of the host's room, it claims each stage waiting whose
+    /// pool holds no account of its program, whose stream's labels are at
+    /// fault, whose stream's word for where its kind or its stage opens is
+    /// at fault, or whose stream's multiplexer names a terminal profile the
+    /// resolver does not carry. That claim refuses the stage, whatever room
+    /// the host has. For each stage waiting while a process runs the
+    /// conversation its start would carry, it asks the agent profile's live
+    /// again. It passes the stage over while the process runs, and claims
+    /// it, room allowing, once live reads none.
     pub(crate) fn start_waiting(&self) {
         let any = self.store.read_every().iter().any(|read| {
             read.state
@@ -1073,7 +1072,7 @@ impl Engine {
             }
             // A stage waiting on a process that runs the conversation its
             // start would carry is read again at each settle, whatever
-            // room the host has, and passed over while it runs (49, 207).
+            // room the host has, and passed over while it runs.
             for waiting in runs.iter_mut().filter(|waiting| waiting.session) {
                 waiting.session = self.session_again(waiting, &queue);
             }
@@ -1097,9 +1096,9 @@ impl Engine {
 
     /// The host's part of status: the agents running, the bound, the room
     /// and the queue in the order it would start, each stage waiting with
-    /// the room it is short of, and the same for each stream (56, 70,
-    /// 130, 143); each base's count taking the state of each agent in
-    /// `agents` as status read it for its place (139).
+    /// the room it is short of, and the same for each stream. Each base's
+    /// count takes the state of each agent in `agents` as status read it
+    /// for its place.
     pub(crate) fn host_status(
         &self,
         agents: &BTreeMap<PlaceId, AgentState>,
@@ -1108,7 +1107,7 @@ impl Engine {
         let queue = self.queue();
         let declared = self.host.streams();
         let configuration = self.host.configuration();
-        // The sources' roles are read once for the whole status (core.15).
+        // The sources' roles are read once for the whole status.
         let roles = self.host.roles();
         let queued: Vec<Queued> = queue
             .waiting
@@ -1243,8 +1242,8 @@ impl Engine {
     /// The host's capacity from one reading of the room queue, as status's
     /// host part reads it: the host's agents running, its bound and its
     /// room, and each stream's name, priority, agents running, bound and
-    /// room, in status's order of streams (56, 70, 143;
-    /// how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
+    /// room, in status's order of streams
+    /// (how-many-agents-run-at-once-is-the-hosts-fact-and-flume-keeps-to-it).
     pub fn capacity(&self) -> HostCapacity {
         let queue = self.queue();
         let mut streams: Vec<StreamCapacity> = queue
@@ -1268,7 +1267,7 @@ impl Engine {
     }
 
     /// Sets the place's priority, which orders only what has not started;
-    /// refused once its work is over (7, 70). flume assigns none itself.
+    /// refused once its work is over. flume assigns none itself.
     pub fn priority(&self, place: &PlaceId, priority: i64) -> Answer {
         self.settle_attended();
         let Some(read) = self.store.read(place) else {

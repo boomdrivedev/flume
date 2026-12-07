@@ -1,9 +1,9 @@
-//! A place's trace, read from the writes of its held state (217 to 220;
-//! design 7, 8): one write's signals are what changed between the state
-//! it read and the state it writes, each span named in the held state as
-//! it opens and handed on once, from the write that records its end. The
-//! signals name the place by its facts and none of its words or paths
-//! (218; core.56).
+//! A place's trace, read from the writes of its held state. One write's
+//! signals are what changed between the state it read and the state it
+//! writes. Each span is named in the held state as it opens, and handed on
+//! once, from the write that records its end. The signals name the place
+//! by its facts, and none of its words or paths
+//! (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 
 use flume_seams::telemetry::{self as keys, Value};
 use flume_seams::{
@@ -13,7 +13,7 @@ use flume_seams::{
 };
 
 /// The resource attributes an agent of flume's is given: its place's
-/// facts, its stage and its start, in this order (219; design 9).
+/// facts, its stage and its start, in this order.
 const AGENTS_KEYS: [&str; 10] = [
     keys::REPOSITORY,
     keys::KIND,
@@ -28,7 +28,7 @@ const AGENTS_KEYS: [&str; 10] = [
 ];
 
 /// The variable an agent's telemetry reads its resource from, and the one
-/// it reads its parent span from (219).
+/// it reads its parent span from.
 pub(crate) const RESOURCE_VARIABLE: &str = "OTEL_RESOURCE_ATTRIBUTES";
 pub(crate) const PARENT_VARIABLE: &str = "TRACEPARENT";
 
@@ -39,7 +39,9 @@ impl crate::Engine {
     /// there, any pair of a key flume names taken out of those, and, while
     /// traces go, `TRACEPARENT` naming its start's span in its place's
     /// trace; nothing while flume sends nothing. Neither is in the start's
-    /// record (161, 219; core.10, core.30).
+    /// record, so neither is compared with the agent's word that it
+    /// started, and telemetry changes no act
+    /// (flumes-telemetry-goes-only-where-the-hosts-managed-layer-says).
     pub(crate) fn give_telemetry(
         &self,
         id: &flume_seams::PlaceId,
@@ -83,8 +85,8 @@ impl crate::Engine {
 impl crate::Engine {
     /// Writes `line`, flume's own words for what fails nothing, to the
     /// host's log, and hands it on as a warning, which the binary scrubs
-    /// of each path and each value shaped as a credential (139, 218;
-    /// core.56).
+    /// of each path and each value shaped as a credential
+    /// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
     pub(crate) fn log(&self, line: &str) {
         self.host.log(line);
         self.telemetry.send(Signal::Warning {
@@ -96,8 +98,7 @@ impl crate::Engine {
     /// Hands on the host's reading at a settle of every place: the places
     /// standing, counted by kind, state in the list's words and whom they
     /// wait on, a tidied place's kept document none of them; and each
-    /// stream's agents running and room, as status reads the room (220,
-    /// 121, 208).
+    /// stream's agents running and room, as status reads the room.
     pub(crate) fn read_host(&self) {
         let mut counted: std::collections::BTreeMap<(String, String, Option<String>), u64> =
             std::collections::BTreeMap::new();
@@ -139,7 +140,7 @@ impl crate::Engine {
     }
 }
 
-/// Whom a place waits on as a signal names it (217, 220).
+/// Whom a place waits on as a signal names it.
 fn party_of(on: crate::WaitsOn) -> &'static str {
     match on {
         crate::WaitsOn::Caller => WaitParty::Caller.word(),
@@ -153,7 +154,7 @@ fn party_of(on: crate::WaitsOn) -> &'static str {
 /// `OTEL_RESOURCE_ATTRIBUTES` as an agent of flume's is given it: the
 /// pairs `given` holds, each whose key flume names taken out, then the
 /// place's `facts` in [`AGENTS_KEYS`]' order, each value percent-encoded
-/// as OpenTelemetry's resource reads it (219; design 9).
+/// as OpenTelemetry's resource reads it.
 fn resource(given: Option<&str>, facts: &Attributes) -> String {
     let mut pairs: Vec<String> = given
         .unwrap_or_default()
@@ -174,7 +175,7 @@ fn resource(given: Option<&str>, facts: &Attributes) -> String {
 }
 
 /// A resource attribute's value, percent-encoded where the variable's
-/// own syntax would read it (W3C baggage octets) (219).
+/// own syntax would read it (W3C baggage octets).
 fn encode(value: &str) -> String {
     let mut encoded = String::new();
     for byte in value.bytes() {
@@ -188,13 +189,12 @@ fn encode(value: &str) -> String {
     encoded
 }
 
-/// The hex digits of a trace's id and of a span's (217).
+/// The hex digits of a trace's id and of a span's.
 pub(crate) const TRACE_DIGITS: usize = 32;
 pub(crate) const SPAN_DIGITS: usize = 16;
 
 /// A wait a held state reads: whom it waits on, for which move, and on
-/// which stage, none where it waits on the submission or the place
-/// (217; design 7).
+/// which stage, none where it waits on the submission or the place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WaitRead {
     pub on: WaitParty,
@@ -208,13 +208,12 @@ impl WaitRead {
     }
 }
 
-/// The waits `held` reads while it stands, in design 7's order: its
-/// caller's move, a person's at a dialog its program shows; each stage
-/// waiting for room on the host; the merge queue from a submission sent
-/// until it is read landed or refused, or its landing held by the forge,
-/// and again from its return to the queue; and a person while a live
-/// start's agent was read asking. None once the place's work is over
-/// (217; 70, 90, 111, 112, 130).
+/// The waits `held` reads while it stands, in this order: its caller's
+/// move, or a person's at a dialog its program shows; each stage waiting
+/// for room on the host; the merge queue from a submission sent until it
+/// is read landed or refused, or its landing held by the forge, and again
+/// from its return to the queue; and a person while a live start's agent
+/// was read asking. None once the place's work is over.
 pub(crate) fn waits_of(held: &HeldState) -> Vec<WaitRead> {
     if !matches!(held.phase, Phase::Making { .. } | Phase::Live) {
         return vec![];
@@ -266,7 +265,7 @@ pub(crate) fn waits_of(held: &HeldState) -> Vec<WaitRead> {
     waits
 }
 
-/// Why a place waits on its caller, in its serde form (56, 130).
+/// Why a place waits on its caller, in its serde form.
 fn word_of(why: Waits) -> String {
     serde_json::to_value(why)
         .ok()
@@ -277,7 +276,7 @@ fn word_of(why: Waits) -> String {
 /// What a write's signals are made with besides its two states: the
 /// write's time, a new id of so many hex digits from the host's source
 /// of secrets, and the conversation a start's agent runs as the agent
-/// seam reads it (217, 218).
+/// seam reads it.
 pub(crate) struct Tracing<'a> {
     pub now: Seconds,
     pub id: &'a mut dyn FnMut(usize) -> String,
@@ -295,7 +294,8 @@ pub(crate) struct Tracing<'a> {
 /// and a `wait.ended` record, and each read new opened with a span and a
 /// `wait.begun` record; a `stall` record once the place is read stalled;
 /// and the place's span once its work is over. Nothing goes once the
-/// place's span went (217, 218; design 7).
+/// place's span went
+/// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 pub(crate) fn signals_between(
     was: Option<&HeldState>,
     next: &mut HeldState,
@@ -515,7 +515,7 @@ pub(crate) fn signals_between(
 }
 
 /// Whether the place's work is over as its span reads it: dropped or
-/// done, or, for one that landed, removed or tidied (217).
+/// done, or, for one that landed, removed or tidied.
 fn place_over(phase: &Phase) -> bool {
     matches!(
         phase,
@@ -528,7 +528,9 @@ fn place_over(phase: &Phase) -> bool {
 }
 
 /// How a start whose stage now stands in `state` ended, and whether one
-/// ended short needs an answer or found work (217; design 7).
+/// ended short needs an answer or found work. A start whose prompt was
+/// never begun ends `never-begun`, and one whose stage waits for room for
+/// a fresh start ends `replaced`.
 fn end_of(state: StageState, needs: Option<StopKind>) -> (&'static str, Option<&'static str>) {
     match state {
         StageState::Delivered | StageState::Repeating => ("delivered", None),
@@ -549,7 +551,7 @@ fn end_of(state: StageState, needs: Option<StopKind>) -> (&'static str, Option<&
 
 /// How the submission a merge queue's wait waited on ended, as the
 /// state that ends the wait reads it, `held` where the forge refused its
-/// landing (111, 112, 217).
+/// landing.
 fn outcome_of(held: &HeldState) -> Option<&'static str> {
     if held.submission.verdict.is_none() && held.submission.landing_refused {
         return Some("held");
@@ -572,7 +574,7 @@ fn outcome_of(held: &HeldState) -> Option<&'static str> {
 
 /// Whether a hold stands over `wait`'s move: a hold on its stage, the
 /// submission's over the merge queue's, and a hold on its caller's move
-/// or the stage its caller's move is on hold for (130, 217).
+/// or the stage its caller's move is on hold for.
 fn held_over(held: &HeldState, wait: &WaitHeld) -> bool {
     match wait.on {
         WaitParty::Caller => {
@@ -603,7 +605,8 @@ impl With for Attributes {
 }
 
 /// The repository as a signal names it: its address, else its folder's
-/// last name, never its path (218; core.55, core.56).
+/// last name, never its path
+/// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 pub(crate) fn repository_named(held: &HeldState) -> String {
     held.place.address.clone().unwrap_or_else(|| {
         held.place
@@ -617,7 +620,7 @@ pub(crate) fn repository_named(held: &HeldState) -> String {
 }
 
 /// What every span and record names of its place: its repository, kind
-/// and version, name, base, stream, intent and mark (218).
+/// and version, name, base, stream, intent and mark.
 pub(crate) fn place_attributes(held: &HeldState) -> Attributes {
     let place = &held.place;
     let repository = repository_named(held);
@@ -649,7 +652,7 @@ fn stage_attributes(place: &Attributes, stage: &str, start: u32) -> Attributes {
 
 /// What a start's span names: its stage and number, its repetition where
 /// its stage repeats, its program, the conversation its agent runs and
-/// the account it runs under (217, 218).
+/// the account it runs under.
 fn start_attributes(
     place: &Attributes,
     stage: &str,
@@ -675,7 +678,7 @@ fn start_attributes(
 }
 
 /// What a wait's records name: the place, whom it waits on and for which
-/// move, and its stage where it is on one (217).
+/// move, and its stage where it is on one.
 fn wait_named(place: &Attributes, wait: &WaitHeld) -> Attributes {
     let mut attributes = place
         .clone()
@@ -688,7 +691,7 @@ fn wait_named(place: &Attributes, wait: &WaitHeld) -> Attributes {
 }
 
 /// What a wait's span names: its records' facts, and whether a hold
-/// stood over it and whether it stalled (217).
+/// stood over it and whether it stalled.
 fn wait_attributes(place: &Attributes, wait: &WaitHeld) -> Attributes {
     wait_named(place, wait)
         .with(keys::WAIT_HELD, wait.held)
@@ -696,7 +699,8 @@ fn wait_attributes(place: &Attributes, wait: &WaitHeld) -> Attributes {
 }
 
 /// What a hold's record names: the place and the move held, a stage by
-/// its name, never the hold's words (217, 218).
+/// its name, never the hold's words
+/// (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
 fn hold_attributes(place: &Attributes, on: &HoldOn) -> Attributes {
     match on {
         HoldOn::Stage { stage } => place
@@ -952,10 +956,10 @@ pub(crate) mod tests {
 
     #[test]
     fn the_waits_a_state_reads() {
-        // Design 7's second table: the caller's move, a person's at a
-        // dialog, the host for room, the merge queue from a submission
-        // to its outcome, and a person while a live start's agent asks;
-        // none once the place's work is over (217).
+        // A state reads a wait on the caller's move, on a person at a
+        // dialog, on the host for room, on the merge queue from a
+        // submission to its outcome, and on a person while a live start's
+        // agent asks; none once the place's work is over.
         let wait = |on, for_move: &str, stage: Option<&str>| WaitRead {
             on,
             for_move: for_move.into(),
@@ -1026,12 +1030,12 @@ pub(crate) mod tests {
 
     #[test]
     fn a_landing_the_forge_refused_ends_the_merge_queues_wait() {
-        // telemetry "A landing the forge refused": the merge queue's wait
-        // ends at the settle that reads the landing held, naming it held,
-        // the caller's for forge_refused runs from it to the settle that
-        // reads the submission back in the queue, and a merge queue's
-        // wait begins there again; no words of the forge's on a span or
-        // a record (217, 112, 130; core.56).
+        // The merge queue's wait ends at the settle that reads the landing
+        // held, naming it held. The caller's wait for forge_refused runs
+        // from there to the settle that reads the submission back in the
+        // queue, and a merge queue's wait begins there again. No span or
+        // record holds the forge's words
+        // (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
         let mut ids = counted();
         let mut submitted = held();
         write(None, &mut submitted, 100, &mut ids);
@@ -1084,10 +1088,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_start_its_end_and_its_wait() {
-        // S129's first start: it runs, stops short needing an answer, the
-        // place waits forty minutes on its caller, and the retry's start
-        // delivers; each start a span beneath the place's, the wait a
-        // span of its own (217, S129).
+        // A first start runs and stops short needing an answer, the place
+        // waits forty minutes on its caller, and the retry's start
+        // delivers. Each start is a span beneath the place's, and the wait
+        // is a span of its own
+        // (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
         let mut ids = counted();
         let launched = held();
         let mut first = launched.clone();
@@ -1167,7 +1172,7 @@ pub(crate) mod tests {
     fn a_wait_whose_move_changes_ends_and_another_begins() {
         // A wait whose move changes is a new one: the first ends and the
         // next begins at the write that read the change; a hold over it
-        // and its stall are named on its span (217, 130).
+        // and its stall are named on its span.
         let mut ids = counted();
         let mut answer = waiting(held(), Waits::Answer, 100);
         write(None, &mut answer, 100, &mut ids);
@@ -1240,7 +1245,7 @@ pub(crate) mod tests {
         // its working start's ended stopped at the drop; and from its
         // launch to its tidy for one that landed, its merge queue's wait
         // ended landed at the settle that read the landing. Nothing goes
-        // after (217).
+        // after.
         let mut ids = counted();
         let mut launched = held();
         write(None, &mut launched, 100, &mut ids);
@@ -1314,7 +1319,8 @@ pub(crate) mod tests {
         // Every span and record names the place's repository, kind and
         // version, name, base, stream, intent and mark; none holds a word
         // of a brief, a start's words, a wait's, a hold's or a dialog's,
-        // or a path (218; core.56).
+        // or a path
+        // (each-place-is-one-trace-and-no-telemetry-carries-words-or-paths).
         let mut ids = counted();
         let mut signals = vec![];
         let mut was = held();
@@ -1395,7 +1401,7 @@ pub(crate) mod tests {
     #[test]
     fn an_intent_by_its_base_and_a_repository_by_its_address() {
         // A launch that named no intent is `base:<repository>:<base>`, and
-        // a repository with an address is named by it (218; core.55).
+        // a repository with an address is named by it.
         let mut by_base = held();
         by_base.place.intent = IntentKey::Base {
             repository: "0a1b2c3d4e5f".into(),
@@ -1537,7 +1543,7 @@ pub(crate) mod tests {
         // The place's first document names its trace, its place's span and
         // the launch's time, before its stage starts; the start's span is
         // named as its claim is written, and its record goes under it in
-        // the place's trace (217; core.16).
+        // the place's trace.
         let world = World::new();
         let first: std::sync::Arc<std::sync::Mutex<Option<HeldState>>> = Default::default();
         let (store, kept) = (world.store.clone(), first.clone());
@@ -1590,8 +1596,8 @@ pub(crate) mod tests {
     fn a_write_refused_for_its_version_sends_nothing() {
         // Two settles read one change at once: the one whose write lands
         // sends its signals, and the one refused for its version sends
-        // none and, reading again, finds nothing more to send (217;
-        // core.17).
+        // none and, reading again, finds nothing more to send
+        // (every-act-of-flume-is-safe-to-repeat).
         let world = World::new();
         let id = world.launch("one");
         world.telemetry.clear();
@@ -1655,7 +1661,7 @@ pub(crate) mod tests {
     fn a_persons_wait_opens_and_ends_at_the_settles_that_read_it() {
         // A settle that reads the agent asking a person writes since when,
         // which opens the place's wait on a person; the settle that reads
-        // it working again clears it, which ends the wait (217, 90).
+        // it working again clears it, which ends the wait.
         let world = World::new();
         let (id, identity) = begun(&world, "one");
         world.telemetry.clear();
@@ -1704,7 +1710,7 @@ pub(crate) mod tests {
         // stage and start, once each, and, while traces go, a TRACEPARENT
         // naming its start's span in its place's trace; neither is in its
         // start's record. With traces off, no TRACEPARENT; sending
-        // nothing, neither (219; core.10, core.30).
+        // nothing, neither.
         use flume_seams::{Account, Pool, Sends, Strategy};
         let world = World::new();
         world.telemetry.set_sends(Sends::ALL);
@@ -1799,7 +1805,7 @@ pub(crate) mod tests {
         // with nothing pending among them, and each stream's agents
         // running and room; a settle of one place, a settle of every place
         // a caller asks with no bound and the settle an acting command
-        // runs first where none keeps watch none (220, 121, 208, 225).
+        // runs first where none keeps watch none.
         use flume_seams::{PlaceId, Stream};
         let world = World::new();
         world.host.set_stream(
@@ -1896,7 +1902,7 @@ pub(crate) mod tests {
     #[test]
     fn a_log_line_goes_as_a_warning() {
         // Each line flume writes to the host's log, in its own words, goes
-        // as a warning too, at the time it was written (139, 218).
+        // as a warning too, at the time it was written.
         let world = World::new();
         let id = world.launch("one");
         world.telemetry.clear();
@@ -1938,7 +1944,7 @@ pub(crate) mod tests {
     fn a_clue_that_does_not_show_goes_as_a_warning() {
         // A settle whose clues the terminal refuses writes that line to
         // the host's log and hands it on as a warning, as every line of
-        // flume's log goes (139, 218).
+        // flume's log goes.
         let world = World::new();
         world.terminal.shows_fail(true);
         let id = world.launch("one");

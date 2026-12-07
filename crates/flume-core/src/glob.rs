@@ -1,9 +1,9 @@
-//! The glob a stage's rule `every-file` matches its place's files by
-//! (175, C.2): `*` any run of characters within one part of a path, `**`
-//! any run of parts, none among them, and `?` one character of a part;
-//! every other character is itself. A path's parts are split by `/`.
+//! The glob a stage's rule `every-file` matches its place's files by: `*`
+//! any run of characters within one part of a path, `**` any run of
+//! parts, none among them, and `?` one character of a part; every other
+//! character is itself. A path's parts are split by `/`.
 
-/// Whether `path` matches `pattern` whole (175, C.2).
+/// Whether `path` matches `pattern` whole.
 pub(crate) fn matches(pattern: &str, path: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let path: Vec<char> = path.chars().collect();

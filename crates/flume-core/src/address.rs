@@ -1,9 +1,9 @@
 //! A repository's address, `<owner>/<name>` as its clone's `origin` gives
-//! it on its forge, by which the host's configuration names it (143,
-//! C.7; record 0055). The URL is read here and dropped: only the address
-//! goes on, since a URL may carry a user and a token (56; core.30).
+//! it on its forge, by which the host's configuration names it. The URL
+//! is read here and dropped: only the address goes on, since a URL may
+//! carry a user and a token.
 
-/// The schemes of a URL that names a host (design 1).
+/// The schemes of a URL that names a host.
 const SCHEMES: [&str; 6] = ["ssh", "git+ssh", "ssh+git", "git", "http", "https"];
 
 /// The address an origin's URL gives, `<owner>/<name>`, or none.
@@ -15,8 +15,8 @@ const SCHEMES: [&str; 6] = ["ssh", "git+ssh", "ssh+git", "git", "http", "https"]
 /// trailing `.git` dropped, where that is exactly two segments, neither
 /// empty, `.` or `..` nor beginning with `~`, its case kept. A path on
 /// the host, a `file://` URL, any other scheme, a remote helper's
-/// `<transport>::<address>` and a path of one segment or of three or
-/// more give none (143).
+/// `<transport>::<address>` and a path of one segment or of three or more
+/// give none.
 pub fn of_origin(url: &str) -> Option<String> {
     let path = match url.split_once("://") {
         Some((scheme, rest)) => {
@@ -94,7 +94,8 @@ mod tests {
 
     #[test]
     fn an_origin_on_a_forge_gives_its_address() {
-        // The launching spec's "Each form of a forge origin" (143).
+        // Each form of a forge origin, scp-like or by a scheme, with a
+        // user, a token or a port, gives `<owner>/<name>`.
         for url in [
             "git@github.com:acme/acme.git",
             "https://github.com/acme/acme",
@@ -125,7 +126,8 @@ mod tests {
 
     #[test]
     fn an_origin_on_no_forge_gives_none() {
-        // The launching spec's "No forge origin" (143).
+        // An origin on no forge, by another scheme, or with a path of
+        // other than two segments, gives none.
         for url in [
             "/srv/git/notes.git",
             "../notes",

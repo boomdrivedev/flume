@@ -1,10 +1,10 @@
 //! What flume reads of a repository for a caller about to launch there,
 //! with no launch: its binding as it holds its default branch, whether
 //! the merge queue it binds lands that branch, and each kind flume would
-//! run there with whether it lands and what of the binding refuses it
-//! (20, 105; core.3, core.15). Status gives it for each repository its
-//! caller names, read where it lives at each ask, fetching, writing and
-//! keeping nothing.
+//! run there with whether it lands and what of the binding refuses it.
+//! Status gives it for each repository its caller names, read where it
+//! lives at each ask, fetching, writing and keeping nothing
+//! (status-reads-a-repositorys-binding-as-it-holds-its-default-branch-and-fetches-nothing).
 
 use crate::reading::reads_change;
 use crate::{side_by_side, Answer, Engine};
@@ -56,7 +56,7 @@ pub struct KindLands {
 
 impl Engine {
     /// Status of one place or every place, and of the host, with each of
-    /// `repositories` read beside them (56, 58).
+    /// `repositories` read beside them.
     pub fn status_of(&self, place: Option<&PlaceId>, repositories: &[String]) -> Answer {
         match self.status(place) {
             Answer::Status {

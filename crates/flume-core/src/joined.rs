@@ -182,7 +182,9 @@ impl Joined {
     }
 
     /// The place's next held state, written by the profile as its
-    /// document (103).
+    /// document. The write is all or nothing. It takes only while the
+    /// document still stands at the version `at`, or, when `at` is none,
+    /// only while the place has no document.
     pub fn write(&self, place: &PlaceId, at: Option<u64>, next: Option<&HeldState>) -> Written {
         self.store.write(place, at, next)
     }
@@ -200,7 +202,7 @@ impl Joined {
     }
 
     /// A file of the place's own folder as it stands, none where it is
-    /// absent or outside the folder (223).
+    /// absent or outside the folder.
     pub fn read_file(&self, place: &PlaceId, path: &str) -> Option<String> {
         self.store.read_file(place, path)
     }

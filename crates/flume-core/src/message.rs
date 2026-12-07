@@ -1,19 +1,22 @@
-//! A message to a role's address (53, 132, 193, 214, C.7; design 3, 4).
-//! A message's target is a role's address where it is `<stream>/<role>`,
-//! each part a word and neither `.` nor `..`, and otherwise a place, as
+//! A message to a role's address
+//! (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
+//! A message's target is a role's address when it is `<stream>/<role>`,
+//! each part a word and neither `.` nor `..`. Otherwise it is a place, as
 //! every command names one. A message to an address that one source of
-//! the host declares, with a run, a standing agent or carried, is recorded
-//! at once through weir's `record` in the host's deliveries, keyed
-//! `message/<stream>/<role>/<token>`, its one reader the address, its
-//! message a first line naming who sent it and then the words, expiring
-//! after `[host] ends_expire`; the act then wakes the address's run where
-//! its source gives it one and none is live or waiting for room, as a
-//! settle's wake does, and answers at once, with no bound: the message is
-//! pending until the address's session takes it and confirms it (43, 132,
-//! 214; weir 100, 101, 102, 104). An address no source declares, two
-//! declare, whose stream the host does not declare or whose entry is at
-//! fault is refused naming why, and so is a bound or an answer's key with
-//! an address, each recording nothing (42, 53, 193).
+//! the host declares, with a run, a standing agent or carried, is
+//! recorded at once through weir's `record` in the host's deliveries. Its
+//! key is `message/<stream>/<role>/<token>`, its one reader is the
+//! address, and its message is a first line naming who sent it and then
+//! the words. It expires after `[host] ends_expire`. The act then wakes
+//! the address's run, when its source gives it one and none is live or
+//! waiting for room, as a settle's wake does. It answers at once, with no
+//! bound: the message is pending until the address's session takes it
+//! and confirms it
+//! (a-delivery-is-pending-for-a-reader-while-it-lies-after-the-readers-position).
+//! The act refuses, naming why and recording nothing, an address that no
+//! source declares or two declare, whose stream the host does not
+//! declare, or whose entry is at fault. It refuses a bound or an answer's
+//! key with an address the same way.
 
 use crate::deliveries::{time, token};
 use crate::{Answer, Answering, CollectedMessage, Engine, Found, Woke};
@@ -22,27 +25,27 @@ use weir_delivery::{Record, Recorded};
 
 /// Whether `target` names a role's address, `<stream>/<role>` with each
 /// part a word as an address's is and neither `.` nor `..`, and not a
-/// place; `./east/planner` names a place's location (53, 132; design 3).
+/// place; `./east/planner` names a place's location.
 pub fn names_an_address(target: &str) -> bool {
     is_address(target) && target.split('/').all(|part| part != "." && part != "..")
 }
 
 /// A message's delivery key: `message`, the address and the message's
 /// token joined by `/`, which never begins as an end's does, since a
-/// place's name always holds `--` (C.7; weir 101).
+/// place's name always holds `--`.
 pub fn message_key(address: &str, token: &str) -> String {
     format!("message/{address}/{token}")
 }
 
-/// Whether `key` is a message's delivery key (C.7).
+/// Whether `key` is a message's delivery key.
 pub fn is_message_key(key: &str) -> bool {
     key.starts_with("message/")
 }
 
 /// A message's words as its delivery holds them: a first line naming who
 /// sent it, `<from> messages <address>:`, or `A message to <address>:`
-/// where the sending command reads no one, then the words as given on the
-/// lines after it (214, C.7).
+/// when the sending command reads no one, then the words as given on the
+/// lines after it.
 pub fn message_words(address: &str, from: Option<&str>, words: &str) -> String {
     let first = match from {
         Some(from) => format!("{from} messages {address}:"),
@@ -51,8 +54,8 @@ pub fn message_words(address: &str, from: Option<&str>, words: &str) -> String {
     format!("{first}\n{words}")
 }
 
-/// Who sent a message, where its first line names one, and its words, as
-/// its delivery's message holds them (214, C.7).
+/// Who sent a message, when its first line names one, and its words, as
+/// its delivery's message holds them.
 pub fn sent(message: &str) -> (Option<String>, String) {
     let (first, words) = message.split_once('\n').unwrap_or((message, ""));
     let from = first
@@ -65,7 +68,7 @@ pub fn sent(message: &str) -> (Option<String>, String) {
 impl Engine {
     /// Every message owed to `recipient` as `owing` reads the host's
     /// deliveries, in the order of their numbers, each with whether it is
-    /// expired for it (43, 214; weir 105).
+    /// expired for it.
     pub(crate) fn messages_owed(owing: &Owing, recipient: &str) -> Vec<(EndDelivery, bool)> {
         owing
             .in_order()
@@ -81,8 +84,8 @@ impl Engine {
     }
 
     /// The message `delivery` as an inbox collected it for `recipient`,
-    /// confirmed where `owing`, read after the inbox's write, has the
-    /// recipient's position at or past it (43, 214; weir 102).
+    /// confirmed when `owing`, read after the inbox's write, has the
+    /// recipient's position at or past it.
     pub(crate) fn collected_message(
         delivery: EndDelivery,
         expired: bool,
@@ -113,7 +116,7 @@ impl Engine {
     /// host can take; otherwise recorded as a delivery at the address,
     /// its run woken where its source gives it one and none stands, and
     /// answered at once with the delivery's key, the address and what the
-    /// act found of it (53, 132, 193, 214, C.7; design 3, 4).
+    /// act found of it.
     pub fn message_address(
         &self,
         address: &str,
@@ -165,7 +168,7 @@ impl Engine {
             RoleEntry::Carried(_) => (Found::Carried, None, None),
         };
         // A session that waits takes its batch now, the message among it
-        // (214; design 4).
+        // (a-roles-deliveries-wait-at-its-address-and-reach-its-session-as-one-batch).
         let found = match found {
             Found::Live | Found::Standing => {
                 self.hand_batch_to(address);
@@ -197,8 +200,7 @@ impl Engine {
     /// hand-overs, the reader's position and known name kept; a message
     /// past the position, expired or not, or for a reader with storage of
     /// its own, is kept. flume's log names each one let go of as it names
-    /// an end's (43; weir 107, I9;
-    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    /// an end's (a-prune-keeps-each-readers-position-and-the-logs-last-number).
     pub(crate) fn let_go_of_messages(&self) {
         self.let_go_where(is_message_key, "its reader's position passed it");
     }
@@ -206,9 +208,8 @@ impl Engine {
     /// The settle's wake for messages: each role's address a message is
     /// pending for, handed to it by nothing, is woken where its source
     /// gives it a run and none is live or waiting for room, as an end's
-    /// address is; one its source gives a standing agent or declares
-    /// carried, or no source declares, is passed over (43, 132, 214;
-    /// core.28).
+    /// address is. One that its source gives a standing agent or declares
+    /// carried, or that no source declares, is passed over.
     pub(crate) fn wake_for_messages(&self) {
         let owing = self.owing();
         let mut addresses: Vec<String> = vec![];
@@ -244,10 +245,9 @@ impl Engine {
     /// Records, through weir's `record`, the message `words` to `address`
     /// from `from`: under a key of its own token, numbered next in the
     /// host's feed, its one reader the address, expiring the host's span
-    /// after now; its key, or why it was not recorded. flume's log names
-    /// the delivery recorded, its number, its reader and its expiry (43,
-    /// 214, C.7; weir 100, 101, 104;
-    /// a-delivery-is-owed-to-a-reader-while-it-lies-past-the-readers-position).
+    /// after now. It answers its key, or why it was not recorded. flume's
+    /// log names the delivery recorded, its number, its reader and its
+    /// expiry (a-delivery-is-recorded-once-per-key-and-never-changes).
     pub(crate) fn record_message(
         &self,
         address: &str,
@@ -264,7 +264,8 @@ impl Engine {
         let written = self.add_deliveries(|records| {
             refused = None;
             // A token another message holds is drawn again, so two
-            // messages never share a key (weir 101).
+            // messages never share a key
+            // (a-second-record-under-a-held-key-returns-the-delivery-that-stands).
             loop {
                 key = message_key(address, &token(&self.host.secret()));
                 let held = records.iter().any(|record| {

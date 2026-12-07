@@ -1,13 +1,14 @@
-//! What an agent's program asks of flume (41, 42, 110, 115, 131): a
-//! stop-short, taken only under the current start's identity and secret
-//! while its agent is live, saying whether it needs an answer or found
-//! work, and naming, where it names one, the role its words are for among
-//! those its start's prompt listed; and the stop check, which keeps at
-//! work an agent that would go quiet with its deliverable missing and
-//! nothing said. An agent that stops short needing an answer, found work
-//! from a stage before the kind's last among it, is kept open for that
-//! answer where its start's terminal hands a running agent words (131,
-//! 198).
+//! What an agent's program asks of flume: a stop-short, taken only under
+//! the current start's identity and secret while its agent is live
+//! (an-agent-stops-short-only-through-flume-with-its-starts-secret),
+//! saying whether it needs an answer or found work, and naming, where it
+//! names one, the role its words are for among those its start's prompt
+//! listed; and the stop check, which keeps at work an agent that would go
+//! quiet with its deliverable missing and nothing said. An agent that
+//! stops short needing an answer, found work from a stage before the
+//! kind's last among it, is kept open for that answer where its start's
+//! terminal hands a running agent words
+//! (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 
 use crate::prompt::{addressed, group_text, listed_names};
 use crate::reading::find_group;
@@ -18,7 +19,7 @@ use flume_seams::*;
 /// How long a stop-short its agent makes in its session after taking an
 /// answer waits for the act that handed it the answer to record it: that
 /// act reads the answer received every [`POLL`] seconds and records it at
-/// once (42, 53; design 4).
+/// once.
 pub const ANSWER_RECORDED_WITHIN: Seconds = 2 * POLL;
 
 impl Engine {
@@ -27,9 +28,8 @@ impl Engine {
     pub(crate) fn current_start(&self, identity: &str) -> Option<(HeldState, usize)> {
         self.store.read_every().into_iter().find_map(|read| {
             let held = read.state;
-            // A statechart place's sessions run side by side, each its own
-            // live start; a simple kind's place has its current one (30,
-            // 175).
+            // A statechart place's sessions run side by side, each its
+            // own live start; a simple kind's place has its current one.
             let (index, _) = held
                 .live_starts()
                 .find(|(_, start)| start.identity.to_string() == identity)?;
@@ -39,31 +39,32 @@ impl Engine {
 
     /// An agent's stop-short, with its identity, its start's secret, its
     /// words and whether it needs an answer or found work: the stage ends
-    /// short with the words whole, the kind and a repetition's task group
-    /// (142), and no next stage starts, except that found work from the
+    /// short with the words whole, the kind and a repetition's task
+    /// group, and no next stage starts, except that found work from the
     /// kind's last stage starts its fix round once the agent is quiet,
-    /// where the fix round is a stage before it; found work from any other
-    /// stage, and from a last stage that is its kind's own fix round, is
-    /// taken as needing an answer (41, 42, 131). One that needs an answer,
-    /// found work so taken among it, keeps its agent open for the answer
-    /// until now and the start's `keep_open`, where the terminal its start
-    /// opened in hands a running agent words, and records that time on the
-    /// end; none is kept open otherwise (53, 95, 198, C.5). A stop-short
-    /// from an agent kept open, its stage still ended short, first waits
-    /// for the act that handed it an answer to record it, as
-    /// [`Engine::once_answered`] reads it, and is refused where none does
-    /// (42, 53).
+    /// where the fix round is a stage before it; found work from any
+    /// other stage, and from a last stage that is its kind's own fix
+    /// round, is taken as needing an answer
+    /// (flume-runs-a-stage-again-on-its-own-only-for-a-failed-submission-or-a-found).
+    /// One that needs an answer, found work so taken among it, keeps its
+    /// agent open for the answer until now and the start's `keep_open`,
+    /// where the terminal its start opened in hands a running agent
+    /// words, and records that time on the end; none is kept open
+    /// otherwise. A stop-short from an agent kept open, its stage still
+    /// ended short, first waits for the act that handed it an answer to
+    /// record it, as [`Engine::once_answered`] reads it, and is refused
+    /// where none does.
     pub fn needs(&self, identity: &str, secret: &str, words: &str, kind: StopKind) -> Answer {
         self.needs_to(identity, secret, words, kind, None)
     }
 
-    /// An agent's stop-short as [`Engine::needs`] takes it, naming by `to`
-    /// the role its words are for, where it names one: a role alone the
-    /// place's own stream's, an address any stream's, and either taken only
-    /// among those its start's prompt listed. Its end records the address
-    /// whole and goes to it alone, in place of the place's recipients. A
-    /// name the prompt did not list is refused, naming those it did, and
-    /// the stage goes on (41, 43, 132).
+    /// An agent's stop-short as [`Engine::needs`] takes it, naming by
+    /// `to` the role its words are for, where it names one: a role alone
+    /// the place's own stream's, an address any stream's, and either
+    /// taken only among those its start's prompt listed. Its end records
+    /// the address whole and goes to it alone, in place of the place's
+    /// recipients. A name the prompt did not list is refused, naming
+    /// those it did, and the stage goes on.
     pub fn needs_to(
         &self,
         identity: &str,
@@ -115,8 +116,8 @@ impl Engine {
         }
         let id = held.place.id.clone();
         let made = self.stage_made(&held, &start);
-        // Found work from a statechart kind's session ends its stage, sent
-        // back or stopped, and asks no answer (131, 175).
+        // Found work from a statechart kind's session ends its stage,
+        // sent back or stopped, and asks no answer.
         let answers = kind == StopKind::NeedsAnswer
             || (held.chart.is_none() && !crate::submit::found_goes_back(&held, index));
         let open_until = (answers && self.sends(&start))
@@ -124,7 +125,7 @@ impl Engine {
         // The agent stops short with words its prompt gave it, which no
         // settle may yet have read received: its receipt is read from the
         // agent now and recorded with the end, so its deliver part takes
-        // the answer it is kept open for (38, 42, 215).
+        // the answer it is kept open for.
         let receipt = agent
             .as_deref()
             .filter(|_| start.prompt.received_at.is_none())
@@ -175,8 +176,8 @@ impl Engine {
     /// words handed to it, which the act that handed them records within
     /// [`POLL`] seconds of reading them received, so the place is read
     /// again each second, for up to [`ANSWER_RECORDED_WITHIN`], until its
-    /// stage runs again or its agent is no longer kept open; none where the
-    /// start is no longer the place's live current one (42, 53; design 4).
+    /// stage runs again or its agent is no longer kept open; none where
+    /// the start is no longer the place's live current one.
     fn once_answered(
         &self,
         identity: &str,
@@ -196,8 +197,8 @@ impl Engine {
     }
 
     /// Whether the terminal the start opened its agent in hands a running
-    /// agent words, as a message's send does; not where no profile answers
-    /// for that terminal now (95, 190, 198).
+    /// agent words, as a message's send does; not where no profile
+    /// answers for that terminal now.
     pub(crate) fn sends(&self, start: &StartHeld) -> bool {
         self.terminal_of(start)
             .is_ok_and(|terminal| terminal.sends())
@@ -205,8 +206,9 @@ impl Engine {
 
     /// The place's own folder, where the agent of the live current start
     /// `identity` names keeps its record, given only with that start's
-    /// secret: the folder an agent program's acks and marks are written in
-    /// (128, 135).
+    /// secret: the folder an agent program's acks and marks are written
+    /// in
+    /// (a-places-own-folder-holds-what-its-stages-write-for-flume-and-goes-with-it).
     pub fn agent_folder(&self, identity: &str, secret: &str) -> Result<String, String> {
         let Some((held, index)) = self.current_start(identity) else {
             return Err(format!(
@@ -221,9 +223,10 @@ impl Engine {
     }
 
     /// The place's own folder and the start's record of what the agent of
-    /// the live current start `identity` names is to run under, given only
-    /// with that start's secret, so the agent program compares its own
-    /// start with it before it says it started (128, 135, 161).
+    /// the live current start `identity` names is to run under, given
+    /// only with that start's secret, so the agent program compares its
+    /// own start with it before it says it started
+    /// (a-start-records-what-its-agent-runs-under-and-takes-only-a-matching-word).
     pub fn start_record(
         &self,
         identity: &str,
@@ -248,7 +251,8 @@ impl Engine {
     /// declares it makes with no line, and the way to stop short, for an
     /// agent of a stage that is not a conversation, about to go quiet
     /// with its deliverable missing or a thing unmade, nothing said, no
-    /// own work and no question open; none otherwise (110, 115, 129).
+    /// own work and no question open; none otherwise
+    /// (the-stop-check-sends-back-an-agent-that-would-go-quiet-with-nothing-done-and-nothing-said).
     pub fn stop_check(&self, identity: &str) -> Answer {
         let words = self.stop_words(identity);
         Answer::StopCheck { words }
@@ -335,7 +339,8 @@ impl Engine {
 /// How long the start's agent is kept open once it stops short needing an
 /// answer: its settings' `keep_open` as resolved at its start, and
 /// flume's own hour for a start written before it resolved one, or one
-/// whose value no longer reads (32, 198).
+/// whose value no longer reads
+/// (an-agent-that-needs-an-answer-is-kept-open-for-a-time).
 pub(crate) fn keep_open(start: &StartHeld) -> Seconds {
     start
         .settings
@@ -349,7 +354,7 @@ pub(crate) fn keep_open(start: &StartHeld) -> Seconds {
 /// its number and title, every task of it ticked in a commit made since
 /// it started, and the tasks of it left unticked at the head; or, where
 /// the change no longer holds the group, that its heading is to stay as
-/// it was (110, 140).
+/// it was.
 fn group_words(group: &GroupHeld, change: Option<&ChangeRead>, path: &str) -> String {
     let named = group_text(Some(group));
     let named = named.lines().next().unwrap_or_default();

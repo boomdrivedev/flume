@@ -1,14 +1,14 @@
-//! A caller that carries a person's screen and keys relays a place's
-//! live agent's terminal through flume (107, 221, 222): what the
-//! terminal shows of the agent goes out as it changes and the person's
-//! input goes in as the person typed it, a person's at the keyboard and
-//! never a send of flume's (95). The relay reaches the agent only through
-//! the terminal its start recorded (190; core.49), runs inside its
-//! command and ends with it (120; core.13), and ends at its caller's
-//! close or once the agent's terminal goes. It takes no lock, writes no
-//! held state, document or file, records no act and settles nothing,
-//! keeping of what it carried only the last screen given, to compare the
-//! next with (221; core.16, core.17).
+//! A caller that carries a person's screen and keys relays a place's live
+//! agent's terminal through flume
+//! (a-relay-carries-a-persons-screen-and-keys-and-keeps-nothing): what
+//! the terminal shows of the agent goes out as it changes and the
+//! person's input goes in as the person typed it, a person's at the
+//! keyboard and never a send of flume's. The relay reaches the agent only
+//! through the terminal its start recorded, runs inside its command and
+//! ends with it, and ends at its caller's close or once the agent's
+//! terminal goes. It takes no lock, writes no held state, document or
+//! file, records no act and settles nothing, keeping of what it carried
+//! only the last screen given, to compare the next with.
 
 use crate::line::{stage_at, state_words};
 use crate::start::Starts;
@@ -20,7 +20,7 @@ use std::time::Duration;
 /// One line a relay gives its caller while it runs: what the terminal
 /// shows of the agent, a read the terminal did not answer in its words,
 /// or an input not typed, in the words of why; written `{"screen": …}`,
-/// `{"unread": …}` and `{"untyped": …}` (221).
+/// `{"unread": …}` and `{"untyped": …}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RelayLine {
@@ -29,9 +29,9 @@ pub enum RelayLine {
     Untyped(String),
 }
 
-/// What a relay's caller gives it next: the person's input as it comes,
-/// a tick once the relay's bound has passed since the last, or the
-/// caller's close (221).
+/// What a relay's caller gives it next: the person's input as it comes, a
+/// tick once the relay's bound has passed since the last, or the caller's
+/// close.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RelayNext {
     Typed(Typed),
@@ -40,7 +40,7 @@ pub enum RelayNext {
 }
 
 /// The caller's side of a relay: a command's standard input and output,
-/// or a test's script (221; core.13).
+/// or a test's script.
 pub trait RelayLink {
     /// `line` given to the caller; false once the caller takes no more,
     /// which ends the relay as the caller's.
@@ -51,8 +51,7 @@ pub trait RelayLink {
     fn next(&mut self, every: Duration) -> RelayNext;
 }
 
-/// What ended a relay: its caller's close, or the agent's terminal gone
-/// (221).
+/// What ended a relay: its caller's close, or the agent's terminal gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RelayEnded {
@@ -81,8 +80,8 @@ impl Engine {
     /// naming the place, that it has no live agent and its state in its
     /// line's words, where no live start of its current stage holds an
     /// agent, asking no terminal, and in the terminal's own words where
-    /// its terminal is not carried or offers no relay (4, 107, 190, 221,
-    /// 222). Its answer names the place, the agent and what ended it.
+    /// its terminal is not carried or offers no relay. Its answer names
+    /// the place, the agent and what ended it.
     pub fn relay(&self, place: &PlaceId, link: &mut dyn RelayLink) -> Answer {
         let Some(read) = self.store.read(place) else {
             return Answer::refused(format!("no place {place} stands on this host"));
@@ -162,7 +161,7 @@ impl Relaying {
     /// One read of the relay: a screen given where it differs from the
     /// last given; gone ending the relay; an unread given once until a
     /// read answers, and the agent's state read at once after it, a
-    /// stopped agent ending the relay gone (96, 98, 136, 221).
+    /// stopped agent ending the relay gone.
     fn read(
         &mut self,
         relay: &mut dyn Relay,
@@ -207,7 +206,7 @@ mod tests {
     use super::*;
 
     /// A relay's lines and its answer, each one JSON object as the
-    /// command writes it (221).
+    /// command writes it.
     #[test]
     fn a_relays_lines_and_its_answer_are_one_json_object_each() {
         for (line, written) in [

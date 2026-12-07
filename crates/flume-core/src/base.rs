@@ -1,10 +1,14 @@
-//! Base places (9, 10, 18, 202 to 206; core.53): a place whose kind lands
-//! and has no stages, told by that shape alone and never by a kind's
-//! name, a branch's prefix or a depth. It has no worktree: it is its
-//! branch, which the merge queue opens at its launch and closes at its
-//! tidy at flume's asking, and its held state. Other places name its
-//! branch as their base, are cut there and land there, at any depth; it
-//! is submitted by name on its caller's retry once none of them is live,
+//! Base places. A base place is a place whose kind lands and has no
+//! stages, told by that shape alone and never by a kind's name, a
+//! branch's prefix or a depth
+//! (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more).
+//! It has no worktree. It is its branch and its held state, and the merge
+//! queue opens its branch at its launch and closes it at its tidy, at
+//! flume's asking (a-base-places-branch-is-the-merge-queues-to-make-and-close).
+//! Other places name its branch as their base, are cut there and land
+//! there, at any depth. It is submitted by name on its caller's retry
+//! once none of them is live
+//! (a-base-place-is-submitted-only-on-its-callers-retry-once-no-place-on-it-is-live),
 //! and its outcome is read from the merge queue's record of its branch.
 
 use crate::fixes::{decide, Found};
@@ -13,14 +17,14 @@ use flume_seams::*;
 
 /// Whether a place of `kind` is a base place: its kind lands and has no
 /// stages and no statechart, a statechart kind's stages being its
-/// statechart's (18, 175, 202; core.53).
+/// statechart's (a-base-place-is-a-branch-the-merge-queue-lands-on-and-nothing-more).
 pub(crate) fn base_place(kind: &Kind) -> bool {
     kind.lands && kind.stages.is_empty() && !kind.is_statechart()
 }
 
 /// Whether two forecasts are one for holding: the same outcome, clear,
 /// in conflict with the base, in conflict only with entries queued ahead,
-/// or unread, at the same head and base's revision (203, 210).
+/// or unread, at the same head and base's revision.
 fn same_forecast(was: &Forecast, now: &Forecast) -> bool {
     let outcome = |forecast: &Forecast| match forecast {
         Forecast::Clear { .. } => 0,
@@ -32,15 +36,14 @@ fn same_forecast(was: &Forecast, now: &Forecast) -> bool {
 }
 
 /// Whether a place's submission is made and not yet decided: submitted,
-/// or a request opened for it, and no outcome read (111, 124, 204).
+/// or a request opened for it, and no outcome read.
 pub(crate) fn submission_open(held: &HeldState) -> bool {
     held.submission.submits > 0 && held.submission.verdict.is_none()
 }
 
 impl Engine {
     /// The places of `place`'s repository whose base is its branch that
-    /// are being made or live, read from the store at each ask (130, 203,
-    /// 204).
+    /// are being made or live, read from the store at each ask.
     pub(crate) fn on_branch(&self, place: &PlaceRecord) -> Vec<PlaceId> {
         self.store
             .read_every()
@@ -57,8 +60,7 @@ impl Engine {
     }
 
     /// How many places are being made or live on a base place's branch;
-    /// none for any other place, whose wait reads no other place (130,
-    /// 203).
+    /// none for any other place, whose wait reads no other place.
     pub(crate) fn on_branch_count(&self, held: &HeldState) -> Option<usize> {
         base_place(&held.place.kind).then(|| self.on_branch(&held.place).len())
     }
@@ -69,8 +71,8 @@ impl Engine {
     /// under its agent; or a base place being made, whose submission is
     /// open, or whose work is over, since a place landing there would
     /// land after what was submitted and the branch's close would keep
-    /// it. A base no place holds is launched on as before (10, 63, 111,
-    /// 204, 206).
+    /// it. A base no place holds is launched on as before
+    /// (no-place-checks-out-its-base-and-no-two-live-places-share-a-branch).
     pub(crate) fn on_a_places_branch(&self, repository: &str, base: &str) -> Result<(), String> {
         for read in self.store.read_every() {
             let other = read.state;
@@ -106,7 +108,8 @@ impl Engine {
     /// at kept as its base's, and the place live with no stage, no
     /// worktree, no readiness and no start; or, where the merge queue
     /// refuses, the launch refused with its words and the held state
-    /// removed, nothing else made (2, 9, 11, 202, 205; core.8, core.17).
+    /// removed, nothing else made
+    /// (a-launch-makes-one-place-whole-or-leaves-nothing).
     pub(crate) fn open_base_place(
         &self,
         held: &HeldState,
@@ -148,7 +151,8 @@ impl Engine {
     /// ahead launches nothing. A forecast that could not be read fails
     /// nothing, and the next settle asks again; a settle of another place
     /// never asks it; and a fix written live whose place does not stand is
-    /// launched in its stead (46, 203, 208, 210; core.13, core.17).
+    /// launched in its stead
+    /// (a-base-places-conflict-or-failure-launches-the-fix-its-kind-names-one-at-a-time).
     pub(crate) fn forecast_base(&self, id: &PlaceId) {
         let Some(read) = self.store.read(id) else {
             return;
@@ -159,7 +163,7 @@ impl Engine {
             return;
         }
         // While its take is open the merge queue is moving its branch, so
-        // nothing is forecast of it (212).
+        // nothing is forecast of it.
         if self.live_fix(id, &held)
             || !self.on_branch(place).is_empty()
             || submission_open(&held)
@@ -210,8 +214,7 @@ impl Engine {
 
     /// The head of a base place's branch where the merge queue says it
     /// lives, where work lands on it; as git gives the branch where the
-    /// merge queue lands no such branch; nothing is read at its location
-    /// (80, 126).
+    /// merge queue lands no such branch. Nothing is read at its location.
     pub(crate) fn base_place_head(
         &self,
         place: &PlaceRecord,
@@ -223,7 +226,8 @@ impl Engine {
     /// The revision `branch` of `repository` stands at where the merge
     /// queue says it lives, where work lands on it; as git gives the branch
     /// where the merge queue lands no such branch: a base place's head, or
-    /// the base a take takes in (80, 126, 212).
+    /// the base a take takes in
+    /// (a-places-base-is-read-where-its-merge-queue-lands-it-else-at-origin).
     pub(crate) fn revision_of(
         &self,
         repository: &str,

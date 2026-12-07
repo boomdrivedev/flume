@@ -244,7 +244,8 @@ fn a_read_joins_a_stages_runs_from_the_store() {
 fn a_failed_end_joins_as_failed() {
     // A command stage's run that failed: the store holds its end as
     // `v2.StageEnded` `failed`, which the read gives back as the stage
-    // state `failed`, at the store's time (224).
+    // state `failed`, at the store's time
+    // (a-failed-command-run-ends-in-version-two-of-flumes-store).
     let at = 1_764_494_400;
     let mut stored = landed(TRACE);
     stored.phase = Phase::Live;

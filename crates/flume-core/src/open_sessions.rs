@@ -1,35 +1,38 @@
-//! An agent kept open for its answer (42, 198): a stage that ended short
-//! needing an answer, its end giving the time its agent is kept open
-//! until, keeps that agent live, holding its room and its account (70,
-//! 145). A settle reads the agent let go once its caller stopped it, once
-//! it is read stopped, its own record says its session ended or an agent
-//! the terminal brought back bare stands in its pane, once its account is
-//! spent, or once its time has passed, and records when and why in one
-//! write (51, 77, 96, 134, 146). It then ends the agent once it is quiet,
-//! never forced, the stage waiting on its answer still (31, 130): an
-//! agent read stopped is read ended at once; one brought back bare is
-//! left in a conversation's pane, sent nothing, and ended once quiet in
-//! any other stage (77; core.10); one not quiet is left for a later
-//! settle. No process of flume's waits for the time (120; core.13), and
-//! every step is safe to repeat (74; core.17).
+//! An agent kept open for its answer
+//! (an-agent-that-needs-an-answer-is-kept-open-for-a-time): a stage that
+//! ended short needing an answer, its end giving the time its agent is
+//! kept open until, keeps that agent live, holding its room and its
+//! account. A settle reads the agent let go once its caller stopped it,
+//! once it is read stopped, its own record says its session ended or an
+//! agent the terminal brought back bare stands in its pane, once its
+//! account is spent, or once its time has passed, and records when and
+//! why in one write. It then ends the agent once it is quiet, never
+//! forced, the stage waiting on its answer still
+//! (flume-never-ends-an-agent-that-is-not-quiet-unless-forced): an agent
+//! read stopped is read ended at once; one brought back bare is left in a
+//! conversation's pane, sent nothing, and ended once quiet in any other
+//! stage; one not quiet is left for a later settle. No process of flume's
+//! waits for the time, and every step is safe to repeat
+//! (every-act-of-flume-is-safe-to-repeat).
 //!
 //! The cause is read from the agent before the time: a caller's stop, an
 //! agent ended or brought back bare, and a spent account each say more
-//! than the time, and are what a later answer's retry acts on (49, 77),
-//! so a settle that finds the time passed and the agent ended as well
-//! records the agent ended. Where the stage's kind hibernates it, its
-//! time passing hibernates the agent in place of letting it go: its close
+//! than the time, and are what a later answer's retry acts on, so a
+//! settle that finds the time passed and the agent ended as well records
+//! the agent ended. Where the stage's kind hibernates it, its time
+//! passing hibernates the agent in place of letting it go: its close
 //! reads hibernated, and the write that records the agent ended records
 //! the start's hibernation, why `kept_open`, its session kept for its
-//! answer to resume (198, 212, 213).
+//! answer to resume
+//! (a-stage-that-hibernates-ends-its-agent-and-keeps-its-session-for-a-resume).
 //!
 //! While the agent is kept open, an answer, a retry with words naming its
-//! stage or a message to its place, is handed to its session as a message is,
-//! the question then the answer, and recorded on the stop-short it
+//! stage or a message to its place, is handed to its session as a message
+//! is, the question then the answer, and recorded on the stop-short it
 //! answers in the one write that carries the stage on there under the
 //! same start, begun again, starting and ending no agent; one the agent
 //! does not take is refused with nothing recorded, the stage waiting on
-//! its answer still (42, 47 to 50, 53 to 55).
+//! its answer still.
 
 use crate::acts::{asked, Answering};
 use crate::question_moves::take_move;
@@ -39,17 +42,17 @@ use crate::{Answer, Engine, Step, MESSAGE_BOUND};
 use flume_seams::*;
 
 impl Engine {
-    /// The agent of the place's current stage kept open for its answer, as
-    /// `held` reads now: its stage ended short needing an answer, its time
-    /// kept open not yet passed, its start live and no letting go recorded;
-    /// none otherwise (42, 198).
+    /// The agent of the place's current stage kept open for its answer,
+    /// as `held` reads now: its stage ended short needing an answer, its
+    /// time kept open not yet passed, its start live and no letting go
+    /// recorded; none otherwise.
     pub(crate) fn kept_open(&self, held: &HeldState) -> Option<Kept> {
         self.kept_open_at(held, answer_index(held)?)
     }
 
     /// The agent of the stage at `index` kept open for its answer, as
     /// [`Engine::kept_open`] reads the current one: a statechart place's
-    /// session among them (175, 198).
+    /// session among them.
     pub(crate) fn kept_open_at(&self, held: &HeldState, index: usize) -> Option<Kept> {
         let kept = Kept::at(held, Some(index))?;
         let open = kept.end.closed.is_none()
@@ -62,17 +65,18 @@ impl Engine {
     }
 
     /// Hands `words`, the answer to the question the agent `kept` holds
-    /// open stopped short with, to its session as a message is handed, within
-    /// `bound`, the question then the answer; once received, in one write,
-    /// records it on the stop-short's end with `act`, when it was sent and
-    /// received, and who gave it and the key it named as `answering` names
-    /// them, raises its start's count of answers, carries the stage
-    /// on begun under the same start, its quiet and its limit read afresh,
-    /// and ends each hold on the stage, then settles the place, which reads
-    /// the agent's end where a settle read its session ended once it took
-    /// the answer. Refused with the message's words, nothing recorded, where
-    /// the agent does not take it, or where it was let go otherwise before
-    /// the write (42, 47 to 50, 53 to 55, 96, 198; core.11).
+    /// open stopped short with, to its session as a message is handed,
+    /// within `bound`, the question then the answer; once received, in
+    /// one write, records it on the stop-short's end with `act`, when it
+    /// was sent and received, and who gave it and the key it named as
+    /// `answering` names them, raises its start's count of answers,
+    /// carries the stage on begun under the same start, its quiet and its
+    /// limit read afresh, and ends each hold on the stage, then settles
+    /// the place, which reads the agent's end where a settle read its
+    /// session ended once it took the answer. Refused with the message's
+    /// words, nothing recorded, where the agent does not take it, or
+    /// where it was let go otherwise before the write
+    /// (flume-sends-a-prompt-only-to-a-waiting-agent-and-reads-its-receipt).
     pub(crate) fn answer(
         &self,
         id: &PlaceId,
@@ -84,10 +88,10 @@ impl Engine {
     ) -> Answer {
         let at = self.host.now();
         let question = kept.end.words.clone().unwrap_or_default();
-        // The answer claimed on its stop-short before anything is typed, so
-        // a second answer at once finds the claim and is refused with
-        // nothing typed; let go when this returns where the answer was not
-        // recorded, as where the agent did not take it (42, 53, 75).
+        // The answer claimed on its stop-short before anything is typed,
+        // so a second answer at once finds the claim and is refused with
+        // nothing typed; let go when this returns where the answer was
+        // not recorded, as where the agent did not take it.
         let key = EndKey::Stage {
             stage: kept.stage.clone(),
             start: kept.start.n,
@@ -114,13 +118,13 @@ impl Engine {
                 let Some(end) = kept.end_in(held) else {
                     return Step::Keep(false);
                 };
-                // The agent took the answer while it was kept open. A settle
-                // that read it let go since, its session ended, as the
-                // settle its own quiet starts reads it once it delivers on
-                // the answer and ends, ended it after it took the answer:
-                // the stage carries on under its start, live again, and the
-                // settle that follows reads its end as any running stage's
-                // (42, 96; design 4).
+                // The agent took the answer while it was kept open. A
+                // settle that read it let go since, its session ended, as
+                // the settle its own quiet starts reads it once it
+                // delivers on the answer and ends, ended it after it took
+                // the answer: the stage carries on under its start, live
+                // again, and the settle that follows reads its end as any
+                // running stage's.
                 let ended = end.closed.is_some_and(|closed| {
                     matches!(closed.by, ClosedBy::AgentEnded) && !closed.left_in_pane
                 });
@@ -176,9 +180,9 @@ impl Engine {
 
     /// The settle's step for a stage ended short needing an answer whose
     /// agent was kept open for it: the agent read let go and recorded so,
-    /// then ended once quiet; true when it changed something (198).
-    /// It reads the stage at `at`, else the current stage: a session of a
-    /// statechart kind's stage among them (175).
+    /// then ended once quiet; true when it changed something. It reads
+    /// the stage at `at`, else the current stage: a session of a
+    /// statechart kind's stage among them.
     pub(crate) fn close_session(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -194,7 +198,7 @@ impl Engine {
 
     /// Records the agent `kept` holds open let go, where it is, in one
     /// write that takes it only while no other settle has; true when this
-    /// one wrote it (74, 75, 198).
+    /// one wrote it.
     fn let_go(&self, id: &PlaceId, held: &HeldState, kept: &Kept) -> bool {
         let start = &kept.start;
         let reading = start.live.then(|| self.read_agent(id, start));
@@ -225,12 +229,12 @@ impl Engine {
 
     /// Why the agent `kept` holds open is let go now, as `reading` reads
     /// it where its start is live: its caller's stop, which leaves its
-    /// start not live (51); its agent ended, read stopped, or not the
-    /// start's, one the terminal brought back bare (77, 96, 134); its
-    /// account spent, by its own record or the host's documents (146,
-    /// core.32), an account past its pool's threshold not among them
-    /// (185); or its time passed, which hibernates it where its stage's
-    /// kind `hibernates` it (212). None while it is still kept open.
+    /// start not live; its agent ended, read stopped, or not the start's,
+    /// one the terminal brought back bare; its account spent, by its own
+    /// record or the host's documents, an account past its pool's
+    /// threshold not among them; or its time passed, which hibernates it
+    /// where its stage's kind `hibernates` it. None while it is still
+    /// kept open.
     fn let_go_by(
         &self,
         id: &PlaceId,
@@ -257,10 +261,11 @@ impl Engine {
 
     /// Whether the start's account is spent: its agent's own record shows
     /// it stopped at the account's usage limit, which is then recorded in
-    /// the host's documents as a settle records it (146, 151), or those
-    /// documents hold it spent now, another agent of the account having
-    /// reached its limit (core.32). A start under no account is spent
-    /// never.
+    /// the host's documents as a settle records it, or those documents
+    /// hold it spent now, another agent of the account having reached its
+    /// limit
+    /// (a-spent-account-is-skipped-until-its-reset-and-its-stage-goes-on-under-another).
+    /// A start under no account is spent never.
     fn account_spent(&self, id: &PlaceId, start: &StartHeld) -> bool {
         let Some(account) = &start.account else {
             return false;
@@ -275,9 +280,10 @@ impl Engine {
         self.spent_now(account)
     }
 
-    /// Ends the agent of a stage ended short whose letting go is recorded,
-    /// once it is quiet, and records when; true when it changed something
-    /// (31, 77; core.10).
+    /// Ends the agent of a stage ended short whose letting go is
+    /// recorded, once it is quiet, and records when; true when it changed
+    /// something
+    /// (flume-never-ends-an-agent-that-is-not-quiet-unless-forced).
     fn end_let_go(&self, id: &PlaceId, at: Option<usize>) -> bool {
         let Some(read) = self.store.read(id) else {
             return false;
@@ -300,7 +306,8 @@ impl Engine {
         if brought_back_bare(&reading) && held.declared(kept.index).conversation {
             // An agent the terminal brought back in a conversation's pane
             // is left there, sent nothing and never ended by a settle: a
-            // person may be at it (77; core.10).
+            // person may be at it
+            // (flume-stopping-loses-nothing-and-a-bare-agent-is-never-the-stages).
             return !closed.left_in_pane && self.left_in_pane(id, &kept);
         }
         if !reading.quiet() {
@@ -316,8 +323,8 @@ impl Engine {
     /// The agent `kept` holds let go, ended now: its start no longer live
     /// where `live` says it was, and its close recording when; one whose
     /// close reads hibernated records, in the same write, its start's
-    /// hibernation since now, why `kept_open`, where none is recorded; true
-    /// when this write took it (31, 70, 212).
+    /// hibernation since now, why `kept_open`, where none is recorded;
+    /// true when this write took it.
     fn ended_let_go(&self, id: &PlaceId, kept: &Kept, live: bool) -> bool {
         let now = self.host.now();
         self.update(id, |held| {
@@ -359,7 +366,7 @@ impl Engine {
 
     /// The close of the agent `kept` holds records an agent the terminal
     /// brought back bare left in its conversation's pane; true when this
-    /// write took it (77).
+    /// write took it.
     fn left_in_pane(&self, id: &PlaceId, kept: &Kept) -> bool {
         self.update(id, |held| {
             match kept.end_in(held).and_then(|end| end.closed.as_mut()) {
@@ -377,7 +384,7 @@ impl Engine {
 /// Whether the agent `reading` reads in its start's pane is not the
 /// start's, one a terminal brought back bare with no word that it started
 /// under the start's identity, or with another record than its start's
-/// (35, 77, 161).
+/// (flume-judges-a-start-by-the-agents-own-word-never-by-what-started-it).
 fn brought_back_bare(reading: &AgentReading) -> bool {
     reading.state != AgentState::Stopped
         && (reading.started == Reading::No || reading.own_record == Reading::No)
@@ -386,7 +393,7 @@ fn brought_back_bare(reading: &AgentReading) -> bool {
 /// The name of the place's current stage where it ended short waiting on
 /// an answer: needing one, or having found work that sends the place back
 /// nowhere, from a stage before the kind's last or from a last stage that
-/// is its kind's own fix round (42, 131).
+/// is its kind's own fix round.
 pub(crate) fn waits_on_answer(held: &HeldState) -> Option<&str> {
     answer_index(held).map(|index| held.stages[index].name.as_str())
 }
@@ -395,8 +402,7 @@ pub(crate) fn waits_on_answer(held: &HeldState) -> Option<&str> {
 /// to: a simple kind's current stage where it ended short needing one, or
 /// having found work that sends the place back nowhere; a statechart
 /// place's first session, in the order recorded, of a stage that works,
-/// that ended short needing one, its found work its stage's end (42, 131,
-/// 175).
+/// that ended short needing one, its found work its stage's end.
 pub(crate) fn answer_index(held: &HeldState) -> Option<usize> {
     if held.phase != Phase::Live {
         return None;
@@ -422,7 +428,7 @@ pub(crate) fn answer_index(held: &HeldState) -> Option<usize> {
 
 /// When the start `start` of the stage at `index` last took an answer in
 /// its session, read received, as the ends `held` records give it; none
-/// where it took none (42, 118).
+/// where it took none.
 pub(crate) fn last_answer(held: &HeldState, index: usize, start: &StartHeld) -> Option<Seconds> {
     let name = &held.stages[index].name;
     held.ends
@@ -435,9 +441,9 @@ pub(crate) fn last_answer(held: &HeldState, index: usize, start: &StartHeld) -> 
 
 /// The words the start `start` of the place's stage was given, each
 /// answer it took in its session, the question then the answer, in order,
-/// and each resume's words after them, as a fresh start flume makes on its
-/// own after it carries them after flume's own words; none where it was
-/// given none, took none and was resumed with none (42, 146, 161, 213).
+/// and each resume's words after them, as a fresh start flume makes on
+/// its own after it carries them after flume's own words; none where it
+/// was given none, took none and was resumed with none.
 pub(crate) fn told(held: &HeldState, start: &StartHeld) -> Option<String> {
     let Some(index) = held.index_of(&start.identity) else {
         return start.words.clone();
@@ -487,7 +493,7 @@ pub(crate) struct Kept {
 
 impl Kept {
     /// The stage at `at`, else the current stage, where it ended short
-    /// needing an answer and its agent is kept open (175, 198).
+    /// needing an answer and its agent is kept open.
     fn at(held: &HeldState, at: Option<usize>) -> Option<Kept> {
         let index = at.or(held.current)?;
         let stage = &held.stages[index];
@@ -505,11 +511,10 @@ impl Kept {
 
     /// The same stage's end in `held`, as a write decides it: none where
     /// the place moved on, its stage no longer ended short under the same
-    /// start, or its end no longer the one kept open (75).
+    /// start, or its end no longer the one kept open.
     fn end_in<'a>(&self, held: &'a mut HeldState) -> Option<&'a mut StageEnd> {
         // A simple kind's place has moved on once another stage is its
-        // current one; a statechart kind's sessions stand side by side
-        // (175).
+        // current one; a statechart kind's sessions stand side by side.
         let moved_on = !held.place.kind.is_statechart() && held.current != Some(self.index);
         if held.phase != Phase::Live || moved_on {
             return None;
