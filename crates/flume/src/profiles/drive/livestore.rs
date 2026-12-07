@@ -165,17 +165,20 @@ impl DriveStore for LiveStoreDrive {
             .collect()
     }
 
-    /// Checks each event against its version's JSON Schema. Then, under the
-    /// profile's lock, holds the batch by the guard of a repeated commit
-    /// against these places:
+    /// Holds each event to its version's file through `Event::fits`. Then,
+    /// under the profile's lock, holds the batch by the guard of a repeated
+    /// commit against these places:
     ///
     /// - each place that the batch names
     /// - the place of each run that the batch's ends of runs name
     /// - the place that holds each id that the batch's questions and moves
     ///   are made under
     ///
-    /// Then commits what the guard takes. The profile refuses the whole
-    /// commit, before it asks the store, where an event fails its schema.
+    /// Then commits the checked input of each event that the guard takes
+    /// through weir-resident, whose commit holds each to the store as the
+    /// cloud speaks it. The profile refuses the whole commit, before it asks
+    /// the store, where an event fails its schema, in words that hold no
+    /// value of the event's.
     /// It also refuses the whole commit where the guard refuses a launch,
     /// an end, a run, an end of a run, a question or a move's answer
     /// (each-stores-schema-is-closed-json-schema-one-folder-per-version,
@@ -184,7 +187,7 @@ impl DriveStore for LiveStoreDrive {
     /// store's folder.
     fn commit(&self, events: &[Event]) -> Result<u64, String> {
         for event in events {
-            flume_events::schema::check(event)?;
+            event.fits()?;
         }
         let _one = self
             .committing
@@ -219,7 +222,10 @@ impl DriveStore for LiveStoreDrive {
         if taken.is_empty() {
             return Ok(0);
         }
-        let inputs = taken.iter().map(Event::input).collect();
+        let inputs = taken
+            .iter()
+            .map(|event| event.input().map_err(|refused| refused.to_string()))
+            .collect::<Result<Vec<_>, String>>()?;
         self.runtime
             .block_on(self.open.commit(inputs))
             .map_err(|error| error.to_string())?;

@@ -461,10 +461,15 @@ fn the_store_ends_with_its_token_and_lets_its_lock_go() {
     });
 }
 
-/// The examples of each event of version 1, by its name.
+/// The examples of each event of version 1, by its name, read from its
+/// file in flume-events' schema on disk.
 fn examples(event: &str) -> Vec<Value> {
-    let file = flume_events::schema::event_schema(&format!("v1.{event}")).expect("its file");
-    let schema: Value = serde_json::from_str(file.text).expect("its JSON");
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../flume-events/schema/v1")
+        .join(format!("{event}.schema.json"));
+    let text =
+        std::fs::read_to_string(&file).unwrap_or_else(|why| panic!("{}: {why}", file.display()));
+    let schema: Value = serde_json::from_str(&text).expect("its JSON");
     schema["examples"].as_array().cloned().unwrap_or_default()
 }
 

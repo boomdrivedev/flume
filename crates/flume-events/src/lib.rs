@@ -12,7 +12,8 @@
 #[path = "generated/mod.rs"]
 mod generated;
 
-pub use generated::{check, v1, v2, VERSIONS};
+pub use generated::{check, v1, v2, Event, NAMES, VERSIONS};
+pub use weir_instance::{Failure, Refused};
 
 /// The versions of flume's store that the cloud speaks, as the cloud's pin
 /// of the store on its main marks them, each one of [`VERSIONS`]. A
@@ -29,9 +30,7 @@ pub const MAKERS: &[(&str, &str)] = &[("v1.MoveMade", "by")];
 
 mod event;
 mod places;
-pub mod schema;
 
-pub use event::Event;
 pub use places::{
     unanswered_of, AnswerFacts, EndedFacts, HoldFacts, LaunchFacts, LeaseFacts, MoveAnswerFacts,
     MoveFacts, PlaceFacts, Places, QuestionFacts, RunEndFacts, RunFacts, StageFacts,

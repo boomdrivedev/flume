@@ -202,29 +202,37 @@ fn the_store_as_the_cloud_speaks_it() {
     }
 }
 
+/// drive-store-schema's "The versions and the names": the versions that
+/// flume-events gives are the folders of `schema/`, and its names are
+/// `v<N>.<Name>` of each file of each version but its shared definitions,
+/// by version and then by name, as weir's generator writes them
+/// (each-stores-events-have-one-schema-and-one-generator).
 #[test]
-fn each_file_of_the_schema_is_built_in() {
-    let mut on_disk: Vec<(u32, String, String)> = vec![];
-    for version in [1, 2] {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("schema/v{version}"));
-        for entry in std::fs::read_dir(&dir).expect("a version's folder") {
-            let file = entry
-                .expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned();
-            let text = std::fs::read_to_string(dir.join(&file)).expect("the file");
-            on_disk.push((version, file, text));
-        }
-    }
-    on_disk.sort();
-    let mut built_in: Vec<(u32, String, String)> = flume_events::schema::FILES
-        .iter()
-        .map(|held| (held.version, held.file.to_string(), held.text.to_string()))
+fn the_schemas_versions_and_names_are_weirs() {
+    let schema = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema");
+    let mut versions: Vec<u32> = std::fs::read_dir(&schema)
+        .expect("the schema's folder")
+        .filter_map(|entry| {
+            let name = entry.expect("an entry").file_name();
+            name.to_str()?.strip_prefix('v')?.parse().ok()
+        })
         .collect();
-    built_in.sort();
-    assert_eq!(built_in, on_disk);
-    for name in flume_events::Event::NAMES {
-        assert!(flume_events::schema::event_schema(name).is_some(), "{name}");
+    versions.sort_unstable();
+    assert_eq!(versions, [1, 2]);
+    assert_eq!(flume_events::VERSIONS, versions.as_slice());
+    let mut names = vec![];
+    for version in versions {
+        let mut files: Vec<String> = std::fs::read_dir(schema.join(format!("v{version}")))
+            .expect("a version's folder")
+            .filter_map(|entry| {
+                let file = entry.expect("an entry").file_name();
+                let event = file.to_str()?.strip_suffix(".schema.json")?;
+                (event != "shared").then(|| event.to_string())
+            })
+            .collect();
+        files.sort_unstable();
+        names.extend(files.iter().map(|event| format!("v{version}.{event}")));
     }
+    assert_eq!(flume_events::NAMES, names.as_slice());
+    assert_eq!(flume_events::Event::NAMES, flume_events::NAMES);
 }

@@ -1,7 +1,7 @@
-//! Each event reads back from its name and its JSON, and a name that is no
-//! event's is refused, named.
+//! Each event reads back from its name and its arguments, and a name that
+//! is no event's is refused, named.
 
-use flume_events::Event;
+use flume_events::{Event, Refused};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -52,14 +52,14 @@ fn each_event_reads_back_from_its_name_and_its_json() {
     for (name, json) in examples {
         let event = Event::read(&name, json.clone()).unwrap_or_else(|why| panic!("{why}"));
         assert_eq!(event.name(), name);
-        assert_eq!(event.json(), json, "{name}");
+        assert_eq!(event.args(), json, "{name}");
         let version: u32 = name[1..name.find('.').expect("v<N>.<Name>")]
             .parse()
             .expect("a version's number");
         assert_eq!(event.version(), version, "{name}");
-        let again = Event::read(event.name(), event.json()).expect("read again");
+        let again = Event::read(event.name(), event.args()).expect("read again");
         assert_eq!(again, event, "{name}");
-        let input = event.input();
+        let input = event.input().unwrap_or_else(|why| panic!("{why}"));
         assert_eq!((input.name(), input.args()), (name.as_str(), &json));
         let written = serde_json::to_value(&event).expect("written whole");
         assert_eq!(written["name"], Value::from(name.as_str()));
@@ -70,7 +70,8 @@ fn each_event_reads_back_from_its_name_and_its_json() {
     // held, and one of version 1 that version 2 does not hold.
     for name in ["v1.PlaceMoved", "v2.PlaceLaunched"] {
         let refused = Event::read(name, serde_json::json!({})).unwrap_err();
-        assert!(refused.contains(name), "{refused}");
+        assert_eq!(refused, Refused::Unknown { name: name.into() });
+        assert!(refused.to_string().contains(name), "{refused}");
     }
 }
 
