@@ -121,7 +121,78 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["32", "213"],
             run: hibernate_after_read_at_each_start,
         },
+        Scenario {
+            name: "drive variables: From the host's kind: the host gives a fix TOOL_DRIVE, and its code agent starts with [\"TOOL_DRIVE\"] from host-kind",
+            cites: &["32"],
+            run: drive_variables_from_the_hosts_kind,
+        },
+        Scenario {
+            name: "drive variables: A stage's own before its kind's: the host gives a change TOOL_DRIVE and its verify OTHER_DRIVE, and code starts with TOOL_DRIVE and verify with OTHER_DRIVE, each from host-kind",
+            cites: &["32"],
+            run: drive_variables_a_stages_own_before_its_kinds,
+        },
+        Scenario {
+            name: "drive variables: The host's kind before its stream: the host gives a fix TOOL_DRIVE and the stream work OTHER_DRIVE, and a fix in work starts with TOOL_DRIVE from host-kind",
+            cites: &["32", "143"],
+            run: drive_variables_the_hosts_kind_before_its_stream,
+        },
+        Scenario {
+            name: "drive variables: Read at each start: the host's drive variables for every agent changing from TOOL_DRIVE to OTHER_DRIVE while code works leaves code's TOOL_DRIVE and starts verify with OTHER_DRIVE alone",
+            cites: &["8", "32"],
+            run: drive_variables_read_at_each_start,
+        },
     ]
+}
+
+/// Settings naming `names` as the variables flume sets to the place's
+/// drive (an-agents-settings-give-it-its-places-drive).
+pub(super) fn drive_variables(names: &[&str]) -> Settings {
+    Settings {
+        drive_variables: Some(names.iter().map(|name| name.to_string()).collect()),
+        ..Settings::default()
+    }
+}
+
+/// `names` as status gives them from `layer`: their JSON text.
+pub(super) fn names_gave(layer: Layer, names: &[&str]) -> Option<Given> {
+    Some(Given {
+        layer,
+        value: serde_json::to_string(names).expect("names are written as JSON"),
+        file: None,
+    })
+}
+
+/// Where the place `id`'s current agent's `drive_variables` came from, as
+/// status gives it, and the names its latest start keeps in its held
+/// settings.
+pub(super) fn drive_variables_of(
+    world: &World,
+    id: &PlaceId,
+) -> Result<(Option<Given>, Option<Vec<String>>), String> {
+    let from = world
+        .status(id)?
+        .agent
+        .ok_or("no agent")?
+        .settings
+        .from
+        .get("drive_variables")
+        .cloned();
+    let held = world.held(id).ok_or("no held state")?;
+    let kept = held
+        .stages
+        .iter()
+        .rev()
+        .find_map(|stage| stage.start.as_ref())
+        .ok_or("no start")?
+        .settings
+        .drive_variables
+        .clone();
+    Ok((from, kept))
+}
+
+/// `names` as a start keeps them.
+fn kept(names: &[&str]) -> Option<Vec<String>> {
+    Some(names.iter().map(|name| name.to_string()).collect())
 }
 
 /// Settings hibernating a conversation idle `hibernate_after`.
@@ -988,6 +1059,129 @@ fn keep_open_changed_after_the_launch(_: &()) -> Outcome {
         keep_open_of(&world, &id)?.0,
         layer_gave(Layer::Host, "15m"),
         "code's keep_open from the host as it stands at its start"
+    );
+    Ok(())
+}
+
+/// drive-variables' "From the host's kind".
+fn drive_variables_from_the_hosts_kind(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_settings(
+        None,
+        "fix",
+        for_every_stage(drive_variables(&["TOOL_DRIVE"])),
+    );
+    let id = fix_in(&world, None, "one")?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Begun),
+        "code"
+    );
+    ensure_eq!(
+        drive_variables_of(&world, &id)?,
+        (
+            names_gave(Layer::HostKind, &["TOOL_DRIVE"]),
+            kept(&["TOOL_DRIVE"])
+        ),
+        "code's drive variables from the host's kind"
+    );
+    Ok(())
+}
+
+/// drive-variables' "A stage's own before its kind's".
+fn drive_variables_a_stages_own_before_its_kinds(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_settings(
+        None,
+        "change",
+        KindSettings {
+            every_stage: drive_variables(&["TOOL_DRIVE"]),
+            stages: BTreeMap::from([("verify".into(), drive_variables(&["OTHER_DRIVE"]))]),
+        },
+    );
+    let id = World::id("change", "plan");
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
+    to_code(&world, &id, "plan")?;
+    ensure_eq!(
+        drive_variables_of(&world, &id)?,
+        (
+            names_gave(Layer::HostKind, &["TOOL_DRIVE"]),
+            kept(&["TOOL_DRIVE"])
+        ),
+        "code's drive variables, the kind's for every stage"
+    );
+    to_verify(&world, &id, "plan")?;
+    ensure_eq!(
+        drive_variables_of(&world, &id)?,
+        (
+            names_gave(Layer::HostKind, &["OTHER_DRIVE"]),
+            kept(&["OTHER_DRIVE"])
+        ),
+        "verify's drive variables, its own"
+    );
+    Ok(())
+}
+
+/// drive-variables' "The host's kind before its stream".
+fn drive_variables_the_hosts_kind_before_its_stream(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_stream("work", Some(Stream::default()));
+    world
+        .host
+        .set_stream_settings("work", drive_variables(&["OTHER_DRIVE"]));
+    world.host.set_settings(
+        None,
+        "fix",
+        for_every_stage(drive_variables(&["TOOL_DRIVE"])),
+    );
+    let id = fix_in(&world, Some("work"), "one")?;
+    ensure_eq!(
+        drive_variables_of(&world, &id)?,
+        (
+            names_gave(Layer::HostKind, &["TOOL_DRIVE"]),
+            kept(&["TOOL_DRIVE"])
+        ),
+        "a fix in work takes the host's kind's"
+    );
+    Ok(())
+}
+
+/// drive-variables' "Read at each start".
+fn drive_variables_read_at_each_start(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_every_agent(drive_variables(&["TOOL_DRIVE"]));
+    let id = World::id("change", "plan");
+    launched(
+        &world
+            .engine
+            .launch(&launch("change", "plan", Some("plan it"))),
+    )?;
+    to_code(&world, &id, "plan")?;
+    world
+        .host
+        .set_every_agent(drive_variables(&["OTHER_DRIVE"]));
+    to_verify(&world, &id, "plan")?;
+    let held = world.held(&id).ok_or("no held state")?;
+    let kept_by = |stage: &str| {
+        held.stages
+            .iter()
+            .filter(|held| held.name == stage)
+            .find_map(|held| held.start.as_ref())
+            .and_then(|start| start.settings.drive_variables.clone())
+    };
+    ensure_eq!(
+        (kept_by("code"), kept_by("verify")),
+        (kept(&["TOOL_DRIVE"]), kept(&["OTHER_DRIVE"])),
+        "code's start keeps TOOL_DRIVE and verify's starts with OTHER_DRIVE"
+    );
+    ensure_eq!(
+        drive_variables_of(&world, &id)?.0,
+        names_gave(Layer::Host, &["OTHER_DRIVE"]),
+        "verify's drive variables from the host as it stands at its start"
     );
     Ok(())
 }
