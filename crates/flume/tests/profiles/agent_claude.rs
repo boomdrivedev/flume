@@ -1487,10 +1487,23 @@ fn the_words_a_fixs_code_is_told() {
 
 #[test]
 fn the_resolver_binds_the_program_by_name_or_path() {
+    // Claude Code's profile by its name or by a path whose file name is
+    // its name, another entry's program to the common profile, and a
+    // program no entry names to none (agent-programs' "The resolver binds
+    // every entry and nothing else").
     let resolver = BuiltIn::new();
-    assert!(resolver.agent(DEFAULT_PROGRAM).is_some());
-    assert!(resolver.agent("/opt/claude/bin/claude").is_some());
-    assert!(resolver.agent("codex").is_none());
+    for program in [DEFAULT_PROGRAM, "/opt/claude/bin/claude"] {
+        let claude = resolver
+            .agent(program)
+            .unwrap_or_else(|| panic!("no profile binds {program}"));
+        assert_eq!(claude.kind(), Some(DEFAULT_PROGRAM), "{program}");
+        assert!(claude.parts().degraded().is_empty(), "{program}");
+    }
+    let codex = resolver.agent("codex").expect("codex's entry is bound");
+    assert_eq!(codex.kind(), Some("codex"));
+    assert!(!codex.parts().degraded().is_empty(), "the common profile");
+    assert!(resolver.agent("nonesuch").is_none());
+    assert!(resolver.agent("/opt/nonesuch/bin/nonesuch").is_none());
 }
 
 #[test]

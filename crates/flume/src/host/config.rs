@@ -2049,11 +2049,11 @@ mod tests {
         // (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
         let config = HostConfig::parse(
             "[kinds.fix.agents]\neffort = \"high\"\n\
-             [repos.\"/r\".kinds.fix.agents.stages.code]\neffort = { claude = \"xhigh\" }\n",
+             [repos.\"/r\".kinds.fix.agents.stages.code]\neffort = { agent = \"xhigh\" }\n",
         )
         .unwrap();
         let xhigh = Some(flume_seams::PerProgram::Programs(BTreeMap::from([(
-            "claude".to_string(),
+            "agent".to_string(),
             "xhigh".to_string(),
         )])));
         assert_eq!(
@@ -2094,12 +2094,12 @@ mod tests {
         let config = HostConfig::parse(
             "[kinds.fix.agents]\nmodel = \"sonnet\"\n\
              [repos.\"/r\".kinds.fix.agents.stages.code]\n\
-             model = { claude = \"opus\", codex = \"gpt-5.5\" }\n",
+             model = { agent = \"opus\", other = \"gpt-5.5\" }\n",
         )
         .unwrap();
         let table = Some(flume_seams::PerProgram::Programs(BTreeMap::from([
-            ("claude".to_string(), "opus".to_string()),
-            ("codex".to_string(), "gpt-5.5".to_string()),
+            ("agent".to_string(), "opus".to_string()),
+            ("other".to_string(), "gpt-5.5".to_string()),
         ])));
         let scratch = Scratch::new("model-layers");
         let host = super::super::RealHost::new(scratch.0.join("state"), config, None);
@@ -2117,7 +2117,7 @@ mod tests {
         for text in [
             "[kinds.fix.agents]\nmodel = 4\n",
             "[kinds.fix.agents]\nmodel = {}\n",
-            "[kinds.fix.agents]\nmodel = { claude = 4 }\n",
+            "[kinds.fix.agents]\nmodel = { agent = 4 }\n",
         ] {
             let refused = HostConfig::parse(text).unwrap_err();
             assert!(
