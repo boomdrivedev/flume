@@ -122,6 +122,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["35", "37", "179"],
             run: the_session_resumed,
         },
+        Scenario {
+            name: "start integrity: A drive variable's digest: a fix of drv-a given TOOL_DRIVE records TOOL_DRIVE with the digest of drv-a, and its agent's word that it started with TOOL_DRIVE local is not taken, naming TOOL_DRIVE",
+            cites: &["135", "161", "32"],
+            run: a_drive_variables_digest,
+        },
     ]
 }
 
@@ -1080,6 +1085,73 @@ fn the_session_resumed(_: &()) -> Outcome {
             .held(&id)
             .is_some_and(|held| held.unsettled.is_empty()),
         "a start read begun without its settings"
+    );
+    Ok(())
+}
+
+/// start-integrity's "A drive variable's digest": the drive variable
+/// recorded as each variable of the agent's environment is, and the
+/// agent's word that it began with another value not taken
+/// (an-agents-settings-give-it-its-places-drive).
+fn a_drive_variables_digest(_: &()) -> Outcome {
+    let world = World::new();
+    world.host.set_attached_drives(&["drv-a"]);
+    world.drives.open("drv-a");
+    work_pool(&world, &ENV);
+    world.host.set_every_agent(Settings {
+        drive_variables: Some(vec!["TOOL_DRIVE".into()]),
+        ..Settings::default()
+    });
+    let who = World::identity("fix", "one", "code", 1);
+    world.agent.set_started_without(
+        &who,
+        Unsettled {
+            different: vec!["TOOL_DRIVE".into()],
+            ..Unsettled::default()
+        },
+    );
+    world.agent.set_own_work(&who, Reading::Yes);
+    launched(&world.engine.launch(&Launch {
+        drive: Some("drv-a".into()),
+        ..launch("fix", "one", Some("x"))
+    }))?;
+    let id = World::id("fix", "one");
+    world.settle(&id);
+    let start = code_start(&world, &id)?;
+    let record = &start.start_record;
+    ensure_eq!(
+        record.env.get("TOOL_DRIVE"),
+        Some(&variable_digest(&start.secret, "TOOL_DRIVE", "drv-a")),
+        "TOOL_DRIVE's digest, of the place's drive"
+    );
+    ensure!(
+        record.env.get("TOOL_DRIVE")
+            != Some(&variable_digest(&start.secret, "TOOL_DRIVE", "local")),
+        "TOOL_DRIVE's digest is local's"
+    );
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Starting),
+        "code, its agent begun without its settings"
+    );
+    let status = world.status(&id)?;
+    let agent = status.agent.ok_or("status gives no agent")?;
+    ensure_eq!(agent.started, Reading::No, "started");
+    ensure_eq!(
+        status
+            .unsettled
+            .iter()
+            .map(|read| (read.stage.as_str(), read.start, read.unsettled.clone()))
+            .collect::<Vec<_>>(),
+        vec![(
+            "code",
+            1,
+            Unsettled {
+                different: vec!["TOOL_DRIVE".into()],
+                ..Unsettled::default()
+            }
+        )],
+        "the start read begun without its settings, naming TOOL_DRIVE"
     );
     Ok(())
 }
