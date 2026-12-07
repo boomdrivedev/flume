@@ -18,7 +18,8 @@ jsonschema.workspace = true
 
 [dev-dependencies]
 # weir's check, which holds the committed Rust to what weir's generator
-# writes from the schema, so the gate needs no `weir` binary and no Node.
+# writes from the schema, so the gate needs no `weir` binary and no Node:
+# examples/schema-generated runs it for events:schema-generated.
 weir-schema.workspace = true
 
 [lib]
