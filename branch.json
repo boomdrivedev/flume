@@ -1,0 +1,17 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flumes-comments-say-their-point-plainly",
+  "log": "sluice/log@1",
+  "base": "58b49d23c27b152ecadb5a5271028d6c4d53486f",
+  "verified": false,
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "58b49d23c27b152ecadb5a5271028d6c4d53486f",
+  "kept": "2026-12-07T02:49:17Z"
+}
