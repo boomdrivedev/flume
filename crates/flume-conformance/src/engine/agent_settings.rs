@@ -327,9 +327,15 @@ fn s44_settings_from_four_layers(_: &()) -> Outcome {
         Some(SET),
         "status names the variable and gives no value"
     );
+    // No layer names the program and the agent has a pool, so its account
+    // names it.
     ensure_eq!(
-        from.get("program").map(|given| given.layer),
-        Some(Layer::Default),
+        from.get("program"),
+        Some(&Given {
+            layer: Layer::Account,
+            value: "agent".into(),
+            file: None,
+        }),
         "the program's layer"
     );
     to_verify(&world, &id, "plan")?;
