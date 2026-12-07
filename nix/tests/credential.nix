@@ -1,6 +1,5 @@
-# The host-module spec's one table of cases for both implementations of
-# flume's shapes of a credential (the change
-# flume-publishes-its-own-flake-and-module, design 8): every case of
+# The module's one table of cases for both implementations of flume's
+# shapes of a credential: every case of
 # crates/flume-core/tests/credential-shapes.json, which flume-core's own
 # tests read too, through the module's port, each shaped or passing as the
 # table says. The port's prefixes and secret names are own.rs's, read from

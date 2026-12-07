@@ -1,12 +1,10 @@
 # Evaluations that fail, each read by its words in nix/tests/scripts.sh,
 # since a failure's message cannot be read by the evaluation it ends: a
 # mistyped declared key, a telemetry collector off the host's loopback, a
-# path where the file takes a string (the host-module spec), and the
-# package of a system the flake gives none for (the change
-# flume-publishes-its-own-flake-and-module, design 5); and a
-# source with no `kinds_dir`, one whose `kinds_dir` is under no home and
-# one with a path value, each rendering its file (the change
-# flumes-module-writes-the-hosts-sources, design 1 and 3).
+# path where the file takes a string, and the package of a system the
+# flake gives none for; and a source with no `kinds_dir`, one whose
+# `kinds_dir` is under no home and one with a path value, each rendering
+# its file.
 let
   t = import ./lib.nix { paths = builtins.fromJSON (builtins.getEnv "FLUME_FLAKE_INPUTS"); };
   inherit (t) lib;

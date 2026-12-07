@@ -1,7 +1,6 @@
 #!/bin/sh
-# The nix project's type check and test (the change
-# flume-publishes-its-own-flake-and-module, design 11, as Boomdrive's
-# nix/check.sh): the nix devenv.nix pins evaluates nix/tests, offline and
+# The nix project's type check and test, as Boomdrive's nix/check.sh
+# runs its own: the nix devenv.nix pins evaluates nix/tests, offline and
 # read-only, against a dummy store whose store directory is none of the
 # host's. So it computes every path and writes none, reads the flake's
 # inputs where the devenv shell fetched them (FLUME_FLAKE_INPUTS) as plain

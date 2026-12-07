@@ -1,14 +1,13 @@
-# A `settings` setting every table and key design 6 declares, rendered to
-# nix/tests/files/every-key.toml and read whole by flume's own reader of
-# the host's configuration (the host-module spec; the change
-# flume-publishes-its-own-flake-and-module, design 6 and 7). It sets
+# A `settings` setting every table and key the module declares, rendered
+# to nix/tests/files/every-key.toml and read whole by flume's own reader of
+# the host's configuration. It sets
 # host.multiplexer and neither host.terminal nor a stream's points or
 # pace, which the module does not declare, and one key no declaration
 # names that flume's reader passes over. Every value is one flume reads
 # without a fault: `printed` where a multiplexer or a terminal app is
 # named, a settings file, `people-settings.json`, the reader's test makes
 # beside the file, and `[telemetry]` sending to the host's loopback with
-# one attribute (216, C.7).
+# one attribute.
 {
   host = {
     agents = 8;

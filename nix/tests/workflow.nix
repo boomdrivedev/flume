@@ -1,11 +1,9 @@
-# The-gate spec's CI build of the flake's package (the change
-# flume-publishes-its-own-flake-and-module, design 11), its conventional
-# check's convco (the change ci-checks-commits-with-the-hooks-convco) and
-# its steps that download from GitHub run through try-again.sh (the change
-# ci-tries-a-download-github-turns-away-again) and its releases, one run
-# at a time (the change releases-never-share-a-tag), held by the
-# workflow's text: .github/workflows/ci.yml read line by line, as yamlfmt
-# lays it out. GitHub runs it; the gate holds what it says.
+# CI's build of the flake's package, its conventional check's convco, the
+# one the commit hooks run, its steps that download from GitHub run
+# through try-again.sh, and its releases, one run at a time, so no two
+# share a tag, held by the workflow's text: .github/workflows/ci.yml read
+# line by line, as yamlfmt lays it out. GitHub runs it; the gate holds
+# what it says.
 t:
 let
   inherit (t) lib;
