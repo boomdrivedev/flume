@@ -167,6 +167,11 @@ pub fn scenarios() -> Vec<Scenario<()>> {
             cites: &["29", "32"],
             run: drive_variables_an_empty_list,
         },
+        Scenario {
+            name: "drive variables: An account that gives the drive: an account giving TOOL_DRIVE refuses a fix's code at its start naming TOOL_DRIVE, the account, code and host, no agent opens, and a retry once the host gives no drive variables starts it",
+            cites: &["8", "27", "32", "144"],
+            run: drive_variables_an_account_gives,
+        },
     ]
 }
 
@@ -1363,6 +1368,54 @@ fn drive_variables_an_empty_list(_: &()) -> Outcome {
         beside_the_agents(&command),
         env_of(&[("TOOL_DRIVE", "local")]),
         "code's environment where another repository's drive variables are []"
+    );
+    Ok(())
+}
+
+/// drive-variables' "An account that gives the drive".
+fn drive_variables_an_account_gives(_: &()) -> Outcome {
+    let world = World::new();
+    one_account(&world, &[("TOOL_DRIVE", "drv-b")]);
+    world.host.set_every_agent(drive_variables(&["TOOL_DRIVE"]));
+    world.terminal.log.clear();
+    let id = fix_naming(&world, "one", None)?;
+    ensure_eq!(
+        world.stage_state(&id, "code"),
+        Some(StageState::Refused),
+        "code"
+    );
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    let refusal = world
+        .status(&id)?
+        .stages
+        .iter()
+        .find(|stage| stage.name == "code")
+        .and_then(|stage| stage.refused_setting.clone())
+        .ok_or("no setting named")?;
+    ensure!(
+        refusal.contains("TOOL_DRIVE")
+            && refusal.contains("work-1")
+            && refusal.contains("code")
+            && refusal.contains("the layer host"),
+        "the refusal: {refusal}"
+    );
+    let retried = refused(
+        &world
+            .engine()
+            .retry(&id, Retry::Stage("code".into()), None, false),
+    );
+    ensure!(retried.is_ok(), "a retry with nothing mended was taken");
+    ensure_eq!(world.terminal.log.count("open"), 0, "agents opened");
+    world.host.set_every_agent(Settings::default());
+    let answer = world
+        .engine()
+        .retry(&id, Retry::Stage("code".into()), None, false);
+    ensure!(answer.refusal().is_none(), "the retry: {answer:?}");
+    let code = opened(&world, &World::identity("fix", "one", "code", 1))?;
+    ensure_eq!(
+        beside_the_agents(&code),
+        env_of(&[("TOOL_DRIVE", "drv-b")]),
+        "code's environment, the account's alone"
     );
     Ok(())
 }
