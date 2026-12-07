@@ -1582,6 +1582,94 @@ fn flume_writes_neither_configuration_file() {
     assert_eq!(read(), before, "a layer's file was written");
 }
 
+/// `flume launch --kind fix --name <name>` with `agents` over
+/// `repository` under the printed command, flume's own binary and its
+/// profiles built in, the fix landing nowhere: what the launch answered.
+fn launched_with(host: &Host, repository: &Repository, name: &str, agents: &[&str]) -> Ran {
+    let kinds = kinds_file(host, false);
+    let mut words = vec!["launch", "--kind", "fix", "--name", name, "--kinds", &kinds];
+    for agent in agents {
+        words.extend(["--agent", agent]);
+    }
+    words.push("--json");
+    host.flume(&repository.dir, &words, &[])
+}
+
+/// Nothing made for the refused launch of `fix--<name>` on `host`: no
+/// place stands on disk, and none of that name is listed
+/// (a-launch-makes-one-place-whole-or-leaves-nothing).
+fn nothing_made_of(host: &Host, repository: &Repository, name: &str) {
+    let place = host.place_of(repository, &format!("fix--{name}"));
+    assert!(!Path::new(&place).exists(), "{place} was made");
+    let listed = host.flume(&repository.dir, &["list", "--all", "--json"], &[]);
+    assert!(
+        !listed.text.contains(&format!("fix--{name}")),
+        "the refused place is listed: {}",
+        listed.text
+    );
+}
+
+/// The refusal a launch answered.
+fn refusal_of(ran: &Ran) -> String {
+    ran.answer()
+        .refusal()
+        .map(str::to_string)
+        .unwrap_or_else(|| panic!("a refusal: {}", ran.text))
+}
+
+#[test]
+fn a_launch_naming_amp_is_taken_and_refused_a_model() {
+    // The agent-programs spec's "A program the common profile binds,
+    // given nothing": the launch is taken, the place stands and its
+    // stage's program is amp from the launch. Then "The same program given
+    // a model": refused naming amp, the stage, the launch and that its
+    // entry names no way to give a model, and nothing is made.
+    let host = Host::new("amp-taken");
+    let repository = repository("amp-taken", None);
+    let ran = launched_with(&host, &repository, "one", &["program=amp"]);
+    assert_eq!(ran.code, 0, "{}", ran.text);
+    let place = host.place_of(&repository, "fix--one");
+    assert!(Path::new(&place).exists(), "{place} does not stand");
+    let launched = ran.json();
+    let agent = &launched["launched"]["place"]["agent"];
+    assert_eq!(agent["program"], "amp", "{launched}");
+    assert_eq!(
+        agent["settings"]["from"]["program"],
+        json!({"layer": "launch", "value": "amp"}),
+        "{launched}"
+    );
+
+    let ran = launched_with(&host, &repository, "two", &["program=amp", "model=opus"]);
+    assert_eq!(ran.code, 1, "{}", ran.text);
+    let reason = refusal_of(&ran);
+    for named in [
+        "`amp`",
+        "`code`",
+        "`launch`",
+        "`opus`",
+        "names no way to give it a model",
+    ] {
+        assert!(reason.contains(named), "{named}: {reason}");
+    }
+    nothing_made_of(&host, &repository, "two");
+}
+
+#[test]
+fn a_launch_naming_a_program_with_no_entry_is_refused() {
+    // The agent-programs spec's "A program with no entry": the launch is
+    // refused naming nonesuch, the stage and the launch, and nothing is
+    // made.
+    let host = Host::new("no-entry");
+    let repository = repository("no-entry", None);
+    let ran = launched_with(&host, &repository, "one", &["program=nonesuch"]);
+    assert_eq!(ran.code, 1, "{}", ran.text);
+    let reason = refusal_of(&ran);
+    for named in ["nonesuch", "code", "launch"] {
+        assert!(reason.contains(named), "{named}: {reason}");
+    }
+    nothing_made_of(&host, &repository, "one");
+}
+
 #[test]
 fn open_under_the_printed_command() {
     // The printed command holds no session a person can be shown, refused
