@@ -1,0 +1,23 @@
+{
+  "schema": "sluice/branch@1",
+  "branch": "bolt/flume-host-keeps-each-drives-repositories",
+  "log": "sluice/log@1",
+  "base": "edfe635faa6fc3ddd211cc46d135429afeb7bf05",
+  "verified": true,
+  "covered_by": {
+    "at": "edfe635faa6fc3ddd211cc46d135429afeb7bf05",
+    "result": "passed",
+    "ran": 6,
+    "replayed": 22
+  },
+  "window": 4,
+  "next_place": 3,
+  "next_candidate": 2,
+  "candidates": [],
+  "landing": null,
+  "release": [],
+  "outbox": [],
+  "lead": "deneb",
+  "landed": "edfe635faa6fc3ddd211cc46d135429afeb7bf05",
+  "kept": "2026-12-07T19:46:38Z"
+}
