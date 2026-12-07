@@ -1333,6 +1333,18 @@ impl Engine {
             &secret,
             &text,
         );
+        // A profile that does not build started has its program run
+        // through flume's launcher, which checks the start, writes its word
+        // with the process it becomes, and becomes the program
+        // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+        if !agent.parts().builds(Part::Started) {
+            command.launcher = vec![
+                self.host.launcher(),
+                "ack".into(),
+                "launched".into(),
+                "--".into(),
+            ];
+        }
         self.give_telemetry(id, &identity, &mut command.env);
         if let Err(failure) = self.write_files(id, &folder, &command) {
             self.with_start(id, &identity, |start, _| start.opening = None);

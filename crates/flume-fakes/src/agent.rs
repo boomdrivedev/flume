@@ -50,7 +50,9 @@ use std::sync::{Arc, Mutex};
 /// back from them. It takes every model until scripted to take none, then
 /// refusing every name in the seam's default words; its command passes
 /// the model its settings give as `--model <name>`, each model asked of
-/// it is logged, and its program's kind is `agent`.
+/// it is logged, and its program's kind is `agent`. Scripted to start
+/// through flume's launcher, it degrades started, which then answers
+/// unknown.
 pub struct FakeAgent {
     terminal: Arc<FakeTerminal>,
     /// The other terminals its agents may open in, a stream's.
@@ -107,6 +109,9 @@ struct AgentModel {
     /// The program takes no model, as a profile that names no way to give
     /// one, as scripted.
     no_model: bool,
+    /// The profile does not build started, so the core starts its program
+    /// through flume's launcher, as scripted.
+    launches: bool,
 }
 
 #[derive(Clone)]
@@ -421,6 +426,13 @@ impl FakeAgent {
         lock(&self.state).no_guard = true;
     }
 
+    /// The profile does not build started: the core runs its program
+    /// through flume's launcher and reads its start from the launcher's
+    /// word, and `started` answers unknown.
+    pub fn start_through_the_launcher(&self) {
+        lock(&self.state).launches = true;
+    }
+
     /// The profile names no way to give its program the settings'
     /// instructions: its parts degrade instructions, so the core refuses
     /// instructions given for it.
@@ -721,6 +733,9 @@ impl Agent for FakeAgent {
         let Some(model) = self.read_in("started", folder, agent) else {
             return Reading::Unknown;
         };
+        if lock(&self.state).launches {
+            return Reading::Unknown;
+        }
         if self.ends_unfound(agent) {
             return Reading::No;
         }
@@ -829,7 +844,7 @@ impl Agent for FakeAgent {
     fn parts(&self) -> Parts {
         let state = lock(&self.state);
         let built: Vec<Part> = [
-            (Part::Started, true),
+            (Part::Started, !state.launches),
             (Part::Received, true),
             (Part::Asking, true),
             (Part::OwnWork, true),
