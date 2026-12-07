@@ -155,6 +155,7 @@ fn settings() -> Settings {
         programs: BTreeMap::new(),
         keep_open: None,
         hibernate_after: None,
+        drive_variables: None,
     }
 }
 

@@ -18,7 +18,10 @@
 //! is kept open for an answer, `keep_open`, is taken whole as the model
 //! is, flume's own hour, written `1h`, in the default layer, and how long
 //! a conversation whose kind hibernates it may idle before it is
-//! hibernated, `hibernate_after`, likewise, its own hour beside it. Its
+//! hibernated, `hibernate_after`, likewise, its own hour beside it. The
+//! names of the variables set to the place's drive, `drive_variables`,
+//! are taken whole from the host's layers alone, and none by default
+//! (an-agents-settings-give-it-its-places-drive). Its
 //! mode, where a layer gives one, is mapped by its agent profile to its
 //! program's setting, or the stage refused naming the mode, the program,
 //! the stage and the layer
@@ -54,7 +57,8 @@ type Tables = (Layer, Vec<Settings>);
 
 /// A stage's settings with each value as its layer wrote it, and the
 /// layer of each, by `program`, `model`, `effort`, `mode`,
-/// `instructions`, `keep_open`, `hibernate_after` or
+/// `instructions`, `keep_open`, `hibernate_after`, `drive_variables`, its
+/// names as JSON text (an-agents-settings-give-it-its-places-drive), or
 /// `programs.<program>.settings.<key>`, an own setting's with its file;
 /// the agent's program's own settings; and the layers they were folded
 /// from.
@@ -398,6 +402,40 @@ fn sessionless(mut settings: Settings) -> Settings {
     settings
 }
 
+/// `env`, the chosen account's variables, or none under no pool, with
+/// each of `resolved`'s drive variables set to the id of `place`'s
+/// drive, so a tool its agent runs reads that drive's records; or why
+/// the stage is refused: the account, `account`, gives a variable of
+/// the same name, named with the account, the stage and the layer that
+/// gave `drive_variables`, as a variable the login environment lacks
+/// is (an-agents-settings-give-it-its-places-drive;
+/// a-places-drive-is-the-one-its-launch-names).
+pub(crate) fn with_drive(
+    env: &mut BTreeMap<String, String>,
+    resolved: &Resolved,
+    account: Option<&str>,
+    place: &PlaceRecord,
+    stage: &str,
+) -> Result<(), String> {
+    let names = resolved
+        .settings
+        .drive_variables
+        .as_deref()
+        .unwrap_or_default();
+    if let Some(name) = names.iter().find(|name| env.contains_key(*name)) {
+        return Err(format!(
+            "the stage {stage}'s account {}'s env.{name} gives a variable that drive_variables, from the layer {}, sets to the place's drive",
+            account.unwrap_or_default(),
+            resolved.layer_of("drive_variables"),
+        ));
+    }
+    let drive = crate::drive::drive_of(place);
+    for name in names {
+        env.insert(name.clone(), drive.to_string());
+    }
+    Ok(())
+}
+
 /// The words for an account's `env.<name>` naming `$<variable>`, which
 /// the host user's login environment lacks, naming no value.
 fn lacks(name: &str, variable: &str) -> String {
@@ -563,6 +601,17 @@ impl Engine {
                         },
                     );
                 }
+            }
+            if let Some(names) = &given.drive_variables {
+                resolved.from.insert(
+                    "drive_variables".into(),
+                    Given {
+                        layer,
+                        value: serde_json::to_string(names)
+                            .expect("a list of names is written as JSON"),
+                        file: None,
+                    },
+                );
             }
             if let Some(mode) = &given.mode {
                 resolved.from.insert(

@@ -32,7 +32,10 @@
 //! long an agent is kept open for an answer, and `hibernate_after`, how
 //! long a conversation whose kind hibernates it may idle before it is
 //! hibernated, each one time for every program, `<n>`, `<n>s`, `<n>m` or
-//! `<n>h` (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order).
+//! `<n>h` (an-agents-settings-are-resolved-at-its-start-from-the-layers-in-order),
+//! and `drive_variables`, the names of the variables flume sets to the
+//! id of the place's drive, which only the host's agents tables give
+//! (an-agents-settings-give-it-its-places-drive).
 //! A repository's key is its address, `<owner>/<name>` as its clone's
 //! `origin` gives it on its forge, read as written, or its folder, a
 //! leading `~` read as the home, as a launch names it. The address's
@@ -1600,7 +1603,8 @@ fn refuse(table: &Table, at: &str, whose: &str, names: &[&str]) -> Result<(), St
 }
 
 /// One agents table's `model`, `effort`, `instructions`, `mode`,
-/// `keep_open`, `hibernate_after` and `programs`, each as written. The
+/// `keep_open`, `hibernate_after`, `drive_variables` and `programs`, each
+/// as written. The
 /// model and the effort are each a string, its program's own name or
 /// word, or a table of programs, read by [`crate::per_program::read`],
 /// which the agent's profile takes or refuses
@@ -1608,7 +1612,8 @@ fn refuse(table: &Table, at: &str, whose: &str, names: &[&str]) -> Result<(), St
 /// The mode is read as a declaration's is
 /// (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly).
 /// `keep_open` is read by [`keep_open_of`], `hibernate_after` by
-/// [`hibernate_after_of`], and `programs` by flume's one reader of them, a
+/// [`hibernate_after_of`], `drive_variables` by [`drive_variables_of`],
+/// and `programs` by flume's one reader of them, a
 /// file read by [`host_file`]. Any other key, `stages` among them, is not
 /// a setting of the host's.
 fn agent_settings(table: &Table, at: &str, directory: &Path) -> Result<Settings, String> {
@@ -1642,8 +1647,67 @@ fn agent_settings(table: &Table, at: &str, directory: &Path) -> Result<Settings,
         programs,
         keep_open: keep_open_of(table, at)?,
         hibernate_after: hibernate_after_of(table, at)?,
+        drive_variables: drive_variables_of(table, at)?,
         ..Settings::default()
     })
+}
+
+/// An agents table's `drive_variables` at `at`, the names of the
+/// variables of its agents' environment that flume sets to the id of
+/// their place's drive, so a tool an agent runs reads that drive's
+/// records while flume names no tool
+/// (an-agents-settings-give-it-its-places-drive): a list of strings, kept
+/// in its order, an empty one among them, none where the table gives
+/// none. A value that is no list of strings, a name that is no variable's
+/// name, `[A-Za-z_][A-Za-z0-9_]*`, a name given twice, and a name flume or
+/// the terminal sets for every agent, one that starts `FLUME_` or one of
+/// [`flume_core::TERMINALS_OWN`] and [`flume_core::TELEMETRYS_OWN`], are
+/// refused naming the table, the key and the name.
+pub(super) fn drive_variables_of(table: &Table, at: &str) -> Result<Option<Vec<String>>, String> {
+    let key = format!("{at}.drive_variables");
+    let Some(value) = table.get("drive_variables") else {
+        return Ok(None);
+    };
+    let Value::Array(names) = value else {
+        return Err(format!(
+            "{key} is not a list of names: it is a list of the names of variables, as [\"TOOL_DRIVE\"]"
+        ));
+    };
+    let mut read: Vec<String> = Vec::with_capacity(names.len());
+    for name in names {
+        let Value::String(name) = name else {
+            return Err(format!(
+                "{key}: {name} is not a name: it is a list of the names of variables, as [\"TOOL_DRIVE\"]"
+            ));
+        };
+        if !is_variable_name(name) {
+            return Err(format!(
+                "{key}: `{name}` is no variable's name, which is letters, digits and `_`, and begins with no digit"
+            ));
+        }
+        if name.starts_with("FLUME_")
+            || flume_core::TERMINALS_OWN.contains(&name.as_str())
+            || flume_core::TELEMETRYS_OWN.contains(&name.as_str())
+        {
+            return Err(format!(
+                "{key}: `{name}` is a variable that flume or the terminal sets for every agent, so no drive variable takes it"
+            ));
+        }
+        if read.contains(name) {
+            return Err(format!("{key}: `{name}` is given twice"));
+        }
+        read.push(name.clone());
+    }
+    Ok(Some(read))
+}
+
+/// Whether `name` is a variable's name, `[A-Za-z_][A-Za-z0-9_]*`.
+fn is_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|next| next.is_ascii_alphanumeric() || next == '_')
 }
 
 /// An agents table's `keep_open` at `at`, how long its agents are kept
@@ -2619,6 +2683,182 @@ collector = \"http://localhost:4318\"
             !config.kinds.contains_key("research"),
             "the managed layer alone"
         );
+    }
+
+    #[test]
+    fn a_hosts_drive_variables_for_a_kind_and_for_one_stage() {
+        // Each agents table of the host's gives `drive_variables`, a list
+        // of names kept in its order, an empty one among them, in the
+        // managed layer and the local one over it, beside the
+        // repository's, the stream's and every agent's
+        // (an-agents-settings-give-it-its-places-drive).
+        let text = "[kinds.change.agents]\ndrive_variables = [\"TOOL_DRIVE\", \"OTHER_DRIVE\"]\n\
+             [kinds.change.agents.stages.verify]\ndrive_variables = [\"OTHER_DRIVE\"]\n";
+        let config = HostConfig::parse(text).unwrap();
+        let change = &config.kinds["change"];
+        assert_eq!(
+            change.every_stage.drive_variables,
+            Some(vec!["TOOL_DRIVE".into(), "OTHER_DRIVE".into()])
+        );
+        assert_eq!(
+            change.stages["verify"].drive_variables,
+            Some(vec!["OTHER_DRIVE".into()])
+        );
+        assert_eq!(change.every_stage.keep_open, None);
+        let config = HostConfig::layers(
+            text,
+            Some("[kinds.change.agents.stages.verify]\ndrive_variables = []\n"),
+        )
+        .unwrap();
+        assert_eq!(config.configuration.local, LocalLayer::Taken);
+        let change = &config.kinds["change"];
+        assert_eq!(
+            change.every_stage.drive_variables,
+            Some(vec!["TOOL_DRIVE".into(), "OTHER_DRIVE".into()])
+        );
+        assert_eq!(change.stages["verify"].drive_variables, Some(vec![]));
+        assert_eq!(
+            value_at(&config, "kinds.change.agents.stages.verify.drive_variables")
+                .map(|(_, layer)| layer),
+            Some(ConfigLayer::Local)
+        );
+        let config = HostConfig::parse(
+            "[streams.work]\n\
+             [agents.streams.work]\ndrive_variables = [\"OTHER_DRIVE\"]\n\
+             [agents]\ndrive_variables = [\"TOOL_DRIVE\"]\n\
+             [repos.\"/r\".agents]\ndrive_variables = []\n\
+             [repos.\"/r\".kinds.fix.agents.stages.code]\ndrive_variables = [\"_drive\"]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config.streams_agents["work"].drive_variables,
+            Some(vec!["OTHER_DRIVE".into()])
+        );
+        assert_eq!(
+            config.every_agent.drive_variables,
+            Some(vec!["TOOL_DRIVE".into()])
+        );
+        assert_eq!(config.repos_agents["/r"].drive_variables, Some(vec![]));
+        assert_eq!(
+            config.repos["/r"]["fix"].stages["code"].drive_variables,
+            Some(vec!["_drive".into()])
+        );
+        let config = HostConfig::parse("[agents]\nkeep_open = \"1h\"\n").unwrap();
+        assert_eq!(config.every_agent.drive_variables, None);
+    }
+
+    #[test]
+    fn a_hosts_drive_variables_that_do_not_read_are_refused() {
+        // A name that is no variable's, a name flume or the terminal sets
+        // for every agent, and a value that is no list of names, each
+        // refused naming the table, the key and the name; a local one so
+        // refused leaves the local layer untaken, naming why
+        // (an-agents-settings-give-it-its-places-drive).
+        let sets = "flume or the terminal sets for every agent";
+        for (text, named, name, why) in [
+            (
+                "[kinds.fix.agents]\ndrive_variables = [\"TOOL-DRIVE\"]\n",
+                "kinds.fix.agents.drive_variables",
+                "TOOL-DRIVE",
+                "no variable's name",
+            ),
+            (
+                "[kinds.fix.agents]\ndrive_variables = [\"1DRIVE\"]\n",
+                "kinds.fix.agents.drive_variables",
+                "1DRIVE",
+                "no variable's name",
+            ),
+            (
+                "[kinds.fix.agents]\ndrive_variables = [\"\"]\n",
+                "kinds.fix.agents.drive_variables",
+                "``",
+                "no variable's name",
+            ),
+            (
+                "[kinds.fix.agents.stages.code]\ndrive_variables = [\"TOOL DRIVE\"]\n",
+                "kinds.fix.agents.stages.code.drive_variables",
+                "TOOL DRIVE",
+                "no variable's name",
+            ),
+            (
+                "[agents]\ndrive_variables = [\"FLUME_DRIVE\"]\n",
+                "agents.drive_variables",
+                "FLUME_DRIVE",
+                sets,
+            ),
+            (
+                "[agents]\ndrive_variables = [\"PATH\"]\n",
+                "agents.drive_variables",
+                "PATH",
+                sets,
+            ),
+            (
+                "[agents]\ndrive_variables = [\"SHELL\"]\n",
+                "agents.drive_variables",
+                "SHELL",
+                sets,
+            ),
+            (
+                "[agents]\ndrive_variables = [\"TRACEPARENT\"]\n",
+                "agents.drive_variables",
+                "TRACEPARENT",
+                sets,
+            ),
+            (
+                "[repos.\"/r\".agents]\ndrive_variables = [\"OTEL_RESOURCE_ATTRIBUTES\"]\n",
+                "repos.\"/r\".agents.drive_variables",
+                "OTEL_RESOURCE_ATTRIBUTES",
+                sets,
+            ),
+            (
+                "[agents]\ndrive_variables = \"TOOL_DRIVE\"\n",
+                "agents.drive_variables",
+                "",
+                "not a list of names",
+            ),
+            (
+                "[agents]\ndrive_variables = [\"TOOL_DRIVE\", \"TOOL_DRIVE\"]\n",
+                "agents.drive_variables",
+                "TOOL_DRIVE",
+                "given twice",
+            ),
+            (
+                "[agents]\ndrive_variables = [1]\n",
+                "agents.drive_variables",
+                "1",
+                "is not a name",
+            ),
+            (
+                "[streams.work]\n[agents.streams.work]\ndrive_variables = { tool = \"TOOL_DRIVE\" }\n",
+                "agents.streams.work.drive_variables",
+                "",
+                "not a list of names",
+            ),
+        ] {
+            let refused = HostConfig::parse(text).unwrap_err();
+            assert!(
+                refused.contains(named) && refused.contains(name) && refused.contains(why),
+                "{text}: {refused}"
+            );
+        }
+        let config = HostConfig::layers(
+            "[agents]\ndrive_variables = [\"TOOL_DRIVE\"]\n",
+            Some("[kinds.fix.agents]\ndrive_variables = [\"FLUME_PLACE\"]\n"),
+        )
+        .unwrap();
+        let LocalLayer::NotTaken { fault, .. } = &config.configuration.local else {
+            panic!("the local layer taken: {:?}", config.configuration.local);
+        };
+        let fault = fault.as_deref().unwrap_or_default();
+        assert!(
+            fault.contains("kinds.fix.agents.drive_variables") && fault.contains("FLUME_PLACE"),
+            "{fault}"
+        );
+        assert_eq!(
+            config.every_agent.drive_variables,
+            Some(vec!["TOOL_DRIVE".into()])
+        );
+        assert!(!config.kinds.contains_key("fix"), "the managed layer alone");
     }
 
     #[test]

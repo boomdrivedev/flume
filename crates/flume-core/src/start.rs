@@ -17,7 +17,7 @@ use crate::prompt::{
     after_roles, asks, group_text, may_name, notes_path, render, session_part, way_to_stop_short,
 };
 use crate::room::Admit;
-use crate::settings::{cannot_run, kind_started, program_name, Resolution, RunsOn};
+use crate::settings::{cannot_run, kind_started, program_name, with_drive, Resolution, RunsOn};
 use crate::start_record::start_record;
 use crate::{repository_id, Engine, Step};
 use flume_seams::*;
@@ -657,7 +657,21 @@ impl Engine {
             }
             _ => resolution,
         };
-        let env = env.unwrap_or_default();
+        let mut env = env.unwrap_or_default();
+        // Each drive variable joins the account's variables, or none under
+        // no pool, set to the place's drive, before the start's record,
+        // the terminal, a carry and the claim read them, so every agent
+        // profile passes them as they stand; an account that gives one of
+        // the same name refuses the stage until a retry
+        // (an-agents-settings-give-it-its-places-drive).
+        let account = match &chosen {
+            Choice::Chose { account, .. } => Some(account.name.as_str()),
+            _ => None,
+        };
+        let resolution = resolution.and_then(|(resolution, terminal, opens_in)| {
+            with_drive(&mut env, &resolution.resolved, account, place, stage_name)?;
+            Ok((resolution, terminal, opens_in))
+        });
         // The terminal the start records is asked whether it starts the
         // agent's program's kind under the chosen account's environment,
         // since an account's environment may move the program's home; a

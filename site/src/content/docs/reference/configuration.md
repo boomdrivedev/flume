@@ -207,7 +207,7 @@ Each account:
 |---|---|---|---|
 | `name` | a string | the account's name, unique in its pool | refused |
 | `program` | a string | the program it runs, such as `claude` or `codex`; it takes only stages of that program. A stage whose layers name no program takes it where that program can run the stage, and then runs that program ([a pool chooses the program](/flume/guides/agent-settings/#a-pool-chooses-the-program)). A pool with no account of a program that can run a stage refuses that stage | refused |
-| `env` | a table of strings | its agents' environment, over the login environment | no variable |
+| `env` | a table of strings | its agents' environment, over the login environment, beside the [drive variables](#drive_variables) | no variable |
 | `agents` | a whole number from 1 | the bound on agents running under it at once | no bound of its own |
 
 In `env`, a leading `~` is your home and `$VAR` or `${VAR}` a variable
@@ -356,7 +356,8 @@ else by its folder. The address's table comes first, whole
 ### `[kinds.<kind>.agents]`
 
 Settings for a kind's agents in every repository: `model`, `effort`,
-`instructions`, `mode`, `keep_open`, `hibernate_after` and `programs`, with
+`instructions`, `mode`, `keep_open`, `hibernate_after`, `drive_variables`
+and `programs`, with
 `[kinds.<kind>.agents.stages.<stage>]` for one stage's. A stage's own
 setting comes before one for every stage. `instructions` is a string.
 `model` is a string, its agent program's own name for a model, or a
@@ -377,6 +378,8 @@ It is one time for every program, never a table of programs.
 conversation whose kind hibernates it may idle before flume hibernates
 it, `0` never, one time for every program too
 ([how long a conversation idles](/flume/guides/agent-settings/#how-long-a-conversation-idles)).
+`drive_variables` is a list of names of variables
+([`drive_variables`](#drive_variables)).
 `programs` is a table of programs' own settings
 ([`programs`](#programs)). Any other key is not read.
 [Agent settings](/flume/guides/agent-settings/) gives the layers and
@@ -395,7 +398,8 @@ host's settings for the kind in every repository.
 ### `[repos."<repository>".agents]`
 
 Settings for every agent of every kind in one repository: `model`,
-`effort`, `instructions`, `mode`, `keep_open` and `programs`. The key
+`effort`, `instructions`, `mode`, `keep_open`, `drive_variables` and
+`programs`. The key
 names the repository as `[repos."<repository>"]` does, by its address,
 matched exactly, else by its folder, the address's table first and
 whole ([a repository's name](#a-repositorys-name)). It comes after the repository's tables for one
@@ -409,7 +413,8 @@ file.
 ### `[agents.streams.<stream>]`
 
 Settings for every agent of the places in one stream: `model`,
-`effort`, `instructions`, `mode`, `keep_open` and `programs`. It comes after the host's
+`effort`, `instructions`, `mode`, `keep_open`, `drive_variables` and
+`programs`. It comes after the host's
 settings for a repository and for a kind, and before `[agents]`. The
 stream is one a `[streams.<stream>]` table declares, or `default`. A
 `program`, `env`, `beside` or `stages` in it, or a stream the host does
@@ -420,12 +425,51 @@ gives no setting.
 ### `[agents]`
 
 Settings for every agent on the host: `model`, `effort`,
-`instructions`, `mode`, `keep_open` and `programs`, and `streams`, the tables above. It comes after every
+`instructions`, `mode`, `keep_open`, `drive_variables` and `programs`,
+and `streams`, the tables above. It comes after every
 other host table, and before the repository's and the kind's settings.
 A `program`, `env`, `beside` or `stages` in it refuses the file: the
 host chooses a program by its pools' accounts, and an agent's
 environment is its account's. A pane beside is the launch's to name,
 and a stage's name is its kind's.
+
+### `drive_variables`
+
+Every agents table above, a stage's among them, gives
+`drive_variables`, a list of names of variables. At each start, flume
+sets each name in the agent's environment to the id of its place's
+drive: the drive its launch named, or `local` for a place of `local`.
+A tool the agent runs that reads its drive from a variable then reads
+that drive's records. The list is taken whole from the first table
+that gives it, in the order of the host's layers, so `drive_variables
+= []` in a nearer table gives no variable where a farther one gives
+some. No table gives one by default, and flume sets no variable of a
+place's drive of its own.
+
+```toml
+[agents]
+drive_variables = ["TOOL_DRIVE"]
+
+[repos."acme/acme".agents]
+drive_variables = []
+```
+
+flume refuses the file, naming the table, `drive_variables` and the
+name, for a value that is not a list of strings, a name that is not a
+variable's name, letters, digits and `_` and no digit first, a name
+given twice in one list, and a name that flume or the terminal sets for
+every agent: one that starts `FLUME_`, and `PATH`, `SHELL`,
+`OTEL_RESOURCE_ATTRIBUTES` and `TRACEPARENT`. A name that the account
+chosen at a start also gives in its `env` refuses that stage, naming
+the variable, the account, the stage and the layer that gave
+`drive_variables`; the stage starts at a retry once the configuration
+is mended. A command stage's run gets none.
+
+Only the host gives them. A repository's settings and a kind's
+declaration that give `drive_variables` refuse the launch, naming the
+field, and so does a launch's `--agent drive_variables=<value>`.
+Status gives an agent's `drive_variables` with its layer, beside the
+place's drive.
 
 ### `programs`
 
@@ -487,6 +531,10 @@ flume refuses the file, naming the key, for:
 - a `keep_open` or a `hibernate_after` in an agents table that is not
   a string of the form `<n>`, `<n>s`, `<n>m` or `<n>h`, a table of
   programs among them, naming the table and the key;
+- a `drive_variables` in an agents table that is not a list of
+  variables' names, gives one twice, or names one that flume or the
+  terminal sets for every agent, naming the table, the key and the name
+  ([`drive_variables`](#drive_variables));
 - a `[host] ends_expire` that is not such a string, or is `"0"`, naming
   `host.ends_expire`;
 - a `[host] readers_with_storage` that is not a list of non-empty names,
@@ -776,7 +824,8 @@ An `env` in any agents table refuses the launch, naming the field,
 since an agent's environment is its account's alone, and so does a
 `keep_open` or a `hibernate_after`, since how long an agent is kept
 open for an answer, or a conversation idles, is the host's or the
-launch's to give. A file an agents
+launch's to give, and a `drive_variables`, since the variables set to
+the place's drive are the host's to give. A file an agents
 table names under `programs` is a file of the repository, relative to
 `.config/`, read at the same revision; one outside the repository, by
 `..`, an absolute path or a link, refuses the launch.
@@ -789,8 +838,8 @@ and flume's: `program`, `model`, `effort`, `instructions`, `mode` and
 `[profiles]`, read with the kinds at the base's current revision and
 kept as the launch read it. The repository's tables for one kind come
 before it, and it comes before a kind the repository declares. A
-`stages`, `streams`, `env`, `keep_open` or `beside` in it refuses the
-launch, naming the field.
+`stages`, `streams`, `env`, `keep_open`, `drive_variables` or `beside`
+in it refuses the launch, naming the field.
 
 ## A launch's declaration
 
@@ -847,7 +896,7 @@ known fields fail, naming every field that does.
 | `branch` | a non-empty string | the prefix of its places' branches | the kind's name |
 | `starts_unready` | `true`, `false` | its first stage starts in a place whose readiness failed | `false` |
 | `lands` | `true`, `false` | its work is submitted to the merge queue after the last stage | `false` |
-| `agents` | a table | settings for every stage's agents, and `agents.stages.<stage>` for one stage's: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open` or a `hibernate_after` refuses the launch | none |
+| `agents` | a table | settings for every stage's agents, and `agents.stages.<stage>` for one stage's: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | none |
 | `stages` | an array of tables | its stages, at least one, or `[]` on a kind that lands, a kind with no stages | refused |
 | `landing_fix` | a kind's identity with its version, as `"flume/fix@1"` | on a kind that lands with no stages, the kind its fixes run as when the merge queue sends its branch back, resolved when its place launches. A bare name, an identity with no version, or either field on a kind with stages refuses the launch | no fix |
 | `max_landing_fixes` | a whole number from 0 | on such a kind, how many fixes it runs before its place waits for you | 3 |
@@ -860,7 +909,7 @@ known fields fail, naming every field that does.
 | `prompt` | a path | its prompt, relative to the declaring file's folder; for a repository, read from git at the same revision | refused |
 | `deliverables` | a list of one spelling | what ends it: `commits`, `change`, `tasks`, `archived`, `report:<path>` or `committed:<path>` | refused, unless a conversation |
 | `conversation` | `true`, `false` | a stage with no deliverable, ended by `flume finish` | `false` |
-| `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open` or a `hibernate_after` refuses the launch | refused by flume, which runs one agent per stage |
+| `agents` | a list of one table | its agent's settings: `program`, `model`, `effort`, `instructions`, `beside`, `mode`, `programs`, `model` and `effort` each a string or a table of programs; an `env`, a `keep_open`, a `hibernate_after` or a `drive_variables` refuses the launch | refused by flume, which runs one agent per stage |
 | `hibernate` | `true`, `false` | flume hibernates the stage: a conversation once it idles its `hibernate_after`, any such stage's agent kept open for an answer once its time passes, and either at `flume hibernate` | `false` |
 | `makes` | a list of names | what it makes besides its deliverable, each recorded as a line of `made.jsonl` | none |
 | `wait` | `true`, `false` | the stage is held before it starts until a retry names it | `false` |
