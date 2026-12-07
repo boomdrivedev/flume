@@ -30,4 +30,4 @@ or later, in this place's tree (design, Context).
 
 ## 4. The change
 
-- [ ] 4.1 The change's deltas validate and archive cleanly. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 4.1 The change's deltas validate and archive cleanly. Check: `sluice exec <base> -- moon run root:changes`.
