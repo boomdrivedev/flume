@@ -51,7 +51,10 @@ use std::time::Duration;
 /// It takes a command stage's run as it takes an open, logged `run` in
 /// place of `open`, keeping the run's command for `ran`, reading and
 /// closing it by the states a test scripts for its identity, as for an
-/// agent.
+/// agent. It starts every kind until a test scripts one refused, with
+/// words, and lifts it, logging each asking as `starts <kind>` followed
+/// by the environment's variables by name alone, never a value
+/// (a-fake-is-proved-by-its-seams-suite-alone).
 pub struct FakeTerminal {
     host: Arc<FakeHost>,
     state: Mutex<TerminalState>,
@@ -119,6 +122,8 @@ struct TerminalState {
     relay_reads: VecDeque<RelayScreen>,
     /// The next input a relay is given refused with these words.
     typed_refused: Option<String>,
+    /// Each kind the terminal cannot start, with its words, as scripted.
+    kinds_refused: BTreeMap<String, String>,
 }
 
 /// A named agent in a part, its own named `own`, by its name and the
@@ -278,6 +283,7 @@ impl FakeTerminal {
                 setup: vec![],
                 relay_refused: None,
                 relay_reads: VecDeque::new(),
+                kinds_refused: BTreeMap::new(),
                 typed_refused: None,
             }),
             before_open: Mutex::default(),
@@ -645,6 +651,19 @@ impl FakeTerminal {
             });
     }
 
+    /// Every asking whether the terminal starts `kind` refused with
+    /// `words` until [`FakeTerminal::start_kind`] lifts it.
+    pub fn refuse_kind(&self, kind: &str, words: &str) {
+        lock(&self.state)
+            .kinds_refused
+            .insert(kind.into(), words.into());
+    }
+
+    /// `kind` started again, its refusal lifted.
+    pub fn start_kind(&self, kind: &str) {
+        lock(&self.state).kinds_refused.remove(kind);
+    }
+
     /// The next input a relay is given is refused with `reason`, nothing
     /// typed.
     pub fn refuse_next_typed(&self, reason: &str) {
@@ -839,6 +858,22 @@ impl FakeTerminal {
 }
 
 impl Terminal for FakeTerminal {
+    /// Every kind but one scripted refused, which answers its words, each
+    /// asking logged `starts <kind>` with the environment's variables by
+    /// name alone.
+    fn starts(&self, kind: &str, env: &BTreeMap<String, String>) -> Result<(), String> {
+        self.log.push(
+            std::iter::once(format!("starts {kind}"))
+                .chain(env.keys().cloned())
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        match lock(&self.state).kinds_refused.get(kind) {
+            Some(words) => Err(words.clone()),
+            None => Ok(()),
+        }
+    }
+
     fn open(
         &self,
         place: &PlaceRef,

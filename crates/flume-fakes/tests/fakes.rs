@@ -3750,3 +3750,33 @@ fn the_fake_terminal_keeps_a_run_and_scripts_its_state() {
     );
     assert_eq!(terminal.ran(&agent), None);
 }
+
+/// The seam-fakes spec's scenario "A kind refused, then started".
+#[test]
+fn the_fake_terminal_scripts_a_kind_it_cannot_start() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host);
+    let words = "the agent's integration is not installed";
+    terminal.refuse_kind("agent", words);
+    let env = BTreeMap::from([("AGENT_HOME".to_string(), "/scratch/secret-home".to_string())]);
+    assert_eq!(terminal.starts("agent", &env), Err(words.to_string()));
+    assert_eq!(terminal.starts("other", &BTreeMap::new()), Ok(()));
+    terminal.start_kind("agent");
+    assert_eq!(terminal.starts("agent", &BTreeMap::new()), Ok(()));
+    assert_eq!(
+        terminal.log.of("starts"),
+        vec![
+            "starts agent AGENT_HOME".to_string(),
+            "starts other".to_string(),
+            "starts agent".to_string(),
+        ]
+    );
+    assert!(
+        !terminal
+            .log
+            .of("starts")
+            .iter()
+            .any(|line| line.contains("secret-home")),
+        "a value logged"
+    );
+}
