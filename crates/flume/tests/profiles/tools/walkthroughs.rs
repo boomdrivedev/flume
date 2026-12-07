@@ -10,9 +10,11 @@
 //! newest through construct, code and verify; a standing agent under herdr
 //! takes a fix's end; a question for east's ops is answered once by its woken
 //! run; a fix on a stream under Rex lands; a person reaches a fix's agent
-//! under herdr through `flume relay`; and flume's store agrees with status at
+//! under herdr through `flume relay`; flume's store agrees with status at
 //! each step of a fix's life until it lands
-//! (a-place-is-named-in-flumes-store-by-its-trace).
+//! (a-place-is-named-in-flumes-store-by-its-trace); and a fix runs through
+//! on amp under herdr, a program with no profile of its own, read through
+//! flume's launcher and its terminal.
 
 use super::walk::*;
 use flume::profiles::store::state_dir::StateDir;
@@ -1302,4 +1304,141 @@ fn a_fixs_store_agrees_with_status_as_it_lands() {
         })
         .collect();
     assert_eq!(runs, vec![(1, vec!["delivered"])], "{landed:?}");
+}
+
+/// amp as `a_fix_runs_through_on_amp` runs it: a stand-in that tells herdr
+/// it is idle and reads its pane line by line, with no line limit and
+/// ctrl+c read as a key, as an agent's own input does, keeping each line
+/// in `log`. On the first line it tells herdr it works, commits
+/// `parser.rs` in its place and tells herdr it is blocked, and once the
+/// file `go` exists it tells herdr it is idle. It reads and keeps its
+/// pane's lines all the while, so `log` holds anything typed into the pane
+/// while it is blocked.
+fn amp_stand_in(log: &Path, go: &Path) -> String {
+    format!(
+        r#"#!/bin/sh
+pane="$HERDR_PANE_ID"
+report() {{
+  env -u HERDR_PANE_ID -u HERDR_TAB_ID -u HERDR_WORKSPACE_ID -u HERDR_ENV \
+    "$HERDR_BIN_PATH" pane report-agent "$pane" --source flume-test --agent amp --state "$1" >/dev/null 2>&1
+}}
+stty -icanon -isig min 1 2>/dev/null
+report idle
+took=
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> '{log}'
+  if [ -z "$took" ]; then
+    took=1
+    report working
+    (
+      sleep 1
+      printf 'fn parse() {{}}\n' > parser.rs
+      git add -A && git -c user.name=amp -c user.email=amp@example.invalid commit --quiet -m 'fix the parser'
+      report blocked
+      while [ ! -f '{go}' ]; do sleep 1; done
+      report idle
+    ) &
+  fi
+done
+"#,
+        log = log.display(),
+        go = go.display()
+    )
+}
+
+#[test]
+fn a_fix_runs_through_on_amp() {
+    // The terminal-readings spec's scenario "amp under the pinned herdr"
+    // and the terminal-profiles spec's "Blocked for a profile that does
+    // not build asking": a fix launched with `--agent program=amp` runs
+    // amp, which no profile of its own binds, under the common profile
+    // through flume's launcher
+    // (flume-runs-every-program-its-terminal-can-start-under-a-profile).
+    // Its prompt is received on herdr's word that the turn began; herdr's
+    // blocked is read as amp asking, and nothing is typed into its pane;
+    // its own work is read none once herdr reads it idle at two settles a
+    // minute or more apart, and it lands. A fix asking amp a model is
+    // refused naming amp, making nothing.
+    use std::os::unix::fs::PermissionsExt;
+    let host = UnderHerdr::new(
+        Walk::with_its_own_agent("walk-amp"),
+        flume::profiles::terminal::herdr::SESSION,
+    );
+    host.configure("", "");
+    let log = host.repository.scratch.path("amp.log");
+    let go = host.repository.scratch.path("amp.go");
+    let amp = host.repository.scratch.path("bin/amp");
+    std::fs::write(&amp, amp_stand_in(&log, &go)).expect("the stand-in for amp");
+    std::fs::set_permissions(&amp, std::fs::Permissions::from_mode(0o755))
+        .expect("the stand-in made runnable");
+    // fix@1 gives its agents no mode, which amp's entry names no way to
+    // pass; fix@2's `full` would refuse amp.
+    let place = host.launch(
+        "fix@1",
+        "one",
+        &["--brief", "fix the parser", "--agent", "program=amp"],
+    );
+    let asking = host.until(&place, "amp committed and is blocked", |status| {
+        status["agent"]["state"] == "asking"
+    });
+    assert_eq!(asking["agent"]["program"], "amp", "{asking}");
+    assert_eq!(stage(&asking, "code")["state"], "begun", "{asking}");
+    assert_eq!(asking["agent"]["asking"], "yes", "{asking}");
+    assert!(
+        asking["unsettled"].as_array().is_none_or(Vec::is_empty),
+        "amp read begun otherwise than its start recorded: {asking}"
+    );
+    let degraded: Vec<&str> = asking["agent"]["degraded"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["part"].as_str())
+        .collect();
+    for part in ["started", "received", "asking", "own_work"] {
+        assert!(
+            degraded.contains(&part),
+            "{part} is not named degraded: {asking}"
+        );
+    }
+    let took = std::fs::read_to_string(&log).expect("what amp read");
+    assert!(took.contains("fix the parser"), "amp read: {took}");
+    for _ in 0..3 {
+        host.settle(&place);
+    }
+    let still = host.status(&place);
+    assert_eq!(
+        still["agent"]["state"], "asking",
+        "amp, settled while blocked: {still}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&log).expect("what amp read"),
+        took,
+        "something was typed into amp's pane while it was blocked"
+    );
+    std::fs::write(&go, "").expect("amp let go");
+    until_landed(&host, &place);
+    assert_eq!(
+        host.on_remote("parser.rs").as_deref(),
+        Some("fn parse() {}\n"),
+        "{}",
+        host.logs()
+    );
+
+    let (answer, refused) = host.flume_ran(&[
+        "launch",
+        "--kind",
+        "fix@1",
+        "--name",
+        "two",
+        "--brief",
+        "fix the printer",
+        "--agent",
+        "program=amp",
+        "--agent",
+        "model=opus",
+    ]);
+    assert!(refused, "a model asked of amp was taken: {answer}");
+    assert!(answer.to_string().contains("amp"), "{answer}");
+    assert!(host.status("fix--two").is_null(), "a place was made");
+    assert!(!host.has_branch("fix/two"), "a branch was made");
 }

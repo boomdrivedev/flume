@@ -84,10 +84,6 @@ pub const PLAN: &str = "record 0024's plan stage's change, built after the mode"
 /// points and its pace.
 pub const POINTS: &str = "record 0025's change, points, built after the mode";
 
-/// The change that builds the common profile and the degraded parts of
-/// the agent seam.
-pub const PROFILES: &str = "record 0026's change, every program the terminal starts, once accepted";
-
 /// What builds an MCP server naming the labels whose places may have it:
 /// the answer to the statement's open question on how a host's servers
 /// reach an agent.
@@ -118,23 +114,18 @@ pub fn unbuilt() -> Vec<(String, &'static str)> {
     let plan = [163, 164]
         .map(|clause| clause.to_string())
         .into_iter()
-        .chain(["S68".to_string()])
+        .chain(["S68".to_string(), "S72".to_string()])
         .map(|clause| (clause, PLAN));
     let points = (165..=168)
         .map(|clause| clause.to_string())
         .chain((69..=70).map(|scenario| format!("S{scenario}")))
         .map(|clause| (clause, POINTS));
-    let profiles = (170..=174)
-        .map(|clause| clause.to_string())
-        .chain((71..=75).map(|scenario| format!("S{scenario}")))
-        .map(|clause| (clause, PROFILES));
     let mcp_servers = std::iter::once(("183".to_string(), MCP_SERVERS));
     let made_since = std::iter::once(("S131".to_string(), MADE_SINCE));
     let deliveries = (121..=123).map(|scenario| (format!("S{scenario}"), DELIVERIES));
     standing
         .chain(plan)
         .chain(points)
-        .chain(profiles)
         .chain(mcp_servers)
         .chain(made_since)
         .chain(deliveries)
@@ -196,20 +187,25 @@ mod tests {
             assert!(part_b().contains(&clause), "{clause} is not in Part B");
         }
         assert!(!part_b().contains(&225), "225 is in Part B");
-        // The command stages' scenarios build these, so none is unbuilt.
-        for built in ["223", "224", "S130"] {
+        // The command stages' scenarios build these, and every program the
+        // terminal starts builds 170 to 174, S71 and S73 to S75, so none is
+        // unbuilt; S72 tells of a plan stage, which the plan stage's change
+        // builds.
+        for built in [
+            "223", "224", "S130", "170", "171", "172", "173", "174", "S71", "S73", "S74", "S75",
+        ] {
             assert!(
                 unbuilt().iter().all(|(clause, _)| clause != built),
                 "{built} is named unbuilt"
             );
         }
-        assert_eq!(unbuilt().len(), 3 + 2 + 3 + 6 + 10 + 1 + 1 + 3);
+        assert_eq!(unbuilt().len(), 3 + 2 + 4 + 6 + 1 + 1 + 3);
     }
 
     #[test]
     fn the_clauses_unbuilt_are_named_by_the_changes_that_build_them() {
         let unbuilt = unbuilt();
-        assert_eq!(unbuilt.len(), 3 + 2 + 3 + 6 + 10 + 1 + 1 + 3);
+        assert_eq!(unbuilt.len(), 3 + 2 + 4 + 6 + 1 + 1 + 3);
         assert!(unbuilt.iter().all(|(clause, _)| all().contains(clause)));
         for built in [
             "140", "141", "142", "143", "144", "145", "146", "147", "151", "153", "154", "157",
@@ -223,7 +219,8 @@ mod tests {
             "S110", "S111", "S112", "S118", "193", "S93", "S94", "S98", "S99", "210", "S120",
             "S119", "211", "216", "217", "218", "219", "220", "S129", "175", "176", "177", "178",
             "S76", "S77", "212", "213", "S124", "S125", "S127", "214", "215", "S126", "S128",
-            "221", "222", "S92", "223", "224", "S130",
+            "221", "222", "S92", "223", "224", "S130", "170", "171", "172", "173", "174", "S71",
+            "S73", "S74", "S75",
         ] {
             assert!(
                 unbuilt.iter().all(|(clause, _)| clause != built),

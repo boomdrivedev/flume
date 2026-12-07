@@ -116,6 +116,17 @@ impl AgentOn<'_> {
         }
     }
 
+    /// `text` sent as `send` sends it, watching the turn it began within
+    /// `within`; refused where no profile answers for its terminal.
+    pub fn send_watching(&self, text: &str, within: std::time::Duration) -> SentWatching {
+        match &self.terminal {
+            Ok(terminal) => terminal.send_watching(self.identity, text, within),
+            Err(reason) => SentWatching::Refused {
+                reason: reason.clone(),
+            },
+        }
+    }
+
     pub fn state(&self) -> AgentState {
         match &self.terminal {
             Ok(terminal) => terminal.state(self.identity),
@@ -138,6 +149,17 @@ impl AgentOn<'_> {
             Ok(terminal) => terminal.close(self.identity),
             Err(reason) => Closed::Refused {
                 reason: reason.clone(),
+            },
+        }
+    }
+
+    /// The process the terminal reads running the agent's program, unknown
+    /// where no profile answers for its terminal.
+    pub fn program_process(&self) -> ProgramProcess {
+        match &self.terminal {
+            Ok(terminal) => terminal.program_process(self.identity),
+            Err(reason) => ProgramProcess::Unknown {
+                why: reason.clone(),
             },
         }
     }

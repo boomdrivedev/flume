@@ -105,7 +105,49 @@ pub fn scenarios<H: StoreHarness>() -> Vec<Scenario<H>> {
             cites: &["62", "223"],
             run: a_file_read_back::<H>,
         },
+        Scenario {
+            name: "store: a file of a place's folder is written once: a second write gives the first text and writes nothing, and a path outside the folder is refused",
+            cites: &["62", "223"],
+            run: a_file_written_once::<H>,
+        },
     ]
+}
+
+/// The seam-contracts spec's scenario "A file written once".
+fn a_file_written_once<H: StoreHarness>(harness: &H) -> Outcome {
+    let (id, held) = place(harness, "once");
+    written(harness.seam().write(&id, None, Some(&held)))?;
+    let folder = harness.seam().folder(&id);
+    let word = format!("{folder}/ran/one/launched.json");
+    let first = "{\"pid\": 41}\n";
+    ensure_eq!(
+        harness.seam().create_file(&id, &word, first),
+        Ok(None),
+        "the first write"
+    );
+    ensure_eq!(
+        harness.another().create_file(&id, &word, "{\"pid\": 42}\n"),
+        Ok(Some(first.to_string())),
+        "a second write, by another process"
+    );
+    ensure_eq!(
+        harness.seam().read_file(&id, &word),
+        Some(first.to_string()),
+        "the file read back"
+    );
+    let outside = format!("{}/outside.json", harness.repository());
+    ensure!(
+        harness.seam().create_file(&id, &outside, first).is_err(),
+        "a path outside the folder written"
+    );
+    ensure!(
+        harness
+            .seam()
+            .create_file(&id, &format!("{folder}/ran/../../outside.json"), first)
+            .is_err(),
+        "a path through .. out of the folder written"
+    );
+    Ok(())
 }
 
 fn a_file_read_back<H: StoreHarness>(harness: &H) -> Outcome {
@@ -357,6 +399,7 @@ fn the_hosts_own_documents<H: StoreHarness>(harness: &H) -> Outcome {
         gone: None,
         pool: None,
         account: None,
+        last: None,
     });
     let version = written(harness.seam().write_host(&intent, None, Some(&affinity)))?;
     ensure_eq!(

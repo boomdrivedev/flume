@@ -1,10 +1,11 @@
 use crate::{lock, FakeTerminal, Log};
 use flume_seams::{
-    no_effort, Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live, LiveProcess, Mode,
-    ModeBegan, ModeEntry, Offered, PlaceRef, Reading, Received, Reserved, Seconds, Secret,
-    Settings, Spent, Unsettled, UsageWindow, Windows, NO_OWN, READS_NO_SESSION,
+    no_effort, no_model, Agent, AgentCommand, Carry, FolderTrust, Guarded, Identity, Live,
+    LiveProcess, Mode, ModeBegan, ModeEntry, Part, Parts, PerProgram, PlaceRef, Reading, Received,
+    Reserved, Seconds, Secret, Settings, Spent, Unsettled, UsageWindow, Windows, NO_OWN,
+    READS_NO_SESSION,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 /// The agent seam: each agent's own record by identity. An agent says
@@ -40,7 +41,21 @@ use std::sync::{Arc, Mutex};
 /// windows a test scripts for a start, read in the folder the start's
 /// record is kept in with the session its word names, the later of two
 /// reports standing, each read logged `windows`, until it is scripted to
-/// report none, after which its profile builds no windows.
+/// report none, after which its profile builds no windows. Its parts
+/// follow its scripts: started, instructions, received, asking, own work,
+/// ended, last words, send-back, guard, on-quiet and windows built unless
+/// a script degrades them, spent always, and deliver, the mode, carry and
+/// own settings once scripted; the seam reads whether it offers
+/// send-back, on-quiet and deliver, reports windows and reads its mode
+/// back from them. It takes every model until scripted to take none, then
+/// refusing every name in the seam's default words; its command passes
+/// the model its settings give as `--model <name>`, each model asked of
+/// it is logged, and its program's kind is `agent`. Scripted to start
+/// through flume's launcher, it degrades started, which then answers
+/// unknown; scripted to read any of received, asking, own work, ended and
+/// last words from its terminal, it degrades each, which then answers the
+/// seam's lesser way, unknown or none for last words, its read logged as
+/// any other.
 pub struct FakeAgent {
     terminal: Arc<FakeTerminal>,
     /// The other terminals its agents may open in, a stream's.
@@ -92,6 +107,20 @@ struct AgentModel {
     home_variable: Option<&'static str>,
     /// The profile builds no windows, as scripted.
     no_windows: bool,
+    /// The profile passes no instructions, as scripted.
+    no_instructions: bool,
+    /// The program takes no model, as a profile that names no way to give
+    /// one, as scripted.
+    no_model: bool,
+    /// The profile does not build started, so the core starts its program
+    /// through flume's launcher, as scripted.
+    launches: bool,
+    /// The parts of the five the core reads from the terminal, which the
+    /// profile does not build, as scripted.
+    from_terminal: BTreeSet<Part>,
+    /// The way to stop short the profile gives in place of its fixed
+    /// words, as scripted.
+    stop_short: Option<String>,
 }
 
 #[derive(Clone)]
@@ -406,6 +435,49 @@ impl FakeAgent {
         lock(&self.state).no_guard = true;
     }
 
+    /// The five parts a profile may leave the core to read from its
+    /// terminal.
+    pub const FROM_TERMINAL: [Part; 5] = [
+        Part::Received,
+        Part::Asking,
+        Part::OwnWork,
+        Part::Ended,
+        Part::LastWords,
+    ];
+
+    /// The program's profile builds none of `parts` among received,
+    /// asking, own work, ended and last words, so the core reads each from
+    /// its terminal: its parts name none of them, and each answers the
+    /// seam's lesser way where it is asked. Any other part given is left
+    /// as it was.
+    pub fn reads_from_its_terminal(&self, parts: &[Part]) {
+        lock(&self.state).from_terminal.extend(
+            parts
+                .iter()
+                .copied()
+                .filter(|part| FakeAgent::FROM_TERMINAL.contains(part)),
+        );
+    }
+
+    /// Whether the profile leaves `part` to be read from the terminal.
+    fn leaves_to_terminal(&self, part: Part) -> bool {
+        lock(&self.state).from_terminal.contains(&part)
+    }
+
+    /// The profile does not build started: the core runs its program
+    /// through flume's launcher and reads its start from the launcher's
+    /// word, and `started` answers unknown.
+    pub fn start_through_the_launcher(&self) {
+        lock(&self.state).launches = true;
+    }
+
+    /// The profile names no way to give its program the settings'
+    /// instructions: its parts degrade instructions, so the core refuses
+    /// instructions given for it.
+    pub fn pass_no_instructions(&self) {
+        lock(&self.state).no_instructions = true;
+    }
+
     /// The program's setting `value` means `mode`, which the fake maps to
     /// it.
     pub fn map_mode(&self, mode: Mode, value: &str) {
@@ -473,6 +545,19 @@ impl FakeAgent {
     /// and refuses any other naming it and them.
     pub fn take_efforts(&self, words: &[&str]) {
         lock(&self.state).efforts = words.iter().map(|word| word.to_string()).collect();
+    }
+
+    /// The program takes no model, refusing every name in the seam's
+    /// default words, as a profile that names no way to give one.
+    pub fn take_no_model(&self) {
+        lock(&self.state).no_model = true;
+    }
+
+    /// The profile gives `words` as its way to stop short in place of its
+    /// fixed words, the same for every start, so two fake programs give
+    /// two ways.
+    pub fn stop_short_as(&self, words: &str) {
+        lock(&self.state).stop_short = Some(words.to_string());
     }
 
     /// The program reads the variable `name` of its environment over the
@@ -634,11 +719,11 @@ impl Agent for FakeAgent {
             None => format!("command {identity}"),
         });
         let mut args = vec![];
-        if let Some(model) = &settings.model {
-            args.extend(["--model".to_string(), model.clone()]);
+        if let Some(model) = settings.model.as_ref().and_then(PerProgram::one) {
+            args.extend(["--model".to_string(), model.to_string()]);
         }
-        if let Some(effort) = &settings.effort {
-            args.extend(["--effort".to_string(), effort.clone()]);
+        if let Some(effort) = settings.effort.as_ref().and_then(PerProgram::one) {
+            args.extend(["--effort".to_string(), effort.to_string()]);
         }
         if let Some(mode) = mode {
             args.extend(["--mode".to_string(), mode.to_string()]);
@@ -683,8 +768,9 @@ impl Agent for FakeAgent {
                 next: "down".into(),
                 confirm: "enter".into(),
             }),
-            kind: Some("agent".into()),
+            kind: self.kind().map(str::to_string),
             files,
+            launcher: vec![],
         }
     }
 
@@ -692,6 +778,9 @@ impl Agent for FakeAgent {
         let Some(model) = self.read_in("started", folder, agent) else {
             return Reading::Unknown;
         };
+        if lock(&self.state).launches {
+            return Reading::Unknown;
+        }
         if self.ends_unfound(agent) {
             return Reading::No;
         }
@@ -711,6 +800,9 @@ impl Agent for FakeAgent {
         let Some(model) = self.read_in("received", folder, agent) else {
             return Received::Unknown;
         };
+        if self.leaves_to_terminal(Part::Received) {
+            return Received::Unknown;
+        }
         let Some((command, carried)) = self.on(agent).opened(agent) else {
             return Received::Unknown;
         };
@@ -743,16 +835,19 @@ impl Agent for FakeAgent {
 
     fn asking(&self, folder: &str, agent: &Identity) -> Reading {
         self.read_in("asking", folder, agent)
+            .filter(|_| !self.leaves_to_terminal(Part::Asking))
             .map_or(Reading::Unknown, |record| record.asking)
     }
 
     fn own_work(&self, folder: &str, agent: &Identity) -> Reading {
         self.read_in("own_work", folder, agent)
+            .filter(|_| !self.leaves_to_terminal(Part::OwnWork))
             .map_or(Reading::Unknown, |record| record.own_work)
     }
 
     fn ended(&self, folder: &str, agent: &Identity) -> Reading {
         self.read_in("ended", folder, agent)
+            .filter(|_| !self.leaves_to_terminal(Part::Ended))
             .map_or(Reading::Unknown, |record| {
                 if self.ends_unfound(agent) {
                     Reading::Yes
@@ -764,6 +859,7 @@ impl Agent for FakeAgent {
 
     fn last_words(&self, folder: &str, agent: &Identity) -> Option<String> {
         self.read_in("last_words", folder, agent)
+            .filter(|_| !self.leaves_to_terminal(Part::LastWords))
             .and_then(|record| record.last_words)
     }
 
@@ -796,12 +892,40 @@ impl Agent for FakeAgent {
         }
     }
 
-    fn reports_windows(&self) -> Offered {
-        if lock(&self.state).no_windows {
-            Offered::NotOffered
-        } else {
-            Offered::Offered
-        }
+    /// Each part its scripts give it, every other degraded.
+    fn parts(&self) -> Parts {
+        let state = lock(&self.state);
+        let built: Vec<Part> = [
+            (Part::Started, !state.launches),
+            (
+                Part::Received,
+                !state.from_terminal.contains(&Part::Received),
+            ),
+            (Part::Asking, !state.from_terminal.contains(&Part::Asking)),
+            (Part::OwnWork, !state.from_terminal.contains(&Part::OwnWork)),
+            (Part::Ended, !state.from_terminal.contains(&Part::Ended)),
+            (
+                Part::LastWords,
+                !state.from_terminal.contains(&Part::LastWords),
+            ),
+            (Part::Spent, true),
+            (Part::Windows, !state.no_windows),
+            (Part::SendBack, !state.no_send_back),
+            (Part::Guard, !state.no_guard),
+            (Part::OnQuiet, !state.no_on_quiet),
+            (Part::Deliver, state.deliver),
+            (Part::Mode, state.mode_read_back),
+            (Part::Instructions, !state.no_instructions),
+            (Part::Carry, !state.carries.is_empty()),
+            (
+                Part::OwnSettings,
+                state.takes_own || !state.reserved.is_empty(),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(part, built)| built.then_some(part))
+        .collect();
+        Parts::of(&built)
     }
 
     fn started_without(&self, folder: &str, agent: &Identity) -> Option<Unsettled> {
@@ -935,6 +1059,22 @@ impl Agent for FakeAgent {
         }
     }
 
+    /// Every name taken, or every name refused in the seam's default words
+    /// once scripted to take none, each asking logged.
+    fn model(&self, name: &str) -> Result<(), String> {
+        self.log.push(format!("model {name}"));
+        if lock(&self.state).no_model {
+            Err(no_model(name))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// `agent`, by which the fake terminal names it.
+    fn kind(&self) -> Option<&str> {
+        Some("agent")
+    }
+
     /// Each word scripted taken, any other refused naming it and the
     /// words taken, and every word refused in the seam's default words
     /// where none is scripted, each asking logged.
@@ -961,22 +1101,6 @@ impl Agent for FakeAgent {
         lock(&self.state).home_variable
     }
 
-    fn mode_read_back(&self) -> Offered {
-        if lock(&self.state).mode_read_back {
-            Offered::Offered
-        } else {
-            Offered::NotOffered
-        }
-    }
-
-    fn deliver(&self) -> Offered {
-        if lock(&self.state).deliver {
-            Offered::Offered
-        } else {
-            Offered::NotOffered
-        }
-    }
-
     fn withheld(&self) -> Vec<String> {
         lock(&self.state).withheld.clone()
     }
@@ -996,22 +1120,17 @@ impl Agent for FakeAgent {
     }
 
     /// Both ways to stop short, a found being work a stage before this
-    /// one must do again, the same for every start
+    /// one must do again, the same for every start, or the words scripted
+    /// in their place
     /// (each-prompt-gives-its-agent-the-one-way-to-stop-short).
     fn stop_short(&self, _agent: &Identity) -> String {
-        "to stop short needing an answer, run `flume needs \"<what you need>\"`; having found work a stage before this one must do again, run `flume needs --found \"<the work you found>\"`".into()
+        lock(&self.state).stop_short.clone().unwrap_or_else(|| {
+            "to stop short needing an answer, run `flume needs \"<what you need>\"`; having found work a stage before this one must do again, run `flume needs --found \"<the work you found>\"`".into()
+        })
     }
 
     fn stop_short_to(&self) -> String {
         "add `--to <name>` to `flume needs`".into()
-    }
-
-    fn send_back(&self) -> Offered {
-        if lock(&self.state).no_send_back {
-            Offered::NotOffered
-        } else {
-            Offered::Offered
-        }
     }
 
     fn guard(&self, folder: &str, agent: &Identity) -> Guarded {
@@ -1021,14 +1140,6 @@ impl Agent for FakeAgent {
         }
         Guarded::Refused {
             acts: record.map(|record| record.refused).unwrap_or_default(),
-        }
-    }
-
-    fn on_quiet(&self) -> Offered {
-        if lock(&self.state).no_on_quiet {
-            Offered::NotOffered
-        } else {
-            Offered::Offered
         }
     }
 }

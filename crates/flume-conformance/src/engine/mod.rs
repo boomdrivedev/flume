@@ -4,7 +4,10 @@
 
 pub mod account_pools;
 pub mod agent_effort;
+pub mod agent_launcher;
+pub mod agent_model;
 pub mod agent_modes;
+pub mod agent_programs;
 pub mod agent_settings;
 pub mod answers;
 pub mod base_places;
@@ -47,6 +50,7 @@ pub mod statecharts;
 pub mod stream_terminals;
 pub mod streams;
 pub mod telemetry;
+pub mod terminal_readings;
 pub mod tidying;
 pub mod world;
 
@@ -60,6 +64,7 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(settling::scenarios());
     every.extend(running_through::scenarios());
     every.extend(stage_runs::scenarios());
+    every.extend(terminal_readings::scenarios());
     every.extend(starts::scenarios());
     every.extend(caller_acts::scenarios());
     every.extend(place_status::scenarios());
@@ -72,6 +77,9 @@ pub fn scenarios() -> Vec<Scenario<()>> {
     every.extend(agent_settings::scenarios());
     every.extend(agent_modes::scenarios());
     every.extend(agent_effort::scenarios());
+    every.extend(agent_launcher::scenarios());
+    every.extend(agent_model::scenarios());
+    every.extend(agent_programs::scenarios());
     every.extend(end_delivery::scenarios());
     every.extend(caller_waits::scenarios());
     every.extend(made_things::scenarios());

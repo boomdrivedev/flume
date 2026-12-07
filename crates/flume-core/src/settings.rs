@@ -23,17 +23,25 @@
 //! program's setting, or the stage refused naming the mode, the program,
 //! the stage and the layer
 //! (an-agents-mode-is-one-of-flumes-four-or-its-programs-own-mapped-exactly);
-//! its effort, where a layer gives one, taken whole as the model is, is
-//! asked of its profile, or the stage refused naming the effort, the
-//! program, the stage and the layer, and nothing is asked where no layer
-//! gives one; and its own settings are taken by its profile, or the stage
-//! refused naming each key with its layer and its file.
+//! its model, where a layer gives one, its program's own name or a table
+//! of programs taken whole, the agent's entry its program's, is asked of
+//! its profile, or the stage refused naming the model as written, the
+//! program, the stage and the layer, a table naming no entry for its
+//! program refused so, and nothing is asked where no layer gives one; its
+//! effort likewise, taken whole as the model is
+//! (a-model-and-an-effort-are-the-programs-own-words-passed-as-written);
+//! and its own settings are taken by its profile, or the stage refused
+//! naming each key with its layer and its file. flume's default names the
+//! program only for an agent with no pool: where no layer above it names
+//! one and an account is chosen, the account's program stands in its
+//! place, at the layer `account`, and its own settings are read for that
+//! program.
 
 use crate::own::{fold, Table};
 use crate::{Engine, HIBERNATE_AFTER, KEEP_OPEN};
 use flume_seams::{
-    Account, Agent, Deliverable, Given, Kind, KindSettings, Layer, Mode, ModeEntry, OwnFile,
-    PlaceRecord, ProgramSettings, Settings, Stage,
+    Account, Agent, Deliverable, Given, Kind, KindSettings, Layer, Mode, ModeEntry, OwnFile, Part,
+    PerProgram, PlaceRecord, ProgramSettings, Settings, Stage, Terminal,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -79,6 +87,14 @@ impl Resolved {
             .map_or(Layer::Default, |given| given.layer)
     }
 
+    /// Whether a layer above flume's default names the agent's program, so
+    /// no account's program stands in for it.
+    pub(crate) fn names_program(&self) -> bool {
+        self.from
+            .get("program")
+            .is_some_and(|given| !matches!(given.layer, Layer::Default | Layer::Account))
+    }
+
     /// `program`'s own settings as the layers give them, by its name, key
     /// by key from the most general table to the most specific; none
     /// where no table gives it an entry.
@@ -120,15 +136,29 @@ impl Resolved {
 }
 
 /// A stage's agent at its start: its settings as written with their
-/// layers, the agent profile that runs its program, and the value that
-/// profile passes for its mode, none where no layer gives one.
+/// layers, the agent profile that runs its program, the value that
+/// profile passes for its mode, and its entries of its model and its
+/// effort, which that profile took, each none where no layer gives one.
 pub(crate) struct Resolution {
     pub resolved: Resolved,
     pub agent: Arc<dyn Agent>,
     pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl Resolution {
+    /// The settings the agent's command is given: those resolved, with
+    /// the model and the effort each the agent's entry, given whole, so a
+    /// profile reads one name and one word and never a table.
+    pub(crate) fn command_settings(&self) -> Settings {
+        Settings {
+            model: self.model.clone().map(PerProgram::One),
+            effort: self.effort.clone().map(PerProgram::One),
+            ..self.resolved.settings.clone()
+        }
+    }
+
     /// The agent's program's own settings as the layers resolved them,
     /// which its profile takes; none where they give none.
     pub(crate) fn own_keys(&self) -> BTreeMap<String, Value> {
@@ -169,6 +199,27 @@ pub(crate) fn own_refused(
         .join(", ");
     Some(format!(
         "the stage `{stage}`'s own settings for `{program}`, {keys}, are refused: {words}"
+    ))
+}
+
+/// What refuses instructions given for a program whose profile does not
+/// build the instructions' part.
+pub(crate) const NO_INSTRUCTIONS: &str = "its agent profile passes no instructions to its program";
+
+/// Why `agent` refuses `stage`'s instructions as `resolved` gives them,
+/// naming the program, the stage and the layer in the words that refuse
+/// own settings, where its profile does not build the instructions' part
+/// (flume-refuses-a-launch-that-asks-for-more-than-it-runs); none where it
+/// builds it or no layer gives any.
+fn instructions_refused(resolved: &Resolved, agent: &dyn Agent, stage: &str) -> Option<String> {
+    resolved.settings.instructions.as_ref()?;
+    if agent.parts().builds(Part::Instructions) {
+        return None;
+    }
+    let layer = resolved.layer_of("instructions");
+    let program = program_name(resolved.settings.program.as_deref().unwrap_or_default());
+    Some(format!(
+        "the stage `{stage}`'s instructions for `{program}`, from the layer `{layer}`, are refused: {NO_INSTRUCTIONS}"
     ))
 }
 
@@ -240,21 +291,95 @@ fn mode_for(
     })
 }
 
-/// Whether `agent` takes `stage`'s effort as `resolved` gives it, asked
-/// only where a layer gives one; or why the stage cannot run at it,
-/// naming the effort as written, the program, the stage and the layer,
-/// with the profile's words
+/// The agent's entry of `stage`'s `key`, its model or its effort, as
+/// `resolved` gives it, which `ask` took of its profile, none where no
+/// layer gives one, so nothing is asked; or why the stage cannot run on
+/// it, naming the setting as written, the program, the stage and the
+/// layer: a table of programs naming no entry for its program, which no
+/// later layer's stands in for, or an entry its profile refuses, with the
+/// profile's words
 /// (a-model-and-an-effort-are-the-programs-own-words-passed-as-written).
-fn effort_taken(resolved: &Resolved, agent: &dyn Agent, stage: &str) -> Result<(), String> {
-    let Some(effort) = &resolved.settings.effort else {
+fn entry_taken(
+    resolved: &Resolved,
+    key: &str,
+    setting: Option<&PerProgram>,
+    stage: &str,
+    ask: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<Option<String>, String> {
+    let Some(setting) = setting else {
+        return Ok(None);
+    };
+    let written = setting.written();
+    let layer = resolved.layer_of(key);
+    let program = program_name(resolved.settings.program.as_deref().unwrap_or_default());
+    let entry = setting.entry(program).ok_or_else(|| {
+        format!(
+            "the stage `{stage}`'s {key} `{written}`, from the layer `{layer}`, names no entry for `{program}`"
+        )
+    })?;
+    ask(entry).map(|()| Some(entry.to_string())).map_err(|words| {
+        format!(
+            "the stage `{stage}`'s {key} `{written}`, from the layer `{layer}`, cannot run on `{program}`: {words}"
+        )
+    })
+}
+
+/// The agent's entry of `stage`'s model, which `agent` took; see
+/// [`entry_taken`].
+fn model_taken(
+    resolved: &Resolved,
+    agent: &dyn Agent,
+    stage: &str,
+) -> Result<Option<String>, String> {
+    entry_taken(
+        resolved,
+        "model",
+        resolved.settings.model.as_ref(),
+        stage,
+        |name| agent.model(name),
+    )
+}
+
+/// The agent's entry of `stage`'s effort, which `agent` took; see
+/// [`entry_taken`].
+fn effort_taken(
+    resolved: &Resolved,
+    agent: &dyn Agent,
+    stage: &str,
+) -> Result<Option<String>, String> {
+    entry_taken(
+        resolved,
+        "effort",
+        resolved.settings.effort.as_ref(),
+        stage,
+        |word| agent.effort(word),
+    )
+}
+
+/// Whether `terminal` starts the kind of `resolution`'s agent's program
+/// under the login environment with `env` over it, asked only where its
+/// profile names a kind; or why not, naming the stage and the program,
+/// with the terminal's words
+/// (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
+pub(crate) fn kind_started(
+    terminal: &dyn Terminal,
+    resolution: &Resolution,
+    stage: &str,
+    env: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let Some(kind) = resolution.agent.kind() else {
         return Ok(());
     };
-    let layer = resolved.layer_of("effort");
-    let program = program_name(resolved.settings.program.as_deref().unwrap_or_default());
-    agent.effort(effort).map_err(|words| {
-        format!(
-            "the stage `{stage}`'s effort `{effort}`, from the layer `{layer}`, cannot run on `{program}`: {words}"
-        )
+    let program = program_name(
+        resolution
+            .resolved
+            .settings
+            .program
+            .as_deref()
+            .unwrap_or_default(),
+    );
+    terminal.starts(kind, env).map_err(|words| {
+        format!("the stage `{stage}`'s program `{program}` cannot start in its terminal: {words}")
     })
 }
 
@@ -398,8 +523,17 @@ impl Engine {
     /// `stage`'s settings in `place` as each layer wrote them, folded
     /// from the most general layer to the most specific, keeping the
     /// layer of every setting and every variable, and its program's own
-    /// settings key by key.
-    pub(crate) fn resolve(&self, place: &PlaceRecord, stage: &Stage) -> Result<Resolved, String> {
+    /// settings key by key. `account` is the program the account chosen
+    /// names, none where none is chosen: where no layer above flume's
+    /// default names a program, it stands in the default's place, at the
+    /// layer `account`, and the own settings are read for it; where one
+    /// does, it is ignored.
+    pub(crate) fn resolve(
+        &self,
+        place: &PlaceRecord,
+        stage: &Stage,
+        account: Option<&str>,
+    ) -> Result<Resolved, String> {
         let mut resolved = Resolved {
             layers: self.layers(place, stage)?,
             ..Resolved::default()
@@ -412,8 +546,8 @@ impl Engine {
                 .fold(Settings::default(), |under, table| under.under(table));
             let whole = [
                 ("program", &given.program),
-                ("model", &given.model),
-                ("effort", &given.effort),
+                ("model", &given.model.as_ref().map(PerProgram::written)),
+                ("effort", &given.effort.as_ref().map(PerProgram::written)),
                 ("instructions", &given.instructions),
                 ("keep_open", &given.keep_open),
                 ("hibernate_after", &given.hibernate_after),
@@ -441,6 +575,17 @@ impl Engine {
                 );
             }
             resolved.settings = resolved.settings.under(&given);
+        }
+        if let Some(program) = account.filter(|_| !resolved.names_program()) {
+            resolved.settings.program = Some(program.to_string());
+            resolved.from.insert(
+                "program".into(),
+                Given {
+                    layer: Layer::Account,
+                    value: program.to_string(),
+                    file: None,
+                },
+            );
         }
         let program = resolved.settings.program.clone().unwrap_or_default();
         resolved.own = resolved.own_for(&program);
@@ -471,10 +616,13 @@ impl Engine {
         let Some(program) = &resolved.settings.program else {
             return Err(format!("no agent program is named for the stage {stage}"));
         };
-        self.agent(program).ok_or_else(|| {
-            format!(
+        self.agent(program).ok_or_else(|| match layer {
+            Layer::Account => format!(
+                "no agent profile runs the program {program} its account names for the stage {stage}"
+            ),
+            _ => format!(
                 "no agent profile runs the program {program} the stage {stage} names, from the layer {layer}"
-            )
+            ),
         })
     }
 
@@ -533,17 +681,30 @@ impl Engine {
 
     /// The stage's agent at a start: its settings resolved, the agent
     /// profile that runs its program, the value it passes for its mode,
-    /// its effort, which the profile takes, and its program's own
+    /// its model and its effort, which the profile takes, its
+    /// instructions, which the profile passes, and its program's own
     /// settings, which the profile takes; or why the stage is refused.
     pub(crate) fn resolution(
         &self,
         place: &PlaceRecord,
         stage: &Stage,
+        account: Option<&str>,
     ) -> Result<Resolution, String> {
-        let resolved = self.resolve(place, stage)?;
+        self.checked(self.resolve(place, stage, account)?, stage)
+    }
+
+    /// `stage`'s agent with `resolved` as its settings: the agent profile
+    /// that runs its program, the value it passes for its mode, its model
+    /// and its effort, its instructions and its own settings, which the
+    /// profile takes; or why the stage is refused.
+    pub(crate) fn checked(&self, resolved: Resolved, stage: &Stage) -> Result<Resolution, String> {
         let agent = self.agent_for(&resolved, &stage.name)?;
+        let model = model_taken(&resolved, agent.as_ref(), &stage.name)?;
         let mode = mode_for(&resolved, agent.as_ref(), stage)?;
-        effort_taken(&resolved, agent.as_ref(), &stage.name)?;
+        let effort = effort_taken(&resolved, agent.as_ref(), &stage.name)?;
+        if let Some(refused) = instructions_refused(&resolved, agent.as_ref(), &stage.name) {
+            return Err(refused);
+        }
         if let Some(own) = &resolved.own {
             let program = program_name(resolved.settings.program.as_deref().unwrap_or_default());
             if let Some(refused) = own_refused(agent.as_ref(), &stage.name, program, own) {
@@ -554,8 +715,73 @@ impl Engine {
             resolved,
             agent,
             mode,
+            model,
+            effort,
         })
     }
+}
+
+/// Each program a stage whose layers name none may run on, in the order
+/// given, with its resolution, or the words that refuse it.
+pub(crate) type RunsOn = Vec<(String, Result<Resolution, String>)>;
+
+impl Engine {
+    /// For each distinct program of `programs`, in order, `stage`'s agent
+    /// in `place` resolved with that program as its account's, or the
+    /// words that refuse it: a program no profile binds, or whose profile
+    /// maps not the stage's mode or takes not its model, its effort, its
+    /// instructions or its own settings, refused as a start refuses it, so
+    /// one reading serves the choice, the wait, the refusal and the start
+    /// (an-intents-agents-keep-to-one-account-for-each-program-while-it-is-usable).
+    pub(crate) fn runs_on<'a>(
+        &self,
+        place: &PlaceRecord,
+        stage: &Stage,
+        programs: impl IntoIterator<Item = &'a str>,
+    ) -> RunsOn {
+        let mut read: RunsOn = Vec::new();
+        for program in programs {
+            if read.iter().any(|(seen, _)| seen == program) {
+                continue;
+            }
+            let resolution = self.resolution(place, stage, Some(program));
+            read.push((program.to_string(), resolution));
+        }
+        read
+    }
+}
+
+/// The programs of `runs` that cannot run the stage, each with the words
+/// that refuse it, in order.
+pub(crate) fn refused(runs: &RunsOn) -> Vec<(String, String)> {
+    runs.iter()
+        .filter_map(|(program, resolution)| {
+            resolution
+                .as_ref()
+                .err()
+                .map(|words| (program.clone(), words.clone()))
+        })
+        .collect()
+}
+
+/// Why the stage `stage`, whose layers name no program, cannot start on
+/// the pool `pool`, none of whose accounts' programs can run it: the
+/// words a launch and a start refuse it in, naming the stage, the pool
+/// and each program with the words that refuse it
+/// (flume-refuses-a-launch-that-asks-for-more-than-it-runs).
+pub(crate) fn cannot_run(stage: &str, pool: &str, refused: &[(String, String)]) -> String {
+    let why = if refused.is_empty() {
+        "it holds no account".to_string()
+    } else {
+        refused
+            .iter()
+            .map(|(program, words)| format!("`{program}` cannot, as {words}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    format!(
+        "the stage `{stage}` names no program, and no account of the pool `{pool}` can run it: {why}; so no room it gives could start it"
+    )
 }
 
 /// flume's own table of the default layer: its one hour kept open for an
@@ -599,6 +825,126 @@ pub(crate) fn no_stage_lacking(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Defaults;
+    use flume_fakes::*;
+    use flume_seams::Binding;
+    use serde_json::json;
+
+    /// An engine over fresh fakes whose default program is `agent`, its
+    /// resolver binding a fake agent to `agent` and another to `other`.
+    fn engine() -> (Engine, Arc<FakeAgent>, Arc<FakeAgent>) {
+        let host = Arc::new(FakeHost::default());
+        let terminal = Arc::new(FakeTerminal::new(host.clone()));
+        let resolver = FakeResolver::new(Arc::new(FakeKinds::default()));
+        let agent = Arc::new(FakeAgent::new(terminal.clone()));
+        let other = Arc::new(FakeAgent::new(terminal.clone()));
+        resolver.bind_agent("agent", agent.clone());
+        resolver.bind_agent("other", other.clone());
+        let engine = Engine::new(
+            Arc::new(resolver),
+            terminal,
+            Arc::new(FakeStore::default()),
+            Arc::new(FakeDriveStores::with_local(Arc::new(
+                FakeDriveStore::default(),
+            ))),
+            Arc::new(FakeHistory::new(FakeGit::new())),
+            host,
+            Defaults {
+                settings: Settings {
+                    program: Some("agent".into()),
+                    ..Settings::default()
+                },
+                send_backs: 2,
+            },
+        );
+        (engine, agent, other)
+    }
+
+    /// The stage `review`, delivering commits, its declaration's agent
+    /// `agents`.
+    fn stage(agents: Settings) -> Stage {
+        let mut stage: Stage = serde_json::from_value(json!({
+            "name": "review",
+            "prompt": "Review the work.",
+            "conversation": false,
+            "deliverables": ["commits"],
+            "agents": [],
+            "waits": false,
+        }))
+        .expect("a stage");
+        stage.agents = vec![agents];
+        stage
+    }
+
+    /// Over the fakes, a stage that names no program read on a pool of
+    /// `agent` and `other` accounts, `other`'s profile taking no model:
+    /// each program resolved with its account's program at the layer
+    /// `account`, a model given refusing `other` alone, a program no
+    /// profile binds refused naming it, each read once in order; and a
+    /// stage that names `agent` keeping it over any account's.
+    #[test]
+    fn a_pools_programs_are_each_resolved_or_refused() {
+        let (engine, _, other) = engine();
+        other.take_no_model();
+        let place = crate::tests::record(Binding::default());
+        let none = stage(Settings::default());
+        let runs = engine.runs_on(&place, &none, ["agent", "other", "agent"]);
+        let programs: Vec<&str> = runs.iter().map(|(program, _)| program.as_str()).collect();
+        assert_eq!(programs, ["agent", "other"]);
+        for (program, resolution) in &runs {
+            let resolution = resolution
+                .as_ref()
+                .unwrap_or_else(|words| panic!("{program}: {words}"));
+            assert_eq!(
+                resolution.resolved.settings.program.as_deref(),
+                Some(program.as_str())
+            );
+            assert_eq!(resolution.resolved.from["program"].layer, Layer::Account);
+            assert!(!resolution.resolved.names_program());
+        }
+        assert!(refused(&runs).is_empty());
+
+        let modelled = stage(Settings {
+            model: Some("large".into()),
+            ..Settings::default()
+        });
+        let runs = engine.runs_on(&place, &modelled, ["agent", "other", "nothing-here"]);
+        assert!(runs[0].1.is_ok(), "agent takes the model");
+        let refused = refused(&runs);
+        assert_eq!(refused.len(), 2, "{refused:?}");
+        assert_eq!(refused[0].0, "other");
+        assert!(
+            refused[0].1.contains("`large`") && refused[0].1.contains("`other`"),
+            "{}",
+            refused[0].1
+        );
+        assert_eq!(
+            refused[1],
+            (
+                "nothing-here".to_string(),
+                "no agent profile runs the program nothing-here its account names for the stage review".to_string()
+            )
+        );
+        let words = cannot_run("review", "work", &refused);
+        assert!(
+            words.starts_with("the stage `review` names no program, and no account of the pool `work` can run it: `other` cannot, as"),
+            "{words}"
+        );
+
+        let named = stage(Settings {
+            program: Some("agent".into()),
+            ..Settings::default()
+        });
+        let resolved = engine
+            .resolve(&place, &named, Some("other"))
+            .expect("resolved");
+        assert_eq!(resolved.settings.program.as_deref(), Some("agent"));
+        assert_eq!(resolved.from["program"].layer, Layer::Kind);
+        assert!(resolved.names_program());
+        let alone = engine.resolve(&place, &none, None).expect("resolved");
+        assert_eq!(alone.from["program"].layer, Layer::Default);
+        assert!(!alone.names_program());
+    }
 
     fn login(name: &str) -> Option<String> {
         match name {

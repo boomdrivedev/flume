@@ -235,6 +235,41 @@ fn the_agents_answers_are_settable_unknowns_among_them() {
     );
 }
 
+/// The seam-fakes spec's scenario "The fake as a new fake makes it".
+#[test]
+fn a_new_fake_agent_builds_its_default_parts() {
+    let host = Arc::new(FakeHost::default());
+    let agent = FakeAgent::new(Arc::new(FakeTerminal::new(host)));
+    let parts = agent.parts();
+    for part in [
+        Part::Started,
+        Part::Instructions,
+        Part::Received,
+        Part::Asking,
+        Part::OwnWork,
+        Part::Ended,
+        Part::LastWords,
+        Part::SendBack,
+        Part::Guard,
+        Part::OnQuiet,
+        Part::Windows,
+        Part::Spent,
+    ] {
+        assert!(parts.builds(part), "a new fake degrades {}", part.name());
+    }
+    assert_eq!(
+        parts.degraded(),
+        vec![Part::Deliver, Part::Mode, Part::Carry, Part::OwnSettings]
+    );
+    assert_eq!(agent.send_back(), Offered::Offered);
+    assert_eq!(agent.on_quiet(), Offered::Offered);
+    assert_eq!(agent.reports_windows(), Offered::Offered);
+    assert_eq!(agent.deliver(), Offered::NotOffered);
+    assert_eq!(agent.mode_read_back(), Offered::NotOffered);
+    agent.pass_no_instructions();
+    assert!(!agent.parts().builds(Part::Instructions));
+}
+
 #[test]
 fn the_agents_record_is_read_in_its_folder_alone() {
     let host = Arc::new(FakeHost::default());
@@ -872,7 +907,7 @@ fn the_agents_efforts_are_scripted() {
         agent.command(
             "/state/fix--one",
             &Settings {
-                effort: effort.map(str::to_string),
+                effort: effort.map(Into::into),
                 ..Settings::default()
             },
             None,
@@ -3714,4 +3749,150 @@ fn the_fake_terminal_keeps_a_run_and_scripts_its_state() {
         None,
     );
     assert_eq!(terminal.ran(&agent), None);
+}
+
+/// The seam-fakes spec's scenario "A kind refused, then started".
+#[test]
+fn the_fake_terminal_scripts_a_kind_it_cannot_start() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host);
+    let words = "the agent's integration is not installed";
+    terminal.refuse_kind("agent", words);
+    let env = BTreeMap::from([("AGENT_HOME".to_string(), "/scratch/secret-home".to_string())]);
+    assert_eq!(terminal.starts("agent", &env), Err(words.to_string()));
+    assert_eq!(terminal.starts("other", &BTreeMap::new()), Ok(()));
+    terminal.start_kind("agent");
+    assert_eq!(terminal.starts("agent", &BTreeMap::new()), Ok(()));
+    assert_eq!(
+        terminal.log.of("starts"),
+        vec![
+            "starts agent AGENT_HOME".to_string(),
+            "starts other".to_string(),
+            "starts agent".to_string(),
+        ]
+    );
+    assert!(
+        !terminal
+            .log
+            .of("starts")
+            .iter()
+            .any(|line| line.contains("secret-home")),
+        "a value logged"
+    );
+}
+
+/// The seam-fakes spec's scenario "A process read, then another".
+#[test]
+fn the_fake_terminal_scripts_the_process_it_reads() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host);
+    let who = identity("code", 1);
+    terminal.process_of(&who, ProgramProcess::Runs { pid: 41 });
+    assert_eq!(
+        terminal.program_process(&who),
+        ProgramProcess::Runs { pid: 41 }
+    );
+    terminal.process_of(&who, ProgramProcess::Runs { pid: 42 });
+    assert_eq!(
+        terminal.program_process(&who),
+        ProgramProcess::Runs { pid: 42 }
+    );
+    let other = identity("verify", 1);
+    assert_eq!(
+        terminal.program_process(&other),
+        ProgramProcess::Unknown {
+            why: NO_PROCESS.into()
+        }
+    );
+    assert_eq!(
+        terminal.log.of("process"),
+        vec![
+            format!("process {who}"),
+            format!("process {who}"),
+            format!("process {other}"),
+        ]
+    );
+}
+
+/// The seam-fakes spec's scenario "A turn seen, then not".
+#[test]
+fn the_fake_terminal_scripts_a_watched_sends_turn() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = FakeTerminal::new(host);
+    let who = identity("code", 1);
+    terminal.open(
+        &place_ref(),
+        "/state/fix--one",
+        &AgentCommand::default(),
+        &who,
+        &OpenIn::Own,
+        None,
+    );
+    let within = std::time::Duration::from_secs(60);
+    assert_eq!(
+        terminal.send_watching(&who, "go", within),
+        SentWatching::Began
+    );
+    terminal.watch_as(
+        &who,
+        SentWatching::NotSeen {
+            why: "the agent showed no turn".into(),
+        },
+    );
+    assert_eq!(
+        terminal.send_watching(&who, "again", within),
+        SentWatching::NotSeen {
+            why: "the agent showed no turn".into()
+        }
+    );
+    assert_eq!(terminal.sent_to(&who), vec!["go", "again"]);
+    let stopped = identity("verify", 1);
+    assert!(matches!(
+        terminal.send_watching(&stopped, "nothing", within),
+        SentWatching::Refused { .. }
+    ));
+    assert!(terminal.sent_to(&stopped).is_empty());
+    assert_eq!(
+        terminal.log.of("send-watching"),
+        vec![
+            format!("send-watching {who}"),
+            format!("send-watching {who}"),
+            format!("send-watching {stopped}"),
+        ]
+    );
+    assert!(terminal.log.of("send").is_empty(), "a send logged");
+}
+
+/// The seam-fakes spec's scenario "Two fake programs' ways".
+#[test]
+fn two_fake_programs_give_two_ways_to_stop_short() {
+    let host = Arc::new(FakeHost::default());
+    let terminal = Arc::new(FakeTerminal::new(host));
+    let resolver = FakeResolver::new(Arc::new(FakeKinds::default()));
+    let agent = Arc::new(FakeAgent::new(terminal.clone()));
+    let other = Arc::new(FakeAgent::new(terminal));
+    other.stop_short_as("to stop short, run `other-needs`");
+    resolver.bind_agent("agent", agent.clone());
+    resolver.bind_agent("other", other.clone());
+    let fixed = FakeAgent::new(Arc::new(FakeTerminal::new(Arc::new(FakeHost::default()))))
+        .stop_short(&identity("code", 1));
+    for start in [1, 2] {
+        let who = identity("code", start);
+        assert_eq!(
+            resolver
+                .agent("agent")
+                .expect("agent bound")
+                .stop_short(&who),
+            fixed,
+            "agent's way at start {start}"
+        );
+        assert_eq!(
+            resolver
+                .agent("other")
+                .expect("other bound")
+                .stop_short(&who),
+            "to stop short, run `other-needs`",
+            "other's way at start {start}"
+        );
+    }
 }

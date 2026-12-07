@@ -546,6 +546,12 @@ impl AgentHarness for Harness {
 
     /// 2.1.322's five `--effort` words, and `CLAUDE_CODE_EFFORT_LEVEL`
     /// read over them.
+    /// Claude Code takes every name, its release's model names being
+    /// open.
+    fn models(&self) -> bool {
+        true
+    }
+
     fn efforts(&self) -> Efforts {
         Efforts {
             words: ["low", "medium", "high", "xhigh", "max"]
@@ -607,6 +613,77 @@ impl AgentHarness for Harness {
 #[test]
 fn the_profile_passes_the_agent_scenarios() {
     pass_all("agent", &agent::scenarios(), Harness::new);
+}
+
+/// The agent-profile spec's scenario "A table's entry passed by
+/// --model": the profile takes every name, and its command passes the
+/// entry it is handed by `--model`, and no other model.
+#[test]
+fn the_command_passes_a_models_entry() {
+    let harness = Harness::new();
+    for name in ["opus", "claude-opus-4-5[1m]"] {
+        assert_eq!(harness.seam.model(name), Ok(()), "the model {name}");
+    }
+    assert_eq!(harness.seam.kind(), Some("claude"));
+    let table = PerProgram::from_programs(BTreeMap::from([
+        ("claude".to_string(), "opus".to_string()),
+        ("codex".to_string(), "gpt-5.5".to_string()),
+    ]))
+    .expect("a table naming programs");
+    let entry = table.entry("claude").expect("Claude Code's entry");
+    let settings = Settings {
+        model: Some(entry.into()),
+        ..Settings::default()
+    };
+    let env = BTreeMap::from([("PATH".into(), "/nowhere".into())]);
+    let command = harness.seam.command(
+        &harness.folder(),
+        &settings,
+        None,
+        &BTreeMap::new(),
+        None,
+        &env,
+        &harness.place(),
+        &identity("code"),
+        &Secret("s3cret".into()),
+        "fix the parser",
+    );
+    assert_eq!(command.program, NAME);
+    let models: Vec<&String> = command
+        .args
+        .iter()
+        .zip(command.args.iter().skip(1))
+        .filter(|(flag, _)| *flag == "--model")
+        .map(|(_, model)| model)
+        .collect();
+    assert_eq!(models, vec!["opus"], "{:?}", command.args);
+    assert!(
+        !command.args.iter().any(|arg| arg.contains("gpt-5.5")),
+        "{:?}",
+        command.args
+    );
+}
+
+/// The agent-profile spec's scenario "Claude Code's parts".
+#[test]
+fn claude_code_builds_every_part() {
+    let harness = Harness::new();
+    let seam = &harness.seam;
+    let parts = seam.parts();
+    assert_eq!(Part::ALL.len(), 16);
+    for part in Part::ALL {
+        assert!(
+            parts.builds(part),
+            "Claude Code's profile degrades {}",
+            part.name()
+        );
+    }
+    assert_eq!(parts.degraded(), vec![]);
+    assert_eq!(seam.send_back(), Offered::Offered);
+    assert_eq!(seam.on_quiet(), Offered::Offered);
+    assert_eq!(seam.deliver(), Offered::Offered);
+    assert_eq!(seam.reports_windows(), Offered::Offered);
+    assert_eq!(seam.mode_read_back(), Offered::Offered);
 }
 
 fn identity(stage: &str) -> Identity {
@@ -1259,6 +1336,7 @@ fn an_effort_the_accounts_variable_outranks() {
         Some(EffortStatus {
             word: "xhigh".into(),
             layer: Layer::Host,
+            entry: None,
             passed: "xhigh".into(),
             read_back: false,
             outranked_by: Some(effort::VARIABLE.into()),
@@ -1409,10 +1487,23 @@ fn the_words_a_fixs_code_is_told() {
 
 #[test]
 fn the_resolver_binds_the_program_by_name_or_path() {
+    // Claude Code's profile by its name or by a path whose file name is
+    // its name, another entry's program to the common profile, and a
+    // program no entry names to none (agent-programs' "The resolver binds
+    // every entry and nothing else").
     let resolver = BuiltIn::new();
-    assert!(resolver.agent(DEFAULT_PROGRAM).is_some());
-    assert!(resolver.agent("/opt/claude/bin/claude").is_some());
-    assert!(resolver.agent("codex").is_none());
+    for program in [DEFAULT_PROGRAM, "/opt/claude/bin/claude"] {
+        let claude = resolver
+            .agent(program)
+            .unwrap_or_else(|| panic!("no profile binds {program}"));
+        assert_eq!(claude.kind(), Some(DEFAULT_PROGRAM), "{program}");
+        assert!(claude.parts().degraded().is_empty(), "{program}");
+    }
+    let codex = resolver.agent("codex").expect("codex's entry is bound");
+    assert_eq!(codex.kind(), Some("codex"));
+    assert!(!codex.parts().degraded().is_empty(), "the common profile");
+    assert!(resolver.agent("nonesuch").is_none());
+    assert!(resolver.agent("/opt/nonesuch/bin/nonesuch").is_none());
 }
 
 #[test]

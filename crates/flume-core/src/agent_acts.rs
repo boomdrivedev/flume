@@ -147,7 +147,7 @@ impl Engine {
                 }
                 if let (Some(record), Some(start)) = (&receipt, stage.start.as_mut()) {
                     if start.prompt.received_at.is_none() {
-                        crate::deliver::received_now(start, record, now);
+                        crate::deliver::received_now(start, Some(record), now);
                     }
                 }
                 stage.state = StageState::EndedShort;
@@ -268,11 +268,15 @@ impl Engine {
         let start = held.stages[index].start.as_ref()?;
         let agent = self.agent(&start.program)?;
         let folder = self.store.folder(&place.id);
-        if agent.started_without(&folder, &start.identity).is_some() {
+        if self
+            .began_otherwise(agent.as_ref(), &place.id, start)
+            .is_some()
+        {
             return None;
         }
-        if agent.own_work(&folder, &start.identity) != Reading::No
-            || agent.asking(&folder, &start.identity) != Reading::No
+        let state = self.state_of(Some(agent.as_ref()), &folder, start);
+        if self.read_own_work(agent.as_ref(), &folder, start, state) != Reading::No
+            || self.read_asking(agent.as_ref(), &folder, start) != Reading::No
         {
             return None;
         }
