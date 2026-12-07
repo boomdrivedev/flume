@@ -1629,49 +1629,83 @@ async fn a_written_host_toml_opens_a_stopped_socket_again() {
 }
 
 /// flume host's own write of an account's `host.toml`, as it keeps the
-/// drives of a `v2.Drives` that changes the file, starts no socket again: a
+/// drives of a `v2.Drives` or the registered repositories of a
+/// `v3.DriveRepositories` that changes the file, starts no socket again: a
 /// close with `1008` or with `1000` after it stops the account's socket,
 /// and through settles over 10 minutes no other open of it is tried
 /// (flume-host-keeps-each-attachments-drives-the-same-as-its-accounts,
+/// flume-host-keeps-each-drives-registered-repositories-in-host-toml,
 /// flume-host-holds-a-socket-for-each-attached-account-and-sends-each-change-of-its-capacity-once).
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn flume_hosts_own_write_of_host_toml_opens_no_refused_socket_again() {
     let world = Arc::new(a_host_and_its_streams());
-    let (framed, replaced) = (StandIn::start().await, StandIn::start().await);
+    let (framed, replaced, registering) = (
+        StandIn::start().await,
+        StandIn::start().await,
+        StandIn::start().await,
+    );
     let host = ScratchHost::new("own-write");
     let drives = [("drv-a", Some("atlas"))];
     // Each file's time a minute back, so flume host's write moves it
     // whatever the precision of the file system's times.
     let earlier = std::time::SystemTime::now() - Duration::from_secs(60);
+    let set_back = |path: &Path| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(earlier))
+            .expect("host.toml's time");
+    };
     let files: Vec<PathBuf> = [("acct-frame", &framed), ("acct-replaced", &replaced)]
         .into_iter()
         .map(|(account, cloud)| {
             let path = host.attach(account, &cloud.origin());
-            std::fs::File::options()
-                .write(true)
-                .open(&path)
-                .and_then(|file| file.set_modified(earlier))
-                .expect("host.toml's time");
+            set_back(&path);
             cloud.greet(vec![drives_frame(&drives)]);
             path
         })
         .collect();
+    let registered = host.attach_with(
+        "acct-registered",
+        &registering.origin(),
+        &drives,
+        toml::Table::new(),
+    );
+    set_back(&registered);
+    registering.greet(vec![registered_frame("drv-a", &["madswan/tools"])]);
     let (changed, _carried) = host.carry(&world);
+    let at = |path: &Path| {
+        std::fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .expect("its time")
+    };
     for path in &files {
         until("the drives kept", Duration::from_secs(5), || {
             (drives_in(path) == owned(&drives)).then_some(())
         })
         .await;
-        let at = std::fs::metadata(path)
-            .and_then(|metadata| metadata.modified())
-            .expect("its time");
-        assert!(at > earlier, "flume host's write of {}", path.display());
+        assert!(
+            at(path) > earlier,
+            "flume host's write of {}",
+            path.display()
+        );
     }
+    let tools = registry(&[("drv-a", &["madswan/tools"])]);
+    until("the repositories kept", Duration::from_secs(5), || {
+        (registered_in(&registered) == tools).then_some(())
+    })
+    .await;
+    assert!(
+        at(&registered) > earlier,
+        "flume host's write of {}",
+        registered.display()
+    );
     framed.act(Act::Close(1008, "the frame is refused"));
     replaced.act(Act::Close(
         1000,
         "a newer connection of this host replaced this one",
     ));
+    registering.act(Act::Close(1008, "the frame is refused"));
     for _ in 0..20 {
         pass(Duration::from_secs(30)).await;
         settle(&changed);
@@ -1684,9 +1718,18 @@ async fn flume_hosts_own_write_of_host_toml_opens_no_refused_socket_again() {
         replacing.len() == 1 && replacing[0].contains("a newer connection of the host replaced"),
         "{replacing:?}"
     );
+    let refused = host.said_of("acct-registered");
+    assert!(
+        refused.len() == 1 && refused[0].contains("1008"),
+        "{refused:?}"
+    );
     assert_eq!(
-        (framed.upgrades().len(), replaced.upgrades().len()),
-        (1, 1),
+        (
+            framed.upgrades().len(),
+            replaced.upgrades().len(),
+            registering.upgrades().len()
+        ),
+        (1, 1, 1),
         "opens after a refusal"
     );
     host.stop().await;
