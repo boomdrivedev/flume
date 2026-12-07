@@ -30,4 +30,4 @@ repository's whole checks or a group's, which the verify runs once
 
 ## 4. The change's deltas
 
-- [ ] 4.1 The change's deltas validate and archive cleanly. Check: `sluice exec <base> -- moon run root:changes`.
+- [x] 4.1 The change's deltas validate and archive cleanly. Check: `sluice exec <base> -- moon run root:changes`.
